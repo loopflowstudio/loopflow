@@ -1,35 +1,31 @@
 # Open questions and assumptions (LOO-330)
 
+2026-09-28. Design:
+[Subwaves: naming, finding, and reading them](design-subwaves-and-expressive-memory.md).
+Review notes: [subwave-product-review.md](subwave-product-review.md).
+
+## For Jack Heart
+
+1. **Is a Wave the right cost for a place to put findings?** Release memory
+   reaches a prompt only when release is a full Wave.
+2. **Keep leaf shorthand (`release`)?** Or require full names always.
+3. **Two labels, `own` and `inherited`, on every included file?**
+4. **No new command.** Tree in `lf wave list`, Reads in `lf wave status`.
+5. **Agents propose subwaves; people create them?**
+6. **Sidebar row: last segment or full name?**
+7. **Does `update-wave` at a parent read child memory?** Shared with LOO-331.
+
 ## Assumptions made to keep moving
 
-- **No message was sent to the LOO-329 or LOO-331 workers.** Both were running
-  kickoff with empty `scratch/` on 2026-09-28. Posting a Linear comment would
-  steer a running worker under an unclear author, so the proposed shared
-  vocabulary and boundary table live in the design for reconciliation at
-  review-design.
-- **Token figures are characters ÷ 4.** The tokenizer was unavailable in this
-  environment. LOO-331 owns the measured numbers.
-- **"Held" and "operated" are proposed words.** Jack has not chosen them.
-- **`lf memory` reads do not reverse the "no CLI surface for memory" decision**
-  because they never write or cache. Jack may read that decision more strictly.
+- Jack's direction in the LOO-329 session applies to this design unchanged.
+  It was read from that worktree's review notes, not heard here.
+- "No children" was read as ruling out the child index, not only child bodies.
+- `#entry` is a Markdown link form and needs no tooling.
+- No message was sent to the LOO-329 or LOO-331 workers.
 
-## For Jack at review-design
+## Unresolved evidence
 
-1. May agents create held subwaves during curation, or only people?
-2. Should held subwaves appear in the sidebar?
-3. Keep leaf shorthand (`release`), or require qualified addresses always?
-4. "Subwave" or "area" for a scope that operates nothing?
-5. Short stable headings as entry addresses, or keep dated headings?
-6. Is a child index enough for a parent Run, or do some skills need full union
-   by default?
-
-## For LOO-329
-
-- Does `parent_wave_id` derive from the path or merely have to agree with it?
-- Where does a held scope's identity live when it has no registry row?
-- Where is Task placement stored?
-
-## For LOO-331
-
-- Which skills read child memory today by following links, and how often?
-- What does a release-focused prompt contain now, measured?
+- Whether `lf wave list` and `lf wave status` can compute `parent` and Reads
+  from files alone was not read from source.
+- Token figures come from the LOO-329 draft (tiktoken `o200k_base`), an
+  approximation.

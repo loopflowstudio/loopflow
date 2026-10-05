@@ -463,6 +463,50 @@ needs rotation. Preserve the chapter-bearing Home before proposing a new chapter
 - Resident crons evaluate in **UTC**, so the product `wave` flow at `0 0 8 …`
   fires 08:00 UTC regardless of host timezone.
 
+## Subwave naming and navigation (LOO-330, reconciled 2026-10-05)
+
+Jack Heart's September 30 review of the Product design confirmed three things,
+quoted from the review notes: nested sidebar rows and ancestry breadcrumbs
+("yes, include sideba and breadcrumb"), and full, relative and unique-leaf Wave
+address input ("yeah i tink all 3 forms is good"). Jack declined a Wave-page
+Reads section ("I dont think we need reads exactly"). The `task-design` Flow
+finished on October 1 after that review Session; it has no deciding step, so no
+Advance/Iterate or blanket approval sentence exists. Dropping CLI Reads and a
+Wave-page Subwaves list was an editorial reduction, not Jack's decision.
+
+- Sidebar: reuse the Wave row, children indented, last segment as label.
+  Breadcrumb `loopflow › infrastructure › release › LOO-400`; each Wave segment
+  opens its Wave. No Project tier, memory browser, memory command or index.
+- Selectors: `infrastructure/release`, `./release` or `..` from a selected Wave,
+  and `release` when exactly one Wave matches (an exact root name wins).
+  Ambiguity lists candidates and selects nothing; relative input without a Wave
+  says context is missing. Echo the resolved address; persist identity, never
+  shorthand. Resolution lives in `lf`, not in the app.
+- `lf wave list` indents children and prints full addresses. Memory links name
+  the real file (`wave/infrastructure/release/MEMORY.md#heading`); no address
+  resolver for Markdown links.
+- Write a finding in the narrowest Wave where it is useful; move it to a common
+  ancestor only when the wider audience benefits.
+
+None of this is built. On October 5 the installed `lf` rejected `./release`
+as an invalid slug, did not resolve `release` or `infrastructure/release`
+(Release is unregistered on this Home), and `lf wave list` printed a flat table.
+No Product build Task exists; the design's source was branch-local scratch.
+
+What the companions shipped, which the build must consume, not re-derive:
+[#1375](https://github.com/loopflowstudio/loopflow/pull/1375) (Infrastructure
+LOO-354, successor to canceled LOO-329) derives addresses from directory
+parents, records `id:` in `GOAL.md`, keeps identity across directory moves, and
+composes repository-root `MEMORY.md`, then ancestors, then the selected Wave
+from the executing checkout under one shared memory budget.
+[#1378](https://github.com/loopflowstudio/loopflow/pull/1378) (Intelligence
+LOO-331) delivers Wave context once and has `realign` read immediate-child
+memories, including directories with no `GOAL.md`. The held scopes, child index
+and union reads in Intelligence's September 28 draft did not ship. Release's
+Linear ownership, Task transfers and installed schedule remain Infrastructure
+follow-ups. The shared JSON shape for a derived address is still unagreed;
+`lf wave list --json` carries `parent_wave_id` only.
+
 ## Shared planning and runtime vocabulary
 
 Wave → Task is the public planning model. Chapter/Project identity remains internal

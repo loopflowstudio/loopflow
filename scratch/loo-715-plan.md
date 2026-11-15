@@ -40,12 +40,14 @@ the measured comparison on November 14; see `loo-715-direction.md`.
   authority for Undo; the pool owns native lifetime, not a second tab model.
   A hidden pane is not a discarded tab, even after its Undo entry is displaced;
   workspace loss disposes all its pages.
-- The branch is merged onto `origin/main` `114ff62176`; a fresh fetch on November 14
+- The branch is merged onto `origin/main` `3fe914c022`; a fresh fetch on November 14
   showed nothing newer. Upstream since the original checkout changed
   `SessionsView.swift` workspace ownership (retained conversations, shared
   server), already integrated; `BrowserPageView.swift` and `desktop_exits.rs`
-  were untouched upstream. Launch identity and database skew are delivered
-  separately.
+  were untouched upstream. #1938 (LOO-716) renamed the deliberate Sparkle
+  control crash to `BareSwiftPM`, so its macOS reports no longer read as Loopflow
+  crashes; it touches none of this branch's files. Launch identity and database
+  skew are delivered separately.
 
 ## API findings and alternatives
 
@@ -78,16 +80,12 @@ without `isolated deinit`.
 
 ## Delete — do not maintain
 
-- The harness's hardcoded `didFinish` scheduling is replaced by one selectable
-  anchor; all teardown variants use the same scheduler and content.
-- No production retirement predecessor is deleted before a baseline reproduces.
-  If selected, remove dictionary-drop disposal in `BrowserPages.release` and
-  cover pool loss through the same retirement owner; preserve Undo/history.
-- Delete `rust/loopflow/src/desktop_exits/envelope_experiment.rs`, its test-only
-  module declaration and its README candidate description. Keep the completed
-  comparison results here; production diagnostics use the signal journal/macOS.
-- Replace the lf8 framework with an lf9 artifact built with `-Dsentry=false`;
-  remove Sentry/Breakpad from the shipped dependency inventory and notices.
+- Done: harness `didFinish` scheduling replaced by one selectable anchor; the
+  envelope parser, its module declaration and README text deleted; lf8 replaced
+  by lf9 (`-Dsentry=false`) with Sentry/Breakpad removed from inventory/notices.
+- Remaining, only once a repair is selected: remove dictionary-drop disposal in
+  `BrowserPages.release` and cover pool loss through the same retirement owner;
+  preserve Undo/history.
 
 ## What exists (November 14)
 
@@ -175,7 +173,7 @@ Both authorized reporter experiments are measured:
   The initial matcher missed the report because macOS redacted `procPath`;
   posthoc PID + Mach-O UUID + signal-second matching verified the same fault,
   without repeating it. The original receipt is retained as `initial-result.json`.
-- `desktop_exits::envelope_experiment::` is test-only until policy review.
+- The envelope parser (since deleted; see below) was the alternative.
   Synthetic fatal envelopes correlate exact executable, PID, kernel creation
   second and crash interval; unrelated Ghostty/Dev, PID reuse, ambiguity,
   torn/missing/rotated evidence stay unknown. Metadata reads seek over memory
@@ -186,13 +184,9 @@ Both authorized reporter experiments are measured:
   The parser targets native explicit-length envelopes; unsupported forms stay
   unknown. No real incident dump enters tests.
 
-**Recommendation for review, not a policy decision:** disable Ghostty's reporter
-in the production artifact after its normal packaging/build checks. This probe
-restored the current signal journal and standard macOS report with no runtime
-report parser. Keeping the reporter is viable but requires exact launch identity,
-metadata parsing and handling rotating envelope files, while retaining native
-dump memory on disk. Neither alternative repairs WebKit. Headless review leaves
-the product choice open; no install, merge, upload or reporter change occurred.
+The comparison recommended disabling the reporter: the probe restored the signal
+journal and macOS report with no runtime parser, while keeping it needed launch
+identity, envelope parsing and on-disk dump memory. Neither repairs WebKit.
 
 ## Concept review — November 14
 
@@ -219,8 +213,7 @@ Both reporter experiments are complete, so repeating them is unnecessary.
 
 **Decision received after review:** Jack Heart replied “sure” to disabling
 Ghostty's reporter and using the signal journal/macOS reports. The artifact,
-build/pin and parser removal now exist in the working tree, as recorded below.
-The earlier blocked reporter question is superseded.
+pin and parser removal are committed, as recorded below.
 
 **Current concept-review outcome: advance, no model change or open product
 choice.** Keep the existing Close/Undo interaction and ownership split. The

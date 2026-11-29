@@ -171,9 +171,13 @@ fixture entry points ignored.
 
 The on-screen permission prompt remains for the Demo on this Machine.
 
-Choice made for review (concept review Q2): doing this cleanup here (2a)
-rather than shipping 4401ef2b76 as-is (2b). Passed over 2b because the
-file is already in this diff and the dead branch reads as live recovery.
+Concept review at 284b89364c: "No code mismatches remain in the area LOO-1128
+owns." No implementation pass remains; its two other findings are the
+Deferred findings below.
+
+Choice for review (concept review Q2): the two flat holders on this Machine
+are nested by installing this build (2a), not renamed by hand now (2b). 2b
+fixes today's prompts sooner but is a hand edit the install does anyway.
 
 Open, only a person can answer (review Q1): which popup showed
 "superseded" — a permission prompt, a System Settings list, or a prompt from

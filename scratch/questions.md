@@ -8,8 +8,9 @@ Assumptions taken while nobody was in the conversation; each is reversible.
   Jack's words: "when you steer a session directly, it should ALWAYS wake an
   idle session idly i think".
 - **Antigravity chats cycle over a draft.** The chat's `lf` parent cannot
-  see keys. Pass 1 checks whether agy keeps an unsent draft across exit and
-  `--conversation`.
+  see keys. In 1.5.20 an unsent draft disappears across SIGTERM and
+  `--conversation`, even without `-i`. The plan's direct chat wake still
+  takes precedence. Name the loss in the user docs when implementing it.
 - **In-place cycle (2b) over viewer-follow (2a).** Chats force in-place;
   one mechanism for both. Held terminals started before the upgrade keep
   today's paste wake until they next start.

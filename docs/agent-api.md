@@ -86,7 +86,12 @@ lf task unpause INF-123 --run                         # lift pause and continue 
 ```
 
 Running Sessions read steers after their next tool call; idle work sessions
-wake automatically. A steer naming a stopped interactive Session starts it in
+wake automatically, and steering an idle chat directly (`lf steer SESSION`)
+wakes it in its terminal while `lf server` is running. Wave and repository
+steers wait for a chat's next turn. `lf steer` prints what happens to each
+reached Session (and returns the same line in `delivery.sentence` with
+`--json`), including when a steer waits for an unsent draft or a stopped
+server. A steer naming a stopped interactive Session starts it in
 a held terminal. A Task steer also starts its stopped primary conversation,
 including while the Graph is [paused](work.md#pause-a-task). If the harness
 is missing or has no login here, `lf session list` shows

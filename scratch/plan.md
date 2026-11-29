@@ -314,12 +314,22 @@ memory only: whether an editing key arrived since the last `Stop`.
 - `lf steer`, `session.steer` and `task.steer` → `SteerReceipt`; DTO fixture
   under `tests/fixtures/dto/` and each language's fixture test; Desktop
   prints the sentence where it sends steers.
-- Docs: `docs/sessions.md` (the launch-kind table's Chat row, "Chats are
-  never woken while idle", and "Antigravity wakes only when its held
-  terminal is at an empty idle prompt" are all wrong after this),
-  `rust/loopflow/src/server/README.md` ("Waking an idle conversation"),
-  `rust/loopflow-execution/src/harness/README.md`,
-  `.lf/qa/antigravity.md`.
+- Docs: user-facing docs drafted in `docs/sessions.md` and
+  `docs/agent-api.md` (review/keep aligned with implementation). Internal docs
+  still to update in passes 3–4: `rust/loopflow/src/server/README.md`
+  ("Waking an idle conversation"),
+  `rust/loopflow-execution/src/harness/README.md`, `.lf/qa/antigravity.md`.
+- Open questions surfaced by `write-docs` (for Pass 5):
+  - **`SteerReceipt` multi-Session shape:** When a Task, Wave, or repository
+    steer reaches more than one Session (e.g. a running worker plus an idle
+    primary conversation, or several Sessions on a Wave), does `SteerReceipt`
+    keep one top-level `delivery.sentence` that joins/summarizes them (so
+    `docs/work.md`, `docs/surfaces.md`, and `--json` callers keep reading
+    `delivery.sentence`), alongside a per-Session breakdown?
+  - **`lf session steers` waiting reason:** Should `lf session steers
+    <session>` show the waiting reason from the shared reachability predicate
+    for every waiting condition (unsent draft, stopped server, Wave/repo steer
+    waiting on a chat's next turn), not only for an unsent draft?
 - Harness contract: `every_harness_wakes_its_idle_work_session` keeps
   covering all of `HarnessKind::ALL`; Antigravity's case asserts the steer
   text is the cycled child's `-i` and the `TerminalId` is unchanged. A chat

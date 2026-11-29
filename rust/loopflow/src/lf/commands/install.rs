@@ -1618,6 +1618,12 @@ fn running_app_processes(paths: &[PathBuf]) -> Result<Vec<(libc::pid_t, PathBuf)
         .iter()
         .filter_map(|path| path.file_name())
         .collect::<std::collections::HashSet<_>>();
+    // The kernel reports resolved paths; a target spelled through a symlink
+    // (`/tmp`, a linked Applications folder) must still find its processes.
+    let resolved = paths
+        .iter()
+        .map(|path| fs::canonicalize(path).unwrap_or_else(|_| path.clone()))
+        .collect::<Vec<_>>();
     let mut matches = Vec::new();
     for (pid, command, executable) in process_executables()? {
         let Some(executable) = executable else {
@@ -1640,7 +1646,7 @@ fn running_app_processes(paths: &[PathBuf]) -> Result<Vec<(libc::pid_t, PathBuf)
             }
             continue;
         };
-        if paths.iter().any(|path| path == &executable) {
+        if resolved.iter().any(|path| path == &executable) {
             matches.push((pid, executable));
         }
     }
@@ -1717,7 +1723,10 @@ mod app_process_tests {
         assert!(uuid::Uuid::parse_str(&slot.file_name().to_string_lossy()).is_ok());
         let helper = slot.path().join("Loopflow.app/Contents/MacOS/lf");
         assert!(helper.is_file());
-        assert_eq!(OsProcess::executable(child.0.id()), Some(helper));
+        assert_eq!(
+            OsProcess::executable(child.0.id()),
+            Some(helper.canonicalize().unwrap())
+        );
         assert!(child.0.try_wait().unwrap().is_none());
     }
 
@@ -1770,11 +1779,9 @@ mod app_process_tests {
     #[test]
     fn convergence_nests_a_flat_retired_bundle_with_a_live_helper() {
         let directory = tempfile::tempdir().unwrap();
-        let applications = directory
-            .path()
-            .canonicalize()
-            .unwrap()
-            .join("Applications");
+        // macOS temp paths resolve through `/var` -> `/private/var`; the kernel
+        // reports the resolved path of the live helper.
+        let applications = directory.path().join("Applications");
         let app = applications.join("Loopflow.app");
         let scratch = applications.join(".Loopflow.app.noindex");
         let flat = scratch.join("superseded.switch-legacy");

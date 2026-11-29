@@ -6,10 +6,10 @@ A branch `lf install` cannot be sandboxed by `HOME` or `LF_HOME`. Install
 authority follows the OS account (`installation::account_home`, `getpwuid`):
 the receipt lives in `~/.lf-machine/install`, the lock in `~/.lf/promotion.lock`,
 and `in_applications_folder` registers with Launch Services for `/Applications`
-and the account's `~/Applications`. Running it switches this Machine's real
-install and `/Applications/Loopflow.app`, which needs a yes from the person.
-`lf install` on the published stream runs the *installed* release's
-`install promote`, so it never runs branch code unless the branch build is the
+and the account's `~/Applications`. A branch install changes the Machine's
+active installation and `/Applications/Loopflow.app`.
+When the stream build is already installed, `lf install` delegates `install
+promote` to that build. To exercise branch code, use the branch build as the
 candidate.
 
 # Real bundles without the live install
@@ -30,9 +30,9 @@ with `--ignored --exact lf::commands::install::app_process_tests::<name>`, then
 delete the test. Outside `/Applications` nothing is registered, so
 `lsregister` output (`-10814`) is not reachable this way.
 
-Read the result with `lsof -p <pid> | awk '$4=="txt"'` (where the running text
-lives now; `ps` keeps the launch spelling) and Foundation's display name, which
-is what permission prompts use:
+Check the live executable's path with `lsof -p <pid> | awk '$4=="txt"'`.
+Foundation reports the bundle's display name. A permission prompt from a
+pre-upgrade session is a separate on-machine check.
 
 ```bash
 osascript -l JavaScript -e "ObjC.import('Foundation'); \$.NSFileManager.defaultManager.displayNameAtPath('<bundle>').js"

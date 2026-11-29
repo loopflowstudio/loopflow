@@ -850,99 +850,115 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <h1>LOO-1128 · Concept Review: Retired Mac App Bundles &amp; Popup Identity</h1>
 
 <p><strong>Area reviewed:</strong> macOS app replacement, retired bundles under
-<code>/Applications/.Loopflow.app.noindex/</code>, and bundle identity
-(<code>com.loopflow.mac</code> vs <code>com.loopflow.mac.dev</code>) across
-<code>lf install</code> and <code>Loopflow Dev</code>. Widened from the plan's
-single function (<code>converge_release_app</code>) because the plan patches one
-stale layout while leaving the retired-bundle lifecycle, convergence triggers,
-and Dev bundle-ID overlap misaligned.</p>
+<code>/Applications/.Loopflow.app.noindex/</code>, Launch Services convergence,
+and bundle identity (<code>com.loopflow.mac</code> vs
+<code>com.loopflow.mac.dev</code>) across <code>lf install</code> and
+<code>Loopflow Dev</code>. Reviewed against base <code>ef2e7c8d3c</code>
+(<code>main</code>) as the whole branch stands today.</p>
 
-<p><strong>Current state of HEAD (<code>4bc56e7b48</code>):</strong> Only
-<code>scratch/plan.md</code> and <code>scratch/questions.md</code> are
-committed; no production code has changed yet.</p>
+<p><strong>Built and committed at HEAD (<code>3a345ef2dc</code>):</strong>
+Commit <code>4401ef2b76</code> implemented the core fix from the pre-build
+review — opaque slot IDs for new retirements, single-rename nesting of live
+flat bundles inside <code>converge_release_app</code>, convergence on the
+already-installed path in <code>promote_from_installation</code>, removal of
+duplicate <code>.noindex</code> cleanup from <code>settle_app_artifacts</code>
+and <code>activate_switch_targets</code>, captured <code>lsregister</code>
+output, unit tests, and <code>docs/dev/machines.md</code>. Commit
+<code>3a345ef2dc</code> recorded the review tour and fixture display-name check.
+What still waits: a small leftover cleanup in <code>install.rs</code> (dead
+<code>app_superseded</code> recovery path and split settlement), one live
+on-screen TCC popup verification, and confirmation of which popup showed
+"superseded".</p>
 
 <h2>1. Concrete Walkthrough (Normal Path, Failure, Recovery)</h2>
 
-<p>On a Mac following <code>stream: dev</code>, <code>com.loopflow.refresh</code>
-runs <code>lf install</code> every morning at 09:00:</p>
+<p>On a Mac following <code>stream: dev</code>,
+<code>com.loopflow.refresh</code> runs <code>lf install</code> at 09:00:</p>
 
 <ol>
-  <li><strong>Normal upgrade:</strong> <code>lf install</code> quits
-  <code>Loopflow</code> (the GUI app), renames the old
-  <code>/Applications/Loopflow.app</code> into
-  <code>/Applications/.Loopflow.app.noindex/&lt;slot&gt;/Loopflow.app</code>,
-  renames the staged new app into <code>/Applications/Loopflow.app</code>,
-  updates <code>~/.local/bin/lf</code> to point into it, and reopens Desktop.
-  Running <code>lf holder run</code> processes keep their agents alive out of
-  the retired bundle.</li>
-  <li><strong>What went wrong on this Mac:</strong>
+  <li><strong>Normal upgrade (with <code>4401ef2b76</code>):</strong>
+  <code>lf install</code> quits <code>Loopflow</code> (the GUI app), moves the
+  prior <code>/Applications/Loopflow.app</code> into
+  <code>/Applications/.Loopflow.app.noindex/&lt;id&gt;/Loopflow.app</code>,
+  moves the staged new bundle into <code>/Applications/Loopflow.app</code>,
+  re-links <code>~/.local/bin/lf</code> into it, and reopens Desktop. Running
+  <code>lf holder run</code> processes stay alive inside their retired bundles.
+  <code>converge_release_app</code> then:
     <ul>
-      <li><strong>Two pre-#2022 copies stayed flat:</strong> On Nov 21 and Nov 22
-      (hours before #2022 merged), two bundles were parked flat at
-      <code>superseded.switch-2a87…/Contents</code> (pid 2409, 13 sessions,
-      bundle ID <code>com.loopflow.mac.dev</code>) and
-      <code>superseded.switch-4625…/Contents</code> (pid 12922, 12 sessions,
-      bundle ID <code>com.loopflow.mac</code>). Because holders live for days,
-      eight subsequent daily upgrades left both flat. macOS
-      (<code>LSCopyDisplayNameForURL</code>, <code>NSURLLocalizedNameKey</code>,
-      <code>mdls</code>) names both
-      <code>superseded.switch-…</code> instead of <code>Loopflow</code>, while
-      all eight newer nested slots resolve to <code>Loopflow</code>.</li>
-      <li><strong>Dev bundle-ID collision:</strong> <code>superseded.switch-2a87…</code>
-      carries <code>com.loopflow.mac.dev</code> (from a local build promoted into
-      <code>/Applications/Loopflow.app</code>), the exact bundle ID used by
-      <code>~/Applications/Loopflow Dev.app</code>. Today
-      <code>NSWorkspace.urlsForApplications(withBundleIdentifier: "com.loopflow.mac.dev")</code>
-      returns <em>both</em> bundles. And because <code>Loopflow Dev.app</code>
-      now connects to the live Machine (#2007), sessions opened in Loopflow Dev
-      can be held by pid 2409 or pid 12922 and raise flat-bundle popups.</li>
-      <li><strong>No cleanup on an up-to-date install:</strong> Today's 09:00
-      refresh (<code>~/.lf/logs/refresh.log</code>) printed
-      <code>build ef2e7c8d3 on v0.16.0 is already installed</code> and returned
-      before calling <code>converge_release_app</code>. Idle retired bundles and
-      stale layouts sit untouched until a newer build ships.</li>
-      <li><strong>Unbounded retired-bundle pileup:</strong> Ten live holders
-      currently pin <strong>10 complete retired bundles (1.6 GB)</strong> in
-      <code>.Loopflow.app.noindex/</code> plus a <strong>700 MB pre-migration DB
-      clone</strong> (<code>loopflow.db.backup-remove_chapters-…</code>), and
-      every install prints seven
-      <code>failed to scan …: -10814 from spotlight</code> errors from
-      <code>lsregister -u</code>.</li>
+      <li>unregisters any pre-#2022 flat bundle (<code>superseded.switch-2a87…</code>
+      holding pid 2409 / 13 sessions, <code>superseded.switch-4625…</code>
+      holding pid 12922 / 12 sessions) with <code>lsregister -u</code>, creates
+      <code>.Loopflow.app.noindex/&lt;uuid&gt;</code>, and renames the flat
+      bundle into <code>&lt;uuid&gt;/Loopflow.app</code> in one syscall;</li>
+      <li>deletes every idle retired copy, empty slot, and stray
+      <code>promote.*</code> staging directory, removing
+      <code>.Loopflow.app.noindex</code> once the last holder exits;</li>
+      <li>captures <code>lsregister</code> stderr so already-unregistered copies
+      no longer spam <code>-10814 from spotlight</code> lines;</li>
+      <li>re-registers <code>/Applications/Loopflow.app</code> with
+      <code>lsregister -f</code>.</li>
     </ul>
   </li>
-  <li><strong>Counterexamples tested before proposing a fix:</strong>
+  <li><strong>Already-installed refresh:</strong> When 09:00 refresh sees
+  <code>build ef2e7c8d3 on v0.16.0 is already installed</code>,
+  <code>promote_from_installation</code> now runs
+  <code>converge_release_app</code> under the promotion lock before returning,
+  so stale flat slots and idle copies clean up without waiting for the next
+  commit.</li>
+  <li><strong>Failure and recovery paths:</strong>
+    <ul>
+      <li><em>Crash before <code>rename(flat, &lt;uuid&gt;/Loopflow.app)</code>:</em>
+      the flat bundle stays in place and the empty <code>&lt;uuid&gt;</code>
+      directory is removed by the next convergence pass.</li>
+      <li><em>Crash after the rename:</em> the bundle is already in its final
+      layout and the live holder's kernel path (<code>proc_pidpath</code>)
+      follows it automatically.</li>
+      <li><em>Failed rename:</em> logged at <code>warn</code> and left flat for
+      the next install; live holders are untouched.</li>
+      <li><em>Gap found — crash between <code>settle_switch</code> and
+      <code>converge_release_app</code>:</em> <code>recover_switch</code> hits
+      its <code>SwitchPhase::Settled &amp;&amp; active_selection_committed</code>
+      fast path (<code>install.rs:2715</code>) and returns without calling
+      <code>converge_release_app</code>.</li>
+    </ul>
+  </li>
+  <li><strong>Counterexamples checked against this design:</strong>
     <ul>
       <li><em>Why not delete retired bundles while holders run?</em> Unlinking
-      <code>Contents/MacOS/lf</code> causes <code>proc_pidpath</code> to fail on
-      macOS, which breaks <code>SecCode</code>/TCC attribution and turns running
-      holders into <code>"an unreadable executable"</code> in
-      <code>binaries::inventory()</code>.</li>
-      <li><em>Why not strip the 98 MB Swift binary out of retired bundles?</em>
-      Mutating a signed <code>.app</code> invalidates
-      <code>_CodeSignature/CodeResources</code>, breaking TCC code-requirement
-      checks.</li>
-      <li><em>Why not rename a flat bundle in two steps via <code>nest.&lt;id&gt;</code>
-      (as the plan proposes)?</em> Nothing reads the <code>superseded.</code>
-      folder name. Unregistering the flat path first and doing a
-      <strong>single</strong> rename into <code>&lt;slot&gt;/Loopflow.app</code>
-      has no intermediate layout: a crash before rename leaves the flat bundle
-      for the next run; a crash after rename is already the final state.</li>
+      <code>Contents/MacOS/lf</code> makes <code>proc_pidpath</code> fail on
+      macOS, breaking <code>SecCode</code>/TCC attribution and turning live
+      holders unreadable in <code>binaries::inventory()</code>.</li>
+      <li><em>Why not strip the Swift binary out of retired bundles?</em>
+      Mutating a signed bundle invalidates
+      <code>_CodeSignature/CodeResources</code>, breaking TCC checks.</li>
+      <li><em>Why not rename the 8 existing nested
+      <code>superseded.switch-*/Loopflow.app</code> slots?</em> macOS already
+      resolves every nested slot to display name <code>Loopflow</code>
+      (confirmed in <code>lsregister -dump</code>, <code>mdls</code>, and
+      <code>NSFileManager.displayName(atPath:)</code>); renaming them churns
+      live holders for path cosmetics only.</li>
+      <li><em>Why not keep <code>PreparedArtifacts.app_superseded</code> for
+      crash recovery?</em> Real recovery
+      (<code>recover_switch</code> → <code>activate_switch_targets:2351</code>)
+      already passes <code>superseded: None</code> and checks
+      <code>verify_selected_app_bundle</code> first.
+      <code>app_superseded</code> is only passed on a brand-new switch UUID, so
+      its <code>if superseded.exists() &amp;&amp; plan.target.exists()</code>
+      branch can never fire in production.</li>
     </ul>
   </li>
 </ol>
 
-<pre><code data-no-check># Observed on this Mac (2026-11-29) via NSWorkspace &amp; LSCopyDisplayNameForURL
-com.loopflow.mac
-  /Applications/Loopflow.app                                                      -&gt; "Loopflow"
-  /Applications/.Loopflow.app.noindex/superseded.switch-8425…/Loopflow.app        -&gt; "Loopflow"
-  /Applications/.Loopflow.app.noindex/superseded.switch-4625…                     -&gt; "superseded.switch-4625…"
+<pre><code data-no-check># Live state read on this Mac (2026-11-29) via lsregister -dump &amp; Info.plist
+/Applications/Loopflow.app                                                com.loopflow.mac      displayName: Loopflow
+/Applications/.Loopflow.app.noindex/superseded.switch-8425…/Loopflow.app  com.loopflow.mac      displayName: Loopflow  (launch-disabled, extension-hidden)
+/Applications/.Loopflow.app.noindex/superseded.switch-2f29…/Loopflow.app  com.loopflow.mac      displayName: Loopflow  (launch-disabled, extension-hidden)
+/Applications/.Loopflow.app.noindex/superseded.switch-2a87…               com.loopflow.mac.dev  flat (pid 2409, Nov 22 05:23, no extension-hidden)
+/Applications/.Loopflow.app.noindex/superseded.switch-4625…               com.loopflow.mac      flat (pid 12922, Nov 22 05:31, no extension-hidden)
+/Users/jack/Applications/Loopflow Dev.app                                 com.loopflow.mac.dev  displayName: Loopflow Dev
 
-com.loopflow.mac.dev
-  /Users/jack/Applications/Loopflow Dev.app                                       -&gt; "Loopflow Dev"
-  /Applications/.Loopflow.app.noindex/superseded.switch-2a87…                     -&gt; "superseded.switch-2a87…"
-
-# Disk footprint pinned by 10 live holders (Nov 21–Nov 28)
-1.6G  /Applications/.Loopflow.app.noindex/   (10 copies, 130–184M each)
+# Disk footprint still pinned by 10 live holders (Nov 21–Nov 28)
+1.6G  /Applications/.Loopflow.app.noindex/   (10 copies: 2 flat, 8 nested)
 700M  ~/.lf/loopflow.db.backup-remove_chapters-45be4fd9e9548770</code></pre>
 
 <h2>2. Do Domain Concepts and Code Concepts Line Up?</h2>
@@ -951,7 +967,7 @@ com.loopflow.mac.dev
   <thead>
     <tr>
       <th>Domain concept (what people see &amp; do)</th>
-      <th>Code concept (types, paths, APIs)</th>
+      <th>Code concept (types, paths, APIs at <code>3a345ef2dc</code>)</th>
       <th>Aligned?</th>
       <th>What is wrong</th>
     </tr>
@@ -959,251 +975,231 @@ com.loopflow.mac.dev
   <tbody>
     <tr>
       <td><strong>Installed Loopflow</strong> — one app and CLI on the Mac; permission popups say "Loopflow"</td>
-      <td><code>/Applications/Loopflow.app</code> + <code>~/.local/bin/lf</code> symlink (<code>public_cli_target</code>)</td>
+      <td><code>/Applications/Loopflow.app</code> + <code>~/.local/bin/lf</code> (<code>public_cli_target</code>)</td>
       <td><strong>Yes</strong></td>
       <td>—</td>
     </tr>
     <tr>
-      <td><strong>Previous build finishing old sessions</strong> — invisible to the user; prompts still say "Loopflow"</td>
-      <td>Four layouts in <code>install.rs</code>: pre-#1798 siblings (<code>.Loopflow.app.superseded.*</code>), flat <code>.noindex/superseded.&lt;id&gt;</code>, nested <code>.noindex/superseded.&lt;id&gt;/Loopflow.app</code>, plus planned <code>nest.&lt;id&gt;</code></td>
-      <td><strong>No</strong></td>
-      <td>The code keeps an internal word (<code>superseded.</code>) in filesystem paths, leaves pre-#2022 flat bundles flat while live, and the plan adds a fourth transient prefix (<code>nest.</code>) + two-rename dance even though nothing reads the slot prefix.</td>
+      <td><strong>Retired bundle waiting for old holders to exit</strong> — hidden copy keeping the name "Loopflow"</td>
+      <td><code>.Loopflow.app.noindex/&lt;id&gt;/Loopflow.app</code> (<code>retired_app_path</code>, <code>nest_retired_app</code>) + <code>is_retired_app_helper</code></td>
+      <td><strong>Yes</strong></td>
+      <td>Layout and single-rename migration are aligned in <code>4401ef2b76</code>. One real on-screen TCC prompt from a nested holder still needs observation before closing LOO-1128.</td>
     </tr>
     <tr>
-      <td><strong><code>lf install</code> settling the app folder</strong> — running install leaves one clean app folder</td>
-      <td>Three duplicated cleanup sites (<code>settle_app_artifacts</code>, <code>activate_switch_targets</code>, <code>converge_release_app</code>) plus early return at <code>active_install_matches_candidate</code></td>
+      <td><strong>Retiring the prior app during an upgrade</strong> — move old app aside into a hidden slot, commit new app</td>
+      <td><code>PreparedArtifacts.app_superseded</code> + <code>AppPromotion.superseded</code> + <code>if superseded.exists() &amp;&amp; plan.target.exists()</code> (<code>install.rs:1259</code>)</td>
       <td><strong>No</strong></td>
-      <td>No single owner. Two functions unregister and remove retired bundles right before <code>converge_release_app</code> scans them again, while an already-current <code>lf install</code> skips <code>converge_release_app</code> altogether.</td>
+      <td>Code keeps a dead recovery path and the old <code>superseded</code> field name. <code>app_superseded</code> only receives a freshly generated switch UUID (never exists on disk), while real recovery (<code>activate_switch_targets:2351</code>) passes <code>None</code>. One concept ends up with three slot-ID shapes (<code>switch-&lt;uuid&gt;</code>, <code>&lt;pid&gt;-&lt;uuid&gt;</code>, <code>&lt;uuid&gt;</code>).</td>
     </tr>
     <tr>
-      <td><strong>Keeping retired copies out of Launch Services</strong> — macOS only sees the active app</td>
-      <td><code>lsregister -u</code> run on every retained copy every install; plan runs it <em>after</em> nesting flat copies</td>
+      <td><strong>Settling the Applications folder after an install</strong> — one cleanup pass owns retired copies and legacy <code>Concerto.app</code> on every install exit</td>
+      <td><code>converge_release_app</code> + <code>settle_app_artifacts</code> (<code>install.rs:1315</code>) + <code>recover_switch</code> (<code>install.rs:2715, :2784</code>)</td>
       <td><strong>No</strong></td>
-      <td>Unregistering <em>after</em> moving a flat bundle leaves Launch Services pointing at the old flat path. Calling <code>lsregister -u</code> blindly on already-unregistered bundles prints 7 <code>-10814 from spotlight</code> errors per install.</td>
+      <td>No single owner. <code>settle_app_artifacts</code> still tries to remove <code>artifacts.app_source</code> — which is <code>.noindex/promote.&lt;pid&gt;-&lt;uuid&gt;</code>, already renamed to <code>Loopflow.app</code> and owned by <code>converge_release_app</code> three lines later (running a full process scan on a missing path). Legacy <code>Concerto.app</code> is removed differently in three places, and <code>recover_switch</code>'s already-settled fast path skips <code>converge_release_app</code>.</td>
     </tr>
     <tr>
-      <td><strong>Loopflow Dev vs installed Loopflow</strong> — two separate apps, distinct permissions and names</td>
-      <td><code>com.loopflow.mac.dev</code> shared by <code>~/Applications/Loopflow Dev.app</code> (<code>loopflow-dev.py</code>) and <code>local-bin/app.noindex/Loopflow.app</code> (<code>install.py local</code>); <code>lf install --dev</code> installs <code>com.loopflow.mac</code></td>
-      <td><strong>No</strong></td>
-      <td>One bundle ID for two different apps, and one word ("dev") for both a release stream and a separate desktop app. A promoted local build left <code>superseded.switch-2a87…</code> sharing <code>com.loopflow.mac.dev</code> with <code>Loopflow Dev.app</code>.</td>
+      <td><strong>Keeping retired copies out of Launch Services</strong> — macOS routes to the active app; install output stays quiet</td>
+      <td><code>lsregister -u</code> (captured) + <code>lsregister -f target</code> (<code>install.rs:1405, :1481</code>)</td>
+      <td><strong>Yes</strong></td>
+      <td>Stderr noise is fixed in <code>4401ef2b76</code>. Note: macOS marks retained copies <code>launch-disabled</code> rather than purging them while on disk; they vanish when the bundle is deleted.</td>
     </tr>
     <tr>
-      <td><strong>Old builds draining after an upgrade</strong> — retired copies eventually clear out</td>
-      <td><code>lf holder run</code> (one per build SHA, lives until last child exits) + <code>remove_retired_app</code> + <code>settle_migration_backups</code></td>
+      <td><strong>Loopflow Dev vs installed Loopflow</strong> — two separate apps with distinct permissions and names</td>
+      <td><code>com.loopflow.mac.dev</code> shared by <code>~/Applications/Loopflow Dev.app</code> (<code>loopflow-dev.py</code>) and local <code>Loopflow.app</code> builds (<code>install.py local</code> / <code>Info.plist</code>)</td>
       <td><strong>No</strong> <em>(separate outcome)</em></td>
-      <td>Holders outlive upgrades for weeks, pinning 1.6 GB of retired apps and a 700 MB DB backup. <code>binaries.rs:394</code> still tells people to restart deleted <code>lf session serve</code>.</td>
+      <td>One bundle ID for two different apps. A promoted local build on Nov 21 (<code>superseded.switch-2a87…</code>) still collides with <code>Loopflow Dev.app</code> in Launch Services and TCC.</td>
+    </tr>
+    <tr>
+      <td><strong>Old builds draining after an upgrade</strong> — retired copies and pre-migration backups clear out once idle</td>
+      <td><code>lf holder run</code> (lives until last child exits) + <code>settle_migration_backups</code> (<code>install.rs:2566</code>) + <code>binaries.rs:394</code></td>
+      <td><strong>No</strong> <em>(separate outcome)</em></td>
+      <td>10 live holders (Nov 21–28) pin 1.6 GB of retired apps and a 700 MB DB backup. <code>binaries.rs:394</code> still tells people to restart removed <code>lf session serve</code>, and already-installed runs don't re-check backup pruning.</td>
     </tr>
   </tbody>
 </table>
 
 <h2>3. Biggest Mismatch &amp; Recommendation</h2>
 
-<p><strong>Biggest mismatch:</strong> The retired-bundle lifecycle has no single
-layout or single owner. The plan patches the pre-#2022 flat bug by adding a
-two-rename <code>nest.&lt;id&gt;</code> migration inside
-<code>converge_release_app</code> while keeping the <code>superseded.</code>
-folder name, unregistering Launch Services in the wrong order, duplicating
-cleanup in three functions, and skipping convergence completely when
-<code>lf install</code> sees the current build is already installed.</p>
+<p><strong>Biggest mismatch remaining in HEAD (<code>3a345ef2dc</code>):</strong>
+Commit <code>4401ef2b76</code> cleaned up retired-bundle layout and made
+<code>converge_release_app</code> run on already-installed builds, but stopped
+halfway on retiring and settling app bundles. <code>install.rs</code> still
+carries a dead <code>app_superseded</code> recovery branch in
+<code>commit_app_bundle</code>, still runs <code>settle_app_artifacts</code> over
+a <code>.noindex/promote.*</code> path that was already renamed away (and is
+already owned by <code>converge_release_app</code>), handles legacy
+<code>Concerto.app</code> differently across three functions, and skips
+<code>converge_release_app</code> in <code>recover_switch</code>'s settled
+branch.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Current code + <code>scratch/plan.md</code>:</strong></p>
+    <p><strong>Current HEAD (<code>3a345ef2dc</code>):</strong></p>
     <ul>
-      <li>New retirements still name slots <code>superseded.&lt;id&gt;/Loopflow.app</code>.</li>
-      <li>Flat slots do two renames through a new <code>nest.&lt;id&gt;</code> directory, then run <code>lsregister -u</code> only on the <em>new</em> nested path (leaving Launch Services' old flat entry behind).</li>
-      <li><code>settle_app_artifacts</code> and <code>activate_switch_targets</code> duplicate <code>lsregister -u</code> + <code>remove_retired_app</code> before <code>converge_release_app</code> runs.</li>
-      <li><code>promote_from_installation</code> returns early when already installed, skipping <code>converge_release_app</code>.</li>
-      <li><code>lsregister</code> inherits stderr, printing <code>-10814 from spotlight</code> for every retained copy.</li>
+      <li><code>PreparedArtifacts.app_superseded</code> + <code>AppPromotion.superseded</code> thread a fresh <code>switch-&lt;uuid&gt;</code> path into an unreachable <code>if superseded.exists() &amp;&amp; plan.target.exists()</code> branch; real recovery passes <code>None</code>.</li>
+      <li><code>settle_app_artifacts</code> calls <code>remove_retired_app</code> (full process enumeration) on <code>artifacts.app_source</code> (<code>.noindex/promote.*</code>, already moved to <code>target</code>) and fsyncs <code>.noindex</code> right before <code>converge_release_app</code> mutates it.</li>
+      <li>Legacy <code>Concerto.app</code> is settled with <code>lsregister -u</code> + fsync in <code>settle_app_artifacts</code>, without either in <code>recover_switch</code>, and also scanned in <code>earlier_release_installs</code>.</li>
+      <li><code>recover_switch</code> skips <code>converge_release_app</code> when recovering a switch already in <code>SwitchPhase::Settled</code>.</li>
     </ul>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Recommended model for this Task:</strong></p>
+    <p><strong>Finished single-owner model:</strong></p>
     <ul>
-      <li><strong>One layout, no <code>superseded.</code> word:</strong> retired bundles live at <code>.Loopflow.app.noindex/&lt;id&gt;/Loopflow.app</code> (opaque switch/uuid id). Nothing in the codebase reads <code>superseded.</code>.</li>
-      <li><strong>One-step migration of flat slots:</strong> in <code>converge_release_app</code>, call <code>lsregister -u</code> on a flat bundle <em>first</em>, then <code>mkdir &lt;new-id&gt;</code> + one atomic <code>rename(flat, &lt;new-id&gt;/Loopflow.app)</code>. No second rename, no <code>nest.</code> prefix.</li>
-      <li><strong>One owner, always converged:</strong> run <code>converge_release_app</code> on the already-installed path too, and let it own all <code>.noindex</code> retired-bundle unregister/removal instead of duplicating it in <code>settle_app_artifacts</code> and <code>activate_switch_targets</code>.</li>
-      <li><strong>Quiet Launch Services calls:</strong> capture <code>lsregister</code> output so benign <code>-10814</code> misses don't pollute install logs.</li>
+      <li><strong>One slot shape, no dead recovery field:</strong> drop <code>PreparedArtifacts.app_superseded</code>, <code>AppPromotion.superseded</code>, and the unreachable <code>superseded.exists()</code> branch. <code>commit_app_bundle</code> always parks the replaced app at <code>retired_app_path(plan.target, &amp;Uuid::new_v4().to_string())</code> — identical to <code>nest_retired_app</code>.</li>
+      <li><strong>One post-install app settler:</strong> drop <code>artifacts.app_source</code> from <code>settle_app_artifacts</code> (it is inside <code>.noindex</code>, owned by <code>converge_release_app</code>), and share one small helper for <code>legacy_app_target</code> between <code>promote_from_installation</code> and <code>recover_switch</code> (or pass <code>legacy_app</code> into <code>converge_release_app</code>).</li>
+      <li><strong>Every exit path converges:</strong> call <code>converge_release_app</code> on <code>recover_switch</code>'s <code>SwitchPhase::Settled</code> fast path too.</li>
     </ul>
   
   </div>
 </div>
 
 
-<h3>Code &amp; Plan Evidence</h3>
+<h3>Diff &amp; Code Evidence (HEAD <code>3a345ef2dc</code> vs <code>ef2e7c8d3c</code>)</h3>
 
-<p>The plan's two-rename <code>nest.&lt;id&gt;</code> dance and choice to keep
-<code>superseded.</code>:</p>
-<div class="lf-codeblock" data-path="scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scratch/plan.md:66-95</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,143 @@</td></tr>
-<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>- The two holders on this Machine were not renamed by hand; the next</td></tr>
-<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>  `lf install` carrying this change does it.</td></tr>
-<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>## Done when</td></tr>
-<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>- After `lf install`, every entry under `/Applications/.Loopflow.app.noindex/`</td></tr>
-<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>  holds a `Loopflow.app`, including slots whose processes are still running.</td></tr>
-<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>- A permission prompt raised by an agent in a session that predates the upgrade</td></tr>
-<tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td>  names Loopflow.</td></tr>
-<tr class="lf-add lf-code-row" data-line="75"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign">+</td><td>- Sessions in those slots keep running across the install.</td></tr>
-<tr class="lf-add lf-code-row" data-line="76"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign">+</td><td>- Idle slots, flat or nested, are still removed, and the `.noindex` container</td></tr>
-<tr class="lf-add lf-code-row" data-line="77"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign">+</td><td>  goes when the last one does.</td></tr>
-<tr class="lf-add lf-code-row" data-line="78"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="79"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign">+</td><td>## Acceptance check</td></tr>
-<tr class="lf-add lf-code-row" data-line="80"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="81"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign">+</td><td>Unit test beside `bundle_replacement_stops_desktop_and_preserves_a_live_session_helper`</td></tr>
-<tr class="lf-add lf-code-row" data-line="82"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign">+</td><td>(`install.rs:1746`), same `TestProcess` fixture: start a helper from</td></tr>
-<tr class="lf-add lf-code-row" data-line="83"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign">+</td><td>`Applications/.Loopflow.app.noindex/superseded.switch-legacy/Contents/MacOS/lf`,</td></tr>
-<tr class="lf-add lf-code-row" data-line="84"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign">+</td><td>run `converge_release_app`, then:</td></tr>
-<tr class="lf-add lf-code-row" data-line="85"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="86"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign">+</td><td>- the process is alive and its executable path now ends</td></tr>
-<tr class="lf-add lf-code-row" data-line="87"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign">+</td><td>  `superseded.switch-legacy/Loopflow.app/Contents/MacOS/lf`</td></tr>
-<tr class="lf-add lf-code-row" data-line="88"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign">+</td><td>- `superseded.switch-legacy/Contents` is gone</td></tr>
-<tr class="lf-add lf-code-row" data-line="89"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign">+</td><td>- kill it, converge again: the slot and `.Loopflow.app.noindex` are gone</td></tr>
-<tr class="lf-add lf-code-row" data-line="90"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>`cargo test -p loopflow --lib install::` (macOS; `running_app_processes` is a</td></tr>
-<tr class="lf-add lf-code-row" data-line="92"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign">+</td><td>stub elsewhere). `repeated_installs_leave_one_bundle_in_the_applications_folder`</td></tr>
-<tr class="lf-add lf-code-row" data-line="93"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign">+</td><td>keeps covering the idle flat entry.</td></tr>
-<tr class="lf-add lf-code-row" data-line="94"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign">+</td><td>## Demo</td></tr>
+<p>What <code>4401ef2b76</code> already built well — single-rename nesting in
+<code>converge_release_app</code> and convergence on the already-installed early
+return in <code>promote_from_installation</code>:</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:1340-1400</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1348,6 +1341,22 @@ fn settle_app_artifacts(artifacts: &amp;PreparedArtifacts) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1348" data-line="1341"><td class="lf-ln lf-ln-old">1348</td><td class="lf-ln lf-ln-new">1341</td><td class="lf-sign"> </td><td>// One release app for Launch Services</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1349" data-line="1342"><td class="lf-ln lf-ln-old">1349</td><td class="lf-ln lf-ln-new">1342</td><td class="lf-sign"> </td><td>// ---------------------------------------------------------------------------</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1350" data-line="1343"><td class="lf-ln lf-ln-old">1350</td><td class="lf-ln lf-ln-new">1343</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1344"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1344</td><td class="lf-sign">+</td><td>fn nest_retired_app(target: &amp;Path, flat: &amp;Path, registered: bool) -&gt; Result&lt;PathBuf&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1345"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1345</td><td class="lf-sign">+</td><td>    if registered {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1346"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1346</td><td class="lf-sign">+</td><td>        lsregister(&amp;[&quot;-u&quot;], flat);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1347"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1347</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1348"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1348</td><td class="lf-sign">+</td><td>    let nested = retired_app_path(target, &amp;Uuid::new_v4().to_string());</td></tr>
+<tr class="lf-add lf-code-row" data-line="1349"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1349</td><td class="lf-sign">+</td><td>    let slot = nested.parent().expect(&quot;retired app path has a slot&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1350</td><td class="lf-sign">+</td><td>    fs::create_dir(slot).with_context(|| format!(&quot;create {}&quot;, slot.display()))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1351</td><td class="lf-sign">+</td><td>    // One rename keeps the old bundle reachable until its final path exists.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1352</td><td class="lf-sign">+</td><td>    if let Err(error) = fs::rename(flat, &amp;nested) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1353"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1353</td><td class="lf-sign">+</td><td>        let _ = fs::remove_dir(slot);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1354</td><td class="lf-sign">+</td><td>        return Err(error)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1355"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1355</td><td class="lf-sign">+</td><td>            .with_context(|| format!(&quot;move {} to {}&quot;, flat.display(), nested.display()));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1356"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1356</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1357"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1357</td><td class="lf-sign">+</td><td>    Ok(nested)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1358"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1358</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1359"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1359</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1351" data-line="1360"><td class="lf-ln lf-ln-old">1351</td><td class="lf-ln lf-ln-new">1360</td><td class="lf-sign"> </td><td>/// Leave `target` the only release app Spotlight, Finder and `open -b` reach:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1352" data-line="1361"><td class="lf-ln lf-ln-old">1352</td><td class="lf-ln lf-ln-new">1361</td><td class="lf-sign"> </td><td>/// unregister old copies, remove those no process uses, then register `target`</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1353" data-line="1362"><td class="lf-ln lf-ln-old">1353</td><td class="lf-ln lf-ln-new">1362</td><td class="lf-sign"> </td><td>/// afresh. Callers settle the legacy target. Runs under the promotion lock with</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1363,12 +1372,25 @@ fn converge_release_app(target: &amp;Path) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1363" data-line="1372"><td class="lf-ln lf-ln-old">1363</td><td class="lf-ln lf-ln-new">1372</td><td class="lf-sign"> </td><td>    let mut scratch_slots = Vec::new();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1364" data-line="1373"><td class="lf-ln lf-ln-old">1364</td><td class="lf-ln lf-ln-new">1373</td><td class="lf-sign"> </td><td>    match fs::read_dir(&amp;scratch) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1365" data-line="1374"><td class="lf-ln lf-ln-old">1365</td><td class="lf-ln lf-ln-new">1374</td><td class="lf-sign"> </td><td>        Ok(entries) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1366"><td class="lf-ln lf-ln-old">1366</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            for entry in entries.filter_map(Result::ok) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1375"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1375</td><td class="lf-sign">+</td><td>            // Moving a flat bundle can add an entry to this directory.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1376"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1376</td><td class="lf-sign">+</td><td>            let entries: Vec&lt;_&gt; = entries.filter_map(Result::ok).collect();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1377"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1377</td><td class="lf-sign">+</td><td>            for entry in entries {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1367" data-line="1378"><td class="lf-ln lf-ln-old">1367</td><td class="lf-ln lf-ln-new">1378</td><td class="lf-sign"> </td><td>                let path = entry.path();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1368" data-line="1379"><td class="lf-ln lf-ln-old">1368</td><td class="lf-ln lf-ln-new">1379</td><td class="lf-sign"> </td><td>                let nested = path.join(bundle_name);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1369" data-line="1380"><td class="lf-ln lf-ln-old">1369</td><td class="lf-ln lf-ln-new">1380</td><td class="lf-sign"> </td><td>                if fs::symlink_metadata(&amp;nested).is_ok() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1370" data-line="1381"><td class="lf-ln lf-ln-old">1370</td><td class="lf-ln lf-ln-new">1381</td><td class="lf-sign"> </td><td>                    stale.push(nested);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1371" data-line="1382"><td class="lf-ln lf-ln-old">1371</td><td class="lf-ln lf-ln-new">1382</td><td class="lf-sign"> </td><td>                    scratch_slots.push(path);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1383"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1383</td><td class="lf-sign">+</td><td>                } else if entry.file_type().is_ok_and(|kind| kind.is_dir())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1384"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1384</td><td class="lf-sign">+</td><td>                    &amp;&amp; path.join(&quot;Contents&quot;).is_dir()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1385"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1385</td><td class="lf-sign">+</td><td>                    &amp;&amp; !entry.file_name().to_string_lossy().starts_with(&quot;promote.&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1386"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1386</td><td class="lf-sign">+</td><td>                {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1387"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1387</td><td class="lf-sign">+</td><td>                    match nest_retired_app(target, &amp;path, registered) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1388"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1388</td><td class="lf-sign">+</td><td>                        Ok(app) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1389"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1389</td><td class="lf-sign">+</td><td>                            scratch_slots.extend(app.parent().map(Path::to_path_buf));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1390"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1390</td><td class="lf-sign">+</td><td>                            stale.push(app);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1391"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1391</td><td class="lf-sign">+</td><td>                        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1392"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1392</td><td class="lf-sign">+</td><td>                        Err(error) =&gt; tracing::warn!(%error, &quot;retired app could not be moved&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1393"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1393</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1372" data-line="1394"><td class="lf-ln lf-ln-old">1372</td><td class="lf-ln lf-ln-new">1394</td><td class="lf-sign"> </td><td>                } else if path.is_dir() &amp;&amp; fs::symlink_metadata(path.join(&quot;Contents&quot;)).is_err() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1373" data-line="1395"><td class="lf-ln lf-ln-old">1373</td><td class="lf-ln lf-ln-new">1395</td><td class="lf-sign"> </td><td>                    scratch_slots.push(path);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1374" data-line="1396"><td class="lf-ln lf-ln-old">1374</td><td class="lf-ln lf-ln-new">1396</td><td class="lf-sign"> </td><td>                } else {</td></tr>
 </tbody></table></div></div>
-
-<p><code>retired_app_path</code> and <code>converge_release_app</code> in
-<code>install.rs</code> — notice that nothing inspects the <code>superseded.</code>
-prefix, and <code>is_retired_app_helper</code> checks only
-<code>.&lt;App&gt;.noindex</code>:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:1208-1223</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1208"><td class="lf-ln lf-ln-single">1208</td><td>/// Where promotion stages and retires bundles for `target`: one hidden</td></tr>
-<tr class="lf-code-row" data-line="1209"><td class="lf-ln lf-ln-single">1209</td><td>/// `.noindex` directory beside it, so a commit stays a same-volume rename while</td></tr>
-<tr class="lf-code-row" data-line="1210"><td class="lf-ln lf-ln-single">1210</td><td>/// Spotlight never indexes the copies. Retired bundles keep their `.app` name</td></tr>
-<tr class="lf-code-row" data-line="1211"><td class="lf-ln lf-ln-single">1211</td><td>/// inside a per-switch subdirectory (`superseded.&lt;id&gt;/Loopflow.app`) so macOS</td></tr>
-<tr class="lf-code-row" data-line="1212"><td class="lf-ln lf-ln-single">1212</td><td>/// displays &quot;Loopflow&quot; rather than `superseded.switch-*` in TCC prompts while</td></tr>
-<tr class="lf-code-row" data-line="1213"><td class="lf-ln lf-ln-single">1213</td><td>/// older processes finish.</td></tr>
-<tr class="lf-code-row" data-line="1214"><td class="lf-ln lf-ln-single">1214</td><td>fn install_scratch(target: &amp;Path) -&gt; PathBuf {</td></tr>
-<tr class="lf-code-row" data-line="1215"><td class="lf-ln lf-ln-single">1215</td><td>    target.with_file_name(format!(&quot;.{}.noindex&quot;, app_bundle_name(target)))</td></tr>
-<tr class="lf-code-row" data-line="1216"><td class="lf-ln lf-ln-single">1216</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="1217"><td class="lf-ln lf-ln-single">1217</td><td></td></tr>
-<tr class="lf-code-row" data-line="1218"><td class="lf-ln lf-ln-single">1218</td><td>fn retired_app_path(target: &amp;Path, slot: &amp;str) -&gt; PathBuf {</td></tr>
-<tr class="lf-code-row" data-line="1219"><td class="lf-ln lf-ln-single">1219</td><td>    install_scratch(target)</td></tr>
-<tr class="lf-code-row" data-line="1220"><td class="lf-ln lf-ln-single">1220</td><td>        .join(slot)</td></tr>
-<tr class="lf-code-row" data-line="1221"><td class="lf-ln lf-ln-single">1221</td><td>        .join(app_bundle_name(target))</td></tr>
-<tr class="lf-code-row" data-line="1222"><td class="lf-ln lf-ln-single">1222</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="1223"><td class="lf-ln lf-ln-single">1223</td><td></td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:1351-1400</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1351"><td class="lf-ln lf-ln-single">1351</td><td>/// Leave `target` the only release app Spotlight, Finder and `open -b` reach:</td></tr>
-<tr class="lf-code-row" data-line="1352"><td class="lf-ln lf-ln-single">1352</td><td>/// unregister old copies, remove those no process uses, then register `target`</td></tr>
-<tr class="lf-code-row" data-line="1353"><td class="lf-ln lf-ln-single">1353</td><td>/// afresh. Callers settle the legacy target. Runs under the promotion lock with</td></tr>
-<tr class="lf-code-row" data-line="1354"><td class="lf-ln lf-ln-single">1354</td><td>/// no switch in flight; the install is already committed, so failures are logged.</td></tr>
-<tr class="lf-code-row" data-line="1355"><td class="lf-ln lf-ln-single">1355</td><td>fn converge_release_app(target: &amp;Path) {</td></tr>
-<tr class="lf-code-row" data-line="1356"><td class="lf-ln lf-ln-single">1356</td><td>    let registered = in_applications_folder(target);</td></tr>
-<tr class="lf-code-row" data-line="1357"><td class="lf-ln lf-ln-single">1357</td><td>    let mut stale = sibling_promotion_copies(target);</td></tr>
-<tr class="lf-code-row" data-line="1358"><td class="lf-ln lf-ln-single">1358</td><td>    if registered {</td></tr>
-<tr class="lf-code-row" data-line="1359"><td class="lf-ln lf-ln-single">1359</td><td>        stale.extend(earlier_release_installs(target));</td></tr>
-<tr class="lf-code-row" data-line="1360"><td class="lf-ln lf-ln-single">1360</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1361"><td class="lf-ln lf-ln-single">1361</td><td>    let scratch = install_scratch(target);</td></tr>
-<tr class="lf-code-row" data-line="1362"><td class="lf-ln lf-ln-single">1362</td><td>    let bundle_name = app_bundle_name(target);</td></tr>
-<tr class="lf-code-row" data-line="1363"><td class="lf-ln lf-ln-single">1363</td><td>    let mut scratch_slots = Vec::new();</td></tr>
-<tr class="lf-code-row" data-line="1364"><td class="lf-ln lf-ln-single">1364</td><td>    match fs::read_dir(&amp;scratch) {</td></tr>
-<tr class="lf-code-row" data-line="1365"><td class="lf-ln lf-ln-single">1365</td><td>        Ok(entries) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1366"><td class="lf-ln lf-ln-single">1366</td><td>            for entry in entries.filter_map(Result::ok) {</td></tr>
-<tr class="lf-code-row" data-line="1367"><td class="lf-ln lf-ln-single">1367</td><td>                let path = entry.path();</td></tr>
-<tr class="lf-code-row" data-line="1368"><td class="lf-ln lf-ln-single">1368</td><td>                let nested = path.join(bundle_name);</td></tr>
-<tr class="lf-code-row" data-line="1369"><td class="lf-ln lf-ln-single">1369</td><td>                if fs::symlink_metadata(&amp;nested).is_ok() {</td></tr>
-<tr class="lf-code-row" data-line="1370"><td class="lf-ln lf-ln-single">1370</td><td>                    stale.push(nested);</td></tr>
-<tr class="lf-code-row" data-line="1371"><td class="lf-ln lf-ln-single">1371</td><td>                    scratch_slots.push(path);</td></tr>
-<tr class="lf-code-row" data-line="1372"><td class="lf-ln lf-ln-single">1372</td><td>                } else if path.is_dir() &amp;&amp; fs::symlink_metadata(path.join(&quot;Contents&quot;)).is_err() {</td></tr>
-<tr class="lf-code-row" data-line="1373"><td class="lf-ln lf-ln-single">1373</td><td>                    scratch_slots.push(path);</td></tr>
-<tr class="lf-code-row" data-line="1374"><td class="lf-ln lf-ln-single">1374</td><td>                } else {</td></tr>
-<tr class="lf-code-row" data-line="1375"><td class="lf-ln lf-ln-single">1375</td><td>                    stale.push(path);</td></tr>
-<tr class="lf-code-row" data-line="1376"><td class="lf-ln lf-ln-single">1376</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="1377"><td class="lf-ln lf-ln-single">1377</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1378"><td class="lf-ln lf-ln-single">1378</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1379"><td class="lf-ln lf-ln-single">1379</td><td>        Err(error) if error.kind() == std::io::ErrorKind::NotFound =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="1380"><td class="lf-ln lf-ln-single">1380</td><td>        Err(error) =&gt; tracing::warn!(%error, &quot;superseded app copies could not be read&quot;),</td></tr>
-<tr class="lf-code-row" data-line="1381"><td class="lf-ln lf-ln-single">1381</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1382"><td class="lf-ln lf-ln-single">1382</td><td>    if registered {</td></tr>
-<tr class="lf-code-row" data-line="1383"><td class="lf-ln lf-ln-single">1383</td><td>        for app in &amp;stale {</td></tr>
-<tr class="lf-code-row" data-line="1384"><td class="lf-ln lf-ln-single">1384</td><td>            lsregister(&amp;[&quot;-u&quot;], app);</td></tr>
-<tr class="lf-code-row" data-line="1385"><td class="lf-ln lf-ln-single">1385</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1386"><td class="lf-ln lf-ln-single">1386</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1387"><td class="lf-ln lf-ln-single">1387</td><td>    for app in stale {</td></tr>
-<tr class="lf-code-row" data-line="1388"><td class="lf-ln lf-ln-single">1388</td><td>        if let Err(error) = remove_retired_app(&amp;app) {</td></tr>
-<tr class="lf-code-row" data-line="1389"><td class="lf-ln lf-ln-single">1389</td><td>            tracing::warn!(%error, &quot;superseded app was not removed&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1390"><td class="lf-ln lf-ln-single">1390</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1391"><td class="lf-ln lf-ln-single">1391</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1392"><td class="lf-ln lf-ln-single">1392</td><td>    for slot in scratch_slots {</td></tr>
-<tr class="lf-code-row" data-line="1393"><td class="lf-ln lf-ln-single">1393</td><td>        let _ = fs::remove_dir(slot);</td></tr>
-<tr class="lf-code-row" data-line="1394"><td class="lf-ln lf-ln-single">1394</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1395"><td class="lf-ln lf-ln-single">1395</td><td>    // Remove the container only once every retained image has exited.</td></tr>
-<tr class="lf-code-row" data-line="1396"><td class="lf-ln lf-ln-single">1396</td><td>    let _ = fs::remove_dir(&amp;scratch);</td></tr>
-<tr class="lf-code-row" data-line="1397"><td class="lf-ln lf-ln-single">1397</td><td>    if registered &amp;&amp; target.exists() {</td></tr>
-<tr class="lf-code-row" data-line="1398"><td class="lf-ln lf-ln-single">1398</td><td>        lsregister(&amp;[&quot;-f&quot;], target);</td></tr>
-<tr class="lf-code-row" data-line="1399"><td class="lf-ln lf-ln-single">1399</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1400"><td class="lf-ln lf-ln-single">1400</td><td>}</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/installation.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/installation.rs:797-824</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="797"><td class="lf-ln lf-ln-single">797</td><td>/// `&lt;App&gt;.app/Contents/MacOS/lf`, excluding retired bundles parked under</td></tr>
-<tr class="lf-code-row" data-line="798"><td class="lf-ln lf-ln-single">798</td><td>/// `.&lt;App&gt;.noindex/&lt;slot&gt;/&lt;App&gt;`.</td></tr>
-<tr class="lf-code-row" data-line="799"><td class="lf-ln lf-ln-single">799</td><td>pub fn is_app_helper(path: &amp;Path) -&gt; bool {</td></tr>
-<tr class="lf-code-row" data-line="800"><td class="lf-ln lf-ln-single">800</td><td>    let tail: Vec&lt;_&gt; = path</td></tr>
-<tr class="lf-code-row" data-line="801"><td class="lf-ln lf-ln-single">801</td><td>        .iter()</td></tr>
-<tr class="lf-code-row" data-line="802"><td class="lf-ln lf-ln-single">802</td><td>        .rev()</td></tr>
-<tr class="lf-code-row" data-line="803"><td class="lf-ln lf-ln-single">803</td><td>        .take(4)</td></tr>
-<tr class="lf-code-row" data-line="804"><td class="lf-ln lf-ln-single">804</td><td>        .map(|name| name.to_str())</td></tr>
-<tr class="lf-code-row" data-line="805"><td class="lf-ln lf-ln-single">805</td><td>        .collect();</td></tr>
-<tr class="lf-code-row" data-line="806"><td class="lf-ln lf-ln-single">806</td><td>    matches!(tail[..], [Some(&quot;lf&quot;), Some(&quot;MacOS&quot;), Some(&quot;Contents&quot;), Some(bundle)] if bundle.ends_with(&quot;.app&quot;))</td></tr>
-<tr class="lf-code-row" data-line="807"><td class="lf-ln lf-ln-single">807</td><td>        &amp;&amp; !is_retired_app_helper(path)</td></tr>
-<tr class="lf-code-row" data-line="808"><td class="lf-ln lf-ln-single">808</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="809"><td class="lf-ln lf-ln-single">809</td><td></td></tr>
-<tr class="lf-code-row" data-line="810"><td class="lf-ln lf-ln-single">810</td><td>fn is_retired_app_helper(path: &amp;Path) -&gt; bool {</td></tr>
-<tr class="lf-code-row" data-line="811"><td class="lf-ln lf-ln-single">811</td><td>    let Some(bundle) = path.ancestors().nth(3) else {</td></tr>
-<tr class="lf-code-row" data-line="812"><td class="lf-ln lf-ln-single">812</td><td>        return false;</td></tr>
-<tr class="lf-code-row" data-line="813"><td class="lf-ln lf-ln-single">813</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="814"><td class="lf-ln lf-ln-single">814</td><td>    let Some(bundle_name) = bundle.file_name().and_then(|name| name.to_str()) else {</td></tr>
-<tr class="lf-code-row" data-line="815"><td class="lf-ln lf-ln-single">815</td><td>        return false;</td></tr>
-<tr class="lf-code-row" data-line="816"><td class="lf-ln lf-ln-single">816</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="817"><td class="lf-ln lf-ln-single">817</td><td>    let scratch_name = format!(&quot;.{bundle_name}.noindex&quot;);</td></tr>
-<tr class="lf-code-row" data-line="818"><td class="lf-ln lf-ln-single">818</td><td>    bundle</td></tr>
-<tr class="lf-code-row" data-line="819"><td class="lf-ln lf-ln-single">819</td><td>        .parent()</td></tr>
-<tr class="lf-code-row" data-line="820"><td class="lf-ln lf-ln-single">820</td><td>        .and_then(Path::parent)</td></tr>
-<tr class="lf-code-row" data-line="821"><td class="lf-ln lf-ln-single">821</td><td>        .and_then(Path::file_name)</td></tr>
-<tr class="lf-code-row" data-line="822"><td class="lf-ln lf-ln-single">822</td><td>        .and_then(|name| name.to_str())</td></tr>
-<tr class="lf-code-row" data-line="823"><td class="lf-ln lf-ln-single">823</td><td>        == Some(scratch_name.as_str())</td></tr>
-<tr class="lf-code-row" data-line="824"><td class="lf-ln lf-ln-single">824</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:2886-2898</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -2836,6 +2888,9 @@ fn promote_from_installation(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2836" data-line="2888"><td class="lf-ln lf-ln-old">2836</td><td class="lf-ln lf-ln-new">2888</td><td class="lf-sign"> </td><td>                &amp;store_path,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2837" data-line="2889"><td class="lf-ln lf-ln-old">2837</td><td class="lf-ln lf-ln-new">2889</td><td class="lf-sign"> </td><td>            )?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2838" data-line="2890"><td class="lf-ln lf-ln-old">2838</td><td class="lf-ln lf-ln-new">2890</td><td class="lf-sign"> </td><td>        {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2891"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2891</td><td class="lf-sign">+</td><td>            if let Some(app) = artifacts.app_target {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2892"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2892</td><td class="lf-sign">+</td><td>                converge_release_app(app);</td></tr>
+<tr class="lf-add lf-code-row" data-line="2893"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2893</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2839" data-line="2894"><td class="lf-ln lf-ln-old">2839</td><td class="lf-ln lf-ln-new">2894</td><td class="lf-sign"> </td><td>            println!(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2840" data-line="2895"><td class="lf-ln lf-ln-old">2840</td><td class="lf-ln lf-ln-new">2895</td><td class="lf-sign"> </td><td>                &quot;{} is already installed (store {})&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2841" data-line="2896"><td class="lf-ln lf-ln-old">2841</td><td class="lf-ln lf-ln-new">2896</td><td class="lf-sign"> </td><td>                preview.candidate.display_version(),</td></tr>
 </tbody></table></div></div>
 
-<p>The already-installed early return in <code>promote_from_installation</code>
-that skips <code>converge_release_app</code> completely:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:2828-2846</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2828"><td class="lf-ln lf-ln-single">2828</td><td>    if let Some(prior) = &amp;prior {</td></tr>
-<tr class="lf-code-row" data-line="2829"><td class="lf-ln lf-ln-single">2829</td><td>        if matches!(preview.verdict, Verdict::Promote)</td></tr>
-<tr class="lf-code-row" data-line="2830"><td class="lf-ln lf-ln-single">2830</td><td>            &amp;&amp; active_install_matches_candidate(</td></tr>
-<tr class="lf-code-row" data-line="2831"><td class="lf-ln lf-ln-single">2831</td><td>                &amp;root,</td></tr>
-<tr class="lf-code-row" data-line="2832"><td class="lf-ln lf-ln-single">2832</td><td>                prior,</td></tr>
-<tr class="lf-code-row" data-line="2833"><td class="lf-ln lf-ln-single">2833</td><td>                &amp;artifacts,</td></tr>
-<tr class="lf-code-row" data-line="2834"><td class="lf-ln lf-ln-single">2834</td><td>                candidate_binary,</td></tr>
-<tr class="lf-code-row" data-line="2835"><td class="lf-ln lf-ln-single">2835</td><td>                &amp;preview.candidate,</td></tr>
-<tr class="lf-code-row" data-line="2836"><td class="lf-ln lf-ln-single">2836</td><td>                &amp;store_path,</td></tr>
-<tr class="lf-code-row" data-line="2837"><td class="lf-ln lf-ln-single">2837</td><td>            )?</td></tr>
-<tr class="lf-code-row" data-line="2838"><td class="lf-ln lf-ln-single">2838</td><td>        {</td></tr>
-<tr class="lf-code-row" data-line="2839"><td class="lf-ln lf-ln-single">2839</td><td>            println!(</td></tr>
-<tr class="lf-code-row" data-line="2840"><td class="lf-ln lf-ln-single">2840</td><td>                &quot;{} is already installed (store {})&quot;,</td></tr>
-<tr class="lf-code-row" data-line="2841"><td class="lf-ln lf-ln-single">2841</td><td>                preview.candidate.display_version(),</td></tr>
-<tr class="lf-code-row" data-line="2842"><td class="lf-ln lf-ln-single">2842</td><td>                prior.selection.store.display()</td></tr>
-<tr class="lf-code-row" data-line="2843"><td class="lf-ln lf-ln-single">2843</td><td>            );</td></tr>
-<tr class="lf-code-row" data-line="2844"><td class="lf-ln lf-ln-single">2844</td><td>            return Ok(None);</td></tr>
-<tr class="lf-code-row" data-line="2845"><td class="lf-ln lf-ln-single">2845</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="2846"><td class="lf-ln lf-ln-single">2846</td><td>    }</td></tr>
+<p>The remaining split ownership in <code>install.rs</code> — dead
+<code>superseded.exists()</code> branch in <code>commit_app_bundle</code>,
+<code>settle_app_artifacts</code> still running on <code>artifacts.app_source</code>
+(the moved <code>.noindex/promote.*</code> staging path), and
+<code>recover_switch</code> skipping convergence on its settled fast path:</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:1247-1266</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1251,21 +1247,19 @@ fn stage_app_bundle(plan: &amp;AppPromotion&lt;&#39;_&gt;) -&gt; Result&lt;PathBuf&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1251" data-line="1247"><td class="lf-ln lf-ln-old">1251</td><td class="lf-ln lf-ln-new">1247</td><td class="lf-sign"> </td><td>/// Commit a fully staged app by rename. The old app first moves to a unique</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1252" data-line="1248"><td class="lf-ln lf-ln-old">1252</td><td class="lf-ln lf-ln-new">1248</td><td class="lf-sign"> </td><td>/// sidecar; a failed staged rename restores it, while a crash leaves either the</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1253" data-line="1249"><td class="lf-ln lf-ln-old">1253</td><td class="lf-ln lf-ln-new">1249</td><td class="lf-sign"> </td><td>/// old target or the sidecar recoverable and never a partially copied bundle.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1254"><td class="lf-ln lf-ln-old">1254</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn commit_app_bundle(staged: &amp;Path, plan: &amp;AppPromotion&lt;&#39;_&gt;) -&gt; Result&lt;Option&lt;PathBuf&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1250"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1250</td><td class="lf-sign">+</td><td>fn commit_app_bundle(staged: &amp;Path, plan: &amp;AppPromotion&lt;&#39;_&gt;) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1255" data-line="1251"><td class="lf-ln lf-ln-old">1255</td><td class="lf-ln lf-ln-new">1251</td><td class="lf-sign"> </td><td>    let parent = plan.target.parent().unwrap_or_else(|| Path::new(&quot;.&quot;));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1256" data-line="1252"><td class="lf-ln lf-ln-old">1256</td><td class="lf-ln lf-ln-new">1252</td><td class="lf-sign"> </td><td>    let superseded = match plan.superseded {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1257" data-line="1253"><td class="lf-ln lf-ln-old">1257</td><td class="lf-ln lf-ln-new">1253</td><td class="lf-sign"> </td><td>        Some(superseded) =&gt; superseded.to_path_buf(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1258" data-line="1254"><td class="lf-ln lf-ln-old">1258</td><td class="lf-ln lf-ln-new">1254</td><td class="lf-sign"> </td><td>        None =&gt; retired_app_path(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1259" data-line="1255"><td class="lf-ln lf-ln-old">1259</td><td class="lf-ln lf-ln-new">1255</td><td class="lf-sign"> </td><td>            plan.target,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1260"><td class="lf-ln lf-ln-old">1260</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &amp;format!(&quot;superseded.{}-{}&quot;, std::process::id(), Uuid::new_v4()),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1256"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1256</td><td class="lf-sign">+</td><td>            &amp;format!(&quot;{}-{}&quot;, std::process::id(), Uuid::new_v4()),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1261" data-line="1257"><td class="lf-ln lf-ln-old">1261</td><td class="lf-ln lf-ln-new">1257</td><td class="lf-sign"> </td><td>        ),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1262" data-line="1258"><td class="lf-ln lf-ln-old">1262</td><td class="lf-ln lf-ln-new">1258</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1263"><td class="lf-ln lf-ln-old">1263</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let had_superseded = superseded.exists();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1264"><td class="lf-ln lf-ln-old">1264</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if had_superseded &amp;&amp; plan.target.exists() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1259"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1259</td><td class="lf-sign">+</td><td>    if superseded.exists() &amp;&amp; plan.target.exists() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1265" data-line="1260"><td class="lf-ln lf-ln-old">1265</td><td class="lf-ln lf-ln-new">1260</td><td class="lf-sign"> </td><td>        validate_staged_app_helper(plan.target, plan.expected_candidate, plan.expected_verdict)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1266" data-line="1261"><td class="lf-ln lf-ln-old">1266</td><td class="lf-ln lf-ln-new">1261</td><td class="lf-sign"> </td><td>            .context(&quot;validate already-activated app during install-switch recovery&quot;)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1262"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1262</td><td class="lf-sign">+</td><td>        return remove_path(staged);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1269" data-line="1263"><td class="lf-ln lf-ln-old">1269</td><td class="lf-ln lf-ln-new">1263</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1270" data-line="1264"><td class="lf-ln lf-ln-old">1270</td><td class="lf-ln lf-ln-new">1264</td><td class="lf-sign"> </td><td>    let had_target = fs::symlink_metadata(plan.target).is_ok();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1271" data-line="1265"><td class="lf-ln lf-ln-old">1271</td><td class="lf-ln lf-ln-new">1265</td><td class="lf-sign"> </td><td>    if had_target {</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:1315-1338</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1325,7 +1319,6 @@ fn settle_app_artifacts(artifacts: &amp;PreparedArtifacts) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1325" data-line="1319"><td class="lf-ln lf-ln-old">1325</td><td class="lf-ln lf-ln-new">1319</td><td class="lf-sign"> </td><td>        .is_some_and(in_applications_folder);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1326" data-line="1320"><td class="lf-ln lf-ln-old">1326</td><td class="lf-ln lf-ln-new">1320</td><td class="lf-sign"> </td><td>    for path in [</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1327" data-line="1321"><td class="lf-ln lf-ln-old">1327</td><td class="lf-ln lf-ln-new">1321</td><td class="lf-sign"> </td><td>        artifacts.app_source.as_deref(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1328"><td class="lf-ln lf-ln-old">1328</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        artifacts.app_superseded.as_deref(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1329" data-line="1322"><td class="lf-ln lf-ln-old">1329</td><td class="lf-ln lf-ln-new">1322</td><td class="lf-sign"> </td><td>        artifacts.legacy_app_target.as_deref(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1330" data-line="1323"><td class="lf-ln lf-ln-old">1330</td><td class="lf-ln lf-ln-new">1323</td><td class="lf-sign"> </td><td>    ]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1331" data-line="1324"><td class="lf-ln lf-ln-old">1331</td><td class="lf-ln lf-ln-new">1324</td><td class="lf-sign"> </td><td>    .into_iter()</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:2715-2725</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="2715"><td class="lf-ln lf-ln-single">2715</td><td>    if receipt.phase == loopflow_execution::installation::SwitchPhase::Settled</td></tr>
+<tr class="lf-code-row" data-line="2716"><td class="lf-ln lf-ln-single">2716</td><td>        &amp;&amp; receipt.active_selection_committed</td></tr>
+<tr class="lf-code-row" data-line="2717"><td class="lf-ln lf-ln-single">2717</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="2718"><td class="lf-ln lf-ln-single">2718</td><td>        let active = active_install_from_switch(&amp;receipt);</td></tr>
+<tr class="lf-code-row" data-line="2719"><td class="lf-ln lf-ln-single">2719</td><td>        loopflow_execution::installation::settle_switch(&amp;root, &amp;receipt, &amp;active)?;</td></tr>
+<tr class="lf-code-row" data-line="2720"><td class="lf-ln lf-ln-single">2720</td><td>        prune_superseded_artifacts(&amp;root, &amp;lf_bin_dir(), &amp;active);</td></tr>
+<tr class="lf-code-row" data-line="2721"><td class="lf-ln lf-ln-single">2721</td><td>        drop(lock);</td></tr>
+<tr class="lf-code-row" data-line="2722"><td class="lf-ln lf-ln-single">2722</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="2723"><td class="lf-ln lf-ln-single">2723</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="2724"><td class="lf-ln lf-ln-single">2724</td><td></td></tr>
+<tr class="lf-code-row" data-line="2725"><td class="lf-ln lf-ln-single">2725</td><td>    if !receipt.target_store_advance_started {</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:2781-2792</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="2781"><td class="lf-ln lf-ln-single">2781</td><td>    let active = active_install_from_switch(&amp;receipt);</td></tr>
+<tr class="lf-code-row" data-line="2782"><td class="lf-ln lf-ln-single">2782</td><td>    settle_switch(&amp;root, &amp;mut receipt, &amp;active)?;</td></tr>
+<tr class="lf-code-row" data-line="2783"><td class="lf-ln lf-ln-single">2783</td><td>    resume_switch_app(&amp;receipt)?;</td></tr>
+<tr class="lf-code-row" data-line="2784"><td class="lf-ln lf-ln-single">2784</td><td>    if let Some(legacy) = receipt.activation.legacy_app.as_deref() {</td></tr>
+<tr class="lf-code-row" data-line="2785"><td class="lf-ln lf-ln-single">2785</td><td>        remove_retired_app(legacy)?;</td></tr>
+<tr class="lf-code-row" data-line="2786"><td class="lf-ln lf-ln-single">2786</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="2787"><td class="lf-ln lf-ln-single">2787</td><td>    if let Some(target) = receipt.activation.app.as_deref() {</td></tr>
+<tr class="lf-code-row" data-line="2788"><td class="lf-ln lf-ln-single">2788</td><td>        converge_release_app(target);</td></tr>
+<tr class="lf-code-row" data-line="2789"><td class="lf-ln lf-ln-single">2789</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="2790"><td class="lf-ln lf-ln-single">2790</td><td>    drop(lock);</td></tr>
+<tr class="lf-code-row" data-line="2791"><td class="lf-ln lf-ln-single">2791</td><td>    Ok(())</td></tr>
+<tr class="lf-code-row" data-line="2792"><td class="lf-ln lf-ln-single">2792</td><td>}</td></tr>
 </tbody></table></div></div>
 
-<p>Where <code>com.loopflow.mac.dev</code> is defined for both local builds and
-<code>Loopflow Dev.app</code>:</p>
+<p>Separate outcome — where <code>com.loopflow.mac.dev</code> is shared by
+<code>scripts/install.py local</code> and <code>Loopflow Dev.app</code>:</p>
 <div class="lf-codeblock" data-path="scripts/bundle_version.py"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scripts/bundle_version.py:12-15</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td># The installed app&#39;s identity. Source and every other build carry</td></tr>
 <tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td># `com.loopflow.mac.dev`, so Launch Services never mistakes one for it.</td></tr>
@@ -1215,25 +1211,31 @@ that skips <code>converge_release_app</code> completely:</p>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Use a single-step opaque rename for flat slots and drop the superseded. prefix</span>
+    <span class="lf-decision-title">Remove dead app_superseded path and finish unifying post-install app settlement</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>What changes:</strong> In <code>converge_release_app</code>,
-  unregister any flat bundle with <code>lsregister -u</code> <em>before</em>
-  moving it, then move it in one rename into
-  <code>.Loopflow.app.noindex/&lt;id&gt;/Loopflow.app</code>. Use
-  <code>&lt;id&gt;/Loopflow.app</code> (e.g. <code>switch-&lt;uuid&gt;/Loopflow.app</code>)
-  for new retirements too.</p>
-  <p><strong>Passed over:</strong> The plan's two-rename <code>nest.&lt;id&gt;</code>
-  dance keeping <code>superseded.</code>. Nothing in the repo parses the
-  <code>superseded.</code> prefix (verified across Rust, Swift, Python, and
-  shell), so step 2 adds a transient layout for zero benefit and leaves an
-  internal word in OS-visible paths.</p>
-  <p><strong>Reversibility:</strong> Fully reversible — slot names inside
-  <code>.Loopflow.app.noindex/</code> are never persisted past a switch.</p>
+  <p><strong>What changes:</strong> Delete <code>PreparedArtifacts.app_superseded</code>,
+  <code>AppPromotion.superseded</code>, and the unreachable
+  <code>if superseded.exists() &amp;&amp; plan.target.exists()</code> branch in
+  <code>commit_app_bundle</code> (making all retired slots use a uniform
+  <code>&lt;uuid&gt;/Loopflow.app</code> name). Drop
+  <code>artifacts.app_source</code> from <code>settle_app_artifacts</code> (it
+  lives in <code>.noindex</code>, already moved by <code>commit_app_bundle</code>
+  and owned by <code>converge_release_app</code>), unify
+  <code>legacy_app_target</code> handling between
+  <code>promote_from_installation</code> and <code>recover_switch</code>, and
+  call <code>converge_release_app</code> in <code>recover_switch</code>'s
+  <code>SwitchPhase::Settled</code> fast path (<code>install.rs:2715</code>).</p>
+  <p><strong>Passed over:</strong> Leaving <code>4401ef2b76</code> as-is. It
+  works functionally for the flat-bundle bug, but leaves an unreachable recovery
+  branch, a wasted process scan per install, and three inconsistent cleanup
+  paths in the same file this PR already touches.</p>
+  <p><strong>Reversibility:</strong> Fully reversible — internal to
+  <code>install.rs</code>; nothing on disk stores <code>PreparedArtifacts</code>
+  or parses retired slot names.</p>
 </div>
-  <div data-choice="f1" data-label="Use a single-step opaque rename for flat slots and drop the superseded. prefix">
+  <div data-choice="f1" data-label="Remove dead app_superseded path and finish unifying post-install app settlement">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1243,25 +1245,21 @@ that skips <code>converge_release_app</code> completely:</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Run converge_release_app on already-installed builds and remove duplicate .noindex cleanup</span>
+    <span class="lf-decision-title">Observe one live macOS permission popup from a nested slot before closing LOO-1128</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>What changes:</strong> Call <code>converge_release_app</code> before
-  returning early in <code>promote_from_installation</code> when
-  <code>active_install_matches_candidate</code> is true (still under the
-  exclusive promotion lock). Drop duplicate <code>lsregister -u</code> +
-  <code>remove_retired_app</code> calls on retired bundles in
-  <code>settle_app_artifacts</code> and <code>activate_switch_targets</code>
-  where <code>converge_release_app</code> runs immediately afterward, and capture
-  <code>lsregister</code> stderr so already-unregistered bundles don't emit
-  <code>-10814 from spotlight</code>.</p>
-  <p><strong>Why it matters:</strong> Today's 09:00 refresh skipped convergence
-  entirely because the Machine was already up to date. Making
-  <code>lf install</code> always converge means re-running it cleans up idle or
-  flat retired bundles immediately instead of waiting for the next commit.</p>
+  <p><strong>What is still unverified:</strong> Unit tests confirm live helpers
+  stay alive and follow the single-rename move via <code>proc_pidpath</code>,
+  and <code>lsregister -dump</code> / <code>mdls</code> /
+  <code>NSFileManager.displayName(atPath:)</code> all report
+  <code>Loopflow</code> for nested slots and <code>superseded.switch-…</code>
+  for the two flat slots. Neither #2022 nor this branch has yet triggered an
+  actual on-screen TCC permission dialog from a running nested holder (e.g.
+  pid 2409 after installing this build). Running the Demo check on this Mac
+  closes that last assumption.</p>
 </div>
-  <div data-choice="f2" data-label="Run converge_release_app on already-installed builds and remove duplicate .noindex cleanup">
+  <div data-choice="f2" data-label="Observe one live macOS permission popup from a nested slot before closing LOO-1128">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1271,20 +1269,23 @@ that skips <code>converge_release_app</code> completely:</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Verify one live macOS permission popup from a nested slot before shipping</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Keep com.loopflow.mac.dev out of /Applications/Loopflow.app</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>What is unverified:</strong> Neither #2022 nor
-  <code>scratch/plan.md</code> observed an actual on-screen Apple permission
-  prompt raised by a nested <code>.noindex/&lt;slot&gt;/Loopflow.app</code>
-  process. We confirmed <code>LSCopyDisplayNameForURL</code>,
-  <code>NSURLLocalizedNameKey</code>, and <code>mdls</code> all return
-  <code>"Loopflow"</code> for nested slots and <code>"superseded.switch-…"</code>
-  for both flat slots — strong evidence, but one real on-screen prompt from a
-  nested holder confirms TCC agrees before closing LOO-1128.</p>
+  <p><strong>Separate outcome:</strong> <code>scripts/install.py local</code>
+  builds a <code>Loopflow.app</code> carrying <code>com.loopflow.mac.dev</code>
+  (from <code>swift/LoopflowMac/Info.plist</code>), identical to
+  <code>~/Applications/Loopflow Dev.app</code>. One such build was promoted into
+  <code>/Applications/Loopflow.app</code> on Nov 21
+  (<code>superseded.switch-2a87…</code>) and still collides with
+  <code>Loopflow Dev.app</code> in Launch Services and TCC. Give
+  <code>install.py local</code> a distinct bundle ID or refuse promoting a
+  non-<code>com.loopflow.mac</code> bundle into
+  <code>/Applications/Loopflow.app</code>. Small PR in <code>install.rs</code>
+  and <code>scripts/install.py</code>.</p>
 </div>
-  <div data-choice="f3" data-label="Verify one live macOS permission popup from a nested slot before shipping">
+  <div data-choice="f3" data-label="Keep com.loopflow.mac.dev out of /Applications/Loopflow.app">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1294,42 +1295,20 @@ that skips <code>converge_release_app</code> completely:</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Keep com.loopflow.mac.dev out of /Applications/Loopflow.app</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><strong>Separate outcome:</strong> <code>scripts/install.py local</code>
-  produces a <code>Loopflow.app</code> carrying <code>com.loopflow.mac.dev</code>
-  (from <code>swift/LoopflowMac/Info.plist</code>), the same bundle ID as
-  <code>~/Applications/Loopflow Dev.app</code>. One such build was promoted into
-  <code>/Applications/Loopflow.app</code> on Nov 21 and still collides with
-  <code>Loopflow Dev.app</code> in Launch Services and TCC. Refuse promoting a
-  non-<code>com.loopflow.mac</code> bundle into <code>/Applications/Loopflow.app</code>
-  (and give <code>install.py local</code> its own bundle ID). Small focused PR
-  in <code>install.rs</code> and <code>scripts/install.py</code>.</p>
-</div>
-  <div data-choice="f4" data-label="Keep com.loopflow.mac.dev out of /Applications/Loopflow.app">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
     <span class="lf-decision-title">Drain old lf holder processes across upgrades and fix stale binaries.rs text</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Separate outcome:</strong> This Mac has 10 retired
-  <code>Loopflow.app</code> bundles (1.6 GB) and a 700 MB pre-migration DB
-  backup pinned by 10 live holders dating back to Nov 21. Fixing popup names
-  hides the symptom, not the pileup. Needs a holder rollover/drain design (how
-  idle sessions move to the current holder) plus updating the stale
-  <code>lf session serve</code> message in <code>binaries.rs:394</code>.</p>
+  <p><strong>Separate outcome:</strong> 10 live <code>lf holder run</code>
+  processes (Nov 21–28) currently pin 1.6 GB of retired
+  <code>Loopflow.app</code> copies and a 700 MB pre-migration database backup
+  (<code>loopflow.db.backup-remove_chapters-…</code>). Naming retired copies
+  <code>Loopflow.app</code> fixes the popup symptom, not the pileup. Needs a
+  holder rollover/drain design, backup/artifact pruning on already-installed
+  refreshes, and replacing the stale <code>lf session serve</code> message in
+  <code>binaries.rs:394</code>.</p>
 </div>
-  <div data-choice="f5" data-label="Drain old lf holder processes across upgrades and fix stale binaries.rs text">
+  <div data-choice="f4" data-label="Drain old lf holder processes across upgrades and fix stale binaries.rs text">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1341,34 +1320,34 @@ that skips <code>converge_release_app</code> completely:</p>
 
 <div data-choice="q1" data-label="1. Which Apple popup showed 'superseded'?">
   <h4>1. Which Apple popup showed "superseded"?</h4>
-  <p>Two sessions from before the Nov 22 fix (25 live agents total) are still
-  running on this Mac and report <code>superseded.switch-…</code> to macOS,
-  while all eight newer daily updates report <code>Loopflow</code> in macOS
-  metadata. Knowing which popup you saw confirms whether fixing those two old
-  copies solves the bug you hit.</p>
+  <p>Two pre-Nov-22 background copies (25 live sessions) are still running on
+  this Mac and report <code>superseded.switch-…</code> to macOS, while all eight
+  newer daily updates report <code>Loopflow</code> in macOS metadata. Knowing
+  which popup you saw confirms whether nesting those two old copies solves the
+  issue you hit, or if another macOS surface is involved.</p>
   <button type="button" data-value="1a">1a. A permission prompt while using Loopflow or Loopflow Dev (e.g. Desktop/Documents/Chrome/Automation access)</button>
   <button type="button" data-value="1b">1b. System Settings (Login Items, Background Items, or Privacy &amp; Security list)</button>
-  <button type="button" data-value="1c">1c. A prompt from a brand-new session started after Nov 22 (nested layout still broken)</button>
+  <button type="button" data-value="1c">1c. A prompt from a brand-new session started after Nov 22 (nested copies still show the wrong name)</button>
 </div>
 
-<div data-choice="q2" data-label="2. Drop 'superseded' from hidden backup folder names?">
-  <h4>2. Should <code>lf install</code> stop naming hidden backup folders <code>superseded.…</code>?</h4>
-  <p>While old sessions finish, macOS keeps the prior app hidden under
-  <code>/Applications/.Loopflow.app.noindex/</code>. Using an opaque folder ID
-  (<code>&lt;id&gt;/Loopflow.app</code>) avoids a two-step rename when fixing
-  old copies and keeps the word "superseded" out of macOS paths, crash reports,
-  and Activity Monitor.</p>
-  <button type="button" data-value="2a">2a. (Recommended) Drop "superseded" — use &lt;id&gt;/Loopflow.app and migrate old copies in one rename</button>
-  <button type="button" data-value="2b">2b. Keep superseded.switch-&lt;id&gt;/Loopflow.app as in the plan</button>
+<div data-choice="q2" data-label="2. Finish the remaining installer cleanup here or ship as-is?">
+  <h4>2. Clean up the remaining duplicate app-cleanup code in this PR, or ship as-is?</h4>
+  <p>The branch already fixes the flat-bundle naming bug, drops the
+  <code>superseded.</code> folder prefix for future updates, quiets the
+  <code>-10814</code> install noise, and cleans up even when Loopflow is already
+  up to date. One small leftover remains in the installer: an unreachable
+  recovery path and a redundant cleanup step on every install.</p>
+  <button type="button" data-value="2a">2a. (Recommended) Do one small cleanup pass here so app retirement has a single clean path, then ship</button>
+  <button type="button" data-value="2b">2b. Ship the current branch as-is after confirming the live popup on this Mac</button>
 </div>
 
-<div data-choice="q3" data-label="3. Fix this Mac now or via the shipped install?">
-  <h4>3. When should the two old pre-Nov-22 copies on this Mac be fixed?</h4>
+<div data-choice="q3" data-label="3. Fix this Mac via the shipped install or right away?">
+  <h4>3. When should the two pre-Nov-22 copies on this Mac be fixed?</h4>
   <p>Those two background processes (25 live sessions) will keep raising
   <code>superseded.switch-…</code> prompts until their folders are renamed or
   their sessions end.</p>
-  <button type="button" data-value="3a">3a. (Recommended) Ship the fix in this Task and run lf install (which will now converge even when already up to date)</button>
-  <button type="button" data-value="3b">3b. Also fix this Mac locally right away without restarting the 25 running sessions</button>
+  <button type="button" data-value="3a">3a. (Recommended) Install this branch (or merge and run lf install), which renames both automatically without restarting the 25 running sessions</button>
+  <button type="button" data-value="3b">3b. Rename them on this Mac right away before waiting for merge</button>
 </div>
 
 <div data-question="q4" data-label="Additional context or screenshot notes">
@@ -1376,7 +1355,7 @@ that skips <code>converge_release_app</code> completely:</p>
   <textarea placeholder="Optional — paste popup wording or notes"></textarea>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1128"},"directory":"/Users/jack/src/loopflow.ee7e59-dev-apps-are","base":"ef2e7c8d3cb8ce77b44c68a539ce68657668d753","head":"4bc56e7b48","path":"scratch/concept-review.html","build_id":"e29705c314006abb","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1128"},"directory":"/Users/jack/src/loopflow.ee7e59-dev-apps-are","base":"ef2e7c8d3cb8ce77b44c68a539ce68657668d753","head":"3a345ef2dc","path":"scratch/concept-review.html","build_id":"691ef9edb31fd976","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

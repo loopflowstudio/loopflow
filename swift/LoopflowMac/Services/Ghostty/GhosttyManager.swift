@@ -195,6 +195,7 @@ final class GhosttyManager: ObservableObject {
     shell-integration = detect
     scrollback-limit = 10000000
     link-previews = true
+    mouse-shift-capture = never
     window-padding-x = \(Int(GhosttyTerminalPadding.x))
     window-padding-y = \(Int(GhosttyTerminalPadding.y))
     window-padding-balance = false

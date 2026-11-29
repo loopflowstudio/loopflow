@@ -1034,7 +1034,9 @@ struct SessionPaneView: View {
                                                      files: place, query: sessions.query)
         switch destination {
         case .document(let url):
-            guard NSWorkspace.shared.open(url) else { throw RegistryQueryError("No app could open the file.") }
+            // Reveal in Finder rather than launching by pathname so a replaced or
+            // command-bearing document outside the checkout never executes.
+            NSWorkspace.shared.activateFileViewerSelecting([url])
         case .checkout(let path, let snapshot):
             // A remote read can finish after the Task moves. Only reveal the
             // file in the checkout the click addressed.

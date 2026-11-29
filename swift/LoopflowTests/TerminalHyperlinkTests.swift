@@ -90,11 +90,15 @@ struct TerminalHyperlinkTests {
         try manager.createSymbolicLink(at: alias, withDestinationURL: app)
         try Data("echo test".utf8).write(to: root.appendingPathComponent("test.command"))
         try Data().write(to: root.appendingPathComponent("launcher.jar"))
+        let profile = root.appendingPathComponent("Profile.terminal")
+        try Data("<plist/>".utf8).write(to: profile)
+        let profileLink = root.appendingPathComponent("profile-link")
+        try manager.createSymbolicLink(at: profileLink, withDestinationURL: profile)
         try Data("#!/bin/sh\n".utf8).write(to: root.appendingPathComponent("script"))
         let executable = root.appendingPathComponent("executable.txt")
         try Data("test".utf8).write(to: executable)
         try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
-        for name in ["app-alias", "test.command", "launcher.jar", "script", "executable.txt"] {
+        for name in ["app-alias", "test.command", "launcher.jar", "Profile.terminal", "profile-link", "script", "executable.txt"] {
             await #expect(throws: TerminalHyperlink.File.OpenError.unsafe) {
                 try await localLink(to: root.appendingPathComponent(name))
             }

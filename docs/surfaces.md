@@ -199,7 +199,7 @@ strip hidden or while a disconnected terminal shows its last screen.
 | `https://…`, `http://…`, `mailto:…` | Default browser or mail app |
 | A `loopflow://` Work address from `lf open --task LOO-12 --link` | The repository's Desktop window, after Desktop resolves the address |
 | A file in the Task's active checkout, such as `file:///…/scripts/test.py#L42` or `#L42-L50` | **Files** in Read mode at the linked line or range |
-| Local folder or local document outside the pane’s active Task checkout | Default app on this Mac |
+| Local folder or local document outside the pane’s active Task checkout | Revealed in Finder on this Mac |
 | Another URL scheme, such as `slack://…` | A confirmation sheet shows the target before opening it |
 
 A checkout file opens beside the terminal and leaves keyboard focus there.
@@ -210,8 +210,8 @@ File paths must be absolute, exist, and contain no parent-directory segments.
 A file link can include a line or range as `#L<n>`, `#L<n>-L<m>`, or `#L<n>-<m>`. Remote file URLs can name the
 remote host and must point to a file inside the Task's active checkout.
 Repository and Wave Sessions, and local shells left behind when a Task
-moves, open local documents and folders in the default app. Desktop refuses
-to launch apps, scripts, and executables. It also refuses malformed links
+moves, reveal local documents and folders in Finder. Desktop refuses
+to open apps, scripts, Terminal profiles, and executables. It also refuses malformed links
 and targets containing control characters or bidirectional text controls.
 
 New held terminals set `TERM_PROGRAM=ghostty` and clear

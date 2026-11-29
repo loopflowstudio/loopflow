@@ -175,9 +175,10 @@ extension TerminalHyperlink.File {
             }
         }
 
-        // Launch Services receives only the resolved document or folder we inspected.
+        // Launch Services / Finder only receives a resolved, inspected non-executable path.
         guard info.isPackage != true, info.isAliasFile != true,
-              !Self.launcherExtensions.contains(url.pathExtension.lowercased()) else { throw OpenError.unsafe }
+              !Self.launcherExtensions.contains(url.pathExtension.lowercased()),
+              info.contentType.map({ !Self.unsafeContentTypes.contains($0.identifier) }) ?? true else { throw OpenError.unsafe }
         if info.isDirectory == true { return .document(url) }
         guard info.isRegularFile == true,
               !FileManager.default.isExecutableFile(atPath: url.path),
@@ -191,8 +192,13 @@ extension TerminalHyperlink.File {
         return .document(url)
     }
 
+    private static let unsafeContentTypes: Set<String> = [
+        "com.apple.terminal.settings", "com.apple.terminal.session",
+    ]
+
     private static let launcherExtensions: Set<String> = [
-        "app", "scpt", "scptd", "command", "sh", "bash", "fish", "zsh", "csh", "ksh", "tcsh",
-        "py", "pyw", "rb", "pl", "jar", "tool", "workflow", "webloc", "inetloc", "url", "lnk", "desktop",
+        "app", "scpt", "scptd", "applescript", "osa", "action", "command", "sh", "bash", "fish", "zsh", "csh", "ksh", "tcsh",
+        "py", "pyw", "rb", "pl", "jar", "tool", "workflow", "terminal", "term", "mobileconfig",
+        "dmg", "pkg", "mpkg", "iso", "prefpane", "saver", "webloc", "inetloc", "url", "lnk", "desktop",
     ]
 }

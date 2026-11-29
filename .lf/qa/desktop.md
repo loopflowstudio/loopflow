@@ -750,14 +750,15 @@ Works on an unlocked display with the window behind others; no real pointer.
   later. `touch $MK/print` reprints after an edit.
 - `lf task create '<words>' --run` started from an `env -i` wrapper gives a
   held terminal with no inherited `TERM_PROGRAM`; line 1 then shows what the
-  held terminal set (`ps -E -ww -p <pid>` shows it too).
+  held terminal set (avoid dumping the full process environment, which carries
+  `LF_TRANSPORT_CONTROL`).
 - Build the isolated bundle with `QAHook.swift`; open the Task by link and
   `lf --task <id> desktop focus -p session`. `link hover <col> <row> [pane]`
   and `link click …` drive the view's own `mouseMoved`/`mouseDown`/`mouseUp`
-  with ⌘ and print the preview (`feedback=`), the cursor (`hand`,
-  `not-allowed`) and whether the terminal kept first responder. `linkstate`
-  lists every terminal. A notice lasts four seconds: read it right after the
-  click, after a `link leave 0 0` so the hover preview doesn't hide it.
+  with ⌘ and print the classified target (`feedback=`, with query/fragment
+  omitted), the cursor (`hand`, `not-allowed`) and whether the terminal kept
+  first responder. `linkstate` lists every terminal. Refusal notices appear in
+  Desktop's bottom Notice bar.
 - Rows: the hook estimates cells from padding and cell size. In zoomed panes
   and Dashboard tiles it can be one row off, since the reflowed grid differs
   from the background window's stale frame. Hover first and read `feedback=`

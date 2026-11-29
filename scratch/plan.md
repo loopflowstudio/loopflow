@@ -161,8 +161,43 @@ security-review` not needed.
 
 ## Passes
 
-One: items 1–5 plus the acceptance test, then the Demo on this Machine.
-It teaches whether the rename reaches TCC for live holders (the prompt).
+**Pass 1 (done, 4401ef2b76):** items 1–5, the acceptance test
+(`converge_release_app` tests at `install.rs:1815–1880`), `docs/dev/machines.md`.
+A temp bundle with the installed plist displayed `superseded.switch-fixture`
+before the rename and `Loopflow` after it (`displayName(atPath:)`).
+
+**Pass 2 (next): one owner for retiring and settling the app.** From the
+rewritten `scratch/concept-review.html` (built state, 8ad94dfc5a), checked
+against the code:
+
+- `PreparedArtifacts.app_superseded` (`install.rs:160`, set at `:940`) is
+  `retired_app_path(target, upgrade_id)` for a fresh upgrade id, so it never
+  exists on disk; real recovery (`activate_switch_targets`, `:2351`) passes
+  `superseded: None`. Delete the field, `AppPromotion.superseded`, and the
+  unreachable `if superseded.exists() && plan.target.exists()` branch in
+  `commit_app_bundle` (`:1259`). `commit_app_bundle` always parks at
+  `retired_app_path(target, <fresh uuid>)`: one slot shape (`<uuid>`), same
+  as `nest_retired_app`. Drop the `pid-` prefix too.
+- `settle_app_artifacts` (`:1315`) still runs `remove_retired_app` (a full
+  process scan) on `app_source`, a `.noindex/promote.*` path already renamed
+  to the target. Drop `app_source` from it; `converge_release_app` owns
+  `.noindex`. What remains is `legacy_app_target` (Concerto.app), now settled
+  three ways: lsregister + fsync here, bare `remove_retired_app` in
+  `recover_switch` (`:2784`). Give both one helper.
+- `recover_switch`'s `SwitchPhase::Settled && active_selection_committed`
+  fast path (`:2715`) returns without `converge_release_app`; call it there
+  (on `receipt.activation.app`).
+
+Pass 2 teaches nothing new about TCC; it makes the file match the model.
+Then the Demo on this Machine.
+
+Choice made for review (concept review Q2): doing this cleanup here (2a)
+rather than shipping 4401ef2b76 as-is (2b). Passed over 2b because the
+file is already in this diff and the dead branch reads as live recovery.
+
+Open, only a person can answer (review Q1): which popup showed
+"superseded" — a permission prompt, a System Settings list, or a prompt from
+a session started after Nov 22. The plan assumes the first.
 
 ## Deferred findings
 

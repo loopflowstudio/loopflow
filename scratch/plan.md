@@ -41,12 +41,10 @@ and the unified log kept no TCC lines naming either layout.
 Settled by `scratch/concept-review.html` (2026-11-29), which replaced the
 kickoff's two-rename `nest.<id>` design.
 
-1. **Retirement slots drop the word.** `retired_app_path` names slots by an
-   opaque id: `.Loopflow.app.noindex/<switch-id>/Loopflow.app`, and the
-   `pid-uuid` fallback in `commit_app_bundle` likewise (`install.rs:949`,
-   `:1260`). Nothing parses the `superseded.` prefix (review checked Rust,
-   Swift, Python, shell). Existing nested `superseded.<id>/Loopflow.app` slots
-   are left as they are; they already display as Loopflow and drain normally.
+1. **Retirement slots drop the word.** `retire_app_bundle` parks every retired
+   bundle at `.Loopflow.app.noindex/<uuid>/Loopflow.app`. Existing nested
+   `superseded.<id>/Loopflow.app` slots already display as Loopflow and drain
+   normally.
 2. **Flat slots nest in one rename.** In `converge_release_app`, before the
    existing pass, each scratch entry that is itself a bundle
    (`<entry>/Contents` exists, no `<entry>/<App>.app`): `lsregister -u` the flat
@@ -62,21 +60,19 @@ kickoff's two-rename `nest.<id>` design.
    `artifacts.app_target` there before returning. The published-stream path
    (`install/published.rs:121`, what the 09:00 refresh runs) goes through the
    same function, so today's "is already installed" refresh will clean up too.
-4. **One owner for retired bundles.** Drop the `lsregister -u` +
-   `remove_retired_app` of `app_superseded` from `settle_app_artifacts`, and of
-   `superseded_app` from `activate_switch_targets`: both are followed by
-   `converge_release_app`, which covers every `.noindex` slot. `app_source` and
-   `legacy_app_target` stay in `settle_app_artifacts` (not under `.noindex`).
+4. **One owner for retired bundles.** `converge_release_app` owns every
+   `.noindex` slot. Promotion and recovery settle the receipt's legacy app
+   through `commit_installation_switch`, which also runs convergence after
+   the receipt settles.
 5. **Quiet `lsregister`.** Capture its output instead of inheriting stderr;
    log the failure at `warn` with the captured text. Today every install
    prints seven `failed to scan …: -10814 from spotlight` lines for already
    unregistered copies.
 
 Choices made here, for review:
-- Opaque slot id (fresh uuid for migrated flat slots, switch id for new
-  retirements). Passed over: keeping `superseded.` as the kickoff planned;
-  it needs the second rename and keeps the word in `proc_pidpath`, crash
-  reports and Activity Monitor.
+- A fresh UUID for new retirements and migrated flat slots. The kickoff's
+  `superseded.` prefix needed a second rename and kept the word in
+  `proc_pidpath`, crash reports and Activity Monitor.
 - Existing nested `superseded.*` slots are not renamed; renaming them buys
   only path cosmetics and adds churn on every live holder.
 - The two flat holders on this Machine are not renamed by hand; the next
@@ -139,8 +135,8 @@ read; neither #2022 nor this Task has seen one from a nested slot.
 - `installation::is_app_helper` (`rust/loopflow-execution/src/installation.rs:799`)
   already excludes `.<App>.noindex/<slot>/<App>`; a flat helper never matched
   (`superseded.switch-x` does not end in `.app`), so nesting changes no answer.
-- Nothing stores a flat slot path: switch receipts carry `app_superseded` only
-  while a switch is in flight, and convergence runs with none.
+- The switch receipt stores the current and legacy app targets. Retirement
+  slots belong to the filesystem and convergence runs after the switch settles.
 
 ## Errors
 
@@ -166,30 +162,14 @@ security-review` not needed.
 A temp bundle with the installed plist displayed `superseded.switch-fixture`
 before the rename and `Loopflow` after it (`displayName(atPath:)`).
 
-**Pass 2 (next): one owner for retiring and settling the app.** From the
-rewritten `scratch/concept-review.html` (built state, 8ad94dfc5a), checked
-against the code:
+**Pass 2 (done, 347d513a6):** one UUID retirement path and one switch
+settlement path, including recovery from a persisted Settled receipt. The
+recovery fixture checks that the installed bundle stays usable while old
+bundles and `Concerto.app` are cleaned up. On macOS,
+`cargo test -p loopflow --lib install::` passed 47 tests, with two
+fixture entry points ignored.
 
-- `PreparedArtifacts.app_superseded` (`install.rs:160`, set at `:940`) is
-  `retired_app_path(target, upgrade_id)` for a fresh upgrade id, so it never
-  exists on disk; real recovery (`activate_switch_targets`, `:2351`) passes
-  `superseded: None`. Delete the field, `AppPromotion.superseded`, and the
-  unreachable `if superseded.exists() && plan.target.exists()` branch in
-  `commit_app_bundle` (`:1259`). `commit_app_bundle` always parks at
-  `retired_app_path(target, <fresh uuid>)`: one slot shape (`<uuid>`), same
-  as `nest_retired_app`. Drop the `pid-` prefix too.
-- `settle_app_artifacts` (`:1315`) still runs `remove_retired_app` (a full
-  process scan) on `app_source`, a `.noindex/promote.*` path already renamed
-  to the target. Drop `app_source` from it; `converge_release_app` owns
-  `.noindex`. What remains is `legacy_app_target` (Concerto.app), now settled
-  three ways: lsregister + fsync here, bare `remove_retired_app` in
-  `recover_switch` (`:2784`). Give both one helper.
-- `recover_switch`'s `SwitchPhase::Settled && active_selection_committed`
-  fast path (`:2715`) returns without `converge_release_app`; call it there
-  (on `receipt.activation.app`).
-
-Pass 2 teaches nothing new about TCC; it makes the file match the model.
-Then the Demo on this Machine.
+The on-screen permission prompt remains for the Demo on this Machine.
 
 Choice made for review (concept review Q2): doing this cleanup here (2a)
 rather than shipping 4401ef2b76 as-is (2b). Passed over 2b because the

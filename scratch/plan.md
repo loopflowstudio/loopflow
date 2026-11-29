@@ -38,43 +38,61 @@ and the unified log kept no TCC lines naming either layout.
 
 ## The change
 
-`converge_release_app` nests a flat slot that is still in use instead of
-leaving it: `superseded.<id>/Contents` becomes
-`superseded.<id>/<App>.app/Contents`, the layout new retirements already get.
-Two renames inside `.Loopflow.app.noindex`, every intermediate state a valid
-nested slot under some name:
+Settled by `scratch/concept-review.html` (2026-11-29), which replaced the
+kickoff's two-rename `nest.<id>` design.
 
-1. `mkdir .noindex/nest.<id>`; rename `superseded.<id>` → `nest.<id>/<App>.app`
-2. rename `nest.<id>` → `superseded.<id>`
-
-A crash between them leaves `nest.<id>/<App>.app`, which the existing nested
-branch already unregisters, retains while live and removes when idle. Running
-processes follow the rename, as they did the first one.
-
-Order inside `converge_release_app`: nest flat entries first, then run the
-existing pass, so there is one layout by the time anything is unregistered or
-removed. The flat branch of that pass (`else { stale.push(path) }`) goes; a
-non-bundle stray in the scratch directory (an interrupted `promote.*` copy)
-keeps being removed as now.
+1. **Retirement slots drop the word.** `retired_app_path` names slots by an
+   opaque id: `.Loopflow.app.noindex/<switch-id>/Loopflow.app`, and the
+   `pid-uuid` fallback in `commit_app_bundle` likewise (`install.rs:949`,
+   `:1260`). Nothing parses the `superseded.` prefix (review checked Rust,
+   Swift, Python, shell). Existing nested `superseded.<id>/Loopflow.app` slots
+   are left as they are; they already display as Loopflow and drain normally.
+2. **Flat slots nest in one rename.** In `converge_release_app`, before the
+   existing pass, each scratch entry that is itself a bundle
+   (`<entry>/Contents` exists, no `<entry>/<App>.app`): `lsregister -u` the flat
+   path when `registered`, `mkdir .noindex/<fresh uuid>`, then one
+   `rename(<entry>, <fresh>/<App>.app)`. A crash before the rename leaves the
+   flat bundle (plus an empty slot the pass already removes); after it, the
+   final layout. The flat branch of the pass (`else { stale.push(path) }`)
+   then only sees non-bundle strays (an interrupted `promote.*`), removed as now.
+   Running processes follow the rename.
+3. **Convergence always runs.** `promote_from_installation` returns early at
+   `active_install_matches_candidate` (`install.rs:2830`) without converging,
+   still holding the promotion lock; call `converge_release_app` on
+   `artifacts.app_target` there before returning. The published-stream path
+   (`install/published.rs:121`, what the 09:00 refresh runs) goes through the
+   same function, so today's "is already installed" refresh will clean up too.
+4. **One owner for retired bundles.** Drop the `lsregister -u` +
+   `remove_retired_app` of `app_superseded` from `settle_app_artifacts`, and of
+   `superseded_app` from `activate_switch_targets`: both are followed by
+   `converge_release_app`, which covers every `.noindex` slot. `app_source` and
+   `legacy_app_target` stay in `settle_app_artifacts` (not under `.noindex`).
+5. **Quiet `lsregister`.** Capture its output instead of inheriting stderr;
+   log the failure at `warn` with the captured text. Today every install
+   prints seven `failed to scan …: -10814 from spotlight` lines for already
+   unregistered copies.
 
 Choices made here, for review:
-- Nest in place, keep the `superseded.` slot name. Passed over: renaming slots
-  to an opaque id so the word cannot appear anywhere. It adds a third layout to
-  clean up and nothing observed shows the slot name once the bundle is `.app`.
-- No retirement-time change. `commit_app_bundle` and `retired_app_path` are
-  already nested for both the switch id and the `pid-uuid` fallback.
-- The two holders on this Machine were not renamed by hand; the next
+- Opaque slot id (fresh uuid for migrated flat slots, switch id for new
+  retirements). Passed over: keeping `superseded.` as the kickoff planned;
+  it needs the second rename and keeps the word in `proc_pidpath`, crash
+  reports and Activity Monitor.
+- Existing nested `superseded.*` slots are not renamed; renaming them buys
+  only path cosmetics and adds churn on every live holder.
+- The two flat holders on this Machine are not renamed by hand; the next
   `lf install` carrying this change does it.
 
 ## Done when
 
 - After `lf install`, every entry under `/Applications/.Loopflow.app.noindex/`
   holds a `Loopflow.app`, including slots whose processes are still running.
+- Re-running `lf install` when the build is already installed does the same.
 - A permission prompt raised by an agent in a session that predates the upgrade
   names Loopflow.
 - Sessions in those slots keep running across the install.
 - Idle slots, flat or nested, are still removed, and the `.noindex` container
   goes when the last one does.
+- An install prints no `-10814` lines.
 
 ## Acceptance check
 
@@ -84,9 +102,15 @@ Unit test beside `bundle_replacement_stops_desktop_and_preserves_a_live_session_
 run `converge_release_app`, then:
 
 - the process is alive and its executable path now ends
-  `superseded.switch-legacy/Loopflow.app/Contents/MacOS/lf`
-- `superseded.switch-legacy/Contents` is gone
+  `.Loopflow.app.noindex/<id>/Loopflow.app/Contents/MacOS/lf`
+- `superseded.switch-legacy` is gone
 - kill it, converge again: the slot and `.Loopflow.app.noindex` are gone
+
+Update tests that assert a `superseded.` slot name for new retirements
+(`installation.rs:1553` is a fixture path for `is_app_helper`, not a name
+assertion; leave it). The already-installed convergence (item 3) has no unit
+seam; cover it if an existing promote fixture reaches the early return,
+otherwise the Demo shows it.
 
 `cargo test -p loopflow --lib install::` (macOS; `running_app_processes` is a
 stub elsewhere). `repeated_installs_leave_one_bundle_in_the_applications_folder`
@@ -98,15 +122,16 @@ On this Machine, after installing the branch build:
 
 ```bash
 ls /Applications/.Loopflow.app.noindex/*/          # Loopflow.app in all ten
-mdls -name kMDItemDisplayName \
-  /Applications/.Loopflow.app.noindex/superseded.switch-2a87*/Loopflow.app   # "Loopflow"
+for a in /Applications/.Loopflow.app.noindex/*/Loopflow.app; do
+  mdls -raw -name kMDItemDisplayName "$a"; echo; done   # "Loopflow" each
 ps -p 2409,12922 -o pid,lstart                     # both holders still up
+lf install                                         # already installed: no -10814 lines
 ```
 
 Then, in one of pid 2409's sessions, anything that raises a prompt (an agent
 listing `~/Desktop` after `tccutil reset SystemPolicyDesktopFolder com.loopflow.mac.dev`)
 shows "Loopflow". That prompt is the one fact only a person at the screen can
-read.
+read; neither #2022 nor this Task has seen one from a nested slot.
 
 ## Surfaces
 
@@ -126,11 +151,7 @@ bundle.
 ## Exclusions
 
 - `~/Applications/Loopflow Dev.app` (`scripts/loopflow-dev.py`) is replaced in
-  place and never parked; its prompts already say "Loopflow Dev". It shares
-  `com.loopflow.mac.dev` with development `lf install` bundles, so one TCC grant
-  covers both. Left alone.
-- Ten holders across ten retired bundles is its own question (why sessions
-  never move to the current build); not this Task.
+  place and never parked; its prompts already say "Loopflow Dev".
 
 ## Security and privacy
 
@@ -140,4 +161,23 @@ security-review` not needed.
 
 ## Passes
 
-One.
+One: items 1–5 plus the acceptance test, then the Demo on this Machine.
+It teaches whether the rename reaches TCC for live holders (the prompt).
+
+## Deferred findings
+
+- **Dev bundle id shared by two apps.** `scripts/install.py local` builds a
+  `Loopflow.app` with `com.loopflow.mac.dev` (`swift/LoopflowMac/Info.plist`),
+  the id of `~/Applications/Loopflow Dev.app`. One such build was promoted into
+  `/Applications/Loopflow.app` on Nov 21 (slot `superseded.switch-2a87…`);
+  `NSWorkspace.urlsForApplications(withBundleIdentifier:)` returns both, and
+  they share TCC grants. Would take: a distinct id for `install.py local`
+  builds, or `lf install` declining to place a non-`com.loopflow.mac` bundle at
+  `/Applications/Loopflow.app`. Small PR in `install.rs` + `scripts/install.py`.
+- **Retired bundles pile up behind long-lived holders.** 10 live `lf holder run`
+  processes (Nov 21–28) pin 1.6 GB of retired apps and a 700 MB
+  `loopflow.db.backup-remove_chapters-…`. Would take a holder rollover design:
+  how idle sessions move to the current build's holder.
+- **Stale install message.** `binaries.rs:394` tells people an
+  `lf session serve` restarts on `lf resume`; sessions are now held by
+  `lf holder run`. Text fix; belongs with the holder rollover work.

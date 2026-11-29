@@ -13,6 +13,13 @@ instead arrive directly/automatically like Claude and Codex. Check overlap
 with unstarted Task LOO-1103 (inline display of Antigravity hook
 steers/updates)."
 
+Steer on this Session (comment e6f4f545, 2026-11-29 15:39), quoting Jack:
+"when you steer a session directly, it should ALWAYS wake an idle session
+idly i think". The Task definition now reads: "Steering a Session directly
+(`lf steer <session>`) must ALWAYS wake an idle Session — including live
+chats, not just work sessions." This reverses the kickoff's "chats stay
+unwoken".
+
 Added by Task comment (15:22): "Constraint: Antigravity TOS appears to
 prohibit being directly driven by Claude or Codex (or third-party
 harnesses/agents puppeting it). Keep the wake/steer delivery design careful
@@ -91,88 +98,160 @@ Three separate things are wrong. Only the first is about that one Session.
 
 ## Design (choices made here are marked **Chosen for review**)
 
+Revised 2026-11-29 by realign from `scratch/concept-review.html` and the
+chat direction above. The kickoff's rule stands; its mechanism for the idle
+moment did not survive the review (see "Review findings and where each
+went"), and chats are now woken too.
+
 **One rule: lf never types into agy's TUI.** Steer text reaches Antigravity
-through its documented surfaces only: hook replies and launch flags. This is
-the line the TOS comment asks for, drawn so it cannot be crossed by accident:
-the paste path, its screen scrape and its retry loop are deleted, and no code
+through its documented surfaces only: hook replies and launch flags. The
+paste path, its screen scrape and its retry loop are deleted, and no code
 remains that writes input bytes to a held terminal on lf's behalf.
 
-Three moments, one surface each:
+Two moments, one surface each, the same two every harness has:
 
 | Moment | Surface | What the person sees |
 |---|---|---|
 | Inside a turn (after a tool, at a prompt) | `PreInvocation` reply, `injectSteps: [{"userMessage": …}]` | the steer, inline, as a message |
-| Turn ending with steers waiting | `Stop` reply, `decision: "continue"`, steer as `reason` | the turn goes on with the steer |
-| Idle at the prompt | lf ends the idle `agy` and continues the same conversation with the rendered steers as its opening prompt (`agy --conversation <id> -i <steers>`) | the pane restarts into a turn whose input is the steer |
+| Idle at the prompt, or reopening with steers waiting | the process that owns the `agy` child (the holder for a work session, the `lf` parent for a chat) ends it and starts `agy [--conversation <id>] -i <steers>` in the same terminal | the same pane or terminal repaints into a turn whose input is the steer |
 
-**Chosen for review: idle wake is "continue with the steers", not a paste.**
-It is the path a stopped conversation already takes when steered by name
-(`start_stopped` → `session.continue`; `.lf/qa/antigravity.md` "Steering a
-quit conversation": the steer is "the next `USER_INPUT` row"). An idle
-conversation becomes the same case one step earlier: stop it, then start it.
-Reopening with waiting steers (`ReopenSteers::PromptHook`, today
-`-i WAKE_PROMPT`) passes the rendered steers the same way, so all three
-entries to an idle agy conversation read identically and `WAKE_PROMPT` has no
-caller left.
+`Stop` stays turn-end reporting only. A steer that lands while the final
+answer streams waits the second or two for `Stop`, then wakes as a visible
+turn. **Chosen for review** (review Q3 → 3a). Passed over: `Stop`
+`decision: "continue"`, which hides the steer as a `systemMessage` (LOO-1103's
+bug again), has a continuation cap, and races `context.rs` recording
+`yielded = 1` and firing `After::TurnEnd` before the hook reply is built.
 
-When the server may end an idle agy:
-- its last recorded boundary is a `Stop` (`session_activity.yielded = 1`),
-  and that `Stop` said `fullyIdle` when the field is present, so no
-  background task or subagent is cut off;
-- no keystroke has reached the held terminal since that turn began (the host
-  relays viewer input and already separates keys from mouse and focus
-  reports in `transport/input.rs`). Anything typed, a draft or an open menu,
-  leaves the steer for the person's next submit, where `PreInvocation`
-  delivers it inline. A host that adopted the terminal after a server restart
-  has no input history and treats it as typed-in until the next turn.
-No screen is read. An unviewed terminal has no keystrokes, so finding 2's
-cases wake at once.
+### The idle cycle
 
-Passed over:
-- *Repair the paste* (find the refusing condition, log it, paste the steer
-  text instead of `WAKE_PROMPT`). Smaller diff and keeps the process, but it
-  is the scrape's third round (#2045, the 1.5.17 mode-hint fix, now this),
-  it stays silent when agy's screen changes, and agent-written text typed
-  into the TUI is the thing the TOS comment rules out.
-- *Hold the `Stop` hook open as a long poll.* Pure hook, but the turn never
-  ends: the pane reads as working, typing queues behind a blocked hook, and
-  hook timeouts and the continuation cap end it anyway.
-- *Have the model arm a background `lf` waiter each turn* (agy wakes the
-  agent when a background command finishes). Depends on the model re-arming
-  every turn, non-daemon background tasks hold the person's queued messages,
-  and `lf` fails inside agy's command sandbox.
-- *Remote Control or `agy acp`.* Cloud-routed with no API; and a second
-  process that cannot join a live TUI.
+1. **Claim, don't take.** The server claims every steer the Session would
+   read at a boundary with `steer::claim()` (Session, Task, `update:`,
+   child notices, Wave, Repo; framed by kind as hooks frame them), with a
+   lease long enough to cover the start. The claimed IDs go to the new child
+   in `LF_LAUNCH_STEERS`; its first `PreInvocation` stamps them delivered and
+   does not inject them again. A failed start lets the lease lapse, so the
+   steers are read at the next boundary or wake. `take_steers_to_start` is
+   not used here: it fires only on named steers (`steers.rs::naming()`
+   excludes `update:%`, notices, Wave and Repo), stamps `delivered_at` before
+   the spawn, and drops observation framing.
+2. **No provider thread yet** (a fresh `lf task checkout -a agy` idle before
+   turn 1, `provider_thread` NULL): omit `--conversation`; the first
+   `PreInvocation` records the new conversation ID as today. Steer loading
+   must not sit behind `native_session.rs:133`'s
+   `if provider_session.is_some()`.
+3. **The child is cycled in place.** **Chosen for review** (review Q2 →
+   2b, reversing the review's recommendation): the owner of the `agy` child
+   swaps it inside the same PTY, so the `TerminalId`, `lf resume` and a
+   Desktop pane carry on with a repaint and no reconnect. A chat has no
+   holder and no viewer to redirect; its `lf` parent can only cycle in
+   place, so in-place is the one mechanism that covers both launch kinds.
+   Passed over: `CloseReason::Continued` with CLI/Desktop/iOS reattach (the
+   review's 2a). It works for holders already running at upgrade, but it
+   would be a second mechanism beside the chat's in-place cycle. Held
+   terminals started before the upgrade have no cycler and keep today's
+   behavior until they next start.
+4. **The ended child is a wake cycle,** recorded by its owner when it
+   reports the exit: not a person's quit (`session.rs::quit_by_person` reads
+   0/130 as one, which would disarm recovery), not a crash (143 would race
+   `recovery.rs` and count toward `starts_since_turn`). The terminal never
+   closes, so `wake.rs::hold`'s 2 s replay window does not arise.
 
-**Chosen for review: chats stay unwoken; the sender is told at once.**
-`lf steer <session>` (and the Task and `--json` forms) answers with one
-sentence per reached Session, written once in Rust and carried on the wire:
-running ("reads it after its next tool call"), idle and woken, stopped and
-starting, or, for a live chat, "open as a chat in a terminal; it reads this
-when someone next types there. Quit it and this steer starts it in a held
-terminal." An agent relaying direction then reports the wait in the same
-turn instead of the person finding it nine minutes or seven hours later.
-Passed over:
-- *Run every interactive launch in a holder* so chats wake like work
-  sessions. It reverses #1966's four launch kinds (three weeks old) and the
-  2026-11-05 direction that lf stays out of the byte path of a person's own
-  terminal.
-- *Restart an idle chat in place from its `lf` parent.* lf does not see a
-  chat's screen or input, so it cannot tell an empty prompt from a draft.
-- *`TIOCSTI` into the chat's tty.* Synthetic keystrokes, blind to drafts,
-  disabled on many Linux kernels.
+### When the server may cycle an idle agy
+
+- last boundary is `Stop` (`session_activity.yielded = 1`) and
+  `open_tools = 0`. `antigravity.rs::hook_callback` maps `Stop`'s
+  `fullyIdle: false` onto `open_tools = 1`, the column Claude's background
+  tasks already use, so a running subagent or background shell is never cut
+  off; the `fullyIdle: true` `Stop` that follows clears it and wakes.
+- no printable or editing key (text, paste, `/`, Backspace, Enter) reached
+  the held terminal since that `Stop`. The flag resets on turn start and on
+  `Stop`. Esc, arrows, shift+tab, focus and mouse reports do not set it; a
+  `2` pressed mid-turn to approve a sandboxed command is before `Stop` and
+  does not count. A terminal adopted after a server restart starts clean.
+  Key classification already lives in `transport/input.rs`.
+- held (draft) means the steer stays pending and `lf steer` and
+  `lf session steers` say why; the person's next submit delivers it inline
+  through `PreInvocation`.
+
+Known limit: a draft typed and fully backspaced away still reads as a draft
+until the next submit. In-TUI state agy does not save (a shift+tab mode, a
+`/model` pick) resets on a cycle.
+
+**`-i` text. Chosen for review** (review Q4 → 4a): a short human-readable
+header and the steer text, Task updates keeping their observation framing,
+long text pointed to by file, the same rendering `PreInvocation` uses. Passed
+over: raw text for a single short steer, framed otherwise; two renderings for
+one concept.
+
+### Chats
+
+Direct steers wake idle chats on every harness. **Chosen for review:** a
+chat wakes for the steers that start a stopped Session today
+(`steers.rs::naming()`: its own, or its Task's when it is the Task's
+primary conversation); Task updates, Wave and Repo steers still wait for
+its next boundary. Alternative: wake chats for everything a work session
+wakes for; passed over because the direction names direct steers and a
+chat in someone's terminal turning over on every settled Graph run is a
+larger change than asked.
+
+A chat stays in the person's terminal with no holder, so lf stays out of
+its byte path. What it lacks today is what makes a work session wakeable:
+
+- **Turn reports.** Chat hooks read steers (`LF_BARE_STEER`) but report no
+  boundaries, so `session_activity.yielded` is never set and
+  `idle_conversation_candidates` never lists it. Chat hooks report
+  `Stop`/turn start best-effort, as work-session hooks do; with no server
+  they record a gap and the turn goes on.
+- **A reach.** Each harness publishes the same reach in a chat as in a work
+  session: Claude's inbox, OpenCode's and Pi's socket, Codex's private
+  app-server (a Codex chat today launches the TUI with flags and no
+  app-server; it launches the way a work session does, the TUI talking to
+  its app-server directly). Antigravity: the chat's `lf` parent, which
+  already waits on `agy` to read its transcript at exit, listens on a
+  socket (`IdleReach::Inbox(Inbox::Socket)`) and runs the idle cycle above
+  when the server reaches it.
+- **Drafts.** Claude, Codex, OpenCode and Pi decide in their own code what a
+  wake does to a draft. An Antigravity chat's `lf` parent cannot see keys,
+  so it cycles even over a draft. **Chosen for review**: "ALWAYS wake" taken
+  literally. Pass 1 checks whether agy keeps an unsent draft across exit and
+  `--conversation`; if it does not, the alternative is to hold the steer
+  until the next submit only when the terminal's input queue is non-empty,
+  which cannot see a draft agy has already read.
+
+Passed over: holding every interactive launch in a holder (the review's 1b;
+puts lf in the byte path of a person's own terminal and reverses #1966's
+launch kinds), and a hand-over command (1c; a verb people would have to
+remember before steering works).
+
+### The sender's sentence
+
+`task.steer` and `session.steer` return one `SteerReceipt` with a
+Rust-written `delivery.sentence` per reached Session, from the same
+reachability predicate the wake watcher uses: running (next tool call), idle
+and woken, idle with unsent input (waits for the next submit), idle chat woken in its
+terminal, stopped and starting, a Task update or Wave
+steer waiting for a chat's next turn, or no server running (waits until
+`lf server` runs).
+Today `session.steer` returns a bare `Steer`, and `steer_reader`
+(`commands/write.rs`) says "next boundary" for every live Session and
+promises "the Machine server starts {id} to read it" without checking a
+server runs (asserted at `tests/session_steers.rs:959`).
 
 ## User-visible outcome
 
 - A steer, Task comment or settled Graph run reaches an idle Antigravity work
   session within seconds whether or not its pane is open. The pane shows the
   steer's own text as the turn's input; "Read the waiting steers and Task
-  updates for this Session." never appears.
+  updates for this Session." never appears. An open pane or `lf resume`
+  stays attached through the cycle.
 - Steers arriving mid-turn on Antigravity show inline in the TUI (LOO-1103's
   outcome; that Task is then complete or abandoned, a step left for
   ship-review).
-- `lf steer` says what will happen to each conversation it reached.
-- Claude, Codex, OpenCode and Pi wakes are unchanged.
+- `lf steer <session>` wakes an idle chat on every harness, in the
+  terminal it is open in (the `manabot.new-release` case).
+- `lf steer` says what will happen to each conversation it reached, on every
+  harness, in the CLI, `--json` and Desktop.
+- Claude, Codex, OpenCode and Pi work-session wakes are unchanged.
 
 ## Acceptance check
 
@@ -185,55 +264,76 @@ lf steer <id> 'Reply with only the word PELICAN.'
 lf session steers <session>           # delivered within 15 s, no viewer attached
 ```
 
-agy's `transcript_full.jsonl` for the conversation then has one new
-`USER_INPUT` row whose content is the steer text, an answer containing
-PELICAN, and no row containing "Read the waiting steers". `lf steer` printed
-that the conversation was idle and woken. Repeat with a viewer attached and a
-draft typed: the steer reads `pending` and `lf steer` says it waits for the
-next submit; submitting the draft delivers it inline. Repeat against a chat
-(`lf default -a agy` in a worktree): `lf steer <session>` prints the chat
-sentence and nothing is started.
+agy's `transcript_full.jsonl` then has one new `USER_INPUT` row containing
+the steer text, an answer containing PELICAN, and no row containing "Read the
+waiting steers". `lf steer` printed that the conversation was idle and woken.
+Repeat:
+- with `lf resume` attached: same terminal, repaint, PELICAN turn shown;
+- with Esc pressed after the turn: still wakes;
+- with a draft typed: the steer reads `pending`, `lf steer` says it waits for
+  the next submit, submitting delivers it inline;
+- with a settled Graph run as the only waiting item: it wakes (update-only);
+- before turn 1 of a fresh checkout: it wakes;
+- against a chat (`lf -a agy` in a terminal, idle after one turn):
+  `lf steer <session> 'Reply with only the word PELICAN.'` makes that same
+  terminal answer PELICAN within 15 s. Repeat the chat case on `-a claude`,
+  `-a codex`, `-a opencode` and `-a pi`.
 
 ## Source of truth
 
-`steers` / `steer_delivered` in the store, claimed and stamped as today.
-"Idle" stays `session_activity.yielded`. The new fact is per held terminal,
-in the host's memory only: whether a key arrived since the current turn
-began.
+`steers` / `steer_delivered` in the store, claimed by lease and stamped on
+the child's first `PreInvocation`. "Idle" stays `session_activity.yielded`
+with `open_tools = 0`. The new fact is per held terminal, in the host's
+memory only: whether an editing key arrived since the last `Stop`.
 
 ## Affected surfaces
 
-- `rust/loopflow/src/server/wake.rs`: `wake` for a held-terminal harness
-  stops the agent and continues the Session with its steers; `Waker`,
-  `WakeNudge`, `DEFERRED_RETRY`, `REDRAW_RETRY` and the deferred flag go.
+- `rust/loopflow/src/server/wake.rs`: `wake` for Antigravity claims steers
+  and cycles the child; `Waker`, `WakeNudge`, `DEFERRED_RETRY`,
+  `REDRAW_RETRY` and the deferred flag go. `hold`'s dying-terminal window
+  handled.
+- `rust/loopflow/src/server/recovery.rs` and the exit report: a wake-cycle
+  exit is neither quit nor crash.
+- `rust/loopflow-execution/src/terminal_holder.rs`: the holder replaces its
+  child in the same PTY on a cycle request.
+- Chats: `harness/context.rs` and `lf/commands/context.rs` (chat hooks
+  report turns), `transport.rs` chat launch (the `lf` parent's cycle socket
+  for agy), `harness/codex.rs` (chat launches with its app-server),
+  `steers.rs::idle_conversation_candidates` (chats with a reach, waking for
+  `naming()` steers only).
 - `rust/loopflow-execution/src/steer.rs`: `IdleReach::Terminal` loses
-  `prompt_ready`; `WAKE_PROMPT` and `PromptReady` go.
+  `prompt_ready`; `WAKE_PROMPT`, `PromptReady` and `ReopenSteers` go.
 - `rust/loopflow-execution/src/harness/antigravity.rs`: `hook_reply` answers
-  `userMessage`; a managed `Stop` with steers waiting answers
-  `decision: "continue"`; reopen passes rendered steers to `-i`.
+  `userMessage`; `fullyIdle` → `open_tools`; reopen and cycle pass rendered
+  steers to `-i`; `LF_LAUNCH_STEERS` confirmed on first `PreInvocation`.
+- `rust/loopflow-execution/src/harness/native_session.rs`: steer loading for
+  a start with no provider thread.
 - `rust/loopflow-execution/src/transport/{hosted,registry,input}.rs`: the
-  host answers "typed since the turn began" and nothing injects input.
-- `lf steer` and its `--json` receipt gain the per-Session sentence; DTO
-  fixture under `tests/fixtures/dto/` and each language's fixture test.
-  Desktop prints the same sentence where it sends steers.
-- Docs: `docs/sessions.md` ("Steer and wake idle conversations"),
+  host answers "edited since `Stop`"; nothing injects input. No client
+  changes: the `TerminalId` survives the cycle.
+- `lf steer`, `session.steer` and `task.steer` → `SteerReceipt`; DTO fixture
+  under `tests/fixtures/dto/` and each language's fixture test; Desktop
+  prints the sentence where it sends steers.
+- Docs: `docs/sessions.md` (the launch-kind table's Chat row, "Chats are
+  never woken while idle", and "Antigravity wakes only when its held
+  terminal is at an empty idle prompt" are all wrong after this),
   `rust/loopflow/src/server/README.md` ("Waking an idle conversation"),
-  `rust/loopflow-execution/src/harness/README.md`, `.lf/qa/antigravity.md`.
+  `rust/loopflow-execution/src/harness/README.md`,
+  `.lf/qa/antigravity.md`.
 - Harness contract: `every_harness_wakes_its_idle_work_session` keeps
   covering all of `HarnessKind::ALL`; Antigravity's case asserts the steer
-  text is the continued conversation's opening prompt.
+  text is the cycled child's `-i` and the `TerminalId` is unchanged. A chat
+  case per member of `HarnessKind::ALL`: an idle chat steered by name takes
+  a turn.
 
 ## Absent and error states
 
-- Agent will not end, or the continue fails: the steer stays unclaimed, the
-  failure is `agent_sessions.start_failure` and one `logs/lf.log` line, as
-  for a stopped Session today; the next boundary or steer tries again.
-- Typed-in terminal: steer pending; `lf steer` and `lf session steers` say
-  why.
-- Server down: steers wait; its first reading on return wakes, as today.
-- A server-ended agy must not read as a crash (no recovery restart racing the
-  continue, no `starts_since_turn` count) nor as ended by the person (which
-  would stop recovery from ever restarting it).
+- Agent will not end, or the start fails: the lease lapses, the steer stays
+  unread, the failure is `agent_sessions.start_failure` and one `logs/lf.log`
+  line; the next boundary or steer tries again.
+- Draft held: steer pending; `lf steer` and `lf session steers` say why.
+- Server down: steers wait; `lf steer` says so; its first reading on return
+  wakes, as today.
 
 ## Operational boundary
 
@@ -252,8 +352,8 @@ needed.
 
 ## Exclusions
 
-- Waking live chats, on any harness.
-- Claude, Codex, OpenCode and Pi delivery.
+- Waking chats for Task updates, Wave or Repo steers.
+- Claude, Codex, OpenCode and Pi work-session delivery.
 - Showing pending steers in Desktop's pane chrome.
 
 ## What goes
@@ -263,44 +363,77 @@ needed.
 - `hosted.rs::wake_idle_prompt`, `registry.rs::wake_idle_prompt`,
   `Command::WakePrompt`, `PromptWake`, `WakeTerminal`, `WAKE_PROMPT_TIMEOUT`,
   and `wake_idle_prompt_guards_against_drafts_typing_and_open_pastes_but_ignores_mouse_and_focus`
-  (its key-versus-report cases move to the "typed since the turn began"
-  test).
-- `steer.rs::WAKE_PROMPT`, `PromptReady`; `wake.rs::WakeNudge`, `Waker`'s
-  redraw retries, `Watcher::deferred`, `wake_nudge_wakes_waiting_watcher_without_a_revision_move`.
-- `ReopenSteers::PromptHook` if both variants now do the same thing.
+  (its key-versus-report cases move to the "edited since `Stop`" test).
+- `steer.rs::WAKE_PROMPT`, `PromptReady`, `ReopenSteers`;
+  `wake.rs::WakeNudge`, `Waker`'s redraw retries, `Watcher::deferred`,
+  `wake_nudge_wakes_waiting_watcher_without_a_revision_move`.
 - The `ghostty_vt` accessors added only for the scrape (`at_ground`,
   `bracketed_paste`, cursor) if nothing else reads them.
 - `.lf/qa/antigravity.md` "Waking an open, idle conversation" is rewritten
-  for the new path; "Checking inline steer display" records the 1.5.20 result.
+  for the cycle; "Checking inline steer display" records the 1.5.20 result.
+
 Must survive: steers are never lost and at most repeated; a steer arriving
 mid-turn is delivered at the next tool boundary; a second steer during a
 woken turn adds no second start.
 
+## Review findings and where each went (concept review, 2026-11-29)
+
+| Finding | Place |
+|---|---|
+| `session.continue` makes a new `TerminalId`; viewers drop | Design "cycled in place" (2b, not the review's 2a, because chats need in-place); pass 2 |
+| `take_steers_to_start` drops updates/notices/Wave/Repo, stamps before spawn, fails with no provider thread | Design "claim, don't take"; pass 3 |
+| "Any key since turn began" blocks wakes on Esc, `2`, arrows, `lf install` | Design "when the server may cycle"; pass 3 |
+| `Stop` continue hides the steer and races `yielded = 1` | Dropped; Design table |
+| `session.steer` has no receipt; `steer_reader` misleads | Design "sender's sentence"; pass 4 |
+| Server-ended child reads as quit or crash | Design "wake cycle"; pass 2 |
+| Other harnesses' stopped start also uses `take_steers_to_start` | Deferred findings |
+| Q1 chats (review recommended 1a, leave unwoken) | Overridden by Jack's direction; Design "Chats"; pass 4 |
+
 ## Passes
 
-1. **Prove the three surfaces on real agy 1.5.20** (could sink the plan).
-   Shows: a `PreInvocation` `userMessage` is drawn inline and read by the
-   model; a `Stop` `decision: "continue"` re-enters the loop with the reason
-   visible to the model, and what the cap is; an idle held `agy` ends cleanly
-   on the signal chosen, `session.continue` with steers in `-i` picks the
-   same conversation up, an attached viewer (`lf resume`, and a Desktop pane)
-   follows to the continued conversation without the person doing anything,
-   and recovery neither double-starts nor gives up on it. If a viewer cannot
-   follow a restart, the restart happens inside the same held terminal (the
-   holder replaces its child) rather than in a new one; if agy cannot be
-   ended and continued without losing conversation state, this plan is wrong
-   and the paste is repaired instead, with every refusal logged.
-2. **Antigravity delivery through hooks and continue**: the table above, the
-   typed-since-turn-began fact, deletion of the paste path, harness contract
-   test, docs and QA notes.
-3. **The sender's sentence**: `lf steer` output and wire field for every
-   harness and launch kind, DTO fixtures, Desktop.
+1. **Probe real agy 1.5.20** (could sink the plan). Shows: SIGTERM or double
+   SIGINT ends an idle `agy` cleanly, its exit code, and stop→first-frame
+   time for `agy --conversation <id> -i …`; the conversation survives the
+   cycle; whether an unsent draft survives it; `PreInvocation` `injectSteps`
+   `userMessage` is drawn inline and read by the model; how a multi-line
+   rendered steer looks in `-i`; `Stop`'s `fullyIdle` is `false` with a
+   background shell or subagent and `true` after. Also, without agy: which
+   harnesses' chat launches already publish an inbox or socket. If agy
+   cannot be ended and continued without losing conversation state, this
+   plan is wrong; fall back to repairing the paste with every refusal
+   logged (`scratch/questions.md`).
+2. **In-place cycle; recovery ignores it.** The holder swaps its child in
+   the same PTY, the exit is recorded as a wake cycle. Testable with a
+   stand-in harness before agy is wired; teaches whether the repaint reads
+   well in `lf resume` and Desktop.
+3. **Antigravity work-session delivery.** Lease claim with
+   `LF_LAUNCH_STEERS`, no-thread start, `userMessage` replies, `fullyIdle` →
+   `open_tools`, the edited-since-`Stop` flag, deletion of the paste path,
+   harness contract test, docs and QA notes; the acceptance check's
+   work-session cases on real agy.
+4. **Chats wake.** Chat turn reports, each harness's reach in a chat (Codex
+   via its app-server, agy via the `lf` parent's cycle), the candidate
+   query, the per-harness chat contract test; the acceptance check's chat
+   cases.
+5. **The sender's sentence.** `SteerReceipt` on both steer operations for
+   every harness and launch kind, DTO fixtures, Desktop. Independent of 1–4;
+   can land first if pass 1 stalls.
 
 Done when the acceptance check passes on real `agy` and the three lagging
 cases above cannot recur: an idle, unviewed Antigravity conversation answers
-a steer in seconds, showing the steer itself.
+a steer in seconds, showing the steer itself, and an idle chat steered by
+name answers in the terminal it is open in.
 
 Demo: open an Antigravity Task conversation in Desktop, switch to another
 pane, run `lf steer <ID> 'Reply with only the word PELICAN.'` from a
-terminal. `lf steer` prints "idle; woken". Switch back: the pane shows the
-steer as the turn's input and PELICAN under it.
+terminal. `lf steer` prints "idle; woken". Switch back: the same pane shows
+the steer as the turn's input and PELICAN under it. Then the same with a
+bare `lf -a agy` chat in a plain terminal: `lf steer <session> …` from
+another, and the chat's terminal answers.
+
+## Deferred findings
+
+- **Stopped starts on Claude, Codex, OpenCode and Pi** still go through
+  `take_steers_to_start` (named steers only, stamped before spawn). Moving
+  them onto the lease-confirmed claim pass 3 builds for Antigravity is a
+  separate Task, about half a day once pass 3 lands.

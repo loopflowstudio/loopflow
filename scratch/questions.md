@@ -2,22 +2,25 @@
 
 Assumptions taken while nobody was in the conversation; each is reversible.
 
-- **Chats are not woken.** The incident Session (`manabot.new-release`) is a
-  chat, so this plan does not make that exact conversation wake while it
-  stays open in its terminal; it makes `lf steer` say so at once. Waking
-  chats means either holding every interactive launch (reverses #1966) or
-  typing into a terminal lf cannot see. Is the sender's sentence enough, or
-  should bare `lf` in an lf-created worktree start a held work session?
-- **Idle Antigravity wake restarts `agy`.** In-TUI state that is not saved
-  with the conversation (a mode cycled with shift+tab, a `/model` pick) is
-  lost on a wake. Acceptable?
-- **A typed-in terminal defers the steer** until the person's next submit,
-  with no retry. A draft left in a pane nobody returns to holds its steers.
-- **Why unviewed held terminals refused the paste was not isolated.** The
-  plan deletes the check instead. If pass 1 falls back to repairing the
-  paste, that cause has to be found first (log each refusing condition in
-  `hosted.rs::wake_idle_prompt`).
+- **Which steers wake a chat.** Taken: those that start a stopped Session
+  (`steers.rs::naming()`: its own, or its Task's for the Task's primary
+  conversation). Task updates, Wave and Repo steers wait for its next turn.
+  Jack's words: "when you steer a session directly, it should ALWAYS wake an
+  idle session idly i think".
+- **Antigravity chats cycle over a draft.** The chat's `lf` parent cannot
+  see keys. Pass 1 checks whether agy keeps an unsent draft across exit and
+  `--conversation`.
+- **In-place cycle (2b) over viewer-follow (2a).** Chats force in-place;
+  one mechanism for both. Held terminals started before the upgrade keep
+  today's paste wake until they next start.
+- **Idle Antigravity wake restarts `agy`.** In-TUI state not saved with the
+  conversation (a shift+tab mode, a `/model` pick) is lost on a wake.
+- **A held terminal with a draft defers the steer** until the next submit,
+  with no retry.
+- **Why unviewed held terminals refused the paste was not isolated.** If
+  pass 1 falls back to repairing the paste, find it first (log each refusing
+  condition in `hosted.rs::wake_idle_prompt`).
 - **LOO-1103** (inline steer display in the Antigravity TUI) is delivered by
-  pass 2 here. Complete or abandon it at ship-review.
-- Research files from this run, if still present: `/tmp/agyres_53194/`
-  (saved Antigravity doc pages), `/tmp/agy_strings_50618.txt`.
+  pass 3 here. Complete or abandon it at ship-review.
+- Research files from the kickoff run, if still present:
+  `/tmp/agyres_53194/`, `/tmp/agy_strings_50618.txt`.

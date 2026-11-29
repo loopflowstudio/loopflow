@@ -1,0 +1,11 @@
+at: 38726723ca3a217113e55ab99ff33c856da00e23
+first:
+  - path: docs/sessions.md
+    why: What sending a steer should do
+  - path: scratch/agy-probe.md
+    why: What the real Antigravity CLI did
+  - path: scratch/plan.md
+    why: Wake design and remaining implementation passes
+hide:
+  - path: scratch/concept-review.page.html
+    why: Source for the compiled concept review

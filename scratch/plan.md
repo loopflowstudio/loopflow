@@ -210,13 +210,10 @@ its byte path. What it lacks today is what makes a work session wakeable:
   already waits on `agy` to read its transcript at exit, listens on a
   socket (`IdleReach::Inbox(Inbox::Socket)`) and runs the idle cycle above
   when the server reaches it.
-- **Drafts.** Claude, Codex, OpenCode and Pi decide in their own code what a
-  wake does to a draft. An Antigravity chat's `lf` parent cannot see keys,
-  so it cycles even over a draft. **Chosen for review**: "ALWAYS wake" taken
-  literally. Pass 1 checks whether agy keeps an unsent draft across exit and
-  `--conversation`; if it does not, the alternative is to hold the steer
-  until the next submit only when the terminal's input queue is non-empty,
-  which cannot see a draft agy has already read.
+- **Drafts.** Claude, Codex, OpenCode and Pi decide what a wake does to a
+  draft. An Antigravity chat's `lf` parent cannot see keys. The 1.5.20 probe
+  confirmed that a restart discards its unsent draft. **Chosen for review**:
+  direct chats still wake. Pass 4 names the draft loss in the user docs.
 
 Passed over: holding every interactive launch in a holder (the review's 1b;
 puts lf in the byte path of a person's own terminal and reverses #1966's
@@ -401,26 +398,18 @@ woken turn adds no second start.
 
 ## Passes
 
-1. **Probe real agy 1.5.20** (could sink the plan). Shows: SIGTERM or double
-   SIGINT ends an idle `agy` cleanly, its exit code, and stop→first-frame
-   time for `agy --conversation <id> -i …`; the conversation survives the
-   cycle; whether an unsent draft survives it; `PreInvocation` `injectSteps`
-   `userMessage` is drawn inline and read by the model; how a multi-line
-   rendered steer looks in `-i`; `Stop`'s `fullyIdle` is `false` with a
-   background shell or subagent and `true` after. Also, without agy: which
-   harnesses' chat launches already publish an inbox or socket. If agy
-   cannot be ended and continued without losing conversation state, this
-   plan is wrong; fall back to repairing the paste with every refusal
-   logged (`scratch/questions.md`).
+1. **Real agy 1.5.20 probe complete** in `38726723c`. [Results](agy-probe.md).
 2. **In-place cycle; recovery ignores it.** The holder swaps its child in
-   the same PTY, the exit is recorded as a wake cycle. Testable with a
-   stand-in harness before agy is wired; teaches whether the repaint reads
-   well in `lf resume` and Desktop.
+   the same PTY and records a wake-cycle exit. On macOS keep the master
+   and reopen the slave by path after SIGTERM and wait. A stand-in should
+   show the next child through the same viewer and leave recovery armed.
 3. **Antigravity work-session delivery.** Lease claim with
    `LF_LAUNCH_STEERS`, no-thread start, `userMessage` replies, `fullyIdle` →
    `open_tools`, the edited-since-`Stop` flag, deletion of the paste path,
    harness contract test, docs and QA notes; the acceptance check's
-   work-session cases on real agy.
+   work-session cases on real agy. Keep the context block in a
+   `systemMessage` when sending a steer as `userMessage`. A hook steer's
+   `SYSTEM_SDK` transcript row belongs to the current turn.
 4. **Chats wake.** Chat turn reports, each harness's reach in a chat (Codex
    via its app-server, agy via the `lf` parent's cycle), the candidate
    query, the per-harness chat contract test; the acceptance check's chat

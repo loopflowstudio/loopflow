@@ -22,6 +22,7 @@ struct TerminalHyperlinkTests {
         "https://example.com/\u{202e}test", "https://example.com/%E2%80%AEtest",
         "https://example.com/%00", "https://example.com/%zz", "https://user@example.com",
         "file:relative", "file:///tmp/%2e%2e/note", "file:///tmp/note#other", "file:///tmp/note#L0", "file:///tmp/note#L+1",
+        "file:///tmp/note#L12-", "file:///tmp/note#L12-L0", "file:///tmp/note#L20-L12",
         "file:///tmp/note#L\(Int.max)", "loopflow://repo/task/%00",
     ])
     func invalidTargetsAreRefused(_ target: String) {
@@ -48,15 +49,19 @@ struct TerminalHyperlinkTests {
             return
         }
         #expect(file.path == "/tmp/check out/scripts/test.py")
-        #expect(file.line == 12)
+        #expect(file.lines == 12...12)
         #expect(file.isLocal(hostName: "workstation.local"))
         #expect(!file.isLocal(hostName: "another.local"))
         #expect(TerminalHyperlink(target: "/tmp/file#L12") ==
-                .file(.init(path: "/tmp/file", host: nil, line: 12)))
+                .file(.init(path: "/tmp/file", host: nil, lines: 12...12)))
+        #expect(TerminalHyperlink(target: "file:///tmp/file#L12-L20") ==
+                .file(.init(path: "/tmp/file", host: nil, lines: 12...20)))
+        #expect(TerminalHyperlink(target: "/tmp/file#L12-20") ==
+                .file(.init(path: "/tmp/file", host: nil, lines: 12...20)))
     }
 
     @MainActor private func localLink(to url: URL) async throws -> TerminalHyperlink.File.Destination {
-        let file = TerminalHyperlink.File(path: url.path, host: nil, line: nil)
+        let file = TerminalHyperlink.File(path: url.path, host: nil, lines: nil)
         let query = RegistryQuery { _, _ in throw RegistryQueryError("Unexpected server read.") }
         return try await file.destination(from: .init(machineId: "local", worktree: ""), localMachine: "local",
                                           files: nil, query: query)
@@ -118,7 +123,7 @@ struct TerminalHyperlinkTests {
         let query = RegistryQuery { _, _ in throw RegistryQueryError("Local file links need no remote read.") }
         func open(_ url: URL, from pane: WorkspaceIdentity = pane, files: SessionsWorkspace.FilesPlace? = active,
                   host: String? = nil) async throws -> TerminalHyperlink.File.Destination {
-            try await TerminalHyperlink.File(path: url.path, host: host, line: 42)
+            try await TerminalHyperlink.File(path: url.path, host: host, lines: 42...42)
                 .destination(from: pane, localMachine: "local", files: files, query: query)
         }
 
@@ -157,7 +162,7 @@ struct TerminalHyperlinkTests {
 
         func open(_ path: String, from pane: WorkspaceIdentity = pane, files: SessionsWorkspace.FilesPlace? = active)
             async throws -> TerminalHyperlink.File.Destination {
-            try await TerminalHyperlink.File(path: path, host: "peer.example", line: 42)
+            try await TerminalHyperlink.File(path: path, host: "peer.example", lines: 42...42)
                 .destination(from: pane, localMachine: "local", files: files, query: query)
         }
 
@@ -217,9 +222,8 @@ struct TerminalHyperlinkTests {
         let enter: (() -> Void)? = fromTile ? { model.enterTile(workspace.key, origin: nil) } : nil
         let pane = SessionPaneView(pane: session, isFocused: true, sessions: sessions,
                                    workspace: workspace, model: model, onFocus: { _, _ in }, onEnter: enter)
-        await pane.openTerminalLink(.file(.init(path: file.path, host: nil, line: 42)), at: location) {
-            Issue.record("Could not open the file link: \($0)")
-        }
+        await pane.openTerminalLink(.file(.init(path: file.path, host: nil, lines: 42...45)), at: location)
+        #expect(model.navigation.notices.current == nil)
 
         let browser = try #require(workspace.multiplexer.browserPane)
         let work = try #require(workspace.key.reference)
@@ -232,6 +236,7 @@ struct TerminalHyperlinkTests {
         #expect(files.selection == "notes.md")
         #expect(files.mode == .read)
         #expect(files.visit?.line == 42)
+        #expect(files.visit?.highlight == .lines(42...45))
         #expect(files.visit?.showsSource == true)
     }
 
@@ -247,12 +252,14 @@ struct TerminalHyperlinkTests {
             reads.withLock { $0 += 1 }
             return Self.fileReply("notes.md")
         }) { _, _ in throw RegistryQueryError("Unexpected CLI read.") }
+        let model = WorkModel(query: query)
         let pane = SessionPaneView(pane: try #require(workspace.multiplexer.sessionPane), isFocused: true,
                                    sessions: workspace.sessionStore(repoPath: "/repo", query: query),
-                                   workspace: workspace, model: WorkModel(query: query), onFocus: { _, _ in })
+                                   workspace: workspace, model: model, onFocus: { _, _ in })
 
         let link = TerminalHyperlink(target: "file://peer.example/peer/checkout/notes.md#L42")
-        await pane.openTerminalLink(link, at: location) { Issue.record("Could not open the file link: \($0)") }
+        await pane.openTerminalLink(link, at: location)
+        #expect(model.navigation.notices.current == nil)
         let browser = try #require(workspace.multiplexer.browserPane)
         let files = try workspace.files(for: browser.content, task: nil, query: query)
         #expect(files.selectedDocument?.text == "text")
@@ -263,7 +270,8 @@ struct TerminalHyperlinkTests {
         #expect(reads.withLock { $0 } == 2)
 
         // The same link in an already-open file leaves no read to skip on remount.
-        await pane.openTerminalLink(link, at: location) { Issue.record("Could not reopen the file link: \($0)") }
+        await pane.openTerminalLink(link, at: location)
+        #expect(model.navigation.notices.current == nil)
         files.endPresentation()
         await files.loadSelection()
         #expect(reads.withLock { $0 } == 4)
@@ -282,14 +290,14 @@ struct TerminalHyperlinkTests {
             return Self.fileReply("notes.md")
         }) { _, _ in throw RegistryQueryError("Unexpected CLI read.") }
         let shell = try #require(try workspace.newShell())
+        let model = WorkModel(query: query)
         let pane = SessionPaneView(pane: shell, isFocused: true, sessions: workspace.sessionStore(repoPath: "/repo", query: query),
-                                   workspace: workspace, model: WorkModel(query: query), onFocus: { _, _ in })
+                                   workspace: workspace, model: model, onFocus: { _, _ in })
 
-        var notices: [String] = []
         let link = TerminalHyperlink(target: "file://peer.example/peer/checkout/notes.md#L42")
-        await pane.openTerminalLink(link, at: original) { notices.append($0) }
+        await pane.openTerminalLink(link, at: original)
         #expect(workspace.multiplexer.browserPane?.content.selectedBrowserTab == nil)
-        #expect(notices == ["The Task’s checkout moved before the file could open."])
+        #expect(model.navigation.notices.current?.text == "The Task’s checkout moved before the file could open.")
     }
 
     private static func fileReply(_ path: String, missing: Bool = false) -> ReadOutput {
@@ -299,7 +307,7 @@ struct TerminalHyperlinkTests {
         return ReadOutput(#"{"path":"\#(path)","recoveries":[],"issue_identifier":"LOO-1","task_id":"task","content":\#(content),"data":null,"state":"\#(state)","revision":null,"read_only_reason":null,"size_bytes":\#(size)}"#)
     }
 
-    @Test @MainActor func terminalWorkLinksOpenResolvedWorkAndReportUnknownTargetsInThePane() async throws {
+    @Test @MainActor func terminalWorkLinksOpenResolvedWorkAndReportUnknownTargetsInTheNoticeBar() async throws {
         let links = try JSONDecoder().decode([WorkLink].self, from: loadFixtureData("work_links.json"))
         let work = try #require(links.first)
         let reply = String(decoding: try JSONEncoder().encode([work]), as: UTF8.self)
@@ -323,15 +331,17 @@ struct TerminalHyperlinkTests {
                                    sessions: workspace.sessionStore(repoPath: "/repo", query: query),
                                    workspace: workspace, model: model, onFocus: { _, _ in })
 
-        var notices: [String] = []
-        await pane.openTerminalLink(TerminalHyperlink(target: work.url), at: location) { notices.append($0) }
-        await pane.openTerminalLink(TerminalHyperlink(target: "loopflow://loopflow/task/missing"), at: location) { notices.append($0) }
-        await pane.openTerminalLink(TerminalHyperlink(target: "loopflow://open?view=tasks"), at: location) { notices.append($0) }
-        await pane.openTerminalLink(TerminalHyperlink(target: "loopflow://loopflow/task/LOO-1#fragment"), at: location) { notices.append($0) }
+        await pane.openTerminalLink(TerminalHyperlink(target: work.url), at: location)
         #expect(opened == [work])
-        #expect(notices == [
-            "No Task matches that Work link.", "Unknown Work link query `view`", "Work links do not accept a fragment",
-        ])
+        #expect(model.navigation.notices.current == nil)
+        for (url, expected) in [
+            ("loopflow://loopflow/task/missing", "No Task matches that Work link."),
+            ("loopflow://open?view=tasks", "Unknown Work link query `view`"),
+            ("loopflow://loopflow/task/LOO-1#fragment", "Work links do not accept a fragment"),
+        ] {
+            await pane.openTerminalLink(TerminalHyperlink(target: url), at: location)
+            #expect(model.navigation.notices.current?.text == expected)
+        }
     }
 }
 #endif

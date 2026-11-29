@@ -6,7 +6,7 @@ enum TerminalHyperlink: Equatable {
     struct File: Equatable {
         let path: String
         let host: String?
-        let line: Int?
+        let lines: ClosedRange<Int>?
 
         func isLocal(hostName: String = ProcessInfo.processInfo.hostName) -> Bool {
             guard let host, !host.isEmpty else { return true }
@@ -82,17 +82,30 @@ enum TerminalHyperlink: Equatable {
         guard !path.split(separator: "/").contains("..") else {
             return .refused("File links need a path without parent-directory segments.")
         }
-        var line: Int?
+        var lines: ClosedRange<Int>?
         if let fragment {
-            let digits = fragment.utf8.dropFirst()
-            // The source reader highlights the line in a Foundation IndexSet.
-            guard fragment.hasPrefix("L"), digits.allSatisfy({ (48...57).contains($0) }),
-                  let number = Int(fragment.dropFirst()), (1..<NSNotFound).contains(number) else {
+            guard let parsed = Self.parseLineRange(fragment) else {
                 return .refused("Use #L followed by a valid line number in a file link.")
             }
-            line = number
+            lines = parsed
         }
-        return .file(File(path: path, host: host?.isEmpty == true ? nil : host, line: line))
+        return .file(File(path: path, host: host?.isEmpty == true ? nil : host, lines: lines))
+    }
+
+    private static func parseLineRange(_ fragment: String) -> ClosedRange<Int>? {
+        func parseNumber(_ text: Substring) -> Int? {
+            guard !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let number = Int(text), (1..<NSNotFound).contains(number) else { return nil }
+            return number
+        }
+        guard fragment.hasPrefix("L") else { return nil }
+        let body = fragment.dropFirst()
+        let parts = body.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let start = parseNumber(parts[0]) else { return nil }
+        guard parts.count == 2 else { return start...start }
+        let endText = parts[1].hasPrefix("L") ? parts[1].dropFirst() : parts[1]
+        guard let end = parseNumber(endText), end >= start else { return nil }
+        return start...end
     }
 }
 

@@ -843,7 +843,7 @@ struct SessionPaneView: View {
                             surfacePool: sessions.surfaces,
                             isFocused: isFocused,
                             onFocus: focusPane,
-                            onOpenLink: { await openTerminalLink($0, at: location, notice: $1) }
+                            onOpenLink: { await openTerminalLink($0, at: location) }
                         )
                         .id(tab.id)
                     } else {
@@ -984,7 +984,7 @@ struct SessionPaneView: View {
                     sessions.recordPaneFailure(item, reason: reason)
                 },
                 onFocus: focusPane,
-                onOpenLink: { await openTerminalLink($0, at: location, notice: $1) }
+                onOpenLink: { await openTerminalLink($0, at: location) }
             )
             .id(item.launchId)
         } else {
@@ -992,14 +992,14 @@ struct SessionPaneView: View {
         }
     }
 
-    func openTerminalLink(_ link: TerminalHyperlink, at location: WorkspaceIdentity,
-                          notice: @escaping TerminalLinkNotice) async {
+    func openTerminalLink(_ link: TerminalHyperlink, at location: WorkspaceIdentity) async {
+        let notices = model.navigation.notices
         do {
             switch link {
             case .defaultApp(let url):
-                if !NSWorkspace.shared.open(url) { notice("No app could open the link.") }
+                if !NSWorkspace.shared.open(url) { notices.post(Notice("No app could open the link.")) }
             case .externalScheme(let url):
-                externalLink = ExternalLinkConfirmation(url: url, notice: notice)
+                externalLink = ExternalLinkConfirmation(url: url, notices: notices)
             case .work(let url):
                 guard let open = model.openResolvedWorkLink else {
                     throw RegistryQueryError("This window cannot open Work links.")
@@ -1009,12 +1009,12 @@ struct SessionPaneView: View {
             case .file(let file):
                 try await openTerminalFile(file, at: location)
             case .refused(let reason):
-                notice(reason)
+                notices.post(Notice(reason))
             }
         } catch is CancellationError {
             return
         } catch {
-            notice(error.localizedDescription)
+            notices.post(Notice(error.localizedDescription))
         }
     }
 
@@ -1053,7 +1053,7 @@ struct SessionPaneView: View {
             guard store.showBrowser(.files, location: filesLocation, focus: false) != nil else {
                 throw RegistryQueryError("The Files pane is unavailable.")
             }
-            files.openPresentation(.init(path: path, lines: file.line.map { $0...$0 }), reusingSnapshot: snapshot != nil)
+            files.openPresentation(.init(path: path, lines: file.lines), reusingSnapshot: snapshot != nil)
             onEnter?()
         }
     }
@@ -1122,7 +1122,7 @@ struct SessionPaneView: View {
 
 private struct ExternalLinkConfirmation: Identifiable {
     let url: URL
-    let notice: TerminalLinkNotice
+    let notices: NoticeCenter
     var id: URL { url }
 }
 
@@ -1150,7 +1150,7 @@ private struct TerminalExternalLinkSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Open") {
                     dismiss()
-                    if !NSWorkspace.shared.open(link.url) { link.notice("No app could open the link.") }
+                    if !NSWorkspace.shared.open(link.url) { link.notices.post(Notice("No app could open the link.")) }
                 }
                 .buttonStyle(LoopflowButtonStyle(.accent))
             }

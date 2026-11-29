@@ -417,7 +417,7 @@ enum QAHook {
     }
 
     private static func linkState(_ view: GhosttyMetalView) -> String {
-        let feedback = view.linkFeedback.isHidden ? "-" : view.linkFeedback.stringValue
+        let feedback = view.hoveredLinkFeedback ?? "-"
         let cursor = view.terminalCursor == .pointingHand ? "hand" : view.terminalCursor == .operationNotAllowed ? "not-allowed" : "other"
         return "feedback=\(feedback) cursor=\(cursor) responder=\(view.window?.firstResponder === view)"
     }

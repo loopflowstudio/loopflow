@@ -189,16 +189,16 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 
 ### Links in terminal panes
 
-Hold **⌘** over a link in a Session or Shell pane. The cursor turns into a
-hand and the bottom corner shows the target. **⌘-click** to open it. Errors
-appear in that corner. Links still work with the pane strip hidden or while
-a disconnected terminal shows its last screen.
+Hold **⌘** over a link in a Session or Shell pane to see the link cursor, and
+**⌘-click** to open it — including in full-screen TUIs that capture the mouse.
+Errors appear in Desktop's bottom Notice bar. Links still work with the pane
+strip hidden or while a disconnected terminal shows its last screen.
 
 | Link | Opens in |
 |---|---|
 | `https://…`, `http://…`, `mailto:…` | Default browser or mail app |
 | A `loopflow://` Work address from `lf open --task LOO-12 --link` | The repository's Desktop window, after Desktop resolves the address |
-| A file in the Task's active checkout, such as `file:///…/scripts/test.py#L42` | **Files** in Read mode at the linked line |
+| A file in the Task's active checkout, such as `file:///…/scripts/test.py#L42` or `#L42-L50` | **Files** in Read mode at the linked line or range |
 | Local folder or local document outside the pane’s active Task checkout | Default app on this Mac |
 | Another URL scheme, such as `slack://…` | A confirmation sheet shows the target before opening it |
 
@@ -207,7 +207,7 @@ Desktop enters the Task from a Dashboard tile and restores the split from a
 zoomed terminal.
 
 File paths must be absolute, exist, and contain no parent-directory segments.
-A file link can include a line as `#L<n>`. Remote file URLs can name the
+A file link can include a line or range as `#L<n>`, `#L<n>-L<m>`, or `#L<n>-<m>`. Remote file URLs can name the
 remote host and must point to a file inside the Task's active checkout.
 Repository and Wave Sessions, and local shells left behind when a Task
 moves, open local documents and folders in the default app. Desktop refuses

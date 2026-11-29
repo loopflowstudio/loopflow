@@ -1,5 +1,17 @@
 # LOO-1128: old sessions still prompt as "superseded.switch-…"
 
+## What can be claimed at publication
+
+Successful promotion and recovery run app convergence after the switch settles.
+An already-installed build also runs it after preflight and identity checks
+pass. Preview does no cleanup. Convergence nests legacy flat bundles and
+removes idle copies. Existing nested `superseded.*` slots can remain while in use.
+
+The macOS fixture kept a helper running through the move. Foundation reported
+`Loopflow` for the moved bundle. The label in a live Apple permission dialog
+from a pre-upgrade session remains unverified, as does which Apple popup
+originally showed `superseded`. The change addresses the legacy bundle layout.
+
 ## What is wrong
 
 #2022 changed where `lf install` parks a replaced `Loopflow.app`: from
@@ -26,12 +38,10 @@ bundle directory. The flat one with the dev bundle id is the "Dev App" in the
 report: a development-provenance `lf install` of `/Applications/Loopflow.app`.
 TCC rows for `com.loopflow.mac.dev` run Nov 22–25.
 
-The nested layout does what #2022 intended: `mdls -name kMDItemDisplayName` and
-`NSFileManager.displayNameAtPath` both answer `Loopflow` for every nested slot.
-macOS reads the path at prompt time (`proc_pidpath` already reports the
-`superseded.…` path for processes launched from `/Applications/Loopflow.app`),
-which is how the rename caused the bug, and why a second rename cures it for
-processes already running.
+The nested layout reports `Loopflow` through
+`NSFileManager.displayNameAtPath`. `proc_pidpath` reports the moved path for
+processes launched from `/Applications/Loopflow.app`. If the permission
+dialog uses that name, nesting the bundle fixes the label for running processes.
 
 Not checked: an on-screen prompt from a nested slot. Nobody was at the Machine,
 and the unified log kept no TCC lines naming either layout.

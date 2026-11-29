@@ -6,6 +6,8 @@ Successful promotion and recovery run app convergence after the switch settles.
 An already-installed build also runs it after preflight and identity checks
 pass. Preview does no cleanup. Convergence nests legacy flat bundles and
 removes idle copies. Existing nested `superseded.*` slots can remain while in use.
+A slot is idle after the last process using its bundle exits. Closing one
+conversation can leave its holder running and the slot on disk.
 
 The macOS fixture kept a helper running through the move. Foundation reported
 `Loopflow` for the moved bundle. The label in a live Apple permission dialog

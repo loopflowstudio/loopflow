@@ -12,3 +12,4 @@
 - A temporary bundle with the installed app's plist displayed as `superseded.switch-fixture`
   before the rename and `Loopflow` after it in Foundation's `displayName(atPath:)`.
   The permission dialog from a real pre-upgrade session still needs the on-machine demo.
+- A symlink in the hidden install directory can point outside it. Cleanup treats the link itself as the scratch entry.

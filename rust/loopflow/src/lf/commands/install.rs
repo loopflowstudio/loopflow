@@ -18,7 +18,7 @@
 //! `store::migrations` functions the runtime trusts at open time, so a reject
 //! reason is the store's own error string, never a second registry.
 
-use loopflow_execution::installation::{active_install_from_switch, retained_published_sets};
+use loopflow_execution::installation::active_install_from_switch;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -918,12 +918,12 @@ fn prepare_artifacts(
             validate_staged_app_helper(target, &preview.candidate, &preview.verdict)?;
             None
         }
-        (Some(source), Some(target)) => Some(stage_app_bundle(&AppPromotion {
+        (Some(source), Some(target)) => Some(stage_app_bundle(
             source,
             target,
-            expected_candidate: &preview.candidate,
-            expected_verdict: &preview.verdict,
-        })?),
+            &preview.candidate,
+            &preview.verdict,
+        )?),
         (None, None) if artifacts.legacy_app_target.is_none() => None,
         _ => {
             return Err(anyhow!(
@@ -1086,16 +1086,13 @@ fn verify_selected_app_bundle(
     Ok(())
 }
 
-fn activate_prepared_installation_switch(
+fn activate_switch_targets(
     root: &Path,
     receipt: &loopflow_execution::installation::SwitchReceipt,
-    prepared: &PreparedArtifacts,
+    staged_app: Option<&Path>,
 ) -> Result<()> {
-    if let (Some(source), Some(target)) = (
-        prepared.staged_app.as_deref(),
-        receipt.activation.app.as_deref(),
-    ) {
-        commit_app_bundle(source, target)?;
+    if let (Some(staged), Some(target)) = (staged_app, receipt.activation.app.as_deref()) {
+        commit_app_bundle(staged, target)?;
     }
     activate_cli_targets(root, &receipt.candidate.path, &receipt.activation)?;
     if let Some(app) = receipt.activation.app.as_deref() {
@@ -1155,15 +1152,6 @@ fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug)]
-// architecture-shim: retired-app-replacement
-struct AppPromotion<'a> {
-    source: &'a Path,
-    target: &'a Path,
-    expected_candidate: &'a CandidateIdentity,
-    expected_verdict: &'a Verdict,
-}
-
 fn app_bundle_name(target: &Path) -> &str {
     target
         .file_name()
@@ -1192,16 +1180,10 @@ fn retire_app_bundle(app: &Path, target: &Path) -> Result<PathBuf> {
     Ok(retired)
 }
 
-/// A unique path inside the scratch directory, which exists on return; a
-/// staged copy always precedes the commit that retires the target beside it.
-fn scratch_entry(target: &Path, label: &str) -> Result<PathBuf> {
+fn stage_app_copy(source: &Path, target: &Path) -> Result<PathBuf> {
     let scratch = install_scratch(target);
     fs::create_dir_all(&scratch).with_context(|| format!("create {}", scratch.display()))?;
-    Ok(scratch.join(format!("{label}.{}-{}", std::process::id(), Uuid::new_v4())))
-}
-
-fn stage_app_copy(source: &Path, target: &Path) -> Result<PathBuf> {
-    let staged = scratch_entry(target, "promote")?;
+    let staged = scratch.join(format!("promote.{}-{}", std::process::id(), Uuid::new_v4()));
     let result = copy_tree(source, &staged).and_then(|()| verify_matching_bundles(source, &staged));
     if result.is_err() {
         let _ = remove_path(&staged);
@@ -1209,10 +1191,14 @@ fn stage_app_copy(source: &Path, target: &Path) -> Result<PathBuf> {
     result.map(|()| staged)
 }
 
-fn stage_app_bundle(plan: &AppPromotion<'_>) -> Result<PathBuf> {
-    let staged = stage_app_copy(plan.source, plan.target)?;
-    let result =
-        validate_staged_app_helper(&staged, plan.expected_candidate, plan.expected_verdict);
+fn stage_app_bundle(
+    source: &Path,
+    target: &Path,
+    candidate: &CandidateIdentity,
+    verdict: &Verdict,
+) -> Result<PathBuf> {
+    let staged = stage_app_copy(source, target)?;
+    let result = validate_staged_app_helper(&staged, candidate, verdict);
     if result.is_err() {
         let _ = remove_path(&staged);
     }
@@ -1252,7 +1238,10 @@ fn commit_app_bundle(staged: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-fn remove_retired_app(path: &Path) -> Result<()> {
+fn remove_retired_app(path: &Path, registered: bool) -> Result<()> {
+    if registered {
+        lsregister("-u", path);
+    }
     let paths = ["Loopflow", "lf"].map(|name| path.join("Contents/MacOS").join(name));
     match running_app_processes(&paths) {
         Ok(processes) if processes.is_empty() => remove_path(path),
@@ -1267,6 +1256,7 @@ fn remove_retired_app(path: &Path) -> Result<()> {
     }
 }
 
+// architecture-shim: retired-app-replacement
 fn settle_legacy_app(
     activation: &loopflow_execution::installation::ActivationTargets,
 ) -> Result<()> {
@@ -1280,14 +1270,13 @@ fn settle_legacy_app(
             return Err(error).with_context(|| format!("inspect legacy app {}", path.display()))
         }
     }
-    if activation
-        .app
-        .as_deref()
-        .is_some_and(in_applications_folder)
-    {
-        lsregister(&["-u"], path);
-    }
-    remove_retired_app(path)?;
+    remove_retired_app(
+        path,
+        activation
+            .app
+            .as_deref()
+            .is_some_and(in_applications_folder),
+    )?;
     if let Some(parent) = path.parent() {
         fs::File::open(parent)
             .and_then(|directory| directory.sync_all())
@@ -1300,12 +1289,34 @@ fn settle_legacy_app(
 // One release app for Launch Services
 // ---------------------------------------------------------------------------
 
-fn nest_retired_app(target: &Path, flat: &Path, registered: bool) -> Result<PathBuf> {
-    if registered {
-        lsregister(&["-u"], flat);
+fn clean_scratch_entry(target: &Path, entry: &fs::DirEntry, registered: bool) -> Result<()> {
+    let path = entry.path();
+    if !entry.file_type()?.is_dir() {
+        return remove_retired_app(&path, registered);
     }
-    // One rename keeps the old bundle reachable until its final path exists.
-    retire_app_bundle(flat, target)
+    let nested = path.join(app_bundle_name(target));
+    let app = if fs::symlink_metadata(&nested).is_ok() {
+        nested
+    } else if fs::symlink_metadata(path.join("Contents")).is_err() {
+        // A crash before retirement can leave an empty slot.
+        let _ = fs::remove_dir(&path);
+        return Ok(());
+    } else if entry.file_name().to_string_lossy().starts_with("promote.")
+        || !path.join("Contents").is_dir()
+    {
+        return remove_retired_app(&path, registered);
+    } else {
+        if registered {
+            lsregister("-u", &path);
+        }
+        // A live helper follows the old flat bundle into its named slot in one rename.
+        retire_app_bundle(&path, target)?
+    };
+    remove_retired_app(&app, registered)?;
+    if let Some(slot) = app.parent() {
+        let _ = fs::remove_dir(slot);
+    }
+    Ok(())
 }
 
 /// Leave `target` the only release app Spotlight, Finder and `open -b` reach:
@@ -1318,57 +1329,29 @@ fn converge_release_app(target: &Path) {
     if registered {
         stale.extend(earlier_release_installs(target));
     }
+    for app in stale {
+        if let Err(error) = remove_retired_app(&app, registered) {
+            tracing::warn!(%error, "superseded app was not removed");
+        }
+    }
     let scratch = install_scratch(target);
-    let bundle_name = app_bundle_name(target);
-    let mut scratch_slots = Vec::new();
     match fs::read_dir(&scratch) {
         Ok(entries) => {
-            // Moving a flat bundle can add an entry to this directory.
+            // Snapshot the entries before moving any flat bundle into a new slot.
             let entries: Vec<_> = entries.filter_map(Result::ok).collect();
             for entry in entries {
-                let path = entry.path();
-                let nested = path.join(bundle_name);
-                if fs::symlink_metadata(&nested).is_ok() {
-                    stale.push(nested);
-                    scratch_slots.push(path);
-                } else if entry.file_type().is_ok_and(|kind| kind.is_dir())
-                    && path.join("Contents").is_dir()
-                    && !entry.file_name().to_string_lossy().starts_with("promote.")
-                {
-                    match nest_retired_app(target, &path, registered) {
-                        Ok(app) => {
-                            scratch_slots.extend(app.parent().map(Path::to_path_buf));
-                            stale.push(app);
-                        }
-                        Err(error) => tracing::warn!(%error, "retired app could not be moved"),
-                    }
-                } else if path.is_dir() && fs::symlink_metadata(path.join("Contents")).is_err() {
-                    scratch_slots.push(path);
-                } else {
-                    stale.push(path);
+                if let Err(error) = clean_scratch_entry(target, &entry, registered) {
+                    tracing::warn!(path = %entry.path().display(), %error, "retired app cleanup failed");
                 }
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => tracing::warn!(%error, "superseded app copies could not be read"),
     }
-    if registered {
-        for app in &stale {
-            lsregister(&["-u"], app);
-        }
-    }
-    for app in stale {
-        if let Err(error) = remove_retired_app(&app) {
-            tracing::warn!(%error, "superseded app was not removed");
-        }
-    }
-    for slot in scratch_slots {
-        let _ = fs::remove_dir(slot);
-    }
     // Remove the container only once every retained image has exited.
     let _ = fs::remove_dir(&scratch);
     if registered && target.exists() {
-        lsregister(&["-f"], target);
+        lsregister("-f", target);
     }
 }
 
@@ -1429,9 +1412,9 @@ fn earlier_release_installs(target: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn lsregister(flags: &[&str], app: &Path) {
+fn lsregister(flag: &str, app: &Path) {
     let output = Command::new(loopflow_execution::work::link_receiver::LSREGISTER)
-        .args(flags)
+        .arg(flag)
         .arg(app)
         .output();
     match output {
@@ -1439,10 +1422,10 @@ fn lsregister(flags: &[&str], app: &Path) {
         Ok(output) => {
             let stdout = String::from_utf8_lossy(&output.stdout);
             let stderr = String::from_utf8_lossy(&output.stderr);
-            tracing::warn!(app = %app.display(), ?flags, status = %output.status, stdout = stdout.trim(), stderr = stderr.trim(), "Launch Services registration failed");
+            tracing::warn!(app = %app.display(), flag, status = %output.status, stdout = stdout.trim(), stderr = stderr.trim(), "Launch Services registration failed");
         }
         Err(error) => {
-            tracing::warn!(app = %app.display(), ?flags, %error, "Launch Services registration failed");
+            tracing::warn!(app = %app.display(), flag, %error, "Launch Services registration failed");
         }
     }
 }
@@ -1724,6 +1707,20 @@ mod app_process_tests {
         std::thread::sleep(Duration::from_secs(60));
     }
 
+    fn assert_retired_helper(child: &mut TestProcess, scratch: &Path) {
+        let mut entries = fs::read_dir(scratch).unwrap();
+        let slot = entries.next().unwrap().unwrap();
+        assert!(
+            entries.next().is_none(),
+            "expected only the live bundle's slot"
+        );
+        assert!(uuid::Uuid::parse_str(&slot.file_name().to_string_lossy()).is_ok());
+        let helper = slot.path().join("Loopflow.app/Contents/MacOS/lf");
+        assert!(helper.is_file());
+        assert_eq!(OsProcess::executable(child.0.id()), Some(helper));
+        assert!(child.0.try_wait().unwrap().is_none());
+    }
+
     #[test]
     fn bundle_replacement_stops_desktop_and_preserves_a_live_session_helper() {
         let directory = tempfile::tempdir().unwrap();
@@ -1760,20 +1757,13 @@ mod app_process_tests {
         commit_app_bundle(&staged, &app).unwrap();
         converge_release_app(&app);
         let scratch = root.join("Applications/.Loopflow.app.noindex");
-        let slot = fs::read_dir(&scratch).unwrap().next().unwrap().unwrap();
-        assert!(uuid::Uuid::parse_str(&slot.file_name().to_string_lossy()).is_ok());
-        let retired = slot.path().join("Loopflow.app");
-        let retired_helper = retired.join("Contents/MacOS/lf");
-        assert_eq!(OsProcess::executable(child.0.id()), Some(retired_helper));
-        assert!(child.0.try_wait().unwrap().is_none());
+        assert_retired_helper(&mut child, &scratch);
         assert_eq!(
             fs::read_to_string(app.join("Contents/MacOS/lf")).unwrap(),
             "replacement"
         );
-        child.0.kill().unwrap();
-        child.0.wait().unwrap();
+        drop(child);
         converge_release_app(&app);
-        assert!(!retired.exists());
         assert!(!scratch.exists());
     }
 
@@ -1796,23 +1786,10 @@ mod app_process_tests {
 
         converge_release_app(&app);
 
-        let slots = fs::read_dir(&scratch)
-            .unwrap()
-            .collect::<std::io::Result<Vec<_>>>()
-            .unwrap();
-        let [slot] = slots.as_slice() else {
-            panic!("expected one slot for the live bundle, got {slots:?}");
-        };
-        assert!(uuid::Uuid::parse_str(&slot.file_name().to_string_lossy()).is_ok());
-        let nested = slot.path().join("Loopflow.app");
-        let nested_helper = nested.join("Contents/MacOS/lf");
         assert!(!flat.exists());
-        assert!(nested_helper.is_file());
-        assert!(child.0.try_wait().unwrap().is_none());
-        assert_eq!(OsProcess::executable(child.0.id()), Some(nested_helper));
+        assert_retired_helper(&mut child, &scratch);
 
-        child.0.kill().unwrap();
-        child.0.wait().unwrap();
+        drop(child);
         converge_release_app(&app);
         assert!(!scratch.exists());
     }
@@ -2260,43 +2237,30 @@ fn bundle_for_app_artifact(path: &Path) -> Result<&Path> {
         })
 }
 
-fn activate_switch_targets(
+fn recover_switch_targets(
     root: &Path,
     receipt: &loopflow_execution::installation::SwitchReceipt,
     candidate: &CandidateIdentity,
 ) -> Result<()> {
     receipt.candidate.verify()?;
-
-    if let Some(app_target) = receipt.activation.app.as_deref() {
-        let retained_app = receipt
-            .target
-            .artifact_set
-            .artifact(&loopflow_execution::installation::ArtifactRole::App)
-            .ok_or_else(|| anyhow!("install switch {} target has no app", receipt.id))?;
-        let retained_bundle = bundle_for_app_artifact(&retained_app.path)?.to_path_buf();
-        let active_app = verify_selected_app_bundle(app_target, &receipt.target.artifact_set);
-        if active_app.is_err() {
-            retained_app.verify()?;
-            let source_bundle = retained_bundle.as_path();
-            if source_bundle == app_target {
-                return active_app.map(|_| ());
+    if let Some(target) = receipt.activation.app.as_deref() {
+        if let Err(error) = verify_selected_app_bundle(target, &receipt.target.artifact_set) {
+            let app = receipt
+                .target
+                .artifact_set
+                .artifact(&loopflow_execution::installation::ArtifactRole::App)
+                .ok_or_else(|| anyhow!("install switch {} target has no app", receipt.id))?;
+            app.verify()?;
+            let source = bundle_for_app_artifact(&app.path)?;
+            if source == target {
+                return Err(error);
             }
             let verdict = read_binary_preflight(&receipt.candidate.path)?.verdict;
-            let plan = AppPromotion {
-                source: source_bundle,
-                target: app_target,
-                expected_candidate: candidate,
-                expected_verdict: &verdict,
-            };
-            let staged = stage_app_bundle(&plan)?;
-            commit_app_bundle(&staged, app_target)?;
+            let staged = stage_app_bundle(source, target, candidate, &verdict)?;
+            return activate_switch_targets(root, receipt, Some(&staged));
         }
     }
-    activate_cli_targets(root, &receipt.candidate.path, &receipt.activation)?;
-    if let Some(app_target) = receipt.activation.app.as_deref() {
-        verify_selected_app_bundle(app_target, &receipt.target.artifact_set)?;
-    }
-    Ok(())
+    activate_switch_targets(root, receipt, None)
 }
 
 fn delegate_switch_recovery(
@@ -2479,10 +2443,9 @@ fn exact_published_switch_candidate(
 fn settle_switch(
     root: &Path,
     receipt: &mut loopflow_execution::installation::SwitchReceipt,
-    active: &loopflow_execution::installation::ActiveInstall,
 ) -> Result<()> {
-    commit_installation_switch(root, receipt, active)?;
-    prune_superseded_artifacts(root, &lf_bin_dir(), active);
+    let active = commit_installation_switch(root, receipt)?;
+    prune_superseded_artifacts(root, &lf_bin_dir(), &active);
     settle_migration_backups(
         &active.selection.store,
         crate::lf::commands::binaries::inventory(),
@@ -2493,20 +2456,21 @@ fn settle_switch(
 fn commit_installation_switch(
     root: &Path,
     receipt: &mut loopflow_execution::installation::SwitchReceipt,
-    active: &loopflow_execution::installation::ActiveInstall,
-) -> Result<()> {
+) -> Result<loopflow_execution::installation::ActiveInstall> {
     settle_legacy_app(&receipt.activation)?;
+    // The settled selection retains the fallback this switch replaces.
+    let active = active_install_from_switch(receipt);
     if !receipt.active_selection_committed {
         receipt.published_fallback = Some(active.published_fallback.clone());
         receipt.phase = loopflow_execution::installation::SwitchPhase::Settled;
         receipt.active_selection_committed = true;
         loopflow_execution::installation::write_switch(root, receipt)?;
     }
-    loopflow_execution::installation::settle_switch(root, receipt, active)?;
+    loopflow_execution::installation::settle_switch(root, receipt, &active)?;
     if let Some(target) = receipt.activation.app.as_deref() {
         converge_release_app(target);
     }
-    Ok(())
+    Ok(active)
 }
 
 /// The pre-migration clone outlives settlement while any process still runs an
@@ -2666,8 +2630,7 @@ pub fn recover_switch(switch_id: Option<&str>) -> Result<()> {
     if receipt.phase == loopflow_execution::installation::SwitchPhase::Settled
         && receipt.active_selection_committed
     {
-        let active = active_install_from_switch(&receipt);
-        commit_installation_switch(&root, &mut receipt, &active)?;
+        let active = commit_installation_switch(&root, &mut receipt)?;
         prune_superseded_artifacts(&root, &lf_bin_dir(), &active);
         drop(lock);
         return Ok(());
@@ -2723,14 +2686,13 @@ pub fn recover_switch(switch_id: Option<&str>) -> Result<()> {
     paths.dedup();
     quiesce_app_processes(&paths)?;
     let candidate = exact_candidate.unwrap_or_else(CandidateIdentity::current);
-    activate_switch_targets(&root, &receipt, &candidate)?;
+    recover_switch_targets(&root, &receipt, &candidate)?;
     if activation_phase {
         receipt.phase = loopflow_execution::installation::SwitchPhase::Activated;
         loopflow_execution::installation::write_switch(&root, &receipt)?;
     }
 
-    let active = active_install_from_switch(&receipt);
-    settle_switch(&root, &mut receipt, &active)?;
+    settle_switch(&root, &mut receipt)?;
     resume_switch_app(&receipt)?;
     drop(lock);
     Ok(())
@@ -2863,7 +2825,6 @@ fn promote_from_installation(
         &prepared.cli_binary,
         artifacts.app_source,
     )?;
-    let target_published_fallback = target_set.clone();
     let target = loopflow_execution::installation::InstallSelection {
         installation_id: format!("published-{}", Uuid::new_v4().simple()),
         source: loopflow_execution::installation::InstallSource::Published,
@@ -2874,9 +2835,8 @@ fn promote_from_installation(
         schema_version: 1,
         id: switch_id,
         prior: prior.as_ref().map(|prior| prior.selection.clone()),
-        target: target.clone(),
         published_fallback: prior.as_ref().map(|prior| prior.published_fallback.clone()),
-        target_published_fallback: Some(target_published_fallback.clone()),
+        target_published_fallback: Some(target.artifact_set.clone()),
         phase: loopflow_execution::installation::SwitchPhase::Planned,
         recovery_owner: loopflow_execution::installation::RecoveryOwner::Coordinator,
         target_store_advance_started: false,
@@ -2895,6 +2855,7 @@ fn promote_from_installation(
             .artifact(&loopflow_execution::installation::ArtifactRole::Cli)
             .expect("validated published candidate has a CLI")
             .clone(),
+        target,
         activation: loopflow_execution::installation::ActivationTargets {
             cli: artifacts.cli_target.to_path_buf(),
             daemon: None,
@@ -2920,19 +2881,10 @@ fn promote_from_installation(
         return Err(restore_before_advance(&root, &switch, lock, error));
     }
     switch = advance_switch_store(&root, switch, &preview.verdict)?;
-    activate_prepared_installation_switch(&root, &switch, &prepared)?;
+    activate_switch_targets(&root, &switch, prepared.staged_app.as_deref())?;
     switch.phase = loopflow_execution::installation::SwitchPhase::Activated;
     loopflow_execution::installation::write_switch(&root, &switch)?;
-    let active = loopflow_execution::installation::ActiveInstall {
-        schema_version: 1,
-        selection: target.clone(),
-        published_fallback: target_published_fallback.clone(),
-        retained_published_sets: retained_published_sets(
-            &target_published_fallback,
-            prior.as_ref().map(|prior| &prior.published_fallback),
-        ),
-    };
-    settle_switch(&root, &mut switch, &active)?;
+    settle_switch(&root, &mut switch)?;
     resume_switch_app(&switch)?;
     drop(lock);
     Ok(Some(PromotedBuild {
@@ -3130,13 +3082,13 @@ mod artifact_tests {
     use super::{
         activate_cli_targets, commit_app_bundle, commit_cli_symlink, converge_release_app,
         copy_tree, desktop_executable_paths, include_installed_app, prune_superseded_artifacts,
-        retained_published_sets, stage_app_copy, stage_binary, tree_digest, verify_cli_target,
-        CandidateIdentity, PromotionArtifacts,
+        stage_app_copy, stage_binary, tree_digest, verify_cli_target, CandidateIdentity,
+        PromotionArtifacts,
     };
     use loopflow_execution::installation::{
-        active_install_from_switch, entry_gate_path, read_state, write_switch, ActivationTargets,
-        ActiveInstall, ArtifactIdentity, ArtifactRole, ArtifactSet, InstallSelection,
-        InstallSource, InstallationState, SwitchPhase,
+        active_install_from_switch, entry_gate_path, read_state, retained_published_sets,
+        write_switch, ActivationTargets, ActiveInstall, ArtifactIdentity, ArtifactRole,
+        ArtifactSet, InstallSelection, InstallSource, InstallationState, SwitchPhase,
     };
     use std::fs;
     use std::io::{BufRead, BufReader};
@@ -3444,7 +3396,7 @@ mod artifact_tests {
         // The store advanced, but the bundle and public link still name old files.
         // Recovery and its retry both use the complete receipt-pinned artifact set.
         for _ in 0..2 {
-            super::activate_switch_targets(&root, &receipt, &candidate).unwrap();
+            super::recover_switch_targets(&root, &receipt, &candidate).unwrap();
             assert_eq!(
                 fs::read_link(&public).unwrap(),
                 app.join("Contents/MacOS/lf")
@@ -3469,7 +3421,7 @@ mod artifact_tests {
         receipt.published_fallback = Some(set.clone());
         write_switch(&root, &receipt).unwrap();
         let active = active_install_from_switch(&receipt);
-        super::commit_installation_switch(&root, &mut receipt, &active).unwrap();
+        super::commit_installation_switch(&root, &mut receipt).unwrap();
 
         assert_eq!(
             read_state(&root).unwrap(),
@@ -3513,6 +3465,14 @@ mod artifact_tests {
         let legacy_flat = applications.join(".Loopflow.app.noindex/superseded.switch-legacy");
         fs::create_dir_all(legacy_flat.join("Contents")).unwrap();
         fs::create_dir(applications.join(".Loopflow.app.noindex/empty-slot")).unwrap();
+        // A link in scratch never makes another directory's bundle disposable.
+        let outside = directory.path().join("other/Loopflow.app");
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(
+            outside.parent().unwrap(),
+            applications.join(".Loopflow.app.noindex/linked-slot"),
+        )
+        .unwrap();
         for version in ["1", "2"] {
             let source = directory.path().join(version).join("Loopflow.app");
             fs::create_dir_all(source.join("Contents")).unwrap();
@@ -3528,6 +3488,7 @@ mod artifact_tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(names, ["Loopflow.app"]);
+        assert!(outside.is_dir());
         assert_eq!(
             fs::read_to_string(target.join("Contents/Info.plist")).unwrap(),
             "2"

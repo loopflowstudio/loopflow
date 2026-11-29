@@ -8,6 +8,8 @@ import QuartzCore
 import Observation
 import Loopflow
 
+typealias TerminalLinkAction = @MainActor (TerminalHyperlink) async -> Void
+
 #if GHOSTTY_ENABLED
 import GhosttyKit
 
@@ -63,6 +65,7 @@ struct GhosttyTerminalView: View {
     let onSurfaceCreated: () -> Void
     let onSurfaceFailed: (String) -> Void
     let onFocus: () -> Void
+    let onOpenLink: TerminalLinkAction
     @ObservedObject var manager: GhosttyManager
 
     init(
@@ -76,6 +79,7 @@ struct GhosttyTerminalView: View {
         onSurfaceCreated: @escaping () -> Void = {},
         onSurfaceFailed: @escaping (String) -> Void = { _ in },
         onFocus: @escaping () -> Void = {},
+        onOpenLink: @escaping TerminalLinkAction = { _ in },
         manager: GhosttyManager = .shared
     ) {
         self.repository = repository
@@ -88,6 +92,7 @@ struct GhosttyTerminalView: View {
         self.onSurfaceCreated = onSurfaceCreated
         self.onSurfaceFailed = onSurfaceFailed
         self.onFocus = onFocus
+        self.onOpenLink = onOpenLink
         self.manager = manager
     }
 
@@ -103,6 +108,7 @@ struct GhosttyTerminalView: View {
                 onSurfaceCreated: onSurfaceCreated,
                 onSurfaceFailed: onSurfaceFailed,
                 onFocus: onFocus,
+                onOpenLink: onOpenLink,
                 size: geo.size,
                 manager: manager
             )
@@ -128,6 +134,7 @@ struct GhosttyTerminalRepresentable: NSViewRepresentable {
     let onSurfaceCreated: () -> Void
     let onSurfaceFailed: (String) -> Void
     let onFocus: () -> Void
+    let onOpenLink: TerminalLinkAction
     let size: CGSize
     @ObservedObject var manager: GhosttyManager
 
@@ -157,6 +164,7 @@ struct GhosttyTerminalRepresentable: NSViewRepresentable {
             nsView.onSurfaceCreated = onSurfaceCreated
             nsView.onSurfaceFailed = onSurfaceFailed
             nsView.onFocus = onFocus
+            nsView.onOpenLink = onOpenLink
             let searchHeight = nsView.searchBar.isHidden ? 0 : TerminalSearchBar.height
             nsView.sizeDidChange(CGSize(width: size.width, height: max(0, size.height - searchHeight)))
 
@@ -554,6 +562,14 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     var onSurfaceCreated: () -> Void = {}
     var onSurfaceFailed: (String) -> Void = { _ in }
     var onFocus: () -> Void = {}
+    var onOpenLink: TerminalLinkAction = { _ in }
+    private var hoveredLink: (target: String, refusal: String?)?
+    var hoveredLinkFeedback: String? { hoveredLink?.refusal ?? hoveredLink?.target }
+    private var mouseShapeCursor = NSCursor.arrow
+    var terminalCursor: NSCursor {
+        guard let hoveredLink else { return mouseShapeCursor }
+        return hoveredLink.refusal == nil ? .pointingHand : .operationNotAllowed
+    }
     weak var pool: GhosttySurfacePool?
     /// Typed into the surface when it starts (`lf desktop run` before the tab is drawn).
     var measurementRepository: String?
@@ -598,6 +614,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     private nonisolated(unsafe) var displayLink: CADisplayLink?
     private var trackingArea: NSTrackingArea?
+    private var hoverModifierMonitor: Any?
     private var theme = GhosttyManager.shared.theme
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
     private var _markedRange = NSRange(location: NSNotFound, length: 0)
@@ -693,6 +710,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     @objc private func windowKeyChanged(_ notification: Notification) {
         guard let window, notification.object as? NSWindow === window else { return }
         syncSurfaceFocus()
+        // ⌘ is often released in the app a click just activated.
+        if !window.isKeyWindow { clearLinkHover() }
     }
 
     /// Last values sent to the current surface. SwiftUI calls updateNSView on every
@@ -783,6 +802,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             updateFeedbackPreferences()
             if window != nil { setupDisplayLink() }
             setupTrackingArea()
+            observeHoverModifiers()
             syncSurfaceFocus()
             restoreInputFocus()
             onSurfaceCreated()
@@ -807,11 +827,14 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         if window == nil {
             displayLink?.invalidate()
             displayLink = nil
+            stopObservingHoverModifiers()
+            showLinkTarget(nil)
         } else if surface != nil, displayLink == nil {
             setupDisplayLink()
             updateContentScale()
             updateSurfaceSize()
         }
+        observeHoverModifiers()
         if focusRequested, acceptsFirstResponder, retainedSearchBar?.isHidden != false, !hasMarkedText() {
             window?.makeFirstResponder(self)
         }
@@ -876,6 +899,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         serverConnection = nil
         copyDismissal?.cancel()
         publishCopyConfirmation(nil)
+        showLinkTarget(nil)
+        stopObservingHoverModifiers()
         retainedSearchBar?.end()
         programStatus.close()
         // A released view may still be mounted until SwiftUI reconciles it.
@@ -1119,7 +1144,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     private func setupTrackingArea() {
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited, .inVisibleRect],
+            options: [.activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -1349,13 +1374,64 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     override func flagsChanged(with event: NSEvent) {
-        guard connectionAcceptsInput, !hasMarkedText() else { return }
+        guard !hasMarkedText() else { return }
         guard let surface else {
             super.flagsChanged(with: event)
             return
         }
 
+        // The relay sets Ghostty read-only when input pauses. Ghostty still
+        // uses these events for link hover and suppresses the PTY write.
         if let key = event.ghosttyModifierKey { ghostty_surface_key(surface, key) }
+        if ghostty_surface_mouse_captured(surface) {
+            refreshLinkHover(with: event, requireUnfocused: false)
+        }
+    }
+
+    private func observeHoverModifiers() {
+        guard hoverModifierMonitor == nil, window != nil, surface != nil else { return }
+        hoverModifierMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            self?.refreshLinkHover(with: event, requireUnfocused: true)
+            return event
+        }
+    }
+
+    private func stopObservingHoverModifiers() {
+        guard let hoverModifierMonitor else { return }
+        NSEvent.removeMonitor(hoverModifierMonitor)
+        self.hoverModifierMonitor = nil
+    }
+
+    /// Ghostty suppresses ⌘-hover and ⌘-click while a TUI captures the mouse
+    /// unless Shift is also set. Xterm mouse reporting carries no Command bit,
+    /// so adding Shift for a bare ⌘ opens links in TUIs like agy without
+    /// sending stray clicks to the program.
+    private func pointerMods(for flags: NSEvent.ModifierFlags, surface: ghostty_surface_t) -> ghostty_input_mods_e {
+        var mods = flags.ghosttyMods
+        if flags.intersection([.command, .control, .option]) == .command,
+           ghostty_surface_mouse_captured(surface) {
+            mods = ghostty_input_mods_e(mods.rawValue | GHOSTTY_MODS_SHIFT.rawValue)
+        }
+        return mods
+    }
+
+    private func refreshLinkHover(with event: NSEvent, requireUnfocused: Bool) {
+        guard let window, window.isKeyWindow, event.window === window,
+              (!requireUnfocused || window.firstResponder !== self),
+              let surface, let content = window.contentView,
+              event.modifierFlags.contains(.command) || hoveredLink != nil else { return }
+        guard window.attachedSheet == nil else { return clearLinkHover() }
+        let location = window.mouseLocationOutsideOfEventStream
+        let windowPoint = content.superview?.convert(location, from: nil) ?? location
+        guard let hit = content.hitTest(windowPoint), hit === self || hit.isDescendant(of: self) else {
+            return clearLinkHover()
+        }
+        let point = convert(location, from: nil)
+        let mods = pointerMods(for: event.modifierFlags, surface: surface)
+        // Ghostty ignores stationary pointer updates. Leave and re-enter to
+        // apply the modifiers without sending a key to the PTY.
+        ghostty_surface_mouse_pos(surface, -1, -1, mods)
+        ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, mods)
     }
 
     // MARK: - NSTextInputClient
@@ -1448,6 +1524,46 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     // MARK: - Mouse Input
 
+    func openLink(_ link: TerminalHyperlink) async {
+        guard window != nil, surface != nil else { return }
+        clearLinkHover()
+        await onOpenLink(link)
+    }
+
+    /// Drop Ghostty's hover when the pointer or ⌘ can leave without this view seeing it.
+    private func clearLinkHover() {
+        guard hoveredLink != nil else { return }
+        showLinkTarget(nil)
+        if let surface { ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE) }
+    }
+
+    func showLinkTarget(_ target: String?) {
+        hoveredLink = target.map { ($0, TerminalHyperlink(target: $0).refusal) }
+        updateTerminalCursor()
+    }
+
+    func setMouseShape(_ shape: ghostty_action_mouse_shape_e) {
+        switch shape {
+        case GHOSTTY_MOUSE_SHAPE_POINTER: mouseShapeCursor = .pointingHand
+        case GHOSTTY_MOUSE_SHAPE_TEXT: mouseShapeCursor = .iBeam
+        case GHOSTTY_MOUSE_SHAPE_VERTICAL_TEXT: mouseShapeCursor = .iBeamCursorForVerticalLayout
+        case GHOSTTY_MOUSE_SHAPE_CROSSHAIR: mouseShapeCursor = .crosshair
+        case GHOSTTY_MOUSE_SHAPE_GRAB: mouseShapeCursor = .openHand
+        case GHOSTTY_MOUSE_SHAPE_GRABBING: mouseShapeCursor = .closedHand
+        case GHOSTTY_MOUSE_SHAPE_NOT_ALLOWED, GHOSTTY_MOUSE_SHAPE_NO_DROP: mouseShapeCursor = .operationNotAllowed
+        default: mouseShapeCursor = .arrow
+        }
+        updateTerminalCursor()
+    }
+
+    private func updateTerminalCursor() {
+        if let window, window.isKeyWindow, bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) {
+            terminalCursor.set()
+        }
+    }
+
+    override func cursorUpdate(with event: NSEvent) { terminalCursor.set() }
+
     // The terminal owns both selections. Every pointer event reaches Ghostty,
     // so a drag selects text inside a block; a plain click that selected no
     // text selects the block under it, or clears the block outside one.
@@ -1455,8 +1571,12 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         focusForPointerInput()
         guard let surface else { return }
         let point = convert(event.locationInWindow, from: nil)
-        let mods = event.modifierFlags.ghosttyMods
+        let mods = pointerMods(for: event.modifierFlags, surface: surface)
         clickOrigin = event.clickCount == 1 ? point : nil
+        // Ghostty skips link refresh on stationary pointer updates when over_link is false.
+        if event.modifierFlags.contains(.command), hoveredLink == nil {
+            ghostty_surface_mouse_pos(surface, -1, -1, mods)
+        }
         ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, mods)
         _ = ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods)
     }
@@ -1467,7 +1587,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             surface,
             GHOSTTY_MOUSE_RELEASE,
             GHOSTTY_MOUSE_LEFT,
-            event.modifierFlags.ghosttyMods
+            pointerMods(for: event.modifierFlags, surface: surface)
         )
         guard isShellPane,
               clickOrigin != nil,
@@ -1526,7 +1646,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             }
         }
         let y = bounds.height - point.y
-        ghostty_surface_mouse_pos(surface, point.x, y, event.modifierFlags.ghosttyMods)
+        ghostty_surface_mouse_pos(surface, point.x, y, pointerMods(for: event.modifierFlags, surface: surface))
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -1540,6 +1660,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     override func mouseExited(with event: NSEvent) {
+        showLinkTarget(nil)
         if hoveredRow != nil {
             hoveredRow = nil
             if let surface { ghostty_surface_set_command_block_chrome(surface, true, -1) }
@@ -1882,6 +2003,7 @@ struct GhosttyTerminalView: View {
         onSurfaceCreated: @escaping () -> Void = {},
         onSurfaceFailed: @escaping (String) -> Void = { _ in },
         onFocus: @escaping () -> Void = {},
+        onOpenLink: @escaping TerminalLinkAction = { _ in },
         manager: GhosttyManager = .shared
     ) {
         self.repository = repository

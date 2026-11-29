@@ -7,3 +7,8 @@
   list, or a session started after Nov 22).
 - The two flat holders (pids 2409, 12922) were left as they are. Renaming by hand would fix
   today's prompts before the change ships.
+- An interrupted promotion can leave a complete `promote.*` bundle. Convergence keeps
+  those staging copies on the existing cleanup path and nests flat retirement slots.
+- A temporary bundle with the installed app's plist displayed as `superseded.switch-fixture`
+  before the rename and `Loopflow` after it in Foundation's `displayName(atPath:)`.
+  The permission dialog from a real pre-upgrade session still needs the on-machine demo.

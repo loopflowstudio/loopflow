@@ -1,0 +1,9 @@
+at: 4401ef2b76767b314f91e9f470daea82dbf3fb33
+first:
+  - path: docs/dev/machines.md
+    why: What an install does for running macOS sessions
+  - path: rust/loopflow/src/lf/commands/install.rs
+    why: Bundle migration, install entry points, and live helper tests
+hide:
+  - path: scratch/concept-review.html
+    why: Compiled copy of the concept review

@@ -1,0 +1,80 @@
+<h1>LOO-1128 · QA: retired app bundles on real Loopflow.app copies</h1>
+
+<p>Branch at <code>ad8f123e29</code>. The convergence code ran on clones of the installed, signed
+<code>/Applications/Loopflow.app</code> in <code>/tmp</code>, with a real <code>lf server run</code>
+launched from a flat pre-#2022 slot. The live <code>lf install</code> was not run (see below).</p>
+
+<h2>1. Live Machine today (read only)</h2>
+<p><code>/Applications/.Loopflow.app.noindex/</code> holds ten <code>superseded.switch-*</code> slots. Two are still flat
+(<code>…2a87…</code> and <code>…4625…</code>, holding only <code>Contents</code>). Holders 2409 and 12922
+(<code>lf holder run</code>, started Nov 22) are still up. This is what the plan describes.</p>
+
+<h2>2. Why the real <code>lf install</code> stayed off</h2>
+<p>Install authority comes from the OS account, not <code>HOME</code>. <code>installation::account_home</code> calls
+<code>getpwuid</code>, the receipt lives in <code>~/.lf-machine/install</code> and the lock in <code>~/.lf/promotion.lock</code>.
+A branch <code>lf install promote</code>, even with a private <code>HOME</code>/<code>LF_HOME</code>, would switch this Machine's real
+install. That needs a yes from a person, and nobody was here. There is no sudo or second account to run it under.
+On the published stream, <code>lf install</code> runs the installed release's own <code>install promote</code>, so branch code
+only runs once the branch build is the candidate.</p>
+
+<h2>3. Flat slot with a live process, real bundles</h2>
+<p>Setup: an APFS clone of the installed app as the target. Then <code>superseded.switch-live/Contents</code>, a flat clone running
+<code>lf server run</code> under a private <code>LF_HOME</code>; <code>superseded.switch-idle/Contents</code>, flat and idle;
+<code>superseded.switch-nested/Loopflow.app</code>; an empty slot; and a partial <code>promote.999-stray</code>.
+<code>converge_release_app</code> was called through a temporary ignored test entry, since no CLI command reaches it outside a live install.</p>
+
+<h3>First run: a bundle deleted under a live process (fixed)</h3>
+<p>The rename worked: <code>lsof</code> showed the process text at <code>&lt;uuid&gt;/Loopflow.app/Contents/MacOS/lf</code>.
+Then the whole <code>.noindex</code> was removed while the process was still running. <code>proc_pidpath</code> reports
+<code>/private/tmp/…</code>, while <code>running_app_processes</code> compared it against the <code>/tmp/…</code> spelling, found
+no match and treated the bundle as idle. <code>/Applications</code> is canonical, so the live Machine was not exposed.
+<code>LF_APPLICATIONS_DIR</code> or a symlinked Applications folder would be. The matching code was older than this branch,
+but convergence is the path this change runs on every install.</p>
+<lf-diff path="rust/loopflow/src/lf/commands/install.rs" lines="1613-1655"></lf-diff>
+<p><code>convergence_nests_a_flat_retired_bundle_with_a_live_helper</code> now uses the unresolved temp path. With the fix
+reverted it fails, because the live slot is deleted. With the fix it passes, along with the rest of <code>install::</code>.</p>
+
+<h3>Rerun with the fix</h3>
+<pre>## before (pid 16897 alive: yes)
+.
+./empty-slot
+./promote.999-stray
+./promote.999-stray/Contents
+./superseded.switch-idle
+./superseded.switch-idle/Contents
+./superseded.switch-live
+./superseded.switch-live/Contents
+./superseded.switch-nested
+./superseded.switch-nested/Loopflow.app
+display name of pid 16897&#x27;s bundle: superseded.switch-live
+## converge #1
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 609 filtered out; finished in 0.22s
+## after
+.
+./cc2a5507-f59d-42ed-b65c-f1d7201e5018
+./cc2a5507-f59d-42ed-b65c-f1d7201e5018/Loopflow.app
+pid 16897 alive: yes
+text: /private/tmp/lf-qa-1128/Applications/.Loopflow.app.noindex/cc2a5507-f59d-42ed-b65c-f1d7201e5018/Loopflow.app/Contents/MacOS/lf
+display name: Loopflow
+moved bundle signature: valid
+## kill 16897, converge #2
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 609 filtered out; finished in 0.07s
+Loopflow.app
+</pre>
+<p>The live flat bundle moved in one rename. Its process kept running with its text at the new path, the moved bundle's
+signature still verifies, and Foundation's display name (what permission prompts use) went from
+<code>superseded.switch-live</code> to <code>Loopflow</code>. The idle flat, nested, empty and stray entries were removed.
+Once the process exited, the slot and the container went too.</p>
+
+<h2>What works now</h2>
+<ul>
+<li>Flat slots with live processes nest in place and display as Loopflow. Idle entries of every shape are removed.</li>
+<li>A target path spelled through a symlink still protects live helpers.</li>
+</ul>
+
+<h2>Not reached, worst first</h2>
+<ol>
+<li>The on-screen permission prompt from a pre-upgrade session. It needs a person at the screen after <code>lf install</code> of this build on this Mac (plan, Demo).</li>
+<li>The real <code>lf install</code> on this Machine, both upgrade and "already installed", including nesting the two live flat holders (2409, 12922). The install switches <code>/Applications</code> and needs a yes.</li>
+<li>The absence of <code>-10814</code> lines. <code>lsregister</code> only runs for <code>/Applications</code> and <code>~/Applications</code>, so the sandbox never reaches it.</li>
+</ol>

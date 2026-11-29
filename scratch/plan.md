@@ -171,6 +171,13 @@ fixture entry points ignored.
 
 The on-screen permission prompt remains for the Demo on this Machine.
 
+**QA (ad8f123e29):** convergence on clones of the real signed app with a live
+`lf server run` in a flat slot nests it, keeps it running and displays
+"Loopflow". The first run deleted the live bundle: `proc_pidpath` reports
+`/private/tmp`, the target said `/tmp`. `running_app_processes` now resolves
+paths. The live `lf install` stays for the Demo: install authority follows the
+OS account, so it cannot be sandboxed (`.lf/qa/mac-install.md`).
+
 Concept review at 284b89364c: "No code mismatches remain in the area LOO-1128
 owns." No implementation pass remains; its two other findings are the
 Deferred findings below.

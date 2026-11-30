@@ -373,30 +373,27 @@ Must survive: steers are never lost and at most repeated; a steer arriving
 mid-turn is delivered at the next tool boundary; a second steer during a
 woken turn adds no second start.
 
-## Review findings and where each went (concept review of the built code, `b266ad6d24`)
+## Review findings and where each went (concept review of `080ee23ba9`)
 
-The pre-implementation review's findings are all built (passes 2–5). The
-review of HEAD found:
+Pass 6's f1–f3 and Q2/Q3 from the `b266ad6d24` review are built
+(`c1661d7df`, `895cb6a29`). The re-review of `080ee23ba9` found:
 
 | Finding | Place |
 |---|---|
-| f2: after `CYCLE_GRACE` (3 s) the holder's `cancel_cycle` drops `terminal.cycling` though SIGTERM was sent (`terminal_holder.rs:166,801`); a late agy exit 0 then settles as a person's quit and disarms recovery. `ChatWake` (`antigravity.rs:653`) drops the replacement the same way, and the late exit ends the person's `lf` chat | Pass 6 |
-| f1: "why is this steer waiting" has two predicates: `SteerDeliveryContext::state` for receipts, `draft_wait` behind `ServerOperation::SessionSteersWaiting` for `lf session steers` (plain text only, draft only, no offline fallback). `CycleReadiness::Unavailable` and a chat whose Stop missed the server read as "next provider boundary" though idle | Pass 6 |
-| f3: receipt words are internal ("provider boundary", "has a steer claimed for delivery"); Wave/repo receipts join every 40-char Session ID onto one line | Pass 6 |
-| Q1: Antigravity chats lose an unsent draft on wake | 1a kept (built, review's recommendation); Design "Chats" |
-| Reopened-start intake has three paths (`native_session.rs:148` Antigravity branch, `codex.rs:1209` chat branch, `take_steers_to_start`); `LF_BARE_STEER` now means batch only | Deferred findings |
+| f1: `start_failure` is written for every live cycle error, including the races "terminal still has input" and "terminal is already cycling" (`wake.rs:312`). Neither a successful `wake::cycle` (`record_woken`) nor a finished live turn (`record_native_turn`) clears it, and `SteerDeliveryContext::state` (`engine/steer.rs:181`) lets it override `Wake`/`ChatWake`. One race makes every later receipt on that live Session say "could not start" | Pass 7 |
+| f2: at `CYCLE_GRACE` `terminal_holder::cancel_replacement` (`terminal_holder.rs:171,483`) drops the launch but leaves `terminal.cycling = Some`. `forward_input` (`:251`) and `poll` (`:1089`) then refuse all input, Ctrl+C included, while the child lives. A late exit closes the PTY with exit 1, dropping viewers and ending Wave/repo sessions, which recovery does not restart. `ChatWake` already keeps the replacement armed | Pass 7 |
+| f3: `SessionSteerPage.pending` counts `unread()` (`sqlite/steers.rs:551`), which hides claimed steers, while `items` marks any `delivered_at IS NULL` row pending. Mid-wake `lf session steers` prints "0 pending" above "<id> pending", `waiting` is null, and `Delivery::Claimed` is unreachable (claimed hardcoded 0) | Pass 7 |
+| f3b: steering a finished batch says "will read it the next time it runs" | Pass 7 |
+| Q1: Antigravity chats lose an unsent draft on wake | 1a kept (built, recommended); Design "Chats" |
+| Reopened-start intake on three paths | Deferred findings |
 
-**Chosen for review** (headless, the review's recommendations):
-- Q2 → 2a: `SessionSteerPage` carries `waiting: Option<String>` from the one
-  readiness predicate, in plain text and `--json`, for every hold (draft,
-  server offline, chat waiting on a non-direct steer, holder that predates
-  cycling, recorded `start_failure`). `SessionSteersWaiting` and
-  `draft_wait` go. Passed over 2b (draft note only): it keeps the second
-  predicate and leaves `--json` callers blind. This changes the wire shape
-  before it ships.
-- Q3 → 3a: one or two Sessions print their own lines; three or more
-  summarize counts by state in `delivery.sentence`; `delivery.sessions`
-  keeps every line. Passed over 3b: unreadable at Wave scale.
+**Chosen for review** (headless, the review's recommendation): Q2 → 2a. At
+`CYCLE_GRACE` the holder answers the server's reply with the timeout and
+keeps the launch armed, so a late exit still opens the replacement in the
+same PTY. A second deadline (`CYCLE_GRACE` again) SIGKILLs the signalled
+child's process group, so the keyboard never stays frozen. Passed over 2b
+(hand input back, a late exit still closes the pane): it keeps the Wave/repo
+loss and is a second model beside `ChatWake`.
 
 ## Passes
 
@@ -406,6 +403,27 @@ review of HEAD found:
 4. **Direct steers wake live chats on all five harnesses** in `1258536a62`. [Results](agy-probe.md#direct-chat-acceptance).
 5. **CLI, server and Desktop report each Session's steer delivery** in `291dcafeb3`. [Results](agy-probe.md#receipt-acceptance).
 6. **Late Antigravity exits recover and waiting steers say why** in `c1661d7df` and `895cb6a29`. [Results](agy-probe.md#late-exits-and-waiting-reasons).
+7. **Next: receipts and the holder stay truthful after a failed or slow
+   cycle.** Delivers f1, f2, f3, f3b above:
+   - `wake.rs`: the holder's live-race refusals ("still has input",
+     "already cycling") leave `start_failure` alone (the steer stays
+     pending; the draft reason already says why). A successful cycle and
+     `record_native_turn` with `yielded` clear it. A stopped Session's fresh
+     steer still reports the prior failure, as now.
+   - `terminal_holder.rs`: commit the cycle as above (reply on timeout,
+     launch kept, SIGKILL at the second deadline); `forward_input`/`poll`
+     never block on a cycle whose child is gone or whose launch is armed
+     past the kill. Holder fixture: a child that ignores SIGTERM is killed
+     and replaced in the same `TerminalId`; one that exits at 11 s is
+     replaced, viewer attached, no exit 1.
+   - `sqlite/steers.rs`: `pending` counts `delivered_at IS NULL`
+     applicable steers; the waiter sees active claims and reports
+     `Claimed` ("is picking it up"). `unread()` stays internal to claiming.
+   - Batch receipt: a stopped non-interactive Session with no Graph process
+     reads "is a finished batch; nothing reads it".
+   - Tests: a store test for the race leaving `start_failure` NULL and a
+     turn clearing it; `session_steers` mid-claim page; the holder fixture.
+   Teaches whether the receipt model holds with no further special cases.
 
 A chat's turn reports are best-effort. When a Stop could not reach the
 server, its receipt has no stored idle reading for that turn.

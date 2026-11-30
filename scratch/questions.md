@@ -38,3 +38,7 @@ Assumptions taken while nobody was in the conversation; each is reversible.
   draft-only note). `SessionSteerPage.waiting` carries the reason for every
   hold, in text and `--json`. This is a wire change; settle before ship.
 - **Antigravity chat drafts** (review Q1): 1a kept, the built behavior.
+- **Wedged agy after a wake** (review of `080ee23ba9`, Q2 → 2a). The cycle
+  stays committed past `CYCLE_GRACE`; the signalled child is SIGKILLed at a
+  second deadline and replaced in the same pane. Alternative 2b hands input
+  back to the old process and loses Wave/repo panes on a late exit.

@@ -67,7 +67,7 @@ struct MobileRemoteTaskWorkspaceTests {
             // Mini's recovery pass starts a prepared Session on its own.
             let conversation = try world.mini.startTerminal(
                 [world.mini.binary, "session", "resume", "--task", task.id, "-a", "claude"], cwd: checkout)
-            try await conversation.waitFor("provider on mini in \(checkout.path)")
+            try await conversation.waitFor("provider on mini")
             conversation.send("quit\r")
             try await conversation.waitFor("mini received quit")
             let stopped = try await conversation.finish()

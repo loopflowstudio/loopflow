@@ -407,13 +407,48 @@ impl Connection {
 
     /// One request and its answer; other ids' messages wait in `pending`.
     pub fn request(&mut self, operation: impl serde::Serialize) -> Result<Response> {
-        self.request_as(operation, None, None, ErrorCode::OutcomeUnknown, None)
+        self.request_until(operation, None)
+    }
+
+    /// One request under the caller's ID, so a repeat can recover its answer.
+    #[cfg(feature = "test-support")]
+    pub fn request_with_id(
+        &mut self,
+        operation: impl serde::Serialize,
+        request_id: &str,
+    ) -> Result<Response> {
+        self.request_as(
+            operation,
+            None,
+            Some(request_id.into()),
+            ErrorCode::OutcomeUnknown,
+            None,
+        )
+        .map_err(RequestError::into_error)
+    }
+
+    /// A request with the caller's deadline for the SSH exchange.
+    pub fn request_until(
+        &mut self,
+        operation: impl serde::Serialize,
+        until: Option<Instant>,
+    ) -> Result<Response> {
+        self.request_as(operation, None, None, ErrorCode::OutcomeUnknown, until)
             .map_err(RequestError::into_error)
     }
 
     /// A read has no effect to recover if the Machine loses the connection.
     pub fn query(&mut self, operation: impl serde::Serialize) -> Result<Response> {
-        self.request_as(operation, None, None, ErrorCode::Unavailable, None)
+        self.query_until(operation, None)
+    }
+
+    /// A read with the caller's deadline for the SSH exchange.
+    pub fn query_until(
+        &mut self,
+        operation: impl serde::Serialize,
+        until: Option<Instant>,
+    ) -> Result<Response> {
+        self.request_as(operation, None, None, ErrorCode::Unavailable, until)
             .map_err(RequestError::into_error)
     }
 

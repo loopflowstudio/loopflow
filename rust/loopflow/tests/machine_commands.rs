@@ -5433,13 +5433,7 @@ fn server_routed_task_workspace() {
     assert_eq!(conflict["file"]["content"], "from mini\n");
     assert_eq!(
         client
-            .request_as(
-                save(&original),
-                None,
-                Some("save-on-mini".into()),
-                ErrorCode::OutcomeUnknown,
-                None,
-            )
+            .request_with_id(save(&original), "save-on-mini")
             .unwrap()
             .result["published"],
         true
@@ -5862,13 +5856,7 @@ exit 1
     drop(restarted);
     let restarted = served_mini(&fixture);
     let saved = client
-        .request_as(
-            save(&original),
-            None,
-            Some("save-after-restart".into()),
-            ErrorCode::OutcomeUnknown,
-            None,
-        )
+        .request_with_id(save(&original), "save-after-restart")
         .unwrap();
     assert_eq!(saved.result["published"], false);
     assert!(plan

@@ -1289,12 +1289,13 @@ foreground session and the same ticket flow. It starts a fresh subscription with
 
 The server probes and protocol handshakes (`status`, `hello` and ticket
 redemption) have a 10-second limit. The peer SSH connection and welcome each
-have the same limit. Established watch and terminal streams can stay quiet
-indefinitely. Desktop and the phone give ordinary reads 60 seconds. For a
-routed read, a Session or shell attach request, a watch acknowledgement or
-a bulk fetch, the local server waits up to 45 seconds and names an unavailable
-peer before the app's deadline. The local CLI's direct Session attach uses
-its 10-second handshake limit.
+have the same limit. If a peer never welcomes a watch connection, the local
+server names the peer and the missed welcome. Established watch and terminal
+streams can stay quiet indefinitely. Desktop and the phone give ordinary
+reads 60 seconds. For a routed read, a Session or shell attach request, a
+watch acknowledgement or a bulk fetch, the local server waits up to 45 seconds
+and names an unavailable peer before the app's deadline. The local CLI's
+direct Session attach uses its 10-second handshake limit.
 
 Saves, Session continuation and shell start or close have a 120-second peer
 answer limit. If the reply is lost after sending one of these requests, the

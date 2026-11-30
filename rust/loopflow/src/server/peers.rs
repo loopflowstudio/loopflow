@@ -242,7 +242,14 @@ impl PeerSubscription {
             anyhow::Ok(peer)
         };
         let subscribe = async {
-            let mut peer = tokio::time::timeout(client::HANDSHAKE, connect).await??;
+            let mut peer = tokio::time::timeout(client::HANDSHAKE, connect)
+                .await
+                .map_err(|_| {
+                    anyhow::anyhow!(
+                        "its server did not send a welcome within {}s",
+                        client::HANDSHAKE.as_secs()
+                    )
+                })??;
             peer.send(ClientMessage::Subscribe {
                 id: "task".into(),
                 operation: read,
@@ -332,7 +339,6 @@ mod tests {
     use std::time::Duration;
 
     fn peer_script(bin: &Path, after_welcome: &str) -> EnvVarGuard {
-        let ssh = bin.join("ssh");
         let welcome = ServerMessage::Welcome(Welcome {
             client_id: "fixture".into(),
             revision: REVISION,
@@ -349,8 +355,8 @@ mod tests {
                 max_retained_bytes: 64 * 1024 * 1024,
             },
         });
-        std::fs::write(
-            &ssh,
+        ssh_script(
+            bin,
             format!(
                 r#"#!/bin/sh
 IFS= read -r hello
@@ -360,7 +366,11 @@ printf '%s\n' '{}'
                 serde_json::to_string(&welcome).unwrap(),
             ),
         )
-        .unwrap();
+    }
+
+    fn ssh_script(bin: &Path, script: impl AsRef<[u8]>) -> EnvVarGuard {
+        let ssh = bin.join("ssh");
+        std::fs::write(&ssh, script).unwrap();
         std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
         EnvVarGuard::set("PATH", bin.to_str().unwrap())
     }
@@ -501,6 +511,36 @@ while IFS= read -r ignored; do :; done"#,
                 "did not open the watch within {}s",
                 READ_TIME.as_secs()
             )),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_watch_whose_peer_never_welcomes_names_the_machine_and_handshake() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let _path = ssh_script(
+            bin.path(),
+            "#!/bin/sh\nwhile IFS= read -r ignored; do :; done\n",
+        );
+        let error = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()
+            .unwrap()
+            .block_on(PeerSubscription::open(
+                &machine(),
+                sender(bin.path()),
+                read(),
+                None,
+            ))
+            .err()
+            .expect("the peer never sent a welcome");
+        let message = unavailable_peer(error);
+        assert!(
+            message.contains(
+                "Fixture Mini is unavailable: its server did not send a welcome within 10s"
+            ),
             "{message}"
         );
     }

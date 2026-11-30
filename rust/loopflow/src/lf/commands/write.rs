@@ -1525,7 +1525,6 @@ pub(super) fn steer_task(
     use super::work_route::{peer_issue, TaskPeer};
     use crate::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
-    use loopflow_execution::machine::client::RequestError;
 
     loopflow_execution::ops::task::validate_task_comment_input(message)
         .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
@@ -1570,14 +1569,7 @@ pub(super) fn steer_task(
         message: message.to_owned(),
     };
     let mut receipt: task::TaskSteerReceipt = connection
-        .request_as(
-            Operation::Write(change),
-            None,
-            None,
-            ErrorCode::OutcomeUnknown,
-            until,
-        )
-        .map_err(RequestError::into_error)
+        .request_until(Operation::Write(change), until)
         .and_then(|answer| Ok(serde_json::from_value(answer.result)?))
         .map_err(|error| Error::refused(&error, ErrorCode::OutcomeUnknown))?;
     if receipt.delivery.reached == task::SteerReached::Owner {

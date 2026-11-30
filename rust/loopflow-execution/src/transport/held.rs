@@ -104,8 +104,8 @@ impl Source {
         self.pid
     }
 
-    pub fn supports_cycle(&self) -> bool {
-        self.holder_revision >= wire::CYCLE_REVISION
+    pub fn supports_cycle_state(&self) -> bool {
+        self.holder_revision >= wire::CYCLE_STATE_REVISION
     }
 
     /// A replacement can hand off its exit before its cycle frame reaches

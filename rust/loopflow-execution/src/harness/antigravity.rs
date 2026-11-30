@@ -3,9 +3,14 @@
 //! reads one message and exits; `agy` names the conversation in its first
 //! line, and the next turn continues it with `--conversation`. A terminal is
 //! `agy -i <prompt>`, whose first hook callback names the conversation.
+use std::io::Write;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -22,6 +27,7 @@ use crate::context_block::ContextMoment;
 use crate::harness::fact_writer::FactWriter;
 use crate::harness::{Driver as StreamDriver, HarnessError, HookCallback, LaunchKind, Recording};
 use crate::steer::{IdleEndpoints, IdleReach};
+use crate::terminal_holder::CYCLE_GRACE;
 use loopflow_harness::antigravity_decode::Turn;
 use loopflow_harness::Harness;
 use loopflow_model::chat::types::ConversationEvent;
@@ -587,14 +593,43 @@ impl super::Launcher for loopflow_harness::Antigravity {
 /// check the store; it carries neither input nor authority to kill a process.
 #[derive(Debug)]
 pub(super) struct ChatWake {
-    listener: std::os::unix::net::UnixListener,
+    listener: UnixListener,
     directory: tempfile::TempDir,
 }
 
 pub(super) struct ChatWakeRequest {
     pub thread: Option<AgentSessionId>,
     pub steers: crate::steer::ClaimedSteers,
-    pub reply: Option<(std::os::unix::net::UnixStream, std::time::Instant)>,
+    reply: Option<UnixStream>,
+    kill_at: Instant,
+    killed: bool,
+}
+
+impl ChatWakeRequest {
+    pub fn started(&self) {
+        if let Some(mut reply) = self.reply.as_ref() {
+            let _ = reply.write_all(b"started\n");
+            let _ = reply.shutdown(std::net::Shutdown::Write);
+        }
+    }
+
+    fn expire(&mut self, pid: u32, now: Instant) {
+        if now >= self.kill_at - CYCLE_GRACE {
+            if let Some(mut reply) = self.reply.take() {
+                let _ = reply.write_all(b"cycling\n");
+            }
+        }
+        if now >= self.kill_at && !self.killed {
+            // SAFETY: the chat parent owns this child and has not reaped it.
+            self.killed = unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) } == 0;
+        }
+    }
+
+    pub fn reaped(&self, status: &ExitStatus) -> bool {
+        status.success()
+            || status.signal() == Some(libc::SIGTERM)
+            || (self.killed && status.signal() == Some(libc::SIGKILL))
+    }
 }
 
 impl ChatWake {
@@ -602,7 +637,7 @@ impl ChatWake {
         let directory = tempfile::Builder::new()
             .prefix("agy-")
             .tempdir_in(crate::transport::private_directory()?)?;
-        let listener = std::os::unix::net::UnixListener::bind(directory.path().join("s"))?;
+        let listener = UnixListener::bind(directory.path().join("s"))?;
         listener.set_nonblocking(true)?;
         Ok(Self {
             listener,
@@ -621,18 +656,26 @@ impl ChatWake {
         Ok(adapter)
     }
 
-    pub fn request(
+    pub fn poll(
         &self,
         owner: &Recording,
         adapter: &crate::steer::SteerAdapter,
         cwd: &Path,
         child: u32,
-    ) -> Result<Option<ChatWakeRequest>> {
-        let reply = match self.listener.accept() {
+        replacement: &mut Option<ChatWakeRequest>,
+    ) -> Result<()> {
+        if let Some(request) = replacement {
+            request.expire(child, Instant::now());
+        }
+        let mut reply = match self.listener.accept() {
             Ok((stream, _)) => stream,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
             Err(error) => return Err(error.into()),
         };
+        if replacement.is_some() {
+            reply.write_all(b"cycling\n")?;
+            return Ok(());
+        }
         let thread = owner.store.session_thread(&owner.session)?;
         let Some(steers) = crate::steer::claim_chat_wake(
             &owner.store,
@@ -641,21 +684,21 @@ impl ChatWake {
             thread.as_ref().map(AgentSessionId::as_str),
         )?
         else {
-            return Ok(None);
+            return Ok(());
         };
         crate::agent::validate_terminal_turn(&steers.text)?;
         // SAFETY: child is this parent's own unreaped provider.
         if unsafe { libc::kill(child as libc::pid_t, libc::SIGTERM) } < 0 {
             return Err(std::io::Error::last_os_error().into());
         }
-        Ok(Some(ChatWakeRequest {
+        *replacement = Some(ChatWakeRequest {
             thread,
             steers,
-            reply: Some((
-                reply,
-                std::time::Instant::now() + crate::terminal_holder::CYCLE_GRACE,
-            )),
-        }))
+            reply: Some(reply),
+            kill_at: Instant::now() + 2 * CYCLE_GRACE,
+            killed: false,
+        });
+        Ok(())
     }
 }
 

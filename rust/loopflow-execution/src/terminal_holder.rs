@@ -23,7 +23,7 @@ use anyhow::{Context, Result};
 use fs2::FileExt;
 
 use crate::transport::input::Paste;
-use wire::{Answer, Cycle, Exit, Gap, Held, Launch, Request, Start, Tag};
+use wire::{Answer, Cycle, CycleState, Exit, Gap, Held, Launch, Request, Start, Tag};
 
 fn json(tag: Tag, value: &impl serde::Serialize, into: &mut VecDeque<u8>) {
     let payload = serde_json::to_vec(value).expect("holder frames serialize");
@@ -174,9 +174,7 @@ impl PendingCycle {
         let Some(kill_at) = self.kill_at else { return };
         if now >= kill_at - CYCLE_GRACE && self.reply.is_some() {
             // SIGTERM is already in flight. Keep the launch even after the reply.
-            self.answer(Answer::Error {
-                message: "child did not exit after SIGTERM".into(),
-            });
+            self.answer(Answer::CyclePending);
         }
         if now >= kill_at {
             self.kill_at = None;
@@ -656,6 +654,19 @@ impl Holder<'_> {
                 Err(error) => Answer::Error {
                     message: format!("{error:#}"),
                 },
+            },
+            Request::CycleState { terminal, pid } => Answer::CycleState {
+                state: self
+                    .terminals
+                    .get(&terminal)
+                    .filter(|held| held.pid == pid && held.exit.is_none() && !held.retiring)
+                    .map_or(CycleState::Unavailable, |held| {
+                        if held.cycling.is_some() {
+                            CycleState::Cycling
+                        } else {
+                            CycleState::Ready
+                        }
+                    }),
             },
             Request::Cycle {
                 terminal,

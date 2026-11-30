@@ -1,8 +1,8 @@
 use std::io::Write;
 use std::time::{Duration, Instant};
 
-use super::client::Client;
-use super::wire::{Answer, Frame, Launch, Request, Start};
+use super::client::{Client, CycleOutcome};
+use super::wire::{Answer, CycleState, Frame, Launch, Request, Start};
 use super::{recorded_exit, serve, Place, Served};
 
 const BUILD: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -161,7 +161,7 @@ fn an_unsuccessful_cycle_reports_a_failure_even_when_the_old_child_quit_cleanly(
         .unwrap()
         .cycle("t1", pid + 1, launch.clone())
         .unwrap();
-    assert_eq!(stale, None);
+    assert_eq!(stale, CycleOutcome::Skipped);
     launch.argv[0] = fixture
         ._directory
         .path()
@@ -210,11 +210,18 @@ fn finish_timed_out_cycle(ignore_sigterm: bool) {
         "read line; printf 'replacement saw %s' \"$line\"",
     )
     .launch;
-    let error = Client::connect(place).unwrap().cycle("late", pid, launch);
-    assert!(error
-        .unwrap_err()
-        .to_string()
-        .contains("did not exit after SIGTERM"));
+    let outcome = Client::connect(place)
+        .unwrap()
+        .cycle("late", pid, launch)
+        .unwrap();
+    assert_eq!(outcome, CycleOutcome::Pending);
+    assert_eq!(
+        Client::connect(place)
+            .unwrap()
+            .cycle_state("late", pid)
+            .unwrap(),
+        CycleState::Cycling
+    );
 
     let mut input = Client::connect(place).unwrap().write("late").unwrap();
     input.write_all(b"the same terminal\n").unwrap();

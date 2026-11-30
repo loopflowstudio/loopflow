@@ -544,6 +544,7 @@ fn naming() -> String {
 
 const NAMES_SESSION: &str = "(p.session_id=?1 OR p.source NOT LIKE 'update:%'
     AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))";
+const NEW_TO_WATCHER: &str = "p.seq>(SELECT seq FROM steer_wake_reading WHERE id=1)";
 
 const IDLE_ACTIVITY: &str = "act.yielded=1 AND (s.provider IS NOT 'agy' OR act.open_tools=0)";
 const READER_COLUMNS: &str = "s.id,s.interactive,
@@ -574,6 +575,7 @@ fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
         claimed: row.get(8)?,
         delivered: row.get(9)?,
         finished_batch: row.get(10)?,
+        queued_start: row.get(11)?,
     })
 }
 
@@ -683,7 +685,8 @@ impl SqliteStore {
         .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut recipient = read.prepare_cached(&format!(
             "{} SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), COALESCE({NAMES_SESSION},0),
-                COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0), d.delivered_at IS NOT NULL, {}
+                COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0), d.delivered_at IS NOT NULL, {},
+                COALESCE({NAMES_SESSION} AND {NEW_TO_WATCHER},0)
              FROM agent_sessions s JOIN steers p ON p.id=?2
              {READER_ACTIVITY}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
@@ -709,10 +712,12 @@ impl SqliteStore {
         let mut stmt = conn.prepare_cached(&format!(
             "{}, waiting AS (
                 SELECT COALESCE(MAX({NAMES_SESSION}),0) AS named,
-                       COALESCE(MAX(d.claimed_at>unixepoch()-{CLAIM_SECS}),0) AS claimed
+                       COALESCE(MAX(d.claimed_at>unixepoch()-{CLAIM_SECS}),0) AS claimed,
+                       COALESCE(MAX({NAMES_SESSION} AND {NEW_TO_WATCHER}),0) AS queued_start
                 {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id WHERE d.delivered_at IS NULL
              )
-             SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), waiting.named, waiting.claimed, 0, {}
+             SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), waiting.named, waiting.claimed, 0, {},
+                    waiting.queued_start
              FROM agent_sessions s {READER_ACTIVITY} CROSS JOIN waiting WHERE s.id=?1",
             scopes(""),
             finished_batch()
@@ -1095,8 +1100,10 @@ impl SqliteStore {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for steer in steers {
             tx.execute(
-                "UPDATE steer_delivered SET delivered_at=unixepoch()
-                WHERE session_id=?1 AND steer_id=?2 AND delivered_at IS NULL",
+                "INSERT INTO steer_delivered(session_id,steer_id,claimed_at,delivered_at)
+                 VALUES(?1,?2,unixepoch(),unixepoch())
+                 ON CONFLICT(session_id,steer_id) DO UPDATE SET delivered_at=excluded.delivered_at
+                 WHERE steer_delivered.delivered_at IS NULL",
                 params![session, steer],
             )?;
         }

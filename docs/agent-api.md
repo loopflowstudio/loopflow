@@ -96,8 +96,8 @@ that explains why the Session's pending steers are waiting. Its value is
 `null` when there are none. A steer naming a stopped interactive Session
 starts it in a held terminal. A Task steer also starts its stopped primary conversation,
 including while the Graph is [paused](work.md#pause-a-task). If the harness
-is missing or has no login here, `lf session list` shows
-`could not start: <why>` and the next steer tries again.
+is missing or has no login here, `lf session steers SESSION` and
+`lf session list` show why. The next steer queues another start.
 
 A paused Task refuses `lf task run` and `lf task auto on` until
 `lf task unpause INF-123`.

@@ -284,7 +284,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     child
         .env
         .push(("TTY_OUT".into(), second_tty.display().to_string()));
-    let next = registry
+    let crate::terminal_holder::client::CycleOutcome::Started(next) = registry
         .cycle(
             &terminal,
             pid,
@@ -296,7 +296,9 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
             },
         )
         .unwrap()
-        .unwrap();
+    else {
+        panic!("the idle child did not cycle");
+    };
     assert_ne!(next, pid);
     assert_eq!(
         registry.session_terminal(&session.id),

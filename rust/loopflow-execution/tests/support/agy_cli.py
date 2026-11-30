@@ -168,15 +168,14 @@ def _terminal():
         turn(conversation, (HOME / "tui-new").read_text())
     (HOME / "tui-heard.json").write_text(json.dumps(heard))
     if (HOME / "tui-hold").exists():
-        release = HOME / "tui-release-term"
-        if (HOME / "tui-hold-term").exists() and not release.exists():
-            def exit_after_release(_signal, _frame):
-                _wait(release.exists, "SIGTERM")
-                sys.exit(0)
-
-            signal.signal(signal.SIGTERM, exit_after_release)
+        ignore_term = HOME / "tui-ignore-term-once"
+        if ignore_term.exists():
+            ignore_term.unlink()
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
         (HOME / "tui-ready").write_text(str(os.getpid()))
         for line in sys.stdin:
+            if line.strip() == "/exit":
+                break
             if line.strip():
                 turn(conversation, line.rstrip())
                 (HOME / "tui-heard.json").write_text(json.dumps(heard))

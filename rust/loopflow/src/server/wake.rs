@@ -220,7 +220,7 @@ fn wake(store: &SqliteStore, conversation: &IdleConversation, terminals: Option<
         if let IdleReach::AntigravityChat(socket) = reach {
             let mut stream = open_socket(socket)?;
             stream.shutdown(std::net::Shutdown::Write)?;
-            return read_turn_start(&mut stream);
+            return read_turn_start(&mut stream, &["started", "cycling"]);
         }
         // Connect before claiming, so an unreachable conversation keeps its
         // news for its next boundary.
@@ -269,13 +269,13 @@ fn cycle(
     terminal: &loopflow_model::id::TerminalId,
     pid: u32,
 ) -> Result<()> {
-    use loopflow_execution::terminal_holder::wire::Launch;
+    use loopflow_execution::terminal_holder::{client::CycleOutcome, wire::Launch};
     let adapter = &conversation.adapter;
     if terminals.cycle_readiness(terminal, pid)? != CycleReadiness::Ready {
         return Ok(());
     }
     let session = LfSessionId::from(adapter.session.as_str());
-    let outcome = (|| -> Result<Option<u32>> {
+    let outcome = (|| -> Result<CycleOutcome> {
         let request = format!(
             "{}wake:{}",
             loopflow_execution::ops::recovery::RECOVER_REQUEST,
@@ -285,7 +285,7 @@ fn cycle(
             .map_err(|error| anyhow!("{}", error.message))?;
         let Some((steers, claimed_at)) = steer::claim_launch(store, &start.cwd, adapter, true)?
         else {
-            return Ok(None);
+            return Ok(CycleOutcome::Skipped);
         };
         let target = start.argv.len() - 2;
         start
@@ -305,7 +305,7 @@ fn cycle(
                 placement: start.placement,
             },
         )?;
-        if replacement.is_none() {
+        if replacement == CycleOutcome::Skipped {
             if let Err(error) =
                 store.release_launch_steers(&adapter.session, &steers.steers, claimed_at)
             {
@@ -315,8 +315,8 @@ fn cycle(
         Ok(replacement)
     })();
     match outcome {
-        Ok(Some(_)) => store.record_woken(adapter)?,
-        Ok(None) => {}
+        Ok(CycleOutcome::Started(_)) => store.record_woken(adapter)?,
+        Ok(CycleOutcome::Pending | CycleOutcome::Skipped) => {}
         Err(error) => {
             store.record_wake_failure(adapter, &format!("{error:#}"))?;
             return Err(error);
@@ -348,16 +348,16 @@ fn open_socket(socket: &Path) -> Result<UnixStream> {
 fn start_extension_turn(socket: &mut UnixStream, thread: &str, text: &str) -> Result<()> {
     socket.write_all(format!("{}\n", json!({"thread":thread,"text":text})).as_bytes())?;
     socket.shutdown(std::net::Shutdown::Write)?;
-    read_turn_start(socket)
+    read_turn_start(socket, &["started"])
 }
 
-fn read_turn_start(socket: &mut UnixStream) -> Result<()> {
+fn read_turn_start(socket: &mut UnixStream, accepted: &[&str]) -> Result<()> {
     let mut answer = String::new();
     socket
         .read_to_string(&mut answer)
         .context("the provider did not answer the turn start")?;
     anyhow::ensure!(
-        answer.trim() == "started",
+        accepted.contains(&answer.trim()),
         "the provider did not start a turn"
     );
     Ok(())
@@ -908,7 +908,14 @@ mod tests {
         }
     }
 
-    fn check_antigravity_wake(paste_at_holder: bool) {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum HeldWake {
+        Ready,
+        OpenPaste,
+        SlowExit,
+    }
+
+    fn check_antigravity_wake(case: HeldWake) {
         use loopflow_execution::terminal_holder::{
             client::Client,
             serve,
@@ -919,7 +926,7 @@ mod tests {
         use std::io::Write;
         use std::os::unix::fs::PermissionsExt;
         use std::sync::mpsc;
-        use std::time::Duration;
+        use std::time::{Duration, Instant};
 
         let fixture = fixture("waiting-agy");
         let session = &fixture.adapter.session;
@@ -948,14 +955,18 @@ mod tests {
             .start(Start {
                 session: Some(session.as_str().into()),
                 request: "agy-wake".into(),
-                argv: if paste_at_holder {
-                    vec![
+                argv: match case {
+                    HeldWake::OpenPaste => vec![
                         "/bin/sh".into(),
                         "-c".into(),
                         "stty raw -echo; printf ready; exec cat".into(),
-                    ]
-                } else {
-                    vec!["/bin/sleep".into(), "25".into()]
+                    ],
+                    HeldWake::SlowExit => vec![
+                        "/bin/sh".into(),
+                        "-c".into(),
+                        "trap 'while [ ! -e release ]; do sleep 0.02; done; exit 0' TERM; printf ready; read line".into(),
+                    ],
+                    HeldWake::Ready => vec!["/bin/sleep".into(), "25".into()],
                 },
                 cwd: fixture.home.path().into(),
                 env: vec![("PATH".into(), "/usr/bin:/bin".into())],
@@ -999,10 +1010,8 @@ mod tests {
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
 
-        if paste_at_holder {
-            // Input can reach the holder after the server has checked the
-            // relay. Cat echoes it only once the holder observes the paste.
-            let mut bytes = Vec::new();
+        let mut bytes = Vec::new();
+        if case != HeldWake::Ready {
             while bytes != b"ready" {
                 match output.frame().unwrap() {
                     Frame::Out(out) => bytes.extend(out),
@@ -1010,6 +1019,10 @@ mod tests {
                     frame => panic!("expected the outgoing child to be ready: {frame:?}"),
                 }
             }
+        }
+        if case == HeldWake::OpenPaste {
+            // Input can reach the holder after the server has checked the
+            // relay. Cat echoes it only once the holder observes the paste.
             let mut writer = Client::connect(&place)
                 .unwrap()
                 .write(terminal.as_str())
@@ -1048,9 +1061,11 @@ mod tests {
             return;
         }
 
-        store
-            .record_wake_failure(&fixture.adapter, "an earlier wake timed out")
-            .unwrap();
+        if case == HeldWake::Ready {
+            store
+                .record_wake_failure(&fixture.adapter, "an earlier wake failed")
+                .unwrap();
+        }
         after_turn(store, session, Some(&registry));
         assert_eq!(
             store.session_steer_waiter(session).unwrap().start_failure,
@@ -1062,6 +1077,38 @@ mod tests {
         assert_eq!(page.pending, 1);
         assert_eq!(page.items[0].delivered_at, None);
         assert_eq!(page.waiting.as_deref(), Some("is picking it up"));
+
+        if case == HeldWake::SlowExit {
+            let deadline = Instant::now() + Duration::from_secs(7);
+            while store.steer_recipients(&steer.id).unwrap()[0].claimed {
+                assert!(
+                    Instant::now() < deadline,
+                    "the original claim did not lapse"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let next = store
+                .save_session_steer(session, "Fixture author", "read this at the next boundary")
+                .unwrap();
+            after_turn(store, session, Some(&registry));
+            let recipients = store.steer_recipients(&next.id).unwrap();
+            assert!(!recipients[0].claimed, "the armed cycle owns the wake");
+            assert_eq!(recipients[0].start_failure, None);
+            let receipt = SteerDeliveryContext::Server(Some(&registry))
+                .read(store, &next.id)
+                .unwrap();
+            assert!(receipt.sessions[0].sentence.ends_with("is picking it up"));
+            let original_claim: bool = store.conn.lock().unwrap().query_row(
+                "SELECT EXISTS(SELECT 1 FROM steer_delivered WHERE session_id=?1 AND steer_id=?2)",
+                rusqlite::params![session, steer.id],
+                |row| row.get(0),
+            ).unwrap();
+            assert!(
+                original_claim,
+                "the late steer must leave the armed claim alone"
+            );
+            std::fs::write(fixture.home.path().join("release"), "").unwrap();
+        }
 
         let mut cycled = false;
         loop {
@@ -1086,12 +1133,16 @@ mod tests {
             .delivered_at
             .is_none());
         registry.close();
-        drop(fixture);
     }
 
     #[test]
     fn holder_input_racing_a_wake_keeps_the_steer_pending_without_a_start_failure() {
-        check_antigravity_wake(true);
+        check_antigravity_wake(HeldWake::OpenPaste);
+    }
+
+    #[test]
+    fn a_slow_held_wake_keeps_its_original_steer_after_the_claim_expires() {
+        check_antigravity_wake(HeldWake::SlowExit);
     }
 
     #[test]
@@ -1140,7 +1191,7 @@ mod tests {
     fn check_waiting_steer(harness: HarnessKind, wake_at: WakeAt) {
         let chat = wake_at == WakeAt::Chat;
         if harness == HarnessKind::Antigravity && !chat {
-            check_antigravity_wake(false);
+            check_antigravity_wake(HeldWake::Ready);
             return;
         }
         let session = "waiting";
@@ -1697,6 +1748,13 @@ mod tests {
     #[test]
     fn a_denied_wakeup_shows_its_start_failure_until_a_later_steer_starts_it() {
         let fixture = fixture("wake-denied");
+        let (_home, _lock) = pin_lf_home(fixture.home.path());
+        let registry =
+            Registry::open("feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface")
+                .unwrap();
+        let delivery = SteerDeliveryContext::Server(Some(&registry));
+        let store = &fixture.store;
+        let session = "wake-denied";
         fixture
             .store
             .conn
@@ -1748,6 +1806,11 @@ mod tests {
             line.starts_with(&format!("could not start: {login}")),
             "{line}"
         );
+        let page = delivery.page(store, &session.into(), 0, 8).unwrap();
+        assert_eq!(
+            page.waiting.as_deref(),
+            Some(format!("could not start for the steer ({login})").as_str())
+        );
 
         // The same steer is not read twice; a new one, after a login, starts it.
         read(None, &mut starts);
@@ -1756,9 +1819,14 @@ mod tests {
             .store
             .save_session_steer("wake-denied", "jack", "logged in now")
             .unwrap();
+        let receipt = delivery.read(store, &next.id).unwrap();
+        assert_eq!(receipt.sessions[0].sentence, "wake-denied is set to reopen");
+        let page = delivery.page(store, &session.into(), 0, 8).unwrap();
+        assert_eq!(page.waiting.as_deref(), Some("is set to reopen"));
         read(None, &mut starts);
         assert_eq!(starts, [next.id.to_string()]);
         let line = listed();
         assert!(!line.contains("could not start"), "{line}");
+        registry.close();
     }
 }

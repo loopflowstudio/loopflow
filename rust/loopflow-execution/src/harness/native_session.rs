@@ -4,8 +4,6 @@ use crate::harness::LaunchKind;
 use anyhow::{anyhow, bail, Result};
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::Write;
-use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -795,11 +793,7 @@ fn run_provider(
         let _ = attachment
             .store
             .record_start_failure(&attachment.session.as_str().into(), None);
-        if let Some((reply, _)) = opening.reply.as_ref() {
-            let mut reply = reply;
-            let _ = reply.write_all(b"started\n");
-            let _ = reply.shutdown(std::net::Shutdown::Write);
-        }
+        opening.started();
     }
     let mut replacement: Option<ChatWakeRequest> = None;
     // A client's conversation can move to another attachment; this client then
@@ -814,25 +808,8 @@ fn run_provider(
             title.refresh();
         }
         if let Some((wake, adapter)) = &wake {
-            if let Some(request) = &mut replacement {
-                if request
-                    .reply
-                    .as_ref()
-                    .is_some_and(|(_, deadline)| *deadline <= std::time::Instant::now())
-                {
-                    // The server stops waiting, but SIGTERM is already in flight.
-                    request.reply = None;
-                    let failure = "Antigravity took too long to exit for its wake";
-                    let _ = attachment
-                        .store
-                        .record_start_failure(&attachment.session.as_str().into(), Some(failure));
-                    tracing::warn!(session = %attachment.session, "{failure}");
-                }
-            } else {
-                match wake.request(&attachment, adapter, &cwd, pid) {
-                    Ok(request) => replacement = request,
-                    Err(error) => tracing::warn!(%error, "Antigravity chat wake could not start"),
-                }
+            if let Err(error) = wake.poll(&attachment, adapter, &cwd, pid, &mut replacement) {
+                tracing::warn!(%error, "Antigravity chat wake could not start");
             }
         }
         let Some(pid) = client.filter(|_| checked.elapsed() >= CLIENT_ATTACHMENT_CHECK) else {
@@ -871,11 +848,8 @@ fn run_provider(
         }
     }
     let moved = lost.then(|| departure(&attachment)).flatten();
-    let replacement = replacement.filter(|_| {
-        !lost
-            && !crate::agent::interrupted()
-            && (status.success() || status.signal() == Some(libc::SIGTERM))
-    });
+    let replacement = replacement
+        .filter(|request| !lost && !crate::agent::interrupted() && request.reaped(&status));
     Ok((
         NativeOutcome {
             status,

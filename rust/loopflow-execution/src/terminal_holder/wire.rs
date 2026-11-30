@@ -10,9 +10,11 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-pub const REVISION: u32 = CYCLE_REVISION;
+pub const REVISION: u32 = CYCLE_STATE_REVISION;
 /// Revision 3 can replace a child inside its existing PTY.
 pub const CYCLE_REVISION: u32 = 3;
+/// Revision 4 lets the server check whether a replacement is already armed.
+pub const CYCLE_STATE_REVISION: u32 = 4;
 /// The largest stream frame a holder emits.
 pub const CHUNK: usize = 64 * 1024;
 /// The largest request line a holder accepts; a `start` carries a whole environment.
@@ -29,6 +31,11 @@ pub enum Request {
         terminal: String,
     },
     Start(Start),
+    /// Read the replacement state of exactly this child.
+    CycleState {
+        terminal: String,
+        pid: u32,
+    },
     /// Replace exactly this child. The answer arrives after its replacement
     /// starts, or after the cycle fails.
     Cycle {
@@ -110,6 +117,11 @@ pub enum Answer {
     },
     /// The selected child or its input changed before it could be signalled.
     CycleSkipped,
+    /// SIGTERM was sent and the holder is still waiting to replace the child.
+    CyclePending,
+    CycleState {
+        state: CycleState,
+    },
     Child {
         pid: u32,
     },
@@ -121,6 +133,14 @@ pub enum Answer {
     Error {
         message: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CycleState {
+    Ready,
+    Cycling,
+    Unavailable,
 }
 
 /// One PTY as `list` reports it.

@@ -976,18 +976,19 @@ that lapses for the next boundary:
   is running. The holder replaces `agy` in the same PTY and starts it with
   the claimed steers in `-i`. Its first `PreInvocation` confirms delivery.
   The relay checks for edits since the last turn boundary before cycling.
-  A draft waits for the person's next submit. Holders that predate cycling
+  A draft waits for the person's next submit. Holders without cycle status
   deliver steers at the next provider boundary. If the holder skips a
   cycle before sending SIGTERM, the next hook can claim the steers. A
-  timeout after SIGTERM leaves the replacement armed. If the child
-  still has not exited ten seconds later, the holder kills its process
-  group and starts the replacement in the same PTY.
+  holder that is still waiting after ten seconds reports the wake as pending.
+  The watcher leaves the armed replacement to open with its original steers.
+  At twenty seconds the holder kills the outgoing child's process group and
+  starts the replacement in the same PTY.
 - An Antigravity chat publishes its parent lf's socket in
   `agent_sessions.agent_socket`. The parent claims the named steers, reaps
   its child and starts the same conversation in the existing terminal with
   the claimed steers in `-i`. The provider's first `PreInvocation` confirms
-  them. The parent keeps the replacement request after the server stops
-  waiting, so a slow exit still opens the conversation. An unsent draft
+  them. The parent reports a pending wake after ten seconds and kills the
+  outgoing child at twenty seconds if it is still running. An unsent draft
   disappears when the child restarts.
 
 `steer.delivery` and `session.steers` use the same readiness reading. The

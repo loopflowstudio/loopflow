@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ops::recovery::start_failure_reason;
 use crate::steer::{self, IdleReach};
 use crate::transport::registry::{CycleReadiness, Registry};
 use loopflow_model::durable::MachineRef;
@@ -179,6 +180,7 @@ impl SteerDeliveryContext<'_> {
             }
         } else if reader.interactive && reader.named {
             match (self, reader.start_failure.as_deref()) {
+                (Self::Server(Some(_)), _) if reader.queued_start => Delivery::Start,
                 (_, Some(failure)) => Delivery::StartFailed(failure),
                 (Self::Server(Some(_)), None) => Delivery::Start,
                 (Self::Server(None), None) => Delivery::NextOpen,
@@ -203,6 +205,7 @@ impl SteerDeliveryContext<'_> {
                 terminals.and_then(|registry| registry.cycle_readiness(terminal, idle.pid).ok());
             return match readiness {
                 Some(CycleReadiness::Ready) => Delivery::Wake,
+                Some(CycleReadiness::Cycling) => Delivery::Claimed,
                 Some(CycleReadiness::Draft) => Delivery::Draft,
                 Some(CycleReadiness::Unavailable) | None => Delivery::NeedsReopen,
             };
@@ -244,7 +247,11 @@ impl Delivery<'_> {
             Self::NextChatTurn => "will read it when you start its next turn",
             Self::Start => "is set to reopen",
             Self::StartFailed(reason) => {
-                return format!("could not start for the steer ({reason})").into()
+                return format!(
+                    "could not start for the steer ({})",
+                    start_failure_reason(reason)
+                )
+                .into();
             }
             Self::ServerOffline => "will wake when the Machine server runs",
             Self::NeedsReopen => "is idle and needs to be reopened to wake on its own",

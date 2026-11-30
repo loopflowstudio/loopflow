@@ -425,7 +425,8 @@ fn read_news(
     if let Some(ids) = opening {
         let ids: Vec<loopflow_model::id::SteerId> = serde_json::from_str(&ids)?;
         store.with_provider_context(adapter, thread, boundary, || {
-            store.deliver_session_steers(&adapter.session, &ids)
+            store.deliver_session_steers(&adapter.session, &ids)?;
+            store.record_woken(adapter)
         })?;
     }
     let steers =
@@ -808,5 +809,67 @@ mod tests {
             .unwrap();
         let chat = read_news(&delivery, &adapter, "native", &start, true, false).unwrap();
         assert!(chat.steers.unwrap().1.text.contains("FOR_CHAT"));
+    }
+
+    #[test]
+    fn an_opening_steer_is_confirmed_even_after_its_claim_was_removed() {
+        use loopflow_execution::process::attachment;
+        use loopflow_execution::steer::LAUNCH_STEERS_ENV;
+
+        let _lock = loopflow_execution::journal::test_env_lock();
+        let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME", LAUNCH_STEERS_ENV]);
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("LF_HOME", home.path());
+        let store = loopflow_execution::store::opening::open_ephemeral(
+            &loopflow_execution::store::default_db_path(),
+        )
+        .unwrap();
+        let session = "session";
+        store.test_session(
+            session,
+            &loopflow_execution::session_record::new_artifact_key(),
+        );
+        let process = store.test_lf_process();
+        let claim = attachment::claim_session_attachment(&store, session, None, &process).unwrap();
+        store
+            .record_agent_process_identity(session, &claim, std::process::id(), 1)
+            .unwrap();
+        let adapter = store.reserve_steer_adapter(session, &claim).unwrap();
+        let steer = store
+            .save_session_steer(session, "Fixture", "Open with this")
+            .unwrap();
+        let (_, _, claimed_at) = store.claim_launch_steers(&adapter, false).unwrap();
+        let ids = [steer.id];
+        store
+            .release_launch_steers(session, &ids, claimed_at)
+            .unwrap();
+        assert!(store.has_undelivered_steers(session).unwrap());
+        store
+            .record_wake_failure(&adapter, "an earlier start failed")
+            .unwrap();
+        std::env::set_var(LAUNCH_STEERS_ENV, serde_json::to_string(&ids).unwrap());
+
+        let delivery = ContextDelivery {
+            identity: None,
+            repository: None,
+            repo: home.path().to_owned(),
+            home: home.path().to_owned(),
+            wave: None,
+            skill_file: None,
+            submitted_docs: None,
+            references: Vec::new(),
+        };
+        let start = serde_json::json!({"session_id":"native","hook_event_name":"SessionStart"});
+        let news = read_news(&delivery, &adapter, "native", &start, true, true).unwrap();
+
+        assert!(
+            news.steers.is_none(),
+            "the opening prompt already carries this steer"
+        );
+        let reader = store.session_steer_waiter(session).unwrap();
+        assert_eq!(reader.start_failure, None);
+        let page = store.session_steers(session, 0, 1).unwrap();
+        assert_eq!(page.pending, 0);
+        assert!(page.items[0].delivered_at.is_some());
     }
 }

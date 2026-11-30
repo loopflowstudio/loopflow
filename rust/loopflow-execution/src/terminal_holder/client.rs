@@ -26,6 +26,13 @@ pub struct Welcome {
     pub pid: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CycleOutcome {
+    Started(u32),
+    Pending,
+    Skipped,
+}
+
 /// One request connection to a holder.
 #[derive(Debug)]
 pub struct Client {
@@ -134,8 +141,18 @@ impl Client {
         }
     }
 
+    pub fn cycle_state(mut self, terminal: &str, pid: u32) -> Result<wire::CycleState> {
+        match self.request(&Request::CycleState {
+            terminal: terminal.to_owned(),
+            pid,
+        })? {
+            Answer::CycleState { state } => Ok(state),
+            other => bail!("Holder answered cycle state with {other:?}"),
+        }
+    }
+
     /// Replace the child the caller selected while keeping the PTY.
-    pub fn cycle(mut self, terminal: &str, pid: u32, launch: Launch) -> Result<Option<u32>> {
+    pub fn cycle(mut self, terminal: &str, pid: u32, launch: Launch) -> Result<CycleOutcome> {
         self.socket
             .get_ref()
             .set_read_timeout(Some(super::CYCLE_GRACE + Duration::from_secs(2)))?;
@@ -144,8 +161,9 @@ impl Client {
             pid,
             launch,
         })? {
-            Answer::Started { pid } => Ok(Some(pid)),
-            Answer::CycleSkipped => Ok(None),
+            Answer::Started { pid } => Ok(CycleOutcome::Started(pid)),
+            Answer::CyclePending => Ok(CycleOutcome::Pending),
+            Answer::CycleSkipped => Ok(CycleOutcome::Skipped),
             Answer::Error { message } => bail!("Holder could not cycle: {message}"),
             other => bail!("Holder answered cycle with {other:?}"),
         }

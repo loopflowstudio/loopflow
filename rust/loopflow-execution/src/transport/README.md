@@ -56,8 +56,9 @@ resume.
 
 A command chooses the launch kind; the checkout, `--task` and `LF_AS` choose which
 Task it belongs to. Every launch belonging to a Task counts toward its usage
-and receives its steers. Work sessions and workers report turn
-boundaries to the Machine server; chats and batches read their steers directly.
+and receives its steers. Every launch reads its steers from the store.
+Work sessions and workers report turn boundaries to the Machine server.
+Chats report them while the server is available.
 
 A Session reopened in this process runs as the kind `local_session_kind`
 returns; any other goes to a held terminal through `delegate`. Direct
@@ -131,7 +132,8 @@ any older holder, and no field has a default:
 | `resize {terminal, rows, cols}` | `done`. The foreground program is signalled even when the size is unchanged |
 | `restore {terminal}` | `done`. The PTY returns to the modes it had before its child ran |
 | `forget {terminal}` | `done`. An exited terminal's ring is dropped; a running one is an error |
-| `cycle {terminal, pid, launch}` | `started {pid}` after replacement, or `cycle_skipped` if the child or its input changed |
+| `cycle_state {terminal, pid}` | `cycle_state {state}` with `ready`, `cycling`, or `unavailable` for the selected child |
+| `cycle {terminal, pid, launch}` | `started {pid}` after replacement, `cycle_pending` while the holder waits for a signalled child, or `cycle_skipped` if the child or its input changed |
 | `retire {terminal}` | `done` after the holder cancels a pending cycle and signals the current process group |
 
 When starting a held terminal, the server fills missing or empty `TERM` with
@@ -153,10 +155,11 @@ holders keep their original behavior until their conversations end.
 
 Revision 3 adds `child`, `cycle` and `retire`. A cycle sends SIGTERM,
 waits for the child, then reopens the slave device and starts the replacement
-at the current size. After ten seconds the holder reports a timeout and
-keeps the replacement armed. It sends SIGKILL to the outgoing process group
-after another ten seconds if the child still has not exited. If the
-replacement cannot start, the terminal ends with a failure. The same ring,
+at the current size. Revision 4 adds `cycle_state` so the server can see
+when a replacement is armed. After ten seconds the holder answers
+`cycle_pending`. At twenty seconds it sends SIGKILL to the outgoing
+process group if the child is still running. If the replacement cannot
+start, the terminal ends with a failure. The same ring,
 byte positions and readers carry on through a successful cycle. The
 replacement launcher takes up a new AgentProcess attachment and hands off
 its own exit record.

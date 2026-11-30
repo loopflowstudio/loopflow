@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::terminal_holder::client::Client;
+use crate::terminal_holder::client::{Client, CycleOutcome};
 use crate::terminal_holder::wire::{self, Held};
 use crate::terminal_holder::Place;
 use loopflow_model::id::{LfSessionId, TerminalId};
@@ -47,13 +47,13 @@ const PENDING_RETRY: Duration = Duration::from_secs(5);
 #[derive(Debug, PartialEq, Eq)]
 pub enum CycleReadiness {
     Ready,
+    Cycling,
     Draft,
     Unavailable,
 }
 
 enum CycleTarget {
-    Ready(Place),
-    Draft,
+    Held { place: Place, input: CycleReadiness },
     Unavailable,
 }
 
@@ -494,12 +494,19 @@ impl Registry {
         self.send(Command::ResetDraft(terminal.clone(), pid, at))
     }
 
-    /// Can this holder cycle the selected child without dropping edited input?
+    /// Is this child already being replaced, or can it cycle without dropping input?
     pub fn cycle_readiness(&self, terminal: &TerminalId, pid: u32) -> Result<CycleReadiness> {
-        Ok(match self.cycle_target(terminal, pid)? {
-            CycleTarget::Ready(_) => CycleReadiness::Ready,
-            CycleTarget::Draft => CycleReadiness::Draft,
-            CycleTarget::Unavailable => CycleReadiness::Unavailable,
+        let CycleTarget::Held { place, input } = self.cycle_target(terminal, pid)? else {
+            return Ok(CycleReadiness::Unavailable);
+        };
+        // Only the holder knows that SIGTERM has been sent, including across a
+        // Machine server restart. Ask off the relay loop.
+        let state = Client::connect_within(&place, CYCLE_TARGET_TIMEOUT)?
+            .cycle_state(terminal.as_str(), pid)?;
+        Ok(match state {
+            wire::CycleState::Ready => input,
+            wire::CycleState::Cycling => CycleReadiness::Cycling,
+            wire::CycleState::Unavailable => CycleReadiness::Unavailable,
         })
     }
 
@@ -512,16 +519,19 @@ impl Registry {
     }
 
     /// Replace the selected child in its held terminal. The caller checks
-    /// whether the Session is idle. Returns none if the host has no cycle
-    /// support, the child changed, or there is a draft.
+    /// whether the Session is idle. A skipped cycle leaves the child alone.
     pub fn cycle(
         &self,
         terminal: &TerminalId,
         pid: u32,
         launch: wire::Launch,
-    ) -> Result<Option<u32>> {
-        let CycleTarget::Ready(place) = self.cycle_target(terminal, pid)? else {
-            return Ok(None);
+    ) -> Result<CycleOutcome> {
+        let CycleTarget::Held {
+            place,
+            input: CycleReadiness::Ready,
+        } = self.cycle_target(terminal, pid)?
+        else {
+            return Ok(CycleOutcome::Skipped);
         };
         let mut client = Client::connect(&place)?;
         let holder = client.hello()?;
@@ -1193,17 +1203,21 @@ fn run(
             let target = terminals
                 .get(&terminal)
                 .filter(|entry| {
-                    entry.child.supports_cycle()
+                    entry.child.supports_cycle_state()
                         && entry.child.pid() == pid
                         && !entry.child.drained()
                 })
                 .map_or(CycleTarget::Unavailable, |entry| {
-                    if entry.hosted.may_cycle() {
-                        CycleTarget::Ready(entry.place.clone())
+                    let input = if entry.hosted.may_cycle() {
+                        CycleReadiness::Ready
                     } else if entry.hosted.has_draft() {
-                        CycleTarget::Draft
+                        CycleReadiness::Draft
                     } else {
-                        CycleTarget::Unavailable
+                        CycleReadiness::Unavailable
+                    };
+                    CycleTarget::Held {
+                        place: entry.place.clone(),
+                        input,
                     }
                 });
             let _ = reply.send(target);

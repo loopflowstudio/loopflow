@@ -1300,19 +1300,20 @@ fn an_idle_antigravity_chat_takes_its_named_steer_in_the_same_invocation() {
 }
 
 #[test]
-fn an_antigravity_chat_that_exits_after_the_wake_timeout_still_reopens() {
+fn an_antigravity_chat_that_ignores_sigterm_is_replaced_and_can_quit() {
     antigravity_chat_wake(true);
 }
 
-fn antigravity_chat_wake(late_exit: bool) {
+fn antigravity_chat_wake(ignore_sigterm: bool) {
+    use std::io::Write;
     use std::time::{Duration, Instant};
 
     let fixture = Fixture::new("agy");
     let home = fixture.home.path();
     let machine = home.join("machine");
     fs::write(home.join("tui-hold"), "").unwrap();
-    if late_exit {
-        fs::write(home.join("tui-hold-term"), "").unwrap();
+    if ignore_sigterm {
+        fs::write(home.join("tui-ignore-term-once"), "").unwrap();
     }
     let mut chat = fixture
         .command()
@@ -1322,7 +1323,7 @@ fn antigravity_chat_wake(late_exit: bool) {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let input = chat.stdin.take().unwrap();
+    let mut input = chat.stdin.take().unwrap();
     let db = rusqlite::Connection::open(machine.join("loopflow.db")).unwrap();
     let idle = || -> Option<(String, u32, Option<String>, String)> {
         db.query_row(
@@ -1337,8 +1338,19 @@ fn antigravity_chat_wake(late_exit: bool) {
         .ok()
     };
     let wait = |previous: Option<u32>| {
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
+            if let Some(failure) = db
+                .query_row(
+                    "SELECT start_failure FROM agent_sessions WHERE agent_pid=?1",
+                    [previous],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .ok()
+                .flatten()
+            {
+                panic!("the armed chat wake reported a failure: {failure}");
+            }
             if let Some(row) = idle().filter(|row| Some(row.1) != previous) {
                 if fs::read_to_string(home.join("tui-ready"))
                     .is_ok_and(|text| text.parse::<u32>().ok() == Some(row.1))
@@ -1363,30 +1375,6 @@ fn antigravity_chat_wake(late_exit: bool) {
             .output()
             .unwrap(),
     );
-    if late_exit {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let failure = loop {
-            let failure = db
-                .query_row(
-                    "SELECT start_failure FROM agent_sessions WHERE id=?1",
-                    [&session],
-                    |row| row.get::<_, Option<String>>(0),
-                )
-                .unwrap();
-            if let Some(failure) = failure {
-                break Some(failure);
-            }
-            if Instant::now() >= deadline {
-                break None;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        fs::write(home.join("tui-release-term"), "").unwrap();
-        assert_eq!(
-            failure.as_deref(),
-            Some("Antigravity took too long to exit for its wake")
-        );
-    }
     let (same_session, _, wake_thread, same_invocation) = wait(Some(pid));
     assert_eq!(
         (same_session, same_invocation),
@@ -1423,7 +1411,12 @@ fn antigravity_chat_wake(late_exit: bool) {
     assert!(page["items"].as_array().unwrap().iter().any(|item| {
         item["steer"]["text"] == "Wake with PELICAN" && item["delivered_at"].is_number()
     }));
-    drop(input);
+    writeln!(input, "/exit").unwrap();
+    let quit_by = Instant::now() + Duration::from_secs(5);
+    while chat.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < quit_by, "/exit did not end the chat");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     success(&chat.wait_with_output().unwrap());
     assert!(idle().is_none(), "quitting settles the replacement");
 }

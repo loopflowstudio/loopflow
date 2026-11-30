@@ -108,6 +108,7 @@ pub struct SteerRecipient {
     pub chat: bool,
     pub start_failure: Option<String>,
     pub named: bool,
+    pub queued_start: bool,
     pub claimed: bool,
     pub delivered: bool,
     pub finished_batch: bool,

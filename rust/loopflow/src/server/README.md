@@ -1291,9 +1291,12 @@ Every client gives the server ten seconds to answer `status`, `hello`,
 `session.attach` or `attach`; a server that accepts and stalls fails the open
 with that diagnosis and the caller's backoff retries. A welcomed session's waits and the bridged
 stream are unbounded unless the caller sets its own limit. Desktop and the phone
-bound ordinary reads at 60 seconds (above the server's 20-second peer bound, so
-an unreachable Machine reports its own error) and leave writes unbounded so an
-in-flight mutation never times out with an unknown outcome.
+give ordinary reads 60 seconds. The local server gives a routed read 45 seconds
+across the peer connection, so it can name an unavailable peer before the app's
+deadline. The SSH connection and peer welcome each have a 10-second limit.
+Saves and terminal requests keep the 120-second peer answer limit, and apps
+wait for the server's write outcome without a client deadline. One-shot SSH
+probes have their own 20-second limit.
 
 Request diagnostics correlate the response trace with its target, duration,
 result, service incarnation and request ID. The existing log formatter adds the

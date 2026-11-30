@@ -24,6 +24,8 @@ use crate::lf::commands::{read::Read, write::Write};
 
 const MAX_IDLE: usize = 4;
 const IDLE_TIME: Duration = Duration::from_secs(60);
+// Leave time for the local server to reply before the app's 60s read deadline.
+const READ_TIME: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Default)]
 pub(super) struct PeerPool {
@@ -44,7 +46,14 @@ struct Idle {
 
 impl PeerPool {
     pub fn query(&self, machine: &Machine, sender: Sender, read: &Read) -> Result<Response> {
-        self.request(machine, Some(sender), read, None, ErrorCode::Unavailable)
+        self.request(
+            machine,
+            Some(sender),
+            read,
+            None,
+            ErrorCode::Unavailable,
+            Some(Instant::now() + READ_TIME),
+        )
     }
 
     /// A held terminal there: a Session's, which needs no sender, or a Task
@@ -61,7 +70,7 @@ impl PeerPool {
         } else {
             ErrorCode::Unavailable
         };
-        self.request(machine, sender, operation, request_id, disconnected)
+        self.request(machine, sender, operation, request_id, disconnected, None)
     }
 
     pub fn save(
@@ -77,6 +86,7 @@ impl PeerPool {
             change,
             request_id,
             ErrorCode::OutcomeUnknown,
+            None,
         )
     }
 
@@ -87,6 +97,7 @@ impl PeerPool {
         operation: &impl serde::Serialize,
         request_id: Option<String>,
         disconnected: ErrorCode,
+        until: Option<Instant>,
     ) -> Result<Response> {
         let mut peers = lock(&self.peers);
         let old = if peers
@@ -112,18 +123,19 @@ impl PeerPool {
         drop(expired);
 
         let send = |connection: &mut Connection| {
+            connection.set_deadline(until);
             connection.request_as(operation, sender.clone(), request_id.clone(), disconnected)
         };
         let reused = warm.is_some();
         let mut connection = match warm {
             Some(warm) => warm.connection,
-            None => Connection::open_peer(machine, None)?,
+            None => Connection::open_peer(machine, until)?,
         };
         let mut answer = send(&mut connection);
         let retry = request_id.is_some() || (reused && disconnected == ErrorCode::Unavailable);
         if retry && matches!(answer, Err(RequestError::Disconnected(_))) {
             drop(connection);
-            connection = match Connection::open_peer(machine, None) {
+            connection = match Connection::open_peer(machine, until) {
                 Ok(fresh) => fresh,
                 Err(_) if disconnected == ErrorCode::OutcomeUnknown => {
                     return answer.map_err(RequestError::into_error)
@@ -268,5 +280,123 @@ impl PeerSubscription {
             .into()),
             message => Ok(message),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PeerPool, READ_TIME};
+    use crate::lf::commands::read::Read;
+    use crate::server::wire::{
+        Limits, Selection, Sender, ServerMessage, Welcome, MIN_REVISION, REVISION,
+    };
+    use loopflow_execution::config::{environment::EnvVarGuard, remote::Profile};
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_model::durable::{Machine, MachineId, RepositoryId};
+    use loopflow_model::id::TraceId;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_stalled_routed_read_names_its_machine_before_the_client_deadline() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let ssh = bin.path().join("ssh");
+        let welcome = ServerMessage::Welcome(Welcome {
+            client_id: "fixture".into(),
+            revision: REVISION,
+            server_revision: REVISION,
+            min_revision: MIN_REVISION,
+            instance: "fixture".into(),
+            build: "fixture".into(),
+            executable_sha256: "fixture".into(),
+            machine: None,
+            limits: Limits {
+                max_message: 1024 * 1024,
+                max_connections: 64,
+                max_open: 16,
+                max_retained_bytes: 64 * 1024 * 1024,
+            },
+        });
+        let response = ServerMessage::Response {
+            id: "%s".into(),
+            trace_id: TraceId::new(),
+            result: serde_json::json!("first read"),
+            revisions: None,
+        };
+        // Welcome and answer once, then consume requests without replying on the warm pipe.
+        std::fs::write(
+            &ssh,
+            format!(
+                r#"#!/bin/sh
+IFS= read -r hello
+printf '%s\n' '{}'
+IFS= read -r first
+id=${{first#*\"id\":\"}}
+id=${{id%%\"*}}
+printf '{}\n' "$id"
+while IFS= read -r ignored; do :; done
+"#,
+                serde_json::to_string(&welcome).unwrap(),
+                serde_json::to_string(&response).unwrap(),
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _path = EnvVarGuard::set("PATH", bin.path().to_str().unwrap());
+
+        let machine = Machine {
+            id: MachineId::new(),
+            route: "mini".into(),
+            label: Some("Fixture Mini".into()),
+            created_at: time::OffsetDateTime::UNIX_EPOCH,
+            observed_at: time::OffsetDateTime::UNIX_EPOCH,
+        };
+        let sender = Sender {
+            repository: RepositoryId::new(),
+            selection: Selection {
+                profile: Profile {
+                    origin: "fixture".into(),
+                    revision: 0,
+                    repository: None,
+                    global_path: bin.path().join("config.yaml"),
+                    global: Default::default(),
+                    repository_path: None,
+                    repository_values: Default::default(),
+                    definitions: Vec::new(),
+                },
+                participant: None,
+                agent: None,
+                settings: None,
+                source: None,
+            },
+            secrets: Default::default(),
+        };
+        let read = Read::TaskChanges {
+            issue: "task_fixture".into(),
+            base: "HEAD".into(),
+            head: None,
+        };
+        let pool = PeerPool::default();
+        let first = pool.query(&machine, sender.clone(), &read).unwrap();
+        assert_eq!(first.result, "first read");
+        let error = pool
+            .query(&machine, sender, &read)
+            .expect_err("the peer ignored the second request")
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::Unavailable);
+        assert_eq!(
+            error.data.expect("Machine diagnosis")["machine_name"],
+            "Fixture Mini"
+        );
+        let seconds: u64 = error
+            .message
+            .strip_prefix("Fixture Mini did not answer within ")
+            .and_then(|message| message.split_once("s;"))
+            .unwrap_or_else(|| panic!("expected a named timeout, got {}", error.message))
+            .0
+            .parse()
+            .unwrap();
+        assert!((1..=READ_TIME.as_secs()).contains(&seconds) && seconds < 60);
     }
 }

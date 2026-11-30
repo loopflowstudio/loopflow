@@ -168,9 +168,12 @@ impl Carrier {
                 let (pipe, output, input) = super::ssh::Pipe::open(machine)?;
                 let output = Timed::new(output);
                 Ok(Socket {
-                    end: End::Pipe(pipe, output.timeout.clone()),
+                    end: End::Pipe {
+                        pipe,
+                        input,
+                        bound: output.timeout.clone(),
+                    },
                     reader: BufReader::with_capacity(capacity, Box::new(output)),
-                    writer: Box::new(input),
                 })
             }
         }
@@ -306,6 +309,11 @@ impl Connection {
         self.socket.set_read_timeout(timeout)
     }
 
+    /// The deadline shared by this caller's exchanges, including bulk transfers.
+    pub fn set_deadline(&mut self, until: Option<Instant>) {
+        self.until = until;
+    }
+
     /// Send a request without waiting; its answer arrives through
     /// [`Self::request`] or [`Self::reading`]. A request over the control limit
     /// travels on a ticketed connection and is answered here like any other.
@@ -329,7 +337,7 @@ impl Connection {
             request_id,
         })?;
         if line.len() <= MAX_MESSAGE {
-            self.socket.write(&line)?;
+            self.socket.write(&line, self.until)?;
         } else {
             self.upload(line, sender)?;
         }
@@ -353,8 +361,8 @@ impl Connection {
         let ticket = ticket["ticket"]
             .as_str()
             .context("Server did not issue an upload ticket")?;
-        let mut socket = redeem(&self.carrier, ticket)?;
-        socket.write(&line)?;
+        let mut socket = redeem(&self.carrier, ticket, self.until)?;
+        socket.write(&line, self.until)?;
         if matches!(self.carrier, Carrier::Ssh(_)) {
             // The SSH child may still be forwarding the final bytes in its
             // stdin pipe. The peer closes the ticket once it has the request.
@@ -370,11 +378,15 @@ impl Connection {
 
     /// Read one bulk message using a ticket from the named Machine.
     pub fn fetch_peer(machine: Machine, ticket: &str) -> Result<ServerMessage> {
-        Self::fetch_from(&Carrier::Ssh(machine), ticket)
+        Self::fetch_from(&Carrier::Ssh(machine), ticket, None)
     }
 
-    fn fetch_from(carrier: &Carrier, ticket: &str) -> Result<ServerMessage> {
-        let mut socket = redeem(carrier, ticket)?;
+    fn fetch_from(
+        carrier: &Carrier,
+        ticket: &str,
+        until: Option<Instant>,
+    ) -> Result<ServerMessage> {
+        let mut socket = redeem(carrier, ticket, until)?;
         let mut line = Vec::new();
         (&mut socket.reader)
             .take(MAX_BULK as u64 + 1)
@@ -412,10 +424,10 @@ impl Connection {
         request_id: Option<String>,
         disconnected: ErrorCode,
     ) -> Result<Response, RequestError> {
-        let sent = self.send_as(operation, sender, request_id);
         let within = left(self.until);
+        let sent = self.send_as(operation, sender, request_id);
         if matches!(self.carrier, Carrier::Ssh(_)) {
-            self.set_read_timeout(Some(within))?;
+            self.set_read_timeout(Some(left(self.until)))?;
         }
         let exchange = sent.and_then(|id| self.wait(disconnected, |message| answers(message, &id)));
         let answer = match &self.carrier {
@@ -423,7 +435,9 @@ impl Connection {
             Carrier::Ssh(machine) => {
                 self.set_read_timeout(None)?;
                 let name_failure = |error| match disconnected {
-                    ErrorCode::Unavailable => unavailable_on(machine, error),
+                    ErrorCode::Unavailable => {
+                        unavailable_on(machine, unanswered(error, machine, within, disconnected))
+                    }
                     code => unanswered(error, machine, within, code),
                 };
                 exchange.map_err(|failure| match failure {
@@ -576,7 +590,7 @@ impl Connection {
                 )));
             };
             if let ServerMessage::Bulk { ticket, .. } = &message {
-                message = Self::fetch_from(&self.carrier, ticket)?;
+                message = Self::fetch_from(&self.carrier, ticket, self.until)?;
             }
             if matches(&message) {
                 return Ok(message);
@@ -789,7 +803,6 @@ fn connect(path: &Path) -> Result<UnixStream> {
 /// Newline-delimited JSON messages over one carrier's byte streams.
 struct Socket {
     reader: BufReader<Box<dyn Read + Send>>,
-    writer: Box<dyn Write + Send>,
     end: End,
 }
 
@@ -798,12 +811,15 @@ struct Socket {
 enum End {
     /// This Machine's socket, which bounds reads.
     Socket(UnixStream),
-    /// SSH to another Machine, which says why it closed, and the bound on a
-    /// read from it.
-    Pipe(super::ssh::Pipe, Timeout),
+    /// SSH to another Machine, which says why it closed.
+    Pipe {
+        pipe: super::ssh::Pipe,
+        input: UnixStream,
+        bound: Timeout,
+    },
 }
 
-type Timeout = std::sync::Arc<std::sync::Mutex<Option<Duration>>>;
+type Timeout = std::sync::Arc<std::sync::Mutex<Option<Instant>>>;
 
 /// A pipe's reads, bounded like a socket's: a thread reads, and a read that
 /// waits past the timeout fails as `TimedOut`.
@@ -840,9 +856,10 @@ impl Timed {
 impl Read for Timed {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         use std::sync::mpsc::RecvTimeoutError;
+        let deadline = *self.timeout.lock().expect("pipe timeout lock poisoned");
+        let remaining = deadline.map(remaining).transpose()?;
         if self.unread.is_empty() {
-            let timeout = *self.timeout.lock().expect("pipe timeout lock poisoned");
-            let chunk = match timeout {
+            let chunk = match remaining {
                 Some(timeout) => self
                     .chunks
                     .recv_timeout(timeout)
@@ -880,7 +897,6 @@ impl std::fmt::Debug for Socket {
 impl Socket {
     fn local(stream: UnixStream, capacity: usize) -> Result<Self> {
         Ok(Self {
-            writer: Box::new(stream.try_clone()?),
             reader: BufReader::with_capacity(capacity, Box::new(stream.try_clone()?)),
             end: End::Socket(stream),
         })
@@ -889,7 +905,10 @@ impl Socket {
     fn set_read_timeout(&self, timeout: Option<Duration>) -> Result<()> {
         match &self.end {
             End::Socket(stream) => stream.set_read_timeout(timeout)?,
-            End::Pipe(_, bound) => *bound.lock().expect("pipe timeout lock poisoned") = timeout,
+            End::Pipe { bound, .. } => {
+                *bound.lock().expect("pipe timeout lock poisoned") =
+                    timeout.map(|timeout| Instant::now() + timeout);
+            }
         }
         Ok(())
     }
@@ -897,7 +916,7 @@ impl Socket {
     /// Why the server closed before answering: SSH says, the socket cannot.
     fn ended(&mut self, local: &str, code: ErrorCode) -> anyhow::Error {
         match &mut self.end {
-            End::Pipe(pipe, _) => pipe.ended(code),
+            End::Pipe { pipe, .. } => pipe.ended(code),
             End::Socket(_) => anyhow::anyhow!("{local}"),
         }
     }
@@ -908,7 +927,7 @@ impl Socket {
             line.len() <= MAX_MESSAGE,
             "Server request exceeds {MAX_MESSAGE} bytes"
         );
-        self.write(&line)
+        self.write(&line, None)
     }
 
     fn line(message: &ClientMessage) -> Result<String> {
@@ -917,9 +936,29 @@ impl Socket {
         Ok(line)
     }
 
-    fn write(&mut self, line: &str) -> Result<()> {
-        self.writer.write_all(line.as_bytes())?;
-        Ok(self.writer.flush()?)
+    fn write(&mut self, line: &str, until: Option<Instant>) -> Result<()> {
+        let mut bytes = line.as_bytes();
+        match (&mut self.end, until) {
+            (End::Socket(stream), _) => stream.write_all(bytes)?,
+            (End::Pipe { input, .. }, None) => {
+                input.set_write_timeout(None)?;
+                input.write_all(bytes)?;
+            }
+            (End::Pipe { input, .. }, Some(until)) => {
+                while !bytes.is_empty() {
+                    input.set_write_timeout(Some(remaining(until)?))?;
+                    match input.write(bytes) {
+                        Ok(0) => {
+                            return Err(std::io::Error::from(std::io::ErrorKind::WriteZero).into())
+                        }
+                        Ok(written) => bytes = &bytes[written..],
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The next message; `None` once the server closed after a whole message.
@@ -946,16 +985,26 @@ impl Socket {
     }
 }
 
+fn remaining(until: Instant) -> std::io::Result<Duration> {
+    let left = until.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(std::io::ErrorKind::TimedOut.into());
+    }
+    Ok(left)
+}
+
 /// An admitted bulk connection. Its reader keeps any prefetched body bytes.
-fn redeem(carrier: &Carrier, ticket: &str) -> Result<Socket> {
+fn redeem(carrier: &Carrier, ticket: &str, until: Option<Instant>) -> Result<Socket> {
     let mut socket = carrier.open(64 * 1024)?;
-    socket.set_read_timeout(Some(HANDSHAKE))?;
+    let handshake = left(until).min(HANDSHAKE);
+    socket.set_read_timeout(Some(handshake))?;
     socket.send(&ClientMessage::Attach {
         ticket: ticket.into(),
     })?;
-    let answer = socket
-        .receive()
-        .map_err(|error| stalled(error, "admit the ticket", HANDSHAKE))?;
+    let answer = socket.receive().map_err(|error| match carrier {
+        Carrier::Socket(_) => stalled(error, "admit the ticket", handshake),
+        Carrier::Ssh(machine) => unanswered(error, machine, handshake, ErrorCode::Unavailable),
+    })?;
     match answer.map(accepted).transpose()? {
         Some(ServerMessage::Admitted) => {}
         Some(other) => anyhow::bail!("Server did not admit the ticket: {other:?}"),
@@ -966,7 +1015,7 @@ fn redeem(carrier: &Carrier, ticket: &str) -> Result<Socket> {
             ))
         }
     }
-    socket.set_read_timeout(Some(ANSWER))?;
+    socket.set_read_timeout(Some(left(until)))?;
     Ok(socket)
 }
 

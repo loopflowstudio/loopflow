@@ -317,17 +317,6 @@ memory only: whether an editing key arrived since the last `Stop`.
   still to update in passes 3–4: `rust/loopflow/src/server/README.md`
   ("Waking an idle conversation"),
   `rust/loopflow-execution/src/harness/README.md`, `.lf/qa/antigravity.md`.
-- Open questions surfaced by `write-docs` (for Pass 5):
-  - **`SteerReceipt` multi-Session shape:** When a Task, Wave, or repository
-    steer reaches more than one Session (e.g. a running worker plus an idle
-    primary conversation, or several Sessions on a Wave), does `SteerReceipt`
-    keep one top-level `delivery.sentence` that joins/summarizes them (so
-    `docs/work.md`, `docs/surfaces.md`, and `--json` callers keep reading
-    `delivery.sentence`), alongside a per-Session breakdown?
-  - **`lf session steers` waiting reason:** Should `lf session steers
-    <session>` show the waiting reason from the shared reachability predicate
-    for every waiting condition (unsent draft, stopped server, Wave/repo steer
-    waiting on a chat's next turn), not only for an unsent draft?
 - Harness contract: `every_harness_wakes_its_idle_work_session` keeps
   covering all of `HarnessKind::ALL`; Antigravity's case asserts the steer
   text is the cycled child's `-i` and the `TerminalId` is unchanged. A chat
@@ -384,18 +373,30 @@ Must survive: steers are never lost and at most repeated; a steer arriving
 mid-turn is delivered at the next tool boundary; a second steer during a
 woken turn adds no second start.
 
-## Review findings and where each went (concept review, 2026-11-29)
+## Review findings and where each went (concept review of the built code, `b266ad6d24`)
+
+The pre-implementation review's findings are all built (passes 2–5). The
+review of HEAD found:
 
 | Finding | Place |
 |---|---|
-| `session.continue` makes a new `TerminalId`; viewers drop | Design "cycled in place" (2b, not the review's 2a, because chats need in-place); pass 2 |
-| `take_steers_to_start` drops updates/notices/Wave/Repo, stamps before spawn, fails with no provider thread | Design "claim, don't take"; pass 3 |
-| "Any key since turn began" blocks wakes on Esc, `2`, arrows, `lf install` | Design "when the server may cycle"; pass 3 |
-| `Stop` continue hides the steer and races `yielded = 1` | Dropped; Design table |
-| `session.steer` has no receipt; `steer_reader` misleads | Design "sender's sentence"; pass 5 |
-| Server-ended child reads as quit or crash | Design "wake cycle"; pass 2 |
-| Other harnesses' stopped start also uses `take_steers_to_start` | Deferred findings |
-| Q1 chats (review recommended 1a, leave unwoken) | Overridden by Jack's direction; Design "Chats"; pass 4 |
+| f2: after `CYCLE_GRACE` (3 s) the holder's `cancel_cycle` drops `terminal.cycling` though SIGTERM was sent (`terminal_holder.rs:166,801`); a late agy exit 0 then settles as a person's quit and disarms recovery. `ChatWake` (`antigravity.rs:653`) drops the replacement the same way, and the late exit ends the person's `lf` chat | Pass 6 |
+| f1: "why is this steer waiting" has two predicates: `SteerDeliveryContext::state` for receipts, `draft_wait` behind `ServerOperation::SessionSteersWaiting` for `lf session steers` (plain text only, draft only, no offline fallback). `CycleReadiness::Unavailable` and a chat whose Stop missed the server read as "next provider boundary" though idle | Pass 6 |
+| f3: receipt words are internal ("provider boundary", "has a steer claimed for delivery"); Wave/repo receipts join every 40-char Session ID onto one line | Pass 6 |
+| Q1: Antigravity chats lose an unsent draft on wake | 1a kept (built, review's recommendation); Design "Chats" |
+| Reopened-start intake has three paths (`native_session.rs:148` Antigravity branch, `codex.rs:1209` chat branch, `take_steers_to_start`); `LF_BARE_STEER` now means batch only | Deferred findings |
+
+**Chosen for review** (headless, the review's recommendations):
+- Q2 → 2a: `SessionSteerPage` carries `waiting: Option<String>` from the one
+  readiness predicate, in plain text and `--json`, for every hold (draft,
+  server offline, chat waiting on a non-direct steer, holder that predates
+  cycling, recorded `start_failure`). `SessionSteersWaiting` and
+  `draft_wait` go. Passed over 2b (draft note only): it keeps the second
+  predicate and leaves `--json` callers blind. This changes the wire shape
+  before it ships.
+- Q3 → 3a: one or two Sessions print their own lines; three or more
+  summarize counts by state in `delivery.sentence`; `delivery.sessions`
+  keeps every line. Passed over 3b: unreadable at Wave scale.
 
 ## Passes
 
@@ -404,6 +405,26 @@ woken turn adds no second start.
 3. **Held Antigravity wakes and inline steers implemented** in `5ac73e504`. [Results](agy-probe.md#held-work-session-acceptance).
 4. **Direct steers wake live chats on all five harnesses** in `1258536a62`. [Results](agy-probe.md#direct-chat-acceptance).
 5. **CLI, server and Desktop report each Session's steer delivery** in `291dcafeb3`. [Results](agy-probe.md#receipt-acceptance).
+6. **Next: a cycle that sent SIGTERM finishes, and every wait says why.**
+   - Holder: once SIGTERM is sent the cycle is committed. Keep the pending
+     cycle past the grace (raise it to 10 s for the server's answer) and
+     remember the signalled PID; if the server already got its failure
+     answer, that PID's exit records a non-zero code, never 0, so
+     `quit_by_person` cannot read it as a quit. `ChatWake`: when the child
+     it signalled exits after the deadline, still start the replacement
+     unless the person pressed Ctrl+C. Tests: a fixture child that exits 0
+     after the grace gets a non-zero exit (holder) and a started
+     replacement (chat). Break either and the test fails.
+   - One readiness predicate on `SteerDeliveryContext` feeds receipts and
+     `SessionSteerPage.waiting` (wire fixture + Rust/Swift fixture tests);
+     offline is the fallback when no server answers; `Unavailable` gets an
+     idle-needs-reopen sentence. Delete `draft_wait`,
+     `ServerOperation::SessionSteersWaiting` and its Swift case.
+   - Plain words in each delivery sentence; 3+ Sessions summarize by state.
+     Update `docs/sessions.md`, `docs/work.md`, `docs/agent-api.md` where they
+     quote the old sentences or the draft-only reason.
+   It teaches whether one predicate covers every hold without a per-harness
+   branch.
 
 A chat's turn reports are best-effort. When a Stop could not reach the
 server, its receipt has no stored idle reading for that turn.
@@ -426,7 +447,10 @@ another, and the chat's terminal answers.
 - **Real held Antigravity wake before the first native thread.** The holder
   fixture covers this case. The real checkout ran its status turn and selected
   a conversation before the first steer could be sent.
-- **Stopped starts on Claude, Codex, OpenCode and Pi** still go through
-  `take_steers_to_start` (named steers only, stamped before spawn). Moving
-  them onto the lease-confirmed claim pass 3 builds for Antigravity is a
-  separate Task, about half a day once pass 3 lands.
+- **Stopped starts on Claude, Codex, OpenCode and Pi, and chats,** still go
+  through `take_steers_to_start` (named steers only, stamped before spawn,
+  `render_complete`). Moving every reopened start onto the lease-confirmed
+  `claim_launch` + `render()` removes the `native_session.rs:148`
+  Antigravity branch, the `codex.rs:1209` chat branch, `take_steers_to_start`
+  and `render_complete`. A separate Task, about half a day. Rename
+  `LF_BARE_STEER` (batch only now) in the same change.

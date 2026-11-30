@@ -1,0 +1,165 @@
+<h1>Concept Review: Multi-Machine Swift Clients, Peer Deadlines &amp; Verification</h1>
+
+<p><strong>Area:</strong> Desktop and phone clients across two Machines, the client/server/peer deadline hierarchy, and the <code>macOS on main</code> verification boundary (<code>rust/loopflow/src/server/{peers,service,subscriptions}.rs</code>, <code>rust/loopflow-execution/src/machine/{client,ssh}.rs</code>, <code>swift/Loopflow/Services/ServerLink.swift</code>, <code>swift/LoopflowMobile/*</code>, <code>swift/LoopflowiOS/{MachineConnectionView,TerminalView}.swift</code>, <code>swift/LoopflowTests/{TwoMachines,RemoteTaskWorkspaceTests,MobileRemoteTaskWorkspaceTests}.swift</code>, <code>scripts/{test_ios,macos_inputs,check_swift_multiplatform_boundaries}.py</code>, <code>.github/workflows/macos.yml</code>, <code>rust/loopflow/src/server/README.md</code>). Taken as a post-implementation review of the whole branch at <code>a0dcf0649b</code> against base <code>b41658a271</code>, because LOO-1134 reshaped all three layers while fixing the red Simulator two-Machine checks.</p>
+
+<p><strong>Already built and committed on this branch:</strong> <code>5e1f583a16</code> extracted the phone client core into <code>LoopflowMobile</code>, deleted <code>scripts/ios_fixture_host.py</code> and the Simulator copy of <code>RemoteTaskWorkspaceTests</code>, moved phone two-Machine tests onto macOS on the shared <code>TwoMachines</code> fixture, dropped the duplicate <code>lf</code> build from <code>loopflow-ui-test</code>, aligned phone reads with <code>ServerLink.readDeadline</code> (60 s), and left served writes unbounded. <code>49605c4c10</code> added a 45 s budget (<code>READ_TIME</code>) for routed <code>PeerPool::query</code> reads so a stalled peer is named before the app's 60 s limit. <code>19664e46c7</code>, <code>014aab6031</code>, and <code>a0dcf0649b</code> ran both phone journeys through the real <code>TerminalLink</code> controller over an injected <code>TerminalCarrier</code> with a 10 s owner-attach bound. What follows reviews the area as it stands at <code>HEAD</code>.</p>
+
+<section>
+  <h2>Do the domain concepts and code concepts line up?</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Domain concept (what a person knows &amp; does)</th>
+        <th>Code concept (types, records, APIs)</th>
+        <th>Aligns?</th>
+        <th>What is wrong</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Read-like vs. effectful peer waits</strong><br>Any routed read, watch open, or terminal attach check names a stalled peer before the app's 60 s timeout; effectful writes and terminal starts wait longer so their outcome never turns unknown.</td>
+        <td><code>PeerPool::query</code> uses <code>READ_TIME</code> (45 s) via mutable <code>Connection.until</code>; <code>PeerPool::terminal</code> passes <code>None</code> (120 s) for both attaches and starts/closes; <code>PeerSubscription::open</code> waits 120 s for subscribe acks; <code>Connection::fetch_peer</code> waits 120 s.</td>
+        <td><strong>No</strong></td>
+        <td><strong>Biggest mismatch.</strong> One domain split (read-only/idempotent wait vs. effectful write) is decided by server helper instead of operation semantics. Opening a Session or Shell on a stalled connected peer still hits the phone's 60 s timeout blaming the paired laptop, a stalled watch open surfaces raw <code>"deadline has elapsed"</code> without naming the peer, and <code>TaskShellClose</code> is tagged <code>Unavailable</code> instead of <code>OutcomeUnknown</code> because <code>PeerPool::terminal</code> equates "no request ID" with "read-only".</td>
+      </tr>
+      <tr>
+        <td><strong>One phone transport &amp; platform-free <code>LoopflowMobile</code></strong><br><code>LoopflowMobile</code> holds the platform-free phone client; one Machine transport carries control messages, bulk tickets, and terminal streams, while iOS WebSocket/Simulator/Keychain code stays in <code>LoopflowiOS</code>.</td>
+        <td><code>RemoteMobileClient</code> takes <code>savedMachine</code> (a dummy URL in tests), <code>endpoint: ServerEndpoint</code>, and a separate <code>openTerminal: (URL, String) -&gt; any TerminalCarrier</code>. <code>MachineSocket</code> and <code>ServerEndpoint.machine(_:)</code> remain in <code>LoopflowMobile/MachineConnection.swift</code>.</td>
+        <td><strong>No</strong></td>
+        <td>One connection concept is split across two injection seams (with a stray <code>URL</code> parameter tests ignore), <code>#if targetEnvironment(simulator)</code> and <code>platform: "ios"</code> stay inside the platform-free library target, and <code>UnixTerminalCarrier.open</code> duplicates the <code>attach</code>→<code>bridged</code> handshake without <code>MachineSocket.terminal</code>'s 10 s deadline or <code>ServerError</code> decoding.</td>
+      </tr>
+      <tr>
+        <td><strong>Two-Machine test harness (Desktop &amp; phone)</strong><br>One native macOS harness boots two real <code>lf</code> servers over stand-in SSH so Desktop and phone clients exercise the same routing without running Rust servers inside an iOS Simulator.</td>
+        <td><code>swift/LoopflowTests/TwoMachines.swift</code> shared by <code>RemoteTaskWorkspaceTests</code> and <code>MobileRemoteTaskWorkspaceTests</code> in <code>swift-test</code>; <code>loopflow-ui-test</code> runs only in-memory <code>LoopflowiOSTests</code>.</td>
+        <td><strong>Yes</strong></td>
+        <td>Aligned. One operational gap remains: <code>withTwoMachines</code> deletes both servers' <code>logs/lf.log</code> in <code>defer { world.remove() }</code> even when a test fails, erasing server diagnostics before CI uploads <code>$RUNNER_TEMP/swift-tests</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Phone terminal lifecycle</strong><br>Opening a Session attaches or offers <em>Start it</em>; opening a fresh Shell starts once, and after an exit or Task move offers <em>New shell</em>. <em>Try again</em> on an unstarted Task re-checks without launching a provider.</td>
+        <td><code>TerminalLink</code> + <code>RemoteAttachment</code> driven by <code>MobileRemoteTaskWorkspaceTests</code>; <code>TerminalView.swift</code> wires buttons to <code>link.open()</code> or <code>link.start()</code>.</td>
+        <td><strong>No</strong></td>
+        <td><code>TerminalLink</code> itself is now exercised end to end, but <code>TerminalView.swift:72</code> wires <em>Try again</em> on <code>.notStarted</code> to <code>link.start()</code> instead of <code>link.open()</code> (and <code>TerminalLink.canStart</code> includes <code>.notStarted</code>). On a Session, <em>Try again</em> would call <code>session.continue</code> instead of re-checking attachment; on a Shell, <code>link.open()</code> already re-checks and auto-starts once while <code>startsShell</code> is true.</td>
+      </tr>
+      <tr>
+        <td><strong>macOS CI job selection</strong><br>Editing any file that governs two-Machine routing or peer deadlines triggers <code>swift-test</code>.</td>
+        <td><code>scripts/macos_inputs.py</code> lists <code>swift/LoopflowMobile/</code> and <code>rust/loopflow/src/server/</code>, but omits <code>rust/loopflow-execution/src/machine/{client,ssh}.rs</code>.</td>
+        <td><strong>No</strong></td>
+        <td>A future edit confined to <code>machine/client.rs</code> or <code>machine/ssh.rs</code> — the exact files that enforce peer deadlines and SSH framing — would skip <code>swift-test</code> on PRs and <code>macOS on main</code>.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Biggest mismatch: peer deadlines split by helper, not by read vs. effect</h2>
+
+  <p>Walk one failure path: a Task runs on <code>mini</code>, the paired laptop already holds a warm SSH pipe to <code>mini</code>, and <code>mini</code> stops answering.</p>
+  <ol>
+    <li><strong>Files or Changes (fixed in <code>49605c4c10</code>):</strong> The phone calls <code>client.query.taskChanges</code> with <code>ServerLink.readDeadline</code> (60 s). The laptop's <code>PeerPool::query</code> gives <code>mini</code> 45 s (<code>READ_TIME</code>). At 45 s the laptop returns <code>Unavailable</code> naming <code>mini</code>, and the phone shows <em>mini did not answer within 45s</em> with <em>Try again</em>.</li>
+    <li><strong>Opening Session or Shell (still inverted):</strong> The phone calls <code>RemoteMobileClient.ticket</code> (<code>session.attach</code> or <code>task.shell.attach</code>) with the same 60 s <code>ServerLink.readDeadline</code>. The laptop calls <code>attach_there</code> → <code>ask_there</code> → <code>PeerPool::terminal</code>, which passes <code>until: None</code> (120 s <code>client::ANSWER</code>). At 60 s the phone aborts with <code>Loopflow server did not answer in time; check `lf server status`</code> — blaming the paired laptop while the laptop waits another 60 s on <code>mini</code>. Meanwhile <code>client::attach</code> on the CLI gives <code>session.attach</code> 10 s, and <code>rust/loopflow/src/server/README.md:1290</code> states that every client gives <code>session.attach</code> 10 s while line 1297 says terminal requests keep 120 s.</li>
+    <li><strong>Opening Files watch or receiving a bulk peer reading (still inverted &amp; unnamed):</strong> <code>PeerSubscription::open</code> waits 120 s (<code>client::ANSWER</code>) for the subscribe acknowledgement and returns raw <code>tokio::time::error::Elapsed</code> (<code>"deadline has elapsed"</code>) without wrapping it in <code>unavailable_on(machine, …)</code>, so the Files banner never names <code>mini</code>. A &gt;1 MiB peer reading calls <code>Connection::fetch_peer</code> with <code>until: None</code> (120 s), past <code>ServerLink.transfer</code> (60 s) and <code>RemoteTaskObservation.refresh()</code> (60 s).</li>
+    <li><strong>Counterexample check (writes &amp; <code>task.shell.close</code>):</strong> Why not give all of <code>PeerPool::terminal</code> a 45 s bound? Because <code>session.continue</code> and <code>task.shell.start</code> spawn providers/holders over SSH, and the phone waits on them without a client deadline (<code>RemoteMobileClient.swift:138</code>). And <code>task.shell.close</code> has an effect (ending a shell) yet passes <code>request_id: None</code> at <code>service.rs:1622</code> — so <code>PeerPool::terminal</code> currently classifies a disconnect mid-close as <code>ErrorCode::Unavailable</code> instead of <code>ErrorCode::OutcomeUnknown</code>. Separating read-only attach lookups from effectful terminal operations fixes both.</li>
+  </ol>
+
+  <lf-diff path="rust/loopflow/src/server/peers.rs" lines="25-102">
+    <lf-note line="55">Ordinary routed reads get READ_TIME (45 s) so the local server names the peer before apps' 60 s read deadline.</lf-note>
+    <lf-note line="73">PeerPool::terminal passes until: None (120 s) for session.attach and task.shell.attach too, even though RemoteMobileClient.ticket bounds them at 60 s and CLI client::attach bounds session.attach at 10 s. It also treats request_id == None as ErrorCode::Unavailable, misclassifying TaskShellClose.</lf-note>
+  </lf-diff>
+
+  <lf-file path="rust/loopflow/src/server/peers.rs" lines="219-237"></lf-file>
+
+  <lf-diff path="rust/loopflow/src/server/README.md" lines="1290-1300">
+    <lf-note line="1290">Line 1290 says every client gives session.attach 10 s, while line 1297 says terminal requests keep the 120 s peer limit.</lf-note>
+  </lf-diff>
+
+  <lf-file path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="111-120"></lf-file>
+
+  <lf-component name="before-after">
+    <div slot="before">
+      <h4>Current: deadline picked per helper &amp; stored on pooled <code>Connection</code></h4>
+      <ul>
+        <li><code>PeerPool::query</code> → <code>READ_TIME</code> (45 s), <code>Unavailable</code></li>
+        <li><code>PeerPool::terminal</code> → <code>None</code> (120 s) for <code>session.attach</code>, <code>task.shell.attach</code>, <code>session.continue</code>, <code>task.shell.start</code>, and <code>task.shell.close</code>; <code>request_id.is_some()</code> decides <code>OutcomeUnknown</code> vs. <code>Unavailable</code></li>
+        <li><code>PeerSubscription::open</code> → 10 s connect, 120 s subscribe ack, raw <code>"deadline has elapsed"</code> (unnamed)</li>
+        <li><code>Connection::fetch_peer</code> → <code>None</code> (120 s) against 60 s client transfer/refresh</li>
+        <li><code>Connection.until</code> mutates on pooled connections via <code>set_deadline</code> and stays stale while idle</li>
+      </ul>
+    </div>
+    <div slot="after">
+      <h4>Recommended: one read-vs-effect rule across every peer call</h4>
+      <ul>
+        <li><strong>Read-like peer waits (<code>READ_TIME</code> = 45 s, <code>Unavailable</code>, always names peer):</strong> <code>PeerPool::query</code>, <code>PeerPool::attach</code> (<code>session.attach</code>, <code>task.shell.attach</code>), <code>PeerSubscription::open</code> ack (wrapped in <code>unavailable_on</code>), and <code>Connection::fetch_peer</code> (given <code>Some(Instant::now() + READ_TIME)</code>)</li>
+        <li><strong>Effectful peer waits (<code>ANSWER</code> = 120 s, <code>OutcomeUnknown</code> on lost pipe):</strong> <code>PeerPool::save</code> and <code>PeerPool::run_terminal</code> (<code>session.continue</code>, <code>task.shell.start</code>, <code>task.shell.close</code>), with single retry only when a <code>request_id</code> makes repeating safe</li>
+        <li><strong>Per-exchange deadline:</strong> pass <code>until: Option&lt;Instant&gt;</code> directly to <code>Connection::request_as</code> (and <code>fetch_peer</code>) instead of mutating <code>Connection.until</code> on pooled connections</li>
+        <li><strong>Docs match code:</strong> update <code>server/README.md:1290-1299</code> to name attach lookups alongside routed reads (45 s) and terminal starts/closes alongside saves (120 s)</li>
+      </ul>
+    </div>
+  </lf-component>
+</section>
+
+<section>
+  <h2>Second mismatch: phone transport seam &amp; <code>LoopflowMobile</code> boundary</h2>
+
+  <p>Moving the phone client out of <code>LoopflowiOS</code> into <code>LoopflowMobile</code> succeeded in getting both two-Machine journeys off the Simulator and onto macOS, and <code>19664e46c7</code> brought <code>TerminalLink</code> under real two-Machine coverage. Two seams from that extraction are still open:</p>
+
+  <ul>
+    <li><strong>Stray <code>URL</code> and iOS carrier inside <code>LoopflowMobile</code>:</strong> <code>RemoteMobileClient</code> takes <code>endpoint: ServerEndpoint</code> and <code>openTerminal: (URL, String) -&gt; any TerminalCarrier</code>. Only <code>MachineSocket.terminal(endpoint:ticket:)</code> uses the <code>URL</code>; tests pass <code>https://laptop.invalid</code> and ignore it. Because <code>MachineSocket</code> and <code>ServerEndpoint.machine(_:)</code> still live in <code>LoopflowMobile/MachineConnection.swift</code>, the "platform-free" target still carries <code>#if targetEnvironment(simulator)</code> and hardcoded <code>platform: "ios"</code>.</li>
+    <li><strong>Why <code>TerminalCarrier</code> stays separate from <code>ServerCarrier</code> (counterexample):</strong> Over WebSocket, admission (<code>attach</code>→<code>bridged</code>) uses text frames while terminal bytes use binary frames; over Unix sockets, pre-bridge reads must read 1 byte at a time until <code>\n</code> so a 64 KiB <code>LineReader</code> buffer never consumes the terminal's first bytes. Keeping <code>TerminalCarrier</code> distinct is right — the simplification is dropping the <code>URL</code> parameter from <code>openTerminal: (String) async throws -&gt; any TerminalCarrier</code>, moving <code>MachineSocket</code> + <code>ServerEndpoint.machine(_:)</code> into <code>LoopflowiOS</code>, and adding the 10 s handshake bound + <code>ServerError</code> decoding to <code>UnixTerminalCarrier.open</code>.</li>
+  </ul>
+
+  <lf-file path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="19-37"></lf-file>
+  <lf-file path="swift/LoopflowMobile/MachineConnection.swift" lines="138-187"></lf-file>
+  <lf-file path="swift/LoopflowTests/MobileRemoteTaskWorkspaceTests.swift" lines="165-180"></lf-file>
+</section>
+
+<section>
+  <h2>Findings</h2>
+
+  <lf-component name="decision" id="f1" title="Bound read-only peer attaches, watch acks, and bulk fetches at 45 s; pass deadline per exchange" recommendation="Fix here">
+    <p><strong>This work.</strong> Split <code>PeerPool::terminal</code> into read-only <code>attach</code> (45 s <code>READ_TIME</code>, <code>Unavailable</code>) and effectful terminal actions (120 s <code>ANSWER</code>, <code>OutcomeUnknown</code> on lost pipe — fixing <code>TaskShellClose</code> too). Bound <code>PeerSubscription::open</code> subscribe acks and <code>Connection::fetch_peer</code> at <code>READ_TIME</code>, wrap <code>PeerSubscription::open</code> timeouts in <code>unavailable_on(machine, …)</code> so the Files banner names the stalled peer, pass <code>until: Option&lt;Instant&gt;</code> into <code>Connection::request_as</code> instead of mutating <code>Connection.until</code> on pooled connections, and align <code>rust/loopflow/src/server/README.md:1290-1299</code>. Add a unit test in <code>peers.rs</code> covering a stalled attach and stalled watch open.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="Add machine/client.rs and machine/ssh.rs to _SWIFT_TEST_INPUTS" recommendation="Fix here">
+    <p><strong>This work.</strong> <code>scripts/macos_inputs.py</code> selects <code>swift-test</code> on <code>rust/loopflow/src/server/</code> changes, but misses <code>rust/loopflow-execution/src/machine/client.rs</code> and <code>rust/loopflow-execution/src/machine/ssh.rs</code> — the transport files this branch edited and that <code>RemoteTaskWorkspaceTests</code> and <code>MobileRemoteTaskWorkspaceTests</code> exercise. Add both paths to <code>_SWIFT_TEST_INPUTS</code> and one test row in <code>python/tests/test_macos_inputs.py</code>.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="Have TerminalView's Try again on .notStarted call link.open(), not link.start()" recommendation="Fix here">
+    <p><strong>This work (tiny).</strong> In <code>swift/LoopflowiOS/TerminalView.swift:72</code>, tapping <em>Try again</em> when a Task has no checkout yet calls <code>link.start()</code> instead of <code>link.open()</code>, and <code>TerminalLink.canStart</code> includes <code>.notStarted</code>. Calling <code>link.open()</code> re-checks attachment without launching a provider for <code>.session</code>, while still auto-starting a fresh <code>.shell</code> once because <code>startsShell</code> stays <code>true</code> after <code>.notStarted</code>.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f4" title="Move MachineSocket and ServerEndpoint.machine(_:) back to LoopflowiOS and drop URL from openTerminal" recommendation="File Task">
+    <p><strong>Separate outcome.</strong> Move <code>MachineSocket</code> and <code>ServerEndpoint.machine(_:)</code> into <code>swift/LoopflowiOS/</code>, change <code>RemoteMobileClient</code>'s terminal opener to <code>(String) async throws -&gt; any TerminalCarrier</code> (removing the fake <code>https://laptop.invalid</code> URL in tests and <code>#if targetEnvironment(simulator)</code> / <code>platform: "ios"</code> from <code>LoopflowMobile</code>), and pass the endpoint + opener from <code>MachineConnectionView</code> (one file move, two call sites). Also give <code>UnixTerminalCarrier.open</code> the same 10 s handshake bound and <code>ServerError</code> decoding as <code>MachineSocket.terminal</code>.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f5" title="Preserve both servers' logs/lf.log when a two-Machine test fails" recommendation="File Task">
+    <p><strong>Separate outcome.</strong> <code>swift/LoopflowTests/TwoMachines.swift:12</code> deletes <code>world.root</code> in <code>defer { world.remove() }</code> even when a test throws, discarding <code>local/logs/lf.log</code> and <code>remote/store/logs/lf.log</code> before <code>.github/workflows/macos.yml</code> uploads <code>$RUNNER_TEMP/swift-tests</code>. Copy both logs into an env-named directory on failure (~30 lines + one env var in <code>macos.yml</code>) so future CI failures carry server evidence on the first run.</p>
+  </lf-component>
+</section>
+
+<section>
+  <h2>Questions</h2>
+
+  <div data-choice="q1" data-label="1. Stalled peer when opening a Session, Shell, or Files watch">
+    <p><strong>1.</strong> When a Task runs on another Machine (such as <code>mini</code>) and that Machine stops answering on an already-open connection while you open its Session, Shell, or Files tab on your phone, what should happen? Right now, opening Files or Changes names <code>mini</code> after 45 s, while opening Session or Shell waits past the phone's 60 s limit and blames the paired Mac, and Files watch shows a generic timeout without naming <code>mini</code>.</p>
+    <button data-value="1a">1a. Name the stalled Machine within 45 s for Session/Shell attach and Files watch too, keeping 120 s only for writes and terminal starts (Recommended)</button>
+    <button data-value="1b">1b. Ship LOO-1134 with only ordinary Files/Changes reads bounded at 45 s, and track attach + watch bounds in a follow-up Task</button>
+  </div>
+
+  <div data-choice="q2" data-label="2. Try again on an unstarted Task's terminal">
+    <p><strong>2.</strong> On the phone, if you open a Task's terminal before the Task has a checkout (<strong>Not started</strong>) and later tap <strong>Try again</strong>, what should it do? Today <strong>Try again</strong> asks the server to start the terminal directly rather than checking first.</p>
+    <button data-value="2a">2a. Re-check whether the Task has started and attach (auto-starting a fresh Shell once, and offering Start it for a stopped Session) (Recommended)</button>
+    <button data-value="2b">2b. Keep Try again calling start directly</button>
+  </div>
+
+  <div data-choice="q3" data-label="3. iOS WebSocket carrier inside LoopflowMobile">
+    <p><strong>3.</strong> The shared phone library (<code>LoopflowMobile</code>) still holds the iOS Tailscale WebSocket code and Simulator check, which forces tests to pass a placeholder URL. Where should that cleanup land?</p>
+    <button data-value="3a">3a. File a follow-up Task to move the iOS WebSocket carrier back into LoopflowiOS and simplify the terminal opener (Recommended)</button>
+    <button data-value="3b">3b. Move it in this branch before landing LOO-1134</button>
+    <button data-value="3c">3c. Keep it in LoopflowMobile as is</button>
+  </div>
+
+  <div data-question="q4" data-label="4. Anything else to change or defer before ship-review?">
+    <p><strong>4.</strong> Any other boundaries or deadlines in this area you want adjusted before LOO-1134 moves to ship-review?</p>
+    <textarea placeholder="Notes or direction…"></textarea>
+  </div>
+</section>

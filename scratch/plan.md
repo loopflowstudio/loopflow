@@ -7,169 +7,173 @@ One post-merge check is red: `macOS on main`, run 46292716917 at `8e7cc155c8`
 commit. `last-green` stays at `ef2e7c8d3c`.
 
 The red job is `macos / loopflow-ui-test`, step "Test the iOS app on
-Simulator". 55 of 57 tests pass. The two that fail are both of
+Simulator". 55 of 57 tests pass. The two that fail are both in
 `swift/LoopflowiOSTests/RemoteTaskWorkspaceTests.swift`:
 
 - `testAMoveIsFollowedAndAnOldShellAsksForANewOne`, 146 s: `lf task move … --machine mini`
   exited 1 with "mini cannot receive it; nothing was sent / Machine command
-  unavailable: peer timed out: deadline has elapsed". That is the 20 s bound on
-  one peer request in `rust/loopflow-execution/src/machine/ssh.rs:98`.
+  unavailable: peer timed out: deadline has elapsed" (the 20 s peer request
+  bound, `rust/loopflow-execution/src/machine/ssh.rs:98`).
 - `testEveryViewOpensOnTheOwningMachine`, 100 s: "Loopflow server did not
-  answer in time" (`ServerLink.unanswered`, a read deadline in the phone client).
+  answer in time" (`ServerLink.unanswered`): the phone's 15 s
+  `RemoteMobileClient.requestDeadline`.
 
 ## Findings
 
 **#2061 did not cause it.** Its Rust diff changes a held terminal's
-`TERM_PROGRAM` and the directory answer of `file_snapshot`; neither runs in
+`TERM_PROGRAM` and `file_snapshot`'s directory answer; neither runs in
 `task move`'s peer check. The same test failed on 2026-11-25 (run 45609723731,
-"machine \"mini\": unreachable"), four days before #2061. Nothing to revert.
+"machine \"mini\": unreachable"). Nothing to revert.
 
-**The suite has always run next to its deadlines, and unpredictably.** Durations
-of the two tests over the 15 main runs that ran them (seconds, pass unless
-marked):
+**The tests are slow only inside the Simulator job.** Durations over the 15
+main runs that ran them (seconds, pass unless marked):
 
 | test | fast runs | slow runs |
 | --- | --- | --- |
 | move | 49 50 52 53 54 64 76 | 98 108 111(fail) 126 127 142 146(fail) 168 |
 | every view | 30 38 39 46 62 63 65 69 | 100(fail) 100 104 113 123 131 132 157 |
 
-Same commands every run. Two of 15 runs failed; the rest passed with 20 s
-deadlines somewhere inside a 100–168 s test.
+The macOS sibling (`swift/LoopflowTests/RemoteTaskWorkspaceTests.swift`, job
+`swift-test`, step "Run headless two-Machine tests") drives the same two debug
+servers and stand-in `ssh` on the same `macos-26` runner class in 16–37 s, and
+passed in the run where the iOS one failed.
 
-**The Simulator job is where the time goes, not the debug `lf`.** The macOS
-sibling (`swift/LoopflowTests/RemoteTaskWorkspaceTests.swift`, job `swift-test`)
-drives the same two debug servers and stand-in `ssh` on the same `macos-26`
-runner class. Its whole two-Machine test took 16–37 s in the same 14 runs, and
-it passed in the run where the iOS one failed.
+**The iOS copy uses nothing iOS** (concept review, checked against the code).
+It imports `Foundation`, `Loopflow`, `XCTest` and `@testable LoopflowiOS`; it
+talks to the laptop server through its own `UnixCarrier` and
+`TerminalConnection`, not `MachineSocket` or the Ghostty surface. Every `lf`
+call goes through `scripts/ios_fixture_host.py` (a Python Unix-socket process
+spawner, because the Simulator can't run `lf`), `test_ios.py` builds `lf` a
+second time, and the fixture opens both stores cold with
+`lf desktop portfolio --json` (5–10 s each in debug, measured here) while an
+unbooted Simulator starts on a 3-vCPU runner. It is in the Simulator only
+because the types it tests (`RemoteMobileClient`, `TaskFilesTree`,
+`TerminalLink`, `RemoteTaskObservation`) live in the iOS app target.
 
-**Measured here** (a Mac at load average 111, so only ratios mean anything):
+**The plan's candidate 2 was wrong.** The 146 s move failure is at
+`lf task move` (line 134), before mini's stand-in provider (`read -t 60`)
+starts. Which step held the extra time on CI stays unmeasured; with the test
+out of the Simulator it stops mattering.
 
-- The fixture's CLI sequence costs about 6 s with a release `lf` and 25 s with
-  `target/debug/lf` (`CARGO_PROFILE_DEV_DEBUG=0`, as CI builds it). First open
-  of each store (`lf desktop portfolio --json`) is 5–10 s of that in debug.
-- `scripts/test_ios.py -only-testing:LoopflowiOSTests/RemoteTaskWorkspaceTests`
-  with per-command timing patched into the fixture host: the move test passed
-  in 23 s; `task move` took 2.2 s; teardown (close shells, stop both servers)
-  took under 0.3 s.
-- The every-view test failed here twice a third way: "Mini never started
-  <session>" after the 20 s wait at `RemoteTaskWorkspaceTests.swift:79`. Mini's
-  `launch-timing.jsonl` shows `connect_begin` and nothing after: the launch was
-  under way and the Mac was too loaded to finish it in 20 s. On this Mac mini's
-  checkout also logs "No agent selected", because `lf` restores
-  `/opt/homebrew/bin` and finds the installed harnesses; CI's runner has only
-  the stand-in.
-
-**Not known.** Which step holds the extra 50–100 s on CI. The job log has no
-line between a test's start and its end, and the fixture homes (with both
-`logs/lf.log`) are deleted. Two candidates fit the table:
-
-1. The Simulator is still in its first boot. `test_ios.py` creates a new device
-   and hands it to `xcodebuild` unbooted, so tests start as soon as the app can
-   launch, while a 3-vCPU runner is still migrating the new device's data.
-2. A discrete wait. The slow runs sit roughly 60 s above the fast ones, which
-   is the stand-in provider's `read -t 60` (`RemoteTaskWorkspaceTests.swift:231`)
-   and `ServerLink.busyWait`/`transfer`. On CI mini's checkout prepares a
-   conversation that mini's server starts and the move test never quits.
-
-Neither reproduces on a developer Mac, so the first pass reads it off CI.
+**The phone's deadline is below the server's.** `RemoteMobileClient.requestDeadline`
+is 15 s (`swift/LoopflowiOS/RemoteMobileClient.swift:14`). The server's peer
+request bound is 20 s, Desktop's `ServerClient.readDeadline` is 60 s
+(`swift/LoopflowMac/Services/ServerClient.swift:12`). On a slow or dead peer
+the phone reports "Loopflow server did not answer in time" before the laptop
+can say "mini: unreachable". `RegistryQuery.served(deadline:)`
+(`swift/Loopflow/Services/ServerLink.swift:502`) applies the same deadline to
+writes, against `ServerLink`'s rule that a write waits rather than leaving its
+outcome unknown (`RemoteMobileClient.swift:122` already follows it elsewhere).
+This is a real-phone bug, not only a CI one.
 
 ## Outcome
 
-`macOS on main` is green on every push that reaches `loopflow-ui-test`, and when
-an iOS two-Machine test is slow or fails, the job log already says which
-command took the time.
+`macOS on main` is green on every push, the phone's two-Machine tests run on
+macOS beside Desktop's in well under a minute each, and a phone reaching a
+slow Machine hears that Machine's error instead of a client timeout.
 
 ## Design
 
-Choices here were made with nobody to ask; each is marked.
+Choices made in a headless run, for `ship-review` to surface:
 
-**The job log names the slow step.** `scripts/ios_fixture_host.py` writes one
-stderr line per request it serves: wall time, duration, exit status and the
-command's tail. `test_ios.py` passes the host's stderr through, so the lines
-land between `Test Case … started` and its result. About 25 lines per test.
-Kept after the fix: this is the only place a slow run can be read once the
-fixture homes are gone. *(Choice: always print, not only on failure. A passing
-168 s run is the thing worth seeing.)*
+- *Move the phone's two-Machine tests to macOS* (concept review 1a). Passed
+  over: keeping them in the Simulator and instrumenting `ios_fixture_host.py`
+  (the old plan), which keeps the sidecar, the second `lf` build and the
+  contention; deleting the tests, which drops the only cover for the phone
+  reaching a Task on another Machine.
+- *A separate `LoopflowMobile` library target* (2a). Passed over: putting the
+  files in `swift/Loopflow/Mobile/`, which has no new target but lets
+  `LoopflowMac` see phone-only types beside its own `ServerClient` and
+  `TaskFilesStore`.
+- *Match Desktop's deadlines* (3a): 60 s for phone reads, no client deadline on
+  writes. Passed over: raising the 20 s peer bound in `ssh.rs` (that is what a
+  person waits on a dead Machine).
 
-**The suite starts after what it depends on has finished.** Expected fix,
-confirmed or replaced by pass 1's numbers:
+**`LoopflowMobile`.** A multiplatform library target in `swift/Package.swift`
+(macOS and iOS), depending on `Loopflow`, linked by the iOS app in
+`swift/ios.yml` and by `LoopflowTests`. It holds the platform-free phone client:
+`RemoteMobileClient`, `RemoteTaskObservation`, `MachineConnection`, the
+`TaskFilesTree` model, `TerminalLink`, the `MobileTask*` model types,
+`Loaded` (now in `TaskWorkspaceView.swift:301`) and `machineConnectionMessage`
+(now in `MachineConnectionView.swift:5`). What stays in `LoopflowiOS`:
 
-- Candidate 1: `test_ios.py` runs `xcrun simctl bootstatus <device> -b` after
-  `simctl create`. It boots the device and returns when boot, data migration
-  included, is complete. That is a wait on the event, not a longer timeout.
-- Candidate 2: the fixture ends what it started. The move test quits or closes
-  the conversation mini's server launched before teardown, the way the
-  every-view test types `quit`, and the stand-in's `read -t 60` goes if nothing
-  else needs it.
+- `TaskFilesTreeView` (split out of `TaskFilesTree.swift`, lines 106–170).
+- `Perf` (imports UIKit). `TerminalLink` takes its timing marks through an
+  injected observer that `TerminalView` supplies; the four `Perf` calls at
+  `TerminalLink.swift:90,170,214,231` go through it.
+- `MachineKeychain`/`SavedMachine` persistence. `RemoteMobileClient.connect`
+  stops calling `MachineKeychain.save` (line 31); the app edge saves.
 
-Passed over: raising the 20 s waits in the test or the 20 s peer bound in
-`machine/ssh.rs` (a longer timeout is not a fix, and the peer bound is what a
-person waits on a dead Machine); building the fixture `lf` in release (the
-macOS sibling is steady on the same debug binary, and a second profile doubles
-the job's Rust build); deleting the iOS two-Machine tests (they are the only
-check that the phone's `RemoteMobileClient`, `TaskFilesTree` and `TerminalLink`
-reach a Task on another Machine, and those types build only in the iOS app
-target, so they cannot move to the SwiftPM suite without restructuring the
-app).
+Whatever else the move drags in, follow the compiler; keep the public surface
+to what the app and the test use. `scripts/check_swift_multiplatform_boundaries.py`
+treats the new directory as shared (no platform-only imports).
 
-**A change to the fixture host selects the job.** `IOS_INPUTS` in
-`scripts/macos_inputs.py` lists `scripts/test_ios.py` but not
-`scripts/ios_fixture_host.py`, so a host-only change skips `loopflow-ui-test`.
-Add it, with its case in the classifier's Python test.
+**The test.** `swift/LoopflowiOSTests/RemoteTaskWorkspaceTests.swift` becomes
+`swift/LoopflowTests/MobileRemoteTaskWorkspaceTests.swift`, built on Desktop's
+`TwoMachines`, `BuiltLf` and `LocalServerFixture` instead of `HostLf`,
+`HostServer`, `FixtureHost`, `UnixCarrier` and `TerminalConnection`. Drop the
+cold `desktop portfolio` pre-opens unless the shared fixture needs them. The
+`SWIFT_MACHINE_TESTS: 'RemoteTaskWorkspaceTests'` filter in
+`.github/workflows/macos.yml` already matches the new name; check it does.
 
-## Acceptance check
+**Deleted:** `scripts/ios_fixture_host.py`; the `cargo build -p loopflow --bin lf`
+and host lifecycle in `scripts/test_ios.py` (lines ~45–80) and whatever
+`loopflow-ui-test` in `macos.yml` does only for them
+(`TEST_RUNNER_LOOPFLOW_FIXTURE_HOST` and friends). The old plan's
+`IOS_INPUTS` fix goes away with the file. `scripts/macos_inputs.py` adds the
+new `swift/LoopflowMobile/` directory to both the iOS and the swift-test
+inputs, with cases in its Python test.
 
-On the Task's PR, the `macos / loopflow-ui-test` job, run five times on the
-final commit (`gh run rerun <id> --job <job>`): all five pass, both
-`RemoteTaskWorkspaceTests` cases finish in under 80 s each, and each log shows
-the host's per-command lines. Today about half of runs put each test over
-100 s, so five fast runs in a row by luck is under 1 in 1000. Reruns here
-measure a distribution; they are not how a failure gets cleared.
+**Deadlines.** `RemoteMobileClient.requestDeadline` → 60 s, the same as
+`ServerClient.readDeadline`. `RegistryQuery.served` passes no deadline to
+writes (`write:`), keeps it on reads. Its doc comment changes to match. Check
+the Desktop callers of `RegistryQuery.served` see the same change as intended.
 
-After merge: `macOS on main` for the merge commit is green and
-`git ls-remote origin refs/tags/last-green` names it.
+**Not doing:** `simctl bootstatus -b` in `test_ios.py`. With the heavy tests
+gone the Simulator suite is the 55 in-memory tests, 15/15 green.
 
-Local, for the script changes only:
-`uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests/RemoteTaskWorkspaceTests`
-prints the per-command lines. On a loaded Mac the every-view test can still
-fail its 20 s session wait; CI is the judge.
+## Checks
 
-## Affected
+- Local: `scripts/test_desktop.sh --filter RemoteTaskWorkspaceTests` runs both
+  Desktop's and the phone's two-Machine tests; the iOS app still builds
+  (`uv run python scripts/test_ios.py` with one quick `-only-testing` class).
+- On the PR: `swift-test`'s "Run headless two-Machine tests" step passes with
+  the phone tests in it, inside its 6-minute PR timeout; `loopflow-ui-test`
+  passes without building `lf`.
+- After merge: `macOS on main` for the merge commit is green and
+  `git ls-remote origin refs/tags/last-green` names it.
 
-- `scripts/ios_fixture_host.py`, `scripts/test_ios.py`
-- `swift/LoopflowiOSTests/RemoteTaskWorkspaceTests.swift` (if candidate 2)
-- `scripts/macos_inputs.py` and its test under `python/tests/`
-- `scripts/testing.md` (the iOS paragraph) and `.github/CI.md` where they
-  describe the job
-- No product code, wire type or CLI changes. The macOS sibling suite is
-  unchanged; it shares no fixture code with the iOS one.
+## Docs
 
-## Exclusions
-
-- The macOS sibling's one failure (run 45525621179, 2026-11-25, `notes.txt`
-  missing from Changes) on the commit that added it. Fourteen runs since are
-  green.
-- Why a debug `lf` takes 5–10 s to open a new store. Real, shared by every
-  Rust fixture, and its own Task if wanted.
-- The local "No agent selected" on mini when a Mac has harnesses in
-  `/opt/homebrew/bin`. The Rust missing-CLI fixture hides them with
-  `scripts/test_network.py`; the iOS host does not.
-- Rerunning run 46292716917. `last-green` moves on the next push that passes.
+`scripts/testing.md` (the iOS paragraph and line ~222 on Machine fixtures),
+`.github/CI.md` where it describes `loopflow-ui-test` and the two-Machine step,
+and `swift/LoopflowiOS/README.md` if it lists the moved files.
 
 ## Passes
 
-1. **Read it off CI.** Per-command lines in the fixture host, the
-   `macos_inputs.py` entry, pushed as the PR's first commit. Its
-   `loopflow-ui-test` run shows where each test's time goes: slow commands
-   throughout (candidate 1), one long gap (candidate 2, and the lines around
-   the gap name it), or something neither predicts. If the first run lands in
-   the fast mode, rerun the job until one lands slow. This pass can prove the
-   expected fix wrong.
-2. **Fix what it showed**, then the five-run acceptance check and the doc
-   lines.
+1. **Move and fix.** `LoopflowMobile` target, the moved test on shared
+   fixtures, the deadline change, the deletions, docs. Teaches whether the
+   extraction stays as small as the three edges above, and the phone tests'
+   native duration.
+2. **CI.** Push; read `swift-test` and `loopflow-ui-test` on the PR; fix what
+   they show.
+
+## Deferred findings
+
+- **Server logs on two-Machine failure.** Both fixtures delete `/tmp/lf-*`
+  (with both `logs/lf.log`) in `defer { world.remove() }` even when a test
+  throws, so a CI failure leaves no server log. A helper in `TwoMachines`
+  copying them into an env-named artifact directory before removal, plus the
+  env var in `macos.yml`: about 30 lines. Its own Task.
+- **Debug `lf` takes 5–10 s to open a new store** (1.8 s release). Shared by
+  every Rust and Swift fixture.
+- **The macOS sibling's one failure** (run 45525621179, 2026-11-25,
+  `notes.txt` missing from Changes) on the commit that added it; fourteen
+  green runs since.
+- Rerunning run 46292716917 is not needed; `last-green` moves on the next
+  green push.
 
 ## Done when
 
-`macOS on main` passes on the merge commit, five consecutive PR runs of the iOS
-job keep both two-Machine tests under 80 s, and a slow run can be explained
-from the job log alone.
+`macOS on main` passes on the merge commit, `scripts/ios_fixture_host.py` is
+gone, and the phone's two-Machine tests run in `swift-test`.

@@ -2,20 +2,16 @@
 
 Assumptions made with nobody here; each is reversible.
 
-- "Post merge checks" is read as the `macOS on main` workflow. It is the only
-  red workflow on main at `8e7cc155c8`.
-- The iOS two-Machine tests stay. Deleting them would also turn the check
-  green; they are the only cover for the phone reaching a Task on another
-  Machine.
-- The per-command timing lines stay in the job log on passing runs too.
-- The acceptance check reruns one macOS job five times on the PR. That is
-  about 25 runner-minutes each.
+- "Post merge checks" is read as the `macOS on main` workflow, the only red
+  workflow on main at `8e7cc155c8`.
+- The phone's two-Machine tests move to macOS in a new `LoopflowMobile`
+  target, and the phone's request deadline goes from 15 s to Desktop's 60 s
+  with no deadline on writes (concept review 1a, 2a, 3a). Alternatives are in
+  the plan's Design.
 
 Seen while reading, outside this Task:
 
-- A debug `lf` takes 5–10 s to open a new store (`lf desktop portfolio --json`
-  on an empty home), 1.8 s in release.
-- The iOS fixture host does not hide harnesses installed in `/opt/homebrew/bin`,
-  so on a developer Mac mini's checkout logs "No agent selected".
-- `scripts/ios_fixture_host.py` is missing from `IOS_INPUTS`; folded into the
-  plan.
+- On a developer Mac the iOS fixture's mini logs "No agent selected", because
+  `lf` restores `/opt/homebrew/bin` and finds installed harnesses. Goes away
+  with `ios_fixture_host.py`; whether the shared macOS `TwoMachines` fixture
+  has the same leak is unchecked.

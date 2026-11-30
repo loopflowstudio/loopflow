@@ -148,8 +148,8 @@ bug again), has a continuation cap, and races `context.rs` recording
    Passed over: `CloseReason::Continued` with CLI/Desktop/iOS reattach (the
    review's 2a). It works for holders already running at upgrade, but it
    would be a second mechanism beside the chat's in-place cycle. Held
-   terminals started before the upgrade have no cycler and keep today's
-   behavior until they next start.
+   terminals started before the upgrade have no cycler. Their steers arrive
+   at the next provider boundary until they next start.
 4. **The ended child is a wake cycle,** recorded by its owner when it
    reports the exit: not a person's quit (`session.rs::quit_by_person` reads
    0/130 as one, which would disarm recovery), not a crash (143 would race
@@ -400,19 +400,7 @@ woken turn adds no second start.
 
 1. **Real agy 1.5.20 probe complete** in `38726723c`. [Results](agy-probe.md).
 2. **In-place cycle and recovery verified** in `57ab143bf`.
-3. **Antigravity work-session delivery.** Lease claim with
-   `LF_LAUNCH_STEERS`, no-thread start, `userMessage` replies, `fullyIdle` →
-   `open_tools`, the edited-since-`Stop` flag, deletion of the paste path,
-   harness contract test, docs and QA notes; the acceptance check's
-   work-session cases on real agy. Keep the context block in a
-   `systemMessage` when sending a steer as `userMessage`. A hook steer's
-   `SYSTEM_SDK` transcript row belongs to the current turn.
-   Use `Registry::cycle` from `server/wake.rs`. Launch the continuation
-   with a fresh AgentProcess via the held terminal's existing control
-   handoff. Carry the wake through Session resume without recording a
-   person's start or repeating a consumed input when the thread is absent.
-   The holder reports the new PID after spawn. The first `PreInvocation`
-   confirms delivery.
+3. **Held Antigravity wakes and inline steers implemented** in `5ac73e504`. [Results](agy-probe.md#held-work-session-acceptance).
 4. **Chats wake.** Chat turn reports, each harness's reach in a chat (Codex
    via its app-server, agy via the `lf` parent's cycle), the candidate
    query, the per-harness chat contract test; the acceptance check's chat

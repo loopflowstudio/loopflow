@@ -1,23 +1,25 @@
-at: 57ab143bf71e48a8209b87948e89642aa1eb8ac8
+at: 5ac73e504c86ff9a6bd38c4d74e68a87b1b333d5
 first:
   - path: docs/sessions.md
     why: What someone sees when they steer
   - path: scratch/agy-probe.md
-    why: What the real Antigravity CLI did
-  - path: rust/loopflow-execution/src/transport/README.md
-    why: Held terminal identity and holder protocol
-  - path: rust/loopflow-execution/src/terminal_holder/wire.rs
-    why: Cycle request and child exit receipt
+    why: Real Antigravity wake and inline delivery results
+  - path: rust/loopflow-execution/src/steer.rs
+    why: Claims, launch input and delivery
+  - path: rust/loopflow/src/server/wake.rs
+    why: Select an idle child and deliver its steer
+  - path: rust/loopflow-execution/src/transport/registry.rs
+    why: Check pending edits and reach the holder
   - path: rust/loopflow-execution/src/terminal_holder.rs
     why: Replace the child on the existing PTY
-  - path: rust/loopflow-execution/src/transport/registry.rs
-    why: Route a replacement to the holder
-  - path: rust/loopflow-execution/src/transport/hosted.rs
-    why: Transfer exit and capture settlement
+  - path: rust/loopflow-execution/src/harness/antigravity.rs
+    why: Opening input and inline hook replies
+  - path: rust/loopflow/src/lf/commands/context.rs
+    why: Confirm claims when Antigravity takes the input
+  - path: rust/loopflow/tests/session_launch_contract.rs
+    why: Exercise the wake through the real CLI
   - path: rust/loopflow-execution/src/transport/registry_tests.rs
-    why: Keep the viewer attached and recovery armed
-  - path: rust/loopflow-execution/src/terminal_holder/tests.rs
-    why: Report a failed replacement to terminal readers
+    why: Keep drafts, viewers and recovery working
 hide:
   - path: scratch/concept-review.page.html
     why: Source for the compiled concept review

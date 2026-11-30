@@ -12,8 +12,9 @@ Assumptions taken while nobody was in the conversation; each is reversible.
   `--conversation`, even without `-i`. The plan's direct chat wake still
   takes precedence. Name the loss in the user docs when implementing it.
 - **In-place cycle (2b) over viewer-follow (2a).** Chats force in-place;
-  one mechanism for both. Held terminals started before the upgrade keep
-  today's paste wake until they next start.
+  one mechanism for both. Pass 3 removes synthetic input at upgrade. A
+  holder that predates cycling delivers steers at the next provider boundary
+  until the conversation reopens.
 - **Grace for the outgoing child.** The holder gives SIGTERM three seconds
   before reporting a failed cycle. The macOS in-place probe took 0.97 s to
   reap agy 1.5.20.

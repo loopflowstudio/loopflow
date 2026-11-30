@@ -45,3 +45,23 @@ Relevant source paths are `harness/context.rs`, `harness/codex.rs`, and
 `harness/antigravity.rs` in `rust/loopflow-execution/src/`.
 [CLI command reference](https://antigravity.google/docs/cli/reference/),
 [hooks](https://antigravity.google/docs/hooks.md).
+
+## Held work session acceptance
+
+November 29, 2026. Antigravity 1.5.20, branch `lf`, isolated Machine and
+repository. The unattended PELICAN turn finished in 6.08 s. KINGFISHER
+finished in 7.07 s with the original viewer attached after Esc. Both turns
+kept the TerminalId and conversation ID, changed the provider PID, and wrote
+the steer once as the opening `USER_INPUT`. Neither wrote the former
+trigger prompt. With a draft the PID stayed put and the steer remained
+undelivered. Submitting it displayed HERON inline and wrote a
+`SYSTEM_SDK` input in the same turn. A Graph settling at an interactive
+step also opened a turn with its Task update as input.
+
+Thirteen focused tests passed, including the CLI holder and reopen fixtures,
+the five-harness work-session contract, inline transcript attribution, and
+the indexed steer and idle reads. The contract includes a holder with no
+provider thread. Real CLI verification of that case remains deferred.
+Opening the prepared Task with an empty request still ran its status turn
+and selected a conversation before the first steer. The existing CLI steer
+reply still reports “reads it at its next boundary”. The receipt is pass 5.

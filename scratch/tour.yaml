@@ -1,11 +1,23 @@
-at: 38726723ca3a217113e55ab99ff33c856da00e23
+at: 57ab143bf71e48a8209b87948e89642aa1eb8ac8
 first:
   - path: docs/sessions.md
-    why: What sending a steer should do
+    why: What someone sees when they steer
   - path: scratch/agy-probe.md
     why: What the real Antigravity CLI did
-  - path: scratch/plan.md
-    why: Wake design and remaining implementation passes
+  - path: rust/loopflow-execution/src/transport/README.md
+    why: Held terminal identity and holder protocol
+  - path: rust/loopflow-execution/src/terminal_holder/wire.rs
+    why: Cycle request and child exit receipt
+  - path: rust/loopflow-execution/src/terminal_holder.rs
+    why: Replace the child on the existing PTY
+  - path: rust/loopflow-execution/src/transport/registry.rs
+    why: Route a replacement to the holder
+  - path: rust/loopflow-execution/src/transport/hosted.rs
+    why: Transfer exit and capture settlement
+  - path: rust/loopflow-execution/src/transport/registry_tests.rs
+    why: Keep the viewer attached and recovery armed
+  - path: rust/loopflow-execution/src/terminal_holder/tests.rs
+    why: Report a failed replacement to terminal readers
 hide:
   - path: scratch/concept-review.page.html
     why: Source for the compiled concept review

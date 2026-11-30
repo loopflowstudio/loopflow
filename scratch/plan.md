@@ -399,10 +399,7 @@ woken turn adds no second start.
 ## Passes
 
 1. **Real agy 1.5.20 probe complete** in `38726723c`. [Results](agy-probe.md).
-2. **In-place cycle; recovery ignores it.** The holder swaps its child in
-   the same PTY and records a wake-cycle exit. On macOS keep the master
-   and reopen the slave by path after SIGTERM and wait. A stand-in should
-   show the next child through the same viewer and leave recovery armed.
+2. **In-place cycle and recovery verified** in `57ab143bf`.
 3. **Antigravity work-session delivery.** Lease claim with
    `LF_LAUNCH_STEERS`, no-thread start, `userMessage` replies, `fullyIdle` →
    `open_tools`, the edited-since-`Stop` flag, deletion of the paste path,
@@ -410,6 +407,12 @@ woken turn adds no second start.
    work-session cases on real agy. Keep the context block in a
    `systemMessage` when sending a steer as `userMessage`. A hook steer's
    `SYSTEM_SDK` transcript row belongs to the current turn.
+   Use `Registry::cycle` from `server/wake.rs`. Launch the continuation
+   with a fresh AgentProcess via the held terminal's existing control
+   handoff. Carry the wake through Session resume without recording a
+   person's start or repeating a consumed input when the thread is absent.
+   The holder reports the new PID after spawn. The first `PreInvocation`
+   confirms delivery.
 4. **Chats wake.** Chat turn reports, each harness's reach in a chat (Codex
    via its app-server, agy via the `lf` parent's cycle), the candidate
    query, the per-harness chat contract test; the acceptance check's chat

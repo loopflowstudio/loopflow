@@ -185,6 +185,19 @@ fn a_conversation_on_an_app_server_records_its_turns_from_hooks() {
         (0, None),
         "a finished turn resets recovery; its next death starts at once"
     );
+
+    store
+        .record_wake_failure(&adapter, "the holder timed out")
+        .unwrap();
+    let failure = || store.session_steer_waiter("session").unwrap().start_failure;
+    store
+        .record_native_turn(&adapter, "native", false, None)
+        .unwrap();
+    assert_eq!(failure().as_deref(), Some("the holder timed out"));
+    store
+        .record_native_turn(&adapter, "native", true, Some(0))
+        .unwrap();
+    assert_eq!(failure(), None);
 }
 
 #[test]
@@ -262,7 +275,8 @@ fn an_unprinted_claim_hides_the_steer_then_lapses() {
         .0
         .is_empty());
     let page = store.session_steers("session", 0, 32).unwrap();
-    assert_eq!((page.pending, page.items[0].delivered_at), (0, None));
+    assert_eq!((page.pending, page.items[0].delivered_at), (1, None));
+    assert!(store.session_steer_waiter("session").unwrap().claimed);
     store
         .conn
         .lock()
@@ -270,6 +284,7 @@ fn an_unprinted_claim_hides_the_steer_then_lapses() {
         .execute("UPDATE steer_delivered SET claimed_at=claimed_at-60", [])
         .unwrap();
     assert_eq!(store.session_steers("session", 0, 32).unwrap().pending, 1);
+    assert!(!store.session_steer_waiter("session").unwrap().claimed);
     assert_eq!(
         read(&store, &adapter, "native"),
         std::slice::from_ref(&steer)

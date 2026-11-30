@@ -108,6 +108,8 @@ pub enum Answer {
     Started {
         pid: u32,
     },
+    /// The selected child or its input changed before it could be signalled.
+    CycleSkipped,
     Child {
         pid: u32,
     },

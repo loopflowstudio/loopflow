@@ -55,12 +55,12 @@ pub fn claim_launch(
     cwd: &Path,
     adapter: &SteerAdapter,
     require_idle: bool,
-) -> crate::store::StoreResult<Option<ClaimedSteers>> {
+) -> crate::store::StoreResult<Option<(ClaimedSteers, i64)>> {
     if !store.has_undelivered_steers(&adapter.session)? {
         return Ok(None);
     }
-    let (steers, remaining) = store.claim_launch_steers(adapter, require_idle)?;
-    render_claim(cwd, &adapter.session, steers, remaining)
+    let (steers, remaining, claimed_at) = store.claim_launch_steers(adapter, require_idle)?;
+    Ok(render_claim(cwd, &adapter.session, steers, remaining)?.map(|steers| (steers, claimed_at)))
 }
 
 /// Claim the named direction for a chat's idle turn.

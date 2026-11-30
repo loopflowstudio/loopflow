@@ -184,6 +184,8 @@ impl SteerDeliveryContext<'_> {
                 (Self::Server(None), None) => Delivery::NextOpen,
                 (Self::Offline, None) => Delivery::ServerOffline,
             }
+        } else if reader.finished_batch {
+            Delivery::FinishedBatch
         } else {
             Delivery::NextOpen
         })
@@ -226,6 +228,7 @@ enum Delivery<'a> {
     StartFailed(&'a str),
     ServerOffline,
     NeedsReopen,
+    FinishedBatch,
     NextOpen,
 }
 
@@ -245,6 +248,7 @@ impl Delivery<'_> {
             }
             Self::ServerOffline => "will wake when the Machine server runs",
             Self::NeedsReopen => "is idle and needs to be reopened to wake on its own",
+            Self::FinishedBatch => "is a finished batch with no reader for this steer",
             Self::NextOpen => "will read it the next time it runs",
         }
         .into()
@@ -263,6 +267,7 @@ impl Delivery<'_> {
             Self::StartFailed(_) => "could not start",
             Self::ServerOffline => "waiting for the Machine server",
             Self::NeedsReopen => "need to be reopened to wake on their own",
+            Self::FinishedBatch => "finished batches with no reader",
             Self::NextOpen => "will read it the next time they run",
         }
     }

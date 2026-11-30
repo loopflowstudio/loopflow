@@ -131,7 +131,7 @@ any older holder, and no field has a default:
 | `resize {terminal, rows, cols}` | `done`. The foreground program is signalled even when the size is unchanged |
 | `restore {terminal}` | `done`. The PTY returns to the modes it had before its child ran |
 | `forget {terminal}` | `done`. An exited terminal's ring is dropped; a running one is an error |
-| `cycle {terminal, pid, launch}` | `started {pid}` after the holder replaces the named child on its existing PTY |
+| `cycle {terminal, pid, launch}` | `started {pid}` after replacement, or `cycle_skipped` if the child or its input changed |
 | `retire {terminal}` | `done` after the holder cancels a pending cycle and signals the current process group |
 
 When starting a held terminal, the server fills missing or empty `TERM` with
@@ -153,12 +153,13 @@ holders keep their original behavior until their conversations end.
 
 Revision 3 adds `child`, `cycle` and `retire`. A cycle sends SIGTERM,
 waits for the child, then reopens the slave device and starts the replacement
-at the current size. After ten seconds the holder returns an error. When
-the signalled child eventually exits, the holder records a failed exit so
-the Machine can recover. If the replacement cannot start, the terminal
-also ends with a failure. The same ring, byte positions and readers
-carry on through a successful cycle. The replacement launcher takes up a
-new AgentProcess attachment and hands off its own exit record.
+at the current size. After ten seconds the holder reports a timeout and
+keeps the replacement armed. It sends SIGKILL to the outgoing process group
+after another ten seconds if the child still has not exited. If the
+replacement cannot start, the terminal ends with a failure. The same ring,
+byte positions and readers carry on through a successful cycle. The
+replacement launcher takes up a new AgentProcess attachment and hands off
+its own exit record.
 
 Output frames are `tag u8 · length u32 BE · payload`:
 

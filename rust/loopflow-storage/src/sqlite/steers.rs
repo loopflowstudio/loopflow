@@ -175,10 +175,11 @@ impl SqliteStore {
         open_tools: Option<usize>,
     ) -> StoreResult<()> {
         self.with_provider_context(adapter, thread, NativeBoundary::Turn, || {
-            let (native, previous_work, started_since_turn): (bool, i64, bool) =
+            let (native, previous_work, reset_recovery): (bool, i64, bool) =
                 self.conn.lock().expect("store mutex poisoned").query_row(
                     "SELECT s.interactive, COALESCE(act.open_tools,0),
                             s.starts_since_turn>0 OR s.last_started_at IS NOT NULL
+                                OR s.start_failure IS NOT NULL
                      FROM agent_sessions s
                      LEFT JOIN session_activity act
                        ON act.agent_process_id=s.agent_process_id AND act.session_id=s.id
@@ -195,14 +196,14 @@ impl SqliteStore {
             let attachment = self.session_attachment(&adapter.session)?.ok_or_else(|| {
                 StoreError::InvalidAuthority("Native provider has no attachment".into())
             })?;
-            if yielded && started_since_turn {
+            if yielded && reset_recovery {
                 // A finished turn is a conversation that runs: the recovery
                 // pass counts its starts again from none, and starts the
                 // first death after it at once.
                 self.conn.lock().expect("store mutex poisoned").execute(
-                    "UPDATE agent_sessions SET starts_since_turn=0,last_started_at=NULL
-                     WHERE id=?1 AND (starts_since_turn>0 OR last_started_at IS NOT NULL)",
-                    [&adapter.session],
+                    "UPDATE agent_sessions SET starts_since_turn=0,last_started_at=NULL,start_failure=NULL
+                     WHERE id=?1 AND agent_process_id=?2",
+                    params![adapter.session, adapter.agent_process_id],
                 )?;
             }
             self.record_session_activity(
@@ -342,11 +343,28 @@ impl SqliteStore {
 
     /// A woken conversation is in a turn until its next Stop says otherwise.
     pub fn record_woken(&self, adapter: &SteerAdapter) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
             "UPDATE session_activity SET yielded=0,observed_at=unixepoch()
              WHERE session_id=?1 AND agent_process_id=?2",
             params![adapter.session, adapter.agent_process_id],
+        )?;
+        tx.execute(
+            "UPDATE agent_sessions SET start_failure=NULL
+             WHERE id=?1 AND agent_process_id=?2 AND start_failure IS NOT NULL",
+            params![adapter.session, adapter.agent_process_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Save a wake failure while its outgoing agent still owns the Session.
+    pub fn record_wake_failure(&self, adapter: &SteerAdapter, failure: &str) -> StoreResult<()> {
+        self.conn.lock().expect("store mutex poisoned").execute(
+            "UPDATE agent_sessions SET start_failure=?3
+             WHERE id=?1 AND agent_process_id=?2 AND start_failure IS NOT ?3",
+            params![adapter.session, adapter.agent_process_id, failure],
         )?;
         Ok(())
     }
@@ -533,6 +551,16 @@ const READER_COLUMNS: &str = "s.id,s.interactive,
     s.start_failure,s.held_terminal_id IS NULL";
 const READER_ACTIVITY: &str = "LEFT JOIN session_activity act
     ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id";
+const PENDING_RECEIPTS: &str = "FROM applicable a
+    LEFT JOIN steer_delivered d ON d.session_id=?1 AND d.steer_id=a.id";
+
+fn finished_batch() -> String {
+    format!(
+        "(s.interactive=0 AND (s.completed_at IS NOT NULL OR s.agent_ended_at IS NOT NULL)
+           AND {} IS NULL)",
+        super::sessions::SESSION_GRAPH
+    )
+}
 
 fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
     Ok(SteerRecipient {
@@ -545,15 +573,8 @@ fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
         named: row.get(7)?,
         claimed: row.get(8)?,
         delivered: row.get(9)?,
+        finished_batch: row.get(10)?,
     })
-}
-
-fn pending_count(conn: &Connection, session: &str) -> StoreResult<i64> {
-    Ok(conn.query_row(
-        &format!("SELECT count(*) FROM ({})", unread()),
-        [session],
-        |row| row.get(0),
-    )?)
 }
 
 impl SqliteStore {
@@ -662,12 +683,13 @@ impl SqliteStore {
         .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut recipient = read.prepare_cached(&format!(
             "{} SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), COALESCE({NAMES_SESSION},0),
-                COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0), d.delivered_at IS NOT NULL
+                COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0), d.delivered_at IS NOT NULL, {}
              FROM agent_sessions s JOIN steers p ON p.id=?2
              {READER_ACTIVITY}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
              WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
-            scopes("p.id=?2 AND")
+            scopes("p.id=?2 AND"),
+            finished_batch()
         ))?;
         let mut readers = Vec::new();
         for session in sessions.into_iter().flatten() {
@@ -681,13 +703,19 @@ impl SqliteStore {
         Ok(readers)
     }
 
-    /// The recipient of a Session's pending steers. Any naming steer can wake it.
+    /// The recipient of a Session's pending steers, including active claims.
     pub fn session_steer_waiter(&self, session: &str) -> StoreResult<SteerRecipient> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), EXISTS({}), 0, 0
-             FROM agent_sessions s {READER_ACTIVITY} WHERE s.id=?1",
-            naming()
+            "{}, waiting AS (
+                SELECT COALESCE(MAX({NAMES_SESSION}),0) AS named,
+                       COALESCE(MAX(d.claimed_at>unixepoch()-{CLAIM_SECS}),0) AS claimed
+                {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id WHERE d.delivered_at IS NULL
+             )
+             SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), waiting.named, waiting.claimed, 0, {}
+             FROM agent_sessions s {READER_ACTIVITY} CROSS JOIN waiting WHERE s.id=?1",
+            scopes(""),
+            finished_batch()
         ))?;
         Ok(stmt.query_row([session], read_recipient)?)
     }
@@ -715,7 +743,8 @@ impl SqliteStore {
             .prepare(&format!(
                 "{} SELECT {COLUMNS},d.delivered_at FROM (
                     SELECT id FROM applicable
-                    UNION SELECT steer_id FROM steer_delivered WHERE session_id=?1) known
+                    UNION SELECT steer_id FROM steer_delivered
+                        WHERE session_id=?1 AND delivered_at IS NOT NULL) known
                 JOIN steers p ON p.id=known.id
                 LEFT JOIN steer_delivered d ON d.session_id=?1 AND d.steer_id=p.id
                 WHERE p.seq>?2 ORDER BY p.seq LIMIT ?3",
@@ -737,7 +766,14 @@ impl SqliteStore {
         Ok(SessionSteerPage {
             items,
             next_after,
-            pending: pending_count(&tx, session)?,
+            pending: tx.query_row(
+                &format!(
+                    "{} SELECT count(*) {PENDING_RECEIPTS} WHERE d.delivered_at IS NULL",
+                    scopes("")
+                ),
+                [session],
+                |row| row.get(0),
+            )?,
             waiting: None,
         })
     }
@@ -854,6 +890,7 @@ impl SqliteStore {
         provider_thread: &str,
     ) -> StoreResult<(Vec<Steer>, usize)> {
         self.claim_steers(adapter, Some(provider_thread), false, unread())
+            .map(|(steers, remaining, _)| (steers, remaining))
     }
 
     /// A launch owns its input before the first callback selects a thread.
@@ -862,8 +899,28 @@ impl SqliteStore {
         &self,
         adapter: &SteerAdapter,
         require_idle: bool,
-    ) -> StoreResult<(Vec<Steer>, usize)> {
+    ) -> StoreResult<(Vec<Steer>, usize, i64)> {
         self.claim_steers(adapter, None, require_idle, unread())
+    }
+
+    /// Put a skipped launch's own claims back so the next hook can take them.
+    pub fn release_launch_steers(
+        &self,
+        session: &str,
+        steers: &[loopflow_model::id::SteerId],
+        claimed_at: i64,
+    ) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for steer in steers {
+            tx.execute(
+                "DELETE FROM steer_delivered
+                 WHERE session_id=?1 AND steer_id=?2 AND claimed_at=?3 AND delivered_at IS NULL",
+                params![session, steer, claimed_at],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Claim only the direction that can wake a chat, while its agent is idle.
@@ -874,6 +931,7 @@ impl SqliteStore {
         provider_thread: Option<&str>,
     ) -> StoreResult<(Vec<Steer>, usize)> {
         self.claim_steers(adapter, provider_thread, true, naming())
+            .map(|(steers, remaining, _)| (steers, remaining))
     }
 
     fn claim_steers(
@@ -882,7 +940,7 @@ impl SqliteStore {
         provider_thread: Option<&str>,
         require_idle: bool,
         pending: String,
-    ) -> StoreResult<(Vec<Steer>, usize)> {
+    ) -> StoreResult<(Vec<Steer>, usize, i64)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let owned: Option<bool> = tx
@@ -906,7 +964,7 @@ impl SqliteStore {
             .optional()?;
         match owned {
             Some(true) => {}
-            Some(false) => return Ok((Vec::new(), 0)),
+            Some(false) => return Ok((Vec::new(), 0, 0)),
             None => {
                 return Err(StoreError::InvalidAuthority(
                     "Context adapter no longer owns this provider conversation".into(),
@@ -917,16 +975,21 @@ impl SqliteStore {
             .prepare(&format!("{pending} ORDER BY p.seq LIMIT 8"))?
             .query_map([&adapter.session], read_steer)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        let claimed_at = time::OffsetDateTime::now_utc().unix_timestamp();
         for steer in &steers {
             tx.execute(
-                "INSERT INTO steer_delivered(session_id,steer_id,claimed_at) VALUES(?1,?2,unixepoch())
-                ON CONFLICT(session_id,steer_id) DO UPDATE SET claimed_at=unixepoch()",
-                params![adapter.session, steer.id],
+                "INSERT INTO steer_delivered(session_id,steer_id,claimed_at) VALUES(?1,?2,?3)
+                ON CONFLICT(session_id,steer_id) DO UPDATE SET claimed_at=excluded.claimed_at",
+                params![adapter.session, steer.id, claimed_at],
             )?;
         }
-        let remaining = pending_count(&tx, &adapter.session)?;
+        let remaining: i64 = tx.query_row(
+            &format!("SELECT count(*) FROM ({})", unread()),
+            [&adapter.session],
+            |row| row.get(0),
+        )?;
         tx.commit()?;
-        Ok((steers, remaining as usize))
+        Ok((steers, remaining as usize, claimed_at))
     }
 
     /// Save `text` as a steer for `session` and take every steer it has not

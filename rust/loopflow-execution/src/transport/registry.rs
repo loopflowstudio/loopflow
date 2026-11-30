@@ -527,7 +527,7 @@ impl Registry {
         let holder = client.hello()?;
         let meta = Meta::read(&place, terminal).context("terminal has no readable meta.json")?;
         let launch = held_launch(launch, terminal, holder.pid, &meta.control_key);
-        client.cycle(terminal.as_str(), pid, launch).map(Some)
+        client.cycle(terminal.as_str(), pid, launch)
     }
 
     /// The terminal a holder that has not answered yet may be running for

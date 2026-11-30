@@ -135,7 +135,7 @@ impl Client {
     }
 
     /// Replace the child the caller selected while keeping the PTY.
-    pub fn cycle(mut self, terminal: &str, pid: u32, launch: Launch) -> Result<u32> {
+    pub fn cycle(mut self, terminal: &str, pid: u32, launch: Launch) -> Result<Option<u32>> {
         self.socket
             .get_ref()
             .set_read_timeout(Some(super::CYCLE_GRACE + Duration::from_secs(2)))?;
@@ -144,7 +144,8 @@ impl Client {
             pid,
             launch,
         })? {
-            Answer::Started { pid } => Ok(pid),
+            Answer::Started { pid } => Ok(Some(pid)),
+            Answer::CycleSkipped => Ok(None),
             Answer::Error { message } => bail!("Holder could not cycle: {message}"),
             other => bail!("Holder answered cycle with {other:?}"),
         }

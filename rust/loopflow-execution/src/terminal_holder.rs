@@ -148,14 +148,41 @@ struct Terminal {
 }
 
 struct PendingCycle {
-    pid: u32,
-    replacement: Option<CycleReplacement>,
+    launch: Option<Launch>,
+    reply: Option<mpsc::Sender<Answer>>,
+    kill_at: Option<Instant>,
 }
 
-struct CycleReplacement {
-    launch: Launch,
-    deadline: Instant,
-    reply: mpsc::Sender<Answer>,
+impl PendingCycle {
+    fn deadline(&self) -> Option<Instant> {
+        self.kill_at.map(|kill_at| {
+            if self.reply.is_some() {
+                kill_at - CYCLE_GRACE
+            } else {
+                kill_at
+            }
+        })
+    }
+
+    fn answer(&mut self, answer: Answer) {
+        if let Some(reply) = self.reply.take() {
+            let _ = reply.send(answer);
+        }
+    }
+
+    fn expire(&mut self, pid: u32, now: Instant) {
+        let Some(kill_at) = self.kill_at else { return };
+        if now >= kill_at - CYCLE_GRACE && self.reply.is_some() {
+            // SIGTERM is already in flight. Keep the launch even after the reply.
+            self.answer(Answer::Error {
+                message: "child did not exit after SIGTERM".into(),
+            });
+        }
+        if now >= kill_at {
+            self.kill_at = None;
+            crate::os_process::kill_process_group(pid);
+        }
+    }
 }
 
 /// The PTY's attributes, when it still answers.
@@ -171,12 +198,10 @@ impl Terminal {
     fn cancel_replacement(&mut self, message: &str) {
         // The outgoing child has already been signalled. Keep its cycle
         // until it is reaped, even if we can no longer start the replacement.
-        if let Some(cycle) = self
-            .cycling
-            .as_mut()
-            .and_then(|cycle| cycle.replacement.take())
-        {
-            let _ = cycle.reply.send(Answer::Error {
+        if let Some(cycle) = self.cycling.as_mut() {
+            cycle.launch = None;
+            cycle.kill_at = None;
+            cycle.answer(Answer::Error {
                 message: message.into(),
             });
         }
@@ -432,8 +457,8 @@ pub(crate) fn serve_for_home(
             .terminals
             .values()
             .filter_map(|terminal| terminal.cycling.as_ref())
-            .filter_map(|cycle| cycle.replacement.as_ref())
-            .map(|cycle| cycle.deadline.saturating_duration_since(now))
+            .filter_map(PendingCycle::deadline)
+            .map(|deadline| deadline.saturating_duration_since(now))
             .chain(idle_timeout)
             .chain(home_timeout)
             .min();
@@ -474,13 +499,8 @@ pub(crate) fn serve_for_home(
         }
         let now = Instant::now();
         for terminal in holder.terminals.values_mut() {
-            if terminal
-                .cycling
-                .as_ref()
-                .and_then(|cycle| cycle.replacement.as_ref())
-                .is_some_and(|cycle| now >= cycle.deadline)
-            {
-                terminal.cancel_replacement("child did not exit after SIGTERM");
+            if let Some(cycle) = terminal.cycling.as_mut() {
+                cycle.expire(terminal.pid, now);
             }
         }
         for connection in &mut connections {
@@ -642,10 +662,11 @@ impl Holder<'_> {
                 pid,
                 launch,
             } => match self.cycle(&terminal, pid, launch) {
-                Ok(reply) => {
+                Ok(Some(reply)) => {
                     *mode = Mode::Cycling(reply);
                     return None;
                 }
+                Ok(None) => Answer::CycleSkipped,
                 Err(error) => Answer::Error {
                     message: format!("{error:#}"),
                 },
@@ -788,36 +809,42 @@ impl Holder<'_> {
         Ok(pid)
     }
 
-    fn cycle(&mut self, name: &str, pid: u32, launch: Launch) -> Result<mpsc::Receiver<Answer>> {
+    fn cycle(
+        &mut self,
+        name: &str,
+        pid: u32,
+        launch: Launch,
+    ) -> Result<Option<mpsc::Receiver<Answer>>> {
         anyhow::ensure!(!launch.argv.is_empty(), "cycle has no command");
-        let terminal = self.terminals.get_mut(name).context("terminal is absent")?;
-        anyhow::ensure!(
-            terminal.exit.is_none() && !terminal.retiring && terminal.pid == pid,
-            "terminal's child has changed"
-        );
-        anyhow::ensure!(terminal.cycling.is_none(), "terminal is already cycling");
+        let Some(terminal) = self.terminals.get_mut(name).filter(|terminal| {
+            terminal.exit.is_none()
+                && !terminal.retiring
+                && terminal.pid == pid
+                && terminal.cycling.is_none()
+                && terminal.input.is_empty()
+                && !terminal.input_paste.is_open()
+        }) else {
+            return Ok(None);
+        };
         anyhow::ensure!(
             terminal.slave.is_some(),
             "terminal has no slave device name"
         );
-        anyhow::ensure!(
-            terminal.input.is_empty() && !terminal.input_paste.is_open(),
-            "terminal still has input"
-        );
         // SAFETY: this PID is the terminal's own session leader, checked above.
         if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } < 0 {
-            return Err(io::Error::last_os_error()).context("end child for terminal cycle");
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::ESRCH) {
+                return Ok(None);
+            }
+            return Err(error).context("end child for terminal cycle");
         }
         let (reply, answer) = mpsc::channel();
         terminal.cycling = Some(PendingCycle {
-            pid,
-            replacement: Some(CycleReplacement {
-                launch,
-                deadline: Instant::now() + CYCLE_GRACE,
-                reply,
-            }),
+            launch: Some(launch),
+            reply: Some(reply),
+            kill_at: Some(Instant::now() + 2 * CYCLE_GRACE),
         });
-        Ok(answer)
+        Ok(Some(answer))
     }
 
     /// Record a child's exit: its last output, then `exit.json`, then readers.
@@ -836,11 +863,11 @@ impl Holder<'_> {
             at: time::OffsetDateTime::now_utc().unix_timestamp(),
             written: terminal.written,
         };
-        if let Some(cycle) = terminal.cycling.take().filter(|cycle| cycle.pid == pid) {
-            if let Some(replacement) = cycle.replacement {
-                match reopen_slave(terminal).and_then(|slave| {
-                    spawn(name, replacement.launch, slave, &self.exits, &self.waker)
-                }) {
+        if let Some(mut cycle) = terminal.cycling.take() {
+            if let Some(launch) = cycle.launch.take() {
+                match reopen_slave(terminal)
+                    .and_then(|slave| spawn(name, launch, slave, &self.exits, &self.waker))
+                {
                     Ok(pid) => {
                         terminal.pid = pid;
                         terminal.drained = false;
@@ -848,14 +875,14 @@ impl Holder<'_> {
                             previous: exit,
                             pid,
                         });
-                        let _ = replacement.reply.send(Answer::Started { pid });
+                        cycle.answer(Answer::Started { pid });
                         return;
                     }
                     Err(error) => {
                         let message =
                             format!("could not replace child in terminal {name}: {error:#}");
                         eprintln!("lf holder: {message}");
-                        let _ = replacement.reply.send(Answer::Error { message });
+                        cycle.answer(Answer::Error { message });
                     }
                 }
             }

@@ -227,7 +227,8 @@ two Sessions names each one. For three or more it gives counts, such as
 receipt in `delivery.sentence` and every Session's line in
 `delivery.sessions`. `lf session steers <session>` explains what's holding
 up pending steers. With `--json`, the explanation is in `waiting`, which is
-`null` when the Session has no pending steers.
+`null` when the Session has no pending steers. A steer the Session is
+picking up still counts as pending until delivery is recorded.
 
 - **Running Sessions** receive steers after a tool call or when they next
   take a turn. Antigravity shows the steer inline in the conversation.
@@ -262,6 +263,8 @@ up pending steers. With `--json`, the explanation is in `waiting`, which is
   Wave and repository steers wait for the next boundary. Several steers saved
   while the server is down arrive together when it returns. Attach with
   `lf resume <session>` to see the reply.
+- **Finished batches** keep direct steers in their history. Their receipts
+  say there is no reader.
 
 Run one more turn on a stopped interactive Session in its saved workspace,
 and print the reply in the calling terminal:

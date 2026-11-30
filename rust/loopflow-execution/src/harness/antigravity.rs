@@ -515,12 +515,15 @@ impl super::Launcher for loopflow_harness::Antigravity {
                     let adapter = recording
                         .store
                         .reserve_steer_adapter(&recording.session, &recording.attachment)?;
-                    Ok::<_, anyhow::Error>(crate::steer::claim_launch(
-                        &recording.store,
-                        cwd.unwrap_or_else(|| Path::new(".")),
-                        &adapter,
-                        false,
-                    )?)
+                    Ok::<_, anyhow::Error>(
+                        crate::steer::claim_launch(
+                            &recording.store,
+                            cwd.unwrap_or_else(|| Path::new(".")),
+                            &adapter,
+                            false,
+                        )?
+                        .map(|(steers, _)| steers),
+                    )
                 };
                 claim().unwrap_or_else(|error| {
                     tracing::warn!(%error, session = %recording.session, "steers unread at Antigravity launch");

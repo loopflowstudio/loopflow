@@ -110,6 +110,7 @@ pub struct SteerRecipient {
     pub named: bool,
     pub claimed: bool,
     pub delivered: bool,
+    pub finished_batch: bool,
 }
 
 /// A steer the server read that names `session`, an interactive Session

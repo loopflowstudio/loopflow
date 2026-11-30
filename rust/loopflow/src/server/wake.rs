@@ -283,7 +283,8 @@ fn cycle(
         );
         let mut start = super::service::continuing(session.clone(), request.clone(), 0, 0, None)
             .map_err(|error| anyhow!("{}", error.message))?;
-        let Some(steers) = steer::claim_launch(store, &start.cwd, adapter, true)? else {
+        let Some((steers, claimed_at)) = steer::claim_launch(store, &start.cwd, adapter, true)?
+        else {
             return Ok(None);
         };
         let target = start.argv.len() - 2;
@@ -294,7 +295,7 @@ fn cycle(
             steer::WAKE_STEERS_ENV.into(),
             serde_json::to_string(&steers)?,
         ));
-        terminals.cycle(
+        let replacement = terminals.cycle(
             terminal,
             pid,
             Launch {
@@ -303,13 +304,21 @@ fn cycle(
                 env: start.env,
                 placement: start.placement,
             },
-        )
+        )?;
+        if replacement.is_none() {
+            if let Err(error) =
+                store.release_launch_steers(&adapter.session, &steers.steers, claimed_at)
+            {
+                tracing::warn!(%session, %error, "skipped wake's steer claims could not be released");
+            }
+        }
+        Ok(replacement)
     })();
     match outcome {
         Ok(Some(_)) => store.record_woken(adapter)?,
         Ok(None) => {}
         Err(error) => {
-            store.record_start_failure(&session, Some(&format!("{error:#}")))?;
+            store.record_wake_failure(adapter, &format!("{error:#}"))?;
             return Err(error);
         }
     }
@@ -510,6 +519,37 @@ mod tests {
         assert_eq!(
             receipt.sessions[2].sentence,
             "summary-3 will read it after a tool call or on its next turn"
+        );
+    }
+
+    #[test]
+    fn a_finished_batch_says_its_steer_has_no_reader() {
+        let fixture = fixture("finished-batch");
+        let store = &fixture.store;
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET interactive=0,completed_at=1,agent_ended_at=1
+                 WHERE id='finished-batch'",
+                [],
+            )
+            .unwrap();
+        let steer = store
+            .save_session_steer("finished-batch", "Fixture", "Direction")
+            .unwrap();
+        let read = SteerDeliveryContext::Server(None);
+        let receipt = read.read(store, &steer.id).unwrap();
+        assert_eq!(
+            receipt.sessions[0].sentence,
+            "finished-batch is a finished batch with no reader for this steer"
+        );
+        let page = read.page(store, &"finished-batch".into(), 0, 8).unwrap();
+        assert_eq!(page.pending, 1);
+        assert_eq!(
+            page.waiting.as_deref(),
+            Some("is a finished batch with no reader for this steer")
         );
     }
 
@@ -868,9 +908,15 @@ mod tests {
         }
     }
 
-    fn check_antigravity_wake() {
-        use loopflow_execution::terminal_holder::{client::Client, serve, wire::Frame, Place};
+    fn check_antigravity_wake(paste_at_holder: bool) {
+        use loopflow_execution::terminal_holder::{
+            client::Client,
+            serve,
+            wire::{Frame, Request},
+            Place,
+        };
         use loopflow_execution::transport::registry::Start;
+        use std::io::Write;
         use std::os::unix::fs::PermissionsExt;
         use std::sync::mpsc;
         use std::time::Duration;
@@ -902,9 +948,17 @@ mod tests {
             .start(Start {
                 session: Some(session.as_str().into()),
                 request: "agy-wake".into(),
-                argv: vec!["/bin/sleep".into(), "25".into()],
+                argv: if paste_at_holder {
+                    vec![
+                        "/bin/sh".into(),
+                        "-c".into(),
+                        "stty raw -echo; printf ready; exec cat".into(),
+                    ]
+                } else {
+                    vec!["/bin/sleep".into(), "25".into()]
+                },
                 cwd: fixture.home.path().into(),
-                env: Vec::new(),
+                env: vec![("PATH".into(), "/usr/bin:/bin".into())],
                 rows: 24,
                 cols: 80,
                 placement: None,
@@ -944,7 +998,70 @@ mod tests {
             .socket
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
+
+        if paste_at_holder {
+            // Input can reach the holder after the server has checked the
+            // relay. Cat echoes it only once the holder observes the paste.
+            let mut bytes = Vec::new();
+            while bytes != b"ready" {
+                match output.frame().unwrap() {
+                    Frame::Out(out) => bytes.extend(out),
+                    Frame::Mode(_) => {}
+                    frame => panic!("expected the outgoing child to be ready: {frame:?}"),
+                }
+            }
+            let mut writer = Client::connect(&place)
+                .unwrap()
+                .write(terminal.as_str())
+                .unwrap();
+            writer.write_all(b"\x1b[200~draft").unwrap();
+            while !bytes.ends_with(b"\x1b[200~draft") {
+                match output.frame().unwrap() {
+                    Frame::Out(out) => bytes.extend(out),
+                    Frame::Mode(_) => {}
+                    frame => panic!("expected the outgoing child's echo: {frame:?}"),
+                }
+            }
+            after_turn(store, session, Some(&registry));
+            assert_eq!(
+                store.session_steer_waiter(session).unwrap().start_failure,
+                None
+            );
+            assert_eq!(Client::connect(&place).unwrap().list().unwrap()[0].pid, pid);
+            assert!(!opening.exists());
+            let page = SteerDeliveryContext::Server(Some(&registry))
+                .page(store, &session.as_str().into(), 0, 8)
+                .unwrap();
+            assert_eq!(page.pending, 1);
+            assert_eq!(page.items[0].delivered_at, None);
+            assert!(
+                store.has_undelivered_steers(session).unwrap(),
+                "the next hook can claim it"
+            );
+            Client::connect(&place)
+                .unwrap()
+                .request(&Request::Retire {
+                    terminal: terminal.to_string(),
+                })
+                .unwrap();
+            registry.close();
+            return;
+        }
+
+        store
+            .record_wake_failure(&fixture.adapter, "an earlier wake timed out")
+            .unwrap();
         after_turn(store, session, Some(&registry));
+        assert_eq!(
+            store.session_steer_waiter(session).unwrap().start_failure,
+            None
+        );
+        let page = SteerDeliveryContext::Server(Some(&registry))
+            .page(store, &session.as_str().into(), 0, 8)
+            .unwrap();
+        assert_eq!(page.pending, 1);
+        assert_eq!(page.items[0].delivered_at, None);
+        assert_eq!(page.waiting.as_deref(), Some("is picking it up"));
 
         let mut cycled = false;
         loop {
@@ -970,6 +1087,11 @@ mod tests {
             .is_none());
         registry.close();
         drop(fixture);
+    }
+
+    #[test]
+    fn holder_input_racing_a_wake_keeps_the_steer_pending_without_a_start_failure() {
+        check_antigravity_wake(true);
     }
 
     #[test]
@@ -1018,7 +1140,7 @@ mod tests {
     fn check_waiting_steer(harness: HarnessKind, wake_at: WakeAt) {
         let chat = wake_at == WakeAt::Chat;
         if harness == HarnessKind::Antigravity && !chat {
-            check_antigravity_wake();
+            check_antigravity_wake(false);
             return;
         }
         let session = "waiting";

@@ -72,6 +72,23 @@ fn read_to_exit(place: &Place, terminal: &str, from: u64) -> (Vec<Frame>, Vec<u8
     }
 }
 
+fn read_ready(place: &Place, terminal: &str) -> super::client::Output {
+    let mut output = Client::connect(place).unwrap().read(terminal, 0).unwrap();
+    output
+        .socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut ready = Vec::new();
+    while ready != b"ready" {
+        match output.frame().unwrap() {
+            Frame::Out(bytes) => ready.extend(bytes),
+            Frame::Mode(_) => {}
+            frame => panic!("unexpected frame before ready: {frame:?}"),
+        }
+    }
+    output
+}
+
 #[test]
 fn a_second_holder_of_a_build_leaves_the_first_its_socket() {
     let fixture = holder();
@@ -138,28 +155,13 @@ fn an_unsuccessful_cycle_reports_a_failure_even_when_the_old_child_quit_cleanly(
             "trap 'exit 0' TERM; printf ready; read line",
         ))
         .unwrap();
-    let mut output = Client::connect(&fixture.place)
-        .unwrap()
-        .read("t1", 0)
-        .unwrap();
-    output
-        .socket
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    let mut ready = Vec::new();
-    while ready != b"ready" {
-        match output.frame().unwrap() {
-            Frame::Out(bytes) => ready.extend(bytes),
-            Frame::Mode(_) => {}
-            frame => panic!("unexpected frame before ready: {frame:?}"),
-        }
-    }
+    let mut output = read_ready(&fixture.place, "t1");
     let mut launch = shell("t1", "r2", "exit 0").launch;
     let stale = Client::connect(&fixture.place)
         .unwrap()
         .cycle("t1", pid + 1, launch.clone())
-        .unwrap_err();
-    assert!(stale.to_string().contains("child has changed"));
+        .unwrap();
+    assert_eq!(stale, None);
     launch.argv[0] = fixture
         ._directory
         .path()
@@ -180,41 +182,70 @@ fn an_unsuccessful_cycle_reports_a_failure_even_when_the_old_child_quit_cleanly(
 }
 
 #[test]
-fn a_child_that_exits_cleanly_after_a_cycle_timeout_reports_a_failure() {
+fn a_child_that_exits_after_a_cycle_timeout_is_replaced_in_the_same_terminal() {
+    finish_timed_out_cycle(false);
+}
+
+#[test]
+fn a_child_that_ignores_sigterm_is_killed_and_replaced_in_the_same_terminal() {
+    finish_timed_out_cycle(true);
+}
+
+fn finish_timed_out_cycle(ignore_sigterm: bool) {
     let fixture = holder();
     let release = fixture._directory.path().join("release");
-    let mut start = shell(
-        "late",
-        "first",
-        "trap 'while [ ! -e release ]; do sleep 0.02; done; exit 0' TERM; printf ready; read line",
-    );
+    let script = if ignore_sigterm {
+        "trap '' TERM; printf ready; read line"
+    } else {
+        "trap 'while [ ! -e release ]; do sleep 0.02; done; exit 0' TERM; printf ready; read line"
+    };
+    let mut start = shell("late", "first", script);
     start.launch.cwd = fixture._directory.path().to_owned();
     let place = &fixture.place;
     let pid = Client::connect(place).unwrap().start(start).unwrap();
-    let mut output = Client::connect(place).unwrap().read("late", 0).unwrap();
-    output
-        .socket
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    let mut ready = Vec::new();
-    while ready != b"ready" {
-        match output.frame().unwrap() {
-            Frame::Out(bytes) => ready.extend(bytes),
-            Frame::Mode(_) => {}
-            frame => panic!("unexpected frame before ready: {frame:?}"),
-        }
-    }
-    let launch = shell("late", "replacement", "printf unexpected").launch;
+    let mut output = read_ready(place, "late");
+    let launch = shell(
+        "late",
+        "replacement",
+        "read line; printf 'replacement saw %s' \"$line\"",
+    )
+    .launch;
     let error = Client::connect(place).unwrap().cycle("late", pid, launch);
-    std::fs::write(release, "").unwrap();
     assert!(error
         .unwrap_err()
         .to_string()
         .contains("did not exit after SIGTERM"));
-    let Frame::Exit(exit) = output.frame().unwrap() else {
-        panic!("expected the terminal's final exit");
+
+    let mut input = Client::connect(place).unwrap().write("late").unwrap();
+    input.write_all(b"the same terminal\n").unwrap();
+    drop(input);
+    if !ignore_sigterm {
+        std::fs::write(release, "").unwrap();
+    }
+    output
+        .socket
+        .set_read_timeout(Some(super::CYCLE_GRACE + Duration::from_secs(5)))
+        .unwrap();
+    let mut replacement = None;
+    let mut bytes = Vec::new();
+    let exit = loop {
+        match output.frame().unwrap() {
+            Frame::Out(out) => bytes.extend(out),
+            Frame::Cycle(cycle) => replacement = Some(cycle),
+            Frame::Mode(_) => {}
+            Frame::Exit(exit) => break exit,
+            frame => panic!("unexpected frame during cycle: {frame:?}"),
+        }
     };
-    assert_eq!(exit.status(), 1);
+    let cycle = replacement.expect("the existing reader stayed attached");
+    assert_ne!(cycle.pid, pid);
+    assert_eq!(
+        cycle.previous.signal,
+        ignore_sigterm.then_some(libc::SIGKILL)
+    );
+    assert_eq!(cycle.previous.code, (!ignore_sigterm).then_some(0));
+    assert!(String::from_utf8_lossy(&bytes).contains("replacement saw the same terminal"));
+    assert_eq!(exit.status(), 0);
     assert_eq!(recorded_exit(place, "late").unwrap(), Some(exit));
     fixture.holder.join().unwrap();
 }

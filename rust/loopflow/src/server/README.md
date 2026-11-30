@@ -977,9 +977,11 @@ that lapses for the next boundary:
   the claimed steers in `-i`. Its first `PreInvocation` confirms delivery.
   The relay checks for edits since the last turn boundary before cycling.
   A draft waits for the person's next submit. Holders that predate cycling
-  deliver steers at the next provider boundary. If the holder times out
-  waiting for the signalled child, the child's eventual exit triggers
-  recovery.
+  deliver steers at the next provider boundary. If the holder skips a
+  cycle before sending SIGTERM, the next hook can claim the steers. A
+  timeout after SIGTERM leaves the replacement armed. If the child
+  still has not exited ten seconds later, the holder kills its process
+  group and starts the replacement in the same PTY.
 - An Antigravity chat publishes its parent lf's socket in
   `agent_sessions.agent_socket`. The parent claims the named steers, reaps
   its child and starts the same conversation in the existing terminal with

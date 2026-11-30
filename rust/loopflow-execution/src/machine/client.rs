@@ -955,12 +955,12 @@ impl Socket {
         match (&mut self.end, until) {
             (End::Socket(stream), _) => stream.write_all(bytes)?,
             (End::Pipe { input, .. }, None) => {
-                input.set_write_timeout(None)?;
+                set_pipe_write_timeout(input, None)?;
                 input.write_all(bytes)?;
             }
             (End::Pipe { input, .. }, Some(until)) => {
                 while !bytes.is_empty() {
-                    input.set_write_timeout(Some(remaining(until)?))?;
+                    set_pipe_write_timeout(input, Some(remaining(until)?))?;
                     match input.write(bytes) {
                         Ok(0) => {
                             return Err(std::io::Error::from(std::io::ErrorKind::WriteZero).into())
@@ -997,6 +997,17 @@ impl Socket {
         }
         Ok(Some(serde_json::from_slice(&line)?))
     }
+}
+
+fn set_pipe_write_timeout(input: &UnixStream, timeout: Option<Duration>) -> std::io::Result<()> {
+    input.set_write_timeout(timeout).map_err(|error| {
+        // macOS returns EINVAL when the other end of the socket pair closed.
+        if error.raw_os_error() == Some(libc::EINVAL) {
+            std::io::ErrorKind::BrokenPipe.into()
+        } else {
+            error
+        }
+    })
 }
 
 fn remaining(until: Instant) -> std::io::Result<Duration> {

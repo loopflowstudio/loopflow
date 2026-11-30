@@ -136,6 +136,9 @@ impl Client {
 
     /// Replace the child the caller selected while keeping the PTY.
     pub fn cycle(mut self, terminal: &str, pid: u32, launch: Launch) -> Result<u32> {
+        self.socket
+            .get_ref()
+            .set_read_timeout(Some(super::CYCLE_GRACE + Duration::from_secs(2)))?;
         match self.request(&Request::Cycle {
             terminal: terminal.to_owned(),
             pid,

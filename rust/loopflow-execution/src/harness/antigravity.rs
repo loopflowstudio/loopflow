@@ -591,8 +591,7 @@ pub(super) struct ChatWake {
 pub(super) struct ChatWakeRequest {
     pub thread: Option<AgentSessionId>,
     pub steers: crate::steer::ClaimedSteers,
-    pub reply: std::os::unix::net::UnixStream,
-    pub deadline: std::time::Instant,
+    pub reply: Option<(std::os::unix::net::UnixStream, std::time::Instant)>,
 }
 
 impl ChatWake {
@@ -649,8 +648,10 @@ impl ChatWake {
         Ok(Some(ChatWakeRequest {
             thread,
             steers,
-            reply,
-            deadline: std::time::Instant::now() + crate::terminal_holder::CYCLE_GRACE,
+            reply: Some((
+                reply,
+                std::time::Instant::now() + crate::terminal_holder::CYCLE_GRACE,
+            )),
         }))
     }
 }

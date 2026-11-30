@@ -180,6 +180,46 @@ fn an_unsuccessful_cycle_reports_a_failure_even_when_the_old_child_quit_cleanly(
 }
 
 #[test]
+fn a_child_that_exits_cleanly_after_a_cycle_timeout_reports_a_failure() {
+    let fixture = holder();
+    let release = fixture._directory.path().join("release");
+    let mut start = shell(
+        "late",
+        "first",
+        "trap 'while [ ! -e release ]; do sleep 0.02; done; exit 0' TERM; printf ready; read line",
+    );
+    start.launch.cwd = fixture._directory.path().to_owned();
+    let place = &fixture.place;
+    let pid = Client::connect(place).unwrap().start(start).unwrap();
+    let mut output = Client::connect(place).unwrap().read("late", 0).unwrap();
+    output
+        .socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut ready = Vec::new();
+    while ready != b"ready" {
+        match output.frame().unwrap() {
+            Frame::Out(bytes) => ready.extend(bytes),
+            Frame::Mode(_) => {}
+            frame => panic!("unexpected frame before ready: {frame:?}"),
+        }
+    }
+    let launch = shell("late", "replacement", "printf unexpected").launch;
+    let error = Client::connect(place).unwrap().cycle("late", pid, launch);
+    std::fs::write(release, "").unwrap();
+    assert!(error
+        .unwrap_err()
+        .to_string()
+        .contains("did not exit after SIGTERM"));
+    let Frame::Exit(exit) = output.frame().unwrap() else {
+        panic!("expected the terminal's final exit");
+    };
+    assert_eq!(exit.status(), 1);
+    assert_eq!(recorded_exit(place, "late").unwrap(), Some(exit));
+    fixture.holder.join().unwrap();
+}
+
+#[test]
 fn reading_a_terminal_the_holder_does_not_hold_is_an_error() {
     let fixture = holder();
     let mut client = Client::connect(&fixture.place).unwrap();

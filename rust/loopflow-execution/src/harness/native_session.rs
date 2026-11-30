@@ -795,8 +795,11 @@ fn run_provider(
         let _ = attachment
             .store
             .record_start_failure(&attachment.session.as_str().into(), None);
-        let _ = (&opening.reply).write_all(b"started\n");
-        let _ = opening.reply.shutdown(std::net::Shutdown::Write);
+        if let Some((reply, _)) = opening.reply.as_ref() {
+            let mut reply = reply;
+            let _ = reply.write_all(b"started\n");
+            let _ = reply.shutdown(std::net::Shutdown::Write);
+        }
     }
     let mut replacement: Option<ChatWakeRequest> = None;
     // A client's conversation can move to another attachment; this client then
@@ -811,18 +814,21 @@ fn run_provider(
             title.refresh();
         }
         if let Some((wake, adapter)) = &wake {
-            if replacement
-                .as_ref()
-                .is_some_and(|request| request.deadline <= std::time::Instant::now())
-            {
-                replacement = None;
-                let failure = "Antigravity did not exit for its wake";
-                let _ = attachment
-                    .store
-                    .record_start_failure(&attachment.session.as_str().into(), Some(failure));
-                tracing::warn!(session = %attachment.session, "{failure}");
-            }
-            if replacement.is_none() {
+            if let Some(request) = &mut replacement {
+                if request
+                    .reply
+                    .as_ref()
+                    .is_some_and(|(_, deadline)| *deadline <= std::time::Instant::now())
+                {
+                    // The server stops waiting, but SIGTERM is already in flight.
+                    request.reply = None;
+                    let failure = "Antigravity took too long to exit for its wake";
+                    let _ = attachment
+                        .store
+                        .record_start_failure(&attachment.session.as_str().into(), Some(failure));
+                    tracing::warn!(session = %attachment.session, "{failure}");
+                }
+            } else {
                 match wake.request(&attachment, adapter, &cwd, pid) {
                     Ok(request) => replacement = request,
                     Err(error) => tracing::warn!(%error, "Antigravity chat wake could not start"),

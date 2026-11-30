@@ -1296,12 +1296,24 @@ fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
 
 #[test]
 fn an_idle_antigravity_chat_takes_its_named_steer_in_the_same_invocation() {
+    antigravity_chat_wake(false);
+}
+
+#[test]
+fn an_antigravity_chat_that_exits_after_the_wake_timeout_still_reopens() {
+    antigravity_chat_wake(true);
+}
+
+fn antigravity_chat_wake(late_exit: bool) {
     use std::time::{Duration, Instant};
 
     let fixture = Fixture::new("agy");
     let home = fixture.home.path();
     let machine = home.join("machine");
     fs::write(home.join("tui-hold"), "").unwrap();
+    if late_exit {
+        fs::write(home.join("tui-hold-term"), "").unwrap();
+    }
     let mut chat = fixture
         .command()
         .args(["-i", ":", "First turn"])
@@ -1351,6 +1363,30 @@ fn an_idle_antigravity_chat_takes_its_named_steer_in_the_same_invocation() {
             .output()
             .unwrap(),
     );
+    if late_exit {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let failure = loop {
+            let failure = db
+                .query_row(
+                    "SELECT start_failure FROM agent_sessions WHERE id=?1",
+                    [&session],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .unwrap();
+            if let Some(failure) = failure {
+                break Some(failure);
+            }
+            if Instant::now() >= deadline {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        fs::write(home.join("tui-release-term"), "").unwrap();
+        assert_eq!(
+            failure.as_deref(),
+            Some("Antigravity took too long to exit for its wake")
+        );
+    }
     let (same_session, _, wake_thread, same_invocation) = wait(Some(pid));
     assert_eq!(
         (same_session, same_invocation),
@@ -1383,6 +1419,7 @@ fn an_idle_antigravity_chat_takes_its_named_steer_in_the_same_invocation() {
     success(&page);
     let page: Value = serde_json::from_slice(&page.stdout).unwrap();
     assert_eq!(page["pending"], 0);
+    assert!(page["waiting"].is_null());
     assert!(page["items"].as_array().unwrap().iter().any(|item| {
         item["steer"]["text"] == "Wake with PELICAN" && item["delivered_at"].is_number()
     }));

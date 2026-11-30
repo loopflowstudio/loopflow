@@ -153,9 +153,10 @@ holders keep their original behavior until their conversations end.
 
 Revision 3 adds `child`, `cycle` and `retire`. A cycle sends SIGTERM,
 waits for the child, then reopens the slave device and starts the replacement
-at the current size. A child that stays alive past the grace period keeps
-running and the cycle returns an error. If the replacement cannot start,
-the terminal ends with a failure. The same ring, byte positions and readers
+at the current size. After ten seconds the holder returns an error. When
+the signalled child eventually exits, the holder records a failed exit so
+the Machine can recover. If the replacement cannot start, the terminal
+also ends with a failure. The same ring, byte positions and readers
 carry on through a successful cycle. The replacement launcher takes up a
 new AgentProcess attachment and hands off its own exit record.
 

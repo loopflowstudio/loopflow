@@ -32,12 +32,14 @@ fn shell(session: Option<&LfSessionId>, request: &str, script: &str) -> Start {
     Start {
         session: session.cloned(),
         request: request.into(),
-        argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
-        cwd: "/".into(),
-        env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+        launch: crate::terminal_holder::wire::Launch {
+            argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+            cwd: "/".into(),
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            placement: None,
+        },
         rows: 24,
         cols: 80,
-        placement: None,
     }
 }
 
@@ -151,10 +153,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     use crate::session_record::{
         CaptureHandoff, SessionCaptureSpec, SessionGraphMembership, SessionRecorder,
     };
-    use crate::terminal_holder::{
-        client::Client,
-        wire::{Frame, Launch},
-    };
+    use crate::terminal_holder::{client::Client, wire::Frame};
     use crate::transport::{receive_reply, send, wire::Reply};
     use loopflow_model::durable::TaskId;
     use loopflow_storage::work::task::NewTask;
@@ -223,6 +222,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         r#"trap 'exit 0' TERM; stty raw -echo; tty > "$TTY_OUT"; printf 'first-ready\r\n'; read line"#,
     );
     start
+        .launch
         .env
         .push(("TTY_OUT".into(), first_tty.display().to_string()));
     let terminal = registry.start(start).unwrap();
@@ -282,20 +282,11 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         r#"tty > "$TTY_OUT"; printf 'size: %s\n' "$(stty size)"; read line; printf 'got: %s\n' "$line"; kill -KILL "$$""#,
     );
     child
+        .launch
         .env
         .push(("TTY_OUT".into(), second_tty.display().to_string()));
-    let crate::terminal_holder::client::CycleOutcome::Started(next) = registry
-        .cycle(
-            &terminal,
-            pid,
-            Launch {
-                argv: child.argv,
-                cwd: child.cwd,
-                env: child.env,
-                placement: child.placement,
-            },
-        )
-        .unwrap()
+    let crate::terminal_holder::client::CycleOutcome::Started(next) =
+        registry.cycle(&terminal, pid, child.launch).unwrap()
     else {
         panic!("the idle child did not cycle");
     };
@@ -397,9 +388,11 @@ fn held_children_get_ghostty_identity_and_default_terminal_colors() {
             r#"printf 'program=%s version=%s colors=%s:%s\n' "$TERM_PROGRAM" "${TERM_PROGRAM_VERSION-unset}" "$TERM" "$COLORTERM"; read line"#,
         );
         start
+            .launch
             .env
             .push(("TERM_PROGRAM_VERSION".into(), "old-version".into()));
         start
+            .launch
             .env
             .extend(caller.into_iter().map(|(k, v)| (k.into(), v.into())));
         let terminal = registry.start(start).unwrap();
@@ -430,6 +423,7 @@ read line
 printf 'reply:%s\r\n' "$line""#;
         let mut start = shell(None, &interruption.replace(' ', "-"), script);
         start
+            .launch
             .env
             .push(("PASTE_END".into(), end.display().to_string()));
         let terminal = registry.start(start).unwrap();

@@ -950,13 +950,15 @@ impl SqliteStore {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let owned: Option<bool> = tx
             .query_row(
-                "SELECT NOT ?5 OR EXISTS(SELECT 1 FROM session_activity act
-                WHERE act.session_id=s.id AND act.agent_process_id=s.agent_process_id
-                  AND act.yielded=1 AND (s.provider IS NOT 'agy' OR act.open_tools=0))
-             FROM agent_sessions s
-             JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
-             WHERE s.id=?1 AND s.agent_process_id=?2 AND a.capability=?3
-               AND (?4 IS NULL OR s.provider_thread=?4) AND s.agent_ended_at IS NULL",
+                &format!(
+                    "SELECT NOT ?5 OR EXISTS(SELECT 1 FROM session_activity act
+                        WHERE act.session_id=s.id AND act.agent_process_id=s.agent_process_id
+                          AND {IDLE_ACTIVITY})
+                     FROM agent_sessions s
+                     JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
+                     WHERE s.id=?1 AND s.agent_process_id=?2 AND a.capability=?3
+                       AND (?4 IS NULL OR s.provider_thread=?4) AND s.agent_ended_at IS NULL"
+                ),
                 params![
                     adapter.session,
                     adapter.agent_process_id,

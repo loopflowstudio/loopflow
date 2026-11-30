@@ -1,45 +1,41 @@
-at: 09bbab28854f28cb2658b52ccbf62572286709e9
+at: b4d236dccdec66cf43d1884fe25709e55e01c86b
 first:
   - path: docs/sessions.md
-    why: What steering shows and when a Session wakes
+    why: When steers wake conversations and what the sender sees
   - path: scratch/agy-probe.md
-    why: Real terminal probes and slow replacement checks
-  - path: rust/loopflow-execution/src/harness/native_session.rs
-    why: Armed chat replacement in the same invocation
-  - path: rust/loopflow-execution/src/os_process/foreground.rs
-    why: Foreground interruption after the wake sends SIGTERM
-  - path: rust/loopflow-execution/src/harness/antigravity.rs
-    why: Chat wake deadlines and inline hook input
-  - path: rust/loopflow-execution/src/terminal_holder/wire.rs
-    why: Holder reports an armed cycle across server restarts
-  - path: rust/loopflow-execution/src/terminal_holder.rs
-    why: One replacement stays armed through both deadlines
-  - path: rust/loopflow-execution/src/transport/registry.rs
-    why: The relay combines holder status and draft readiness
+    why: Observed delivery times and terminal behavior
   - path: rust/loopflow-execution/src/engine/steer.rs
-    why: One readiness reading for receipts and pending steers
+    why: How the Machine describes each recipient
   - path: rust/loopflow-storage/src/sqlite/steers.rs
-    why: Indexed retry receipts and idempotent delivery confirmation
-  - path: rust/loopflow-execution/src/machine/wire.rs
-    why: Session page and receipt operations
+    why: Which steers apply, wake, and remain claimed
   - path: rust/loopflow/src/server/wake.rs
-    why: Wake dispatch leaves an armed cycle's claims alone
-  - path: rust/loopflow/src/lf/commands/session.rs
-    why: CLI receipts and pending reasons with offline reads
+    why: How the watcher delivers each pending steer
+  - path: rust/loopflow/src/server/boundary.rs
+    why: Turn boundaries update drafts and wake idle Sessions
+  - path: rust/loopflow/src/server/service.rs
+    why: The resume command shared by recovery and steering
+  - path: rust/loopflow-execution/src/terminal_holder/wire.rs
+    why: Child launches and holder replies during a replacement
+  - path: rust/loopflow-execution/src/transport/registry.rs
+    why: Combines relay input with the holder's cycle state
+  - path: rust/loopflow-execution/src/terminal_holder.rs
+    why: Keeps the PTY through both replacement deadlines
+  - path: rust/loopflow-execution/src/harness/antigravity.rs
+    why: Opening input, inline steers, and chat wake requests
+  - path: rust/loopflow-execution/src/harness/native_session.rs
+    why: Chat replacement in the same invocation
+  - path: rust/loopflow-execution/src/os_process/foreground.rs
+    why: Ctrl+C during provider shutdown
   - path: rust/loopflow-execution/src/harness/codex.rs
-    why: Private app-server for every Codex native client
-  - path: rust/loopflow/src/lf/commands/context.rs
-    why: Turn reports and Antigravity delivery confirmation
-  - path: rust/loopflow-definitions/src/builtins/page/runtime.js
-    why: Steer receipts on the review page
+    why: Direct chat access through its private app-server
+  - path: rust/loopflow/src/lf/commands/session.rs
+    why: CLI receipts and pending reasons
   - path: rust/loopflow/tests/session_launch_contract.rs
     why: CLI wake coverage including SIGTERM, Ctrl+C and SIGKILL
   - path: rust/loopflow-execution/src/terminal_holder/tests.rs
-    why: Late exit and SIGKILL with the reader attached
-  - path: swift/Loopflow/Services/ServerProtocol.swift
-    why: Swift decoding of the Session's steer page
+    why: Late exits with the original reader attached
 hide:
   - path: tests/fixtures/dto/server_schema.json
     why: Generated from the Rust wire definitions
-  - path: scratch/concept-review.page.html
-    why: Source for the compiled concept review
+  - path: scratch/concept-review.html
+    why: Compiled from the review page source

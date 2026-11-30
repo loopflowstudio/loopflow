@@ -487,6 +487,7 @@ mod tests {
                     store.resolve_history_input("missing-capture"),
                     Err(crate::StoreError::NotFound)
                 ));
+                store.wake_revisions().unwrap();
                 store.idle_conversation_candidates(None).unwrap();
                 store.idle_conversation_candidates(Some("viewed")).unwrap();
                 assert!(store.has_undelivered_named_steers("viewed").unwrap());

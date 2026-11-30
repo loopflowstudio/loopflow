@@ -194,7 +194,7 @@ impl SteerDeliveryContext<'_> {
     }
 
     fn idle_delivery(self, idle: &steer::IdleConversation, named: bool) -> Delivery<'static> {
-        if !idle.wakes_for(named) {
+        if idle.chat && !named {
             return Delivery::NextChatTurn;
         }
         let Self::Server(terminals) = self else {

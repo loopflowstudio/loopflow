@@ -34,7 +34,8 @@ use super::wire::{
 };
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
-use loopflow_execution::transport::registry::Registry;
+use loopflow_execution::terminal_holder::wire::Launch;
+use loopflow_execution::transport::registry::{Registry, Start as TerminalStart};
 
 /// How long a connection has to send its first message.
 pub(super) const FIRST_MESSAGE: Duration = Duration::from_secs(5);
@@ -129,7 +130,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Carrier for Messages<S> {
 pub(super) struct LocalAuthority {
     pub(super) remote: mpsc::Sender<Control>,
     pub(super) loopback: Result<Arc<super::loopback::Handle>, String>,
-    waker: super::wake::Waker,
 }
 
 /// Connections to this server and from it to other Machines.
@@ -289,10 +289,10 @@ pub(super) async fn run() -> Result<()> {
             None
         }
     };
+    super::recovery::start(terminals.clone());
     let local_authority = LocalAuthority {
         remote: remote_control,
         loopback: loopback_handle,
-        waker: super::recovery::start(terminals.clone()),
     };
     let remote = super::remote::manage(
         super::mobile::configured(),
@@ -1068,15 +1068,17 @@ pub(super) async fn session<C: Carrier>(
                 None,
                 _,
             ) => {
-                let start = loopflow_execution::transport::registry::Start {
+                let start = TerminalStart {
                     session,
                     request,
-                    argv,
-                    cwd,
-                    env,
+                    launch: Launch {
+                        argv,
+                        cwd,
+                        env,
+                        placement,
+                    },
                     rows,
                     cols,
-                    placement,
                 };
                 let (request_id, outgoing, terminals, uploaded_reservation) = (
                     id.clone(),
@@ -1441,7 +1443,7 @@ async fn reserve_answer(
 async fn start_held(
     id: String,
     terminals: Option<Arc<Registry>>,
-    start: Result<loopflow_execution::transport::registry::Start, Error>,
+    start: Result<TerminalStart, Error>,
 ) -> ServerMessage {
     let Some(terminals) = terminals else {
         return ServerMessage::error(Some(id), no_held_terminals());
@@ -1480,7 +1482,32 @@ pub(super) fn continuing(
     rows: u16,
     cols: u16,
     agent: Option<String>,
-) -> Result<loopflow_execution::transport::registry::Start, Error> {
+) -> Result<TerminalStart, Error> {
+    let launch = resume_launch(&session, agent, None)?;
+    Ok(TerminalStart {
+        session: Some(session),
+        request,
+        launch,
+        rows,
+        cols,
+    })
+}
+
+/// Only server-initiated recovery forwards its request ID to the child.
+/// The resume uses it to count automatic starts separately from a person's.
+pub(super) fn recovery_launch(
+    session: &loopflow_model::id::LfSessionId,
+    request: &str,
+) -> anyhow::Result<Launch> {
+    resume_launch(session, None, Some(request))
+        .map_err(|error| anyhow::anyhow!("{}", error.message))
+}
+
+fn resume_launch(
+    session: &loopflow_model::id::LfSessionId,
+    agent: Option<String>,
+    recovery_request: Option<&str>,
+) -> Result<Launch, Error> {
     let registry = loopflow_execution::store::read_existing_registry()
         .map_err(unavailable)?
         .ok_or_else(|| {
@@ -1518,20 +1545,15 @@ pub(super) fn continuing(
     if let Some(agent) = agent {
         argv.extend(["--agent".into(), agent]);
     }
-    argv.extend([
-        "session".into(),
-        "resume".into(),
-        "--".into(),
-        session.to_string(),
-    ]);
-    Ok(loopflow_execution::transport::registry::Start {
+    argv.extend(["session".into(), "resume".into()]);
+    if let Some(request) = recovery_request {
+        argv.extend(["--request-id".into(), request.into()]);
+    }
+    argv.extend(["--".into(), session.to_string()]);
+    Ok(Launch {
         argv,
         cwd,
-        session: Some(session),
-        request,
         env,
-        rows,
-        cols,
         placement: None,
     })
 }
@@ -2114,8 +2136,8 @@ async fn request(
     let trace_id = loopflow_model::id::TraceId::default();
     let answer = match operation {
         Operation::Server(ServerOperation::SessionBoundary(boundary)) => {
-            let waker = local_authority.map(|local| local.waker).unwrap_or_default();
-            Answer::read(session_boundary(boundary, reservation.clone(), waker).await)
+            let local_terminals = local_authority.and(terminals);
+            Answer::read(session_boundary(boundary, reservation.clone(), local_terminals).await)
         }
         operation => {
             operate(
@@ -2483,16 +2505,16 @@ async fn with_machine_store(
 async fn session_boundary(
     boundary: super::wire::SessionBoundary,
     reservation: Arc<Reservation>,
-    waker: super::wake::Waker,
+    terminals: Option<Arc<Registry>>,
 ) -> Result<serde_json::Value, Error> {
-    let terminals = waker.0.clone();
+    let at_boundary = terminals.clone();
     let (answer, after) = tokio::task::spawn_blocking(move || {
         let _held = reservation;
         loopflow_execution::journal::request::isolate(|| {
             let path = loopflow_execution::store::default_db_path();
             anyhow::ensure!(path.exists(), "Machine registry is absent");
             let store = loopflow_execution::store::open_sqlite(&path)?;
-            super::boundary::answer_with(&store, &boundary, terminals.as_deref())
+            super::boundary::answer_with(&store, &boundary, at_boundary.as_deref())
         })
     })
     .await
@@ -2500,7 +2522,9 @@ async fn session_boundary(
     .map_err(unavailable)?;
     if let Some(after) = after {
         tokio::task::spawn_blocking(move || {
-            loopflow_execution::journal::request::isolate(|| super::boundary::after(after, waker))
+            loopflow_execution::journal::request::isolate(|| {
+                super::boundary::after(after, terminals)
+            })
         });
     }
     serde_json::to_value(answer).map_err(unavailable)
@@ -2913,7 +2937,6 @@ mod tests {
             super::LocalAuthority {
                 remote: remote_control,
                 loopback: Ok(loopback_handle),
-                waker: crate::server::wake::Waker::default(),
             },
             Arc::new(Tickets::default()),
             Arc::new(Subscriptions::default()),
@@ -4732,20 +4755,21 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-            assert_eq!(std::path::Path::new(&start.argv[0]), binary);
+            let launch = start.launch;
+            assert_eq!(std::path::Path::new(&launch.argv[0]), binary);
             assert_eq!(
-                start.argv[1..],
+                launch.argv[1..],
                 ["session", "resume", "--", session.id.as_str()]
             );
-            assert_eq!(start.cwd, session.cwd);
+            assert_eq!(launch.cwd, session.cwd);
             assert_eq!(start.session.as_ref(), Some(&session.id));
             assert_eq!(
                 (start.request.as_str(), start.rows, start.cols),
                 ("phone-continue", 40, 60)
             );
-            assert!(start.env.iter().any(|(name, value)| name == "LF_HOME"
+            assert!(launch.env.iter().any(|(name, value)| name == "LF_HOME"
                 && std::path::Path::new(value) == loopflow_execution::store::lf_home_dir()));
-            assert!(start
+            assert!(launch
                 .env
                 .iter()
                 .any(|(name, value)| name == "LF_BIN" && std::path::Path::new(value) == binary));

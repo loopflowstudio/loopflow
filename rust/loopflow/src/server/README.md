@@ -945,17 +945,17 @@ recorded endpoint for its provider. Codex uses its app-server in
 `agent_sessions.agent_endpoint`, Claude the inbox key in `agent_sessions.agent_inbox`, where
 `sessions/<pid>.json` beside the key names the socket and must still name the
 conversation. OpenCode and Pi use the socket their plugin or extension
-publishes in `agent_sessions.agent_socket`. One
-server thread waits on the store's change signal (`store::changes`) and reads
-the `task_updates` revision and the newest steer at start and whenever either
-moves. A work session wakes for applicable steers and Task updates. A chat
-wakes for a steer naming it or its Task when it is the primary conversation.
-Task updates, Wave steers and repository steers reach a chat in its hooks
-during a turn.
-One with no news is not connected to. A turn end checks
-its own conversation the same way. The steers are claimed as a hook claims
-them and stamped once the message is sent, so a failed send leaves a claim
-that lapses for the next boundary:
+publishes in `agent_sessions.agent_socket`.
+
+One server thread reads the `task_updates` revision and newest steer together
+at startup and on store changes. A work session wakes for applicable steers
+and Task updates. A chat wakes for a steer naming it, or its Task when it is
+the primary conversation. Task updates, Wave steers and repository steers
+reach a chat during its next turn.
+
+A turn end checks its own conversation for waiting input. The server
+connects only when there is news. Each provider takes claimed steers through
+its own endpoint. A failed delivery leaves the claim to lapse.
 
 - Claude: a message in its cross-session inbox, from `loopflow`, which Claude
   runs as the conversation's next turn. Claude launches that report turns set

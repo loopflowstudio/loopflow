@@ -31,6 +31,7 @@ fn record(
 pub mod served {
     use super::record;
     use crate::engine::{Error, ErrorCode};
+    use crate::terminal_holder::wire::Launch;
     use crate::transport::registry::{Registry, Start};
     use loopflow_model::id::TerminalId;
     use serde_json::json;
@@ -82,12 +83,14 @@ pub mod served {
                     .start(Start {
                         session: None,
                         request: format!("shell-{id}"),
-                        argv,
-                        cwd,
-                        env,
+                        launch: Launch {
+                            argv,
+                            cwd,
+                            env,
+                            placement: None,
+                        },
                         rows,
                         cols,
-                        placement: None,
                     })
                     // The shell may be running: repeating the start answers it.
                     .map_err(|failure| {

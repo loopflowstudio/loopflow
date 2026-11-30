@@ -16,7 +16,7 @@ use loopflow_model::id::TerminalId;
 
 use super::held::Source;
 use super::input::{self, PendingInput};
-use super::registry::StoreWork;
+use super::registry::{CycleReadiness, StoreWork};
 use super::wire::{CloseReason, Event, Incoming, Reply, Request, Tag};
 use super::{
     close_viewers, deliver, dimensions, end_viewers, lifetime, native, output, place_events,
@@ -210,15 +210,14 @@ impl Hosted {
         self.draft = self.draft.filter(|edited| *edited > at);
     }
 
-    pub fn has_draft(&self) -> bool {
-        self.draft.is_some() || self.pending_input.in_paste()
-    }
-
-    pub fn may_cycle(&self) -> bool {
-        self.exit.is_none()
-            && self.settling.is_none()
-            && !self.has_draft()
-            && self.pending_input.is_empty()
+    pub fn cycle_readiness(&self) -> CycleReadiness {
+        if self.draft.is_some() || self.pending_input.in_paste() {
+            CycleReadiness::Draft
+        } else if self.exit.is_none() && self.settling.is_none() && self.pending_input.is_empty() {
+            CycleReadiness::Ready
+        } else {
+            CycleReadiness::Unavailable
+        }
     }
 
     /// Record the provider's confirmed directory once the worker verified its

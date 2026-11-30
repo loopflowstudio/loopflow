@@ -34,93 +34,67 @@ const SEND_DEADLINE: Duration = Duration::from_secs(2);
 /// A provider's turn start loads nothing new; it answers once the turn exists.
 const TURN_START_DEADLINE: Duration = Duration::from_secs(15);
 
-/// Wakes a conversation immediately after a provider boundary.
-#[derive(Debug, Clone, Default)]
-pub(super) struct Waker(pub(super) Option<Arc<Registry>>);
-
-impl Waker {
-    pub(super) async fn after_boundary(&self, store: &SqliteStore, session: &str) -> Result<()> {
-        let store = store.clone();
-        let session = session.to_owned();
-        let terminals = self.0.clone();
-        loopflow_execution::journal::request::spawn_blocking(move || {
-            wake_idle(&store, Some(&session), terminals.as_deref());
-        })
-        .await?;
-        Ok(())
-    }
+/// Wake just the conversation whose hook made it reachable.
+pub(super) async fn after_boundary(
+    store: &SqliteStore,
+    session: String,
+    terminals: Option<Arc<Registry>>,
+) -> Result<()> {
+    let store = store.clone();
+    loopflow_execution::journal::request::spawn_blocking(move || {
+        wake_idle(&store, Some(&session), terminals.as_deref());
+    })
+    .await?;
+    Ok(())
 }
 
-/// The revisions this watcher last woke conversations for, and the held
-/// terminals it starts stopped Sessions in. Driven by `recovery`'s single
-/// store-watching thread.
+/// The last store revisions checked by recovery's store-watching thread.
 #[derive(Default)]
 pub(super) struct Watcher {
     seen: Option<(i64, i64)>,
     last_wake_pass: Option<SystemTime>,
-    terminals: Option<Arc<Registry>>,
 }
 
 impl Watcher {
-    pub(super) fn new(terminals: Option<Arc<Registry>>) -> (Self, Waker) {
-        let waker = Waker(terminals.clone());
-        let watcher = Self {
-            terminals,
-            ..Self::default()
-        };
-        (watcher, waker)
-    }
-
     /// The first reading and changes wake conversations. The periodic reading
     /// covers missed revisions and endpoints that became reachable during launch.
-    pub(super) fn read_with(&mut self, store: &SqliteStore) {
-        match store
-            .task_update_revision()
-            .and_then(|updates| Ok((updates, store.steer_revision()?)))
-        {
-            Ok(revision) => {
-                let moved = self.seen != Some(revision);
-                let now = SystemTime::now();
-                let due = self.last_wake_pass.is_none_or(|last| {
-                    !now.duration_since(last)
-                        .is_ok_and(|elapsed| elapsed < UNSIGNALLED)
-                });
-                if moved {
-                    self.seen = Some(revision);
-                    if let Some(terminals) = &self.terminals {
-                        let mut agents = loopflow_execution::agent::MachineAgents::default();
-                        start_stopped(
-                            store,
-                            |session| {
-                                loopflow_execution::ops::recovery::launch_failure(
-                                    store,
-                                    session,
-                                    &mut agents,
-                                )
-                            },
-                            |session, request| hold(terminals, session, request),
-                        );
-                    }
-                }
-                if moved || due {
-                    self.last_wake_pass = Some(now);
-                    wake_idle(store, None, self.terminals.as_deref());
-                }
-            }
+    pub(super) fn read(&mut self, store: &SqliteStore, terminals: Option<&Registry>) {
+        let revision = match store.wake_revisions() {
+            Ok(revision) => revision,
             Err(error) => {
                 tracing::warn!(%error, "steer and Task update revisions unread");
+                return;
             }
-        }
-    }
-
-    #[cfg(test)]
-    fn read(&mut self, path: &Path) {
-        if !path.exists() {
+        };
+        let moved = self.seen != Some(revision);
+        let now = SystemTime::now();
+        if !moved
+            && self.last_wake_pass.is_some_and(|last| {
+                now.duration_since(last)
+                    .is_ok_and(|elapsed| elapsed < UNSIGNALLED)
+            })
+        {
             return;
         }
-        if let Ok(store) = loopflow_execution::store::open_sqlite(path) {
-            self.read_with(&store);
+        if moved {
+            self.seen = Some(revision);
+            if let Some(terminals) = terminals {
+                let mut agents = loopflow_execution::agent::MachineAgents::default();
+                start_stopped(
+                    store,
+                    |session| {
+                        loopflow_execution::ops::recovery::launch_failure(
+                            store,
+                            session,
+                            &mut agents,
+                        )
+                    },
+                    |session, request| hold(terminals, session, request),
+                );
+            }
         }
+        self.last_wake_pass = Some(now);
+        wake_idle(store, None, terminals);
     }
 }
 
@@ -178,7 +152,9 @@ fn wake_idle(store: &SqliteStore, session: Option<&str>, terminals: Option<&Regi
     match steer::idle_conversations(store, session) {
         Ok(idle) => {
             for conversation in idle {
-                wake(store, &conversation, terminals);
+                if let Err(error) = wake(store, &conversation, terminals) {
+                    tracing::warn!(session = %conversation.adapter.session, error = %format!("{error:#}"), "idle conversation not woken; its steers wait for its next boundary");
+                }
             }
         }
         Err(error) => tracing::warn!(session, %error, "idle conversations unread"),
@@ -188,7 +164,11 @@ fn wake_idle(store: &SqliteStore, session: Option<&str>, terminals: Option<&Regi
 /// Deliver pending steers. A provider inbox takes them directly, while an
 /// Antigravity replacement takes them as its opening input and confirms them
 /// from its first PreInvocation.
-fn wake(store: &SqliteStore, conversation: &IdleConversation, terminals: Option<&Registry>) {
+fn wake(
+    store: &SqliteStore,
+    conversation: &IdleConversation,
+    terminals: Option<&Registry>,
+) -> Result<()> {
     let IdleConversation {
         adapter,
         thread,
@@ -198,79 +178,66 @@ fn wake(store: &SqliteStore, conversation: &IdleConversation, terminals: Option<
         chat,
     } = conversation;
     let session = &adapter.session;
-    let outcome = (|| -> Result<()> {
-        let named = if *chat {
-            store.has_undelivered_named_steers(session)?
-        } else {
-            loopflow_execution::harness::task_updates::write(store, session)?;
-            if !store.has_undelivered_steers(session)? {
-                return Ok(());
-            }
-            false
-        };
-        if !conversation.wakes_for(named) {
-            return Ok(());
-        }
-        if let IdleReach::Terminal(terminal) = reach {
+    let pending = if *chat {
+        store.has_undelivered_named_steers(session)?
+    } else {
+        loopflow_execution::harness::task_updates::write(store, session)?;
+        store.has_undelivered_steers(session)?
+    };
+    if !pending {
+        return Ok(());
+    }
+
+    // Connect before claiming, so an unreachable conversation keeps its
+    // news for its next boundary. Antigravity's launcher claims its own input.
+    let (thread, reach) = match (reach, thread.as_deref()) {
+        (IdleReach::Terminal(terminal), _) => {
             if let Some(terminals) = terminals {
-                cycle(store, conversation, terminals, terminal, *pid)?;
+                cycle(store, adapter, terminals, terminal, *pid)?;
             }
             return Ok(());
         }
-        if let IdleReach::AntigravityChat(socket) = reach {
+        (IdleReach::AntigravityChat(socket), _) => {
             let mut stream = open_socket(socket)?;
             stream.shutdown(std::net::Shutdown::Write)?;
             return read_turn_start(&mut stream, &["started", "cycling"]);
         }
-        // Connect before claiming, so an unreachable conversation keeps its
-        // news for its next boundary.
-        let Some(thread) = thread.as_deref() else {
-            return Ok(());
-        };
-        let reach = match reach {
-            IdleReach::Inbox(Inbox::Claude(key)) => match open_inbox(key, thread)? {
-                Some((socket, token)) => Reach::Claude(socket, token),
-                None => return Ok(()),
-            },
-            IdleReach::Codex(endpoint) => Reach::Codex(endpoint),
-            IdleReach::Inbox(Inbox::Socket(socket)) => Reach::Socket(open_socket(socket)?),
-            IdleReach::Terminal(_) | IdleReach::AntigravityChat(_) => {
-                unreachable!("terminal wakes return above")
-            }
-        };
-        let steers = if *chat {
-            steer::claim_chat_wake(store, cwd, adapter, Some(thread))?
-        } else {
-            steer::claim(store, cwd, adapter, thread, steer::NativeBoundary::Turn)?
-        };
-        let Some(steers) = steers else {
-            return Ok(());
-        };
-        match reach {
-            Reach::Claude(mut socket, token) => {
-                send_inbox(&mut socket, &token, thread, &steers.text)?
-            }
-            Reach::Codex(endpoint) => start_codex_turn(endpoint, thread, &steers.text)?,
-            Reach::Socket(mut socket) => start_extension_turn(&mut socket, thread, &steers.text)?,
+        (IdleReach::Inbox(Inbox::Claude(key)), Some(thread)) => {
+            let Some((socket, token)) = open_inbox(key, thread)? else {
+                return Ok(());
+            };
+            (thread, Reach::Claude(socket, token))
         }
-        store.record_woken(adapter)?;
-        steer::delivered(store, session, &steers);
-        Ok(())
-    })();
-    if let Err(error) = outcome {
-        tracing::warn!(session, error = %format!("{error:#}"), "idle conversation not woken; its steers wait for its next boundary");
+        (IdleReach::Inbox(Inbox::Socket(socket)), Some(thread)) => {
+            (thread, Reach::Socket(open_socket(socket)?))
+        }
+        (IdleReach::Codex(endpoint), Some(thread)) => (thread, Reach::Codex(endpoint)),
+        (_, None) => return Ok(()),
+    };
+    let steers = if *chat {
+        steer::claim_chat_wake(store, cwd, adapter, Some(thread))?
+    } else {
+        steer::claim(store, cwd, adapter, thread, steer::NativeBoundary::Turn)?
+    };
+    let Some(steers) = steers else { return Ok(()) };
+    match reach {
+        Reach::Claude(mut socket, token) => send_inbox(&mut socket, &token, thread, &steers.text)?,
+        Reach::Codex(endpoint) => start_codex_turn(endpoint, thread, &steers.text)?,
+        Reach::Socket(mut socket) => start_extension_turn(&mut socket, thread, &steers.text)?,
     }
+    store.record_woken(adapter)?;
+    steer::delivered(store, session, &steers);
+    Ok(())
 }
 
 fn cycle(
     store: &SqliteStore,
-    conversation: &IdleConversation,
+    adapter: &steer::SteerAdapter,
     terminals: &Registry,
     terminal: &loopflow_model::id::TerminalId,
     pid: u32,
 ) -> Result<()> {
-    use loopflow_execution::terminal_holder::{client::CycleOutcome, wire::Launch};
-    let adapter = &conversation.adapter;
+    use loopflow_execution::terminal_holder::client::CycleOutcome;
     if terminals.cycle_readiness(terminal, pid)? != CycleReadiness::Ready {
         return Ok(());
     }
@@ -281,30 +248,16 @@ fn cycle(
             loopflow_execution::ops::recovery::RECOVER_REQUEST,
             uuid::Uuid::new_v4()
         );
-        let mut start = super::service::continuing(session.clone(), request.clone(), 0, 0, None)
-            .map_err(|error| anyhow!("{}", error.message))?;
-        let Some((steers, claimed_at)) = steer::claim_launch(store, &start.cwd, adapter, true)?
+        let mut launch = super::service::recovery_launch(&session, &request)?;
+        let Some((steers, claimed_at)) = steer::claim_launch(store, &launch.cwd, adapter, true)?
         else {
             return Ok(CycleOutcome::Skipped);
         };
-        let target = start.argv.len() - 2;
-        start
-            .argv
-            .splice(target..target, ["--request-id".into(), request]);
-        start.env.push((
+        launch.env.push((
             steer::WAKE_STEERS_ENV.into(),
             serde_json::to_string(&steers)?,
         ));
-        let replacement = terminals.cycle(
-            terminal,
-            pid,
-            Launch {
-                argv: start.argv,
-                cwd: start.cwd,
-                env: start.env,
-                placement: start.placement,
-            },
-        )?;
+        let replacement = terminals.cycle(terminal, pid, launch)?;
         if replacement == CycleOutcome::Skipped {
             if let Err(error) =
                 store.release_launch_steers(&adapter.session, &steers.steers, claimed_at)
@@ -951,28 +904,31 @@ mod tests {
         std::thread::spawn(move || serve(&served, build, move || ready.send(()).unwrap()));
         listening.recv_timeout(Duration::from_secs(10)).unwrap();
         let registry = Registry::open(build).unwrap();
+        let argv = match case {
+            HeldWake::OpenPaste => vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "stty raw -echo; printf ready; exec cat".into(),
+            ],
+            HeldWake::SlowExit => vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "trap 'while [ ! -e release ]; do sleep 0.02; done; exit 0' TERM; printf ready; read line".into(),
+            ],
+            HeldWake::Ready => vec!["/bin/sleep".into(), "25".into()],
+        };
         let terminal = registry
             .start(Start {
                 session: Some(session.as_str().into()),
                 request: "agy-wake".into(),
-                argv: match case {
-                    HeldWake::OpenPaste => vec![
-                        "/bin/sh".into(),
-                        "-c".into(),
-                        "stty raw -echo; printf ready; exec cat".into(),
-                    ],
-                    HeldWake::SlowExit => vec![
-                        "/bin/sh".into(),
-                        "-c".into(),
-                        "trap 'while [ ! -e release ]; do sleep 0.02; done; exit 0' TERM; printf ready; read line".into(),
-                    ],
-                    HeldWake::Ready => vec!["/bin/sleep".into(), "25".into()],
+                launch: loopflow_execution::terminal_holder::wire::Launch {
+                    argv,
+                    cwd: fixture.home.path().into(),
+                    env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+                    placement: None,
                 },
-                cwd: fixture.home.path().into(),
-                env: vec![("PATH".into(), "/usr/bin:/bin".into())],
                 rows: 24,
                 cols: 80,
-                placement: None,
             })
             .unwrap();
         let child = Client::connect(&place).unwrap().list().unwrap().remove(0);
@@ -1494,12 +1450,11 @@ mod tests {
         // News lands while no server runs; a new server process carries over
         // nothing but the store, and its first reading delivers it.
         fixture.comment(&fixture.store, "c-1", "PR: https://example.test/pr/1");
-        let path = fixture.store_path();
-        Watcher::default().read(&path);
+        let restarted = loopflow_execution::store::open_sqlite(&fixture.store_path()).unwrap();
+        Watcher::default().read(&restarted, None);
         let content = received(&listener)[1]["message"]["content"].to_string();
         assert!(content.contains("pr/1"));
         // News after the restart wakes it too.
-        let restarted = loopflow_execution::store::open_sqlite(&path).unwrap();
         fixture.stop(&restarted, &inbox);
         fixture.comment(&restarted, "c-2", "PR: https://example.test/pr/2");
         wake_idle(&restarted, None, None);
@@ -1513,8 +1468,7 @@ mod tests {
         let (listener, _) = fixture.idle_claude();
         listener.set_nonblocking(true).unwrap();
         let mut watcher = Watcher::default();
-        let path = fixture.store_path();
-        watcher.read(&path);
+        watcher.read(&fixture.store, None);
         // Another Task's Graph moves.
         fixture
             .store
@@ -1526,7 +1480,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        watcher.read(&path);
+        watcher.read(&fixture.store, None);
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock,
@@ -1557,9 +1511,8 @@ mod tests {
             &[("implement", Some("succeeded")), ("gate", None)],
             None,
         );
-        let path = fixture.store_path();
         let mut watcher = Watcher::default();
-        watcher.read(&path);
+        watcher.read(&fixture.store, None);
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
@@ -1568,7 +1521,7 @@ mod tests {
         store
             .finish_run(RunOwner::GraphRun, &run, 20, Some(1), Some("lint failed"))
             .unwrap();
-        watcher.read(&path);
+        watcher.read(&fixture.store, None);
         let content = received(&listener)[1]["message"]["content"].to_string();
         assert!(content.contains(&format!("Run feature ({run}) · failed")));
         assert!(content.contains("lint failed"));

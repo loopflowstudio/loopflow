@@ -5,6 +5,7 @@
 
 use loopflow_execution::process::attachment;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
@@ -13,6 +14,7 @@ use crate::server::wire::{BoundaryMoment, SessionBoundary, SessionBoundaryAnswer
 use loopflow_execution::context_block::ContextDelivery;
 use loopflow_execution::steer::NativeBoundary;
 use loopflow_execution::store::SharedStore;
+use loopflow_execution::transport::registry::Registry;
 use loopflow_storage::sqlite::SqliteStore;
 
 /// How long a pending Session move waits after its Stop is answered: the hook
@@ -53,7 +55,7 @@ pub(super) fn answer(
 pub(super) fn answer_with(
     store: &SqliteStore,
     boundary: &SessionBoundary,
-    terminals: Option<&loopflow_execution::transport::registry::Registry>,
+    terminals: Option<&Registry>,
 ) -> Result<(SessionBoundaryAnswer, Option<After>)> {
     let received = std::time::Instant::now();
     let SessionBoundary {
@@ -207,7 +209,7 @@ pub(super) fn answer_with(
 
 /// Run what a boundary left, after its answer. Blocking; failures are logged,
 /// since no one waits for them.
-pub(super) fn after(after: After, waker: super::wake::Waker) {
+pub(super) fn after(after: After, terminals: Option<Arc<Registry>>) {
     let session = match &after {
         After::TurnEnd(ended) => ended.session.clone(),
         After::Reachable(session) => Some(session.clone()),
@@ -217,8 +219,10 @@ pub(super) fn after(after: After, waker: super::wake::Waker) {
             return Ok(());
         };
         match after {
-            After::TurnEnd(ended) => turn_end(std::sync::Arc::new(store), ended, waker).await,
-            After::Reachable(session) => waker.after_boundary(&store.sqlite, &session).await,
+            After::TurnEnd(ended) => turn_end(Arc::new(store), ended, terminals).await,
+            After::Reachable(session) => {
+                super::wake::after_boundary(&store.sqlite, session, terminals).await
+            }
         }
     });
     if let Err(error) = ran {
@@ -229,7 +233,11 @@ pub(super) fn after(after: After, waker: super::wake::Waker) {
 /// Record a Codex Session's turns, refresh the Session's planning, wake it
 /// with any Task update its turn missed, then continue it on a pending move's
 /// agent.
-async fn turn_end(store: SharedStore, ended: TurnEnd, waker: super::wake::Waker) -> Result<()> {
+async fn turn_end(
+    store: SharedStore,
+    ended: TurnEnd,
+    terminals: Option<Arc<Registry>>,
+) -> Result<()> {
     if let (Some(session), Some((endpoint, thread))) = (&ended.session, &ended.codex) {
         record_codex_turns(&store.sqlite, session, thread, endpoint).await;
     }
@@ -247,7 +255,7 @@ async fn turn_end(store: SharedStore, ended: TurnEnd, waker: super::wake::Waker)
         return Ok(());
     };
     // The turn ended: an update that arrived during it goes out now.
-    waker.after_boundary(&store.sqlite, &session).await?;
+    super::wake::after_boundary(&store.sqlite, session.clone(), terminals).await?;
     if store.sqlite.pending_session_move(&session)?.is_none() {
         return Ok(());
     }

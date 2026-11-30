@@ -52,9 +52,9 @@ pub enum CycleReadiness {
     Unavailable,
 }
 
-enum CycleTarget {
-    Held { place: Place, input: CycleReadiness },
-    Unavailable,
+struct CycleTarget {
+    place: Place,
+    input: CycleReadiness,
 }
 
 /// How long a caller waits for the relay to inspect an idle prompt.
@@ -97,14 +97,9 @@ impl Meta {
 pub struct Start {
     pub session: Option<LfSessionId>,
     pub request: String,
-    pub argv: Vec<String>,
-    pub cwd: PathBuf,
-    /// The caller's whole environment.
-    pub env: Vec<(String, String)>,
+    pub launch: wire::Launch,
     pub rows: u16,
     pub cols: u16,
-    /// The Desktop pane the caller's terminal was validated as.
-    pub placement: Option<String>,
 }
 
 /// The revision of what follows the entrance's answer: the viewer protocol
@@ -297,7 +292,7 @@ enum Command {
         unsettled: Vec<Unsettled>,
     },
     ResetDraft(TerminalId, u32, Instant),
-    CycleTarget(TerminalId, u32, mpsc::Sender<CycleTarget>),
+    CycleTarget(TerminalId, u32, mpsc::Sender<Option<CycleTarget>>),
     /// Worker confirmed the exec'd provider is live so its configured directory
     /// can be reported.
     DirectoryConfirmed(TerminalId, PathBuf),
@@ -496,7 +491,7 @@ impl Registry {
 
     /// Is this child already being replaced, or can it cycle without dropping input?
     pub fn cycle_readiness(&self, terminal: &TerminalId, pid: u32) -> Result<CycleReadiness> {
-        let CycleTarget::Held { place, input } = self.cycle_target(terminal, pid)? else {
+        let Some(CycleTarget { place, input }) = self.cycle_target(terminal, pid)? else {
             return Ok(CycleReadiness::Unavailable);
         };
         // Only the holder knows that SIGTERM has been sent, including across a
@@ -510,7 +505,7 @@ impl Registry {
         })
     }
 
-    fn cycle_target(&self, terminal: &TerminalId, pid: u32) -> Result<CycleTarget> {
+    fn cycle_target(&self, terminal: &TerminalId, pid: u32) -> Result<Option<CycleTarget>> {
         let (reply, target) = mpsc::channel();
         self.send(Command::CycleTarget(terminal.clone(), pid, reply))?;
         target
@@ -526,10 +521,10 @@ impl Registry {
         pid: u32,
         launch: wire::Launch,
     ) -> Result<CycleOutcome> {
-        let CycleTarget::Held {
+        let Some(CycleTarget {
             place,
             input: CycleReadiness::Ready,
-        } = self.cycle_target(terminal, pid)?
+        }) = self.cycle_target(terminal, pid)?
         else {
             return Ok(CycleOutcome::Skipped);
         };
@@ -600,17 +595,7 @@ impl Registry {
         let request = wire::Start {
             terminal: terminal.to_string(),
             request: start.request.clone(),
-            launch: held_launch(
-                wire::Launch {
-                    argv: start.argv,
-                    cwd: start.cwd,
-                    env: start.env,
-                    placement: start.placement,
-                },
-                &terminal,
-                holder.pid,
-                &meta.control_key,
-            ),
+            launch: held_launch(start.launch, &terminal, holder.pid, &meta.control_key),
             rows,
             cols,
         };
@@ -1207,18 +1192,9 @@ fn run(
                         && entry.child.pid() == pid
                         && !entry.child.drained()
                 })
-                .map_or(CycleTarget::Unavailable, |entry| {
-                    let input = if entry.hosted.may_cycle() {
-                        CycleReadiness::Ready
-                    } else if entry.hosted.has_draft() {
-                        CycleReadiness::Draft
-                    } else {
-                        CycleReadiness::Unavailable
-                    };
-                    CycleTarget::Held {
-                        place: entry.place.clone(),
-                        input,
-                    }
+                .map(|entry| CycleTarget {
+                    place: entry.place.clone(),
+                    input: entry.hosted.cycle_readiness(),
                 });
             let _ = reply.send(target);
         }

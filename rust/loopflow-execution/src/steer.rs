@@ -292,13 +292,6 @@ pub fn sessions_to_start(
         .collect())
 }
 
-impl IdleConversation {
-    /// Chats wake only when the steer names their conversation.
-    pub fn wakes_for(&self, named: bool) -> bool {
-        !self.chat || named
-    }
-}
-
 /// Publication is local; Session claims and receipts never enter planning sync.
 pub async fn save_steer(
     store: &crate::store::SharedStore,

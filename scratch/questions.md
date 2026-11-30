@@ -60,3 +60,6 @@ Assumptions taken while nobody was in the conversation; each is reversible.
   Any exit after SIGTERM opens the steer except Ctrl+C or a lost
   attachment, as in the holder. A `/exit` typed in the same instant as a wake
   reopens into the steer.
+- **Registry callers.** This pass treats the unpublished Rust registry's
+  start type as internal to the workspace. The holder's JSON is the
+  compatibility surface for processes already running.

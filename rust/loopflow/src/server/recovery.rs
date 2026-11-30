@@ -32,14 +32,13 @@ const ENDING: Duration = Duration::from_secs(1);
 
 /// Start the Machine's single store-watching thread for recovery and steer/Task
 /// update wakes. It runs as long as the server.
-pub(super) fn start(terminals: Option<Arc<Registry>>) -> super::wake::Waker {
+pub(super) fn start(terminals: Option<Arc<Registry>>) {
     let path = loopflow_execution::store::default_db_path();
     let changes = loopflow_storage::changes::StoreChanges::watch(&path);
-    let (wake, waker) = super::wake::Watcher::new(terminals.clone());
     let spawned = std::thread::Builder::new()
         .name("recovery-wake".into())
         .spawn(move || {
-            loopflow_execution::journal::request::isolate(|| watch(path, changes, terminals, wake));
+            loopflow_execution::journal::request::isolate(|| watch(path, changes, terminals));
         });
     if let Err(error) = spawned {
         tracing::warn!(
@@ -47,16 +46,15 @@ pub(super) fn start(terminals: Option<Arc<Registry>>) -> super::wake::Waker {
             "Task conversations that die stay down until resumed and Task updates wait for the next turn"
         );
     }
-    waker
 }
 
 fn watch(
     path: std::path::PathBuf,
     mut changes: loopflow_storage::changes::StoreChanges,
     terminals: Option<Arc<Registry>>,
-    mut wake: super::wake::Watcher,
 ) {
     let mut recovery = Watcher::default();
+    let mut wake = super::wake::Watcher::default();
     loop {
         if path.exists() {
             match loopflow_execution::store::open_sqlite(&path) {
@@ -64,7 +62,7 @@ fn watch(
                     if let Some(terminals) = terminals.as_deref() {
                         recovery.read_with(&store, terminals);
                     }
-                    wake.read_with(&store);
+                    wake.read(&store, terminals.as_deref());
                 }
                 Err(error) => {
                     tracing::warn!(%error, "recovery/wake watcher has no store");
@@ -154,21 +152,14 @@ impl Watcher {
                 || terminals.pending_terminal(session, None).is_some()
         };
         let start = |conversation: &TaskConversation, request: String| {
-            let mut start = super::service::continuing(
-                conversation.session.clone(),
-                request.clone(),
-                0,
-                0,
-                None,
-            )
-            .map_err(|error| anyhow::anyhow!("{}", error.message))?;
-            // The resume reads who started it from its request, not from an
-            // environment the agent's own shells would inherit.
-            let target = start.argv.len() - 2;
-            start
-                .argv
-                .splice(target..target, ["--request-id".to_string(), request]);
-            terminals.start(start)?;
+            let launch = super::service::recovery_launch(&conversation.session, &request)?;
+            terminals.start(loopflow_execution::transport::registry::Start {
+                session: Some(conversation.session.clone()),
+                request,
+                launch,
+                rows: 0,
+                cols: 0,
+            })?;
             pace(store, conversation);
             Ok(())
         };
@@ -724,15 +715,20 @@ mod tests {
                     request,
                     format!("recover:{}:{}:1", fixture.session, fixture.agent)
                 );
-                let start = crate::server::service::continuing(
-                    conversation.session.clone(),
-                    request,
-                    0,
-                    0,
-                    None,
-                )
-                .map_err(|error| anyhow::anyhow!("{}", error.message))?;
-                started_cwds.borrow_mut().push(start.cwd);
+                let launch =
+                    crate::server::service::recovery_launch(&conversation.session, &request)?;
+                assert_eq!(
+                    &launch.argv[1..],
+                    [
+                        "session",
+                        "resume",
+                        "--request-id",
+                        &request,
+                        "--",
+                        conversation.session.as_str()
+                    ]
+                );
+                started_cwds.borrow_mut().push(launch.cwd);
                 Ok(())
             },
         )
@@ -745,15 +741,9 @@ mod tests {
             "UPDATE agent_sessions SET cwd=?2 WHERE id=?1",
             params![fixture.session.as_str(), retired.to_str().unwrap()],
         );
-        let start = crate::server::service::continuing(
-            fixture.session.clone(),
-            "recover-retired".into(),
-            0,
-            0,
-            None,
-        )
-        .unwrap();
-        assert_eq!(start.cwd, fixture.repo.path().canonicalize().unwrap());
+        let launch =
+            crate::server::service::recovery_launch(&fixture.session, "recover-retired").unwrap();
+        assert_eq!(launch.cwd, fixture.repo.path().canonicalize().unwrap());
 
         // Without a local checkout row for the Task, recovery leaves it down.
         fixture.execute(

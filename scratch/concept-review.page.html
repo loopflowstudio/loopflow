@@ -1,15 +1,18 @@
 <h1>Concept Review: Multi-Machine Swift Clients, Peer Deadlines &amp; Two-Machine Tests</h1>
 
-<p><strong>Area:</strong> Desktop and phone clients across two Machines, the client/server/peer deadline hierarchy, and the <code>macOS on main</code> test split (<code>rust/loopflow/src/server/{peers,service,subscriptions}.rs</code>, <code>rust/loopflow-execution/src/machine/{client,ssh}.rs</code>, <code>rust/loopflow-execution/src/ops/plan_hub.rs</code>, <code>rust/loopflow/src/lf/commands/{waves,write}.rs</code>, <code>swift/Loopflow/Services/ServerLink.swift</code>, <code>swift/LoopflowMobile/*</code>, <code>swift/LoopflowiOS/{MachineConnectionView,TerminalView,README.md}</code>, <code>swift/LoopflowTests/{TwoMachines,RemoteTaskWorkspaceTests,MobileRemoteTaskWorkspaceTests}.swift</code>, <code>scripts/{macos_inputs,test_ios,check_swift_multiplatform_boundaries}.py</code>, <code>.github/workflows/macos.yml</code>, <code>rust/loopflow/src/server/README.md</code>). Taken as a post-implementation review of the whole branch at <code>5d4716950c</code> against base <code>b41658a271</code>, because LOO-1134 changed all three layers while fixing the red Simulator checks.</p>
+<p><strong>Area:</strong> Desktop and phone clients across two Machines, the client/server/peer deadline hierarchy, and the <code>macOS on main</code> test split (<code>rust/loopflow/src/server/{peers,service,subscriptions,README.md}</code>, <code>rust/loopflow-execution/src/machine/{client,ssh}.rs</code>, <code>rust/loopflow-execution/src/ops/plan_hub.rs</code>, <code>rust/loopflow/src/lf/commands/{waves,write}.rs</code>, <code>rust/loopflow/tests/machine_commands.rs</code>, <code>swift/Loopflow/Services/ServerLink.swift</code>, <code>swift/LoopflowMac/Services/ServerClient.swift</code>, <code>swift/LoopflowMobile/*</code>, <code>swift/LoopflowiOS/{MachineConnectionView,TerminalView,TaskWorkspaceView,README.md}</code>, <code>swift/LoopflowTests/{TwoMachines,RemoteTaskWorkspaceTests,MobileRemoteTaskWorkspaceTests,ServerClientTests}.swift</code>, <code>scripts/{macos_inputs,test_ios,check_swift_multiplatform_boundaries}.py</code>, <code>.github/workflows/macos.yml</code>). Reviewed as the whole branch at <code>d8027f9838</code> against base <code>b41658a271</code>, because LOO-1134 reshaped all three layers while fixing the red Simulator checks.</p>
 
 <p><strong>Already built and committed on this branch:</strong></p>
 <ul>
   <li><code>5e1f583a16</code> extracted the phone client core into <code>LoopflowMobile</code>, deleted <code>scripts/ios_fixture_host.py</code> and the Simulator copy of <code>RemoteTaskWorkspaceTests</code>, moved phone two-Machine tests onto macOS on the shared <code>TwoMachines</code> fixture, dropped the duplicate <code>lf</code> build from <code>loopflow-ui-test</code>, aligned phone reads on <code>ServerLink.readDeadline</code> (60 s), and left served writes without a client deadline.</li>
   <li><code>19664e46c7</code>, <code>014aab6031</code>, and <code>a0dcf0649b</code> ran both phone journeys through <code>TerminalLink</code> over an injected <code>TerminalCarrier</code> with a 10 s owner-attach bound.</li>
   <li><code>49605c4c10</code>, <code>a99d5f74f5</code>, and <code>587cebdd45</code> split peer waits by read vs. effect: routed reads, terminal attaches (<code>session.attach</code>, <code>task.shell.attach</code>), watch opens (<code>PeerSubscription::open</code>), and bulk peer fetches (<code>Connection::fetch_peer</code>) stop at 45 s (<code>READ_TIME</code>) and name the stalled Machine before apps' 60 s limit; saves and terminal starts/closes keep 120 s (<code>ANSWER</code>) and classify a lost reply as <code>OutcomeUnknown</code>; deadlines travel per exchange instead of mutating pooled connections; macOS <code>EINVAL</code> when setting a write timeout on a closed SSH socket maps to <code>BrokenPipe</code> so warm pooled reads reconnect after a peer restart.</li>
-  <li><code>39c587729d</code> wired <strong>Try again</strong> on <code>.notStarted</code> to <code>link.open()</code> instead of <code>link.start()</code> and kept the first shell auto-start available after a missing-checkout refusal.</li>
   <li><code>0523ccb581</code> added <code>machine/client.rs</code> and <code>machine/ssh.rs</code> to <code>_SWIFT_TEST_INPUTS</code> in <code>scripts/macos_inputs.py</code>.</li>
+  <li><code>39c587729d</code> and <code>6b6ab0e5b6</code> wired <strong>Try again</strong> on <code>.notStarted</code> to <code>link.open()</code> and kept first-shell auto-start armed until <code>client.attach</code> or <code>client.start</code> confirms, so both missing checkouts and transient disconnects during the first Shell start recover via <strong>Try again</strong> / <strong>Reconnect</strong> while a shell that ran (or exited immediately, or moved to another Machine) asks for <strong>New shell</strong>.</li>
+  <li><code>48fcb2441b</code> added <code>Connection::{query_until, request_until}</code> (plus <code>test-support</code> <code>request_with_id</code>), moving <code>plan_hub.rs</code>, <code>waves.rs</code>, <code>write.rs</code>, and <code>machine_commands.rs</code> off <code>PeerPool</code>'s <code>request_as</code> / <code>RequestError</code>, and tightened <code>PeerSubscription::open</code>'s inner 10 s <code>HANDSHAKE</code> error to name the Machine and missed welcome.</li>
 </ul>
+
+<p><strong>Still waiting for a decision:</strong> nothing blocks LOO-1134 from moving to <code>ship-review</code>. Two cleanups remain open and are currently deferred as follow-up Tasks in <code>scratch/plan.md</code>: moving iOS WebSocket transport out of <code>LoopflowMobile</code> (the one remaining concept mismatch) and retaining both servers' <code>logs/lf.log</code> when a two-Machine test fails.</p>
 
 <section>
   <h2>Do the domain concepts and code concepts line up?</h2>
@@ -25,21 +28,21 @@
     <tbody>
       <tr>
         <td><strong>One phone transport &amp; platform-free <code>LoopflowMobile</code></strong><br><code>LoopflowMobile</code> holds the platform-free phone client shared by the iOS app and macOS tests; iOS Tailscale WebSockets, Simulator messages, and Keychain live in <code>LoopflowiOS</code>.</td>
-        <td><code>RemoteMobileClient</code> takes <code>savedMachine</code> (a dummy <code>https://laptop.invalid</code> URL in tests), <code>endpoint: ServerEndpoint</code>, and <code>openTerminal: (URL, String) -&gt; any TerminalCarrier</code>. <code>MachineSocket</code> and <code>ServerEndpoint.machine(_:)</code> remain in <code>LoopflowMobile/MachineConnection.swift</code>.</td>
+        <td><code>RemoteMobileClient</code> takes <code>savedMachine</code> (carrying a dummy <code>https://laptop.invalid</code> or <code>ws://fixture.invalid</code> URL in tests), <code>endpoint: ServerEndpoint</code>, and <code>openTerminal: (URL, String) -&gt; any TerminalCarrier</code>. <code>MachineSocket</code> and <code>ServerEndpoint.machine(_:)</code> remain in <code>LoopflowMobile/MachineConnection.swift</code>.</td>
         <td><strong>No</strong></td>
-        <td><strong>Biggest remaining mismatch.</strong> One Machine connection is split across two injection seams with a stray <code>URL</code> tests discard; the platform-free target still carries <code>#if targetEnvironment(simulator)</code> and hardcoded <code>platform: "ios"</code>; and <code>UnixTerminalCarrier.open</code> duplicates the <code>attach</code>→<code>bridged</code> handshake without <code>MachineSocket.terminal</code>'s 10 s bound or <code>ServerError</code> decoding.</td>
+        <td><strong>Only remaining concept mismatch.</strong> One Machine connection is split across two injection seams with a placeholder <code>URL</code> tests discard; the platform-free target still carries <code>#if targetEnvironment(simulator)</code> and hardcoded <code>platform: "ios"</code>; and <code>UnixTerminalCarrier.open</code> duplicates the <code>attach</code>→<code>bridged</code> handshake without <code>MachineSocket.terminal</code>'s 10 s bound or <code>ServerError</code> decoding.</td>
       </tr>
       <tr>
-        <td><strong>Phone terminal first-open &amp; recovery</strong><br>Opening a Session attaches or offers <em>Start it</em>; opening a fresh Shell starts once, and after an exit or Task move offers <em>New shell</em>. If the first Shell open fails before starting (no checkout yet, or a peer outage), <em>Try again</em> or <em>Reconnect</em> still starts it once the Machine answers.</td>
-        <td><code>TerminalLink</code> + <code>RemoteAttachment</code> + <code>TerminalView.swift</code>. <code>TerminalLink.begin()</code> clears <code>startsShell = false</code> before calling <code>client.start</code>, then restores <code>startsShell = firstShell</code> only in the <code>.notStarted</code> catch branch.</td>
-        <td><strong>No</strong></td>
-        <td><strong>Counterexample on transient outage:</strong> if the phone's very first Shell open fails during <code>task.shell.start</code> because the peer is offline or drops the pipe, <code>startsShell</code> is already <code>false</code>. When the peer returns and the person taps <strong>Reconnect</strong>, <code>link.open()</code> sees no shell and flips to <em>"This shell has ended. [New shell]"</em> for a shell that never ran.</td>
+        <td><strong>Phone terminal first-open &amp; recovery</strong><br>Opening a Session attaches or offers <em>Start it</em>; opening a fresh Shell starts once, and after an exit or Task move offers <em>New shell</em>. If the first Shell open fails before starting (no checkout yet, or a dropped connection during start), <em>Try again</em> or <em>Reconnect</em> attaches if it started or starts it once if not.</td>
+        <td><code>TerminalLink</code> (<code>startsShell</code> clears only after <code>client.attach</code> or <code>client.start</code> confirms), <code>RemoteAttachment</code>, <code>TerminalView.swift</code>.</td>
+        <td><strong>Yes</strong></td>
+        <td>Aligned. Normal first open, missing checkout, dropped first start, immediate exit after start, and Task move all follow one rule.</td>
       </tr>
       <tr>
-        <td><strong>Read-like vs. effectful peer waits</strong><br>Any routed read, terminal attach, watch open, or bulk fetch names a stalled peer within 45 s (before apps' 60 s limit); saves and terminal starts/closes wait 120 s and report a lost reply as outcome unknown. CLI callers with a tight budget bound one peer call with a single deadline.</td>
-        <td><code>PeerPool::{query, attach, terminal, save}</code>, <code>PeerSubscription::open</code>, <code>Connection::fetch_peer</code>, <code>ServerLink.readDeadline</code>, and <code>Connection::{open_on, query, request, request_as}</code>.</td>
-        <td><strong>No</strong></td>
-        <td>Server routing and app deadlines now align. The mismatch is on <code>Connection</code>'s API for single-use bounded callers (<code>plan_hub.rs</code>, <code>waves.rs</code>, <code>write.rs</code>): <code>open_on(..., until)</code> drops <code>until</code> after the 10 s welcome, so bounded callers cannot call <code>query</code>/<code>request</code> and must import <code>ErrorCode</code> + <code>RequestError</code> (a retry enum for <code>PeerPool</code>) and call 5-arg <code>request_as(..., None, None, code, until).map_err(RequestError::into_error)</code>.</td>
+        <td><strong>Read-like vs. effectful peer waits &amp; single-use CLI bounds</strong><br>Routed reads, terminal attaches, watch opens, and bulk fetches name a stalled peer within 45 s (before apps' 60 s limit); handshakes fail in 10 s naming a missed welcome; saves and terminal starts/closes wait 120 s on the server with no app deadline and report a lost reply as outcome unknown. Single-use CLI callers carry one deadline per exchange.</td>
+        <td><code>PeerPool::{query, attach, terminal, save}</code>, <code>PeerSubscription::open</code>, <code>Connection::{open_on, query_until, request_until, fetch_peer}</code>, <code>ServerLink.readDeadline</code>.</td>
+        <td><strong>Yes</strong></td>
+        <td>Aligned. <code>RequestError</code> and <code>request_as</code> stay scoped to <code>PeerPool</code> retry plumbing; macOS <code>EINVAL</code> on closed SSH socket writes maps to <code>BrokenPipe</code> so warm pooled reads recover after a peer restart.</td>
       </tr>
       <tr>
         <td><strong>Two-Machine test harness (Desktop &amp; phone)</strong><br>One native macOS harness boots two real <code>lf</code> servers over stand-in SSH so Desktop and phone exercise the same routing in <code>swift-test</code> without running Rust servers inside an iOS Simulator.</td>
@@ -60,25 +63,30 @@
 <section>
   <h2>Biggest remaining mismatch: iOS WebSocket transport inside <code>LoopflowMobile</code></h2>
 
-  <p>Extracting <code>LoopflowMobile</code> got both phone two-Machine journeys off the Simulator and onto macOS, and <code>19664e46c7</code> ran them through the real <code>TerminalLink</code>. What stayed behind is a split transport seam:</p>
+  <p>Extracting <code>LoopflowMobile</code> got both phone two-Machine journeys off the Simulator and onto macOS, and <code>19664e46c7</code> ran them through the real <code>TerminalLink</code>. One split seam stayed behind:</p>
 
   <ol>
-    <li><strong>Two transport seams + a placeholder URL:</strong> <code>RemoteMobileClient</code> takes <code>savedMachine</code>, <code>endpoint: ServerEndpoint</code>, and <code>openTerminal: (URL, String) -&gt; any TerminalCarrier</code>. Only <code>MachineSocket.terminal(endpoint:ticket:)</code> uses the <code>URL</code>; tests invent <code>https://laptop.invalid</code> and ignore the first argument.</li>
-    <li><strong>iOS code inside the platform-free target:</strong> <code>MachineSocket</code> and <code>ServerEndpoint.machine(_:)</code> still live in <code>swift/LoopflowMobile/MachineConnection.swift</code>, leaving <code>#if targetEnvironment(simulator)</code> and <code>platform: "ios"</code> inside the multiplatform library.</li>
-    <li><strong>Divergent terminal handshake in tests:</strong> <code>UnixTerminalCarrier.open</code> reimplements <code>attach</code>→<code>bridged</code> without <code>MachineSocket.terminal</code>'s 10 s timeout or <code>ServerError</code> decoding.</li>
-    <li><strong>Counterexample check (why <code>TerminalCarrier</code> stays distinct from <code>ServerCarrier</code>):</strong> Over WebSocket, admission (<code>attach</code>→<code>bridged</code>) uses text frames while terminal I/O uses binary frames; over Unix sockets, pre-bridge reads must read 1 byte at a time until <code>\n</code> so a buffered reader never consumes the terminal's first bytes. Keeping <code>TerminalCarrier</code> separate is right; the simplification is dropping <code>URL</code> from <code>openTerminal</code> and moving <code>MachineSocket</code> + <code>ServerEndpoint.machine(_:)</code> back into <code>LoopflowiOS</code>.</li>
+    <li><strong>Two transport seams + a placeholder URL:</strong> <code>RemoteMobileClient</code> takes <code>savedMachine</code>, <code>endpoint: ServerEndpoint</code>, and <code>openTerminal: (URL, String) -&gt; any TerminalCarrier</code>. Only <code>MachineSocket.terminal(endpoint:ticket:)</code> uses the <code>URL</code>; tests invent <code>https://laptop.invalid</code> (and <code>ws://fixture.invalid</code> in <code>TaskFeedTests.swift</code>) and discard the first argument.</li>
+    <li><strong>iOS transport inside the platform-free target:</strong> <code>MachineSocket</code> and <code>ServerEndpoint.machine(_:)</code> still live in <code>swift/LoopflowMobile/MachineConnection.swift</code>, leaving <code>#if targetEnvironment(simulator)</code> and <code>platform: "ios"</code> inside the multiplatform target.</li>
+    <li><strong>Divergent terminal handshake in tests:</strong> <code>UnixTerminalCarrier.open</code> reimplements <code>attach</code>→<code>bridged</code> without <code>MachineSocket.terminal</code>'s 10 s timeout or <code>ServerError</code> decoding, so a refused or stalled terminal bridge behaves differently in macOS tests than on the phone.</li>
+    <li><strong>Counterexample check (why <code>TerminalCarrier</code> stays distinct from <code>ServerCarrier</code>):</strong> Over WebSocket, admission (<code>attach</code>→<code>bridged</code>) uses text frames while terminal I/O uses binary frames; over Unix sockets, pre-bridge reads must read 1 byte at a time until <code>\n</code> so a buffered reader never swallows the terminal's first bytes. Keeping <code>TerminalCarrier</code> separate is right; the simplification is dropping <code>URL</code> from <code>openTerminal</code> and moving <code>MachineSocket</code> + <code>ServerEndpoint.machine(_:)</code> back into <code>LoopflowiOS</code>.</li>
   </ol>
 
-  <lf-file path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="19-37"></lf-file>
+  <lf-diff path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="19-48">
+    <lf-note line="24">URL is only here so MachineSocket.terminal fits as a default; tests discard it.</lf-note>
+    <lf-note line="39">Hardcoding .machine(endpoint) ties LoopflowMobile directly to the iOS WebSocket transport.</lf-note>
+  </lf-diff>
   <lf-file path="swift/LoopflowMobile/MachineConnection.swift" lines="138-187"></lf-file>
-  <lf-file path="swift/LoopflowTests/MobileRemoteTaskWorkspaceTests.swift" lines="165-180"></lf-file>
+  <lf-diff path="swift/LoopflowTests/MobileRemoteTaskWorkspaceTests.swift" lines="172-192">
+    <lf-note line="187">Placeholder address invented only because RemoteMobileClient couples SavedMachine to its terminal opener.</lf-note>
+  </lf-diff>
 
   <lf-component name="before-after">
     <div slot="before">
-      <h4>Current (<code>5d4716950c</code>)</h4>
+      <h4>Current (<code>d8027f9838</code>)</h4>
       <ul>
         <li><code>LoopflowMobile/MachineConnection.swift</code> owns <code>MachineSocket</code>, <code>#if targetEnvironment(simulator)</code>, and <code>ServerEndpoint.machine(_:)</code> with <code>platform: "ios"</code></li>
-        <li><code>RemoteMobileClient</code> takes <code>openTerminal: (URL, String) -&gt; any TerminalCarrier</code>; tests pass <code>https://laptop.invalid</code> and drop the <code>URL</code></li>
+        <li><code>RemoteMobileClient</code> takes <code>openTerminal: (URL, String) -&gt; any TerminalCarrier</code>; tests pass <code>https://laptop.invalid</code> and ignore the <code>URL</code></li>
         <li><code>UnixTerminalCarrier.open</code> has no 10 s handshake bound and turns a server <code>Error</code> into a raw string</li>
       </ul>
     </div>
@@ -86,7 +94,7 @@
       <h4>Recommended (move back to <code>LoopflowiOS</code>)</h4>
       <ul>
         <li><code>LoopflowMobile</code> stays platform-free: <code>SavedMachine</code>, <code>TerminalCarrier</code>, <code>machineConnectionMessage</code>, and <code>RemoteMobileClient</code> with <code>openTerminal: (String) async throws -&gt; any TerminalCarrier</code></li>
-        <li><code>LoopflowiOS</code> owns <code>MachineSocket</code>, <code>ServerEndpoint.machine(_:)</code>, and the Simulator 403 copy; <code>MachineConnectionView</code> passes endpoint + terminal opener</li>
+        <li><code>LoopflowiOS</code> owns <code>MachineSocket</code>, <code>ServerEndpoint.machine(_:)</code>, the Simulator 403 copy, and the convenience <code>init(savedMachine:)</code> / <code>connect(endpoint:replacing:)</code> entry points</li>
         <li><code>UnixTerminalCarrier.open</code> applies the same 10 s handshake bound and decodes <code>ServerError</code></li>
       </ul>
     </div>
@@ -94,67 +102,39 @@
 </section>
 
 <section>
-  <h2>Two smaller mismatches introduced on this branch</h2>
-
-  <h3>1. <code>TerminalLink.begin()</code> drops first-shell auto-start on a transient outage</h3>
-  <p>Walk the failure path: a person opens <strong>Shell</strong> on a new Task running on <code>mini</code>. <code>task.shell.attach</code> answers <code>SessionNotRunning</code>, so <code>open()</code> calls <code>begin()</code>. Line 152 sets <code>startsShell = false</code> before <code>client.start</code> runs. If <code>mini</code> is unreachable or disconnects during <code>task.shell.start</code>, the catch branch leaves <code>startsShell == false</code> and shows <strong>Disconnected [Reconnect]</strong>. When <code>mini</code> comes back and the person taps <strong>Reconnect</strong> (<code>link.open()</code>), <code>mini</code> has no shell, <code>startsShell</code> is <code>false</code>, and the screen says <strong>This shell has ended [New shell]</strong> even though no shell ever started.</p>
-  <p>Moving <code>startsShell = false</code> to right after <code>try await client.start(...)</code> succeeds (after the <code>opening == generation</code> guard) deletes <code>firstShell</code> and its special-case restore on <code>.notStarted</code>, stops any loop if a started shell exits before attach, and handles both missing checkouts and transient outages with one rule: <em>a fresh shell stops auto-starting only once a shell has attached or started</em>. Because <code>task.shell.start</code> is idempotent by <code>shellID</code>, an uncertain first start followed by <strong>Reconnect</strong> attaches if the shell did start and starts it once if it did not.</p>
-
-  <lf-file path="swift/LoopflowMobile/TerminalLink.swift" lines="149-175"></lf-file>
-
-  <h3>2. <code>Connection::request_as</code> leaks <code>PeerPool</code> retry plumbing into single-use callers</h3>
-  <p>Removing mutable <code>Connection.until</code> in <code>a99d5f74f5</code> fixed stale deadlines on pooled connections, but left <code>Connection::open_on(machine, sender, until)</code> using <code>until</code> only for the 10 s welcome while <code>query()</code> and <code>request()</code> ignore it. Every single-use bounded caller (<code>plan_hub.rs</code>, <code>waves.rs</code>, <code>write.rs</code>, and two tests in <code>machine_commands.rs</code>) now imports <code>ErrorCode</code> and <code>RequestError</code> (an enum that exists only for <code>PeerPool</code>'s reconnect-on-disconnect retry) to call 5-argument <code>request_as(..., None, None, code, until).map_err(RequestError::into_error)</code>.</p>
-  <p>Adding <code>query_until(op, until)</code> and <code>request_until(op, until)</code> on <code>Connection</code> returning <code>anyhow::Result&lt;Response&gt;</code> (with <code>query</code>/<code>request</code> delegating with <code>None</code>) keeps <code>request_as</code> and <code>RequestError</code> scoped to <code>PeerPool</code> and removes the boilerplate from all four callers.</p>
-
-  <lf-diff path="rust/loopflow/src/lf/commands/waves.rs" lines="976-996">
-    <lf-note line="985">Single-use callers do not retry on RequestError::Disconnected and do not override sender or request_id; they only need a bounded query or request.</lf-note>
-  </lf-diff>
-</section>
-
-<section>
   <h2>Findings</h2>
 
-  <lf-component name="decision" id="f1" title="Clear startsShell only after client.start succeeds in TerminalLink.begin()" recommendation="Fix here">
-    <p><strong>This work (4-line simplification).</strong> In <code>swift/LoopflowMobile/TerminalLink.swift:151-164</code>, remove <code>firstShell</code> and move <code>startsShell = false</code> to right after <code>try await client.start(...)</code> succeeds and passes <code>guard opening == generation</code>. Both <code>.notStarted</code> and transient peer outages on the first Shell open then keep auto-start armed for <strong>Try again</strong> / <strong>Reconnect</strong>, while a shell that starts and exits immediately still transitions to <code>.ended</code>.</p>
+  <lf-component name="decision" id="f1" title="Move MachineSocket and ServerEndpoint.machine(_:) back into LoopflowiOS and drop URL from openTerminal" recommendation="File Task">
+    <p><strong>Separate outcome (deferred in <code>scratch/plan.md</code>).</strong> Move <code>MachineSocket</code> and <code>ServerEndpoint.machine(_:)</code> into <code>swift/LoopflowiOS/</code>, change <code>RemoteMobileClient</code>'s terminal opener to <code>(String) async throws -&gt; any TerminalCarrier</code> (dropping <code>https://laptop.invalid</code> from tests and <code>#if targetEnvironment(simulator)</code> / <code>platform: "ios"</code> from <code>LoopflowMobile</code>), and give <code>UnixTerminalCarrier.open</code> the 10 s handshake bound and <code>ServerError</code> decoding. One file move and two call sites; nothing user-facing changes once shipped.</p>
   </lf-component>
 
-  <lf-component name="decision" id="f2" title="Add Connection::query_until and request_until so single-use callers stop calling request_as" recommendation="Fix here">
-    <p><strong>This work (small cleanup).</strong> Add <code>query_until</code> and <code>request_until</code> on <code>Connection</code> in <code>rust/loopflow-execution/src/machine/client.rs</code> returning <code>anyhow::Result&lt;Response&gt;</code>, and switch <code>plan_hub.rs</code>, <code>waves.rs</code>, <code>write.rs</code>, and <code>machine_commands.rs</code> back off 5-arg <code>request_as</code> + <code>RequestError::into_error</code>. Also tighten <code>PeerSubscription::open</code>'s inner 10 s <code>HANDSHAKE</code> timeout message so a stalled peer welcome says it missed the 10 s handshake instead of raw <code>"deadline has elapsed"</code>.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="f3" title="Move MachineSocket and ServerEndpoint.machine(_:) back into LoopflowiOS and drop URL from openTerminal" recommendation="File Task">
-    <p><strong>Separate outcome (currently deferred in <code>scratch/plan.md</code>).</strong> Move <code>MachineSocket</code> and <code>ServerEndpoint.machine(_:)</code> into <code>swift/LoopflowiOS/</code>, change <code>RemoteMobileClient</code>'s terminal opener to <code>(String) async throws -&gt; any TerminalCarrier</code> (dropping <code>https://laptop.invalid</code> from tests and <code>#if targetEnvironment(simulator)</code> / <code>platform: "ios"</code> from <code>LoopflowMobile</code>), and give <code>UnixTerminalCarrier.open</code> the 10 s handshake bound and <code>ServerError</code> decoding. One file move and two call sites.</p>
-  </lf-component>
-
-  <lf-component name="decision" id="f4" title="Keep both servers' logs/lf.log when a two-Machine test fails" recommendation="File Task">
-    <p><strong>Separate outcome (currently deferred in <code>scratch/plan.md</code>).</strong> <code>swift/LoopflowTests/TwoMachines.swift:12</code> deletes <code>world.root</code> in <code>defer { world.remove() }</code> even when a test throws, erasing <code>local/logs/lf.log</code> and <code>remote/store/logs/lf.log</code> before <code>.github/workflows/macos.yml</code> uploads <code>$RUNNER_TEMP/swift-tests</code>. Copy both logs into an env-named directory on failure (~30 lines + one env var in <code>macos.yml</code>).</p>
+  <lf-component name="decision" id="f2" title="Keep both servers' logs/lf.log when a two-Machine test fails" recommendation="File Task">
+    <p><strong>Separate outcome (deferred in <code>scratch/plan.md</code>).</strong> <code>swift/LoopflowTests/TwoMachines.swift:12</code> deletes <code>world.root</code> in <code>defer { world.remove() }</code> even when a test throws, erasing <code>local/logs/lf.log</code> and <code>remote/store/logs/lf.log</code> before <code>.github/workflows/macos.yml</code> uploads <code>$RUNNER_TEMP/swift-tests</code>. Copy both logs into an env-named directory on failure (~30 lines + one env var in <code>macos.yml</code>).</p>
+    <lf-diff path="swift/LoopflowTests/TwoMachines.swift" lines="8-21">
+      <lf-note line="12">Runs unconditionally on failure, discarding both servers' logs before CI uploads the test bundle.</lf-note>
+    </lf-diff>
   </lf-component>
 </section>
 
 <section>
   <h2>Questions</h2>
 
-  <div data-choice="q1" data-label="1. Keep MachineSocket move as a follow-up Task or pull into LOO-1134?">
-    <p><strong>1.</strong> The shared phone library (<code>LoopflowMobile</code>) still holds the iOS Tailscale WebSocket code and Simulator check, which forces tests to pass a placeholder address. Today's plan leaves that move for a follow-up Task. Where should it land?</p>
-    <button data-value="1a">1a. File a follow-up Task and ship LOO-1134 once the small fixes above land (Recommended)</button>
-    <button data-value="1b">1b. Move it into LoopflowiOS in this branch before landing LOO-1134</button>
-    <button data-value="1c">1c. Keep it in LoopflowMobile as is</button>
+  <div data-choice="q1" data-label="1. File the iOS transport cleanup as a follow-up Task or do it in LOO-1134?">
+    <p><strong>1.</strong> The shared phone client library still carries the iOS Tailscale WebSocket code and Simulator check, which forces macOS tests to pass a placeholder address and maintain a slightly different terminal handshake. Today's plan leaves that cleanup for a follow-up Task so LOO-1134 can move straight to ship-review. What should happen?</p>
+    <button data-value="1a">1a. Ship LOO-1134 as is and file a follow-up Task for the cleanup (Recommended)</button>
+    <button data-value="1b">1b. Move the iOS WebSocket code out of the shared library before shipping LOO-1134</button>
+    <button data-value="1c">1c. Leave it in the shared library as is</button>
   </div>
 
-  <div data-choice="q2" data-label="2. Reconnect after a failed first Shell open">
-    <p><strong>2.</strong> On the phone, if the very first time you open a Task's <strong>Shell</strong> fails because the other Machine is temporarily offline, and you tap <strong>Reconnect</strong> once it comes back, what should happen? Today tapping <strong>Reconnect</strong> shows <em>"This shell has ended"</em> and makes you tap <strong>New shell</strong> even though no shell ever started.</p>
-    <button data-value="2a">2a. Start the shell automatically on Reconnect, same as after Not started (Recommended)</button>
-    <button data-value="2b">2b. Keep showing "This shell has ended" and require New shell</button>
+  <div data-choice="q2" data-label="2. Keep both servers' logs when a two-Machine CI test fails?">
+    <p><strong>2.</strong> When a two-Machine test fails in CI, both temporary servers' logs are deleted before CI uploads its failure bundle, making future timeouts harder to diagnose. Where should saving those logs land?</p>
+    <button data-value="2a">2a. File a follow-up Task and keep LOO-1134 focused on shipping (Recommended)</button>
+    <button data-value="2b">2b. Save both server logs on failure inside LOO-1134</button>
+    <button data-value="2c">2c. Drop it — test output alone is enough</button>
   </div>
 
-  <div data-choice="q3" data-label="3. Clean up bounded CLI peer calls in this branch?">
-    <p><strong>3.</strong> Should we replace the 5-argument <code>request_as</code> calls this branch introduced in <code>waves.rs</code>, <code>write.rs</code>, and <code>plan_hub.rs</code> with <code>query_until</code> / <code>request_until</code> before ship-review, or leave that for later?</p>
-    <button data-value="3a">3a. Clean up with query_until / request_until in this branch (Recommended)</button>
-    <button data-value="3b">3b. Leave request_as as is and ship LOO-1134 now</button>
-  </div>
-
-  <div data-question="q4" data-label="4. Anything else to change or defer before ship-review?">
-    <p><strong>4.</strong> Any other boundaries or behavior in this area you want adjusted before LOO-1134 moves to ship-review?</p>
+  <div data-question="q3" data-label="3. Anything else to adjust before ship-review?">
+    <p><strong>3.</strong> Any other behavior or boundary in this area you want changed before LOO-1134 moves to <code>ship-review</code>?</p>
     <textarea placeholder="Notes or direction…"></textarea>
   </div>
 </section>

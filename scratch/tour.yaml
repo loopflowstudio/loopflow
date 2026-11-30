@@ -1,27 +1,29 @@
-at: 48fcb2441ba22729d2ed9a98a45716342e4183b9
+at: 7981c3538627f6d354527bbdce11a93027876ff0
 first:
   - path: swift/LoopflowiOS/README.md
-    why: The phone workspace and its retry behavior
+    why: What the phone shows during outages and moves
   - path: rust/loopflow/src/server/README.md
-    why: Deadlines for routed reads, terminal effects and handshakes
-  - path: swift/LoopflowMobile/RemoteMobileClient.swift
-    why: The remote workspace client shared by app and tests
-  - path: swift/LoopflowMobile/TerminalLink.swift
-    why: Reconnect retries the first shell start until confirmed
-  - path: rust/loopflow-execution/src/machine/client.rs
-    why: Machine calls carry deadlines through requests and ticketed transfers
+    why: Read, write and handshake deadlines
   - path: rust/loopflow/src/server/peers.rs
-    why: Peer deadlines, retry decisions and missing welcome diagnostics
-  - path: swift/LoopflowTests/MobileRemoteTaskWorkspaceTests.swift
-    why: The phone opens every view and recovers the shell
-  - path: rust/loopflow/tests/machine_commands.rs
-    why: Routed workspace reads and save receipts survive peer restarts
+    why: Which peer requests expire or retry
+  - path: rust/loopflow-execution/src/machine/client.rs
+    why: SSH reads and transfers share the request deadline
+  - path: swift/Loopflow/Services/ServerLink.swift
+    why: Client reads expire and writes await confirmation
+  - path: swift/LoopflowMobile/RemoteMobileClient.swift
+    why: Phone requests and terminal attachments
+  - path: swift/LoopflowMobile/TerminalLink.swift
+    why: Reconnecting after an unconfirmed shell start
   - path: swift/LoopflowTests/TwoMachines.swift
-    why: Desktop and phone share the same two-server fixture
+    why: The laptop and mini shared by both clients
+  - path: swift/LoopflowTests/MobileRemoteTaskWorkspaceTests.swift
+    why: Phone journeys through outages, reconnects and moves
+  - path: rust/loopflow/tests/machine_commands.rs
+    why: Routed reads and save receipts after peer restarts
   - path: .github/workflows/macos.yml
-    why: Both workspace journeys run in the headless Swift job
+    why: Desktop and phone journeys run together on macOS
 hide:
   - path: scratch/concept-review.html
-    why: Review artifact kept with the decision notes
+    why: Compiled review page
   - path: scratch/concept-review.page.html
-    why: Rendered copy of the concept review
+    why: Historical review captured in the plan

@@ -21,3 +21,5 @@ Assumptions made with nobody here; each is reversible.
 - Concept review at `d8027f9838`, questions 1–2 taken at their
   recommendations: `MachineSocket` move (1a) and keeping both servers'
   `lf.log` on failure (2a) are follow-up Tasks; LOO-1134 goes to ship-review.
+- The blocking SSH client can poll its existing stdout pipe for readability.
+  Keep one deadline across partial reads and let the caller consume the bytes.

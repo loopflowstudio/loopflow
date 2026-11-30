@@ -78,8 +78,6 @@ public final class TerminalLink {
         self.timing = timing
     }
 
-    var canStart: Bool { state == .ended || state == .notRunning }
-
     /// The terminal view reports the grid that fits the phone. The first report opens the Session.
     public func fit(columns: Int, rows: Int) {
         guard columns > 0, rows > 0 else { return }
@@ -142,7 +140,7 @@ public final class TerminalLink {
     /// Continue a recorded conversation whose terminal stopped, or start a
     /// new shell, then open it.
     public func start() async {
-        guard canStart else { return }
+        guard state == .ended || state == .notRunning else { return }
         await begin()
     }
 
@@ -152,7 +150,7 @@ public final class TerminalLink {
         state = .opening
         let opening = generation
         do {
-            try await client.start(target, task: task.id, request: UUID().uuidString.lowercased(), size: size)
+            try await client.start(target, task: task.id, size: size)
             guard opening == generation else { return }
             startsShell = false
             await open()
@@ -222,7 +220,6 @@ public final class TerminalLink {
         case .snapshot(let data):
             render?(data, true)
             hasSnapshot = true
-            finishOpeningIfUsable()
         case .output(let data):
             // Another device's grid would garble this one; its next snapshot replaces the screen.
             if state != .elsewhere { render?(data, false) }

@@ -12,9 +12,8 @@ import Testing
 struct MobileRemoteTaskWorkspaceTests {
     @Test func everyViewOpensOnTheOwningMachine() async throws {
         try await withTwoMachines { world in
-            let socket = try await world.laptopServer.location().path()
             let disconnect = ShellStartDisconnect()
-            let client = try await Self.phone(socket: socket, disconnect: disconnect)
+            let client = try await world.phone(disconnect: disconnect)
             let id = try await world.createTask("Remote work")
             let task = try #require(try await client.task(id: id, directory: world.repo.path))
             _ = try await world.laptop.run(["task", "move", task.id, "--machine", "mini", "--json"], cwd: world.repo)
@@ -123,8 +122,7 @@ struct MobileRemoteTaskWorkspaceTests {
 
     @Test func aMoveIsFollowedAndAnOldShellAsksForANewOne() async throws {
         try await withTwoMachines { world in
-            let socket = try await world.laptopServer.location().path()
-            let client = try await Self.phone(socket: socket)
+            let client = try await world.phone()
             let id = try await world.createTask("Moving work")
             let task = try #require(try await client.task(id: id, directory: world.repo.path))
             let laptopCheckout = try await world.laptop.json(["task", "checkout", task.id, "--json"], cwd: world.repo,
@@ -132,7 +130,7 @@ struct MobileRemoteTaskWorkspaceTests {
             let size = TerminalGeometry(columns: 80, rows: 24)
             world.trackShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.laptopID)
             // Open an already-running shell so attaching is what turns off auto-start.
-            try await client.start(.shell, task: task.id, request: "", size: size)
+            try await client.start(.shell, task: task.id, size: size)
             let shell = TerminalLink(client: client, task: task, target: .shell)
             defer { shell.close() }
             let screen = TerminalScreen(shell)
@@ -168,9 +166,12 @@ struct MobileRemoteTaskWorkspaceTests {
             try await world.closeShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.laptopID)
         }
     }
+}
 
+private extension TwoMachines {
     /// The phone speaks the mobile protocol to the laptop, using its Unix socket in place of Tailscale.
-    private static func phone(socket: String, disconnect: ShellStartDisconnect? = nil) async throws -> RemoteMobileClient {
+    func phone(disconnect: ShellStartDisconnect? = nil) async throws -> RemoteMobileClient {
+        let socket = try await laptopServer.location().path()
         let endpoint = ServerEndpoint(
             client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
             control: {
@@ -179,13 +180,8 @@ struct MobileRemoteTaskWorkspaceTests {
                 return ShellStartCarrier(carrier: carrier, disconnect: disconnect)
             },
             ticketed: { try UnixSocketCarrier(path: socket, limit: ServerProtocol.maxBulk) })
-        let link = try await ServerLink.open(endpoint)
-        await link.close()
-        guard case .object(let machine) = link.welcome.machine, case .string(let id)? = machine["id"] else {
-            throw RegistryQueryError("The laptop did not say who it is")
-        }
         let address = try #require(URL(string: "https://laptop.invalid"))
-        return RemoteMobileClient(savedMachine: SavedMachine(endpoint: address, machineID: id), endpoint: endpoint) { _, ticket in
+        return RemoteMobileClient(savedMachine: SavedMachine(endpoint: address, machineID: laptopID), endpoint: endpoint) { _, ticket in
             try await UnixTerminalCarrier.open(path: socket, ticket: ticket)
         }
     }

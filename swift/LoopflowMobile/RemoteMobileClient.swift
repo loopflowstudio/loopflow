@@ -114,7 +114,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         case .session(let id): .sessionAttach(session: id, task: task)
         case .shell: .taskShellAttach(issue: task, shellID: Self.shellID(task: task))
         }
-        do { return try decode(Ticket.self, await request(operation)).ticket }
+        do { return try await request(operation).decode(Ticket.self).ticket }
         catch let error as ServerError where error.code == .notFound && !error.notStarted { throw SessionNotRunning() }
     }
 
@@ -124,18 +124,18 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// Start the terminal where the Task runs: continue a recorded conversation
-    /// whose terminal stopped (repeating `request` starts nothing), or the
+    /// whose terminal stopped under a fresh request ID, or the
     /// phone's shell in the Task's checkout (repeating its ID starts nothing).
-    func start(_ terminal: TerminalTarget, task: String, request: String, size: TerminalGeometry) async throws {
+    func start(_ terminal: TerminalTarget, task: String, size: TerminalGeometry) async throws {
         let operation: ServerOperation = switch terminal {
         case .session(let id):
-            .sessionContinue(session: id, request: request, rows: size.rows, cols: size.columns, task: task, agent: nil)
+            .sessionContinue(session: id, request: UUID().uuidString.lowercased(), rows: size.rows, cols: size.columns, task: task, agent: nil)
         case .shell:
             .taskShellStart(issue: task, shellID: Self.shellID(task: task), rows: size.rows, cols: size.columns)
         }
         // Starting a terminal can spawn its holder over SSH; wait for the server
         // rather than cancelling at the read deadline and leaving the outcome unknown.
-        _ = try decode(Started.self, await connection().request(operation))
+        _ = try await connection().request(operation).decode(Started.self)
     }
 
     /// The phone's one shell in a Task, named the same on every Machine.
@@ -255,10 +255,6 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     private func request(_ operation: ServerOperation) async throws -> RawJSON {
         try await connection().request(operation, deadline: ServerLink.readDeadline)
-    }
-
-    private func decode<T: Decodable>(_ type: T.Type, _ value: RawJSON) throws -> T {
-        try value.decode(type)
     }
 }
 

@@ -46,35 +46,11 @@ struct Idle {
 
 impl PeerPool {
     pub fn query(&self, machine: &Machine, sender: Sender, read: &Read) -> Result<Response> {
-        self.request(
-            machine,
-            Some(sender),
-            read,
-            None,
-            ErrorCode::Unavailable,
-            Some(Instant::now() + READ_TIME),
-        )
+        self.request(machine, Some(sender), read, None, ErrorCode::Unavailable)
     }
 
-    /// Ask for the ticket of a running Session or Task shell.
-    pub fn attach(
-        &self,
-        machine: &Machine,
-        sender: Option<Sender>,
-        operation: &ServerOperation,
-    ) -> Result<Response> {
-        self.request(
-            machine,
-            sender,
-            operation,
-            None,
-            ErrorCode::Unavailable,
-            Some(Instant::now() + READ_TIME),
-        )
-    }
-
-    /// Continue a Session, or start or close a shell. A named request
-    /// repeats once on a fresh pipe.
+    /// Attach reads a ticket. Starting or closing a terminal may have taken
+    /// effect even when its answer is lost.
     pub fn terminal(
         &self,
         machine: &Machine,
@@ -82,14 +58,13 @@ impl PeerPool {
         operation: &ServerOperation,
         request_id: Option<String>,
     ) -> Result<Response> {
-        self.request(
-            machine,
-            sender,
-            operation,
-            request_id,
-            ErrorCode::OutcomeUnknown,
-            None,
-        )
+        let disconnected = match operation {
+            ServerOperation::SessionAttach { .. } | ServerOperation::TaskShellAttach { .. } => {
+                ErrorCode::Unavailable
+            }
+            _ => ErrorCode::OutcomeUnknown,
+        };
+        self.request(machine, sender, operation, request_id, disconnected)
     }
 
     pub fn save(
@@ -105,7 +80,6 @@ impl PeerPool {
             change,
             request_id,
             ErrorCode::OutcomeUnknown,
-            None,
         )
     }
 
@@ -116,8 +90,8 @@ impl PeerPool {
         operation: &impl serde::Serialize,
         request_id: Option<String>,
         disconnected: ErrorCode,
-        until: Option<Instant>,
     ) -> Result<Response> {
+        let until = (disconnected == ErrorCode::Unavailable).then(|| Instant::now() + READ_TIME);
         let mut peers = lock(&self.peers);
         let old = if peers
             .get(&machine.id)
@@ -484,7 +458,7 @@ while IFS= read -r ignored; do :; done"#,
         };
         assert_read_timeout(
             PeerPool::default()
-                .attach(&machine(), None, &attach)
+                .terminal(&machine(), None, &attach, None)
                 .expect_err("the peer ignored the attach"),
         );
     }

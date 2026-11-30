@@ -1710,7 +1710,7 @@ fn answered(id: String, answer: Result<serde_json::Value, Error>) -> ServerMessa
     }
 }
 
-/// The outcome of starting or closing a terminal on `machine`.
+/// The remote terminal operation’s answer from `machine`.
 async fn ask_there(
     peers: Arc<PeerPool>,
     machine: loopflow_model::durable::Machine,
@@ -1756,14 +1756,9 @@ async fn attach_there(
     tickets: &Tickets,
     admission: &Admission,
 ) -> ServerMessage {
-    let peer = machine.clone();
-    let answer = tokio::task::spawn_blocking(move || peers.attach(&peer, sender, &operation))
+    let answer = ask_there(peers, machine.clone(), sender, operation, None)
         .await
-        .map_err(unavailable)
-        .and_then(|answer| answer.map_err(unavailable))
-        .and_then(|answer| {
-            serde_json::from_value::<SessionAttached>(answer.result).map_err(unavailable)
-        });
+        .and_then(|result| serde_json::from_value::<SessionAttached>(result).map_err(unavailable));
     let issued = match answer {
         Ok(issued) => issued,
         Err(refusal) => return ServerMessage::error(Some(id), refusal),

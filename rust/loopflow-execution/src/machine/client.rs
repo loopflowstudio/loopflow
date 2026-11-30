@@ -2,8 +2,10 @@
 //! connection with requests by id, and the ticketed connections that carry a
 //! terminal's bytes or one message over the control limit. A connection
 //! reaches this Machine's server on its socket and another Machine's over SSH.
+use std::cell::Cell;
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -65,7 +67,7 @@ pub fn status() -> Result<Status> {
     };
     status.listening = true;
     stream.set_read_timeout(Some(HANDSHAKE))?;
-    let mut socket = Socket::local(stream, 64 * 1024)?;
+    let mut socket = Socket::new(Stream::Local(stream), 64 * 1024);
     status.error = match socket
         .send(&ClientMessage::Status)
         .and_then(|()| socket.receive())
@@ -161,21 +163,19 @@ enum Carrier {
 impl Carrier {
     /// A fresh connection that reads at most `capacity` bytes ahead.
     fn open(&self, capacity: usize) -> Result<Socket> {
-        match self {
-            Self::Socket(path) => Socket::local(connect(path)?, capacity),
+        let stream = match self {
+            Self::Socket(path) => Stream::Local(connect(path)?),
             Self::Ssh(machine) => {
                 let (pipe, output, input) = super::ssh::Pipe::open(machine)?;
-                let output = Timed::new(output);
-                Ok(Socket {
-                    end: End::Pipe {
-                        pipe,
-                        input,
-                        bound: output.timeout.clone(),
-                    },
-                    reader: BufReader::with_capacity(capacity, Box::new(output)),
-                })
+                Stream::Ssh {
+                    pipe,
+                    input,
+                    output,
+                    deadline: Cell::new(None),
+                }
             }
-        }
+        };
+        Ok(Socket::new(stream, capacity))
     }
 }
 
@@ -278,17 +278,6 @@ impl Connection {
                 carrier,
                 sender: None,
             }),
-            Some(ServerMessage::Error {
-                code,
-                message,
-                data,
-                ..
-            }) => Err(Error {
-                code,
-                message,
-                data,
-            }
-            .into()),
             Some(other) => anyhow::bail!("Server did not welcome the connection: {other:?}"),
             None => Err(socket.ended(OLDER_PROTOCOL, ErrorCode::Unavailable)),
         }
@@ -734,26 +723,15 @@ pub fn redeem_terminal(path: &Path, issued: SessionAttached) -> Result<UnixStrea
     match socket
         .receive()
         .map_err(|error| stalled(error, "open the terminal bridge", HANDSHAKE))?
+        .map(accepted)
+        .transpose()?
     {
         Some(ServerMessage::Bridged { .. }) => {}
-        Some(ServerMessage::Error {
-            code,
-            message,
-            data,
-            ..
-        }) => {
-            return Err(Error {
-                code,
-                message,
-                data,
-            }
-            .into())
-        }
         Some(other) => anyhow::bail!("unexpected server message: {other:?}"),
         None => anyhow::bail!("Loopflow server closed the connection before bridging"),
     }
     // Reading one byte at a time left nothing of the terminal's in a buffer.
-    let End::Socket(stream) = socket.end else {
+    let Stream::Local(stream) = socket.reader.into_inner() else {
         unreachable!("a local carrier ends in a socket")
     };
     stream.set_read_timeout(None)?;
@@ -850,113 +828,70 @@ fn connect(path: &Path) -> Result<UnixStream> {
 }
 
 /// Newline-delimited JSON messages over one carrier's byte streams.
+#[derive(Debug)]
 struct Socket {
-    reader: BufReader<Box<dyn Read + Send>>,
-    end: End,
+    reader: BufReader<Stream>,
 }
 
-/// The far end of a [`Socket`]'s byte streams.
 #[derive(Debug)]
-enum End {
-    /// This Machine's socket, which bounds reads.
-    Socket(UnixStream),
-    /// SSH to another Machine, which says why it closed.
-    Pipe {
+enum Stream {
+    Local(UnixStream),
+    Ssh {
         pipe: super::ssh::Pipe,
         input: UnixStream,
-        bound: Timeout,
+        output: std::process::ChildStdout,
+        deadline: Cell<Option<Instant>>,
     },
 }
 
-type Timeout = std::sync::Arc<std::sync::Mutex<Option<Instant>>>;
-
-/// A pipe's reads, bounded like a socket's: a thread reads, and a read that
-/// waits past the timeout fails as `TimedOut`.
-struct Timed {
-    chunks: std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>,
-    unread: Vec<u8>,
-    timeout: Timeout,
-}
-
-impl Timed {
-    fn new(mut source: impl Read + Send + 'static) -> Self {
-        let (sent, chunks) = std::sync::mpsc::sync_channel(1);
-        std::thread::spawn(move || {
-            let mut buffer = vec![0; 64 * 1024];
-            loop {
-                let chunk = match source.read(&mut buffer) {
-                    Ok(read) => Ok(buffer[..read].to_vec()),
-                    Err(error) => Err(error),
-                };
-                let ended = !matches!(&chunk, Ok(chunk) if !chunk.is_empty());
-                if sent.send(chunk).is_err() || ended {
-                    return;
-                }
-            }
-        });
-        Self {
-            chunks,
-            unread: Vec::new(),
-            timeout: Timeout::default(),
+impl Read for Stream {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Local(stream) => stream.read(buffer),
+            Self::Ssh {
+                output, deadline, ..
+            } => read_pipe(output, deadline.get(), buffer),
         }
     }
 }
 
-impl Read for Timed {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        use std::sync::mpsc::RecvTimeoutError;
-        let deadline = *self.timeout.lock().expect("pipe timeout lock poisoned");
-        let remaining = deadline.map(remaining).transpose()?;
-        if self.unread.is_empty() {
-            let chunk = match remaining {
-                Some(timeout) => self
-                    .chunks
-                    .recv_timeout(timeout)
-                    .map_err(|error| match error {
-                        RecvTimeoutError::Timeout => std::io::ErrorKind::TimedOut,
-                        RecvTimeoutError::Disconnected => std::io::ErrorKind::UnexpectedEof,
-                    }),
-                None => self
-                    .chunks
-                    .recv()
-                    .map_err(|_| std::io::ErrorKind::UnexpectedEof),
-            };
-            match chunk {
-                Ok(chunk) => self.unread = chunk?,
-                // The reader thread ended after an end of file it sent.
-                Err(std::io::ErrorKind::UnexpectedEof) => return Ok(0),
-                Err(kind) => return Err(kind.into()),
+// SSH stdout is a pipe. Wait for bytes against the same deadline across partial reads.
+fn read_pipe(
+    pipe: &mut (impl Read + AsRawFd),
+    deadline: Option<Instant>,
+    buffer: &mut [u8],
+) -> io::Result<usize> {
+    if let Some(until) = deadline {
+        let mut fd = libc::pollfd {
+            fd: pipe.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        loop {
+            let millis = remaining(until)?.as_millis().clamp(1, i32::MAX as u128) as i32;
+            // SAFETY: fd describes the borrowed pipe and the array has one entry.
+            match unsafe { libc::poll(&mut fd, 1, millis) } {
+                -1 => return Err(io::Error::last_os_error()),
+                0 => continue,
+                _ => break,
             }
         }
-        let read = buffer.len().min(self.unread.len());
-        buffer[..read].copy_from_slice(&self.unread[..read]);
-        self.unread.drain(..read);
-        Ok(read)
     }
-}
-
-impl std::fmt::Debug for Socket {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Socket")
-            .field("end", &self.end)
-            .finish_non_exhaustive()
-    }
+    pipe.read(buffer)
 }
 
 impl Socket {
-    fn local(stream: UnixStream, capacity: usize) -> Result<Self> {
-        Ok(Self {
-            reader: BufReader::with_capacity(capacity, Box::new(stream.try_clone()?)),
-            end: End::Socket(stream),
-        })
+    fn new(stream: Stream, capacity: usize) -> Self {
+        Self {
+            reader: BufReader::with_capacity(capacity, stream),
+        }
     }
 
     fn set_read_timeout(&self, timeout: Option<Duration>) -> Result<()> {
-        match &self.end {
-            End::Socket(stream) => stream.set_read_timeout(timeout)?,
-            End::Pipe { bound, .. } => {
-                *bound.lock().expect("pipe timeout lock poisoned") =
-                    timeout.map(|timeout| Instant::now() + timeout);
+        match self.reader.get_ref() {
+            Stream::Local(stream) => stream.set_read_timeout(timeout)?,
+            Stream::Ssh { deadline, .. } => {
+                deadline.set(timeout.map(|timeout| Instant::now() + timeout))
             }
         }
         Ok(())
@@ -964,9 +899,9 @@ impl Socket {
 
     /// Why the server closed before answering: SSH says, the socket cannot.
     fn ended(&mut self, local: &str, code: ErrorCode) -> anyhow::Error {
-        match &mut self.end {
-            End::Pipe { pipe, .. } => pipe.ended(code),
-            End::Socket(_) => anyhow::anyhow!("{local}"),
+        match self.reader.get_mut() {
+            Stream::Ssh { pipe, .. } => pipe.ended(code),
+            Stream::Local(_) => anyhow::anyhow!("{local}"),
         }
     }
 
@@ -987,13 +922,13 @@ impl Socket {
 
     fn write(&mut self, line: &str, until: Option<Instant>) -> Result<()> {
         let mut bytes = line.as_bytes();
-        match (&mut self.end, until) {
-            (End::Socket(stream), _) => stream.write_all(bytes)?,
-            (End::Pipe { input, .. }, None) => {
+        match (self.reader.get_mut(), until) {
+            (Stream::Local(stream), _) => stream.write_all(bytes)?,
+            (Stream::Ssh { input, .. }, None) => {
                 set_pipe_write_timeout(input, None)?;
                 input.write_all(bytes)?;
             }
-            (End::Pipe { input, .. }, Some(until)) => {
+            (Stream::Ssh { input, .. }, Some(until)) => {
                 while !bytes.is_empty() {
                     set_pipe_write_timeout(input, Some(remaining(until)?))?;
                     match input.write(bytes) {
@@ -1085,7 +1020,7 @@ mod tests {
     use std::os::unix::net::UnixListener;
     use std::time::{Duration, Instant};
 
-    use super::{attach, hook_request, Connection, End, HANDSHAKE};
+    use super::{attach, hook_request, Connection, Stream, HANDSHAKE};
     use crate::machine::wire::{
         Limits, ServerMessage, Welcome, MAX_CONNECTIONS, MAX_MESSAGE, MIN_REVISION, REVISION,
     };
@@ -1093,24 +1028,28 @@ mod tests {
 
     #[test]
     fn a_pipe_that_stays_silent_past_its_bound_times_out_and_keeps_what_arrived() {
-        use std::io::Read;
-        let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
-        let mut timed = super::Timed::new(reader);
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
         writer.write_all(b"answer").unwrap();
         let mut buffer = [0; 3];
-        timed.read_exact(&mut buffer).unwrap();
+        let until = Some(Instant::now() + HANDSHAKE);
+        assert_eq!(
+            super::read_pipe(&mut reader, until, &mut buffer).unwrap(),
+            3
+        );
         assert_eq!(&buffer, b"ans");
-        timed.read_exact(&mut buffer).unwrap();
+        let expired = super::read_pipe(&mut reader, Some(Instant::now()), &mut buffer).unwrap_err();
+        assert!(super::timed_out(&expired.into()));
+        assert_eq!(
+            super::read_pipe(&mut reader, until, &mut buffer).unwrap(),
+            3
+        );
         assert_eq!(&buffer, b"wer");
-        let started = Instant::now();
-        *timed.timeout.lock().unwrap() = Some(started + Duration::from_millis(50));
-        let error = timed.read(&mut buffer).unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-        assert!(super::timed_out(&error.into()));
-        assert!(started.elapsed() < HANDSHAKE);
-        *timed.timeout.lock().unwrap() = None;
+
+        let until = Some(Instant::now() + Duration::from_millis(50));
+        let silent = super::read_pipe(&mut reader, until, &mut buffer).unwrap_err();
+        assert!(super::timed_out(&silent.into()));
         drop(writer);
-        assert_eq!(timed.read(&mut buffer).unwrap(), 0);
+        assert_eq!(super::read_pipe(&mut reader, None, &mut buffer).unwrap(), 0);
     }
 
     /// A server that accepts one connection and answers nothing until the
@@ -1228,7 +1167,7 @@ mod tests {
     fn a_welcomed_session_reads_without_a_bound() {
         let (_home, path) = silent_server(true);
         let connection = Connection::open_at(&path).unwrap();
-        let End::Socket(stream) = &connection.socket.end else {
+        let Stream::Local(stream) = connection.socket.reader.get_ref() else {
             panic!("a local connection ends in a socket")
         };
         assert_eq!(stream.read_timeout().unwrap(), None);

@@ -490,6 +490,9 @@ private final class Expiry: @unchecked Sendable {
 }
 
 extension ServerLink {
+    /// Leave time for a peer Machine to answer before a client gives up on a read.
+    public static let readDeadline = Duration.seconds(60)
+
     public func read(_ query: ServedRead, deadline: Duration?) async throws -> ReadOutput {
         let result = try await request(.read(query), deadline: deadline)
         return ReadOutput(result, unreadable: unreadable)
@@ -498,12 +501,12 @@ extension ServerLink {
 
 extension RegistryQuery {
     /// Typed reads and writes over the server `link` returns; nothing runs `lf`.
-    /// A read or write unanswered within `deadline` is cancelled and reported.
-    public static func served(deadline: Duration?, link: @escaping @Sendable () async throws -> ServerLink) -> RegistryQuery {
+    /// Reads can expire at `readDeadline`. Writes wait for the answer.
+    public static func served(readDeadline: Duration?, link: @escaping @Sendable () async throws -> ServerLink) -> RegistryQuery {
         RegistryQuery(serve: { read in
-            try await link().read(read, deadline: deadline)
+            try await link().read(read, deadline: readDeadline)
         }, write: { change in
-            String(decoding: try await link().request(.command(change), deadline: deadline).bytes, as: UTF8.self)
+            String(decoding: try await link().request(.command(change)).bytes, as: UTF8.self)
         }, change: { change, requestID in
             try await link().write(change, requestID: requestID).revisions
         }) { args, _ in

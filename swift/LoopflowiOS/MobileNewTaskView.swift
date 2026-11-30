@@ -1,5 +1,6 @@
 import Loopflow
 import SwiftUI
+import LoopflowMobile
 
 struct MobileNewTaskView: View {
     @State private var model: MobileTaskCreation

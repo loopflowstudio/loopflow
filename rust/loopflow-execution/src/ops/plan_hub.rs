@@ -79,7 +79,11 @@ pub(super) enum Why {
 pub(super) fn exchange(store: &SqliteStore, repo: &str, why: Why) -> Result<()> {
     exchange_with(store, repo, why, |hub, repository, until| {
         let mut connection = open(store, repo, hub, repository, until)?;
-        Ok(move |operation| connection.request(operation).map(|answer| answer.result))
+        Ok(move |operation| {
+            connection
+                .request_until(operation, until)
+                .map(|answer| answer.result)
+        })
     })
 }
 

@@ -1,5 +1,6 @@
 import Foundation
 import Loopflow
+import LoopflowMobile
 import Security
 
 @MainActor

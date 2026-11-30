@@ -195,6 +195,29 @@ struct ServerClientTests {
         #expect(try JSONDecoder().decode([String: String].self, from: Data(written.utf8)) == ["path": "/r/.lf/graphs/code.yaml"])
     }
 
+    @Test func servedReadDeadlineDoesNotExpireWrites() async throws {
+        let peer = try ServerPeer()
+        peer.serve { message, respond in
+            guard let operation = message["operation"] as? [String: Any],
+                  operation["kind"] as? String == "graph.customize" else { return true }
+            // The write takes longer than the read deadline, then answers normally.
+            Thread.sleep(forTimeInterval: 0.1)
+            respond(["type": "response", "revisions": NSNull(), "id": message["id"]!, "trace_id": "trace",
+                     "result": ["path": "/r/.lf/graphs/code.yaml"]])
+            return true
+        }
+        let link = try await ServerLink.open(.unix(path: peer.path))
+        let query = RegistryQuery.served(readDeadline: .milliseconds(20)) { link }
+        do {
+            _ = try await query.localMachineId()
+            Issue.record("An unanswered read returned")
+        } catch {
+            #expect(error.localizedDescription == ServerLink.unanswered)
+        }
+        #expect(try await query.customizeGraph("code", cwd: "/r") == "/r/.lf/graphs/code.yaml")
+        await link.close()
+    }
+
     @Test func disconnectFailsEveryPendingRequestAndTheNextReopens() async throws {
         let peer = try ServerPeer()
         let seen = Mutex<Int>(0)

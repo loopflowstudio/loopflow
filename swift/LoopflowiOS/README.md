@@ -102,12 +102,14 @@ runs the Task, the workflow bar names it (**On mini**).
   has ended and offers **New shell**, which starts one on the new Machine.
 
 A Task with no conversation opens on its Changes. One with no checkout yet
-says **Not started** on Files, Changes and Shell, with **Try again** on
-Changes and Shell; Files fills in by itself once the Task starts. When the Machine running the Task
-doesn’t answer, each view names it and offers **Try again** (**Reconnect** in a terminal). Once a
-conversation starts, it opens in place, without going back to the list. Task
-actions follow the Task itself, so they stay when the list's filter no longer
-shows it.
+says **Not started** on Files, Changes and Shell. **Try again** rechecks the
+checkout in Changes and Shell. Files fills in by itself once the Task starts.
+When the Machine running the Task doesn’t answer, each view names it and offers
+**Try again** (**Reconnect** in a terminal). If the first Shell start loses
+its connection, **Reconnect** attaches to the shell or starts it in the
+checkout. Once a conversation starts, it opens in place, without going back
+to the list. Task actions follow the Task itself, so they stay when the list's
+filter no longer shows it.
 
 The device touched last has the terminal. When another device takes it, the
 phone stops drawing and offers **Continue here**.
@@ -165,18 +167,23 @@ cd swift && swift test --filter DesignDisciplineTests
 
 ## Files
 
+The platform-free phone client lives in the multiplatform `LoopflowMobile`
+target (`../LoopflowMobile/`) so its two-Machine tests run on macOS beside
+Desktop's; UIKit, Keychain, Ghostty and SwiftUI screens stay here.
+
 | File | What it is |
 |---|---|
-| `MachineConnection.swift`, `SavedMachine.swift` | The WebSocket that carries `Loopflow`'s shared `ServerLink`; saved address |
-| `RemoteMobileClient.swift`, `RemoteTaskObservation.swift` | Requests, the live Task reading (resumed after a lost connection), a Session attachment |
-| `TerminalLink.swift` | The phone's hold on one terminal: a Session or the Task's shell |
+| `../LoopflowMobile/MachineConnection.swift`, `MachineKeychain.swift` | The WebSocket that carries `Loopflow`'s shared `ServerLink`; Keychain persistence |
+| `../LoopflowMobile/RemoteMobileClient.swift`, `../LoopflowMobile/RemoteTaskObservation.swift` | Requests, the live Task reading (resumed after a lost connection), a Session attachment |
+| `../LoopflowMobile/TerminalLink.swift` | The phone's hold on one terminal: a Session or the Task's shell |
+| `../LoopflowMobile/TaskFilesTree.swift`, `TaskFilesTreeView.swift` | Files: the checkout's tree, followed through `task.files.watch`, and its view |
+| `../LoopflowMobile/MobileTaskCreation.swift`, `MobileNewTaskView.swift` | New Task |
 | `GhosttySurface.swift` | Ghostty's app and one terminal surface fed with the terminal's bytes |
 | `SessionTerminal.swift`, `TerminalView.swift` | Terminal scrolling, reply field and keys |
 | `TaskListView.swift` | Repository, filter, search and the Task list |
 | `TaskWorkspaceView.swift` | A Task's Session, Changes, diffs and files |
-| `TaskFilesTree.swift` | Files: the checkout's tree, followed through `task.files.watch` |
-| `MobileTaskCreation.swift`, `MobileNewTaskView.swift` | New Task |
 
 ```sh
 uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests
+scripts/test_desktop.sh --filter MobileRemoteTaskWorkspaceTests
 ```

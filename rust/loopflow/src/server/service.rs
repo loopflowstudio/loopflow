@@ -1710,7 +1710,7 @@ fn answered(id: String, answer: Result<serde_json::Value, Error>) -> ServerMessa
     }
 }
 
-/// `operation`'s answer from `machine`'s server.
+/// The remote terminal operation’s answer from `machine`.
 async fn ask_there(
     peers: Arc<PeerPool>,
     machine: loopflow_model::durable::Machine,

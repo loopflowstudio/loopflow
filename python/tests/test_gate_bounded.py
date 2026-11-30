@@ -699,6 +699,7 @@ def test_changed_gate_always_runs_architecture_check():
     "path",
     [
         "swift/LoopflowiOS/MobileClient.swift",
+        "swift/LoopflowMobile/RemoteMobileClient.swift",
         "swift/Loopflow/Services/ServerProtocol.swift",
         "tests/fixtures/dto/server/welcome.json",
     ],

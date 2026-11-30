@@ -1,6 +1,7 @@
 import Loopflow
 import Observation
 import SwiftUI
+import LoopflowMobile
 
 extension TaskList {
     var title: String {

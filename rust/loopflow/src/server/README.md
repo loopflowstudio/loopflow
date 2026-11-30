@@ -1283,14 +1283,25 @@ error so the window reports unavailability and retries.
 
 
 Bulk fetches and oversize uploads use ticketed connections of their own. The phone
-(`swift/LoopflowiOS/MachineConnection.swift`) keeps one control connection per
+(`swift/LoopflowMobile/MachineConnection.swift`) keeps one control connection per
 foreground session and the same ticket flow. It starts a fresh subscription with
 `resume: null`, then replaces its cached Task rows with the current reading.
 
-Every client gives the server ten seconds to answer `status`, `hello`,
-`session.attach` or `attach`; a server that accepts and stalls fails the open
-with that diagnosis and the caller's backoff retries. A welcomed session's waits and the bridged
-stream are unbounded unless the caller sets its own limit.
+The server probes and protocol handshakes (`status`, `hello` and ticket
+redemption) have a 10-second limit. The peer SSH connection and welcome each
+have the same limit. If a peer never welcomes a watch connection, the local
+server names the peer and the missed welcome. Established watch and terminal
+streams can stay quiet indefinitely. Desktop and the phone give ordinary
+reads 60 seconds. For a routed read, a Session or shell attach request, a
+watch acknowledgement or a bulk fetch, the local server waits up to 45 seconds
+and names an unavailable peer before the app's deadline. The local CLI's
+direct Session attach uses its 10-second handshake limit.
+
+Saves, Session continuation and shell start or close have a 120-second peer
+answer limit. If the reply is lost after sending one of these requests, the
+server reports an unknown outcome. Requests that carry a repeatable ID can
+retry once after a lost pipe. Apps wait for the server's write outcome without
+a client deadline. One-shot SSH probes have their own 20-second limit.
 
 Request diagnostics correlate the response trace with its target, duration,
 result, service incarnation and request ID. The existing log formatter adds the

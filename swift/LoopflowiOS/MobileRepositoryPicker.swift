@@ -1,5 +1,6 @@
 import Loopflow
 import SwiftUI
+import LoopflowMobile
 
 struct MobileRepositoryPicker: View {
     let model: MobileTaskCreation

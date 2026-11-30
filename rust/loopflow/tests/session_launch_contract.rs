@@ -1088,18 +1088,7 @@ fn task_conversation_preparation_is_passive_and_connect_uses_shared_launch_setti
 
 #[test]
 fn a_reopened_antigravity_task_hears_repository_direction_once() {
-    use loopflow_execution::harness::{launcher, ReopenSteers};
-    for harness in loopflow_harness::HarnessKind::ALL {
-        match launcher(harness).capabilities().reopen_steers {
-            ReopenSteers::PromptHook => check_prompt_hook_reopen(harness),
-            // server::wake exercises the first reported boundary on every server route.
-            ReopenSteers::ServerBoundary => continue,
-        }
-    }
-}
-
-fn check_prompt_hook_reopen(harness: loopflow_harness::HarnessKind) {
-    let fixture = Fixture::new(harness.as_str());
+    let fixture = Fixture::new("agy");
     let home = fixture.home.path();
     let machine = home.join("machine");
     let _env = support::EnvGuard::with_lf_home(&[], &machine);
@@ -1134,13 +1123,15 @@ fn check_prompt_hook_reopen(harness: loopflow_harness::HarnessKind) {
     let turns = heard();
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0]["conversation"], first[0]["conversation"]);
-    assert!(
-        turns[0]["context"]
-            .as_str()
-            .unwrap()
-            .contains("REOPEN_DIRECTION"),
-        "{turns:?}"
-    );
+    assert!(resumed["input"]
+        .as_str()
+        .unwrap()
+        .contains("REOPEN_DIRECTION"));
+    assert!(!turns[0]["context"]
+        .as_str()
+        .unwrap()
+        .contains("REOPEN_DIRECTION"));
+    assert_eq!(turns[0]["inline"], serde_json::json!([]));
 
     let page = fixture
         .command()
@@ -1172,16 +1163,124 @@ fn check_prompt_hook_reopen(harness: loopflow_harness::HarnessKind) {
             },
         )
         .unwrap();
-    fixture.run(&resume);
+    let update = fixture.run(&resume);
+    let input = update["input"].as_str().unwrap();
+    assert!(input.contains("example.test/pr/21"), "{input}");
+    assert!(!input.contains("REOPEN_DIRECTION"), "{input}");
     let updates = heard();
     assert_eq!(updates.len(), 1);
-    let context = updates[0]["context"].as_str().unwrap();
-    assert!(context.contains("example.test/pr/21"), "{context}");
-    assert!(!context.contains("REOPEN_DIRECTION"), "{context}");
+    assert_eq!(updates[0]["inline"], serde_json::json!([]));
 
     let quiet = fixture.run(&resume);
     assert!(!args(&quiet).contains(&"-i"));
     assert!(heard().is_empty());
+}
+
+#[test]
+fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new("agy");
+    let home = fixture.home.path();
+    fs::write(home.join("tui-hold"), "").unwrap();
+    let machine = home.join("machine");
+    let task = support::register_task_without_pr(
+        &machine,
+        fixture.repo.path(),
+        "main",
+        &fixture.repo.head_sha(),
+    );
+    success(
+        &fixture
+            .command()
+            .args(["task", "checkout", task.task.id.as_str(), "-a", "agy"])
+            .output()
+            .unwrap(),
+    );
+
+    let db = rusqlite::Connection::open(machine.join("loopflow.db")).unwrap();
+    let activity = || -> Option<(String, u32, String, Option<String>, bool)> {
+        db.query_row(
+            "SELECT s.id,s.agent_pid,s.held_terminal_id,s.provider_thread,a.yielded
+             FROM agent_sessions s JOIN session_activity a
+               ON s.id=a.session_id AND s.agent_process_id=a.agent_process_id
+             WHERE s.id=(SELECT session_id FROM task_primary_sessions WHERE task_id=?1)
+                AND s.agent_ended_at IS NULL AND s.agent_pid IS NOT NULL",
+            [task.task.id.as_str()],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .ok()
+    };
+    let wait = |mut check: Box<dyn FnMut() -> bool>, message: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !check() {
+            assert!(Instant::now() < deadline, "{message}: {:?}", activity());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait(
+        Box::new(|| home.join("tui-ready").exists() && activity().is_some_and(|row| row.4)),
+        "initial work session is idle",
+    );
+    let (session, pid, terminal, thread, _) = activity().unwrap();
+    let initial_thread = thread.unwrap();
+    success(
+        &fixture
+            .command()
+            .args(["steer", &session, "Wake with PELICAN"])
+            .output()
+            .unwrap(),
+    );
+    wait(
+        Box::new(|| activity().is_some_and(|row| row.1 != pid && row.3.is_some() && row.4)),
+        "replacement reached the end of its first turn",
+    );
+    let (same_session, new_pid, same_terminal, thread, _) = activity().unwrap();
+    let _ = Command::new("/bin/kill")
+        .args(["-TERM", &new_pid.to_string()])
+        .status();
+    assert_eq!(same_session, session);
+    assert_eq!(same_terminal, terminal);
+    let received = fixture.received();
+    let input = received["input"].as_str().unwrap();
+    pair(&received, "-i", input);
+    assert!(input.contains("Wake with PELICAN"), "{input}");
+    pair(&received, "--conversation", &initial_thread);
+
+    let thread = thread.unwrap();
+    assert_eq!(thread, initial_thread);
+    let log = loopflow_harness::transcript::antigravity::file(
+        &machine.join(".gemini/antigravity-cli"),
+        &thread,
+    );
+    let transcript = fs::read_to_string(log).unwrap();
+    assert_eq!(
+        transcript
+            .lines()
+            .filter(|line| line.contains("USER_INPUT") && line.contains("Wake with PELICAN"))
+            .count(),
+        1
+    );
+    let page = fixture
+        .command()
+        .args(["session", "steers", &session, "--json"])
+        .output()
+        .unwrap();
+    success(&page);
+    let page: Value = serde_json::from_slice(&page.stdout).unwrap();
+    assert!(page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["steer"]["text"] == "Wake with PELICAN" && row["delivered_at"].is_number()));
 }
 
 #[test]

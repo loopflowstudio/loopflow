@@ -5,8 +5,8 @@
 //! each one it has news for. A server restart forgets nothing. No process or
 //! clock per Session: Claude takes the message in its cross-session inbox,
 //! Codex as a turn its app-server starts, OpenCode and Pi as a turn their
-//! plugin or extension starts, and Antigravity via a VT-guarded bracketed paste
-//! into its held terminal whose `PreInvocation` hook reads the waiting steers.
+//! plugin or extension starts, and Antigravity as the opening turn of a
+//! replacement child in its held terminal.
 //! A conversation the server cannot reach hears it at its next boundary.
 //!
 //! A steer naming a stopped interactive Session starts it, once per steer,
@@ -16,87 +16,37 @@
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{anyhow, Context, Result};
 use serde_json::json;
 
-use loopflow_execution::steer::{IdleConversation, IdleReach, Inbox, WAKE_PROMPT};
-use loopflow_execution::transport::registry::{Registry, WakeTerminal};
+use loopflow_execution::steer::{self, IdleConversation, IdleReach, Inbox};
+use loopflow_execution::transport::registry::Registry;
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::SqliteStore;
 
 /// How long the watcher waits for a store change before reading the revision
 /// anyway: the change signal can miss a checkpoint or a Machine's sleep.
-const UNSIGNALLED: Duration = Duration::from_secs(60);
-/// How soon the watcher retries an idle held terminal that was busy (e.g. typed
-/// draft, open menu, or recent typing) when news arrived.
-const DEFERRED_RETRY: Duration = Duration::from_secs(2);
-/// Delay between post-Stop redraw retries before handing off to the watcher.
-const REDRAW_RETRY: Duration = Duration::from_millis(300);
+pub(super) const UNSIGNALLED: Duration = Duration::from_secs(60);
 const SEND_DEADLINE: Duration = Duration::from_secs(2);
 /// A provider's turn start loads nothing new; it answers once the turn exists.
 const TURN_START_DEADLINE: Duration = Duration::from_secs(15);
 
-/// Nudge handle shared by boundary follow-ups and the recovery/wake watcher.
-/// Calling
-/// [`retry_deferred`](Self::retry_deferred) flags a deferred turn-end wake and
-/// breaks the watcher's `StoreChanges::wait` out of `UNSIGNALLED` immediately.
-#[derive(Debug, Clone)]
-struct WakeNudge {
-    state: Arc<(AtomicBool, loopflow_storage::changes::StoreWaker)>,
-}
-
-impl WakeNudge {
-    fn new(waker: loopflow_storage::changes::StoreWaker) -> Self {
-        Self {
-            state: Arc::new((AtomicBool::new(false), waker)),
-        }
-    }
-
-    fn retry_deferred(&self) {
-        self.state.0.store(true, Ordering::Release);
-        self.state.1.wake();
-    }
-
-    fn take_pending(&self) -> bool {
-        self.state.0.swap(false, Ordering::AcqRel)
-    }
-}
-
-/// Server-owned handle for waking idle sessions from boundary follow-ups and
-/// nudging the background watcher when a held-terminal wake is deferred.
+/// Wakes a conversation immediately after a provider boundary.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Waker {
-    terminals: Option<Arc<Registry>>,
-    nudge: Option<WakeNudge>,
-}
+pub(super) struct Waker(pub(super) Option<Arc<Registry>>);
 
 impl Waker {
-    /// Wake `session` if it is idle and has news. For a held-terminal wake
-    /// right after `Stop`, the TUI may still be redrawing its idle prompt; give
-    /// it two brief retries before handing off to the background watcher.
     pub(super) async fn after_boundary(&self, store: &SqliteStore, session: &str) -> Result<()> {
-        for attempt in 0..3 {
-            if attempt > 0 {
-                tokio::time::sleep(REDRAW_RETRY).await;
-            }
-            let store = store.clone();
-            let session = session.to_owned();
-            let terminals = self.terminals.clone();
-            let deferred = loopflow_execution::journal::request::spawn_blocking(move || {
-                wake_idle(&store, Some(&session), terminals.as_deref())
-            })
-            .await?;
-            if !deferred {
-                return Ok(());
-            }
-        }
-        if let Some(nudge) = &self.nudge {
-            nudge.retry_deferred();
-        }
+        let store = store.clone();
+        let session = session.to_owned();
+        let terminals = self.0.clone();
+        loopflow_execution::journal::request::spawn_blocking(move || {
+            wake_idle(&store, Some(&session), terminals.as_deref());
+        })
+        .await?;
         Ok(())
     }
 }
@@ -109,42 +59,20 @@ pub(super) struct Watcher {
     seen: Option<(i64, i64)>,
     last_wake_pass: Option<SystemTime>,
     terminals: Option<Arc<Registry>>,
-    nudge: Option<WakeNudge>,
-    deferred: bool,
 }
 
 impl Watcher {
-    pub(super) fn new(
-        terminals: Option<Arc<Registry>>,
-        signal: loopflow_storage::changes::StoreWaker,
-    ) -> (Self, Waker) {
-        let nudge = Some(WakeNudge::new(signal));
-        let waker = Waker {
-            terminals: terminals.clone(),
-            nudge: nudge.clone(),
-        };
+    pub(super) fn new(terminals: Option<Arc<Registry>>) -> (Self, Waker) {
+        let waker = Waker(terminals.clone());
         let watcher = Self {
             terminals,
-            nudge,
             ..Self::default()
         };
         (watcher, waker)
     }
 
-    pub(super) fn wait_timeout(&self) -> Duration {
-        if self.deferred {
-            DEFERRED_RETRY
-        } else {
-            UNSIGNALLED
-        }
-    }
-
-    /// Wake idle conversations if the revisions moved since the last reading,
-    /// or retry held terminals that were busy on an earlier pass. The periodic
-    /// pass also picks up steers read before a terminal became reachable.
-    /// The first reading wakes too: what arrived while no server ran reaches
-    /// each idle conversation now. One that already heard it gets nothing;
-    /// claimed updates and confirmed steers say so.
+    /// The first reading and changes wake conversations. The periodic reading
+    /// covers missed revisions and endpoints that became reachable during launch.
     pub(super) fn read_with(&mut self, store: &SqliteStore) {
         match store
             .task_update_revision()
@@ -152,7 +80,6 @@ impl Watcher {
         {
             Ok(revision) => {
                 let moved = self.seen != Some(revision);
-                let nudged = self.nudge.as_ref().is_some_and(WakeNudge::take_pending);
                 let now = SystemTime::now();
                 let due = self.last_wake_pass.is_none_or(|last| {
                     !now.duration_since(last)
@@ -175,9 +102,9 @@ impl Watcher {
                         );
                     }
                 }
-                if moved || self.deferred || nudged || due {
+                if moved || due {
                     self.last_wake_pass = Some(now);
-                    self.deferred = wake_idle(store, None, self.terminals.as_deref());
+                    wake_idle(store, None, self.terminals.as_deref());
                 }
             }
             Err(error) => {
@@ -247,90 +174,57 @@ fn hold(terminals: &Registry, session: &LfSessionId, request: String) -> Result<
     Ok(())
 }
 
-fn wake_idle(store: &SqliteStore, session: Option<&str>, terminals: Option<&Registry>) -> bool {
-    match loopflow_execution::steer::idle_conversations(store, session) {
+fn wake_idle(store: &SqliteStore, session: Option<&str>, terminals: Option<&Registry>) {
+    match steer::idle_conversations(store, session) {
         Ok(idle) => {
-            let mut deferred = false;
             for conversation in idle {
-                deferred |= wake(store, &conversation, terminals);
+                wake(store, &conversation, terminals);
             }
-            deferred
         }
-        Err(error) => {
-            tracing::warn!(session, %error, "idle conversations unread");
-            false
-        }
+        Err(error) => tracing::warn!(session, %error, "idle conversations unread"),
     }
 }
 
-/// Deliver `conversation`'s pending steers, Task updates among them; with
-/// none, the conversation is not touched. Provider-API endpoints claim and
-/// stamp steers once sent, so a failed send leaves a claim that lapses for the
-/// next boundary. Held-terminal wakes (`IdleReach::Terminal`) leave steers
-/// unclaimed and paste the trigger prompt once the VT screen shows an empty
-/// idle prompt; the provider's `PreInvocation` hook claims and stamps them
-/// once the turn starts. Returns `true` when a held terminal with news was not
-/// yet ready to paste into.
-fn wake(
-    store: &SqliteStore,
-    conversation: &IdleConversation,
-    terminals: Option<&Registry>,
-) -> bool {
+/// Deliver pending steers. A provider inbox takes them directly, while an
+/// Antigravity replacement takes them as its opening input and confirms them
+/// from its first PreInvocation.
+fn wake(store: &SqliteStore, conversation: &IdleConversation, terminals: Option<&Registry>) {
     let IdleConversation {
         adapter,
         thread,
         cwd,
         reach,
+        pid,
     } = conversation;
-    let outcome = (|| -> Result<bool> {
-        let session = &adapter.session;
+    let session = &adapter.session;
+    let outcome = (|| -> Result<()> {
         loopflow_execution::harness::task_updates::write(store, session)?;
         if !store.has_undelivered_steers(session)? {
-            return Ok(false);
+            return Ok(());
+        }
+        if let IdleReach::Terminal(terminal) = reach {
+            if let Some(terminals) = terminals {
+                cycle(store, conversation, terminals, terminal, *pid)?;
+            }
+            return Ok(());
         }
         // Connect before claiming, so an unreachable conversation keeps its
         // news for its next boundary.
-        let (thread, reach) = match (reach, thread.as_deref()) {
-            (
-                IdleReach::Terminal {
-                    terminal,
-                    prompt_ready,
-                },
-                _,
-            ) => {
-                let Some(terminals) = terminals else {
-                    return Ok(false);
-                };
-                return match terminals.wake_idle_prompt(terminal, WAKE_PROMPT, *prompt_ready)? {
-                    WakeTerminal::Injected => {
-                        store.record_woken(adapter)?;
-                        Ok(false)
-                    }
-                    WakeTerminal::NotReady => Ok(true),
-                    WakeTerminal::Absent => Ok(false),
-                };
-            }
-            (_, None) => return Ok(false),
-            (IdleReach::Inbox(Inbox::Claude(key)), Some(thread)) => {
-                match open_inbox(key, thread)? {
-                    Some((socket, token)) => (thread, Reach::Claude(socket, token)),
-                    None => return Ok(false),
-                }
-            }
-            (IdleReach::Codex(endpoint), Some(thread)) => (thread, Reach::Codex(endpoint)),
-            (IdleReach::Inbox(Inbox::Socket(socket)), Some(thread)) => {
-                (thread, Reach::Socket(open_socket(socket)?))
-            }
+        let Some(thread) = thread.as_deref() else {
+            return Ok(());
         };
-        let steers = loopflow_execution::steer::claim(
-            store,
-            cwd,
-            adapter,
-            thread,
-            loopflow_execution::steer::NativeBoundary::Turn,
-        )?;
-        let Some(steers) = steers else {
-            return Ok(false);
+        let reach = match reach {
+            IdleReach::Inbox(Inbox::Claude(key)) => match open_inbox(key, thread)? {
+                Some((socket, token)) => Reach::Claude(socket, token),
+                None => return Ok(()),
+            },
+            IdleReach::Codex(endpoint) => Reach::Codex(endpoint),
+            IdleReach::Inbox(Inbox::Socket(socket)) => Reach::Socket(open_socket(socket)?),
+            IdleReach::Terminal(_) => unreachable!("terminal wakes return above"),
+        };
+        let Some(steers) = steer::claim(store, cwd, adapter, thread, steer::NativeBoundary::Turn)?
+        else {
+            return Ok(());
         };
         match reach {
             Reach::Claude(mut socket, token) => {
@@ -340,16 +234,66 @@ fn wake(
             Reach::Socket(mut socket) => start_extension_turn(&mut socket, thread, &steers.text)?,
         }
         store.record_woken(adapter)?;
-        loopflow_execution::steer::delivered(store, session, &steers);
-        Ok(false)
+        steer::delivered(store, session, &steers);
+        Ok(())
+    })();
+    if let Err(error) = outcome {
+        tracing::warn!(session, error = %format!("{error:#}"), "idle conversation not woken; its steers wait for its next boundary");
+    }
+}
+
+fn cycle(
+    store: &SqliteStore,
+    conversation: &IdleConversation,
+    terminals: &Registry,
+    terminal: &loopflow_model::id::TerminalId,
+    pid: u32,
+) -> Result<()> {
+    use loopflow_execution::terminal_holder::wire::Launch;
+    let adapter = &conversation.adapter;
+    if !terminals.can_cycle(terminal, pid)? {
+        return Ok(());
+    }
+    let session = LfSessionId::from(adapter.session.as_str());
+    let outcome = (|| -> Result<Option<u32>> {
+        let request = format!(
+            "{}wake:{}",
+            loopflow_execution::ops::recovery::RECOVER_REQUEST,
+            uuid::Uuid::new_v4()
+        );
+        let mut start = super::service::continuing(session.clone(), request.clone(), 0, 0, None)
+            .map_err(|error| anyhow!("{}", error.message))?;
+        let Some(steers) = steer::claim_launch(store, &start.cwd, adapter, true)? else {
+            return Ok(None);
+        };
+        let target = start.argv.len() - 2;
+        start
+            .argv
+            .splice(target..target, ["--request-id".into(), request]);
+        start.env.push((
+            steer::WAKE_STEERS_ENV.into(),
+            serde_json::to_string(&steers)?,
+        ));
+        terminals.cycle(
+            terminal,
+            pid,
+            Launch {
+                argv: start.argv,
+                cwd: start.cwd,
+                env: start.env,
+                placement: start.placement,
+            },
+        )
     })();
     match outcome {
-        Ok(deferred) => deferred,
+        Ok(Some(_)) => store.record_woken(adapter)?,
+        Ok(None) => {}
         Err(error) => {
-            tracing::warn!(session = adapter.session, error = %format!("{error:#}"), "idle conversation not woken; its steers wait for its next boundary");
-            false
+            store.record_start_failure(&session, Some(&format!("{error:#}")))?;
+            return Err(error);
         }
     }
+    Ok(())
 }
 
 enum Reach<'a> {
@@ -454,14 +398,13 @@ fn send_inbox(socket: &mut UnixStream, token: &str, thread: &str, text: &str) ->
 
 #[cfg(test)]
 mod tests {
-    use loopflow_execution::harness::{launcher, ReopenSteers};
     use loopflow_execution::process::attachment;
     use loopflow_harness::HarnessKind;
 
     use super::{start_stopped, wake_idle, Registry, Watcher};
     use crate::server::wire::{BoundaryMoment, SessionBoundary};
 
-    fn after_turn(store: &SqliteStore, session: &str, terminals: Option<&Registry>) -> bool {
+    fn after_turn(store: &SqliteStore, session: &str, terminals: Option<&Registry>) {
         wake_idle(store, Some(session), terminals)
     }
     use loopflow_execution::context_block::ContextDelivery;
@@ -817,124 +760,99 @@ mod tests {
         }
     }
 
-    const HOLDER_BUILD: &str = "feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
-
-    /// A real holder + Registry in `home` running a shell script that simulates
-    /// an open Antigravity TUI in a held terminal.
-    fn held_agy_terminal(
-        store: &SqliteStore,
-        session: &str,
-        script: &str,
-        wait_for: &str,
-    ) -> (
-        std::sync::Arc<super::Registry>,
-        loopflow_model::id::TerminalId,
-    ) {
-        use loopflow_execution::terminal_holder::{serve, Place};
-        use loopflow_execution::transport::registry::{connect, Registry, Start};
-        use loopflow_execution::transport::wire::{frame, Incoming, Request, Tag};
-        use std::io::Write;
+    fn check_antigravity_wake() {
+        use loopflow_execution::terminal_holder::{client::Client, serve, Place};
+        use loopflow_execution::transport::registry::Start;
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::mpsc;
         use std::time::{Duration, Instant};
 
-        let place = Place::of(HOLDER_BUILD).unwrap();
-        let (ready, listening) = std::sync::mpsc::channel();
+        let fixture = fixture("waiting-agy");
+        let session = &fixture.adapter.session;
+        let (_home, _lock) = pin_lf_home(fixture.home.path());
+        let _binary = crate::test_ambient::EnvGuard::clear(&["LF_BIN"]);
+        let replacement = fixture.home.path().join("lf");
+        let opening = fixture.home.path().join("opening.json");
+        std::fs::write(
+            &replacement,
+            format!(
+                "#!/bin/sh\nprintf '%s' \"$LF_WAKE_STEERS\" > '{}'\n",
+                opening.display(),
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&replacement, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("LF_BIN", replacement);
+        let build = "feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
+        let place = Place::of(build).unwrap();
+        let (ready, listening) = mpsc::channel();
         let served = place.clone();
-        std::thread::spawn(move || {
-            let _ = serve(&served, HOLDER_BUILD, move || {
-                let _ = ready.send(());
-            });
-        });
+        std::thread::spawn(move || serve(&served, build, move || ready.send(()).unwrap()));
         listening.recv_timeout(Duration::from_secs(10)).unwrap();
-        let registry = Registry::open(HOLDER_BUILD).unwrap();
+        let registry = Registry::open(build).unwrap();
         let terminal = registry
             .start(Start {
-                session: Some(loopflow_model::id::LfSessionId::from(session)),
-                request: format!("wake-{session}"),
-                argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
-                cwd: "/".into(),
-                env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+                session: Some(session.as_str().into()),
+                request: "agy-wake".into(),
+                argv: vec!["/bin/sleep".into(), "25".into()],
+                cwd: fixture.home.path().into(),
+                env: Vec::new(),
                 rows: 24,
                 cols: 80,
                 placement: None,
             })
             .unwrap();
+        let child = Client::connect(&place).unwrap().list().unwrap().remove(0);
+        let pid = child.pid;
+        let started = loopflow_execution::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        let store = &fixture.store;
         store
             .conn
             .lock()
             .unwrap()
             .execute(
-                "UPDATE agent_sessions SET held_terminal_id=?2 WHERE id=?1",
-                rusqlite::params![session, terminal.as_str()],
+                "UPDATE agent_sessions SET provider='agy',provider_thread=NULL,held_terminal_id=?2,
+                agent_pid=?3,agent_os_started_at=?4 WHERE id=?1",
+                rusqlite::params![session, terminal.as_str(), pid, started],
             )
             .unwrap();
-        // Wait until Hosted's ghostty_vt::Terminal has parsed the screen text.
-        let mut socket = connect(&terminal).unwrap();
-        let attach = Incoming {
-            id: 1,
-            request: Request::Attach {
-                focused: None,
-                rows: 24,
-                cols: 80,
-                name: None,
-                from: None,
-            },
-        };
-        socket
-            .write_all(&frame(Tag::Request, &serde_json::to_vec(&attach).unwrap()))
+        store.record_first_boundary(&fixture.adapter).unwrap();
+        let steer = store
+            .save_session_steer(session, "Fixture author", "use the other table")
             .unwrap();
-        socket
-            .set_read_timeout(Some(Duration::from_millis(100)))
-            .unwrap();
-        let mut seen = Vec::new();
-        let needle = wait_for.as_bytes();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !seen.windows(needle.len()).any(|w| w == needle) {
+
+        after_turn(store, session, Some(&registry));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let sent: loopflow_execution::steer::ClaimedSteers = loop {
+            if let Some(launch) = std::fs::read(&opening)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            {
+                break launch;
+            }
             assert!(
                 Instant::now() < deadline,
-                "held terminal never showed {wait_for:?}: {:?}",
-                String::from_utf8_lossy(&seen)
+                "no Antigravity replacement started"
             );
-            let mut buf = [0u8; 4096];
-            if let Ok(n) = socket.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                seen.extend_from_slice(&buf[..n]);
-            }
-        }
-        drop(socket);
-        (registry, terminal)
-    }
-
-    fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !ready() {
-            assert!(std::time::Instant::now() < deadline, "timed out: {what}");
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-    }
-
-    fn agy_idle_screen() -> String {
-        let rule = "─".repeat(80);
-        format!(
-            r"\033[?2004h\033[2J\033[H{rule}\r\n\033[94m>\033[m\r\n{rule}\r\n? for shortcuts   auto · Gemini 4 Neon · high\r\n"
-        )
-    }
-
-    fn agy_idle_script(pasted: &Path) -> String {
-        let idle = agy_idle_screen();
-        format!(
-            "stty -echo\nprintf '{idle}'\nIFS= read -r line\nprintf '%s' \"$line\" > \"{}\"\n",
-            pasted.display()
-        )
-    }
-
-    fn assert_wake_pasted(pasted: &Path) {
-        let expected = format!("\x1b[200~{}\x1b[201~", super::WAKE_PROMPT);
-        wait_until("wake prompt pasted", || {
-            std::fs::metadata(pasted).is_ok_and(|file| file.len() >= expected.len() as u64)
-        });
-        assert_eq!(std::fs::read_to_string(pasted).unwrap(), expected);
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(sent.steers, [steer.id]);
+        assert!(sent.text.contains("use the other table"), "{}", sent.text);
+        assert!(store.session_steers(session, 0, 8).unwrap().items[0]
+            .delivered_at
+            .is_none());
+        assert_eq!(
+            registry.session_terminal(&session.as_str().into()),
+            Some(terminal.clone())
+        );
+        Client::connect(&place)
+            .unwrap()
+            .forget(terminal.as_str())
+            .unwrap();
+        registry.close();
+        drop(fixture);
     }
 
     #[test]
@@ -947,10 +865,8 @@ mod tests {
     #[test]
     fn reopened_work_sessions_take_waiting_steers() {
         for harness in HarnessKind::ALL {
-            match launcher(harness).capabilities().reopen_steers {
-                ReopenSteers::ServerBoundary => check_waiting_steer(harness, WakeAt::Reopen),
-                // session_launch_contract runs every PromptHook fixture through lf resume.
-                ReopenSteers::PromptHook => continue,
+            if harness != HarnessKind::Antigravity {
+                check_waiting_steer(harness, WakeAt::Reopen);
             }
         }
     }
@@ -975,11 +891,13 @@ mod tests {
     }
 
     fn check_waiting_steer(harness: HarnessKind, wake_at: WakeAt) {
+        if harness == HarnessKind::Antigravity {
+            check_antigravity_wake();
+            return;
+        }
         let session = "waiting";
         let fixture = fixture(session);
-        // Pi's session_start and Antigravity's held terminal use LF_HOME.
-        let _home = ((harness == HarnessKind::Pi && wake_at == WakeAt::Reopen)
-            || harness == HarnessKind::Antigravity)
+        let _home = (harness == HarnessKind::Pi && wake_at == WakeAt::Reopen)
             .then(|| pin_lf_home(fixture.home.path()));
         let store = &fixture.store;
         let socket = fixture.home.path().join("s");
@@ -1000,7 +918,6 @@ mod tests {
 
         // Each listener returns the actual turn addressed to this conversation.
         type ReadTurn = Box<dyn FnOnce() -> String>;
-        let mut terminals = None;
         let (inbox, message): (Option<Inbox>, ReadTurn) = match harness {
             HarnessKind::Claude => {
                 let listener = UnixListener::bind(&socket).unwrap();
@@ -1045,37 +962,7 @@ mod tests {
                     }),
                 )
             }
-            HarnessKind::Antigravity => {
-                let pasted = fixture.home.path().join("pasted");
-                let script = agy_idle_script(&pasted);
-                let (registry, _) = held_agy_terminal(store, session, &script, "? for shortcuts");
-                terminals = Some(registry);
-                let store_clone = store.clone();
-                let repo = fixture.home.path().join("repo");
-                let adapter = fixture.adapter.clone();
-                (
-                    None,
-                    Box::new(move || {
-                        assert_wake_pasted(&pasted);
-                        // Steers stay unstamped until agy's PreInvocation runs.
-                        assert_eq!(
-                            store_clone.session_steers(session, 0, 8).unwrap().pending,
-                            1
-                        );
-                        let claimed = loopflow_execution::steer::claim(
-                            &store_clone,
-                            &repo,
-                            &adapter,
-                            thread,
-                            NativeBoundary::Turn,
-                        )
-                        .unwrap()
-                        .expect("PreInvocation claims waiting steer");
-                        loopflow_execution::steer::delivered(&store_clone, session, &claimed);
-                        claimed.text
-                    }),
-                )
-            }
+            HarnessKind::Antigravity => unreachable!("Antigravity wakes through its launch prompt"),
         };
 
         let report = |moment, callback, inbox| fixture.boundary(store, moment, callback, inbox);
@@ -1119,10 +1006,7 @@ mod tests {
             report(BoundaryMoment::Stop, event("Stop"), inbox);
             steer();
         }
-        assert!(
-            !after_turn(store, session, terminals.as_deref()),
-            "{harness:?} {wake_at:?} should wake immediately"
-        );
+        after_turn(store, session, None);
         let text = message();
         assert!(
             text.contains("use the other table"),
@@ -1135,178 +1019,6 @@ mod tests {
             "{harness:?} {wake_at:?}"
         );
         assert_eq!(page.pending, 0, "{harness:?} {wake_at:?}");
-        if let Some(registry) = terminals {
-            registry.close();
-        }
-    }
-
-    #[test]
-    fn an_open_idle_antigravity_with_a_draft_defers_wake_until_the_prompt_is_empty() {
-        let session = "wake-agy-draft";
-        let fixture = fixture(session);
-        let _home = pin_lf_home(fixture.home.path());
-        let store = &fixture.store;
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE agent_sessions SET provider='agy',provider_thread='native' WHERE id=?1",
-                [session],
-            )
-            .unwrap();
-        let clear = fixture.home.path().join("clear");
-        let cleared = fixture.home.path().join("cleared");
-        let pasted = fixture.home.path().join("pasted");
-        let rule = "─".repeat(80);
-        let idle = agy_idle_screen();
-        let script = format!(
-            r#"stty -echo
-printf '\033[?2004h\033[2J\033[H{rule}\r\n> keep this draft\r\n{rule}\r\nauto · Gemini 4 Neon · high\r\n'
-while [ ! -f "{clear}" ]; do sleep 0.05; done
-printf '{idle}'
-: > "{cleared}"
-IFS= read -r line
-printf '%s' "$line" > "{pasted}"
-"#,
-            clear = clear.display(),
-            cleared = cleared.display(),
-            pasted = pasted.display(),
-        );
-        let (registry, _) = held_agy_terminal(store, session, &script, "keep this draft");
-        fixture.boundary(
-            store,
-            BoundaryMoment::Stop,
-            serde_json::json!({"hook_event_name":"Stop","session_id":"native"}),
-            None,
-        );
-        store
-            .save_session_steer(session, "Fixture author", "wait until draft clears")
-            .unwrap();
-        let path = fixture.store_path();
-        let mut watcher = Watcher {
-            terminals: Some(registry.clone()),
-            ..Watcher::default()
-        };
-        watcher.read(&path);
-        assert!(watcher.deferred, "draft must defer held-terminal wake");
-        assert!(!pasted.exists(), "draft must not be clobbered");
-        assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
-
-        // Once the person clears the draft, the next watcher tick wakes it
-        // without needing another steer or revision move.
-        std::fs::write(&clear, "").unwrap();
-        wait_until("draft cleared", || cleared.exists());
-        // Poll until Hosted has read the cleared screen from the holder.
-        wait_until("deferred wake fired", || {
-            watcher.read(&path);
-            !watcher.deferred
-        });
-        assert_wake_pasted(&pasted);
-        registry.close();
-    }
-
-    #[test]
-    fn a_steer_read_during_antigravity_launch_wakes_once_it_is_reachable() {
-        let session = "wake-agy-opening";
-        let fixture = fixture(session);
-        let _home = pin_lf_home(fixture.home.path());
-        let store = &fixture.store;
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE agent_sessions SET provider='agy',provider_thread=NULL WHERE id=?1",
-                [session],
-            )
-            .unwrap();
-        let pasted = fixture.home.path().join("pasted");
-        let (registry, _) =
-            held_agy_terminal(store, session, &agy_idle_script(&pasted), "? for shortcuts");
-        store
-            .save_session_steer(session, "Fixture author", "arrived while opening")
-            .unwrap();
-        let mut watcher = Watcher {
-            terminals: Some(registry.clone()),
-            ..Watcher::default()
-        };
-        watcher.read_with(store);
-        assert!(!watcher.deferred);
-
-        // The launch records a reachable idle session without saving another
-        // steer or Task update, and the provider has no opening hook.
-        assert!(store.record_first_boundary(&fixture.adapter).unwrap());
-        watcher.last_wake_pass = Some(std::time::UNIX_EPOCH);
-        watcher.read_with(store);
-        assert_wake_pasted(&pasted);
-        registry.close();
-    }
-
-    #[test]
-    fn wake_nudge_wakes_waiting_watcher_without_a_revision_move() {
-        let session = "wake-nudge";
-        let fixture = fixture(session);
-        let _home = pin_lf_home(fixture.home.path());
-        let store = &fixture.store;
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE agent_sessions SET provider='agy',provider_thread='native' WHERE id=?1",
-                [session],
-            )
-            .unwrap();
-        let pasted = fixture.home.path().join("pasted");
-        let script = agy_idle_script(&pasted);
-        let (registry, _) = held_agy_terminal(store, session, &script, "? for shortcuts");
-
-        // Steer lands mid-turn: the watcher observes the revision while the
-        // session is working, so `watcher.deferred` stays false.
-        fixture.boundary(
-            store,
-            BoundaryMoment::Tool,
-            serde_json::json!({"hook_event_name":"UserPromptSubmit","session_id":"native"}),
-            None,
-        );
-        store
-            .save_session_steer(session, "Fixture author", "nudge after turn end")
-            .unwrap();
-        let path = fixture.store_path();
-        let mut changes = loopflow_storage::changes::StoreChanges::watch(&path);
-        let (mut watcher, waker) = Watcher::new(Some(registry.clone()), changes.waker());
-        watcher.read_with(store);
-        assert!(!watcher.deferred);
-
-        // Turn ends: `session_activity` flips to yielded without moving either
-        // `task_update_revision` or `steer_revision`.
-        fixture.boundary(
-            store,
-            BoundaryMoment::Stop,
-            serde_json::json!({"hook_event_name":"Stop","session_id":"native"}),
-            None,
-        );
-
-        // Arm `StoreChanges` after the Stop write so no WAL event is pending,
-        // and confirm the watcher would otherwise wait `UNSIGNALLED` (60 s).
-        changes.wait(std::time::Duration::from_millis(1));
-        assert_eq!(watcher.wait_timeout(), super::UNSIGNALLED);
-
-        assert!(!pasted.exists(), "the steer is still waiting");
-        // Deliver the nudge before waiting so the Linux fallback poll cannot
-        // return from the wait before the nudge is sent.
-        let nudged_at = std::time::Instant::now();
-        waker.nudge.unwrap().retry_deferred();
-        changes.wait(watcher.wait_timeout());
-        assert!(
-            nudged_at.elapsed() < std::time::Duration::from_secs(5),
-            "WakeNudge must break UNSIGNALLED immediately"
-        );
-        watcher.read_with(store);
-        assert!(!watcher.deferred);
-        assert_wake_pasted(&pasted);
-        registry.close();
     }
 
     #[test]

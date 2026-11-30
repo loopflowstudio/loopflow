@@ -1309,7 +1309,6 @@ impl super::Launcher for loopflow_harness::Claude {
                 managed: super::ThreadName::Assigned,
             },
             initial_prompt_on_resume: false,
-            reopen_steers: super::ReopenSteers::ServerBoundary,
             native_skills: Some(crate::skills::catalog::SkillDialect::Claude),
             installed_skills: super::InstalledSkills {
                 global: ".claude/skills",

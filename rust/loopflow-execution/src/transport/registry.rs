@@ -44,7 +44,7 @@ const STARTUP_ANSWER: Duration = Duration::from_secs(1);
 /// The longest pause between asks of a holder that has not answered.
 const PENDING_RETRY: Duration = Duration::from_secs(5);
 /// How long a caller waits for the relay to inspect an idle prompt.
-const WAKE_PROMPT_TIMEOUT: Duration = Duration::from_secs(2);
+const CYCLE_TARGET_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// What the server writes beside a terminal before asking its holder to start
 /// it, so that another server instance can host the same child.
@@ -241,7 +241,6 @@ struct Entry {
     nudge: Option<Nudge>,
     /// The Program Status last handed to the store.
     reported: Option<Records>,
-    wake: Option<PromptWake>,
 }
 
 /// Both steps read the terminal's size when they act: a view that takes the
@@ -249,24 +248,6 @@ struct Entry {
 enum Nudge {
     Replaying { until: u64 },
     Narrowed { since: Instant },
-}
-
-/// Outcome of trying to wake an idle interactive terminal by pasting a prompt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WakeTerminal {
-    /// The bracketed-paste prompt was pushed into the terminal's PTY input queue.
-    Injected,
-    /// The terminal is hosted, but its screen or input state is not safe to paste into.
-    NotReady,
-    /// No live held terminal with that ID is currently hosted by this registry.
-    Absent,
-}
-
-struct PromptWake {
-    prompt: String,
-    ready: crate::steer::PromptReady,
-    deadline: Instant,
-    reply: mpsc::Sender<WakeTerminal>,
 }
 
 /// SQLite and file settlement work dispatched off the held-terminals relay loop
@@ -301,9 +282,8 @@ enum Command {
         entries: Vec<(TerminalId, Entry)>,
         unsettled: Vec<Unsettled>,
     },
-    /// Inspect a hosted terminal's VT screen and, if safely idle, paste `prompt`.
-    WakePrompt(TerminalId, PromptWake),
-    CycleTarget(TerminalId, mpsc::Sender<Option<Place>>),
+    ResetDraft(TerminalId, u32, Instant),
+    CycleTarget(TerminalId, u32, mpsc::Sender<Option<Place>>),
     /// Worker confirmed the exec'd provider is live so its configured directory
     /// can be reported.
     DirectoryConfirmed(TerminalId, PathBuf),
@@ -388,8 +368,8 @@ impl std::fmt::Debug for Command {
         match self {
             Self::Add(terminal, _) => write!(f, "Add({terminal})"),
             Self::Resolved { place, .. } => write!(f, "Resolved({})", place.socket.display()),
-            Self::WakePrompt(terminal, _) => write!(f, "WakePrompt({terminal})"),
-            Self::CycleTarget(terminal, _) => write!(f, "CycleTarget({terminal})"),
+            Self::ResetDraft(terminal, _, _) => write!(f, "ResetDraft({terminal})"),
+            Self::CycleTarget(terminal, _, _) => write!(f, "CycleTarget({terminal})"),
             Self::DirectoryConfirmed(terminal, _) => write!(f, "DirectoryConfirmed({terminal})"),
             Self::Settled { terminal, .. } => write!(f, "Settled({terminal})"),
             #[cfg(any(test, feature = "test-support"))]
@@ -495,55 +475,38 @@ impl Registry {
             .map(|(terminal, _)| terminal.clone())
     }
 
-    /// If `terminal` is hosted and its VT screen satisfies `prompt_ready` with
-    /// no open paste or recent user keystrokes, inject `prompt` via bracketed
-    /// paste + Enter.
-    pub fn wake_idle_prompt(
-        &self,
-        terminal: &TerminalId,
-        prompt: &str,
-        prompt_ready: crate::steer::PromptReady,
-    ) -> Result<WakeTerminal> {
-        let (reply, outcome) = mpsc::channel();
-        let deadline = Instant::now() + WAKE_PROMPT_TIMEOUT;
-        self.send(Command::WakePrompt(
-            terminal.clone(),
-            PromptWake {
-                prompt: prompt.to_owned(),
-                ready: prompt_ready,
-                deadline,
-                reply,
-            },
-        ))?;
-        match outcome.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-            Ok(outcome) => Ok(outcome),
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                tracing::warn!(%terminal, "held terminal loop did not answer wake check");
-                Ok(WakeTerminal::NotReady)
-            }
-            Err(error) => Err(error).context("held terminal loop did not answer wake check"),
-        }
+    /// A provider turn began or ended. Earlier input belongs to that turn.
+    pub fn reset_draft(&self, terminal: &TerminalId, pid: u32, at: Instant) -> Result<()> {
+        self.send(Command::ResetDraft(terminal.clone(), pid, at))
+    }
+
+    /// Can this holder cycle the selected child without dropping edited input?
+    pub fn can_cycle(&self, terminal: &TerminalId, pid: u32) -> Result<bool> {
+        Ok(self.cycle_target(terminal, pid)?.is_some())
+    }
+
+    fn cycle_target(&self, terminal: &TerminalId, pid: u32) -> Result<Option<Place>> {
+        let (reply, target) = mpsc::channel();
+        self.send(Command::CycleTarget(terminal.clone(), pid, reply))?;
+        target
+            .recv_timeout(CYCLE_TARGET_TIMEOUT)
+            .context("held terminal did not answer the cycle check")
     }
 
     /// Replace the selected child in its held terminal. The caller checks
-    /// whether the Session may wake. `None` means the terminal is absent or
-    /// belongs to a holder from before cycling was supported.
+    /// whether the Session is idle. Returns none if the host has no cycle
+    /// support, the child changed, or there is a draft.
     pub fn cycle(
         &self,
         terminal: &TerminalId,
         pid: u32,
         launch: wire::Launch,
     ) -> Result<Option<u32>> {
-        let (reply, target) = mpsc::channel();
-        self.send(Command::CycleTarget(terminal.clone(), reply))?;
-        let Some(place) = target.recv_timeout(WAKE_PROMPT_TIMEOUT)? else {
+        let Some(place) = self.cycle_target(terminal, pid)? else {
             return Ok(None);
         };
         let mut client = Client::connect(&place)?;
         let holder = client.hello()?;
-        if holder.revision < wire::CYCLE_REVISION {
-            return Ok(None);
-        }
         let meta = Meta::read(&place, terminal).context("terminal has no readable meta.json")?;
         let launch = held_launch(launch, terminal, holder.pid, &meta.control_key);
         client.cycle(terminal.as_str(), pid, launch).map(Some)
@@ -1084,6 +1047,7 @@ fn run(
             }
         }
         drain(&wake);
+        let mut cycle_checks = Vec::new();
         for command in commands.try_iter() {
             match command {
                 Command::Add(terminal, entry) => {
@@ -1101,30 +1065,16 @@ fn run(
                     terminals.extend(entries);
                     unsettled.extend(ended);
                 }
-                Command::WakePrompt(terminal, wake) => {
-                    if let Some(entry) = terminals.get_mut(&terminal) {
-                        if entry.wake.is_none() {
-                            entry.wake = Some(wake);
-                        } else {
-                            let _ = wake.reply.send(WakeTerminal::NotReady);
-                        }
-                    } else {
-                        let adopting = pending
-                            .lock()
-                            .expect("registry lock poisoned")
-                            .iter()
-                            .any(|holder| holder.terminals.contains(&terminal));
-                        let outcome = if adopting {
-                            WakeTerminal::NotReady
-                        } else {
-                            WakeTerminal::Absent
-                        };
-                        let _ = wake.reply.send(outcome);
+                Command::ResetDraft(terminal, pid, at) => {
+                    if let Some(entry) = terminals
+                        .get_mut(&terminal)
+                        .filter(|entry| entry.child.owns(pid))
+                    {
+                        entry.hosted.reset_draft(at);
                     }
                 }
-                Command::CycleTarget(terminal, reply) => {
-                    let target = terminals.get(&terminal).map(|entry| entry.place.clone());
-                    let _ = reply.send(target);
+                Command::CycleTarget(terminal, pid, reply) => {
+                    cycle_checks.push((terminal, pid, reply));
                 }
                 Command::DirectoryConfirmed(terminal, cwd) => {
                     if let Some(entry) = terminals.get_mut(&terminal) {
@@ -1198,21 +1148,6 @@ fn run(
             let pass = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 entry.nudge();
                 let pass = entry.hosted.pass(&mut entry.child, &worker);
-                // Read input and output already waiting on the relay before
-                // deciding the prompt is empty.
-                if let Some(wake) = entry.wake.take() {
-                    let outcome = if matches!(&pass, Ok(Pass::Continue))
-                        && entry.nudge.is_none()
-                        && Instant::now() < wake.deadline
-                    {
-                        entry
-                            .hosted
-                            .wake_idle_prompt(&mut entry.child, &wake.prompt, wake.ready)
-                    } else {
-                        WakeTerminal::NotReady
-                    };
-                    let _ = wake.reply.send(outcome);
-                }
                 entry.report(terminal, &worker);
                 pass
             }));
@@ -1234,6 +1169,19 @@ fn run(
                     ended.push((terminal.clone(), None));
                 }
             }
+        }
+        // Inspect the draft after relaying the viewer input already waiting.
+        for (terminal, pid, reply) in cycle_checks {
+            let target = terminals
+                .get(&terminal)
+                .filter(|entry| {
+                    entry.child.supports_cycle()
+                        && entry.child.pid() == pid
+                        && !entry.child.drained()
+                        && entry.hosted.may_cycle()
+                })
+                .map(|entry| entry.place.clone());
+            let _ = reply.send(target);
         }
         for (terminal, code) in ended {
             let Some(entry) = terminals.remove(&terminal) else {
@@ -1318,7 +1266,6 @@ impl Entry {
             place: place.clone(),
             nudge: None,
             reported: None,
-            wake: None,
         })
     }
 

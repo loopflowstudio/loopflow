@@ -305,6 +305,7 @@ impl SqliteStore {
              JOIN session_activity act ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id
              WHERE s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL
                AND act.yielded=1 AND s.interactive=1
+               AND (s.provider IS NOT 'agy' OR act.open_tools=0)
                AND (s.provider_thread IS NOT NULL OR s.held_terminal_id IS NOT NULL)
                AND (?1 IS NULL OR s.id=?1)",
         )?;
@@ -763,25 +764,54 @@ impl SqliteStore {
         adapter: &SteerAdapter,
         provider_thread: &str,
     ) -> StoreResult<(Vec<Steer>, usize)> {
+        self.claim_steers(adapter, Some(provider_thread), false)
+    }
+
+    /// A launch owns its input before the first callback selects a thread.
+    /// An idle replacement also requires the outgoing process to still be idle.
+    pub fn claim_launch_steers(
+        &self,
+        adapter: &SteerAdapter,
+        require_idle: bool,
+    ) -> StoreResult<(Vec<Steer>, usize)> {
+        self.claim_steers(adapter, None, require_idle)
+    }
+
+    fn claim_steers(
+        &self,
+        adapter: &SteerAdapter,
+        provider_thread: Option<&str>,
+        require_idle: bool,
+    ) -> StoreResult<(Vec<Steer>, usize)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let owns: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM agent_sessions s
-                JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
-                WHERE s.id=?1 AND s.agent_process_id=?2 AND a.capability=?3 AND s.provider_thread=?4
-                AND s.agent_ended_at IS NULL)",
-            params![
-                adapter.session,
-                adapter.agent_process_id,
-                adapter.capability,
-                provider_thread
-            ],
-            |row| row.get(0),
-        )?;
-        if !owns {
-            return Err(StoreError::InvalidAuthority(
-                "Context adapter no longer owns this provider conversation".into(),
-            ));
+        let owned: Option<bool> = tx
+            .query_row(
+                "SELECT NOT ?5 OR EXISTS(SELECT 1 FROM session_activity act
+                WHERE act.session_id=s.id AND act.agent_process_id=s.agent_process_id
+                  AND act.yielded=1 AND act.open_tools=0)
+             FROM agent_sessions s
+             JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
+             WHERE s.id=?1 AND s.agent_process_id=?2 AND a.capability=?3
+               AND (?4 IS NULL OR s.provider_thread=?4) AND s.agent_ended_at IS NULL",
+                params![
+                    adapter.session,
+                    adapter.agent_process_id,
+                    adapter.capability,
+                    provider_thread,
+                    require_idle,
+                ],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match owned {
+            Some(true) => {}
+            Some(false) => return Ok((Vec::new(), 0)),
+            None => {
+                return Err(StoreError::InvalidAuthority(
+                    "Context adapter no longer owns this provider conversation".into(),
+                ))
+            }
         }
         let steers = tx
             .prepare(&format!("{} ORDER BY p.seq LIMIT 8", unread()))?

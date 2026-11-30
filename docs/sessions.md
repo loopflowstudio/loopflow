@@ -228,8 +228,7 @@ waiting until `lf server` runs. Pass `--json` to read the same line in
 `delivery.sentence`, whether steering a Task or a Session.
 
 - **Running Sessions** receive steers at their next provider boundary (after a
-  tool call or turn), shown inline in the conversation on every harness
-  (including Antigravity).
+  tool call or turn). Antigravity shows the steer inline in the conversation.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
   for steers, Task comments, and Graph runs that settle, whether or not a pane
   or viewer is open.
@@ -240,7 +239,9 @@ waiting until `lf server` runs. Pass `--json` to read the same line in
   for your next submit instead of interrupting your draft (Esc, arrows, and
   focus changes do not hold it; backspacing a draft away still counts until
   you submit). In-TUI toggles `agy` does not save with the conversation (such
-  as a `shift+tab` mode or `/model` pick) reset on a wake.
+  as a `shift+tab` mode or `/model` pick) reset on a wake. If an Antigravity
+  terminal was already running at the upgrade, its steers arrive at the next
+  provider boundary until you reopen it.
 - **Idle chats** wake in the terminal they are open in when steered directly
   (`lf steer <session>`, or `lf steer <ID>` when the chat is a Task's primary
   conversation), on every harness, while `lf server` is running. Task updates,

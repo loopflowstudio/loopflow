@@ -7,7 +7,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{Launch, ReopenSteers, Start};
+use super::{Launch, Start};
 use crate::agent::missing_agent_message;
 use crate::agent::AgentConfig;
 use crate::harness::native_exit::{attachment_lost, departure};
@@ -140,10 +140,9 @@ pub fn resume_session_with_env(
                 config.task_prompt
             }
             LaunchKind::WorkSession
-                if capabilities.reopen_steers == ReopenSteers::PromptHook
-                    && config.conversation_context.is_some() =>
+                if harness.kind() == loopflow_harness::HarnessKind::Antigravity =>
             {
-                prompt_for_waiting_steers(&store, &session.id)
+                String::new()
             }
             LaunchKind::Chat | LaunchKind::WorkSession => {
                 let steers = store.take_steers_to_start(&session.id)?;
@@ -155,6 +154,16 @@ pub fn resume_session_with_env(
             }
             LaunchKind::Batch | LaunchKind::Worker => String::new(),
         };
+    }
+    if let Some(steers) =
+        crate::transport::current().and_then(|_| std::env::var(crate::steer::WAKE_STEERS_ENV).ok())
+    {
+        // A replacement with no native thread must open the steer as its
+        // first turn, just like a replacement that resumes native history.
+        config.task_prompt.clear();
+        config
+            .env
+            .insert(crate::steer::WAKE_STEERS_ENV.into(), steers);
     }
     config.env.extend(extra_environment.clone());
     config.env.insert(
@@ -190,22 +199,6 @@ pub fn resume_session_with_env(
         finish_admission(&recording, capture, &result);
         result?.result(harness.kind(), provider_session.is_some(), kind)
     })
-}
-
-/// The opening prompt starts PreInvocation. Only the hook that prints the
-/// steers stamps delivery, so a launch that never reaches it loses nothing.
-fn prompt_for_waiting_steers(store: &SqliteStore, session: &str) -> String {
-    if let Err(error) = super::task_updates::write(store, session) {
-        tracing::warn!(%session, %error, "Task updates unread at resume");
-    }
-    match store.has_undelivered_steers(session) {
-        Ok(true) => crate::steer::WAKE_PROMPT.into(),
-        Ok(false) => String::new(),
-        Err(error) => {
-            tracing::warn!(%session, %error, "steers unread at resume");
-            String::new()
-        }
-    }
 }
 
 pub(crate) fn require_provider_session_process(dir: &Path) -> Result<()> {

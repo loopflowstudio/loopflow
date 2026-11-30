@@ -1006,127 +1006,57 @@ read next",
 }
 
 #[test]
-fn a_terminal_waiting_for_its_holder_defers_wake() {
+fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let _ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
-    let terminal = TerminalId::new();
-    let place = Place::of(BUILD).unwrap();
-    registry.pending.lock().unwrap().push(super::Pending {
-        place: place.clone(),
-        terminals: vec![terminal.clone()],
-    });
-    let wake = || {
-        registry
-            .wake_idle_prompt(&terminal, crate::steer::WAKE_PROMPT, |_| true)
-            .unwrap()
-    };
-    assert_eq!(wake(), super::WakeTerminal::NotReady);
-    registry
-        .send(super::Command::Resolved {
-            place,
-            entries: Vec::new(),
-            unsettled: Vec::new(),
-        })
-        .unwrap();
-    assert_eq!(wake(), super::WakeTerminal::Absent);
-    registry.close();
-}
-
-#[test]
-fn wake_idle_prompt_guards_against_drafts_typing_and_open_pastes_but_ignores_mouse_and_focus() {
-    let ledger = TestLedgerGuard::new();
     let place = holder();
     let registry = Registry::open(BUILD).unwrap();
-    let pasted = ledger.home().join("pasted");
-    let rule = "─".repeat(80);
-    let script = format!(
-        r#"stty -echo
-printf '\033[?2004h\033[2J\033[H{rule}\r\n\033[94m>\033[m\r\n{rule}\r\n? for shortcuts   auto · Gemini 4 Neon · high\r\n'
-IFS= read -r line
-printf '%s' "$line" > "{}"
-"#,
-        pasted.display()
-    );
-    let terminal = registry.start(shell(None, "wake-guard", &script)).unwrap();
-    let mut view = View::attach(&terminal);
-    view.wait_for("? for shortcuts");
-
-    // Unknown terminal reports Absent.
-    assert_eq!(
-        registry
-            .wake_idle_prompt(
-                &TerminalId::new(),
-                "ignored",
-                crate::harness::antigravity::prompt_ready
-            )
-            .unwrap(),
-        super::WakeTerminal::Absent
-    );
-
-    // Focus reports and mouse wheel events do not count as user keystrokes.
-    view.type_in(b"\x1b[I\x1b[<64;10;20M\x1b[O");
-
-    // Caller-supplied screen predicate controls readiness (transport stays provider-agnostic).
-    assert_eq!(
-        registry
-            .wake_idle_prompt(&terminal, "refused-by-predicate", |_| false)
-            .unwrap(),
-        super::WakeTerminal::NotReady
-    );
-
-    // An open bracketed paste blocks injection.
-    let paste_seen = ledger.home().join("paste_seen");
-    let paste_script = format!(
-        r#"stty raw -echo
-printf '\033[?2004h\033[2J\033[H{rule}\r\n\033[94m>\033[m\r\n{rule}\r\n? for shortcuts   auto · Gemini 4 Neon · high\r\n'
-dd bs=1 count=13 of="{}" 2>/dev/null
-sleep 30
-"#,
-        paste_seen.display()
-    );
-    let draft_terminal = registry
-        .start(shell(None, "wake-paste", &paste_script))
+    let terminal = registry
+        .start(shell(
+            None,
+            "draft",
+            "stty raw -echo; printf ready; exec cat",
+        ))
         .unwrap();
-    let mut paste_view = View::attach(&draft_terminal);
-    paste_view.wait_for("? for shortcuts");
-    paste_view.type_in(b"\x1b[200~partial");
-    wait_until("paste bytes forwarded through hosted terminal", || {
-        std::fs::read(&paste_seen).is_ok_and(|bytes| bytes == b"\x1b[200~partial")
-    });
-    assert_eq!(
-        registry
-            .wake_idle_prompt(
-                &draft_terminal,
-                "blocked",
-                crate::harness::antigravity::prompt_ready
-            )
-            .unwrap(),
-        super::WakeTerminal::NotReady
-    );
-    drop(paste_view);
+    let pid = crate::terminal_holder::client::Client::connect(&place)
+        .unwrap()
+        .list()
+        .unwrap()
+        .remove(0)
+        .pid;
+    let mut view = View::attach(&terminal);
+    view.wait_for("ready");
+    let can_cycle = || registry.can_cycle(&terminal, pid).unwrap();
 
-    // The clean terminal (which only saw focus + mouse events) accepts the wake.
-    assert_eq!(
-        registry
-            .wake_idle_prompt(
-                &terminal,
-                crate::steer::WAKE_PROMPT,
-                crate::harness::antigravity::prompt_ready
-            )
-            .unwrap(),
-        super::WakeTerminal::Injected
+    view.type_in(b"2");
+    view.wait_for("2");
+    assert!(!can_cycle());
+    registry
+        .reset_draft(&terminal, pid, Instant::now())
+        .unwrap();
+    assert!(can_cycle(), "mid-turn input precedes Stop");
+
+    view.type_in(b"\x1b[I\x1b[<64;10;20M\x1b[A\x1b[Z\x1b");
+    view.wait_for("\x1b[A");
+    assert!(
+        can_cycle(),
+        "navigation and terminal reports are not drafts"
     );
-    let expected = format!(
-        "\x1b[I\x1b[<64;10;20M\x1b[O\x1b[200~{}\x1b[201~",
-        crate::steer::WAKE_PROMPT
+
+    let stop = Instant::now();
+    view.type_in(b"my draft");
+    view.wait_for("my draft");
+    registry.reset_draft(&terminal, pid, stop).unwrap();
+    assert!(
+        !can_cycle(),
+        "a draft typed during Stop handling is protected"
     );
-    wait_until("pasted wake prompt written", || {
-        std::fs::metadata(&pasted).is_ok_and(|file| file.len() >= expected.len() as u64)
-    });
-    assert_eq!(std::fs::read_to_string(&pasted).unwrap(), expected);
+    registry
+        .reset_draft(&terminal, pid, Instant::now())
+        .unwrap();
+    assert!(can_cycle());
     drop(view);
     registry.close();
-    kill(&place, &draft_terminal);
+    kill(&place, &terminal);
 }
 
 #[test]

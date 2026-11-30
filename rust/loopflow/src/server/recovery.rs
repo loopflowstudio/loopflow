@@ -35,7 +35,7 @@ const ENDING: Duration = Duration::from_secs(1);
 pub(super) fn start(terminals: Option<Arc<Registry>>) -> super::wake::Waker {
     let path = loopflow_execution::store::default_db_path();
     let changes = loopflow_storage::changes::StoreChanges::watch(&path);
-    let (wake, waker) = super::wake::Watcher::new(terminals.clone(), changes.waker());
+    let (wake, waker) = super::wake::Watcher::new(terminals.clone());
     let spawned = std::thread::Builder::new()
         .name("recovery-wake".into())
         .spawn(move || {
@@ -71,7 +71,7 @@ fn watch(
                 }
             }
         }
-        let mut wait = wake.wait_timeout();
+        let mut wait = super::wake::UNSIGNALLED;
         if terminals.is_some() {
             wait = wait.min(recovery.wait(SystemTime::now()));
         }

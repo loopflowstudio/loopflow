@@ -1101,7 +1101,6 @@ impl super::Launcher for loopflow_harness::Codex {
                 managed: super::ThreadName::Reported,
             },
             initial_prompt_on_resume: true,
-            reopen_steers: super::ReopenSteers::ServerBoundary,
             native_skills: Some(crate::skills::catalog::SkillDialect::Codex),
             installed_skills: super::InstalledSkills {
                 global: ".agents/skills",

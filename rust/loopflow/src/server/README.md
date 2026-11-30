@@ -969,16 +969,13 @@ that lapses for the next boundary:
   another conversation, or whose provider refuses, closes without answering.
   A turn already running takes the message as a steer. OpenCode's TUI shows
   the answer but not the message that caused it.
-- Antigravity: its held terminal (`agent_sessions.held_terminal_id`). When the
-  held terminal's retained `libghostty-vt` screen shows `agy`'s empty idle
-  prompt (`───` / `>` / `───` with `? for shortcuts`, bracketed paste enabled,
-  main screen, no `esc to cancel` or navigation menu) and no recent user
-  keystrokes or open paste, the server injects the trigger prompt via bracketed
-  paste (`ESC[200~ … ESC[201~\r`) and marks the conversation woken without
-  claiming steers; `PreInvocation` claims and stamps them once `agy` starts the
-  turn. The relay reads waiting viewer input and provider output before
-  checking readiness. A draft, menu, dialog, or holder still being adopted
-  defers the wake for a retry.
+- Antigravity uses its held terminal (`agent_sessions.held_terminal_id`).
+  The server waits for `Stop` with `fullyIdle: true` when background work
+  is running. The holder replaces `agy` in the same PTY and starts it with
+  the claimed steers in `-i`. Its first `PreInvocation` confirms delivery.
+  The relay checks for edits since the last turn boundary before cycling.
+  A draft waits for the person's next submit. Holders that predate cycling
+  deliver steers at the next provider boundary.
 
 A reopened work session takes steers saved while it was closed as a turn
 before anyone types. Without a steer or an opening prompt, it waits for input.
@@ -990,15 +987,14 @@ app-server holds the conversation. If Codex has an opening prompt, lf reports
 the prompt before starting its turn. OpenCode names its socket when the plugin
 loads, and Pi names its socket at `session_start`. Antigravity opens with `-i`
 when news is waiting and records its opening idle state when opened without
-`-i`, so steers arriving while it sits idle wake its held terminal as soon as
-its prompt is ready. The next boundary claims any steers the server could not
-deliver.
+`-i`, so a held terminal can wake before its provider has a conversation ID.
+During a turn, `PreInvocation` delivers waiting steers as inline messages.
 
 A server that restarts reads the same conversations again. An unreachable
 Claude inbox, extension socket, or busy held terminal leaves its news
 unclaimed. After a failed send the steers arrive again. One watcher serves
 every Session, with a 60 s fallback for a missed checkpoint, a Machine's sleep,
-or a steer that arrived during launch. Deferred terminal wakes retry within 2 s.
+or a steer that arrived during launch.
 
 ### Starting a stopped conversation
 

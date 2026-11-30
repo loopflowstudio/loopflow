@@ -47,7 +47,7 @@ Each harness file answers the rest:
 | `idle_reach(endpoints)` | which recorded endpoint can wake an idle work session |
 | `classify_failure(code, message)` | what an error its decoder reported means for the run: next agent, retry, or nothing lf acts on |
 | `hook_callback(payload, declared, thread_file)` | what a hook callback from its provider means: the moment, and whether the conversation is one a person's input reached; Antigravity keeps the thread file on the conversation the person is in |
-| `hook_reply(event, text)` | the reply that puts text in front of the model, in the provider's shape |
+| `hook_reply(event, delivery, moment, steers)` | the reply that puts text in front of the model, in the provider's shape |
 | `open(&Launch)` | native interactive client: argv, hook and title flags |
 | `driver(&Launch, events, approval)` | headless stream `Driver`: start, input, interrupt, stop |
 | `recognizes(&OsProcess)` | whether a running process is this client: Claude checks its executable path, Pi its arguments |
@@ -146,11 +146,11 @@ server knows when it is idle; Pi reports every event. Both name their socket
 as they start. A work session reopened on Claude, Codex, OpenCode, or Pi takes
 the steers saved while it was closed as a turn; Codex's launch reports the start
 its app-server's hook would only report inside a turn.
-Antigravity opens its saved conversation with an interactive prompt when news
-is waiting, and when already open and idle at an empty prompt, the server
-pastes the same trigger prompt into its held terminal after checking its VT
-screen; `PreInvocation` claims and delivers the steers once `agy` starts the
-turn.
+Antigravity starts an idle wake or a reopen with the steer text in `-i`.
+The holder replaces the child in the same PTY for an idle wake. The first
+`PreInvocation` confirms the opening prompt's claimed steers. A steer that
+arrives during a turn goes into a `userMessage` in the hook reply. Context
+goes into a separate `systemMessage`.
 
 Each harness's decoder reports a provider failure as an error event, and
 `drive::run` asks that harness what it means (`classify_failure`), once, at the

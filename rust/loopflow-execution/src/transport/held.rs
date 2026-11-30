@@ -104,6 +104,10 @@ impl Source {
         self.pid
     }
 
+    pub fn supports_cycle(&self) -> bool {
+        self.holder_revision >= wire::CYCLE_REVISION
+    }
+
     /// A replacement can hand off its exit before its cycle frame reaches
     /// this reader. In that case ask the holder which child owns the PTY.
     pub fn owns(&self, pid: u32) -> bool {

@@ -38,7 +38,7 @@ def _option(name):
     return args[args.index(name) + 1] if name in args else None
 
 
-def _hook(event, conversation, **more):
+def _hook(event, conversation, *, inline=None, **more):
     """Run the hooks declared for `event`; the text they put in front of the model."""
     folder = _option("--add-dir")
     declared = Path(folder or "", ".agents", "hooks.json")
@@ -68,21 +68,27 @@ def _hook(event, conversation, **more):
                 timeout=60,
                 check=True,
             ).stdout
-            messages = [step["systemMessage"] for step in json.loads(output).get("injectSteps", [])]
-            # agy 1.5.16 and 1.5.17 discard this hook's entire reply, including
-            # ordinary context steps beside the one requesting inline markdown.
-            if any(isinstance(m.get("metadata", {}).get("user_markdown"), str) for m in messages):
-                continue
-            texts.extend(m["systemMessage"] for m in messages)
+            for step in json.loads(output).get("injectSteps", []):
+                if text := step.get("userMessage"):
+                    if inline is not None:
+                        inline.append(text)
+                    else:
+                        texts.append(text)
+                elif message := step.get("systemMessage"):
+                    texts.append(message["systemMessage"])
     return "\n".join(texts)
+
+
+def _transcript(conversation):
+    return Path.home() / ".gemini/antigravity-cli/brain" / conversation / ".system_generated/logs/transcript_full.jsonl"
 
 
 def _keep(conversation, rows):
     """Append a turn's rows to the transcript `agy` keeps for the conversation."""
-    logs = Path.home() / ".gemini/antigravity-cli/brain" / conversation / ".system_generated/logs"
-    logs.mkdir(parents=True, exist_ok=True)
+    transcript_path = _transcript(conversation)
+    transcript_path.parent.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    with (logs / "transcript_full.jsonl").open("a") as transcript:
+    with transcript_path.open("a") as transcript:
         for index, kind, more in rows:
             row = {"step_index": index, "type": kind, "status": "DONE", "created_at": stamp}
             transcript.write(json.dumps(row | more) + "\n")
@@ -130,34 +136,42 @@ def _wait(released, what):
 
 
 def _terminal():
-    """The TUI: the `-i` prompt is one turn, then the person leaves. A fixture's
-    `tui-new` beside `bin/` has them type `/new` and its text first, which
-    continues the same process under a second conversation."""
-    prompt = _option("-i") or ""
-    _receive(prompt)
+    """Handle the opening prompt and, while held, any typed turns."""
+    opening = _option("-i") or ""
+    _receive(opening)
     resumed = _option("--conversation")
-    turns = [(resumed or str(uuid.uuid4()), prompt, bool(resumed))] if prompt else []
-    if (HOME / "tui-new").exists():
-        turns.append((str(uuid.uuid4()), (HOME / "tui-new").read_text(), False))
+    conversation = resumed or str(uuid.uuid4())
     heard = []
-    for conversation, prompt, resumed_thread in turns:
-        heard.append(
-            {
-                "conversation": conversation,
-                "context": _hook(
-                    "PreInvocation", conversation, lastUserInput=prompt,
-                    invocationNum=0, initialNumSteps=3 if resumed_thread else 1,
-                ),
-            }
+
+    def turn(conversation, prompt):
+        transcript = _transcript(conversation)
+        previous = transcript.read_text().splitlines() if transcript.exists() else []
+        step = len(previous)
+        inline = []
+        context = _hook(
+            "PreInvocation", conversation, inline=inline, lastUserInput=prompt,
+            invocationNum=0, initialNumSteps=step + 1,
         )
-        request = f"<USER_REQUEST>\n{prompt}\n</USER_REQUEST>"
-        rows = [
-            (0, "USER_INPUT", {"source": "USER_EXPLICIT", "content": request}),
-            (1, "PLANNER_RESPONSE", _call(20, 5, content=f"answer to: {prompt}\n")),
-        ]
-        _keep(conversation, rows)
-        _hook("Stop", conversation, executionNum=0, terminationReason="NO_TOOL_CALL")
+        heard.append({"conversation": conversation, "context": context, "inline": inline})
+        rows = [("USER_INPUT", {"source": "USER_EXPLICIT",
+                              "content": f"<USER_REQUEST>\n{prompt}\n</USER_REQUEST>"})]
+        rows.extend(("USER_INPUT", {"source": "SYSTEM_SDK", "content": text}) for text in inline)
+        rows.append(("PLANNER_RESPONSE", _call(20, 5, content=f"answer to: {prompt}\n")))
+        _keep(conversation, [(step + i, kind, value) for i, (kind, value) in enumerate(rows)])
+        _hook("Stop", conversation, executionNum=0, terminationReason="NO_TOOL_CALL", fullyIdle=True)
+
+    if opening:
+        turn(conversation, opening)
+    if (HOME / "tui-new").exists():
+        conversation = str(uuid.uuid4())
+        turn(conversation, (HOME / "tui-new").read_text())
     (HOME / "tui-heard.json").write_text(json.dumps(heard))
+    if (HOME / "tui-hold").exists():
+        (HOME / "tui-ready").write_text(str(os.getpid()))
+        for line in sys.stdin:
+            if line.strip():
+                turn(conversation, line.rstrip())
+                (HOME / "tui-heard.json").write_text(json.dumps(heard))
 
 
 def main():

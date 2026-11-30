@@ -2444,13 +2444,14 @@ async fn session_boundary(
     reservation: Arc<Reservation>,
     waker: super::wake::Waker,
 ) -> Result<serde_json::Value, Error> {
+    let terminals = waker.0.clone();
     let (answer, after) = tokio::task::spawn_blocking(move || {
         let _held = reservation;
         loopflow_execution::journal::request::isolate(|| {
             let path = loopflow_execution::store::default_db_path();
             anyhow::ensure!(path.exists(), "Machine registry is absent");
             let store = loopflow_execution::store::open_sqlite(&path)?;
-            super::boundary::answer(&store, &boundary)
+            super::boundary::answer_with(&store, &boundary, terminals.as_deref())
         })
     })
     .await

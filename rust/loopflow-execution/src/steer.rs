@@ -16,8 +16,13 @@ pub(crate) const STEER_TASK_ENV: &str = "LF_STEER_TASK";
 
 pub use loopflow_storage::steer::*;
 
+/// The replacement launcher receives rendered input and its claims from the holder.
+pub const WAKE_STEERS_ENV: &str = "LF_WAKE_STEERS";
+/// The opening hook receives only the IDs of the steers the provider took.
+pub const LAUNCH_STEERS_ENV: &str = "LF_LAUNCH_STEERS";
+
 /// Steers claimed for one conversation and rendered for its provider.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct ClaimedSteers {
     pub steers: Vec<loopflow_model::id::SteerId>,
     pub text: String,
@@ -40,15 +45,38 @@ pub fn claim(
     }
     store.with_provider_context(adapter, thread, boundary, || {
         let (steers, remaining) = store.claim_session_steers(adapter, thread)?;
-        if steers.is_empty() {
-            return Ok(None);
-        }
-        // A render that fails leaves its claim to lapse, like a hook that died.
-        let text = render(repo, &adapter.session, &steers, remaining)
-            .map_err(|error| crate::store::StoreError::InvalidData(error.to_string()))?;
-        let steers = steers.into_iter().map(|steer| steer.id).collect();
-        Ok(Some(ClaimedSteers { steers, text }))
+        render_claim(repo, &adapter.session, steers, remaining)
     })
+}
+
+/// Supply opening input to a provider that takes steers on its command line.
+pub fn claim_launch(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    cwd: &Path,
+    adapter: &SteerAdapter,
+    require_idle: bool,
+) -> crate::store::StoreResult<Option<ClaimedSteers>> {
+    if !store.has_undelivered_steers(&adapter.session)? {
+        return Ok(None);
+    }
+    let (steers, remaining) = store.claim_launch_steers(adapter, require_idle)?;
+    render_claim(cwd, &adapter.session, steers, remaining)
+}
+
+fn render_claim(
+    cwd: &Path,
+    session: &str,
+    steers: Vec<Steer>,
+    remaining: usize,
+) -> crate::store::StoreResult<Option<ClaimedSteers>> {
+    if steers.is_empty() {
+        return Ok(None);
+    }
+    // A render that fails leaves its claim to lapse, like a hook that died.
+    let text = render(cwd, session, &steers, remaining)
+        .map_err(|error| crate::store::StoreError::InvalidData(error.to_string()))?;
+    let steers = steers.into_iter().map(|steer| steer.id).collect();
+    Ok(Some(ClaimedSteers { steers, text }))
 }
 
 /// The conversation took the claimed steers.
@@ -152,10 +180,6 @@ pub fn render_complete(steers: &[Steer]) -> String {
     text
 }
 
-/// Short interactive prompt sent to a provider whose steers arrive through its
-/// turn hook (`PreInvocation`), rather than a server-side inbox or RPC.
-pub const WAKE_PROMPT: &str = "Read the waiting steers and Task updates for this Session.";
-
 /// A managed conversation whose last boundary was a turn end, and how the
 /// Machine server reaches it there.
 #[derive(Debug, Clone)]
@@ -166,11 +190,8 @@ pub struct IdleConversation {
     /// The Session's working directory, where rendered steers are saved.
     pub cwd: std::path::PathBuf,
     pub reach: IdleReach,
+    pub pid: u32,
 }
-
-/// Screen-readiness predicate deciding whether a held terminal is at an empty,
-/// idle top-level prompt safe to receive a bracketed-paste wake.
-pub type PromptReady = fn(&loopflow_terminal::ghostty_vt::Terminal) -> bool;
 
 #[derive(Debug, Clone)]
 pub enum IdleReach {
@@ -178,18 +199,14 @@ pub enum IdleReach {
     Codex(std::path::PathBuf),
     /// What the provider's own code listens on.
     Inbox(Inbox),
-    /// The held terminal hosting the provider's interactive TUI, paired with
-    /// the harness's screen-readiness guard.
-    Terminal {
-        terminal: loopflow_model::id::TerminalId,
-        prompt_ready: PromptReady,
-    },
+    /// The held terminal whose child takes a new turn at launch.
+    Terminal(loopflow_model::id::TerminalId),
 }
 
 fn idle_reach(candidate: &IdleCandidate) -> Option<IdleReach> {
     let kind = loopflow_harness::HarnessKind::parse(candidate.provider.as_deref()?)?;
     let reach = crate::harness::launcher(kind).idle_reach(&candidate.endpoints)?;
-    if candidate.thread.is_none() && !matches!(reach, IdleReach::Terminal { .. }) {
+    if candidate.thread.is_none() && !matches!(reach, IdleReach::Terminal(_)) {
         return None;
     }
     Some(reach)
@@ -229,11 +246,13 @@ pub fn idle_conversations(
             // Check the harness endpoint before querying the OS process table
             // so sessions without one cost no syscalls.
             let reach = idle_reach(&candidate)?;
-            is_live(candidate.identity).then_some(IdleConversation {
+            let (pid, started) = candidate.identity?;
+            is_live(Some((pid, started))).then_some(IdleConversation {
                 adapter: candidate.adapter,
                 thread: candidate.thread,
                 cwd: candidate.cwd,
                 reach,
+                pid,
             })
         })
         .collect())

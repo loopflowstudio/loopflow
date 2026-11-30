@@ -41,11 +41,21 @@ pub(super) struct TurnEnd {
     codex: Option<(PathBuf, loopflow_model::id::AgentSessionId)>,
 }
 
-/// Record the boundary; blocking.
+#[cfg(test)]
 pub(super) fn answer(
     store: &SqliteStore,
     boundary: &SessionBoundary,
 ) -> Result<(SessionBoundaryAnswer, Option<After>)> {
+    answer_with(store, boundary, None)
+}
+
+/// Record the boundary; blocking.
+pub(super) fn answer_with(
+    store: &SqliteStore,
+    boundary: &SessionBoundary,
+    terminals: Option<&loopflow_execution::transport::registry::Registry>,
+) -> Result<(SessionBoundaryAnswer, Option<After>)> {
+    let received = std::time::Instant::now();
     let SessionBoundary {
         moment,
         delivery: path,
@@ -105,12 +115,31 @@ pub(super) fn answer(
     if let Some(yielded) = yielded {
         // Claude's Stop snapshot includes work that will wake the conversation
         // again. A yielded reply cannot settle a watch or a scheduled wakeup.
-        let open_tools = callback["background_tasks"]
-            .as_array()
-            .zip(callback["session_crons"].as_array())
-            .map(|(tasks, crons)| tasks.len() + crons.len());
+        let open_tools = if callback["provider"] == "agy" {
+            callback["fullyIdle"]
+                .as_bool()
+                .map(|idle| usize::from(!idle))
+        } else {
+            callback["background_tasks"]
+                .as_array()
+                .zip(callback["session_crons"].as_array())
+                .map(|(tasks, crons)| tasks.len() + crons.len())
+        };
         let thread = thread.ok_or_else(no_thread)?;
         store.record_native_turn(adapter, thread, yielded, open_tools)?;
+        if callback["provider"] == "agy" {
+            if let Some(terminals) = terminals {
+                let terminal = store.session_terminal(&adapter.session)?;
+                let pid = store
+                    .agent_state(&adapter.agent_process_id)?
+                    .and_then(|agent| agent.pid);
+                if let (Some(terminal), Some(pid)) = (terminal, pid) {
+                    if let Err(error) = terminals.reset_draft(&terminal, pid, received) {
+                        tracing::warn!(%terminal, %error, "Antigravity draft boundary unrecorded");
+                    }
+                }
+            }
+        }
     }
     if let Some(gap) = gap {
         store.record_recording_gap(&adapter.session, gap.first, gap.last)?;
@@ -335,6 +364,38 @@ mod tests {
             gap: None,
             printed: Vec::new(),
             inbox: None,
+        }
+    }
+
+    #[test]
+    fn antigravity_wakes_only_after_its_background_work_settles() {
+        let (_home, store, adapter, delivery) = fixture();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET provider='agy' WHERE id=?1",
+                [&adapter.session],
+            )
+            .unwrap();
+        for idle in [false, true] {
+            let request = boundary(
+                BoundaryMoment::Stop,
+                &adapter,
+                &delivery,
+                serde_json::json!({
+                    "session_id": "native",
+                    "hook_event_name": "Stop",
+                    "provider": "agy",
+                    "fullyIdle": idle,
+                }),
+            );
+            answer(&store, &request).unwrap();
+            let candidates = store
+                .idle_conversation_candidates(Some(&adapter.session))
+                .unwrap();
+            assert_eq!(candidates.len(), usize::from(idle));
         }
     }
 

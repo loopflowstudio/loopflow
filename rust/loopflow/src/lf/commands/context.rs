@@ -369,15 +369,11 @@ pub fn emit_block(
         .steers
         .as_ref()
         .map_or(String::new(), |(_, steers)| steers.text.clone());
-    let text = match moment {
-        ContextMoment::Start | ContextMoment::Compact => {
-            delivery.block_with_prefix(moment, &prefix)?.text
-        }
-        _ if prefix.is_empty() => return Ok(()),
-        _ => prefix,
-    };
+    if prefix.is_empty() && !matches!(moment, ContextMoment::Start | ContextMoment::Compact) {
+        return Ok(());
+    }
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
-    let output = harness.hook_reply(event, &text);
+    let output = harness.hook_reply(event, &delivery, moment, &prefix)?;
     write_output(format!("{output}\n").as_bytes())?;
     // Printed first: a hook that dies between the two leaves a claim that
     // lapses, and a steer that arrives twice beats one that never arrives.
@@ -424,7 +420,11 @@ fn read_news(
     if unrecorded && matches!(boundary, NativeBoundary::Select { .. }) {
         store.with_provider_context(adapter, thread, boundary, || Ok(()))?;
     }
-    let started = matches!(boundary, NativeBoundary::Select { source: "startup" });
+    let opening = prompt
+        .then(|| std::env::var(loopflow_execution::steer::LAUNCH_STEERS_ENV).ok())
+        .flatten();
+    let started =
+        opening.is_none() && matches!(boundary, NativeBoundary::Select { source: "startup" });
     if let Err(error) = loopflow_execution::harness::task_updates::write(&store, &adapter.session)
         .and_then(|()| match started {
             true => store.baseline_task_updates(&adapter.session),
@@ -444,6 +444,12 @@ fn read_news(
         && loopflow_execution::steer::is_idle_reachable(&store, adapter)?
     {
         return Ok(News::default());
+    }
+    if let Some(ids) = opening {
+        let ids: Vec<loopflow_model::id::SteerId> = serde_json::from_str(&ids)?;
+        store.with_provider_context(adapter, thread, boundary, || {
+            store.deliver_session_steers(&adapter.session, &ids)
+        })?;
     }
     let steers =
         loopflow_execution::steer::claim(&store, &delivery.repo, adapter, thread, boundary)?;

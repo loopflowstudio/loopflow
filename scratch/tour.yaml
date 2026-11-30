@@ -1,0 +1,21 @@
+at: 19664e46c7928ea7fb0a9c389cf20845a3babb5a
+first:
+  - path: swift/LoopflowiOS/README.md
+    why: Describes how Shell follows a moved Task
+  - path: rust/loopflow/src/server/README.md
+    why: Explains the deadlines for apps and peers
+  - path: swift/LoopflowMobile/RemoteMobileClient.swift
+    why: Shares terminal attachment across WebSocket and Unix carriers
+  - path: swift/LoopflowMobile/TerminalLink.swift
+    why: Controls when a moved shell offers New shell
+  - path: rust/loopflow/src/server/peers.rs
+    why: Gives routed reads one deadline and names stalled peers
+  - path: rust/loopflow-execution/src/machine/client.rs
+    why: Applies the deadline to sends, replies and bulk tickets
+  - path: swift/LoopflowTests/MobileRemoteTaskWorkspaceTests.swift
+    why: Starts, continues and moves terminals through the phone client
+  - path: .github/workflows/macos.yml
+    why: Runs both two-Machine suites in one CI step
+hide:
+  - path: swift/LoopflowMac/ThirdPartyNotices/inventory.json
+    why: Generated inventory for the mobile library target

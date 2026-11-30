@@ -21,67 +21,27 @@ took 30–168 s per test; the macOS sibling on the same runner class took 16–3
 - Local run: headless filter ran both phone journeys (21.9 s, 12.5 s), both
   Desktop journeys and the write-deadline regression in 65.1 s; Simulator ran
   21 `MobileTaskCreationTests` green; focused Python checks 41/41.
-- PR #2063 at `6cb755c186`: only `macos-inputs` and `scratch-clear` ran; every
-  other check reported skipped. CI has not yet run `swift-test` or
-  `loopflow-ui-test` on this branch.
 
-## Next pass: real terminal controller in the phone tests (concept review f1–f3)
+## Terminal journeys and routed reads
 
-Choices made headless, for `ship-review`:
+`19664e46c7` runs both phone journeys through `TerminalLink` and gives owner attachment 10 s. `49605c4c10` shares a 45 s deadline across a routed read, keeping 120 s for save and terminal answers.
 
-1. **Terminals go through an injected carrier** (review 1a). Add a small
-   `TerminalCarrier` protocol (`sendBytes`, `receiveBytes`, `close`,
-   `keepAlive`, default no-op) in `LoopflowMobile`; `MachineSocket` conforms.
-   `RemoteMobileClient` takes a terminal opener beside its `ServerEndpoint`,
-   defaulting to `MachineSocket.terminal`
-   (`RemoteMobileClient.swift:91` today hardcodes it). `RemoteAttachment`
-   holds any carrier and owns its attach bound at 10 s, matching
-   `ServerLink.handshake` (today `connection.deadline(seconds: 5)`, line 296).
-   Replace the test's 68-line POSIX `TerminalConnection` with a Unix carrier so
-   both tests drive `TerminalLink` + `RemoteAttachment`: auto-start, Session
-   continue, `send`, and after the move `.ended` → `start()` → live on mini.
-   The move test must fail if `startsShell = false` (`TerminalLink.swift:113`)
-   breaks. Passed over: shipping with `TerminalConnection` (1b), which leaves
-   the phone's live terminal path uncovered across Machines.
-2. **Forwarded reads get a bound below clients' 60 s** (review 2a). Bound
-   `PeerPool::query` (routed reads only) at 45 s, keeping 120 s
-   (`client::ANSWER`) for save and terminal, so a connected-but-stalled peer
-   answers with its own name and Desktop/phone don't blame the local Mac and
-   drop the link after `ServerLink.stalledReads`. Fix
-   `rust/loopflow/src/server/README.md:1294` ("20-second peer bound" is
-   `ssh::request`'s one-shot probe, `machine/ssh.rs:91`) to state 10 s connect,
-   45 s routed read, 120 s peer answer for writes, 20 s one-shot probe.
-   Passed over: README-only fix (2b) — leaves the 60 s/120 s inversion; raising
-   client deadlines past 120 s — a stalled local server would hang UI reads.
-   Needs one focused Rust test that a stalled peer read errors naming the
-   Machine before 60 s (use a paused/ignoring stand-in, not a wall-clock race).
-3. **Small fixes.** `SWIFT_MACHINE_TESTS` in `.github/workflows/macos.yml:32`
-   names both suites (`RemoteTaskWorkspaceTests|MobileRemoteTaskWorkspaceTests`);
-   drop the unused `= 15` default on `MachineSocket.deadline(seconds:)`
-   (`MachineConnection.swift:74`); rename `swift/LoopflowiOS/SavedMachine.swift`
-   to `MachineKeychain.swift` (update `swift/LoopflowiOS/README.md` if it names it).
+- A stalled read on a reused connection named `Fixture Mini` in 45.27 s. The headless
+  CI filter ran both phone and both Desktop journeys in 122.33 s with the
+  rebuilt `lf`. Removing `startsShell = false` after attachment made the move
+  test fail with `.opening` in place of `.ended`. The assignment was restored
+  before the passing run.
+- The iOS app built and all seven `MachinePairingTests` passed on a disposable
+  Simulator, including the Keychain round trip.
 
-Checks: `scripts/test_desktop.sh --filter RemoteTaskWorkspaceTests`; the iOS
-app builds (`uv run python scripts/test_ios.py` with one `-only-testing`
-class); focused `cargo test` for the peer read bound.
+## Next pass: hosted CI
 
-This pass teaches whether `TerminalLink`'s post-move state machine holds over
-two real servers, and whether a 45 s routed-read bound fits every current
-routed read (any legitimately slower read surfaces here).
-
-## Then: CI pass
-
-Push; get `swift-test` (machines step, inside its 6-minute PR timeout),
-`loopflow-ui-test` and `rust-test` to run on #2063 and fix what they show. Find
-out why every other check reported skipped at `6cb755c186`. Any flake in a
-touched suite is fixed here or filed as its own Task, never waived.
-
-## Docs
-
-Updated already: `scripts/testing.md`, `.github/CI.md`,
-`swift/LoopflowiOS/README.md`, `swift/README.md`,
-`rust/loopflow/src/server/README.md`. Next pass corrects
-`server/README.md:1294` (item 2).
+Publish a scratch-cleared candidate on #2063. `scratch-clear` recorded
+“Checkpoint: hosted proof is deferred until scratch/ is clear.” on both
+`6cb755c186` (run 46332419637, review artifacts) and `8cff92792e`
+(run 46332559962, review artifacts and plan). Verify `swift-test` including
+the two-Machine step under its six-minute PR timeout, `loopflow-ui-test` and
+`rust-test` on the candidate. Fix or file any flake in a touched suite.
 
 ## Deferred findings
 

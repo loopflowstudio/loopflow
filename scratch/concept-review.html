@@ -851,12 +851,12 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <p><strong>Area reviewed:</strong> Steering, waking, and reporting delivery for interactive Sessions across all five harnesses (Antigravity, Claude, Codex, OpenCode, Pi) and both interactive launch kinds (work sessions and chats) — covering held-terminal cycling, direct chat wakes, reopened-session steer intake, and the delivery status reported by <code>lf steer</code> and <code>lf session steers</code>.</p>
 
-<p><strong>Why this area:</strong> All five implementation passes are built and committed on this branch at <code>06659072f8</code> against base <code>b41658a271</code>. The pre-implementation review (<code>9d28e84641</code>) is superseded: <code>WAKE_PROMPT</code>, VT screen scraping, <code>ReopenSteers</code>, <code>WakeNudge</code>, and the 2&nbsp;s retry loop are deleted; in-place PTY child replacement, inline Antigravity <code>PreInvocation</code> steers (covering LOO-1103), five-harness direct chat wakes, and unified <code>SteerReceipt</code> responses are built and verified against real CLIs. This review evaluates the finished area as it stands at <code>HEAD</code>.</p>
+<p><strong>Why this area:</strong> Six implementation passes are built and committed on this branch at <code>080ee23ba9</code> against base <code>b41658a271</code>. The previous review (<code>b266ad6d24</code>) is superseded: Pass 6 unified <code>lf steer</code> and <code>lf session steers</code> onto one <code>SteerDeliveryContext::state</code> predicate (replacing <code>session.steers.waiting</code> / <code>draft_wait</code> with <code>SessionSteerPage.waiting</code> in plain text and <code>--json</code>), summarized multi-Session receipts for 3+ Sessions, tightened receipt wording, and kept Antigravity cycles committed past <code>CYCLE_GRACE</code>. This review evaluates the whole area as it stands at <code>HEAD</code>.</p>
 
 <p><strong>Built and committed vs. open:</strong></p>
 <ul>
-  <li><strong>Built &amp; committed:</strong> In-place held-terminal cycling (<code>57ab143bf7</code>); Antigravity idle wakes with <code>-i</code>, inline mid-turn <code>userMessage</code>, <code>fullyIdle</code> → <code>open_tools</code>, and post-<code>Stop</code> editing-key draft guard (<code>5ac73e504c</code>); five-harness direct chat wakes including Codex’s private app-server and Antigravity’s <code>ChatWake</code> parent loop (<code>1258536a62</code>); unified <code>SteerReceipt</code> on <code>task.steer</code> and <code>session.steer</code> plus draft-wait annotation on plain-text <code>lf session steers</code> (<code>291dcafeb3</code>).</li>
-  <li><strong>Still open:</strong> Two defects in the new code (split/incomplete waiting-reason reporting and a 3&nbsp;s <code>CYCLE_GRACE</code> timeout race that turns slow Antigravity exits into fake user quits), one unconfirmed product trade-off (Antigravity chats discarding unsent drafts on wake), and one follow-up cleanup (unifying reopened-session steer intake across harnesses).</li>
+  <li><strong>Built &amp; committed:</strong> In-place held-terminal cycling (<code>57ab143bf7</code>); Antigravity idle wakes via <code>-i</code>, inline mid-turn <code>PreInvocation</code> steers covering LOO-1103, <code>fullyIdle</code> → <code>open_tools</code>, and post-<code>Stop</code> editing-key draft protection (<code>5ac73e504c</code>); five-harness direct chat wakes including Codex’s private app-server and Antigravity’s <code>ChatWake</code> parent loop (<code>1258536a62</code>); unified <code>SteerReceipt</code> across <code>task.steer</code> and <code>session.steer</code> (<code>291dcafeb3</code>); 10&nbsp;s committed cycle grace (<code>c1661d7df4</code>) and unified <code>SessionSteerPage.waiting</code>, multi-Session summary counts, and plain-language wording (<code>895cb6a29c</code>).</li>
+  <li><strong>Still open:</strong> Three defects remaining in the built code (sticky <code>start_failure</code> poisoning live Antigravity receipts, a post-timeout keyboard freeze &amp; terminal kill in <code>terminal_holder</code>, and a <code>0 pending</code> / <code>&lt;id&gt; pending</code> contradiction in <code>lf session steers</code> while a wake is in flight), one unconfirmed product trade-off (Antigravity chats losing unsent drafts on wake), and one deferred cleanup (unifying reopened-session steer intake across harnesses).</li>
 </ul>
 
 <h2>Domain concepts vs. code concepts (at <code>HEAD</code>)</h2>
@@ -865,309 +865,371 @@ button.lf-btn-quiet[aria-pressed="true"] {
   <thead>
     <tr>
       <th>Domain concept (person)</th>
-      <th>Code concept (at <code>06659072f8</code>)</th>
+      <th>Code concept (at <code>080ee23ba9</code>)</th>
       <th>Aligned?</th>
       <th>What is wrong</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td><strong>Send direction (<code>lf steer</code>)</strong> — tell me whether each conversation will read this now, wake up on its own, or wait for me</td>
-      <td><code>SteerReceipt</code> with <code>delivery.sentence</code> &amp; <code>delivery.sessions</code>, backed by <code>SteerDeliveryContext</code> (<a href="#" data-path="rust/loopflow-execution/src/engine/steer.rs">engine/steer.rs</a>)</td>
+      <td><strong>Send direction (<code>lf steer</code>)</strong> — tell me honestly whether each conversation will read this now, wake up, or wait</td>
+      <td><code>SteerReceipt</code> + <code>SteerDeliveryContext::state</code> (<a href="#" data-path="rust/loopflow-execution/src/engine/steer.rs">engine/steer.rs</a>), reading <code>agent_sessions.start_failure</code> and <code>CycleReadiness</code></td>
       <td><strong>No</strong></td>
-      <td>Wire shape is unified across <code>task.steer</code> and <code>session.steer</code>, but <code>SteerDeliveryContext::state</code> collapses unrelated live states into one catch-all <code>"reads it at its next provider boundary"</code> — including <em>idle</em> pre-upgrade Antigravity terminals (<code>CycleReadiness::Unavailable</code>) and idle chats whose <code>Stop</code> missed an offline server. Neither has a next boundary until someone types. Also, Wave/repo steers join every Session’s full 40-char ID and sentence onto one flat line in <code>delivery.sentence</code>.</td>
+      <td><code>start_failure</code> (meant for a stopped Session that could not launch) is overloaded for live Antigravity wake-cycle errors — including transient races like <code>"terminal still has input"</code> — and is never cleared when a held cycle succeeds or a live turn finishes. One transient race permanently makes every future <code>lf steer</code> and <code>lf session steers</code> on that live Session claim <code>could not start for the steer (…)</code>. Also, steering a finished batch regressed to <code>"will read it the next time it runs"</code> though a batch can never run again.</td>
     </tr>
     <tr>
-      <td><strong>Inspect pending steers (<code>lf session steers</code>)</strong> — tell me why pending steers haven’t been read yet</td>
-      <td><code>SessionSteerPage</code> (<code>items</code>, <code>next_after</code>, <code>pending</code>) + a separate RPC <code>session.steers.waiting</code> calling <code>SteerDeliveryContext::draft_wait</code>, invoked only in plain-text CLI (<a href="#" data-path="rust/loopflow/src/lf/commands/session.rs">commands/session.rs</a>)</td>
+      <td><strong>Inspect pending steers (<code>lf session steers</code>)</strong> — show what hasn’t been read yet and why</td>
+      <td><code>SessionSteerPage</code> (<code>items</code>, <code>pending</code>, <code>waiting</code>) via <code>ServerOperation::SessionSteers</code> → <code>SteerDeliveryContext::page</code> (<a href="#" data-path="rust/loopflow-storage/src/sqlite/steers.rs">sqlite/steers.rs</a>)</td>
       <td><strong>No</strong></td>
-      <td>One question split across two models. <code>lf session steers</code> only explains one waiting state (an Antigravity held draft) and drops it completely under <code>--json</code>. If the server is offline, if a chat is waiting on a Wave/repo steer or Task update, if a holder predates cycling, or if a stopped start hit <code>start_failure</code>, <code>lf session steers</code> prints bare <code>1 pending</code> with no reason.</td>
+      <td>One word, two definitions. Each row in <code>items</code> is <code>pending</code> whenever <code>delivered_at IS NULL</code>, while <code>pending</code> count uses <code>unread()</code> (which excludes steers with an active 15&nbsp;s claim). During the 6–10&nbsp;s Antigravity wake cycle, <code>lf session steers</code> prints <code>0 pending</code> directly above <code>&lt;id&gt; pending</code>, drops <code>waiting</code> to <code>null</code>, and can never show <code>Delivery::Claimed</code> (<code>"is picking it up"</code>).</td>
     </tr>
     <tr>
-      <td><strong>Wake an idle work session</strong> — deliver steers, comments, and settled Graph runs visibly without typing into the TUI or dropping viewers</td>
-      <td><code>IdleReach::{Codex, Inbox, Terminal}</code> + <code>terminal_holder::cycle</code> (SIGTERM + reopen PTY slave + <code>LF_WAKE_STEERS</code> / <code>LF_LAUNCH_STEERS</code>) + <code>PreInvocation</code> <code>userMessage</code> + post-<code>Stop</code> <code>input::edits_prompt</code></td>
-      <td><strong>Yes</strong> (one timeout bug)</td>
-      <td>The two-moment model (inline <code>PreInvocation</code> mid-turn, in-place <code>-i</code> cycle when idle) is clean and keeps viewers in the same <code>TerminalId</code> while protecting drafts and running subagents. <strong>Bug:</strong> after <code>CYCLE_GRACE</code> (3&nbsp;s) expires, <code>cancel_cycle</code> clears <code>terminal.cycling</code> without cancelling the <code>SIGTERM</code> already sent; if <code>agy</code> exits <code>0</code> moments later, the holder closes the terminal as a person quit and disarms crash recovery.</td>
+      <td><strong>Wake an idle held work session</strong> — deliver steers, comments, and settled Graph runs visibly without typing into the TUI or breaking viewers</td>
+      <td><code>IdleReach::{Codex, Inbox, Terminal}</code> + <code>terminal_holder::cycle</code> + <code>PreInvocation</code> <code>userMessage</code> + <code>Hosted.draft</code> (<a href="#" data-path="rust/loopflow-execution/src/terminal_holder.rs">terminal_holder.rs</a>)</td>
+      <td><strong>No</strong></td>
+      <td>Normal wakes, draft holds, and background-work waits align cleanly. On a <code>CYCLE_GRACE</code> (10&nbsp;s) timeout, however, <code>cancel_replacement</code> clears <code>cycle.replacement</code> while keeping <code>terminal.cycling = Some(…)</code>: <code>forward_input</code> and <code>poll</code> gate on <code>terminal.cycling.is_none()</code>, so a child that survives <code>SIGTERM</code> has its <strong>keyboard permanently frozen</strong> (even <code>Ctrl+C</code> never reaches it). And a late exit at 11&nbsp;s closes the PTY with exit <code>1</code>, kicking viewers out and killing Wave/repo sessions (which do not auto-recover).</td>
     </tr>
     <tr>
       <td><strong>Wake an idle chat on direct steer</strong> — <code>lf steer &lt;session&gt;</code> wakes an open bare <code>lf</code> terminal</td>
-      <td><code>LaunchKind::Chat</code> sets <code>reports_turns() == true</code>; Claude/Codex/OpenCode/Pi reuse their work-session reach; Antigravity adds a second cycling engine (<code>IdleReach::AntigravityChat</code> + <code>ChatWake</code> doorbell + <code>run_client</code> loop in <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>); wake time infers chat via <code>held_terminal.is_none()</code></td>
+      <td><code>LaunchKind::Chat</code> reports turns; Claude/Codex/OpenCode/Pi reuse their work-session reach; Antigravity adds a second cycling loop (<code>IdleReach::AntigravityChat</code> + <code>ChatWake</code> in <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>)</td>
       <td><strong>No</strong></td>
-      <td>Antigravity splits into two separate process-cycling engines with opposite draft behavior: held work sessions protect unsent drafts, while Antigravity chats silently destroy whatever the person is typing when <code>SIGTERM</code> restarts <code>agy</code>. <code>ChatWake</code> also shares the 3&nbsp;s timeout bug (a slow <code>SIGTERM</code> exit drops <code>replacement</code> and exits the user’s <code>lf</code> chat back to the shell). Separately, <code>LF_BARE_STEER</code> now means <em>Batch only</em> despite its name.</td>
+      <td>Antigravity’s two cycling engines diverge in both draft behavior and timeout recovery. <code>ChatWake</code> handles late exits cleanly (drops only <code>reply</code> at 10&nbsp;s and still spawns the replacement), but because bare chats stay out of a holder, <code>lf</code> cannot observe keystrokes and restarting <code>agy</code> silently discards any unsent draft (unconfirmed product choice — see Question 1).</td>
     </tr>
     <tr>
-      <td><strong>Reopen a stopped conversation with waiting steers</strong> — run saved steers as the opening turn without losing them on failed launch</td>
-      <td>Three paths in <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>: Antigravity work sessions use <code>claim_launch</code> (lease + all scopes + <code>render</code>); Codex work sessions use <code>report_first_boundary</code> → <code>wake_idle</code>; Claude/OpenCode/Pi (and Codex/Antigravity chats) still use <code>take_steers_to_start</code> (stamps <code>delivered_at</code> before spawn, named only, <code>render_complete</code>)</td>
+      <td><strong>Reopen a stopped conversation with waiting steers</strong> — run saved steers as the opening turn without losing them if launch fails</td>
+      <td>Three paths in <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>: Antigravity work sessions use <code>claim_launch</code>; Codex work sessions use <code>report_first_boundary</code> → <code>wake_idle</code>; Claude/OpenCode/Pi and all chats still use <code>take_steers_to_start</code></td>
       <td><strong>No</strong></td>
-      <td>One domain action has three code paths, two renderers, and hardcoded <code>HarnessKind::Antigravity</code> (<code>native_session.rs:148</code>) and <code>LaunchKind::Chat</code> (<code>codex.rs:1209</code>) branches. Already noted as deferred follow-up in <a href="#" data-path="scratch/plan.md">scratch/plan.md</a>.</td>
+      <td>One domain action has three code paths, two renderers, and hardcoded <code>HarnessKind::Antigravity</code> (<code>native_session.rs:148</code>) and <code>LaunchKind::Chat</code> (<code>codex.rs:1209</code>) checks. <code>take_steers_to_start</code> stamps <code>delivered_at</code> before spawn (dropping steers on failed launch) and loses observation framing. Also, <code>LF_BARE_STEER</code> now means <em>Batch only</em> despite its name. Deferred follow-up.</td>
     </tr>
     <tr>
       <td><strong>Crash recovery vs. wake cycle vs. user quit</strong> — a server wake never disarms recovery or trips crash backoff</td>
-      <td>Held-terminal cycle keeps the PTY alive (no <code>NativeExit</code> on swap), transfers <code>capture</code> (<a href="#" data-path="rust/loopflow-execution/src/transport/hosted.rs">hosted.rs</a>), and forces exit code <code>1</code> if replacement spawn fails</td>
-      <td><strong>Yes</strong> (except late timeout)</td>
-      <td>Normal cycles and immediate spawn failures classify cleanly. Only the <code>CYCLE_GRACE</code> late-exit race above lets a server-sent <code>SIGTERM</code> settle as exit <code>0</code> (user quit).</td>
+      <td>Held-terminal cycle keeps the PTY open on normal swap; late/failed cycle forces exit <code>1</code> so <code>quit_by_person(0)</code> never triggers</td>
+      <td><strong>Yes</strong> (with f2)</td>
+      <td>A late exit no longer settles as exit <code>0</code> (user quit). Fixing f2 lets late exits keep the terminal alive in place instead of forcing a recovery restart.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: two disconnected models of “why is this steer waiting?” — and a catch-all that hides idle holds</h2>
+<h2>Biggest mismatch: overloading <code>start_failure</code> for live wake-cycle errors poisons healthy Sessions</h2>
 
-<p>The whole point of Pass 5 was to end the <code>manabot.new-release</code> confusion: whenever a steer waits instead of waking the conversation, Loopflow should say plainly why. Yet the built code splits that one question into two incompatible paths:</p>
+<p><code>agent_sessions.start_failure</code> represents one recovery fact: why a <em>stopped</em> Session could not launch (missing binary, no login, out of PTYs), cleared the next time a start succeeds. Pass 6 began writing live held-terminal cycle errors into that same column and let it override live readiness in <code>SteerDeliveryContext::state</code> — without separating transient live holds from launch failures or clearing it when the live Session keeps working.</p>
 
 <ol>
-  <li><strong><code>lf steer</code> uses <code>SteerDeliveryContext::state</code>, which falls back to <code>"reads it at its next provider boundary"</code> whenever a live process isn’t a wakeable idle candidate.</strong> That single sentence covers a busy worker mid-turn, an <em>idle</em> Antigravity terminal whose holder predates cycling (<code>CycleReadiness::Unavailable</code>), and an <em>idle</em> chat whose <code>Stop</code> missed an offline server. In the last two cases there is no next boundary until a person types — repeating the exact ambiguity LOO-1133 was filed to fix.</li>
-  <li><strong><code>lf session steers &lt;session&gt;</code> ignores <code>SteerDeliveryContext::state</code> and calls a second, single-purpose RPC (<code>session.steers.waiting</code> → <code>draft_wait</code>)</strong> that checks only one condition (an Antigravity held draft), skips offline fallback when the server is stopped, and never appears in <code>--json</code> output.</li>
+  <li>An Antigravity work session is idle. A steer arrives. Between <code>cycle_readiness</code> (<a href="#" data-path="rust/loopflow/src/server/wake.rs">wake.rs</a>) and <code>holder.cycle</code> (<a href="#" data-path="rust/loopflow-execution/src/terminal_holder.rs">terminal_holder.rs</a>), the person starts typing.</li>
+  <li>The holder rejects the cycle with <code>Err("terminal still has input")</code>. <code>wake::cycle</code> writes <code>"terminal still has input"</code> into <code>agent_sessions.start_failure</code>.</li>
+  <li>The person submits their draft and the turn completes (<code>record_native_turn</code> resets <code>starts_since_turn</code> and <code>last_started_at</code>, but leaves <code>start_failure</code> untouched). Later, a subsequent wake cycle succeeds (<code>wake::cycle</code> calls <code>record_woken</code>, and also leaves <code>start_failure</code> untouched).</li>
+  <li>On every future <code>lf steer</code> and <code>lf session steers</code> for the life of that Session, <code>SteerDeliveryContext::state</code> overrides <code>Delivery::Wake</code> with <code>Delivery::StartFailed</code> and reports <code>could not start for the steer (terminal still has input)</code> — even while the Session is alive, idle, and actively waking.</li>
 </ol>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:103-171</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,211 @@</td></tr>
-<tr class="lf-add lf-code-row" data-line="103"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign">+</td><td>    fn state(</td></tr>
-<tr class="lf-add lf-code-row" data-line="104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign">+</td><td>        self,</td></tr>
-<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td>        store: &amp;SqliteStore,</td></tr>
-<tr class="lf-add lf-code-row" data-line="106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign">+</td><td>        reader: &amp;SteerRecipient,</td></tr>
-<tr class="lf-add lf-code-row" data-line="107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign">+</td><td>    ) -&gt; loopflow_storage::StoreResult&lt;Delivery&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign">+</td><td>        if reader.delivered {</td></tr>
-<tr class="lf-add lf-code-row" data-line="109"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign">+</td><td>            return Ok(Delivery::Delivered);</td></tr>
-<tr class="lf-add lf-code-row" data-line="110"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="111"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign">+</td><td>        if reader.claimed {</td></tr>
-<tr class="lf-add lf-code-row" data-line="112"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign">+</td><td>            return Ok(Delivery::Claimed);</td></tr>
-<tr class="lf-add lf-code-row" data-line="113"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="114"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="115"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign">+</td><td>        if let Some(idle) = idle(store, &amp;reader.session)? {</td></tr>
-<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>            return Ok(self.idle_delivery(&amp;idle, reader.named));</td></tr>
-<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>        Ok(if steer::is_live(reader.identity) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>            Delivery::Boundary</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Any live process without a stored idle reading — including an idle chat started while the server was down — falls here and claims it will read at its next provider boundary.</td></tr>
-<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>        } else if reader.interactive &amp;&amp; reader.named {</td></tr>
-<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>            match self {</td></tr>
-<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>                Self::Server(Some(_)) =&gt; Delivery::Start,</td></tr>
-<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>                Self::Server(None) =&gt; Delivery::NextOpen,</td></tr>
-<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>                Self::Offline =&gt; Delivery::ServerOffline,</td></tr>
-<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>        } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>            Delivery::NextOpen</td></tr>
-<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>        })</td></tr>
-<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>    fn idle_delivery(self, idle: &amp;steer::IdleConversation, named: bool) -&gt; Delivery {</td></tr>
-<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>        if !idle.wakes_for(named) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>            return Delivery::NextChatTurn;</td></tr>
-<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>        let Self::Server(terminals) = self else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>            return Delivery::ServerOffline;</td></tr>
-<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>        };</td></tr>
-<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>        if let IdleReach::Terminal(terminal) = &amp;idle.reach {</td></tr>
-<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>            let readiness =</td></tr>
-<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>                terminals.and_then(|registry| registry.cycle_readiness(terminal, idle.pid).ok());</td></tr>
-<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>            return match readiness {</td></tr>
-<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>                Some(CycleReadiness::Ready) =&gt; Delivery::Wake,</td></tr>
-<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>                Some(CycleReadiness::Draft) =&gt; Delivery::Draft,</td></tr>
-<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>                _ =&gt; Delivery::Boundary,</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">An idle Antigravity terminal on a pre-upgrade holder (CycleReadiness::Unavailable) is known to be idle, yet maps to Delivery::Boundary — the same sentence as a running turn.</td></tr>
-<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>            };</td></tr>
-<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>        if idle.chat {</td></tr>
-<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>            Delivery::ChatWake</td></tr>
-<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>        } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>            Delivery::Wake</td></tr>
-<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>    /// The current reason a Session&#39;s pending steers are held for a draft.</td></tr>
-<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>    pub fn draft_wait(</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Single-purpose helper only checks Delivery::Draft. Server-offline, idle-chat non-named steers, pre-upgrade holders, and start_failure all return None here.</td></tr>
-<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>        self,</td></tr>
-<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>        store: &amp;SqliteStore,</td></tr>
-<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>        session: &amp;LfSessionId,</td></tr>
-<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>    ) -&gt; loopflow_storage::StoreResult&lt;Option&lt;&amp;&#39;static str&gt;&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>        Ok(match idle(store, session)? {</td></tr>
-<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>            Some(idle)</td></tr>
-<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>                if matches!(self.idle_delivery(&amp;idle, false), Delivery::Draft)</td></tr>
-<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>                    &amp;&amp; store.has_undelivered_steers(session.as_str())? =&gt;</td></tr>
-<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>            {</td></tr>
-<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>                Some(&quot;unsent draft, waits for the next submit&quot;)</td></tr>
-<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>            _ =&gt; None,</td></tr>
-<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>        })</td></tr>
-<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs:297-317</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -247,90 +174,77 @@ fn hold(terminals: &amp;Registry, session: &amp;LfSessionId, request: String) -&gt; Result&lt;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="297"><td class="lf-ln lf-ln-old">297</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    prompt_ready,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="298"><td class="lf-ln lf-ln-old">298</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                },</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="299"><td class="lf-ln lf-ln-old">299</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                _,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="300"><td class="lf-ln lf-ln-old">300</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            ) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="301"><td class="lf-ln lf-ln-old">301</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let Some(terminals) = terminals else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="302"><td class="lf-ln lf-ln-old">302</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    return Ok(false);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="303"><td class="lf-ln lf-ln-old">303</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="304"><td class="lf-ln lf-ln-old">304</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                return match terminals.wake_idle_prompt(terminal, WAKE_PROMPT, *prompt_ready)? {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="305"><td class="lf-ln lf-ln-old">305</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    WakeTerminal::Injected =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="306"><td class="lf-ln lf-ln-old">306</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        store.record_woken(adapter)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="307"><td class="lf-ln lf-ln-old">307</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        Ok(false)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="308"><td class="lf-ln lf-ln-old">308</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="309"><td class="lf-ln lf-ln-old">309</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    WakeTerminal::NotReady =&gt; Ok(true),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="310"><td class="lf-ln lf-ln-old">310</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    WakeTerminal::Absent =&gt; Ok(false),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="311"><td class="lf-ln lf-ln-old">311</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="312"><td class="lf-ln lf-ln-old">312</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="313"><td class="lf-ln lf-ln-old">313</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            (_, None) =&gt; return Ok(false),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="314"><td class="lf-ln lf-ln-old">314</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            (IdleReach::Inbox(Inbox::Claude(key)), Some(thread)) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="315"><td class="lf-ln lf-ln-old">315</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                match open_inbox(key, thread)? {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="316"><td class="lf-ln lf-ln-old">316</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    Some((socket, token)) =&gt; (thread, Reach::Claude(socket, token)),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="317"><td class="lf-ln lf-ln-old">317</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    None =&gt; return Ok(false),</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -340,16 +254,66 @@ fn wake(</td></tr>
+<tr class="lf-add lf-code-row" data-line="297"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">297</td><td class="lf-sign">+</td><td>        terminals.cycle(</td></tr>
+<tr class="lf-add lf-code-row" data-line="298"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">298</td><td class="lf-sign">+</td><td>            terminal,</td></tr>
+<tr class="lf-add lf-code-row" data-line="299"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">299</td><td class="lf-sign">+</td><td>            pid,</td></tr>
+<tr class="lf-add lf-code-row" data-line="300"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">300</td><td class="lf-sign">+</td><td>            Launch {</td></tr>
+<tr class="lf-add lf-code-row" data-line="301"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">301</td><td class="lf-sign">+</td><td>                argv: start.argv,</td></tr>
+<tr class="lf-add lf-code-row" data-line="302"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">302</td><td class="lf-sign">+</td><td>                cwd: start.cwd,</td></tr>
+<tr class="lf-add lf-code-row" data-line="303"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">303</td><td class="lf-sign">+</td><td>                env: start.env,</td></tr>
+<tr class="lf-add lf-code-row" data-line="304"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">304</td><td class="lf-sign">+</td><td>                placement: start.placement,</td></tr>
+<tr class="lf-add lf-code-row" data-line="305"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">305</td><td class="lf-sign">+</td><td>            },</td></tr>
+<tr class="lf-add lf-code-row" data-line="306"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">306</td><td class="lf-sign">+</td><td>        )</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="345" data-line="307"><td class="lf-ln lf-ln-old">345</td><td class="lf-ln lf-ln-new">307</td><td class="lf-sign"> </td><td>    })();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="346" data-line="308"><td class="lf-ln lf-ln-old">346</td><td class="lf-ln lf-ln-new">308</td><td class="lf-sign"> </td><td>    match outcome {</td></tr>
+<tr class="lf-add lf-code-row" data-line="309"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">309</td><td class="lf-sign">+</td><td>        Ok(Some(_)) =&gt; store.record_woken(adapter)?,</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Successful cycle calls record_woken(adapter) and never clears start_failure.</td></tr>
+<tr class="lf-add lf-code-row" data-line="310"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">310</td><td class="lf-sign">+</td><td>        Ok(None) =&gt; {}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="348" data-line="311"><td class="lf-ln lf-ln-old">348</td><td class="lf-ln lf-ln-new">311</td><td class="lf-sign"> </td><td>        Err(error) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="312"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">312</td><td class="lf-sign">+</td><td>            store.record_start_failure(&amp;session, Some(&amp;format!(&quot;{error:#}&quot;)))?;</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Every cycle error — including benign live races like "terminal still has input" or "terminal is already cycling" — is persisted into agent_sessions.start_failure.</td></tr>
+<tr class="lf-add lf-code-row" data-line="313"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">313</td><td class="lf-sign">+</td><td>            return Err(error);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="351" data-line="314"><td class="lf-ln lf-ln-old">351</td><td class="lf-ln lf-ln-new">314</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="352" data-line="315"><td class="lf-ln lf-ln-old">352</td><td class="lf-ln lf-ln-new">315</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="316"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">316</td><td class="lf-sign">+</td><td>    Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="353" data-line="317"><td class="lf-ln lf-ln-old">353</td><td class="lf-ln lf-ln-new">317</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
 
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/session.rs:168-219</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -165,6 +165,14 @@ fn steer_turn(</td></tr>
-<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>fn pending_steer_reason(session: loopflow_model::id::LfSessionId) -&gt; Option&lt;String&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>    use loopflow_execution::machine::wire::ServerOperation;</td></tr>
-<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>    super::write::steer_read::&lt;Option&lt;String&gt;&gt;(ServerOperation::SessionSteersWaiting { session })</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">If lf server is stopped, steer_read returns None and pending_steer_reason silently drops the reason instead of falling back to SteerDeliveryContext::Offline.</td></tr>
-<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>        .ok()</td></tr>
-<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>        .flatten()</td></tr>
-<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td>        .flatten()</td></tr>
-<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="168" data-line="176"><td class="lf-ln lf-ln-old">168</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td>async fn run_async(command: &amp;SessionCommand, cli: &amp;crate::lf::Cli) -&gt; anyhow::Result&lt;()&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="169" data-line="177"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td>    match command {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="170" data-line="178"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>        SessionCommand::Steers {</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -190,7 +198,14 @@ async fn run_async(command: &amp;SessionCommand, cli: &amp;crate::lf::Cli) -&gt; anyhow::Re</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="190" data-line="198"><td class="lf-ln lf-ln-old">190</td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign"> </td><td>            if *json {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">--json prints raw SessionSteerPage and bypasses waiting completely, so agents and scripts cannot see why pending steers are held — not even for a draft.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="191" data-line="199"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign"> </td><td>                println!(&quot;{}&quot;, serde_json::to_string_pretty(&amp;status)?);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="192" data-line="200"><td class="lf-ln lf-ln-old">192</td><td class="lf-ln lf-ln-new">200</td><td class="lf-sign"> </td><td>            } else {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="193"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                println!(&quot;{} pending&quot;, status.pending);</td></tr>
-<tr class="lf-add lf-code-row" data-line="201"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign">+</td><td>                let waiting = (status.pending &gt; 0)</td></tr>
-<tr class="lf-add lf-code-row" data-line="202"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign">+</td><td>                    .then(|| pending_steer_reason(session.id.clone()))</td></tr>
-<tr class="lf-add lf-code-row" data-line="203"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">203</td><td class="lf-sign">+</td><td>                    .flatten();</td></tr>
-<tr class="lf-add lf-code-row" data-line="204"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">204</td><td class="lf-sign">+</td><td>                if let Some(waiting) = waiting {</td></tr>
-<tr class="lf-add lf-code-row" data-line="205"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign">+</td><td>                    println!(&quot;{} pending ({waiting})&quot;, status.pending);</td></tr>
-<tr class="lf-add lf-code-row" data-line="206"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign">+</td><td>                } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="207"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign">+</td><td>                    println!(&quot;{} pending&quot;, status.pending);</td></tr>
-<tr class="lf-add lf-code-row" data-line="208"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">208</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="194" data-line="209"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new">209</td><td class="lf-sign"> </td><td>                if let Some(after) = status.next_after {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="195" data-line="210"><td class="lf-ln lf-ln-old">195</td><td class="lf-ln lf-ln-new">210</td><td class="lf-sign"> </td><td>                    println!(&quot;Next page: --after {after}&quot;);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="196" data-line="211"><td class="lf-ln lf-ln-old">196</td><td class="lf-ln lf-ln-new">211</td><td class="lf-sign"> </td><td>                }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:151-189</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,269 @@</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>        if reader.interactive &amp;&amp; reader.idle {</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>            if let Some(idle) = steer::idle_conversations(store, Some(reader.session.as_str()))?</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>                .into_iter()</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>                .next()</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>            {</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>                let delivery = self.idle_delivery(&amp;idle, reader.named);</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>                return Ok(match delivery {</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>                    Delivery::Wake | Delivery::ChatWake | Delivery::NeedsReopen =&gt; reader</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Any stale start_failure on a live idle Session overrides Delivery::Wake and Delivery::ChatWake forever until the person manually quits and runs lf resume.</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>                        .start_failure</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>                        .as_deref()</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>                        .map_or(delivery, Delivery::StartFailed),</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>                    _ =&gt; delivery,</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>                });</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>        Ok(if steer::is_live(reader.identity) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>            if reader.interactive &amp;&amp; reader.idle {</td></tr>
+<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>                if reader.chat &amp;&amp; !reader.named {</td></tr>
+<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>                    Delivery::NextChatTurn</td></tr>
+<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>                } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>                    reader</td></tr>
+<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td>                        .start_failure</td></tr>
+<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>                        .as_deref()</td></tr>
+<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>                        .map_or(Delivery::NeedsReopen, Delivery::StartFailed)</td></tr>
+<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>            } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>                Delivery::NextToolOrTurn</td></tr>
+<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>        } else if reader.interactive &amp;&amp; reader.named {</td></tr>
+<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>            match (self, reader.start_failure.as_deref()) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>                (_, Some(failure)) =&gt; Delivery::StartFailed(failure),</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">On a stopped Session after the person fixes login and runs lf steer, this reads the prior failure synchronously before the watcher retries.</td></tr>
+<tr class="lf-add lf-code-row" data-line="183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign">+</td><td>                (Self::Server(Some(_)), None) =&gt; Delivery::Start,</td></tr>
+<tr class="lf-add lf-code-row" data-line="184"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign">+</td><td>                (Self::Server(None), None) =&gt; Delivery::NextOpen,</td></tr>
+<tr class="lf-add lf-code-row" data-line="185"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign">+</td><td>                (Self::Offline, None) =&gt; Delivery::ServerOffline,</td></tr>
+<tr class="lf-add lf-code-row" data-line="186"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="187"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign">+</td><td>        } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="188"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign">+</td><td>            Delivery::NextOpen</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Finished batches (interactive == false, no Graph process) fall through to Delivery::NextOpen ("will read it the next time it runs"), though a finished batch can never run again.</td></tr>
+<tr class="lf-add lf-code-row" data-line="189"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign">+</td><td>        })</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:198-208</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>            if yielded &amp;&amp; started_since_turn {</td></tr>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>                // A finished turn is a conversation that runs: the recovery</td></tr>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>                // pass counts its starts again from none, and starts the</td></tr>
+<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>                // first death after it at once.</td></tr>
+<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>                self.conn.lock().expect(&quot;store mutex poisoned&quot;).execute(</td></tr>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>                    &quot;UPDATE agent_sessions SET starts_since_turn=0,last_started_at=NULL</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">A finished live turn resets starts_since_turn and last_started_at, but never clears start_failure.</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>                     WHERE id=?1 AND (starts_since_turn&gt;0 OR last_started_at IS NOT NULL)&quot;,</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>                    [&amp;adapter.session],</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>                )?;</td></tr>
+<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>            self.record_session_activity(</td></tr>
 </tbody></table></div></div>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h4>Built at <code>06659072f8</code></h4>
+    <h4>Built at <code>080ee23ba9</code></h4>
     <ul>
-      <li><strong>Two server RPCs &amp; predicates:</strong> <code>steer.delivery</code> (all delivery states) beside <code>session.steers.waiting</code> (<code>draft_wait</code> — held Antigravity drafts only).</li>
-      <li><strong><code>lf session steers</code>:</strong> shows waiting reason only for a held draft, only when the server answers, and never in <code>--json</code>.</li>
-      <li><strong><code>CycleReadiness::Unavailable</code>:</strong> reports <code>"reads it at its next provider boundary"</code> even though the Session is known idle.</li>
-      <li><strong>Wording &amp; multi-Session lines:</strong> internal terms (<code>"provider boundary"</code>, <code>"has a steer claimed for delivery"</code>) and every Session’s full ID concatenated onto one flat <code>delivery.sentence</code>.</li>
+      <li><strong><code>start_failure</code> on live sessions:</strong> written on any cycle error (even <code>terminal still has input</code>), never cleared by <code>wake::cycle</code> success or <code>record_native_turn</code>, and overrides live <code>Wake</code> receipts permanently.</li>
+      <li><strong><code>lf session steers</code> during a wake:</strong> <code>pending</code> excludes claimed steers while <code>items</code> shows them <code>pending</code>, printing <code>0 pending</code> above <code>&lt;id&gt; pending</code> with <code>waiting: null</code>.</li>
+      <li><strong>Finished batches:</strong> <code>lf steer &lt;batch&gt;</code> says <code>will read it the next time it runs</code>.</li>
     </ul>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h4>Unified Session-readiness model</h4>
+    <h4>Clean failure &amp; pending model</h4>
     <ul>
-      <li><strong>One predicate:</strong> <code>SteerDeliveryContext::session_wait(store, session)</code> (or one shared readiness state) drives both <code>lf steer</code> receipts and <code>lf session steers</code>, falling back to <code>Offline</code> when no server runs. Delete <code>draft_wait</code> and narrow <code>SessionSteersWaiting</code>.</li>
-      <li><strong><code>lf session steers</code> (CLI + <code>--json</code>):</strong> carries the waiting reason (<code>waiting: Option&lt;String&gt;</code> on the wire) for every real hold: unsent draft, server offline, chat waiting on a Wave/repo/update steer, pre-upgrade holder needing reopen, or recorded <code>start_failure</code>.</li>
-      <li><strong>Honest idle-unwakeable state:</strong> <code>CycleReadiness::Unavailable</code> reports <code>"is idle (reopen to wake); reads it on your next turn"</code> — distinct from a working agent (<code>"is working; reads it after its next tool call"</code>).</li>
-      <li><strong>Readable multi-Session summary:</strong> when a Wave/repo steer reaches more than two Sessions, summarize counts in <code>delivery.sentence</code> while <code>delivery.sessions</code> keeps every Session’s exact line.</li>
+      <li><strong><code>start_failure</code> stays accurate:</strong> benign live races (<code>terminal still has input</code>, <code>terminal is already cycling</code>) do not write <code>start_failure</code>; both a successful live cycle and a finished live turn (<code>record_native_turn</code> with <code>yielded = true</code>) clear <code>start_failure</code>; a fresh steer on a stopped Session notes a prior failure without falsely claiming this retry already failed.</li>
+      <li><strong>One definition of pending:</strong> <code>SessionSteerPage.pending</code> counts every applicable steer with <code>delivered_at IS NULL</code>, and <code>session_steer_waiter</code> checks active claims so <code>waiting</code> reports <code>"is picking it up"</code> while an Antigravity wake is in flight.</li>
+      <li><strong>Honest batch receipt:</strong> steering a finished batch reports <code>"is a finished batch; nothing reads it"</code>.</li>
     </ul>
   
   </div>
 </div>
 
 
-<h2>Second lifecycle defect: <code>CYCLE_GRACE</code> timeout cancels replacement after <code>SIGTERM</code> is already sent</h2>
+<h2>Second lifecycle defect: <code>terminal_holder</code> freezes the keyboard after <code>CYCLE_GRACE</code> and kills Wave/repo terminals on late exit</h2>
 
-<p>Walking the failure path of an Antigravity idle wake exposes a real recovery bug in both cycling engines:</p>
+<p>Pass 6 fixed the silent-user-quit bug in <code>terminal_holder</code> by keeping <code>terminal.cycling = Some(PendingCycle { pid, replacement: None })</code> after the 10&nbsp;s <code>CYCLE_GRACE</code> timeout. Walking both post-timeout paths exposes two new bugs — and an unnecessary split from <code>ChatWake</code>:</p>
 
 <ol>
-  <li>The holder (<a href="#" data-path="rust/loopflow-execution/src/terminal_holder.rs">terminal_holder.rs</a>) sends <code>SIGTERM</code> to idle <code>agy</code> and sets a 3&nbsp;s <code>CYCLE_GRACE</code> deadline (on an idle Mac, the real 1.5.20 PTY probe took 0.97&nbsp;s).</li>
-  <li>Under CPU contention (dozens of concurrent agents on one Machine), <code>agy</code> takes 3.2&nbsp;s to finish shutting down.</li>
-  <li>At 3.0&nbsp;s, the holder calls <code>cancel_cycle</code> and clears <code>terminal.cycling = None</code>, reporting failure to the server. <strong>The <code>SIGTERM</code> is already in flight and cannot be recalled.</strong></li>
-  <li>At 3.2&nbsp;s, <code>agy</code> finishes handling <code>SIGTERM</code> and exits with status <code>0</code> (as observed on <code>agy</code> 1.5.20).</li>
-  <li><code>Holder::finish</code> sees <code>terminal.cycling == None</code>, closes the PTY, and writes <code>exit.json</code> with <code>code: Some(0)</code>. <code>native_exit::settle</code> records exit code <code>0</code>, which <code>quit_by_person(0)</code> treats as the person quitting — closing open viewers and <strong>disarming automatic Task recovery</strong>.</li>
-  <li>In an Antigravity chat (<a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>), the exact same 3&nbsp;s deadline drops <code>replacement = None</code>, so when <code>agy</code> exits 0.2&nbsp;s later from the <code>SIGTERM</code> <code>lf</code> sent, the user’s entire <code>lf</code> chat exits to the shell.</li>
+  <li><strong>If <code>agy</code> does not exit after <code>SIGTERM</code> (hung or ignoring the signal):</strong> at 10&nbsp;s, <code>cancel_replacement</code> drops <code>replacement</code> and replies with an error, leaving <code>terminal.cycling = Some(PendingCycle { pid, replacement: None })</code>. Because <code>forward_input()</code> and <code>poll()</code> refuse to write to the PTY whenever <code>terminal.cycling.is_some()</code>, <strong>every keystroke from Desktop or <code>lf resume</code> — including <code>Ctrl+C</code> and <code>Ctrl+D</code> — is buffered forever and never reaches the child.</strong></li>
+  <li><strong>If <code>agy</code> exits late (say at 11&nbsp;s under CPU load):</strong> <code>Holder::finish</code> sees <code>replacement: None</code>, forces exit code <code>1</code>, and closes the PTY. Open viewers disconnect with <code>Session ended</code>, and <strong>Wave or repository work sessions die permanently</strong> because auto-recovery restarts only Task conversations. By contrast, <code>ChatWake</code> (<a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>) drops only the server’s <code>reply</code> socket at 10&nbsp;s and keeps <code>replacement</code> armed, so a late exit seamlessly opens the new turn in place.</li>
 </ol>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_holder.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_holder.rs:462-473</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -431,6 +460,16 @@ pub(crate) fn serve_for_home(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="433" data-line="462"><td class="lf-ln lf-ln-old">433</td><td class="lf-ln lf-ln-new">462</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="463"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">463</td><td class="lf-sign">+</td><td>        let now = Instant::now();</td></tr>
-<tr class="lf-add lf-code-row" data-line="464"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">464</td><td class="lf-sign">+</td><td>        for terminal in holder.terminals.values_mut() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="465"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">465</td><td class="lf-sign">+</td><td>            if terminal</td></tr>
-<tr class="lf-add lf-code-row" data-line="466"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">466</td><td class="lf-sign">+</td><td>                .cycling</td></tr>
-<tr class="lf-add lf-code-row" data-line="467"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">467</td><td class="lf-sign">+</td><td>                .as_ref()</td></tr>
-<tr class="lf-add lf-code-row" data-line="468"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">468</td><td class="lf-sign">+</td><td>                .is_some_and(|cycle| now &gt;= cycle.deadline)</td></tr>
-<tr class="lf-add lf-code-row" data-line="469"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">469</td><td class="lf-sign">+</td><td>            {</td></tr>
-<tr class="lf-add lf-code-row" data-line="470"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">470</td><td class="lf-sign">+</td><td>                terminal.cancel_cycle(&quot;child did not exit after SIGTERM&quot;);</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Clears terminal.cycling without tracking that SIGTERM was already sent to terminal.pid.</td></tr>
-<tr class="lf-add lf-code-row" data-line="471"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">471</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="472"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">472</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="434" data-line="473"><td class="lf-ln lf-ln-old">434</td><td class="lf-ln lf-ln-new">473</td><td class="lf-sign"> </td><td>        for connection in &amp;mut connections {</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_holder.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_holder.rs:170-184</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -151,6 +168,20 @@ fn attributes(fd: RawFd) -&gt; Option&lt;libc::termios&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="153" data-line="170"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign"> </td><td>impl Terminal {</td></tr>
+<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>    fn cancel_replacement(&amp;mut self, message: &amp;str) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>        // The outgoing child has already been signalled. Keep its cycle</td></tr>
+<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td>        // until it is reaped, even if we can no longer start the replacement.</td></tr>
+<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>        if let Some(cycle) = self</td></tr>
+<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>            .cycling</td></tr>
+<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td>            .as_mut()</td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>            .and_then(|cycle| cycle.replacement.take())</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Drops the whole CycleReplacement (both reply and launch) at 10 s while leaving terminal.cycling = Some(PendingCycle { pid, replacement: None }).</td></tr>
+<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>        {</td></tr>
+<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>            let _ = cycle.reply.send(Answer::Error {</td></tr>
+<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>                message: message.into(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>            });</td></tr>
+<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="184"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign">+</td><td></td></tr>
 </tbody></table></div></div>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_holder.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_holder.rs:818-851</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -732,27 +766,84 @@ impl Holder&lt;&#39;_&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="755" data-line="818"><td class="lf-ln lf-ln-old">755</td><td class="lf-ln lf-ln-new">818</td><td class="lf-sign"> </td><td>        };</td></tr>
-<tr class="lf-add lf-code-row" data-line="819"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">819</td><td class="lf-sign">+</td><td>        if let Some(cycle) = terminal.cycling.take() {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">If agy exits 0 after the 3 s deadline, cycling is None — skipping the exit.code = Some(1) guard on line 839 and recording a clean exit 0 (person quit).</td></tr>
-<tr class="lf-add lf-code-row" data-line="820"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">820</td><td class="lf-sign">+</td><td>            match reopen_slave(terminal)</td></tr>
-<tr class="lf-add lf-code-row" data-line="821"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">821</td><td class="lf-sign">+</td><td>                .and_then(|slave| spawn(name, cycle.launch, slave, &amp;self.exits, &amp;self.waker))</td></tr>
-<tr class="lf-add lf-code-row" data-line="822"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">822</td><td class="lf-sign">+</td><td>            {</td></tr>
-<tr class="lf-add lf-code-row" data-line="823"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">823</td><td class="lf-sign">+</td><td>                Ok(pid) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="824"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">824</td><td class="lf-sign">+</td><td>                    terminal.pid = pid;</td></tr>
-<tr class="lf-add lf-code-row" data-line="825"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">825</td><td class="lf-sign">+</td><td>                    terminal.drained = false;</td></tr>
-<tr class="lf-add lf-code-row" data-line="826"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">826</td><td class="lf-sign">+</td><td>                    terminal.cycle = Some(Cycle {</td></tr>
-<tr class="lf-add lf-code-row" data-line="827"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">827</td><td class="lf-sign">+</td><td>                        previous: exit,</td></tr>
-<tr class="lf-add lf-code-row" data-line="828"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">828</td><td class="lf-sign">+</td><td>                        pid,</td></tr>
-<tr class="lf-add lf-code-row" data-line="829"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">829</td><td class="lf-sign">+</td><td>                    });</td></tr>
-<tr class="lf-add lf-code-row" data-line="830"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">830</td><td class="lf-sign">+</td><td>                    let _ = cycle.reply.send(Answer::Started { pid });</td></tr>
-<tr class="lf-add lf-code-row" data-line="831"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">831</td><td class="lf-sign">+</td><td>                    return;</td></tr>
-<tr class="lf-add lf-code-row" data-line="832"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">832</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-add lf-code-row" data-line="833"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">833</td><td class="lf-sign">+</td><td>                Err(error) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="834"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">834</td><td class="lf-sign">+</td><td>                    let message = format!(&quot;could not replace child in terminal {name}: {error:#}&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="835"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">835</td><td class="lf-sign">+</td><td>                    eprintln!(&quot;lf holder: {message}&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="836"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">836</td><td class="lf-sign">+</td><td>                    let _ = cycle.reply.send(Answer::Error { message });</td></tr>
-<tr class="lf-add lf-code-row" data-line="837"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">837</td><td class="lf-sign">+</td><td>                    // Even if the outgoing provider returned zero on SIGTERM,</td></tr>
-<tr class="lf-add lf-code-row" data-line="838"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">838</td><td class="lf-sign">+</td><td>                    // the terminal ended because the replacement failed.</td></tr>
-<tr class="lf-add lf-code-row" data-line="839"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">839</td><td class="lf-sign">+</td><td>                    exit.code = Some(1);</td></tr>
-<tr class="lf-add lf-code-row" data-line="840"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">840</td><td class="lf-sign">+</td><td>                    exit.signal = None;</td></tr>
-<tr class="lf-add lf-code-row" data-line="841"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">841</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-add lf-code-row" data-line="842"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">842</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="843"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">843</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="844"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">844</td><td class="lf-sign">+</td><td>        // Closing the master hangs up whatever the child left on the PTY.</td></tr>
-<tr class="lf-add lf-code-row" data-line="845"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">845</td><td class="lf-sign">+</td><td>        terminal.master = None;</td></tr>
-<tr class="lf-add lf-code-row" data-line="846"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">846</td><td class="lf-sign">+</td><td>        terminal.input.clear();</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="756" data-line="847"><td class="lf-ln lf-ln-old">756</td><td class="lf-ln lf-ln-new">847</td><td class="lf-sign"> </td><td>        if let Err(error) = record_exit(&amp;self.place.terminal(name), &amp;exit) {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="757" data-line="848"><td class="lf-ln lf-ln-old">757</td><td class="lf-ln lf-ln-new">848</td><td class="lf-sign"> </td><td>            eprintln!(&quot;lf holder: cannot write exit of terminal {name}: {error:#}&quot;);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="758" data-line="849"><td class="lf-ln lf-ln-old">758</td><td class="lf-ln lf-ln-new">849</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -760,8 +851,21 @@ impl Holder&lt;&#39;_&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="760" data-line="851"><td class="lf-ln lf-ln-old">760</td><td class="lf-ln lf-ln-new">851</td><td class="lf-sign"> </td><td>    }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_holder.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_holder.rs:250-256</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -217,6 +248,9 @@ impl Terminal {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="219" data-line="250"><td class="lf-ln lf-ln-old">219</td><td class="lf-ln lf-ln-new">250</td><td class="lf-sign"> </td><td>    fn forward_input(&amp;mut self) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="251"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">251</td><td class="lf-sign">+</td><td>        if self.cycling.is_some() {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Blocks all PTY input forever whenever cycling is Some — even after cancel_replacement abandoned the cycle. poll() on line 1089 has the same check.</td></tr>
+<tr class="lf-add lf-code-row" data-line="252"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">252</td><td class="lf-sign">+</td><td>            return;</td></tr>
+<tr class="lf-add lf-code-row" data-line="253"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">253</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="220" data-line="254"><td class="lf-ln lf-ln-old">220</td><td class="lf-ln lf-ln-new">254</td><td class="lf-sign"> </td><td>        let Some(master) = self.master.as_mut() else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="221" data-line="255"><td class="lf-ln lf-ln-old">221</td><td class="lf-ln lf-ln-new">255</td><td class="lf-sign"> </td><td>            self.input.clear();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="222" data-line="256"><td class="lf-ln lf-ln-old">222</td><td class="lf-ln lf-ln-new">256</td><td class="lf-sign"> </td><td>            return;</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -254,10 +288,12 @@ enum Mode {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="254" data-line="288"><td class="lf-ln lf-ln-old">254</td><td class="lf-ln lf-ln-new">288</td><td class="lf-sign"> </td><td>        at: u64,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="255" data-line="289"><td class="lf-ln lf-ln-old">255</td><td class="lf-ln lf-ln-new">289</td><td class="lf-sign"> </td><td>        /// The mode last sent on this stream.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="256" data-line="290"><td class="lf-ln lf-ln-old">256</td><td class="lf-ln lf-ln-new">290</td><td class="lf-sign"> </td><td>        raw: Option&lt;bool&gt;,</td></tr>
 </tbody></table></div></div>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/native_session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/native_session.rs:813-825</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -694,6 +810,25 @@ fn run_client(</td></tr>
-<tr class="lf-add lf-code-row" data-line="813"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">813</td><td class="lf-sign">+</td><td>        if let Some((wake, adapter)) = &amp;wake {</td></tr>
-<tr class="lf-add lf-code-row" data-line="814"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">814</td><td class="lf-sign">+</td><td>            if replacement</td></tr>
-<tr class="lf-add lf-code-row" data-line="815"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">815</td><td class="lf-sign">+</td><td>                .as_ref()</td></tr>
-<tr class="lf-add lf-code-row" data-line="816"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">816</td><td class="lf-sign">+</td><td>                .is_some_and(|request| request.deadline &lt;= std::time::Instant::now())</td></tr>
-<tr class="lf-add lf-code-row" data-line="817"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">817</td><td class="lf-sign">+</td><td>            {</td></tr>
-<tr class="lf-add lf-code-row" data-line="818"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">818</td><td class="lf-sign">+</td><td>                replacement = None;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Same race in ChatWake: dropping replacement at 3 s leaves the late SIGTERM exit to terminate the whole lf chat process.</td></tr>
-<tr class="lf-add lf-code-row" data-line="819"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">819</td><td class="lf-sign">+</td><td>                let failure = &quot;Antigravity did not exit for its wake&quot;;</td></tr>
-<tr class="lf-add lf-code-row" data-line="820"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">820</td><td class="lf-sign">+</td><td>                let _ = attachment</td></tr>
-<tr class="lf-add lf-code-row" data-line="821"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">821</td><td class="lf-sign">+</td><td>                    .store</td></tr>
-<tr class="lf-add lf-code-row" data-line="822"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">822</td><td class="lf-sign">+</td><td>                    .record_start_failure(&amp;attachment.session.as_str().into(), Some(failure));</td></tr>
-<tr class="lf-add lf-code-row" data-line="823"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">823</td><td class="lf-sign">+</td><td>                tracing::warn!(session = %attachment.session, &quot;{failure}&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="824"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">824</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="825"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">825</td><td class="lf-sign">+</td><td>            if replacement.is_none() {</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_holder.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_holder.rs:839-866</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -732,27 +779,94 @@ impl Holder&lt;&#39;_&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="839"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">839</td><td class="lf-sign">+</td><td>        if let Some(cycle) = terminal.cycling.take().filter(|cycle| cycle.pid == pid) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="840"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">840</td><td class="lf-sign">+</td><td>            if let Some(replacement) = cycle.replacement {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Because launch was dropped at 10 s, a late exit at 11 s cannot respawn in place: it closes the PTY with exit 1, dropping viewers and killing Wave/repo sessions.</td></tr>
+<tr class="lf-add lf-code-row" data-line="841"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">841</td><td class="lf-sign">+</td><td>                match reopen_slave(terminal).and_then(|slave| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="842"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">842</td><td class="lf-sign">+</td><td>                    spawn(name, replacement.launch, slave, &amp;self.exits, &amp;self.waker)</td></tr>
+<tr class="lf-add lf-code-row" data-line="843"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">843</td><td class="lf-sign">+</td><td>                }) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="844"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">844</td><td class="lf-sign">+</td><td>                    Ok(pid) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="845"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">845</td><td class="lf-sign">+</td><td>                        terminal.pid = pid;</td></tr>
+<tr class="lf-add lf-code-row" data-line="846"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">846</td><td class="lf-sign">+</td><td>                        terminal.drained = false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="847"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">847</td><td class="lf-sign">+</td><td>                        terminal.cycle = Some(Cycle {</td></tr>
+<tr class="lf-add lf-code-row" data-line="848"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">848</td><td class="lf-sign">+</td><td>                            previous: exit,</td></tr>
+<tr class="lf-add lf-code-row" data-line="849"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">849</td><td class="lf-sign">+</td><td>                            pid,</td></tr>
+<tr class="lf-add lf-code-row" data-line="850"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">850</td><td class="lf-sign">+</td><td>                        });</td></tr>
+<tr class="lf-add lf-code-row" data-line="851"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">851</td><td class="lf-sign">+</td><td>                        let _ = replacement.reply.send(Answer::Started { pid });</td></tr>
+<tr class="lf-add lf-code-row" data-line="852"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">852</td><td class="lf-sign">+</td><td>                        return;</td></tr>
+<tr class="lf-add lf-code-row" data-line="853"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">853</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="854"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">854</td><td class="lf-sign">+</td><td>                    Err(error) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="855"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">855</td><td class="lf-sign">+</td><td>                        let message =</td></tr>
+<tr class="lf-add lf-code-row" data-line="856"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">856</td><td class="lf-sign">+</td><td>                            format!(&quot;could not replace child in terminal {name}: {error:#}&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="857"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">857</td><td class="lf-sign">+</td><td>                        eprintln!(&quot;lf holder: {message}&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="858"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">858</td><td class="lf-sign">+</td><td>                        let _ = replacement.reply.send(Answer::Error { message });</td></tr>
+<tr class="lf-add lf-code-row" data-line="859"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">859</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="860"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">860</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="861"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">861</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="862"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">862</td><td class="lf-sign">+</td><td>            // This exit follows our SIGTERM and needs recovery even if the</td></tr>
+<tr class="lf-add lf-code-row" data-line="863"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">863</td><td class="lf-sign">+</td><td>            // outgoing provider returned zero.</td></tr>
+<tr class="lf-add lf-code-row" data-line="864"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">864</td><td class="lf-sign">+</td><td>            exit.code = Some(1);</td></tr>
+<tr class="lf-add lf-code-row" data-line="865"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">865</td><td class="lf-sign">+</td><td>            exit.signal = None;</td></tr>
+<tr class="lf-add lf-code-row" data-line="866"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">866</td><td class="lf-sign">+</td><td>        }</td></tr>
 </tbody></table></div></div>
 
-<p><strong>Fix:</strong> Once a cycle sends <code>SIGTERM</code> to a PID, it has committed to ending that child. Raise the graceful wait (e.g. 10&nbsp;s) and record the signalled PID on the terminal: if the server already gave up on the cycle and that signalled PID exits afterward, stamp a non-zero failure exit (never <code>0</code>) so recovery restarts the Task conversation instead of treating it as a person quit. In <code>ChatWake</code>, keep waiting to respawn the replacement if the child you sent <code>SIGTERM</code> to exits (unless the person interrupted with Ctrl+C or the attachment moved).</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/native_session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/native_session.rs:817-831</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -694,6 +813,28 @@ fn run_client(</td></tr>
+<tr class="lf-add lf-code-row" data-line="817"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">817</td><td class="lf-sign">+</td><td>            if let Some(request) = &amp;mut replacement {</td></tr>
+<tr class="lf-add lf-code-row" data-line="818"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">818</td><td class="lf-sign">+</td><td>                if request</td></tr>
+<tr class="lf-add lf-code-row" data-line="819"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">819</td><td class="lf-sign">+</td><td>                    .reply</td></tr>
+<tr class="lf-add lf-code-row" data-line="820"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">820</td><td class="lf-sign">+</td><td>                    .as_ref()</td></tr>
+<tr class="lf-add lf-code-row" data-line="821"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">821</td><td class="lf-sign">+</td><td>                    .is_some_and(|(_, deadline)| *deadline &lt;= std::time::Instant::now())</td></tr>
+<tr class="lf-add lf-code-row" data-line="822"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">822</td><td class="lf-sign">+</td><td>                {</td></tr>
+<tr class="lf-add lf-code-row" data-line="823"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">823</td><td class="lf-sign">+</td><td>                    // The server stops waiting, but SIGTERM is already in flight.</td></tr>
+<tr class="lf-add lf-code-row" data-line="824"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">824</td><td class="lf-sign">+</td><td>                    request.reply = None;</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">ChatWake already does the cleaner thing: drops only request.reply at 10 s while keeping the replacement ready to spawn when the signalled child exits.</td></tr>
+<tr class="lf-add lf-code-row" data-line="825"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">825</td><td class="lf-sign">+</td><td>                    let failure = &quot;Antigravity took too long to exit for its wake&quot;;</td></tr>
+<tr class="lf-add lf-code-row" data-line="826"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">826</td><td class="lf-sign">+</td><td>                    let _ = attachment</td></tr>
+<tr class="lf-add lf-code-row" data-line="827"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">827</td><td class="lf-sign">+</td><td>                        .store</td></tr>
+<tr class="lf-add lf-code-row" data-line="828"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">828</td><td class="lf-sign">+</td><td>                        .record_start_failure(&amp;attachment.session.as_str().into(), Some(failure));</td></tr>
+<tr class="lf-add lf-code-row" data-line="829"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">829</td><td class="lf-sign">+</td><td>                    tracing::warn!(session = %attachment.session, &quot;{failure}&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="830"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">830</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="831"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">831</td><td class="lf-sign">+</td><td>            } else {</td></tr>
+</tbody></table></div></div>
+
+<p><strong>Fix:</strong> Match <code>ChatWake</code>’s committed-cycle model in <code>terminal_holder</code>: at <code>CYCLE_GRACE</code> (10&nbsp;s), send the timeout error on <code>reply</code> so the server stops waiting, while keeping <code>launch</code> armed so a late exit still spawns the replacement in the same PTY (keeping Desktop panes, <code>lf resume</code>, and Wave/repo sessions intact). Add a second hard deadline (e.g., 10&nbsp;s after <code>CYCLE_GRACE</code>) that sends <code>SIGKILL</code> to the already-signalled idle child’s process group so a truly wedged process never leaves the PTY keyboard frozen forever.</p>
+
+<h2>Third mismatch: <code>lf session steers</code> contradicts itself while a wake is in flight</h2>
+
+<p>During an Antigravity wake (6–10&nbsp;s between <code>claim_launch</code> and the replacement child’s first <code>PreInvocation</code>), the steer has <code>claimed_at</code> set and <code>delivered_at IS NULL</code>. Because <code>pending_count</code> calls <code>unread()</code> (which hides active claims so hooks don’t double-claim) while <code>items</code> checks <code>delivered_at IS NULL</code>, <code>lf session steers &lt;session&gt;</code> prints <code>0 pending</code> right above <code>&lt;id&gt; pending</code> and sets <code>waiting: null</code>:</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:551-557</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="551"><td class="lf-ln lf-ln-single">551</td><td>fn pending_count(conn: &amp;Connection, session: &amp;str) -&gt; StoreResult&lt;i64&gt; {</td></tr>
+<tr class="lf-code-row" data-line="552"><td class="lf-ln lf-ln-single">552</td><td>    Ok(conn.query_row(</td></tr>
+<tr class="lf-code-row" data-line="553"><td class="lf-ln lf-ln-single">553</td><td>        &amp;format!(&quot;SELECT count(*) FROM ({})&quot;, unread()),</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Counts unread() (unclaimed steers), excluding steers currently claimed for an in-flight wake.</td></tr>
+<tr class="lf-code-row" data-line="554"><td class="lf-ln lf-ln-single">554</td><td>        [session],</td></tr>
+<tr class="lf-code-row" data-line="555"><td class="lf-ln lf-ln-single">555</td><td>        |row| row.get(0),</td></tr>
+<tr class="lf-code-row" data-line="556"><td class="lf-ln lf-ln-single">556</td><td>    )?)</td></tr>
+<tr class="lf-code-row" data-line="557"><td class="lf-ln lf-ln-single">557</td><td>}</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:684-694</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -603,6 +629,69 @@ impl SqliteStore {</td></tr>
+<tr class="lf-add lf-code-row" data-line="684"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">684</td><td class="lf-sign">+</td><td>    /// The recipient of a Session&#39;s pending steers. Any naming steer can wake it.</td></tr>
+<tr class="lf-add lf-code-row" data-line="685"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">685</td><td class="lf-sign">+</td><td>    pub fn session_steer_waiter(&amp;self, session: &amp;str) -&gt; StoreResult&lt;SteerRecipient&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="686"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">686</td><td class="lf-sign">+</td><td>        let conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="687"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">687</td><td class="lf-sign">+</td><td>        let mut stmt = conn.prepare_cached(&amp;format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="688"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">688</td><td class="lf-sign">+</td><td>            &quot;SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), EXISTS({}), 0, 0</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Hardcodes claimed = 0 and delivered = 0, so SessionSteerPage.waiting can never report Delivery::Claimed ("is picking it up").</td></tr>
+<tr class="lf-add lf-code-row" data-line="689"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">689</td><td class="lf-sign">+</td><td>             FROM agent_sessions s {READER_ACTIVITY} WHERE s.id=?1&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="690"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">690</td><td class="lf-sign">+</td><td>            naming()</td></tr>
+<tr class="lf-add lf-code-row" data-line="691"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">691</td><td class="lf-sign">+</td><td>        ))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="692"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">692</td><td class="lf-sign">+</td><td>        Ok(stmt.query_row([session], read_recipient)?)</td></tr>
+<tr class="lf-add lf-code-row" data-line="693"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">693</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="694"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">694</td><td class="lf-sign">+</td><td></td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:124-137</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,269 @@</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>    pub fn page(</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>        self,</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>        store: &amp;SqliteStore,</td></tr>
+<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>        session: &amp;LfSessionId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>        after: i64,</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>        limit: usize,</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>    ) -&gt; loopflow_storage::StoreResult&lt;SessionSteerPage&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>        let mut page = store.session_steers(session.as_str(), after, limit)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>        if page.pending &gt; 0 {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">When all undelivered steers are currently claimed, page.pending is 0 — skipping page.waiting completely even while items lists delivered_at: null.</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>            let reader = store.session_steer_waiter(session.as_str())?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>            page.waiting = Some(self.state(store, &amp;reader)?.sentence().into_owned());</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>        Ok(page)</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>    }</td></tr>
+</tbody></table></div></div>
 
 <h2>Counterexample check (normal, failure, recovery)</h2>
 
 <ul>
-  <li><strong>Normal held Antigravity wake (unviewed or viewed):</strong> <code>Stop(fullyIdle: true)</code> sets <code>yielded = 1, open_tools = 0</code> and clears <code>Hosted.draft</code> → steer arrives → server claims all unread steers via <code>claim_launch</code>, holder sends <code>SIGTERM</code>, reopens PTY slave, spawns replacement with <code>-i &lt;steers&gt;</code> and <code>LF_LAUNCH_STEERS</code> → same <code>TerminalId</code> repaints → first <code>PreInvocation</code> confirms delivery. <em>Verified on real <code>agy</code> 1.5.20.</em></li>
-  <li><strong>Background subagent running (<code>fullyIdle: false</code>):</strong> Maps to <code>open_tools = 1</code>, excluded by <code>idle_conversation_candidates</code>; wakes cleanly when the final <code>fullyIdle: true</code> <code>Stop</code> arrives. <em>Verified.</em></li>
-  <li><strong>Person typing in a held work session:</strong> Post-<code>Stop</code> editing key sets <code>Hosted.draft</code>; <code>Esc</code>/arrows/<code>shift+tab</code>/focus/mouse do not. Wake defers; submitting the draft delivers steers inline via <code>PreInvocation</code>. <em>Verified.</em></li>
-  <li><strong>Person typing in an Antigravity chat:</strong> <code>lf</code> is not in the PTY byte path and cannot observe keys; <code>ChatWake</code> restarts <code>agy</code> and the unsent draft disappears (verified: 9.88&nbsp;s wake, old draft lost). <em>Open product choice — see Question 1.</em></li>
-  <li><strong>Slow <code>agy</code> shutdown (&gt;3&nbsp;s after <code>SIGTERM</code>):</strong> Currently closes the terminal with exit <code>0</code> (disarming recovery) or exits the chat to shell. <em>Fixed by Finding f2.</em></li>
-  <li><strong>Server offline during <code>lf steer</code> and <code>lf session steers</code>:</strong> Currently <code>lf session steers</code> hides the offline state completely, and <code>lf steer</code> reports <code>"next provider boundary"</code> for live chats whose <code>Stop</code> missed the offline server. <em>Fixed by Finding f1.</em></li>
+  <li><strong>Normal held Antigravity wake (viewed or unviewed, with or without native thread):</strong> <code>Stop(fullyIdle: true)</code> sets <code>yielded = 1, open_tools = 0</code> and clears <code>Hosted.draft</code> → server claims via <code>claim_launch</code> → holder replaces child on reopened PTY slave with <code>-i &lt;steers&gt;</code> and <code>LF_LAUNCH_STEERS</code> → same <code>TerminalId</code> repaints → first <code>PreInvocation</code> confirms delivery. <em>Survives.</em></li>
+  <li><strong>Background work running (<code>fullyIdle: false</code>):</strong> Maps to <code>open_tools = 1</code>, excluded from idle candidates; wakes once <code>fullyIdle: true</code> arrives. <em>Survives.</em></li>
+  <li><strong>Person starts typing right as a wake fires:</strong> Holder rejects with <code>terminal still has input</code> → currently writes sticky <code>start_failure</code> that poisons every future receipt on that live Session. <em>Fixed by f1.</em></li>
+  <li><strong>Inspecting <code>lf session steers</code> mid-wake (seconds 1–8 of an Antigravity cycle):</strong> Currently prints <code>0 pending</code> above <code>&lt;id&gt; pending</code> with <code>waiting: null</code>. <em>Fixed by f3.</em></li>
+  <li><strong>Slow or wedged <code>agy</code> after <code>SIGTERM</code> (&gt;10&nbsp;s):</strong> Currently freezes PTY keyboard input forever while alive and kills Wave/repo sessions &amp; viewers on late exit. <em>Fixed by f2.</em></li>
+  <li><strong>Person typing in a bare Antigravity chat (<code>lf -a agy</code>):</strong> <code>lf</code> is not in the chat PTY byte path; <code>ChatWake</code> restarts <code>agy</code> and discards the unsent draft. <em>Open product choice — Question 1.</em></li>
+  <li><strong>Server offline during <code>lf steer</code> and <code>lf session steers</code>:</strong> Both fall back to <code>SteerDeliveryContext::Offline</code> and report <code>will wake when the Machine server runs</code>; steers deliver when the server returns. <em>Survives.</em></li>
 </ul>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Unify steer waiting reasons across lf steer and lf session steers (CLI + --json), and stop calling unwakeable idle sessions &#39;next provider boundary&#39;</span>
+    <span class="lf-decision-title">Stop overloading agent_sessions.start_failure with transient live cycle errors, and clear it on live progress</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work.</strong> Replace the draft-only <code>draft_wait</code> / <code>session.steers.waiting</code> split with one shared Session steer-readiness check on <code>SteerDeliveryContext</code> (with offline fallback). Carry <code>waiting: Option&lt;String&gt;</code> on <code>SessionSteerPage</code> so <code>lf session steers --json</code> and plain text report the exact same reason for every waiting condition (unsent draft, server offline, chat waiting on Wave/repo/update steer, pre-upgrade holder needing reopen, or recorded <code>start_failure</code>). Give <code>CycleReadiness::Unavailable</code> its own idle-needs-reopen sentence instead of falling back to <code>Delivery::Boundary</code>.</p>
-  <p><strong>Wire commitment:</strong> Adding <code>waiting</code> to <code>SessionSteerPage</code> (and removing or replacing <code>ServerOperation::SessionSteersWaiting</code>) changes the wire schema — settle it before shipping so clients don’t lock in the narrow draft-only RPC.</p>
+  <p><strong>This work.</strong> Keep <code>start_failure</code> truthful: do not record benign live wake races (<code>terminal still has input</code>, <code>terminal is already cycling</code>) as launch failures; clear <code>start_failure</code> when <code>wake::cycle</code> succeeds (<code>Ok(Some(_))</code>) and when a live turn ends (<code>record_native_turn</code> with <code>yielded = true</code>). No wire schema change.</p>
 </div>
-  <div data-choice="f1" data-label="Unify steer waiting reasons across lf steer and lf session steers (CLI + --json), and stop calling unwakeable idle sessions &#39;next provider boundary&#39;">
+  <div data-choice="f1" data-label="Stop overloading agent_sessions.start_failure with transient live cycle errors, and clear it on live progress">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1177,13 +1239,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Fix CYCLE_GRACE late-exit race so a slow SIGTERM never looks like a user quit or exits a chat</span>
+    <span class="lf-decision-title">Fix terminal_holder post-timeout keyboard freeze and keep replacement armed for late exits</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work.</strong> Once <code>terminal_holder::cycle</code> or <code>ChatWake::request</code> sends <code>SIGTERM</code> to <code>agy</code>, a 3&nbsp;s timeout that simply drops <code>cycling</code>/<code>replacement</code> leaves the in-flight <code>SIGTERM</code> to finish moments later with exit code <code>0</code>, which disarms Task crash recovery (<code>quit_by_person(0)</code>) or drops a chat back to the shell. Raise the grace window and track the signalled PID so a post-timeout exit either still respawns (chat) or records a non-zero exit code (holder) that recovery can restart.</p>
+  <p><strong>This work.</strong> After <code>CYCLE_GRACE</code> (10&nbsp;s), <code>terminal_holder::cancel_replacement</code> currently drops <code>launch</code> while leaving <code>terminal.cycling = Some(…)</code>, which permanently blocks <code>forward_input()</code> if the child survives and closes the PTY with exit <code>1</code> on a late exit (dropping viewers and killing Wave/repo sessions). Release only the caller’s <code>reply</code> at 10&nbsp;s while keeping <code>launch</code> armed (matching <code>ChatWake</code>), and escalate to <code>SIGKILL</code> after a hard deadline so a hung idle child is replaced in place rather than freezing the terminal forever. See Question 2.</p>
 </div>
-  <div data-choice="f2" data-label="Fix CYCLE_GRACE late-exit race so a slow SIGTERM never looks like a user quit or exits a chat">
+  <div data-choice="f2" data-label="Fix terminal_holder post-timeout keyboard freeze and keep replacement armed for late exits">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1193,13 +1255,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Tighten SteerReceipt wording and summarize delivery.sentence when a Wave/repo steer reaches many Sessions</span>
+    <span class="lf-decision-title">Align SessionSteerPage.pending with delivered_at IS NULL, report &#39;is picking it up&#39; while claimed, and restore finished-batch receipt</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work.</strong> Replace internal jargon (<code>"reads it at its next provider boundary"</code>, <code>"has a steer claimed for delivery"</code>, <code>"has a recorded delivery"</code>) with plain user words (e.g. <code>"is working and reads it after its next tool call"</code>, <code>"is taking delivery now"</code>, <code>"already read it"</code>). When a Wave or repository steer hits more than two Sessions, summarize counts in <code>delivery.sentence</code> instead of concatenating every 40-char Session ID onto one line (keeping the full per-Session list in <code>delivery.sessions</code>).</p>
+  <p><strong>This work.</strong> Count <code>SessionSteerPage.pending</code> over all undelivered applicable steers (<code>delivered_at IS NULL</code>) instead of <code>unread()</code>, and let <code>session_steer_waiter</code> detect active claims so <code>lf session steers</code> never prints <code>0 pending</code> above <code>&lt;id&gt; pending</code> and shows <code>"is picking it up"</code> during a wake. Keep <code>unread()</code> internal to <code>claim_steers</code>. Also carry whether a stopped headless Session belongs to a Graph so steering a finished batch again reports <code>"is a finished batch; nothing reads it"</code> instead of <code>"will read it the next time it runs"</code>. No wire schema change.</p>
 </div>
-  <div data-choice="f3" data-label="Tighten SteerReceipt wording and summarize delivery.sentence when a Wave/repo steer reaches many Sessions">
+  <div data-choice="f3" data-label="Align SessionSteerPage.pending with delivered_at IS NULL, report &#39;is picking it up&#39; while claimed, and restore finished-batch receipt">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1213,7 +1275,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Design choice (already built in <code>1258536a62</code>, reversible before merge).</strong> Because bare chats stay out of a holder, <code>lf</code> cannot see keystrokes in an Antigravity chat, and real <code>agy</code> 1.5.20 discards any unsent draft when restarted. Keeping <code>ChatWake</code> fulfills “direct steers ALWAYS wake an idle session” across all five harnesses, at the cost of losing unsent text in an Antigravity chat if someone steers it mid-draft. See Question 1.</p>
+  <p><strong>Design choice (built in <code>1258536a62</code>, reversible before merge).</strong> Because bare chats stay outside a holder, <code>lf</code> cannot observe keystrokes in an Antigravity chat, and real <code>agy</code> 1.5.20 discards any unsent draft when restarted. Keeping <code>ChatWake</code> fulfills “direct steers ALWAYS wake an idle session” on all five harnesses, at the cost of losing unsent text in an Antigravity chat if steered mid-draft. See Question 1.</p>
 </div>
   <div data-choice="f4" data-label="Confirm Antigravity chat draft-loss trade-off (ChatWake built as assumption)">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1225,13 +1287,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Unify reopened/stopped-session steer intake across all five harnesses and remove take_steers_to_start / render_complete</span>
+    <span class="lf-decision-title">Unify reopened/stopped-session steer intake across all five harnesses and rename LF_BARE_STEER</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Separate outcome (~half a day).</strong> Passes 3–4 moved Antigravity work sessions onto lease-confirmed <code>claim_launch</code> + <code>render()</code>, leaving Claude, OpenCode, Pi, and chats on <code>take_steers_to_start</code> (stamps <code>delivered_at</code> before spawn, drops observation framing) with hardcoded <code>HarnessKind::Antigravity</code> (<code>native_session.rs:148</code>) and <code>LaunchKind::Chat</code> (<code>codex.rs:1209</code>) checks. Moving every harness’s reopened start onto one lease-confirmed path removes both special cases, <code>take_steers_to_start</code>, and <code>render_complete</code>. Also rename <code>LF_BARE_STEER</code> to match its Batch-only scope.</p>
+  <p><strong>Separate outcome (~half a day, already listed in deferred findings).</strong> Reopening a stopped Session still splits across three paths (<code>claim_launch</code> for Antigravity work sessions, <code>report_first_boundary</code> → <code>wake_idle</code> for Codex work sessions, and <code>take_steers_to_start</code> + <code>render_complete</code> for Claude/OpenCode/Pi and all chats), leaving hardcoded <code>HarnessKind::Antigravity</code> (<code>native_session.rs:148</code>) and <code>LaunchKind::Chat</code> (<code>codex.rs:1209</code>) checks. Moving every reopened start onto lease-confirmed <code>claim_launch</code> + <code>render()</code> removes both special cases, <code>take_steers_to_start</code>, and <code>render_complete</code>. Rename <code>LF_BARE_STEER</code> to match its Batch-only scope in the same Task.</p>
 </div>
-  <div data-choice="f5" data-label="Unify reopened/stopped-session steer intake across all five harnesses and remove take_steers_to_start / render_complete">
+  <div data-choice="f5" data-label="Unify reopened/stopped-session steer intake across all five harnesses and rename LF_BARE_STEER">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1249,26 +1311,19 @@ button.lf-btn-quiet[aria-pressed="true"] {
   <button type="button" data-value="1c">1c. Run interactive <code>lf -a agy</code> inside a held terminal so it can detect drafts like work sessions (puts lf in the PTY byte path of bare Antigravity chats)</button>
 </div>
 
-<div data-choice="q2" data-label="2. What lf session steers shows for waiting steers">
-  <p><strong>2. When you (or an agent) inspect pending steers with <code>lf session steers &lt;session&gt;</code> (including <code>--json</code>), should it explain every reason steers are waiting, or only held drafts?</strong></p>
-  <p>Today on this branch, plain-text <code>lf session steers</code> only adds a reason for an Antigravity held draft and prints bare <code>1 pending</code> when the server is stopped, when a chat is waiting on a Wave/repo steer, or when an old holder needs a reopen; <code>--json</code> omits the reason completely.</p>
-  <button type="button" data-value="2a">2a. Report the waiting reason for every hold (draft, server offline, chat waiting on non-direct steer, reopen needed, start failure) in both plain text and --json (Recommended)</button>
-  <button type="button" data-value="2b">2b. Keep lf session steers minimal (only the held-draft note in plain text, unchanged JSON schema) and rely on lf steer’s receipt for the other states</button>
+<div data-choice="q2" data-label="2. Slow or wedged Antigravity exit during a held wake">
+  <p><strong>2. When Loopflow wakes an idle Antigravity pane and the old <code>agy</code> process still has not exited after 10 seconds, what should happen to that pane?</strong></p>
+  <p>Today on this branch, after 10 seconds the holder stops waiting to respawn, leaves the keyboard frozen if the old process stays alive, and closes the pane with exit 1 if the old process exits a second later (which restarts Task panes via recovery, but leaves Wave and repository panes dead).</p>
+  <button type="button" data-value="2a">2a. Keep the wake committed: still respawn in the same pane if it exits late, and force-kill the wedged idle process after another 10 seconds so the pane never freezes and Wave/repo panes survive (Recommended — matches Antigravity chats)</button>
+  <button type="button" data-value="2b">2b. Give up on the wake at 10 seconds and hand keyboard control back to the existing process if it is still alive, letting the steer arrive on the next turn (accepting that a late exit still closes the pane)</button>
 </div>
 
-<div data-choice="q3" data-label="3. Multi-Session Wave and repository steer receipts">
-  <p><strong>3. When you run <code>lf --wave … steer</code> or <code>lf --repo . steer</code> and it reaches many live conversations (say 10+), how should the one-line receipt read?</strong></p>
-  <p>Today on this branch, every reached Session’s full 40-character ID and status sentence are joined with <code>·</code> onto one line (in CLI output and Desktop review-page status bars), alongside the structured <code>delivery.sessions</code> list in <code>--json</code>.</p>
-  <button type="button" data-value="3a">3a. Show individual Session lines for 1–2 Sessions, and summarize counts for 3+ (e.g. “Saved &lt;id&gt; · 12 Sessions (5 working, 4 queued to wake, 3 idle chats)”), keeping every Session in --json delivery.sessions (Recommended)</button>
-  <button type="button" data-value="3b">3b. Keep listing every reached Session’s ID and status on the receipt line</button>
-</div>
-
-<div data-question="q4" data-label="4. Anything else">
-  <p><strong>4. Any other edge cases in how steers wake chats, held panes, or receipts before shipping LOO-1133?</strong></p>
+<div data-question="q3" data-label="3. Anything else">
+  <p><strong>3. Any other edge cases in how steers wake chats, held panes, or receipts before shipping LOO-1133?</strong></p>
   <textarea placeholder="Optional notes..."></textarea>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1133"},"directory":"/Users/jack/src/loopflow.058675-steering-still-doesnt","base":"b41658a27180220e47aa202dd6c903d2fcb8dbcb","head":"06659072f8","path":"scratch/concept-review.html","build_id":"8dc90b0dbc3aa747","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1133"},"directory":"/Users/jack/src/loopflow.058675-steering-still-doesnt","base":"b41658a27180220e47aa202dd6c903d2fcb8dbcb","head":"080ee23ba9","path":"scratch/concept-review.html","build_id":"8bba03150aa8a775","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

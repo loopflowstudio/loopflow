@@ -1023,7 +1023,7 @@ fn redeem(carrier: &Carrier, ticket: &str, until: Option<Instant>) -> Result<Soc
 mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use super::{attach, hook_request, Connection, End, HANDSHAKE};
     use crate::machine::wire::{
@@ -1036,7 +1036,6 @@ mod tests {
         use std::io::Read;
         let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
         let mut timed = super::Timed::new(reader);
-        *timed.timeout.lock().unwrap() = Some(std::time::Duration::from_millis(50));
         writer.write_all(b"answer").unwrap();
         let mut buffer = [0; 3];
         timed.read_exact(&mut buffer).unwrap();
@@ -1044,10 +1043,12 @@ mod tests {
         timed.read_exact(&mut buffer).unwrap();
         assert_eq!(&buffer, b"wer");
         let started = Instant::now();
+        *timed.timeout.lock().unwrap() = Some(started + Duration::from_millis(50));
         let error = timed.read(&mut buffer).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
         assert!(super::timed_out(&error.into()));
         assert!(started.elapsed() < HANDSHAKE);
+        *timed.timeout.lock().unwrap() = None;
         drop(writer);
         assert_eq!(timed.read(&mut buffer).unwrap(), 0);
     }

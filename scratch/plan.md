@@ -35,6 +35,37 @@ failed 2026-11-25 (run 45609723731). Over 15 main runs the Simulator copy took
   error to a broken pipe restores the pooled read after a peer restart. The
   integration test and the lost shell-close reply test passed with the fix.
 
+## Next pass (from concept review at `5d4716950c`)
+
+Taken at the review's recommendations (questions 1a, 2a, 3a); reversible.
+
+1. **First shell survives a transient outage.**
+   `swift/LoopflowMobile/TerminalLink.swift:149-164`: `begin()` clears
+   `startsShell` before `client.start`, so a first Shell open that fails
+   because the peer is offline leaves Reconnect showing "This shell has
+   ended" for a shell that never ran. Delete `firstShell` and its restore on
+   `.notStarted`; set `startsShell = false` only after `client.start`
+   succeeds and passes `guard opening == generation`. `task.shell.start` is
+   idempotent by shell ID, so an uncertain start followed by Reconnect
+   attaches or starts once. Extend `MobileRemoteTaskWorkspaceTests` (or the
+   `TerminalLink` unit test) so a failed first start followed by `open()`
+   starts the shell. Alternative passed over (2b): keep "ended" and require
+   New shell; it misreports a shell that never existed.
+2. **Bounded single-use calls without `PeerPool` plumbing.** Add
+   `Connection::query_until(op, until)` and `request_until(op, until)` in
+   `rust/loopflow-execution/src/machine/client.rs` returning
+   `anyhow::Result<Response>` (`query`/`request` delegate with `None`).
+   Switch `ops/plan_hub.rs:85`, `lf/commands/waves.rs:985`,
+   `lf/commands/write.rs:1573` and `tests/machine_commands.rs:5436,5865` off
+   five-argument `request_as` + `RequestError::into_error`, so
+   `request_as`/`RequestError` stay `PeerPool`'s. Same pass:
+   `server/peers.rs:245` turns the handshake timeout into a message naming
+   the Machine and the missed 10 s welcome, not "deadline has elapsed".
+
+Checks: `cargo test -p loopflow-execution --lib machine::client::`, the two
+`machine_commands` tests, the phone workspace test in `swift-test` (CI if
+the local two-Machine run is too slow).
+
 ## Before shipping
 
 Ship-review can start with `scratch/tour.yaml`. The updated two-Machine
@@ -44,7 +75,8 @@ multiplatform check and the LoopflowiOS Simulator build passed locally.
 
 ## Deferred findings
 
-- **`MachineSocket` back into `LoopflowiOS`** (review 3a). Move
+- **`MachineSocket` back into `LoopflowiOS`** (reviews at `a0dcf0649b` 3a
+  and `5d4716950c` 1a). Move
   `MachineSocket` and `ServerEndpoint.machine(_:)` to `swift/LoopflowiOS/`;
   `RemoteMobileClient`'s opener becomes `(String) async throws -> any
   TerminalCarrier` (drops the `https://laptop.invalid` test URL and

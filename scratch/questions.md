@@ -12,3 +12,7 @@ Assumptions made with nobody here; each is reversible.
   routed read legitimately slower than that would change it.
 - A shell's first start can be refused before it has a checkout. Keep its
   automatic start available on the next open after that refusal.
+- Concept review at `5d4716950c`, questions 1–3 taken at their
+  recommendations: `MachineSocket` move stays a follow-up (1a); a failed
+  first shell start keeps auto-start for Reconnect (2a); `query_until` /
+  `request_until` replace `request_as` in single-use callers here (3a).

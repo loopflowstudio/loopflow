@@ -64,6 +64,8 @@ _SWIFT_TEST_INPUTS = (
     *_DESKTOP_BUILD_INPUTS,
     "swift/",
     *_PROTOCOL_INPUTS,
+    "rust/loopflow-execution/src/machine/client.rs",
+    "rust/loopflow-execution/src/machine/ssh.rs",
     "scripts/swift_",
     "scripts/test_desktop.sh",
     "scripts/test_network.py",

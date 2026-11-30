@@ -63,6 +63,11 @@ def test_wire_fixtures_and_swift_scripts_run_swift_test(path: str) -> None:
     assert _jobs(path) == {SWIFT_TEST}
 
 
+@pytest.mark.parametrize("file", ["client.rs", "ssh.rs"])
+def test_peer_transport_changes_run_two_machine_swift_tests(file: str) -> None:
+    assert _jobs(f"rust/loopflow-execution/src/machine/{file}") == {SWIFT_TEST}
+
+
 @pytest.mark.parametrize(
     "path",
     [

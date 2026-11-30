@@ -1283,14 +1283,17 @@ error so the window reports unavailability and retries.
 
 
 Bulk fetches and oversize uploads use ticketed connections of their own. The phone
-(`swift/LoopflowiOS/MachineConnection.swift`) keeps one control connection per
+(`swift/LoopflowMobile/MachineConnection.swift`) keeps one control connection per
 foreground session and the same ticket flow. It starts a fresh subscription with
 `resume: null`, then replaces its cached Task rows with the current reading.
 
 Every client gives the server ten seconds to answer `status`, `hello`,
 `session.attach` or `attach`; a server that accepts and stalls fails the open
 with that diagnosis and the caller's backoff retries. A welcomed session's waits and the bridged
-stream are unbounded unless the caller sets its own limit.
+stream are unbounded unless the caller sets its own limit. Desktop and the phone
+bound ordinary reads at 60 seconds (above the server's 20-second peer bound, so
+an unreachable Machine reports its own error) and leave writes unbounded so an
+in-flight mutation never times out with an unknown outcome.
 
 Request diagnostics correlate the response trace with its target, duration,
 result, service incarnation and request ID. The existing log formatter adds the

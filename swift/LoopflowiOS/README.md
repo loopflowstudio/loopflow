@@ -165,18 +165,23 @@ cd swift && swift test --filter DesignDisciplineTests
 
 ## Files
 
+The platform-free phone client lives in the multiplatform `LoopflowMobile`
+target (`../LoopflowMobile/`) so its two-Machine tests run on macOS beside
+Desktop's; UIKit, Keychain, Ghostty and SwiftUI screens stay here.
+
 | File | What it is |
 |---|---|
-| `MachineConnection.swift`, `SavedMachine.swift` | The WebSocket that carries `Loopflow`'s shared `ServerLink`; saved address |
-| `RemoteMobileClient.swift`, `RemoteTaskObservation.swift` | Requests, the live Task reading (resumed after a lost connection), a Session attachment |
-| `TerminalLink.swift` | The phone's hold on one terminal: a Session or the Task's shell |
+| `../LoopflowMobile/MachineConnection.swift`, `SavedMachine.swift` | The WebSocket that carries `Loopflow`'s shared `ServerLink`; Keychain persistence |
+| `../LoopflowMobile/RemoteMobileClient.swift`, `../LoopflowMobile/RemoteTaskObservation.swift` | Requests, the live Task reading (resumed after a lost connection), a Session attachment |
+| `../LoopflowMobile/TerminalLink.swift` | The phone's hold on one terminal: a Session or the Task's shell |
+| `../LoopflowMobile/TaskFilesTree.swift`, `TaskFilesTreeView.swift` | Files: the checkout's tree, followed through `task.files.watch`, and its view |
+| `../LoopflowMobile/MobileTaskCreation.swift`, `MobileNewTaskView.swift` | New Task |
 | `GhosttySurface.swift` | Ghostty's app and one terminal surface fed with the terminal's bytes |
 | `SessionTerminal.swift`, `TerminalView.swift` | Terminal scrolling, reply field and keys |
 | `TaskListView.swift` | Repository, filter, search and the Task list |
 | `TaskWorkspaceView.swift` | A Task's Session, Changes, diffs and files |
-| `TaskFilesTree.swift` | Files: the checkout's tree, followed through `task.files.watch` |
-| `MobileTaskCreation.swift`, `MobileNewTaskView.swift` | New Task |
 
 ```sh
 uv run python scripts/test_ios.py -only-testing:LoopflowiOSTests
+scripts/test_desktop.sh --filter MobileRemoteTaskWorkspaceTests
 ```

@@ -145,9 +145,13 @@ gone the Simulator suite is the 55 in-memory tests, 15/15 green.
 
 ## Docs
 
-`scripts/testing.md` (the iOS paragraph and line ~222 on Machine fixtures),
-`.github/CI.md` where it describes `loopflow-ui-test` and the two-Machine step,
-and `swift/LoopflowiOS/README.md` if it lists the moved files.
+Updated in place for the intended design:
+
+- `scripts/testing.md` (iOS Simulator suite without `lf` build / `ios_fixture_host.py`; `scripts/test_desktop.sh --filter RemoteTaskWorkspaceTests` for Desktop + phone two-Machine tests)
+- `.github/CI.md` (`swift-test` Desktop + phone two-Machine group; `loopflow-ui-test` in-memory iOS tests)
+- `swift/LoopflowiOS/README.md` (`LoopflowMobile` / `LoopflowiOS` file split and both test commands)
+- `swift/README.md` (`LoopflowMobile` in the shared-library boundary; three `swift-test` groups)
+- `rust/loopflow/src/server/README.md` (`swift/LoopflowMobile/MachineConnection.swift` path; Desktop and phone 60 s read / unbounded write deadlines)
 
 ## Passes
 

@@ -56,3 +56,7 @@ Assumptions taken while nobody was in the conversation; each is reversible.
 - **Stopped start receipt.** Use the existing wake watcher's cursor to
   recognize a newly queued retry. The Session's pending page shows the
   recorded failure after the watcher tries the launch.
+- **Armed chat wake and the old exit code** (review of `e4c041003f`, f1).
+  Any exit after SIGTERM opens the steer except Ctrl+C or a lost
+  attachment, as in the holder. A `/exit` typed in the same instant as a wake
+  reopens into the steer.

@@ -56,14 +56,12 @@ struct MobileRemoteTaskWorkspaceTests {
             let diff = try await client.query.taskDiff(issue: task.id, path: "notes.txt")
             #expect(diff.patch.contains("+changed on mini"), "\(diff.patch)")
 
-            // Shell: the phone's shell starts in mini's checkout, and repeating its ID starts nothing.
-            let size = TerminalGeometry(columns: 80, rows: 24)
+            // A newly opened shell starts in mini's checkout.
             world.trackShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.miniID)
-            try await client.start(.shell, task: task.id, request: "", size: size)
-            try await client.start(.shell, task: task.id, request: "", size: size)
-            let terminal = try await TerminalConnection.open(socket: socket, ticket: try await client.ticket(.shell, task: task.id))
-            try terminal.type("pwd\r")
-            try await terminal.waitFor(checkout.path)
+            let terminal = TerminalLink(client: client, task: task, target: .shell)
+            defer { terminal.close() }
+            let shellScreen = TerminalScreen(terminal)
+            try await shellScreen.checkDirectory(checkout.path)
 
             // Session: the Task's primary, prepared on mini, opens from the phone and takes input.
             let prepared = try await world.mini.run(["session", "resume", "--task", task.id, "--prepare", "--json", "-a", "claude"],
@@ -71,21 +69,18 @@ struct MobileRemoteTaskWorkspaceTests {
             let session = try JSONDecoder().decode(SessionRecord.self, from: Data(prepared.utf8)).id
             let primary = try await client.primarySession(task: task.id)
             #expect(primary == session)
-            // Open the Session on the phone, using Start it if the terminal has not opened yet.
-            let ticket: String
-            do {
-                ticket = try await client.ticket(.session(session), task: task.id)
-            } catch is SessionNotRunning {
-                try await client.start(.session(session), task: task.id, request: UUID().uuidString, size: size)
-                ticket = try await client.ticket(.session(session), task: task.id)
-            }
-            let viewer = try await TerminalConnection.open(socket: socket, ticket: ticket)
+            let viewer = TerminalLink(client: client, task: task, target: .session(session))
+            defer { viewer.close() }
+            let sessionScreen = TerminalScreen(viewer)
+            try await eventually("the prepared Session offers to continue", showing: { "\(viewer.state)" }) { viewer.state == .notRunning }
+            await viewer.start()
             // The provider's first line is on screen, from the snapshot if it printed
             // before the viewer attached; input typed before it is ready would be lost.
-            try await viewer.waitFor("provider on mini in \(checkout.path)")
-            try viewer.type("hello\r")
-            try await viewer.waitFor("mini received hello")
-            try viewer.type("quit\r")
+            try await sessionScreen.waitFor("provider on mini in \(checkout.path)")
+            viewer.send(Data("hello\r".utf8))
+            try await sessionScreen.waitFor("mini received hello in \(checkout.path)")
+            viewer.send(Data("quit\r".utf8))
+            try await eventually("the Session ends", showing: { "\(viewer.state)" }) { viewer.state == .ended }
             try await world.closeShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.miniID)
 
             // Mini goes away: the open watch and a new read both name it.
@@ -124,7 +119,12 @@ struct MobileRemoteTaskWorkspaceTests {
                                                              as: Checkout.self).worktree
             let size = TerminalGeometry(columns: 80, rows: 24)
             world.trackShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.laptopID)
+            // Open an already-running shell so attaching is what turns off auto-start.
             try await client.start(.shell, task: task.id, request: "", size: size)
+            let shell = TerminalLink(client: client, task: task, target: .shell)
+            defer { shell.close() }
+            let screen = TerminalScreen(shell)
+            try await screen.checkDirectory(laptopCheckout)
 
             let files = TaskFilesTree(client: client, issue: task.id)
             await files.load("")
@@ -147,15 +147,11 @@ struct MobileRemoteTaskWorkspaceTests {
 
             // The phone's shell was started on the laptop. Reattaching reaches mini,
             // which never started it: the shell has ended there, and New shell starts one in mini's checkout.
-            do {
-                _ = try await client.ticket(.shell, task: task.id)
-                Issue.record("mini must not attach a shell the laptop started")
-            } catch is SessionNotRunning {}
             world.trackShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.miniID)
-            try await client.start(.shell, task: task.id, request: "", size: size)
-            let terminal = try await TerminalConnection.open(socket: socket, ticket: try await client.ticket(.shell, task: task.id))
-            try terminal.type("pwd\r")
-            try await terminal.waitFor(moved.path)
+            await shell.open()
+            try #require(shell.state == .ended, "Reopening after a move must offer New shell")
+            await shell.start()
+            try await screen.checkDirectory(moved.path)
             try await world.closeShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.miniID)
             try await world.closeShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.laptopID)
         }
@@ -173,7 +169,9 @@ struct MobileRemoteTaskWorkspaceTests {
             throw RegistryQueryError("The laptop did not say who it is")
         }
         let address = try #require(URL(string: "https://laptop.invalid"))
-        return RemoteMobileClient(savedMachine: SavedMachine(endpoint: address, machineID: id), endpoint: endpoint)
+        return RemoteMobileClient(savedMachine: SavedMachine(endpoint: address, machineID: id), endpoint: endpoint) { _, ticket in
+            try await UnixTerminalCarrier.open(path: socket, ticket: ticket)
+        }
     }
 }
 
@@ -185,74 +183,91 @@ extension TaskFilesTree {
     }
 }
 
-/// A terminal ticket presented on the laptop's socket: after `bridged`, the
-/// owner protocol, decoded as the phone's attachment decodes it.
 @MainActor
-private final class TerminalConnection {
-    private let fd: Int32
-    private var decoder = OwnerStream()
+private final class TerminalScreen {
+    private let link: TerminalLink
     private var text = ""
+
+    init(_ link: TerminalLink) {
+        self.link = link
+        link.render = { [weak self] data, clear in
+            if clear { self?.text = "" }
+            self?.text += String(decoding: data, as: UTF8.self)
+        }
+        link.fit(columns: 80, rows: 24)
+    }
+
+    func checkDirectory(_ path: String) async throws {
+        try await eventually("the shell is live", showing: { "\(link.state)" }) { link.state == .live }
+        link.send(Data("printf 'cwd=%s\\n' \"$PWD\"\r".utf8))
+        try await waitFor("cwd=\(path)")
+    }
+
+    func waitFor(_ expected: String) async throws {
+        try await eventually("the terminal shows \(expected)", showing: { "\(link.state): \(text)" }) {
+            // A snapshot soft-wraps at the phone's grid width.
+            link.state == .live && text.filter { !$0.isNewline }.contains(expected)
+        }
+    }
+}
+
+/// The laptop's socket carries the same terminal bytes as the phone's WebSocket.
+@MainActor
+private final class UnixTerminalCarrier: TerminalCarrier {
+    private let fd: Int32
 
     private init(fd: Int32) { self.fd = fd }
 
     deinit { Darwin.close(fd) }
 
-    static func open(socket: String, ticket: String) async throws -> TerminalConnection {
-        let fd = try UnixSocketCarrier.connect(socket)
-        let connection = TerminalConnection(fd: fd)
-        var line = try JSONEncoder().encode(ServerClientMessage.attach(ticket: ticket))
-        line.append(10)
-        try UnixSocketCarrier.write(fd, line)
-        let answer = try await Task.detached { try readLine(fd) }.value
-        guard case .bridged = try ServerMessage(line: Data(answer.prefix(while: { $0 != 10 }))) else {
-            throw RegistryQueryError("The ticket was not bridged: \(String(decoding: answer, as: UTF8.self))")
+    static func open(path: String, ticket: String) async throws -> UnixTerminalCarrier {
+        let connection = UnixTerminalCarrier(fd: try UnixSocketCarrier.connect(path))
+        do {
+            var line = try JSONEncoder().encode(ServerClientMessage.attach(ticket: ticket))
+            line.append(10)
+            try await connection.sendBytes(line)
+            let answer = try await connection.read(throughNewline: true)
+            guard case .bridged = try ServerMessage(line: answer) else {
+                throw RegistryQueryError("The ticket was not bridged: \(String(decoding: answer, as: UTF8.self))")
+            }
+            return connection
+        } catch {
+            connection.close()
+            throw error
         }
-        connection.decoder.expectAttachment(1)
-        try UnixSocketCarrier.write(fd, OwnerStream.attachRequest(id: 1, columns: 80, rows: 24, name: "Loopflow iPhone"))
-        return connection
     }
 
-    func type(_ text: String) throws { try UnixSocketCarrier.write(fd, OwnerStream.input(Data(text.utf8))) }
+    func close() { Darwin.shutdown(fd, SHUT_RDWR) }
 
-    /// Read the terminal until it has shown `expected`. Line breaks are ignored: a snapshot
-    /// soft-wraps a line longer than the 80 columns, as a long checkout path is on CI.
-    func waitFor(_ expected: String) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !text.filter({ $0 != "\r" && $0 != "\n" && $0 != "\r\n" }).contains(expected) {
-            guard ContinuousClock.now < deadline else { throw RegistryQueryError("The terminal never showed \(expected): \(text)") }
-            let fd = fd
-            let bytes = try await Task.detached { try readSome(fd, timeout: 1) }.value
-            for event in try decoder.receive(bytes) {
-                switch event {
-                case .snapshot(let data), .output(let data): text += String(decoding: data, as: UTF8.self)
-                default: break
-                }
+    func sendBytes(_ bytes: Data) async throws {
+        try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, any Error>) in
+            DispatchQueue.global().async { [self] in
+                reply.resume(with: Result { try UnixSocketCarrier.write(fd, bytes) })
             }
         }
     }
-}
 
-/// What has arrived, waiting up to `timeout` seconds; empty at the end of the stream or after the wait.
-private func readSome(_ fd: Int32, timeout: Int? = nil) throws -> Data {
-    if let timeout {
-        var poll = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-        guard Darwin.poll(&poll, 1, Int32(timeout * 1000)) > 0 else { return Data() }
-    }
-    var chunk = [UInt8](repeating: 0, count: 65536)
-    let count = Darwin.read(fd, &chunk, chunk.count)
-    guard count >= 0 else { throw RegistryQueryError("Socket read failed") }
-    return Data(chunk.prefix(count))
-}
+    func receiveBytes() async throws -> Data { try await read(throughNewline: false) }
 
-/// One newline-ended line, read a byte at a time so nothing after it is taken.
-private func readLine(_ fd: Int32) throws -> Data {
-    var line = Data()
-    var byte: UInt8 = 0
-    while Darwin.read(fd, &byte, 1) == 1 {
-        line.append(byte)
-        if byte == 10 { return line }
+    private func read(throughNewline: Bool) async throws -> Data {
+        try await withCheckedThrowingContinuation { reply in
+            DispatchQueue.global().async { [self] in
+                reply.resume(with: Result {
+                    // Admission ends at the newline. Leave the terminal stream in the socket.
+                    var chunk = [UInt8](repeating: 0, count: throughNewline ? 1 : 65536)
+                    var bytes = Data()
+                    repeat {
+                        let count = Darwin.read(fd, &chunk, chunk.count)
+                        if count < 0 && errno == EINTR { continue }
+                        guard count > 0 else { throw RegistryQueryError(ServerLink.disconnected) }
+                        if throughNewline && chunk[0] == 10 { return bytes }
+                        bytes.append(contentsOf: chunk.prefix(count))
+                    } while throughNewline || bytes.isEmpty
+                    return bytes
+                })
+            }
+        }
     }
-    throw RegistryQueryError("The connection closed before answering: \(String(decoding: line, as: UTF8.self))")
 }
 
 #endif

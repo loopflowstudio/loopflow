@@ -29,7 +29,7 @@ jobs:
       # --filter and --skip use this same expression, so every test runs once.
       SWIFT_TRANSPORT_TESTS: 'AppAppearanceTests|ThemeTests|ThemeWorkflowTests|LocalWaveAgentLauncherTests|ServerClientTests|TaskFileBrowserJourneyTests|WorkCLISubscriptionTests|WorkOpeningCLITests|PortfolioServiceTests|WorkObservationTransportTests'
       # Desktop and phone use two real servers joined by a stand-in ssh.
-      SWIFT_MACHINE_TESTS: 'RemoteTaskWorkspaceTests'
+      SWIFT_MACHINE_TESTS: 'LoopflowTests\.(RemoteTaskWorkspaceTests|MobileRemoteTaskWorkspaceTests)/'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

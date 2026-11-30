@@ -171,7 +171,7 @@ Desktop's; UIKit, Keychain, Ghostty and SwiftUI screens stay here.
 
 | File | What it is |
 |---|---|
-| `../LoopflowMobile/MachineConnection.swift`, `SavedMachine.swift` | The WebSocket that carries `Loopflow`'s shared `ServerLink`; Keychain persistence |
+| `../LoopflowMobile/MachineConnection.swift`, `MachineKeychain.swift` | The WebSocket that carries `Loopflow`'s shared `ServerLink`; Keychain persistence |
 | `../LoopflowMobile/RemoteMobileClient.swift`, `../LoopflowMobile/RemoteTaskObservation.swift` | Requests, the live Task reading (resumed after a lost connection), a Session attachment |
 | `../LoopflowMobile/TerminalLink.swift` | The phone's hold on one terminal: a Session or the Task's shell |
 | `../LoopflowMobile/TaskFilesTree.swift`, `TaskFilesTreeView.swift` | Files: the checkout's tree, followed through `task.files.watch`, and its view |

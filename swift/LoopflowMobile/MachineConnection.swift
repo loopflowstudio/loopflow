@@ -11,7 +11,7 @@ public struct SavedMachine: Codable {
 /// One WebSocket to the Machine's server. Text frames carry protocol messages;
 /// binary frames carry a terminal's bytes. All reads and writes are bounded.
 @MainActor
-final class MachineSocket: ServerCarrier {
+final class MachineSocket: ServerCarrier, TerminalCarrier {
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
@@ -71,7 +71,7 @@ final class MachineSocket: ServerCarrier {
     }
 
     /// Closes the socket unless cancelled first; its errors then read as a timeout.
-    func deadline(seconds: Int = 15) -> Task<Void, Never> {
+    private func deadline(seconds: Int) -> Task<Void, Never> {
         Task { [weak self] in
             do {
                 try await Task.sleep(for: .seconds(seconds))

@@ -1,6 +1,19 @@
 import Foundation
 import Loopflow
 
+/// An admitted terminal's byte stream. Closing wakes pending sends and reads.
+@MainActor
+protocol TerminalCarrier {
+    func sendBytes(_ bytes: Data) async throws
+    func receiveBytes() async throws -> Data
+    func close()
+    func keepAlive()
+}
+
+extension TerminalCarrier {
+    func keepAlive() {}
+}
+
 /// One control connection to the Machine while the app is in use, opened on
 /// first use and reopened after a loss; terminals get connections of their own.
 @MainActor
@@ -8,15 +21,18 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     public let savedMachine: SavedMachine
     /// Where its control connections open.
     private let endpoint: ServerEndpoint
+    private let openTerminal: @MainActor (URL, String) async throws -> any TerminalCarrier
     private var opening: Task<ServerLink, any Error>?
 
     public convenience init(savedMachine: SavedMachine) {
         self.init(savedMachine: savedMachine, endpoint: .machine(savedMachine.endpoint))
     }
 
-    init(savedMachine: SavedMachine, endpoint: ServerEndpoint) {
+    init(savedMachine: SavedMachine, endpoint: ServerEndpoint,
+         openTerminal: @escaping @MainActor (URL, String) async throws -> any TerminalCarrier = MachineSocket.terminal) {
         self.savedMachine = savedMachine
         self.endpoint = endpoint
+        self.openTerminal = openTerminal
     }
 
     public static func connect(endpoint: URL, replacing: SavedMachine? = nil) async throws -> SavedMachine {
@@ -88,13 +104,12 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// Attaching fits the terminal to `size`. The Machine attaches wherever the Task runs.
     func attach(_ terminal: TerminalTarget, task: String, size: TerminalGeometry) async throws -> RemoteAttachment {
         let ticket = try await ticket(terminal, task: task)
-        let socket = try await MachineSocket.terminal(endpoint: savedMachine.endpoint, ticket: ticket)
-        do { return try await RemoteAttachment.open(socket: socket, size: size) }
-        catch { socket.close(); throw error }
+        let carrier = try await openTerminal(savedMachine.endpoint, ticket)
+        return try await RemoteAttachment.open(carrier, size: size)
     }
 
     /// A single-use ticket for the running terminal; `SessionNotRunning` when none runs.
-    func ticket(_ terminal: TerminalTarget, task: String) async throws -> String {
+    private func ticket(_ terminal: TerminalTarget, task: String) async throws -> String {
         let operation: ServerOperation = switch terminal {
         case .session(let id): .sessionAttach(session: id, task: task)
         case .shell: .taskShellAttach(issue: task, shellID: Self.shellID(task: task))
@@ -254,7 +269,7 @@ final class RemoteAttachment {
     }, onCancel: { [weak self] in
         Task { @MainActor in self?.close() }
     })
-    private let connection: MachineSocket
+    private let connection: any TerminalCarrier
     private var decoder = OwnerStream()
     private var pendingEvents: ArraySlice<TerminalEvent> = []
     private var failure: String?
@@ -267,34 +282,37 @@ final class RemoteAttachment {
     private var closed = false
     private var attachDeadline: Task<Void, Never>?
 
-    private init(socket: MachineSocket) {
-        connection = socket
+    private init(_ connection: any TerminalCarrier) {
+        self.connection = connection
         (writes, outgoing) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(64))
     }
 
-    /// `socket` is an admitted terminal connection carrying the owner protocol.
-    static func open(socket connection: MachineSocket, size: TerminalGeometry) async throws -> RemoteAttachment {
-        let link = RemoteAttachment(socket: connection)
-        let timeout = connection.deadline(seconds: 5)
-        defer { timeout.cancel() }
-        link.decoder.expectAttachment(1)
-        try await connection.sendBytes(link.attachRequest(id: 1, size: size))
-        while !link.decoder.ready && !link.decoder.ended {
-            link.pendingEvents.append(contentsOf: try link.decoder.receive(await connection.receiveBytes()))
+    static func open(_ connection: any TerminalCarrier, size: TerminalGeometry) async throws -> RemoteAttachment {
+        let link = RemoteAttachment(connection)
+        do {
+            try await connection.sendBytes(link.attachmentRequest(size))
+            while !link.decoder.ready && !link.decoder.ended {
+                let bytes = try await connection.receiveBytes()
+                if let failure = link.failure { throw RegistryQueryError(failure) }
+                link.pendingEvents.append(contentsOf: try link.decoder.receive(bytes))
+            }
+            link.attachDeadline?.cancel()
+            connection.keepAlive()
+            link.startWriter()
+            link.startHeartbeat()
+            return link
+        } catch {
+            link.close()
+            if let failure = link.failure { throw RegistryQueryError(failure) }
+            throw error
         }
-        connection.keepAlive()
-        link.startWriter()
-        link.startHeartbeat()
-        return link
     }
 
     /// Take the size back after another device took it.
     func takeSize(_ size: TerminalGeometry) throws {
         guard !closed, decoder.ready else { throw RegistryQueryError("The Session is not ready") }
         nextRequest += 1
-        decoder.expectAttachment(nextRequest)
-        attachDeadline = connection.deadline(seconds: 5)
-        try enqueue(attachRequest(id: nextRequest, size: size))
+        try enqueue(attachmentRequest(size))
     }
 
     func send(_ bytes: Data) throws {
@@ -388,7 +406,14 @@ final class RemoteAttachment {
         close()
     }
 
-    private func attachRequest(id: UInt64, size: TerminalGeometry) throws -> Data {
-        try OwnerStream.attachRequest(id: id, columns: size.columns, rows: size.rows, name: "Loopflow iPhone")
+    private func attachmentRequest(_ size: TerminalGeometry) throws -> Data {
+        let request = try OwnerStream.attachRequest(id: nextRequest, columns: size.columns, rows: size.rows, name: "Loopflow iPhone")
+        decoder.expectAttachment(nextRequest)
+        attachDeadline?.cancel()
+        attachDeadline = Task { [weak self] in
+            do { try await Task.sleep(for: ServerLink.handshake) } catch { return }
+            self?.fail(ServerLink.unanswered)
+        }
+        return request
     }
 }

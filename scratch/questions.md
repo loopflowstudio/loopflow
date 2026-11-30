@@ -63,3 +63,9 @@ Assumptions taken while nobody was in the conversation; each is reversible.
 - **Registry callers.** This pass treats the unpublished Rust registry's
   start type as internal to the workspace. The holder's JSON is the
   compatibility surface for processes already running.
+- **`lf task checkout -a agy` says "--agent has no effect"** (QA at
+  `0e00692edd`) while it starts the Task's conversation on agy. Pre-existing
+  (`bin/lf.rs:1952`, `may_launch_agent`); outside this Task.
+- **A chat wake can cycle agy under its folder-trust dialog** (QA). agy runs
+  `-i` turns beneath the unanswered dialog, so lf sees a finished turn and
+  the replacement shows the dialog again. The steer was delivered; left as is.

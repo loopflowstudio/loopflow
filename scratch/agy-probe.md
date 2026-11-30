@@ -174,3 +174,23 @@ wedged child reopened after the force-kill deadline, and its process group
 had no live members. The two existing bare-terminal hangup checks and four
 documentation checks also passed. Real `agy` verification for this pass is
 deferred to the next probe or review.
+
+## QA after the compress at `0e00692edd`
+
+November 29, 2026. Real Antigravity 1.5.20, branch `lf`, private Machine,
+repository under the home directory. Every check used one held Task
+conversation (TerminalId `69ccc6fc…`, conversation `3cbe8d9b…`) or a plain
+PTY chat.
+
+| Case | Steer → reply | Result |
+|---|---:|---|
+| Held, no viewer | 3 s | PELICAN; new PID, same terminal and conversation |
+| Held, viewer attached, Esc | under 10 s | KINGFISHER drawn in the open view |
+| Held, unsent draft | held | PID kept; "will read it when you submit your draft"; submit showed HERON inline |
+| Graph settles at `demo` | 3 s | the Task update was the turn's input |
+| Second steer during a woken turn | inline | one cycle; `SYSTEM_SDK` input; "DONE WREN" |
+| Chat, untrusted folder | 6 s | OSPREY beneath agy's trust dialog |
+| Chat, trusted folder | 6–7 s | OSPREY in the same terminal; Ctrl+C twice ended it, no reopen |
+
+No transcript row held "Read the waiting steers". `logs/lf.log` held no
+warning or error.

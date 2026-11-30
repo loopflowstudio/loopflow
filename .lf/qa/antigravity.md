@@ -119,8 +119,10 @@ names the Task, so the server starts the closed conversation itself.
 
 # Waking an open, idle conversation
 
-Run `lf task checkout <id> -a agy`, wait for `session_activity.yielded=1`
-with `open_tools=0`, then run:
+Run `lf task checkout <id> -a agy` (it prints "--agent has no effect", yet
+the holder starts the Task's conversation on agy and runs its status turn),
+wait about 25 s for `session_activity.yielded=1` with `open_tools=0`, then
+run:
 
 ```bash
 lf steer <id> 'Reply with only the word PELICAN.'
@@ -143,8 +145,13 @@ should remain. Submit the draft and look for the steer inline, with
 `USER_INPUT` and `source: SYSTEM_SDK` in the native transcript. The
 context block remains a `SYSTEM_MESSAGE`.
 
-Open `lf -a agy` in a plain terminal on the private Machine and take one
-turn. Send the same steer to its Session ID from a second terminal. The
+Open `lf -a agy : 'Reply with only the word OK.'` in a plain terminal on
+the private Machine and take one turn. In a folder agy has not trusted (the
+main checkout of a fresh repository; worktrees lf creates are trusted by
+flag) the screen stays on "Do you trust the contents of this project?" while
+turns run beneath it, and Esc there exits agy: send Enter first. To find
+the chat, poll for the newest `agent_sessions` row with `task_id` NULL and
+`session_activity.yielded=1`. Send the same steer to its Session ID from a second terminal. The
 chat stays in the original terminal, the conversation ID stays the same,
 and the transcript records one opening `USER_EXPLICIT` with the steer.
 Repeat with an unsent draft to see it discarded when `agy` restarts.

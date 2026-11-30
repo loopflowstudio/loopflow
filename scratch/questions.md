@@ -16,3 +16,5 @@ Assumptions made with nobody here; each is reversible.
   recommendations: `MachineSocket` move stays a follow-up (1a); a failed
   first shell start keeps auto-start for Reconnect (2a); `query_until` /
   `request_until` replace `request_as` in single-use callers here (3a).
+- Both routed save assertions check receipts by request ID. Keep those IDs
+  through the `test-support` client method `request_with_id`.

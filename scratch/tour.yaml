@@ -1,4 +1,4 @@
-at: 587cebdd458bdcdce80a97fb9489233c4973c508
+at: 48fcb2441ba22729d2ed9a98a45716342e4183b9
 first:
   - path: swift/LoopflowiOS/README.md
     why: The phone workspace and its retry behavior
@@ -7,13 +7,15 @@ first:
   - path: swift/LoopflowMobile/RemoteMobileClient.swift
     why: The remote workspace client shared by app and tests
   - path: swift/LoopflowMobile/TerminalLink.swift
-    why: Terminal attachment, continuation and first shell start
-  - path: rust/loopflow/src/server/peers.rs
-    why: Peer operations choose their deadline and failure outcome
+    why: Reconnect retries the first shell start until confirmed
   - path: rust/loopflow-execution/src/machine/client.rs
-    why: The deadline follows the request through ticketed transfers
+    why: Machine calls carry deadlines through requests and ticketed transfers
+  - path: rust/loopflow/src/server/peers.rs
+    why: Peer deadlines, retry decisions and missing welcome diagnostics
   - path: swift/LoopflowTests/MobileRemoteTaskWorkspaceTests.swift
-    why: The phone opens every view across two Machines
+    why: The phone opens every view and recovers the shell
+  - path: rust/loopflow/tests/machine_commands.rs
+    why: Routed workspace reads and save receipts survive peer restarts
   - path: swift/LoopflowTests/TwoMachines.swift
     why: Desktop and phone share the same two-server fixture
   - path: .github/workflows/macos.yml

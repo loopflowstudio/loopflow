@@ -63,16 +63,21 @@ struct MobileRemoteTaskWorkspaceTests {
             let shellScreen = TerminalScreen(terminal)
             try await shellScreen.checkDirectory(checkout.path)
 
-            // Session: the Task's primary, prepared on mini, opens from the phone and takes input.
-            let prepared = try await world.mini.run(["session", "resume", "--task", task.id, "--prepare", "--json", "-a", "claude"],
-                                                    cwd: checkout)
-            let session = try JSONDecoder().decode(SessionRecord.self, from: Data(prepared.utf8)).id
-            let primary = try await client.primarySession(task: task.id)
-            #expect(primary == session)
+            // A clean quit leaves a saved Session for the phone to continue.
+            // Mini's recovery pass starts a prepared Session on its own.
+            let conversation = try world.mini.startTerminal(
+                [world.mini.binary, "session", "resume", "--task", task.id, "-a", "claude"], cwd: checkout)
+            try await conversation.waitFor("provider on mini in \(checkout.path)")
+            conversation.send("quit\r")
+            try await conversation.waitFor("mini received quit")
+            let stopped = try await conversation.finish()
+            try #require(stopped.status == 0, "\(stopped.output)")
+            let session = try #require(try await client.primarySession(task: task.id))
             let viewer = TerminalLink(client: client, task: task, target: .session(session))
             defer { viewer.close() }
             let sessionScreen = TerminalScreen(viewer)
-            try await eventually("the prepared Session offers to continue", showing: { "\(viewer.state)" }) { viewer.state == .notRunning }
+            try await eventually("the saved Session offers to continue", showing: { "\(viewer.state)" }) { viewer.state != .opening }
+            try #require(viewer.state == .notRunning)
             await viewer.start()
             // The provider's first line is on screen, from the snapshot if it printed
             // before the viewer attached; input typed before it is ready would be lost.

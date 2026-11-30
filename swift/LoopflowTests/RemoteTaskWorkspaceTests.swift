@@ -228,7 +228,7 @@ struct RemoteTaskWorkspaceTests {
 
 /// A command in a terminal of its own, as a Ghostty pane would run it.
 @MainActor
-private final class TerminalRun {
+final class TerminalRun {
     private let process: Process
     private let input = Pipe()
     private let output: URL
@@ -277,9 +277,9 @@ extension BuiltLf {
 
     /// `argv` under `script(1)`, which gives it a terminal.
     @MainActor
-    fileprivate func startTerminal(_ argv: [String]) throws -> TerminalRun {
+    func startTerminal(_ argv: [String], cwd: URL? = nil) throws -> TerminalRun {
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("terminal-\(UUID().uuidString)")
-        return try TerminalRun(process(["-q", "/dev/null"] + argv, executable: "/usr/bin/script"), output: output)
+        return try TerminalRun(process(["-q", "/dev/null"] + argv, cwd: cwd, executable: "/usr/bin/script"), output: output)
     }
 
     /// Run `argv` in a terminal to its end.

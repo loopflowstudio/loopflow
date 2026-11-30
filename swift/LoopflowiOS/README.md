@@ -105,10 +105,11 @@ A Task with no conversation opens on its Changes. One with no checkout yet
 says **Not started** on Files, Changes and Shell. **Try again** rechecks the
 checkout in Changes and Shell. Files fills in by itself once the Task starts.
 When the Machine running the Task doesn’t answer, each view names it and offers
-**Try again** (**Reconnect** in a terminal). Once a conversation starts, it
-opens in place, without going back to the list. Task
-actions follow the Task itself, so they stay when the list's filter no longer
-shows it.
+**Try again** (**Reconnect** in a terminal). If the first Shell start loses
+its connection, **Reconnect** attaches to the shell or starts it in the
+checkout. Once a conversation starts, it opens in place, without going back
+to the list. Task actions follow the Task itself, so they stay when the list's
+filter no longer shows it.
 
 The device touched last has the terminal. When another device takes it, the
 phone stops drawing and offers **Continue here**.

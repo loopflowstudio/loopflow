@@ -13,7 +13,8 @@ struct MobileRemoteTaskWorkspaceTests {
     @Test func everyViewOpensOnTheOwningMachine() async throws {
         try await withTwoMachines { world in
             let socket = try await world.laptopServer.location().path()
-            let client = try await Self.phone(socket: socket)
+            let disconnect = ShellStartDisconnect()
+            let client = try await Self.phone(socket: socket, disconnect: disconnect)
             let id = try await world.createTask("Remote work")
             let task = try #require(try await client.task(id: id, directory: world.repo.path))
             _ = try await world.laptop.run(["task", "move", task.id, "--machine", "mini", "--json"], cwd: world.repo)
@@ -56,9 +57,16 @@ struct MobileRemoteTaskWorkspaceTests {
             let diff = try await client.query.taskDiff(issue: task.id, path: "notes.txt")
             #expect(diff.patch.contains("+changed on mini"), "\(diff.patch)")
 
-            // Try again on the same link starts the first shell in mini's checkout.
+            // Try again gets as far as the first start, but the connection drops.
+            await disconnect.arm()
             world.trackShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.miniID)
             let shellScreen = TerminalScreen(shell)
+            await shell.open()
+            guard case .disconnected = shell.state else {
+                Issue.record("Expected the first start to lose its connection, got \(shell.state)")
+                return
+            }
+            // Reconnect on the same link still starts the first shell on mini.
             await shell.open()
             try await shellScreen.checkDirectory(checkout.path)
 
@@ -162,10 +170,14 @@ struct MobileRemoteTaskWorkspaceTests {
     }
 
     /// The phone speaks the mobile protocol to the laptop, using its Unix socket in place of Tailscale.
-    private static func phone(socket: String) async throws -> RemoteMobileClient {
+    private static func phone(socket: String, disconnect: ShellStartDisconnect? = nil) async throws -> RemoteMobileClient {
         let endpoint = ServerEndpoint(
             client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
-            control: { try UnixSocketCarrier(path: socket, limit: ServerProtocol.maxMessage) },
+            control: {
+                let carrier = try UnixSocketCarrier(path: socket, limit: ServerProtocol.maxMessage)
+                guard let disconnect else { return carrier }
+                return ShellStartCarrier(carrier: carrier, disconnect: disconnect)
+            },
             ticketed: { try UnixSocketCarrier(path: socket, limit: ServerProtocol.maxBulk) })
         let link = try await ServerLink.open(endpoint)
         await link.close()
@@ -177,6 +189,38 @@ struct MobileRemoteTaskWorkspaceTests {
             try await UnixTerminalCarrier.open(path: socket, ticket: ticket)
         }
     }
+}
+
+private actor ShellStartDisconnect {
+    private var armed = false
+
+    func arm() { armed = true }
+
+    func drops(_ message: Data) throws -> Bool {
+        guard armed,
+              let request = try JSONSerialization.jsonObject(with: message) as? [String: Any],
+              let operation = request["operation"] as? [String: Any],
+              operation["kind"] as? String == "task.shell.start" else { return false }
+        armed = false
+        return true
+    }
+}
+
+private struct ShellStartCarrier: ServerCarrier {
+    let carrier: UnixSocketCarrier
+    let disconnect: ShellStartDisconnect
+
+    func send(_ message: Data) async throws {
+        if try await disconnect.drops(message) {
+            // EOF ends ServerLink and fails the pending start before Reconnect.
+            await carrier.close()
+            return
+        }
+        try await carrier.send(message)
+    }
+
+    func receive() async throws -> Data? { try await carrier.receive() }
+    func close() async { await carrier.close() }
 }
 
 extension TaskFilesTree {

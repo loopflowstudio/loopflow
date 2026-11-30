@@ -63,7 +63,7 @@ public final class TerminalLink {
     @ObservationIgnored private var sentSize: TerminalGeometry?
     @ObservationIgnored private var wantsOpen = true
     @ObservationIgnored private var resumeOnReturn = false
-    /// A shell nobody has asked for yet starts when it is first opened.
+    /// Keep trying the first shell on open until a start or attach is confirmed.
     @ObservationIgnored private var startsShell = true
     /// From asking for the Session to its first screen, and from input to the next output.
     @ObservationIgnored private var opening: Interaction?
@@ -148,19 +148,16 @@ public final class TerminalLink {
 
     private func begin() async {
         guard let size else { return }
-        let firstShell = startsShell
-        startsShell = false
         close()
         state = .opening
         let opening = generation
         do {
             try await client.start(target, task: task.id, request: UUID().uuidString.lowercased(), size: size)
             guard opening == generation else { return }
+            startsShell = false
             await open()
         } catch let refusal as ServerError where refusal.notStarted {
             guard opening == generation else { return }
-            // The checkout did not exist, so the first shell can still start on open.
-            startsShell = firstShell
             state = .notStarted
         } catch {
             guard opening == generation else { return }

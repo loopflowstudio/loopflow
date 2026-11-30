@@ -16,15 +16,15 @@ files so steers and server changes can happen between them. Run `lf` commands
 from the disposable repository: from inside this checkout they resolve
 loopflow's Linear planning.
 
-Managed means the launch reports turns, and transport decides it. A Task's
+Managed means the launch needs the server, and transport decides it. A Task's
 primary conversation (started by `lf checkout <task>`, reopened by
 `lf resume --task <id>` or a bound Session's `lf resume`) is a work session
 held by `lf holder run`; a Task Graph's headless step is a worker. Both get
 `Stop` and `crossSessionInbound: accept` in Claude's `--settings`, and
-`LF_PROVIDER_CONTEXT`. Direct `lf -i` and `lf -b` launches are chats and
-batches even with `--task`: start, compact, prompt and tool hooks only,
-`LF_BARE_STEER`, and Task steers through `LF_STEER_TASK`; a chat's resume
-stays in the calling terminal, and a Graph's commit message is a batch. A
+`LF_PROVIDER_CONTEXT`. A chat (`lf -i`, including with `--task`) uses the
+same hooks while the server is up and resumes in the calling terminal. A
+batch (`lf -b` or a Graph's commit message) keeps start, compact, prompt and
+tool hooks and reads its steers through `LF_BARE_STEER`. A
 stand-in must honor each hook group's `matcher`, or it runs the compact
 `SessionStart` hook at startup too. Use a private Machine and create a Task
 with `lf task create`, then run `lf checkout <id>` to start its work session.

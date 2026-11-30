@@ -1284,12 +1284,109 @@ fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
 }
 
 #[test]
+fn an_idle_antigravity_chat_takes_its_named_steer_in_the_same_invocation() {
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new("agy");
+    let home = fixture.home.path();
+    let machine = home.join("machine");
+    fs::write(home.join("tui-hold"), "").unwrap();
+    let mut chat = fixture
+        .command()
+        .args(["-i", ":", "First turn"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let input = chat.stdin.take().unwrap();
+    let db = rusqlite::Connection::open(machine.join("loopflow.db")).unwrap();
+    let idle = || -> Option<(String, u32, Option<String>, String)> {
+        db.query_row(
+            "SELECT s.id,s.agent_pid,s.provider_thread,s.attached_lf_process_id
+             FROM agent_sessions s JOIN session_activity a
+               ON a.session_id=s.id AND a.agent_process_id=s.agent_process_id
+             WHERE s.held_terminal_id IS NULL AND s.agent_ended_at IS NULL
+               AND s.agent_socket IS NOT NULL AND a.yielded=1 AND a.open_tools=0",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .ok()
+    };
+    let wait = |previous: Option<u32>| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            if let Some(row) = idle().filter(|row| Some(row.1) != previous) {
+                if fs::read_to_string(home.join("tui-ready"))
+                    .is_ok_and(|text| text.parse::<u32>().ok() == Some(row.1))
+                {
+                    break row;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "chat did not reach idle: {:?}",
+                idle()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let (session, pid, thread, invocation) = wait(None);
+    let thread = thread.expect("the first turn selected a conversation");
+    success(
+        &fixture
+            .command()
+            .args(["steer", &session, "Wake with PELICAN"])
+            .output()
+            .unwrap(),
+    );
+    let (same_session, _, wake_thread, same_invocation) = wait(Some(pid));
+    assert_eq!(
+        (same_session, same_invocation),
+        (session.clone(), invocation)
+    );
+    assert!(chat.try_wait().unwrap().is_none());
+    let wake_thread = wake_thread.unwrap();
+    assert_eq!(wake_thread, thread);
+    let receipt = fixture.received();
+    let opening = receipt["input"].as_str().unwrap();
+    assert!(opening.contains("Wake with PELICAN"), "{opening}");
+    assert!(!opening.contains("Read the waiting steers"));
+    let log = loopflow_harness::transcript::antigravity::file(
+        &home.join(".gemini/antigravity-cli"),
+        &wake_thread,
+    );
+    let transcript = fs::read_to_string(log).unwrap();
+    assert_eq!(
+        transcript
+            .lines()
+            .filter(|line| { line.contains("USER_INPUT") && line.contains("Wake with PELICAN") })
+            .count(),
+        1
+    );
+    let page = fixture
+        .command()
+        .args(["session", "steers", &session, "--json"])
+        .output()
+        .unwrap();
+    success(&page);
+    let page: Value = serde_json::from_slice(&page.stdout).unwrap();
+    assert_eq!(page["pending"], 0);
+    assert!(page["items"].as_array().unwrap().iter().any(|item| {
+        item["steer"]["text"] == "Wake with PELICAN" && item["delivered_at"].is_number()
+    }));
+    drop(input);
+    success(&chat.wait_with_output().unwrap());
+    assert!(idle().is_none(), "quitting settles the replacement");
+}
+
+#[test]
 fn another_agent_resumes_a_failed_codex_bootstrap_on_its_own_input() {
     let fixture = Fixture::new("codex");
     let machine = fixture.home.path().join("machine");
     fixture.create_wave();
-    // A chat is a bare Codex terminal; this one exits before starting a thread.
-    fs::write(machine.join("fail-terminal"), "").unwrap();
+    // The app-server fails before opening the native conversation.
+    fs::write(machine.join("fail-server"), "").unwrap();
     let failed = fixture
         .command()
         .args([
@@ -1303,7 +1400,7 @@ fn another_agent_resumes_a_failed_codex_bootstrap_on_its_own_input() {
         .unwrap();
     assert!(!failed.status.success());
     let session = fixture.session();
-    fs::remove_file(machine.join("fail-terminal")).unwrap();
+    fs::remove_file(machine.join("fail-server")).unwrap();
     let resumed = fixture.run(&["-a", "claude", "session", "resume", &session]);
     // A fresh Claude input, not the reopened Codex bootstrap.
     assert!(args(&resumed).contains(&"--session-id"), "{resumed}");
@@ -1493,12 +1590,12 @@ fn live_taskless_provider_switch_preserves_identity_and_accepts_terminal_input()
     let _ = first.kill();
     first.wait().unwrap();
     success(&switched);
-    // A taskless chat reopens as a chat: bare Codex takes the history as argv.
+    // The new Codex conversation takes its predecessor's history as input.
     let imported = fixture.received();
     assert!(
-        args(&imported)
-            .iter()
-            .any(|arg| arg.contains("Preserve the original design")),
+        imported["turns"][0]
+            .to_string()
+            .contains("Preserve the original design"),
         "{imported}"
     );
     assert_eq!(fixture.session(), session);

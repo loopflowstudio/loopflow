@@ -275,9 +275,14 @@ impl LaunchKind {
         }
     }
 
-    /// Whether the launch reports turns to the Machine server.
+    /// Whether the launch requires a Machine server.
     pub fn is_managed(self) -> bool {
         matches!(self, Self::WorkSession | Self::Worker)
+    }
+
+    /// Chats report too, but still start without a Machine server.
+    pub(crate) fn reports_turns(self) -> bool {
+        self != Self::Batch
     }
 }
 

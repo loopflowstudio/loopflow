@@ -265,7 +265,7 @@ impl SqliteStore {
     }
 
     /// Save where an idle conversation takes messages: Claude's inbox key in
-    /// `agent_inbox`, an OpenCode or Pi socket in `agent_socket`. Written only
+    /// `agent_inbox`, a wake socket in `agent_socket`. Written only
     /// when it changes, which is the answer.
     pub fn record_agent_inbox(&self, adapter: &SteerAdapter, inbox: &Inbox) -> StoreResult<bool> {
         let (column, path) = match inbox {
@@ -289,7 +289,7 @@ impl SqliteStore {
         Ok(changed > 0)
     }
 
-    /// Idle managed conversations, restricted to unfinished agents and, when
+    /// Idle conversations, restricted to unfinished agents and, when
     /// given, one Session. The harness chooses which endpoint it can use.
     pub fn idle_conversation_candidates(
         &self,
@@ -298,15 +298,17 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut statement = conn.prepare_cached(
             "SELECT s.id,s.agent_process_id,a.capability,s.provider_thread,s.cwd,
-                s.provider,s.agent_endpoint,s.agent_inbox,s.agent_socket,s.held_terminal_id,
+                s.provider,s.agent_endpoint,s.agent_inbox,s.agent_socket,t.id,
                 s.agent_pid,s.agent_os_started_at
              FROM agent_sessions s INDEXED BY agent_sessions_unended_agent
              JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
              JOIN session_activity act ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id
+             LEFT JOIN held_terminals t ON t.id=s.held_terminal_id AND t.ended_at IS NULL
              WHERE s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL
                AND act.yielded=1 AND s.interactive=1
                AND (s.provider IS NOT 'agy' OR act.open_tools=0)
-               AND (s.provider_thread IS NOT NULL OR s.held_terminal_id IS NOT NULL)
+               AND (s.provider_thread IS NOT NULL OR t.id IS NOT NULL
+                    OR (s.provider='agy' AND s.agent_socket IS NOT NULL))
                AND (?1 IS NULL OR s.id=?1)",
         )?;
         let rows = statement.query_map([session], |row| {
@@ -604,6 +606,16 @@ impl SqliteStore {
         )
     }
 
+    /// Only direction that names a running chat can open a turn in it.
+    pub fn has_undelivered_named_steers(&self, session: &str) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(
+            conn.query_row(&format!("SELECT EXISTS({})", naming()), [session], |row| {
+                row.get(0)
+            })?,
+        )
+    }
+
     /// Every steer that applies to the Session or that it read, oldest first,
     /// with when it read each.
     pub fn session_steers(
@@ -764,7 +776,7 @@ impl SqliteStore {
         adapter: &SteerAdapter,
         provider_thread: &str,
     ) -> StoreResult<(Vec<Steer>, usize)> {
-        self.claim_steers(adapter, Some(provider_thread), false)
+        self.claim_steers(adapter, Some(provider_thread), false, unread())
     }
 
     /// A launch owns its input before the first callback selects a thread.
@@ -774,7 +786,17 @@ impl SqliteStore {
         adapter: &SteerAdapter,
         require_idle: bool,
     ) -> StoreResult<(Vec<Steer>, usize)> {
-        self.claim_steers(adapter, None, require_idle)
+        self.claim_steers(adapter, None, require_idle, unread())
+    }
+
+    /// Claim only the direction that can wake a chat, while its agent is idle.
+    /// A provider that starts with no conversation yet supplies no thread.
+    pub fn claim_chat_steers(
+        &self,
+        adapter: &SteerAdapter,
+        provider_thread: Option<&str>,
+    ) -> StoreResult<(Vec<Steer>, usize)> {
+        self.claim_steers(adapter, provider_thread, true, naming())
     }
 
     fn claim_steers(
@@ -782,6 +804,7 @@ impl SqliteStore {
         adapter: &SteerAdapter,
         provider_thread: Option<&str>,
         require_idle: bool,
+        pending: String,
     ) -> StoreResult<(Vec<Steer>, usize)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -789,7 +812,7 @@ impl SqliteStore {
             .query_row(
                 "SELECT NOT ?5 OR EXISTS(SELECT 1 FROM session_activity act
                 WHERE act.session_id=s.id AND act.agent_process_id=s.agent_process_id
-                  AND act.yielded=1 AND act.open_tools=0)
+                  AND act.yielded=1 AND (s.provider IS NOT 'agy' OR act.open_tools=0))
              FROM agent_sessions s
              JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
              WHERE s.id=?1 AND s.agent_process_id=?2 AND a.capability=?3
@@ -814,7 +837,7 @@ impl SqliteStore {
             }
         }
         let steers = tx
-            .prepare(&format!("{} ORDER BY p.seq LIMIT 8", unread()))?
+            .prepare(&format!("{pending} ORDER BY p.seq LIMIT 8"))?
             .query_map([&adapter.session], read_steer)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for steer in &steers {

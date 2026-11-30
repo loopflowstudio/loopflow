@@ -245,9 +245,9 @@ waiting until `lf server` runs. Pass `--json` to read the same line in
 - **Idle chats** wake in the terminal they are open in when steered directly
   (`lf steer <session>`, or `lf steer <ID>` when the chat is a Task's primary
   conversation), on every harness, while `lf server` is running. Task updates,
-  Wave steers, and repository steers wait for your next turn. Because `lf`
-  stays out of a chat's keystrokes, an Antigravity chat wakes even if a draft
-  is in the prompt.
+  Wave steers, and repository steers wait for your next turn. Waking an
+  Antigravity chat restarts `agy` in the same terminal and discards any
+  unsent draft. Reopen a chat started before the upgrade to enable idle wake.
 - **Reopened work sessions** (`lf resume --task <ID>`) run steers saved while
   they were closed as soon as the provider starts, before you type.
 - **A Task's conversation** also hears about the

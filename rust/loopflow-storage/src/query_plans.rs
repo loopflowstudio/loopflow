@@ -486,6 +486,7 @@ mod tests {
                 ));
                 store.idle_conversation_candidates(None).unwrap();
                 store.idle_conversation_candidates(Some("viewed")).unwrap();
+                assert!(store.has_undelivered_named_steers("viewed").unwrap());
                 // The first read files the steer's receipt; the second has nothing to file.
                 store.session_steers("viewed", 0, 10).unwrap();
                 store.session_steers("viewed", 0, 10).unwrap();

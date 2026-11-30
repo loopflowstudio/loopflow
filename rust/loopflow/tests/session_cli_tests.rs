@@ -1445,7 +1445,9 @@ while [ ! -f "$LF_HOME/release" ]; do sleep 0.02; done
 printf 'latest agent message: done\n'
 "#,
         );
-        // A bare launch runs plain `codex`, configured by argv like Claude.
+        if provider == "codex" {
+            install_codex_fixture(home.path(), None);
+        }
         write_script(
             "cmux",
             r#"#!/bin/sh
@@ -1561,8 +1563,8 @@ exit 2
                     "{args}"
                 );
             }
-            // A provider's start hook names its thread; these stand-ins run none.
-            if first {
+            // Claude's stand-in skips its start hook. Codex already reported its thread.
+            if first && provider == "claude" {
                 let store =
                     loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db"))
                         .unwrap();

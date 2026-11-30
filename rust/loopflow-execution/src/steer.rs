@@ -63,6 +63,17 @@ pub fn claim_launch(
     render_claim(cwd, &adapter.session, steers, remaining)
 }
 
+/// Claim the named direction for a chat's idle turn.
+pub fn claim_chat_wake(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    cwd: &Path,
+    adapter: &SteerAdapter,
+    thread: Option<&str>,
+) -> crate::store::StoreResult<Option<ClaimedSteers>> {
+    let (steers, remaining) = store.claim_chat_steers(adapter, thread)?;
+    render_claim(cwd, &adapter.session, steers, remaining)
+}
+
 fn render_claim(
     cwd: &Path,
     session: &str,
@@ -180,7 +191,7 @@ pub fn render_complete(steers: &[Steer]) -> String {
     text
 }
 
-/// A managed conversation whose last boundary was a turn end, and how the
+/// A conversation whose last boundary was a turn end, and how the
 /// Machine server reaches it there.
 #[derive(Debug, Clone)]
 pub struct IdleConversation {
@@ -191,6 +202,7 @@ pub struct IdleConversation {
     pub cwd: std::path::PathBuf,
     pub reach: IdleReach,
     pub pid: u32,
+    pub chat: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -201,12 +213,19 @@ pub enum IdleReach {
     Inbox(Inbox),
     /// The held terminal whose child takes a new turn at launch.
     Terminal(loopflow_model::id::TerminalId),
+    /// The parent waiting for Antigravity in the person's terminal.
+    AntigravityChat(std::path::PathBuf),
 }
 
 fn idle_reach(candidate: &IdleCandidate) -> Option<IdleReach> {
     let kind = loopflow_harness::HarnessKind::parse(candidate.provider.as_deref()?)?;
     let reach = crate::harness::launcher(kind).idle_reach(&candidate.endpoints)?;
-    if candidate.thread.is_none() && !matches!(reach, IdleReach::Terminal(_)) {
+    if candidate.thread.is_none()
+        && !matches!(
+            reach,
+            IdleReach::Terminal(_) | IdleReach::AntigravityChat(_)
+        )
+    {
         return None;
     }
     Some(reach)
@@ -234,7 +253,7 @@ fn is_live(identity: Option<(u32, i64)>) -> bool {
     })
 }
 
-/// Only confirmed live, managed conversations can be woken.
+/// Only confirmed live conversations can be woken.
 pub fn idle_conversations(
     store: &loopflow_storage::sqlite::SqliteStore,
     session: Option<&str>,
@@ -253,6 +272,7 @@ pub fn idle_conversations(
                 cwd: candidate.cwd,
                 reach,
                 pid,
+                chat: candidate.endpoints.held_terminal.is_none(),
             })
         })
         .collect())

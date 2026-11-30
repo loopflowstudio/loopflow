@@ -152,7 +152,7 @@ pub(crate) fn require_server() -> Result<()> {
 }
 
 /// Capture identity in the launch's delivery file and give the launch its
-/// steer capability. Managed hooks use it when reporting to the Machine
+/// steer capability. Reporting hooks use it when talking to the Machine
 /// server. Every launch uses it when reading steers from the store.
 fn context_environment(
     command: &mut std::process::Command,
@@ -174,8 +174,10 @@ fn context_environment(
         delivery.identify(store, session)?;
         delivery.save(path)?;
     }
-    let capability_env = if kind.is_managed() {
+    if kind.is_managed() {
         require_server()?;
+    }
+    let capability_env = if kind.reports_turns() {
         crate::steer::PROVIDER_CONTEXT_ENV
     } else {
         crate::steer::BARE_STEER_ENV

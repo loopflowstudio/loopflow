@@ -104,12 +104,23 @@ pub(super) fn answer_with(
     let event = callback["hook_event_name"]
         .as_str()
         .unwrap_or("SessionStart");
+    let opening = *moment == BoundaryMoment::Start && callback["opening_prompt"] == true;
+    if opening {
+        // Antigravity's first PreInvocation selects the conversation and is
+        // already a turn, so its start must never announce another idle wake.
+        let thread = thread.ok_or_else(no_thread)?;
+        let source = callback["source"].as_str().unwrap_or("startup");
+        store.with_provider_context(adapter, thread, NativeBoundary::Select { source }, || {
+            Ok(())
+        })?;
+    }
     // A reopened conversation is idle until its first turn says otherwise;
     // recorded before this boundary's own turn reading, which then wins.
-    let first = store.record_first_boundary(adapter)?;
+    let first = !opening && store.record_first_boundary(adapter)?;
     let yielded = match (moment, event) {
         (BoundaryMoment::Stop, "Stop") => Some(true),
         (BoundaryMoment::Tool, "UserPromptSubmit") => Some(false),
+        _ if opening => Some(false),
         _ => None,
     };
     if let Some(yielded) = yielded {
@@ -153,6 +164,9 @@ pub(super) fn answer_with(
         None => false,
     };
     let reachable = (first || addressed).then(|| After::Reachable(adapter.session.clone()));
+    if opening {
+        return Ok((nothing, None));
+    }
     if *moment == BoundaryMoment::Event {
         loopflow_execution::harness::pi::observe_native(store, adapter, callback)?;
         return Ok((nothing, reachable));

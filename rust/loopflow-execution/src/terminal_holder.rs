@@ -37,7 +37,7 @@ const INPUT: usize = 1024 * 1024;
 /// Frames queued for one reader before the ring is read again.
 const READER_QUEUE: usize = 4 * wire::CHUNK;
 /// Grace for the old provider to release the PTY on a wake.
-const CYCLE_GRACE: Duration = Duration::from_secs(3);
+pub(crate) const CYCLE_GRACE: Duration = Duration::from_secs(3);
 /// How long a holder with no running child waits for a start.
 #[cfg(not(any(test, feature = "test-support")))]
 const IDLE: Duration = Duration::from_secs(60);

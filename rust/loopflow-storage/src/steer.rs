@@ -26,7 +26,7 @@ pub enum NativeBoundary<'a> {
     Turn,
 }
 
-/// The endpoints recorded for an idle managed session.
+/// The endpoints recorded for an idle conversation.
 #[derive(Debug)]
 pub struct IdleEndpoints {
     pub endpoint: Option<std::path::PathBuf>,
@@ -54,7 +54,7 @@ pub enum Inbox {
     /// `sessions/<pid>.<sha256 of socket>.key` in its configuration
     /// directory; the server reads the key when it sends.
     Claude(std::path::PathBuf),
-    /// The Unix socket an OpenCode plugin or Pi extension listens on.
+    /// The Unix socket a plugin, extension or chat launcher listens on.
     Socket(std::path::PathBuf),
 }
 

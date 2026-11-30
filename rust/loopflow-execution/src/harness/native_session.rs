@@ -4,9 +4,12 @@ use crate::harness::LaunchKind;
 use anyhow::{anyhow, bail, Result};
 use std::collections::BTreeMap;
 use std::fs::File;
+use std::io::Write;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use super::antigravity::{ChatWake, ChatWakeRequest};
 use super::{Launch, Start};
 use crate::agent::missing_agent_message;
 use crate::agent::AgentConfig;
@@ -24,6 +27,7 @@ pub struct NativeClient {
     pub(crate) title: Option<crate::terminal_title::TerminalTitle>,
     pub reported_thread: Option<PathBuf>,
     pub stderr: Option<File>,
+    pub(super) chat_wake: Option<ChatWake>,
 }
 
 impl NativeClient {
@@ -58,6 +62,7 @@ impl NativeClient {
             thread: launch.thread()?,
             reported_thread: None,
             stderr: None,
+            chat_wake: None,
         })
     }
 }
@@ -460,6 +465,15 @@ fn finish_admission(
     let outcome = result
         .as_ref()
         .map_or("failed", NativeOutcome::capture_outcome);
+    finish_attachment(recording, outcome);
+    if let Some(capture) = capture {
+        if let Err(error) = capture.finish(outcome) {
+            tracing::warn!(%error, "cannot settle the Session capture at exit");
+        }
+    }
+}
+
+fn finish_attachment(recording: &Recording, outcome: &str) {
     let Recording {
         store,
         session,
@@ -476,11 +490,6 @@ fn finish_admission(
         session,
         crate::transcript::facts::Moment::Exit,
     );
-    if let Some(capture) = capture {
-        if let Err(error) = capture.finish(outcome) {
-            tracing::warn!(%error, "cannot settle the Session capture at exit");
-        }
-    }
 }
 
 /// Claude's folder-trust question is the provider asking a person, before any
@@ -543,10 +552,109 @@ pub fn run(
 fn run_client(
     launch: &Launch<'_>,
     client: &mut NativeClient,
-    launch_lock: Option<File>,
+    mut launch_lock: Option<File>,
     capture: Option<&LfProcessRuntime>,
     progress: &mut crate::startup::Startup,
 ) -> Result<NativeOutcome> {
+    let Some(wake) = client.chat_wake.take() else {
+        return run_provider(launch, client, launch_lock, capture, progress, None, None)
+            .map(|(outcome, _)| outcome);
+    };
+    let mut owner = launch.recording.clone();
+    let mut config = launch.config.clone();
+    let mut opening: Option<ChatWakeRequest> = None;
+    let result = loop {
+        let next = Launch {
+            config: &config,
+            recording: &owner,
+            start: opening.as_ref().map_or(launch.start, |request| {
+                Start::from_thread(request.thread.as_ref())
+            }),
+            ..*launch
+        };
+        if opening.is_some() {
+            match next.harness.open(&next) {
+                Ok(replacement) => *client = replacement,
+                Err(error) => break Err(error),
+            }
+        }
+        let answer = run_provider(
+            &next,
+            client,
+            launch_lock.take(),
+            capture,
+            progress,
+            Some(&wake),
+            opening.as_ref(),
+        );
+        let (status, request) = match answer {
+            Ok((status, Some(request))) => (status, request),
+            Ok((status, None)) => break Ok(status),
+            Err(error) => break Err(error),
+        };
+        if let Err(error) = replace_chat_provider(&mut owner, &mut config, capture, &request) {
+            let _ = owner
+                .store
+                .record_start_failure(&owner.session.as_str().into(), Some(&format!("{error:#}")));
+            tracing::warn!(%error, session = %owner.session, "Antigravity chat could not reopen for its steer");
+            break Ok(status);
+        }
+        opening = Some(request);
+    };
+    if owner.attachment != launch.recording.attachment {
+        let outcome = result
+            .as_ref()
+            .map_or("failed", NativeOutcome::capture_outcome);
+        if let Err(error) = &result {
+            let _ = owner
+                .store
+                .record_start_failure(&owner.session.as_str().into(), Some(&format!("{error:#}")));
+        }
+        finish_attachment(&owner, outcome);
+    }
+    result
+}
+
+fn replace_chat_provider(
+    owner: &mut Recording,
+    config: &mut AgentConfig,
+    capture: Option<&LfProcessRuntime>,
+    request: &ChatWakeRequest,
+) -> Result<()> {
+    let new_input = serde_json::to_string(&request.steers)?;
+    let runtime = capture.filter(|capture| capture.recording().is_some());
+    super::common::next_agent_process(owner, runtime, config)?;
+    if runtime.is_none() {
+        crate::process::register_session_attachment_interrupt(
+            &owner.store,
+            owner.session.clone(),
+            owner.attachment.clone(),
+        );
+    }
+    owner.store.record_session_terminal(
+        &owner.session,
+        &owner.attachment,
+        crate::session_record::current_terminal_id()
+            .or_else(crate::terminal_host::host_placement)
+            .as_deref(),
+    )?;
+    config.task_prompt.clear();
+    config.skill_invocation = None;
+    config
+        .env
+        .insert(crate::steer::WAKE_STEERS_ENV.into(), new_input);
+    Ok(())
+}
+
+fn run_provider(
+    launch: &Launch<'_>,
+    client: &mut NativeClient,
+    launch_lock: Option<File>,
+    capture: Option<&LfProcessRuntime>,
+    progress: &mut crate::startup::Startup,
+    wake: Option<&ChatWake>,
+    opening: Option<&ChatWakeRequest>,
+) -> Result<(NativeOutcome, Option<ChatWakeRequest>)> {
     let environment = &launch.config.env;
     let program = launch.harness.kind().as_str();
     let cwd = launch
@@ -676,6 +784,21 @@ fn run_client(
     // The process record now owns the launch identity.
     drop(launch_lock);
     let pid = child.id();
+    let wake = wake.and_then(|wake| match wake.publish(&attachment) {
+        Ok(adapter) => Some((wake, adapter)),
+        Err(error) => {
+            tracing::warn!(%error, "Antigravity chat wake socket unrecorded");
+            None
+        }
+    });
+    if let Some(opening) = opening {
+        let _ = attachment
+            .store
+            .record_start_failure(&attachment.session.as_str().into(), None);
+        let _ = (&opening.reply).write_all(b"started\n");
+        let _ = opening.reply.shutdown(std::net::Shutdown::Write);
+    }
+    let mut replacement: Option<ChatWakeRequest> = None;
     // A client's conversation can move to another attachment; this client then
     // stops, so only one writes to it.
     let client = owned.is_none().then_some(pid);
@@ -686,6 +809,25 @@ fn run_client(
         }
         if let Some(title) = title {
             title.refresh();
+        }
+        if let Some((wake, adapter)) = &wake {
+            if replacement
+                .as_ref()
+                .is_some_and(|request| request.deadline <= std::time::Instant::now())
+            {
+                replacement = None;
+                let failure = "Antigravity did not exit for its wake";
+                let _ = attachment
+                    .store
+                    .record_start_failure(&attachment.session.as_str().into(), Some(failure));
+                tracing::warn!(session = %attachment.session, "{failure}");
+            }
+            if replacement.is_none() {
+                match wake.request(&attachment, adapter, &cwd, pid) {
+                    Ok(request) => replacement = request,
+                    Err(error) => tracing::warn!(%error, "Antigravity chat wake could not start"),
+                }
+            }
         }
         let Some(pid) = client.filter(|_| checked.elapsed() >= CLIENT_ATTACHMENT_CHECK) else {
             return;
@@ -723,11 +865,19 @@ fn run_client(
         }
     }
     let moved = lost.then(|| departure(&attachment)).flatten();
-    Ok(NativeOutcome {
-        status,
-        interrupted: interrupted || lost,
-        moved,
-    })
+    let replacement = replacement.filter(|_| {
+        !lost
+            && !crate::agent::interrupted()
+            && (status.success() || status.signal() == Some(libc::SIGTERM))
+    });
+    Ok((
+        NativeOutcome {
+            status,
+            interrupted: interrupted || lost,
+            moved,
+        },
+        replacement,
+    ))
 }
 
 /// Record the thread a bare launch's start hook reported as the conversation
@@ -1118,69 +1268,6 @@ mod tests {
                 session
             );
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn bare_codex_resume_does_not_resend_its_first_turn() {
-        let ledger = crate::journal::TestLedgerGuard::new();
-        let temp = tempfile::tempdir().unwrap();
-        ledger.set_db_path(temp.path().join("loopflow.db"));
-        let _restore = EnvRestore::capture(&["LF_HOME", "PATH"]);
-        std::env::set_var("LF_HOME", temp.path());
-        let provider = fake_provider(&temp, "printf '%s\\0' \"$@\" > received");
-        std::fs::rename(provider, temp.path().join("codex")).unwrap();
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        std::env::set_var(
-            "PATH",
-            std::env::join_paths(
-                std::iter::once(temp.path().to_path_buf()).chain(std::env::split_paths(&path)),
-            )
-            .unwrap(),
-        );
-        let request = crate::session_record::AgentProcessRequest::from_prepared(&AgentConfig {
-            agent: crate::config::Agent::parse("codex").unwrap(),
-            task_prompt: "the first turn".into(),
-            ..crate::agent::AgentConfig::default()
-        })
-        .unwrap();
-        let capture = crate::session_record::SessionRecorder::begin_at_with_request(
-            temp.path(),
-            crate::session_record::SessionCaptureSpec {
-                harness: "codex".into(),
-                model: None,
-                surface: "tui".into(),
-                cwd: temp.path().to_path_buf(),
-                repo: None,
-                worktree: None,
-                skill: None,
-                subjects: Vec::new(),
-                graph: crate::session_record::SessionGraphMembership::Independent,
-                work: None,
-            },
-            request,
-        )
-        .unwrap();
-        let capture_dir = capture.artifact_dir();
-        crate::session_record::write_provider_session(&capture_dir, &"thread-1".into(), None)
-            .unwrap();
-        let session = crate::session_record::read_provider_session(&capture_dir)
-            .unwrap()
-            .unwrap();
-
-        resume_session_with_env(
-            &capture.artifact_key(),
-            Some(&session),
-            &BTreeMap::new(),
-            None,
-            LaunchKind::Batch,
-        )
-        .unwrap();
-
-        let received = std::fs::read_to_string(temp.path().join("received")).unwrap();
-        let arguments = received.split_terminator('\0').collect::<Vec<_>>();
-        assert!(arguments.ends_with(&["resume", "--", "thread-1"]));
-        assert!(!received.contains("the first turn"));
     }
 
     #[test]

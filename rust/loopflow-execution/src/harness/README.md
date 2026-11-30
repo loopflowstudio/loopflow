@@ -29,8 +29,9 @@ headless results retain answer text and typed turn failures for retry policy.
 
 The four `LaunchKind` variants match the [glossary's launch names](../../../../docs/glossary.md#loopflows-words).
 
-Work sessions and workers report turns to the Machine server. Chats and
-batches read their steers directly and report no turn boundaries.
+Work sessions and workers require the Machine server. Chats report turn
+boundaries when it answers and keep running when it is unavailable. Batches
+read steers directly from the store.
 Transport selects `LaunchKind` once before `delegate` carries it out. Workers run
 `lf task run` steps and the `ci-fix` run landing starts. In-process callers
 such as commit messages, PR text and replay are batches. Task attribution never changes this choice. Resume reads the
@@ -44,7 +45,7 @@ Each harness file answers the rest:
 | method | answers |
 |---|---|
 | `capabilities()` | who names the thread, empty-thread replay, steer delivery on reopen, native skills, turn limit, output schema, respawn after crash, install hint |
-| `idle_reach(endpoints)` | which recorded endpoint can wake an idle work session |
+| `idle_reach(endpoints)` | which recorded endpoint can wake an idle conversation |
 | `classify_failure(code, message)` | what an error its decoder reported means for the run: next agent, retry, or nothing lf acts on |
 | `hook_callback(payload, declared, thread_file)` | what a hook callback from its provider means: the moment, and whether the conversation is one a person's input reached; Antigravity keeps the thread file on the conversation the person is in |
 | `hook_reply(event, delivery, moment, steers)` | the reply that puts text in front of the model, in the provider's shape |
@@ -137,17 +138,18 @@ On all five harnesses, `lf task interrupt` ends the worker with exit 130,
 records its turn as interrupted, and leaves the Graph at that step. The next
 `lf task run` starts the step in a new conversation.
 
-An idle work session is woken through the provider's own way in
+An idle conversation is woken through its provider's endpoint
 ([Waking an idle conversation](../../../loopflow/src/server/README.md#waking-an-idle-conversation)):
 Claude's inbox, Codex's app-server, OpenCode and Pi's plugin/extension socket,
-and Antigravity's held terminal.
-An OpenCode work session reports each turn's first request and its end, so the
+and Antigravity's holder or chat parent.
+An interactive OpenCode launch reports each turn's first request and its end, so the
 server knows when it is idle; Pi reports every event. Both name their socket
 as they start. A work session reopened on Claude, Codex, OpenCode, or Pi takes
 the steers saved while it was closed as a turn; Codex's launch reports the start
 its app-server's hook would only report inside a turn.
 Antigravity starts an idle wake or a reopen with the steer text in `-i`.
-The holder replaces the child in the same PTY for an idle wake. The first
+The holder or the chat's own `lf` replaces the child in the same terminal
+for an idle wake. The first
 `PreInvocation` confirms the opening prompt's claimed steers. A steer that
 arrives during a turn goes into a `userMessage` in the hook reply. Context
 goes into a separate `systemMessage`.

@@ -193,7 +193,7 @@ fn launch_folder(config: &AgentConfig, kind: LaunchKind) -> Result<Option<PathBu
 }
 
 /// The hooks lf declares. `PreInvocation` runs before every model call, so
-/// it is the start hook, the prompt hook and the after-a-tool hook; a managed
+/// it is the start hook, the prompt hook and the after-a-tool hook; a reporting
 /// launch also reports its turn ends. Nothing else is declared: a
 /// `PreToolUse` handler that answers `{}` denies every tool.
 fn hooks(script: &Path, kind: LaunchKind) -> Value {
@@ -203,11 +203,10 @@ fn hooks(script: &Path, kind: LaunchKind) -> Value {
             crate::os_process::shell_escape(&script.to_string_lossy()),
         )}])
     };
-    // A managed prompt is a boundary the server records.
-    let managed = kind.is_managed();
+    let reports = kind.reports_turns();
     let mut hooks =
-        serde_json::json!({"PreInvocation": run(if managed { "tool" } else { "steer" })});
-    if managed {
+        serde_json::json!({"PreInvocation": run(if reports { "tool" } else { "steer" })});
+    if reports {
         hooks["Stop"] = run("stop");
     }
     serde_json::json!({"loopflow": hooks})
@@ -341,7 +340,11 @@ impl StreamDriver for Driver {
 
 impl super::Launcher for loopflow_harness::Antigravity {
     fn idle_reach(&self, endpoints: &IdleEndpoints) -> Option<IdleReach> {
-        endpoints.held_terminal.clone().map(IdleReach::Terminal)
+        endpoints
+            .held_terminal
+            .clone()
+            .map(IdleReach::Terminal)
+            .or_else(|| endpoints.socket.clone().map(IdleReach::AntigravityChat))
     }
 
     fn capabilities(&self) -> super::Capabilities {
@@ -538,7 +541,7 @@ impl super::Launcher for loopflow_harness::Antigravity {
         if let Some(input) = input.filter(|input| !input.is_empty()) {
             crate::agent::validate_terminal_turn(&input)?;
             args.extend(["-i".into(), input]);
-        } else if launch.kind.is_managed() {
+        } else if launch.kind.reports_turns() {
             // No hook runs until a turn begins. Publish the opening idle
             // state so even a conversation without a native ID can wake.
             let recorded = recording
@@ -558,9 +561,97 @@ impl super::Launcher for loopflow_harness::Antigravity {
             // Hook callbacks keep the conversation the person is in there:
             // a new one, or one `/new`, `/fork` or `/resume` switched to.
             client.reported_thread = Some(crate::context_block::reported_thread_path(&delivery));
+            if launch.kind == LaunchKind::Chat
+                && !launch
+                    .config
+                    .env
+                    .contains_key(crate::steer::WAKE_STEERS_ENV)
+                && crate::transport::current().is_none()
+            {
+                client.chat_wake = ChatWake::listen()
+                    .map_err(|error| {
+                        tracing::warn!(%error, "Antigravity chat wake socket unavailable");
+                    })
+                    .ok();
+            }
         }
         client.process.args(args);
         Ok(client)
+    }
+}
+
+/// The chat's own lf listens beside the provider. The socket only asks it to
+/// check the store; it carries neither input nor authority to kill a process.
+#[derive(Debug)]
+pub(super) struct ChatWake {
+    listener: std::os::unix::net::UnixListener,
+    directory: tempfile::TempDir,
+}
+
+pub(super) struct ChatWakeRequest {
+    pub thread: Option<AgentSessionId>,
+    pub steers: crate::steer::ClaimedSteers,
+    pub reply: std::os::unix::net::UnixStream,
+    pub deadline: std::time::Instant,
+}
+
+impl ChatWake {
+    fn listen() -> Result<Self> {
+        let directory = tempfile::Builder::new()
+            .prefix("agy-")
+            .tempdir_in(crate::transport::private_directory()?)?;
+        let listener = std::os::unix::net::UnixListener::bind(directory.path().join("s"))?;
+        listener.set_nonblocking(true)?;
+        Ok(Self {
+            listener,
+            directory,
+        })
+    }
+
+    pub fn publish(&self, owner: &Recording) -> Result<crate::steer::SteerAdapter> {
+        let adapter = owner
+            .store
+            .reserve_steer_adapter(&owner.session, &owner.attachment)?;
+        owner.store.record_agent_inbox(
+            &adapter,
+            &crate::steer::Inbox::Socket(self.directory.path().join("s")),
+        )?;
+        Ok(adapter)
+    }
+
+    pub fn request(
+        &self,
+        owner: &Recording,
+        adapter: &crate::steer::SteerAdapter,
+        cwd: &Path,
+        child: u32,
+    ) -> Result<Option<ChatWakeRequest>> {
+        let reply = match self.listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let thread = owner.store.session_thread(&owner.session)?;
+        let Some(steers) = crate::steer::claim_chat_wake(
+            &owner.store,
+            cwd,
+            adapter,
+            thread.as_ref().map(AgentSessionId::as_str),
+        )?
+        else {
+            return Ok(None);
+        };
+        crate::agent::validate_terminal_turn(&steers.text)?;
+        // SAFETY: child is this parent's own unreaped provider.
+        if unsafe { libc::kill(child as libc::pid_t, libc::SIGTERM) } < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        Ok(Some(ChatWakeRequest {
+            thread,
+            steers,
+            reply,
+            deadline: std::time::Instant::now() + crate::terminal_holder::CYCLE_GRACE,
+        }))
     }
 }
 

@@ -1,4 +1,4 @@
-//! Steers and Task updates for idle managed conversations, pushed by the
+//! Steers and Task updates for idle conversations, pushed by the
 //! Machine server. The store records which conversations are idle. Each
 //! launcher selects its endpoint in `loopflow_execution::steer::idle_conversations`.
 //! When a steer is saved or the `task_updates` revision moves, one watcher wakes
@@ -6,7 +6,7 @@
 //! clock per Session: Claude takes the message in its cross-session inbox,
 //! Codex as a turn its app-server starts, OpenCode and Pi as a turn their
 //! plugin or extension starts, and Antigravity as the opening turn of a
-//! replacement child in its held terminal.
+//! replacement child in the same terminal.
 //! A conversation the server cannot reach hears it at its next boundary.
 //!
 //! A steer naming a stopped interactive Session starts it, once per steer,
@@ -195,11 +195,17 @@ fn wake(store: &SqliteStore, conversation: &IdleConversation, terminals: Option<
         cwd,
         reach,
         pid,
+        chat,
     } = conversation;
     let session = &adapter.session;
     let outcome = (|| -> Result<()> {
-        loopflow_execution::harness::task_updates::write(store, session)?;
-        if !store.has_undelivered_steers(session)? {
+        let pending = if *chat {
+            store.has_undelivered_named_steers(session)?
+        } else {
+            loopflow_execution::harness::task_updates::write(store, session)?;
+            store.has_undelivered_steers(session)?
+        };
+        if !pending {
             return Ok(());
         }
         if let IdleReach::Terminal(terminal) = reach {
@@ -207,6 +213,11 @@ fn wake(store: &SqliteStore, conversation: &IdleConversation, terminals: Option<
                 cycle(store, conversation, terminals, terminal, *pid)?;
             }
             return Ok(());
+        }
+        if let IdleReach::AntigravityChat(socket) = reach {
+            let mut stream = open_socket(socket)?;
+            stream.shutdown(std::net::Shutdown::Write)?;
+            return read_turn_start(&mut stream);
         }
         // Connect before claiming, so an unreachable conversation keeps its
         // news for its next boundary.
@@ -220,10 +231,16 @@ fn wake(store: &SqliteStore, conversation: &IdleConversation, terminals: Option<
             },
             IdleReach::Codex(endpoint) => Reach::Codex(endpoint),
             IdleReach::Inbox(Inbox::Socket(socket)) => Reach::Socket(open_socket(socket)?),
-            IdleReach::Terminal(_) => unreachable!("terminal wakes return above"),
+            IdleReach::Terminal(_) | IdleReach::AntigravityChat(_) => {
+                unreachable!("terminal wakes return above")
+            }
         };
-        let Some(steers) = steer::claim(store, cwd, adapter, thread, steer::NativeBoundary::Turn)?
-        else {
+        let steers = if *chat {
+            steer::claim_chat_wake(store, cwd, adapter, Some(thread))?
+        } else {
+            steer::claim(store, cwd, adapter, thread, steer::NativeBoundary::Turn)?
+        };
+        let Some(steers) = steers else {
             return Ok(());
         };
         match reach {
@@ -302,8 +319,8 @@ enum Reach<'a> {
     Socket(UnixStream),
 }
 
-/// The socket an OpenCode plugin or Pi extension listens on while its work
-/// session runs.
+/// The socket an OpenCode plugin, Pi extension, or Antigravity chat parent
+/// listens on.
 fn open_socket(socket: &Path) -> Result<UnixStream> {
     let stream = UnixStream::connect(socket)
         .with_context(|| format!("wake socket {} unreachable", socket.display()))?;
@@ -319,6 +336,10 @@ fn open_socket(socket: &Path) -> Result<UnixStream> {
 fn start_extension_turn(socket: &mut UnixStream, thread: &str, text: &str) -> Result<()> {
     socket.write_all(format!("{}\n", json!({"thread":thread,"text":text})).as_bytes())?;
     socket.shutdown(std::net::Shutdown::Write)?;
+    read_turn_start(socket)
+}
+
+fn read_turn_start(socket: &mut UnixStream) -> Result<()> {
     let mut answer = String::new();
     socket
         .read_to_string(&mut answer)
@@ -435,6 +456,11 @@ mod tests {
         );
         let process = store.test_lf_process();
         let claim = attachment::claim_session_attachment(&store, session, None, &process).unwrap();
+        let terminal = loopflow_model::id::TerminalId::new();
+        store.create_terminal(&terminal, "work-fixture").unwrap();
+        store
+            .bind_session_terminal(session, &claim, &terminal)
+            .unwrap();
         let pid = std::process::id();
         store
             .record_agent_process_identity(
@@ -522,6 +548,18 @@ mod tests {
     }
 
     impl Fixture {
+        fn use_chat(&self) {
+            self.store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE agent_sessions SET held_terminal_id=NULL WHERE id=?1",
+                    [&self.adapter.session],
+                )
+                .unwrap();
+        }
+
         fn store_path(&self) -> PathBuf {
             self.home.path().join("loopflow.db")
         }
@@ -863,6 +901,13 @@ mod tests {
     }
 
     #[test]
+    fn every_harness_wakes_its_idle_chat_on_named_steers() {
+        for harness in HarnessKind::ALL {
+            check_waiting_steer(harness, WakeAt::Chat);
+        }
+    }
+
+    #[test]
     fn reopened_work_sessions_take_waiting_steers() {
         for harness in HarnessKind::ALL {
             if harness != HarnessKind::Antigravity {
@@ -873,6 +918,7 @@ mod tests {
 
     #[derive(Debug, Copy, Clone, PartialEq, Eq)]
     enum WakeAt {
+        Chat,
         TurnEnd,
         Reopen,
     }
@@ -891,12 +937,16 @@ mod tests {
     }
 
     fn check_waiting_steer(harness: HarnessKind, wake_at: WakeAt) {
-        if harness == HarnessKind::Antigravity {
+        let chat = wake_at == WakeAt::Chat;
+        if harness == HarnessKind::Antigravity && !chat {
             check_antigravity_wake();
             return;
         }
         let session = "waiting";
         let fixture = fixture(session);
+        if chat {
+            fixture.use_chat();
+        }
         let _home = (harness == HarnessKind::Pi && wake_at == WakeAt::Reopen)
             .then(|| pin_lf_home(fixture.home.path()));
         let store = &fixture.store;
@@ -962,7 +1012,23 @@ mod tests {
                     }),
                 )
             }
-            HarnessKind::Antigravity => unreachable!("Antigravity wakes through its launch prompt"),
+            HarnessKind::Antigravity => {
+                let listener = UnixListener::bind(&socket).unwrap();
+                let wake = std::thread::spawn(move || {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut request = String::new();
+                    stream.read_to_string(&mut request).unwrap();
+                    assert!(request.is_empty(), "the parent reads its own steer");
+                    std::io::Write::write_all(&mut stream, b"started\n").unwrap();
+                });
+                (
+                    Some(Inbox::Socket(socket)),
+                    Box::new(move || {
+                        wake.join().unwrap();
+                        String::new()
+                    }),
+                )
+            }
         };
 
         let report = |moment, callback, inbox| fixture.boundary(store, moment, callback, inbox);
@@ -1003,11 +1069,20 @@ mod tests {
                 "{harness:?} {wake_at:?}"
             );
         } else {
-            report(BoundaryMoment::Stop, event("Stop"), inbox);
+            let mut stop = event("Stop");
+            if harness == HarnessKind::Antigravity {
+                stop["provider"] = "agy".into();
+                stop["fullyIdle"] = true.into();
+            }
+            report(BoundaryMoment::Stop, stop, inbox);
             steer();
         }
         after_turn(store, session, None);
         let text = message();
+        if harness == HarnessKind::Antigravity {
+            // Delivery is confirmed by the replacement's hook in the CLI fixture.
+            return;
+        }
         assert!(
             text.contains("use the other table"),
             "{harness:?} {wake_at:?}: {text}"
@@ -1232,27 +1307,19 @@ mod tests {
         );
     }
 
-    /// A bare interactive `lf <skill>` in the Task's checkout: never woken,
-    /// it hears the update at its next prompt.
+    /// A Task observation leaves a reachable chat idle until its next prompt.
     #[test]
-    fn a_bare_conversation_is_not_woken_and_hears_the_update_at_its_next_prompt() {
+    fn an_idle_chat_hears_task_updates_at_its_next_prompt() {
         let fixture = fixture("wake-bare");
+        fixture.use_chat();
         fixture
             .store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE agent_sessions SET work_source='checkout' WHERE id='wake-bare'",
-                [],
-            )
+            .choose_task_primary(&fixture.task, "wake-bare")
             .unwrap();
-        // Bare hooks read steers directly; they never report a Stop or inbox.
-        let socket = fixture.home.path().join("inbox.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        fixture.claude(&socket);
+        let (listener, _) = fixture.idle_claude();
         listener.set_nonblocking(true).unwrap();
         fixture.comment(&fixture.store, "c-1", "PR: https://example.test/pr/1");
+        loopflow_execution::harness::task_updates::write(&fixture.store, "wake-bare").unwrap();
         after_turn(&fixture.store, "wake-bare", None);
         wake_idle(&fixture.store, None, None);
         assert_eq!(
@@ -1260,7 +1327,12 @@ mod tests {
             std::io::ErrorKind::WouldBlock,
             "never woken"
         );
-        loopflow_execution::harness::task_updates::write(&fixture.store, "wake-bare").unwrap();
+        fixture.comment(&fixture.store, "c-2", "use the other table");
+        after_turn(&fixture.store, "wake-bare", None);
+        let records = received(&listener);
+        let text = records[1]["message"]["content"].as_str().unwrap();
+        assert!(text.contains("use the other table"), "{text}");
+        assert!(!text.contains("pr/1"), "{text}");
         let update = loopflow_execution::steer::claim(
             &fixture.store,
             fixture.home.path(),

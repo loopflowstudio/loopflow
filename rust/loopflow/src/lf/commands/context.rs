@@ -248,8 +248,8 @@ pub fn explain_task_checkout(
 }
 
 /// Provider callbacks use launch-owned authority rather than the current client.
-/// A launch the Machine server or an owner holds reports each boundary to the
-/// server, which records it. Every launch then reads its own news from the
+/// Chats and work launches report turn boundaries to the Machine server.
+/// Every launch reads its own news from the
 /// store, in this process: the Session's unread steers and what changed on its
 /// Tasks. The context block comes from checkout files.
 /// `harness` names the provider whose hook this is; it reads the callback and
@@ -272,26 +272,13 @@ pub fn emit_block(
     let callback = harness.hook_callback(raw, moment, thread_file.as_deref());
     let Some(HookCallback {
         moment,
-        payload: input,
+        payload: mut input,
         prompt,
     }) = callback
     else {
         return Ok(());
     };
     let (path, delivery) = load_delivery(delivery, &input)?;
-    // A launch whose provider names the conversation keeps it in the thread
-    // file beside its delivery. A bare Codex launch creates the file to ask,
-    // and the start callback fills it here; Antigravity's `hook_callback`
-    // keeps it on the conversation the person is in. Writing it opens no store; a failed write
-    // only leaves the conversation unresumable.
-    if moment == ContextMoment::Start {
-        let reported = reported_thread_path(&path);
-        if let (Some(thread), true) = (input["session_id"].as_str(), reported.exists()) {
-            if let Err(error) = std::fs::write(&reported, thread) {
-                tracing::warn!(%error, "cannot keep the provider's thread for resume");
-            }
-        }
-    }
     let boundary = match moment {
         ContextMoment::Start => Some(BoundaryMoment::Start),
         ContextMoment::Compact => Some(BoundaryMoment::Compact),
@@ -305,11 +292,10 @@ pub fn emit_block(
             .map(|value| serde_json::from_str(&value))
             .transpose()?)
     };
-    // The capability of a launch whose boundaries the server records, or of
-    // one that reports to no server.
-    let held = read_adapter(loopflow_execution::steer::PROVIDER_CONTEXT_ENV)?;
-    let adapter = match held.clone() {
-        Some(held) => Some(held),
+    // The capability of a reporting launch, or one that only reads from the store.
+    let reporting = read_adapter(loopflow_execution::steer::PROVIDER_CONTEXT_ENV)?;
+    let adapter = match reporting.clone() {
+        Some(reporting) => Some(reporting),
         None => read_adapter(loopflow_execution::steer::BARE_STEER_ENV)?,
     };
     // Mark the check before reading unread steers, so one saved during it is
@@ -324,24 +310,15 @@ pub fn emit_block(
     }
     // A conversation lf did not start (a Codex app-server thread) has no
     // provider context; only its turn end reports, to refresh planning.
+    if prompt {
+        input["opening_prompt"] = true.into();
+    }
     let answered = match boundary {
-        Some(boundary) if held.is_some() || boundary == BoundaryMoment::Stop => {
-            ask_server(&path, &delivery.home, boundary, held.as_ref(), &input)
+        Some(boundary) if reporting.is_some() || boundary == BoundaryMoment::Stop => {
+            ask_server(&path, &delivery.home, boundary, reporting.as_ref(), &input)
         }
         _ => false,
     };
-    // The start was also the prompt: the server marks the turn working.
-    if prompt && held.is_some() {
-        let mut opening = input.clone();
-        opening["hook_event_name"] = "UserPromptSubmit".into();
-        ask_server(
-            &path,
-            &delivery.home,
-            BoundaryMoment::Tool,
-            held.as_ref(),
-            &opening,
-        );
-    }
     if moment == ContextMoment::Stop {
         return Ok(());
     }
@@ -436,7 +413,7 @@ fn read_news(
     // A start the server recorded on a conversation it can wake leaves the
     // waiting steers to that wake, which runs them as a turn. A start that is
     // already the opening prompt (`prompt == true`, e.g. Antigravity's
-    // PreInvocation), a chat, or a worker reads them here; the next boundary
+    // PreInvocation), or one with no wake reach reads them here; the next boundary
     // claims what the wake could not deliver.
     if !unrecorded
         && !prompt

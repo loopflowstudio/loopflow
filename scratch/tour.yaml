@@ -1,21 +1,23 @@
-at: 895cb6a29ce28e6384c5973202acd5aeaf1bd5c5
+at: b066894e7e920a2c606b38f902a687421ade1ee3
 first:
   - path: docs/sessions.md
     why: What steering shows and when a Session wakes
   - path: scratch/agy-probe.md
-    why: Real terminal results and late-exit fixture results
+    why: Real terminal probes, holder timeouts and CLI timings
   - path: rust/loopflow-execution/src/engine/steer.rs
     why: One readiness reading for receipts and pending steers
   - path: rust/loopflow-storage/src/sqlite/steers.rs
-    why: Indexed recipient and pending-steer reads
+    why: Indexed receipt reads and steer claim lifecycle
+  - path: rust/loopflow-execution/src/terminal_holder/wire.rs
+    why: Holder replies for requests to replace a child
   - path: rust/loopflow-execution/src/machine/wire.rs
     why: Session page and receipt operations
   - path: rust/loopflow/src/server/wake.rs
-    why: How the server wakes an idle Session
+    why: Wake dispatch and handling skipped cycles
   - path: rust/loopflow/src/lf/commands/session.rs
     why: CLI receipts and pending reasons with offline reads
   - path: rust/loopflow-execution/src/terminal_holder.rs
-    why: Held child replacement and recovery after a timeout
+    why: In-place replacement through either timeout
   - path: rust/loopflow-execution/src/harness/native_session.rs
     why: Antigravity chat replacement in the same invocation
   - path: rust/loopflow-execution/src/harness/antigravity.rs
@@ -28,6 +30,8 @@ first:
     why: Steer receipts on the review page
   - path: rust/loopflow/tests/session_launch_contract.rs
     why: CLI coverage of held and chat Antigravity wakes
+  - path: rust/loopflow-execution/src/terminal_holder/tests.rs
+    why: Late exit and SIGKILL with the reader attached
   - path: swift/Loopflow/Services/ServerProtocol.swift
     why: Swift decoding of the Session's steer page
 hide:

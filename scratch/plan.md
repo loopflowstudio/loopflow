@@ -403,27 +403,7 @@ loss and is a second model beside `ChatWake`.
 4. **Direct steers wake live chats on all five harnesses** in `1258536a62`. [Results](agy-probe.md#direct-chat-acceptance).
 5. **CLI, server and Desktop report each Session's steer delivery** in `291dcafeb3`. [Results](agy-probe.md#receipt-acceptance).
 6. **Late Antigravity exits recover and waiting steers say why** in `c1661d7df` and `895cb6a29`. [Results](agy-probe.md#late-exits-and-waiting-reasons).
-7. **Next: receipts and the holder stay truthful after a failed or slow
-   cycle.** Delivers f1, f2, f3, f3b above:
-   - `wake.rs`: the holder's live-race refusals ("still has input",
-     "already cycling") leave `start_failure` alone (the steer stays
-     pending; the draft reason already says why). A successful cycle and
-     `record_native_turn` with `yielded` clear it. A stopped Session's fresh
-     steer still reports the prior failure, as now.
-   - `terminal_holder.rs`: commit the cycle as above (reply on timeout,
-     launch kept, SIGKILL at the second deadline); `forward_input`/`poll`
-     never block on a cycle whose child is gone or whose launch is armed
-     past the kill. Holder fixture: a child that ignores SIGTERM is killed
-     and replaced in the same `TerminalId`; one that exits at 11 s is
-     replaced, viewer attached, no exit 1.
-   - `sqlite/steers.rs`: `pending` counts `delivered_at IS NULL`
-     applicable steers; the waiter sees active claims and reports
-     `Claimed` ("is picking it up"). `unread()` stays internal to claiming.
-   - Batch receipt: a stopped non-interactive Session with no Graph process
-     reads "is a finished batch; nothing reads it".
-   - Tests: a store test for the race leaving `start_failure` NULL and a
-     turn clearing it; `session_steers` mid-claim page; the holder fixture.
-   Teaches whether the receipt model holds with no further special cases.
+7. **Held wakes survive timeout, and pending receipts include active claims** in `b066894e7`. [Results](agy-probe.md#held-wake-recovery-and-receipts).
 
 A chat's turn reports are best-effort. When a Stop could not reach the
 server, its receipt has no stored idle reading for that turn.

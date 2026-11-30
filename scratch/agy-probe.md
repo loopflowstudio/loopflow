@@ -131,3 +131,18 @@ On a private store with 10,000 historical Sessions and 3,000 unrelated
 steers, five offline CLI page reads had a median of 83 ms. The SQLite
 plan test found indexed reads with both cold planning and the recorded
 Machine statistics.
+
+## Held wake recovery and receipts
+
+Eleven focused tests passed. One holder child exited after the ten-second
+reply and one ignored SIGTERM until SIGKILL. In both cases the original
+reader saw the replacement and the replacement received the queued input.
+The CLI launch fixture used the Antigravity stand-in and confirmed delivery
+of an unattended steer in the same Session, terminal and conversation.
+A paste that reached the holder after relay readiness left the steer
+claimable by the next hook.
+
+Five offline `lf session steers --json` reads had a 35.1 ms median with
+10,000 historical Sessions and 3,000 unrelated steers. Each showed one
+pending steer and "is picking it up". The SQLite plan check used the same
+data scale with both cold planning and recorded Machine statistics.

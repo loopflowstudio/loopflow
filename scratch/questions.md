@@ -42,3 +42,6 @@ Assumptions taken while nobody was in the conversation; each is reversible.
   stays committed past `CYCLE_GRACE`; the signalled child is SIGKILLed at a
   second deadline and replaced in the same pane. Alternative 2b hands input
   back to the old process and loses Wave/repo panes on a late exit.
+- **Claims after a skipped cycle.** A holder refusal before SIGTERM releases
+  only that attempt's claims. The next hook can read them immediately. A
+  timeout leaves the claims with the armed replacement.

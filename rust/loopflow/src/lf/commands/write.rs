@@ -1525,6 +1525,7 @@ pub(super) fn steer_task(
     use super::work_route::{peer_issue, TaskPeer};
     use crate::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::RequestError;
 
     loopflow_execution::ops::task::validate_task_comment_input(message)
         .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
@@ -1549,8 +1550,9 @@ pub(super) fn steer_task(
         return save(None);
     };
     let name = peer.runs_on.machine.name();
+    let until = Some(TaskPeer::deadline());
     let open = match sender {
-        None => peer.connect(repo, &task, Some(TaskPeer::deadline())),
+        None => peer.connect(repo, &task, until),
         Some(_) if peer.registered.is_none() => Err(anyhow!("{name} is not registered here")),
         Some(_) => Err(anyhow!("{name} now runs the Task")),
     };
@@ -1568,7 +1570,14 @@ pub(super) fn steer_task(
         message: message.to_owned(),
     };
     let mut receipt: task::TaskSteerReceipt = connection
-        .request(Operation::Write(change))
+        .request_as(
+            Operation::Write(change),
+            None,
+            None,
+            ErrorCode::OutcomeUnknown,
+            until,
+        )
+        .map_err(RequestError::into_error)
         .and_then(|answer| Ok(serde_json::from_value(answer.result)?))
         .map_err(|error| Error::refused(&error, ErrorCode::OutcomeUnknown))?;
     if receipt.delivery.reached == task::SteerReached::Owner {

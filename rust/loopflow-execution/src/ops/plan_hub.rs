@@ -6,7 +6,8 @@ use std::time::Instant;
 
 use anyhow::{anyhow, Context, Result};
 
-use crate::machine::client::Connection;
+use crate::engine::ErrorCode;
+use crate::machine::client::{Connection, RequestError};
 use crate::machine::wire::{PlanApplied, PlanChanges, Secrets, Selection, Sender, ServerOperation};
 use loopflow_model::durable::{Machine, RepositoryId};
 use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken};
@@ -79,7 +80,12 @@ pub(super) enum Why {
 pub(super) fn exchange(store: &SqliteStore, repo: &str, why: Why) -> Result<()> {
     exchange_with(store, repo, why, |hub, repository, until| {
         let mut connection = open(store, repo, hub, repository, until)?;
-        Ok(move |operation| connection.request(operation).map(|answer| answer.result))
+        Ok(move |operation| {
+            connection
+                .request_as(operation, None, None, ErrorCode::OutcomeUnknown, until)
+                .map(|answer| answer.result)
+                .map_err(RequestError::into_error)
+        })
     })
 }
 

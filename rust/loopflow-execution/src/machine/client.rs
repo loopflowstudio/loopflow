@@ -24,8 +24,7 @@ type ClientMessage = super::wire::ClientMessage;
 /// a ticket. A session's later waits are unbounded unless the caller sets its
 /// own limit.
 pub const HANDSHAKE: Duration = Duration::from_secs(10);
-/// How long another Machine's server has to answer a request over SSH. A
-/// subscription's quiet stream is not bounded.
+/// The default limit for an answer from another Machine.
 pub const ANSWER: Duration = Duration::from_secs(120);
 
 /// `lf server status`: readiness observed without opening Work.
@@ -192,8 +191,6 @@ pub struct Connection {
     carrier: Carrier,
     /// CLI connections may use the same sender for their lifetime.
     sender: Option<Sender>,
-    /// When the caller stops waiting for another Machine's answers.
-    until: Option<Instant>,
 }
 
 impl Connection {
@@ -232,8 +229,7 @@ impl Connection {
     /// server when none is running. Every operation sent here runs there,
     /// with what `sender` says this `lf` runs with.
     ///
-    /// With `until`, the welcome and every answer have what is left of it,
-    /// and [`ANSWER`] at most.
+    /// The welcome has at most [`HANDSHAKE`] and what is left of `until`.
     pub fn open_on(machine: &Machine, sender: Sender, until: Option<Instant>) -> Result<Self> {
         let mut connection = Self::open_peer(machine, until)?;
         connection.sender = Some(sender);
@@ -242,13 +238,12 @@ impl Connection {
 
     /// An SSH connection shared by requests that each name their sender.
     pub fn open_peer(machine: &Machine, until: Option<Instant>) -> Result<Self> {
-        let mut connection = Self::start(
+        let connection = Self::start(
             Carrier::Ssh(machine.clone()),
             identity(super::wire::MACHINE_CLIENT, "lf"),
             left(until).min(HANDSHAKE),
         )
         .map_err(|error| unavailable_on(machine, error))?;
-        connection.until = until;
         connection.set_read_timeout(None)?;
         Ok(connection)
     }
@@ -282,7 +277,6 @@ impl Connection {
                 pending: VecDeque::new(),
                 carrier,
                 sender: None,
-                until: None,
             }),
             Some(ServerMessage::Error {
                 code,
@@ -309,16 +303,11 @@ impl Connection {
         self.socket.set_read_timeout(timeout)
     }
 
-    /// The deadline shared by this caller's exchanges, including bulk transfers.
-    pub fn set_deadline(&mut self, until: Option<Instant>) {
-        self.until = until;
-    }
-
     /// Send a request without waiting; its answer arrives through
     /// [`Self::request`] or [`Self::reading`]. A request over the control limit
     /// travels on a ticketed connection and is answered here like any other.
     pub fn send(&mut self, operation: impl serde::Serialize) -> Result<String> {
-        self.send_as(operation, self.sender.clone(), None)
+        self.send_as(operation, None, None, None)
             .map_err(RequestError::into_error)
     }
 
@@ -327,7 +316,9 @@ impl Connection {
         operation: impl serde::Serialize,
         sender: Option<Sender>,
         request_id: Option<String>,
+        until: Option<Instant>,
     ) -> Result<String, RequestError> {
+        let sender = sender.or_else(|| self.sender.clone());
         let id = uuid::Uuid::new_v4().to_string();
         let line = Socket::line(&ClientMessage::Request {
             id: id.clone(),
@@ -337,14 +328,19 @@ impl Connection {
             request_id,
         })?;
         if line.len() <= MAX_MESSAGE {
-            self.socket.write(&line, self.until)?;
+            self.socket.write(&line, until)?;
         } else {
-            self.upload(line, sender)?;
+            self.upload(line, sender, until)?;
         }
         Ok(id)
     }
 
-    fn upload(&mut self, line: String, sender: Option<Sender>) -> Result<(), RequestError> {
+    fn upload(
+        &mut self,
+        line: String,
+        sender: Option<Sender>,
+        until: Option<Instant>,
+    ) -> Result<(), RequestError> {
         if line.len() > MAX_BULK {
             return Err(RequestError::Failed(anyhow::anyhow!(
                 "Server request exceeds {MAX_BULK} bytes"
@@ -356,13 +352,14 @@ impl Connection {
                 sender,
                 None,
                 ErrorCode::Unavailable,
+                until,
             )?
             .result;
         let ticket = ticket["ticket"]
             .as_str()
             .context("Server did not issue an upload ticket")?;
-        let mut socket = redeem(&self.carrier, ticket, self.until)?;
-        socket.write(&line, self.until)?;
+        let mut socket = redeem(&self.carrier, ticket, until)?;
+        socket.write(&line, until)?;
         if matches!(self.carrier, Carrier::Ssh(_)) {
             // The SSH child may still be forwarding the final bytes in its
             // stdin pipe. The peer closes the ticket once it has the request.
@@ -377,8 +374,18 @@ impl Connection {
     }
 
     /// Read one bulk message using a ticket from the named Machine.
-    pub fn fetch_peer(machine: Machine, ticket: &str) -> Result<ServerMessage> {
-        Self::fetch_from(&Carrier::Ssh(machine), ticket, None)
+    pub fn fetch_peer(
+        machine: &Machine,
+        ticket: &str,
+        until: Option<Instant>,
+    ) -> Result<ServerMessage> {
+        let within = left(until);
+        Self::fetch_from(&Carrier::Ssh(machine.clone()), ticket, until).map_err(|error| {
+            unavailable_on(
+                machine,
+                unanswered(error, machine, within, ErrorCode::Unavailable),
+            )
+        })
     }
 
     fn fetch_from(
@@ -400,36 +407,40 @@ impl Connection {
 
     /// One request and its answer; other ids' messages wait in `pending`.
     pub fn request(&mut self, operation: impl serde::Serialize) -> Result<Response> {
-        self.request_as(
-            operation,
-            self.sender.clone(),
-            None,
-            ErrorCode::OutcomeUnknown,
-        )
-        .map_err(RequestError::into_error)
+        self.request_as(operation, None, None, ErrorCode::OutcomeUnknown, None)
+            .map_err(RequestError::into_error)
     }
 
     /// A read has no effect to recover if the Machine loses the connection.
     pub fn query(&mut self, operation: impl serde::Serialize) -> Result<Response> {
-        self.request_as(operation, self.sender.clone(), None, ErrorCode::Unavailable)
+        self.request_as(operation, None, None, ErrorCode::Unavailable, None)
             .map_err(RequestError::into_error)
     }
 
-    /// Send one operation in the sender's repository. A request ID names a
-    /// repeatable write. `disconnected` is the outcome if no reply arrives.
+    /// Send one operation with the named sender or the connection's sender.
+    /// A request ID names a repeatable write. `disconnected` is the outcome if
+    /// no reply arrives. Over SSH, `until` bounds this exchange, including bulk
+    /// transfers, to at most [`ANSWER`].
     pub fn request_as(
         &mut self,
         operation: impl serde::Serialize,
         sender: Option<Sender>,
         request_id: Option<String>,
         disconnected: ErrorCode,
+        until: Option<Instant>,
     ) -> Result<Response, RequestError> {
-        let within = left(self.until);
-        let sent = self.send_as(operation, sender, request_id);
+        let within = left(until);
+        let answer_deadline = Instant::now() + ANSWER;
+        let until = match self.carrier {
+            Carrier::Ssh(_) => Some(until.unwrap_or(answer_deadline).min(answer_deadline)),
+            Carrier::Socket(_) => until,
+        };
+        let sent = self.send_as(operation, sender, request_id, until);
         if matches!(self.carrier, Carrier::Ssh(_)) {
-            self.set_read_timeout(Some(left(self.until)))?;
+            self.set_read_timeout(Some(left(until)))?;
         }
-        let exchange = sent.and_then(|id| self.wait(disconnected, |message| answers(message, &id)));
+        let exchange =
+            sent.and_then(|id| self.wait(disconnected, until, |message| answers(message, &id)));
         let answer = match &self.carrier {
             Carrier::Socket(_) => exchange?,
             Carrier::Ssh(machine) => {
@@ -498,7 +509,9 @@ impl Connection {
             sender: self.sender.clone(),
         })?;
         match self
-            .wait(ErrorCode::Unavailable, |message| answers(message, &id))
+            .wait(ErrorCode::Unavailable, None, |message| {
+                answers(message, &id)
+            })
             .map_err(RequestError::into_error)?
         {
             ServerMessage::Response { .. } => Ok(id),
@@ -531,7 +544,7 @@ impl Connection {
     pub fn reading(&mut self, id: &str) -> Result<Option<serde_json::Value>> {
         loop {
             let message = self
-                .wait(ErrorCode::Unavailable, |message| {
+                .wait(ErrorCode::Unavailable, None, |message| {
                     matches!(message,
                         ServerMessage::Event { id: of, .. }
                         | ServerMessage::Reading { id: of, .. }
@@ -574,6 +587,7 @@ impl Connection {
     fn wait(
         &mut self,
         disconnected: ErrorCode,
+        until: Option<Instant>,
         mut matches: impl FnMut(&ServerMessage) -> bool,
     ) -> Result<ServerMessage, RequestError> {
         if let Some(index) = self.pending.iter().position(&mut matches) {
@@ -590,7 +604,7 @@ impl Connection {
                 )));
             };
             if let ServerMessage::Bulk { ticket, .. } = &message {
-                message = Self::fetch_from(&self.carrier, ticket, self.until)?;
+                message = Self::fetch_from(&self.carrier, ticket, until)?;
             }
             if matches(&message) {
                 return Ok(message);

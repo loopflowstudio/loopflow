@@ -586,7 +586,11 @@ impl Producer {
                 ServerMessage::Bulk { ticket, .. } => {
                     let machine = machine.clone();
                     tokio::task::spawn_blocking(move || {
-                        client::Connection::fetch_peer(machine, &ticket)
+                        client::Connection::fetch_peer(
+                            &machine,
+                            &ticket,
+                            Some(std::time::Instant::now() + super::peers::READ_TIME),
+                        )
                     })
                     .await??
                 }

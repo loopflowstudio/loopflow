@@ -976,10 +976,20 @@ fn peer_status(repo: &Path, task: &Task) -> super::read::Read {
 }
 
 pub(super) fn owner_detail(peer: &TaskPeer, repo: &Path, task: &Task) -> Result<TaskDetail> {
-    let mut connection = peer.connect(repo, task, Some(TaskPeer::deadline()))?;
-    let answer = connection.request(crate::server::wire::Operation::Read(peer_status(
-        repo, task,
-    )))?;
+    use loopflow_execution::engine::ErrorCode;
+    use loopflow_execution::machine::client::RequestError;
+
+    let until = Some(TaskPeer::deadline());
+    let mut connection = peer.connect(repo, task, until)?;
+    let answer = connection
+        .request_as(
+            crate::server::wire::Operation::Read(peer_status(repo, task)),
+            None,
+            None,
+            ErrorCode::Unavailable,
+            until,
+        )
+        .map_err(RequestError::into_error)?;
     let mut detail: TaskDetail = serde_json::from_value(answer.result)?;
     if detail.reading == TaskReading::Here {
         detail.reading = TaskReading::Owner;

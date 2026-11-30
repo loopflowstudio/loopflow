@@ -5437,7 +5437,8 @@ fn server_routed_task_workspace() {
                 save(&original),
                 None,
                 Some("save-on-mini".into()),
-                ErrorCode::OutcomeUnknown
+                ErrorCode::OutcomeUnknown,
+                None,
             )
             .unwrap()
             .result["published"],
@@ -5866,6 +5867,7 @@ exit 1
             None,
             Some("save-after-restart".into()),
             ErrorCode::OutcomeUnknown,
+            None,
         )
         .unwrap();
     assert_eq!(saved.result["published"], false);

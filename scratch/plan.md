@@ -42,6 +42,10 @@ failed 2026-11-25 (run 45609723731). Over 15 main runs the Simulator copy took
   and missed 10 s welcome. The six client tests, welcome test, four Machine
   integration tests and four documentation checks passed locally.
 
+Concept review at `d8027f9838`: first-shell recovery and single-use CLI
+deadlines aligned; no implementation work left on this Task. Its two open
+items are the first two deferred findings below.
+
 ## Before shipping
 
 Ship-review can start with `scratch/tour.yaml`. Run `swift-test` on the

@@ -18,3 +18,6 @@ Assumptions made with nobody here; each is reversible.
   `request_until` replace `request_as` in single-use callers here (3a).
 - Both routed save assertions check receipts by request ID. Keep those IDs
   through the `test-support` client method `request_with_id`.
+- Concept review at `d8027f9838`, questions 1–2 taken at their
+  recommendations: `MachineSocket` move (1a) and keeping both servers'
+  `lf.log` on failure (2a) are follow-up Tasks; LOO-1134 goes to ship-review.

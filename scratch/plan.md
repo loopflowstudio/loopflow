@@ -373,27 +373,47 @@ Must survive: steers are never lost and at most repeated; a steer arriving
 mid-turn is delivered at the next tool boundary; a second steer during a
 woken turn adds no second start.
 
-## Review findings and where each went (concept review of `080ee23ba9`)
+## Review findings and where each went (concept review of `c01f8abb99`)
 
-Pass 6's f1–f3 and Q2/Q3 from the `b266ad6d24` review are built
-(`c1661d7df`, `895cb6a29`). The re-review of `080ee23ba9` found:
+Pass 7's fixes are built (`b066894e7`). The re-review at `9d2e5b637f`
+found, each confirmed against the code at HEAD:
 
 | Finding | Place |
 |---|---|
-| f1: `start_failure` is written for every live cycle error, including the races "terminal still has input" and "terminal is already cycling" (`wake.rs:312`). Neither a successful `wake::cycle` (`record_woken`) nor a finished live turn (`record_native_turn`) clears it, and `SteerDeliveryContext::state` (`engine/steer.rs:181`) lets it override `Wake`/`ChatWake`. One race makes every later receipt on that live Session say "could not start" | Pass 7 |
-| f2: at `CYCLE_GRACE` `terminal_holder::cancel_replacement` (`terminal_holder.rs:171,483`) drops the launch but leaves `terminal.cycling = Some`. `forward_input` (`:251`) and `poll` (`:1089`) then refuse all input, Ctrl+C included, while the child lives. A late exit closes the PTY with exit 1, dropping viewers and ending Wave/repo sessions, which recovery does not restart. `ChatWake` already keeps the replacement armed | Pass 7 |
-| f3: `SessionSteerPage.pending` counts `unread()` (`sqlite/steers.rs:551`), which hides claimed steers, while `items` marks any `delivered_at IS NULL` row pending. Mid-wake `lf session steers` prints "0 pending" above "<id> pending", `waiting` is null, and `Delivery::Claimed` is unreachable (claimed hardcoded 0) | Pass 7 |
-| f3b: steering a finished batch says "will read it the next time it runs" | Pass 7 |
-| Q1: Antigravity chats lose an unsent draft on wake | 1a kept (built, recommended); Design "Chats" |
+| f1: two clocks. `CLAIM_SECS = 15` (`sqlite/steers.rs:525`) lapses while the holder keeps a cycle armed for `2 * CYCLE_GRACE` = 20 s (`terminal_holder.rs:845`). A retry at 15–20 s re-claims, gets `CycleSkipped`, and `release_launch_steers` deletes the armed steer's `steer_delivered` row. `deliver_session_steers` (`sqlite/steers.rs:1089`) is `UPDATE`-only, matches 0 rows, and the opening `PreInvocation`'s following `steer::claim` injects the same steer again in the turn that opened with it | Pass 8 |
+| f1b: between 15 and 20 s the receipt says "could not start" while the holder is still committed | Pass 8 (same fix) |
+| f2: `ChatWake` (`native_session.rs:804–885`) drops only `reply` at 10 s; `replacement` stays `Some`, so later `wake.request`s are never accepted (each blocks the watcher for `TURN_START_DEADLINE`) and a later clean `/exit` respawns agy with the stale steer | Pass 8 |
+| f3: `Delivery::StartFailed` (`engine/steer.rs`) prints raw `start_failure`, leaking "Waiting for a harness: "; `ops::recovery::start_failure_reason` already strips it for `lf session list` | Pass 8 |
+| f3b: a late held replacement never clears `start_failure` until its turn ends; `ChatWake` clears at spawn | Pass 8 |
+| f3c: a stopped Session with an old `start_failure` reports it on a fresh steer that is about to retry | Pass 8 |
+| `transport/README.md:59–60` still says chats report no turn boundaries | Pass 8 (docs) |
+| Q1: Antigravity chats lose an unsent draft on wake | 1a kept (built) |
 | Reopened-start intake on three paths | Deferred findings |
 
-**Chosen for review** (headless, the review's recommendation): Q2 → 2a. At
-`CYCLE_GRACE` the holder answers the server's reply with the timeout and
-keeps the launch armed, so a late exit still opens the replacement in the
-same PTY. A second deadline (`CYCLE_GRACE` again) SIGKILLs the signalled
-child's process group, so the keyboard never stays frozen. Passed over 2b
-(hand input back, a late exit still closes the pane): it keeps the Wave/repo
-loss and is a second model beside `ChatWake`.
+Pass 8 fixes, from the review's recommendations:
+
+1. `deliver_session_steers` upserts (`INSERT … ON CONFLICT DO UPDATE SET
+   delivered_at = COALESCE(delivered_at, unixepoch())`), so confirming
+   `LF_LAUNCH_STEERS` cannot miss. Test: a launch steer whose claim row was
+   deleted is confirmed and not injected a second time.
+2. One clock for a held wake. **Chosen for review:** `CycleReadiness`
+   reports `Cycling` while the holder has a replacement armed, so
+   `wake::cycle` neither re-claims nor releases, and the receipt says "is
+   picking it up" until the replacement spawns. Passed over: a launch-sized
+   lease, which hides the race behind a second constant that must outlast
+   `2 * CYCLE_GRACE`.
+3. The replacement's opening hook clears `start_failure` when it confirms
+   launch, as `ChatWake` does at spawn. A 10 s holder timeout is not written
+   as a start failure while the replacement stays armed.
+4. `Delivery::StartFailed` goes through `start_failure_reason`. A stopped
+   Session the server is about to retry says it is starting, not the old
+   failure; `lf session steers` shows the failure once the retry fails.
+5. `ChatWake` gets the holder's model: **Chosen for review** (Q2 → 2a, the
+   review's recommendation). At `2 * CYCLE_GRACE` the chat's `lf` parent
+   SIGKILLs the old agy and opens the replacement into the steer. Passed
+   over 2b (disarm at 10 s and leave the old process running): two models
+   for one Antigravity wake. Either way a later `/exit` must quit.
+6. Fix `transport/README.md:59–60`.
 
 ## Passes
 
@@ -404,6 +424,12 @@ loss and is a second model beside `ChatWake`.
 5. **CLI, server and Desktop report each Session's steer delivery** in `291dcafeb3`. [Results](agy-probe.md#receipt-acceptance).
 6. **Late Antigravity exits recover and waiting steers say why** in `c1661d7df` and `895cb6a29`. [Results](agy-probe.md#late-exits-and-waiting-reasons).
 7. **Held wakes survive timeout, and pending receipts include active claims** in `b066894e7`. [Results](agy-probe.md#held-wake-recovery-and-receipts).
+8. **One wake lifecycle on both Antigravity surfaces.** Next. Delivers the
+   six fixes above. Teaches whether the slow-exit and wedged-chat paths hold
+   with one clock: holder fixture with a child that exits at 16 s and a
+   second steer at 15 s (steer delivered once), chat fixture with a child
+   that ignores SIGTERM (replacement at 20 s, later `/exit` quits), and a
+   receipt for a login-failed stopped Session.
 
 A chat's turn reports are best-effort. When a Stop could not reach the
 server, its receipt has no stored idle reading for that turn.

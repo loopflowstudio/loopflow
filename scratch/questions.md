@@ -45,3 +45,8 @@ Assumptions taken while nobody was in the conversation; each is reversible.
 - **Claims after a skipped cycle.** A holder refusal before SIGTERM releases
   only that attempt's claims. The next hook can read them immediately. A
   timeout leaves the claims with the armed replacement.
+- **Wedged Antigravity chat** (review of `c01f8abb99`, Q2 → 2a). `ChatWake`
+  SIGKILLs at `2 * CYCLE_GRACE` like the holder. Alternative 2b disarms at
+  10 s and leaves the old agy running.
+- **Held wake clock** (review of `c01f8abb99`, f1). `CycleReadiness::Cycling`
+  rather than a longer launch lease.

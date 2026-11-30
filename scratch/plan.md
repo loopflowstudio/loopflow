@@ -373,18 +373,19 @@ Must survive: steers are never lost and at most repeated; a steer arriving
 mid-turn is delivered at the next tool boundary; a second steer during a
 woken turn adds no second start.
 
-## Review findings and where each went (concept review of `e4c041003f`)
+## Review findings and where each went (concept review of `43149e0f64`)
 
-Pass 8 (`b6a53ce7b`) covered held wakes, receipts, `lf session steers` and
-recovery. Pass 9 covers the review's three findings on a bare chat's exit
-status, foreground interruption and process group.
+The re-review after pass 9 finds no in-branch code defect. Every concept row
+but one reads aligned; the one that does not (reopened-start intake on three
+paths) is a separate Task.
 
 | Finding | Place |
 |---|---|
-| Q1: Antigravity chats lose an unsent draft on wake | 1a kept (built) |
-| Q2: wedged chat force-killed at 20 s | 2a kept (built) |
-| During 15–20 s of a slow chat wake the receipt reads "is set to wake in its terminal", not "is picking it up": `ChatWake` has no read-only probe | Deferred findings |
-| Reopened-start intake on three paths | Deferred findings |
+| Q1: Antigravity chats lose an unsent draft on wake | 1a kept (built); confirm at ship-review |
+| Q2: wedged chat force-killed at 20 s | 2a kept (built); confirm at ship-review |
+| Real `agy` not yet run on the pass 9 chat exit changes | Deferred findings (before ship) |
+| During 15–20 s of a slow chat wake the receipt reads "is set to wake in its terminal": `ChatWake` has no read-only probe | Deferred findings |
+| Reopened-start intake on three paths, `LF_BARE_STEER` now batch-only | Deferred findings (separate Task) |
 
 ## Passes
 

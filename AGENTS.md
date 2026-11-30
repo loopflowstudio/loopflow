@@ -434,12 +434,11 @@ Test what people would notice, not implementation details. A test that wouldn't
 fail when the feature breaks isn't worth keeping. Use a mix of smoke tests,
 edge cases at real boundaries, and tests of what users expect.
 
-No flaky tests. A test that fails and then passes with nothing changed is
-broken, whichever branch it shows up on: make it deterministic or delete it, in
-the change where it failed. Rerunning is never the fix, and neither is a retry,
-a longer timeout or a wider tolerance. Usual causes: reading state before the
-thing that writes it has finished, asserting an exact duration or timestamp,
-depending on test order, a shared port or path.
+Fix the root cause of intermittent test failures, including red CI checks and
+earlier failures in suites the change touches. Track each unrelated flake in
+its own Task if it remains unfixed. A green rerun, retry, longer timeout or
+wider tolerance leaves the cause in place. Check for unfinished writes, exact
+timing assertions, test order dependencies and shared ports or paths.
 
 Mock network, databases, file systems (when testing logic), subprocesses and
 slow operations. Don't mock to check internal wiring: assert on results, not on

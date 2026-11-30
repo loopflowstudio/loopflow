@@ -10038,19 +10038,33 @@
           ],
           "type": "object",
           "x-result": {
-            "items": {
-              "$ref": "#/$defs/SessionDelivery"
-            },
-            "type": "array"
+            "$ref": "#/$defs/SteerReaders"
           }
         },
         {
           "additionalProperties": false,
-          "description": "The current reason a Session's pending steers are held, if it has a draft.",
+          "description": "A page of the steers a Session can read or has read, with why any are waiting.",
+          "examples": [
+            {
+              "after": 0,
+              "kind": "session.steers",
+              "limit": 32,
+              "session": "session_5e55105e000040008000000000000001"
+            }
+          ],
           "properties": {
+            "after": {
+              "format": "int64",
+              "type": "integer"
+            },
             "kind": {
-              "const": "session.steers.waiting",
+              "const": "session.steers",
               "type": "string"
+            },
+            "limit": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
             },
             "session": {
               "$ref": "#/$defs/LfSessionId"
@@ -10058,14 +10072,13 @@
           },
           "required": [
             "kind",
-            "session"
+            "session",
+            "after",
+            "limit"
           ],
           "type": "object",
           "x-result": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "$ref": "#/$defs/SessionSteerPage"
           }
         },
         {
@@ -11071,6 +11084,63 @@
         }
       ]
     },
+    "SessionSteerPage": {
+      "description": "A bounded page of the steers that apply to a Session or that it read.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/SessionSteerStatus"
+          },
+          "type": "array"
+        },
+        "next_after": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pending": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "waiting": {
+          "description": "Why the pending steers are waiting, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "next_after",
+        "pending",
+        "waiting"
+      ],
+      "type": "object"
+    },
+    "SessionSteerStatus": {
+      "description": "One steer as a Session sees it.",
+      "properties": {
+        "delivered_at": {
+          "description": "When the Session read it, in Unix seconds; null while it waits.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "steer": {
+          "$ref": "#/$defs/Steer"
+        }
+      },
+      "required": [
+        "steer",
+        "delivered_at"
+      ],
+      "type": "object"
+    },
     "SessionTitleSource": {
       "description": "Who chose a Session's current title. A human name is never replaced by a\ngenerated suggestion. `Unavailable` is never stored: the canonical name\nlives on another Machine and the reader only has a local display label.",
       "enum": [
@@ -11825,6 +11895,28 @@
         "here"
       ],
       "type": "string"
+    },
+    "SteerReaders": {
+      "description": "What the machine answering the steer can see about its readers.",
+      "properties": {
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/SessionDelivery"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sessions",
+        "summary"
+      ],
+      "type": "object"
     },
     "SteerReceipt": {
       "properties": {

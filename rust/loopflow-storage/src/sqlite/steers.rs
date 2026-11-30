@@ -309,8 +309,7 @@ impl SqliteStore {
              JOIN session_activity act ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id
              LEFT JOIN held_terminals t ON t.id=s.held_terminal_id AND t.ended_at IS NULL
              WHERE s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL
-               AND act.yielded=1 AND s.interactive=1
-               AND (s.provider IS NOT 'agy' OR act.open_tools=0)
+               AND {IDLE_ACTIVITY} AND s.interactive=1
                AND (s.provider_thread IS NOT NULL OR t.id IS NOT NULL
                     OR (s.provider='agy' AND s.agent_socket IS NOT NULL))
                {filter}",
@@ -528,6 +527,27 @@ fn naming() -> String {
 const NAMES_SESSION: &str = "(p.session_id=?1 OR p.source NOT LIKE 'update:%'
     AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))";
 
+const IDLE_ACTIVITY: &str = "act.yielded=1 AND (s.provider IS NOT 'agy' OR act.open_tools=0)";
+const READER_COLUMNS: &str = "s.id,s.interactive,
+    CASE WHEN s.agent_ended_at IS NULL THEN s.agent_pid END,s.agent_os_started_at,
+    s.start_failure,s.held_terminal_id IS NULL";
+const READER_ACTIVITY: &str = "LEFT JOIN session_activity act
+    ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id";
+
+fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
+    Ok(SteerRecipient {
+        session: row.get(0)?,
+        interactive: row.get(1)?,
+        identity: row.get::<_, Option<u32>>(2)?.zip(row.get(3)?),
+        start_failure: row.get(4)?,
+        chat: row.get(5)?,
+        idle: row.get(6)?,
+        named: row.get(7)?,
+        claimed: row.get(8)?,
+        delivered: row.get(9)?,
+    })
+}
+
 fn pending_count(conn: &Connection, session: &str) -> StoreResult<i64> {
     Ok(conn.query_row(
         &format!("SELECT count(*) FROM ({})", unread()),
@@ -641,11 +661,10 @@ impl SqliteStore {
         .query_map([steer], |row| row.get::<_, Option<String>>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut recipient = read.prepare_cached(&format!(
-            "{} SELECT s.id,s.interactive,
-                CASE WHEN s.agent_ended_at IS NULL THEN s.agent_pid END,
-                s.agent_os_started_at, COALESCE({NAMES_SESSION},0),
+            "{} SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), COALESCE({NAMES_SESSION},0),
                 COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0), d.delivered_at IS NOT NULL
              FROM agent_sessions s JOIN steers p ON p.id=?2
+             {READER_ACTIVITY}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
              WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
             scopes("p.id=?2 AND")
@@ -653,22 +672,24 @@ impl SqliteStore {
         let mut readers = Vec::new();
         for session in sessions.into_iter().flatten() {
             if let Some(reader) = recipient
-                .query_row(params![session, steer], |row| {
-                    Ok(SteerRecipient {
-                        session: row.get(0)?,
-                        interactive: row.get(1)?,
-                        identity: row.get::<_, Option<u32>>(2)?.zip(row.get(3)?),
-                        named: row.get(4)?,
-                        claimed: row.get(5)?,
-                        delivered: row.get(6)?,
-                    })
-                })
+                .query_row(params![session, steer], read_recipient)
                 .optional()?
             {
                 readers.push(reader);
             }
         }
         Ok(readers)
+    }
+
+    /// The recipient of a Session's pending steers. Any naming steer can wake it.
+    pub fn session_steer_waiter(&self, session: &str) -> StoreResult<SteerRecipient> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), EXISTS({}), 0, 0
+             FROM agent_sessions s {READER_ACTIVITY} WHERE s.id=?1",
+            naming()
+        ))?;
+        Ok(stmt.query_row([session], read_recipient)?)
     }
 
     /// Every steer that applies to the Session or that it read, oldest first,
@@ -717,6 +738,7 @@ impl SqliteStore {
             items,
             next_after,
             pending: pending_count(&tx, session)?,
+            waiting: None,
         })
     }
 

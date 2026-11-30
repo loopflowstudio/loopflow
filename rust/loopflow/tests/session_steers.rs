@@ -853,6 +853,7 @@ fn public_commands_save_steers_without_launching_providers() {
     ]))
     .unwrap();
     assert_eq!(page["pending"], 4, "{page}");
+    assert_eq!(page["waiting"], "will wake when the Machine server runs");
     assert_eq!(page["items"].as_array().unwrap().len(), 2);
     let cursor = page["next_after"].as_i64().unwrap().to_string();
     let rest: serde_json::Value = serde_json::from_str(&run(&[
@@ -958,10 +959,10 @@ fn a_steer_starts_a_stopped_conversation_on_the_machine_server() {
     assert!(
         saved.contains(&id)
             && [
-                "queued to start",
-                "at its next provider boundary",
-                "claimed for delivery",
-                "recorded delivery"
+                "set to reopen",
+                "after a tool call or on its next turn",
+                "is picking it up",
+                "already received it"
             ]
             .iter()
             .any(|outcome| saved.contains(outcome)),
@@ -976,9 +977,17 @@ fn a_steer_starts_a_stopped_conversation_on_the_machine_server() {
     drop(server);
     let waiting = lf(&["steer", &id, "FIRST_WAITING_DIRECTION"]);
     assert!(
-        waiting.contains("waiting for the Machine server to run"),
+        waiting.contains("will wake when the Machine server runs"),
         "{waiting}"
     );
+    let waiting_page: serde_json::Value =
+        serde_json::from_str(&lf(&["session", "steers", &id, "--json"])).unwrap();
+    assert_eq!(
+        waiting_page["waiting"],
+        "will wake when the Machine server runs"
+    );
+    assert!(lf(&["session", "steers", &id])
+        .contains("1 pending (will wake when the Machine server runs)"));
     lf(&["steer", &id, "SECOND_WAITING_DIRECTION"]);
     let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home.path(), &path);
     let given = first_inputs(home.path(), 2);

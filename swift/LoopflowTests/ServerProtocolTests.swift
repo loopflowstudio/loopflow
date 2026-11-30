@@ -225,6 +225,13 @@ struct ServerProtocolTests {
         #expect(answer["waiting"] == .bool(false))
     }
 
+    @Test func sessionSteersUsesTheSharedRequest() throws {
+        let request = ServerClientMessage.request(id: "steers-1", operation: .sessionSteers(
+            session: "session_5e55105e000040008000000000000001", after: 0, limit: 32),
+            select: nil, requestID: nil)
+        #expect(try encoded(request) == value("session_steers"))
+    }
+
     @Test func primarySessionSelectionUsesTheSharedViewPlanRead() throws {
         let request = ServerClientMessage.request(id: "view-1", operation: .read(
             .desktopViewGet(directory: "/repo", expression: "task:INF-123")), select: nil, requestID: nil)

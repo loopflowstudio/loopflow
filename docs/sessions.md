@@ -203,33 +203,34 @@ call) rather than a lossy summary. The switch sticks: future `lf resume` and
 lf steer <session> "use the existing retry helper"   # one Session
 lf --wave billing steer "invoices before refunds"    # every Session on a Wave
 lf --repo . steer "freeze merges until 3pm"          # every Session in this repo
-lf session steers <session>                          # pending vs. delivered
+lf session steers <session>                          # deliveries and what's holding up pending steers
 ```
 
 ```console
 $ lf steer LOO-12 "use the existing retry helper"
-Saved 0199a2f1 · session_675c… is idle and queued to wake
+Saved 0199a2f1 · session_675c… is set to wake
 
 $ lf steer session_b129… "hold the 0.3.0 tag until tests pass"
-Saved 0199a304 · session_b129… is an idle chat queued to wake in its terminal
+Saved 0199a304 · session_b129… is set to wake in its terminal
 
 $ lf steer LOO-15 "check the empty-list case too"
-Saved 0199a318 · session_21fe… has an unsent draft and reads it on the next submit
+Saved 0199a318 · session_21fe… will read it when you submit your draft
 
 $ lf session steers session_21fe…
-1 pending (unsent draft, waits for the next submit)
+1 pending (will read it when you submit your draft)
 0199a318 pending
 ```
 
-`lf steer` reports what each Session will do with the steer. Idle Sessions
-can be queued to wake, held for a draft, or waiting for the Machine server.
-When delivery already started, the receipt reports the saved claim or
-delivery. Pass `--json` to read the same line in `delivery.sentence` and each
-Session's line in `delivery.sessions`. The same receipt is available for
-Task, Session, Wave, and repository steers.
+`lf steer` reports how Sessions are getting the steer. A receipt for one or
+two Sessions names each one. For three or more it gives counts, such as
+`3 Sessions: 1 received it, 2 set to wake`. Pass `--json` to read the same
+receipt in `delivery.sentence` and every Session's line in
+`delivery.sessions`. `lf session steers <session>` explains what's holding
+up pending steers. With `--json`, the explanation is in `waiting`, which is
+`null` when the Session has no pending steers.
 
-- **Running Sessions** receive steers at their next provider boundary (after a
-  tool call or turn). Antigravity shows the steer inline in the conversation.
+- **Running Sessions** receive steers after a tool call or when they next
+  take a turn. Antigravity shows the steer inline in the conversation.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
   for steers, Task comments, and Graph runs that settle, whether or not a pane
   or viewer is open.
@@ -241,8 +242,8 @@ Task, Session, Wave, and repository steers.
   focus changes do not hold it; backspacing a draft away still counts until
   you submit). In-TUI toggles `agy` does not save with the conversation (such
   as a `shift+tab` mode or `/model` pick) reset on a wake. If an Antigravity
-  terminal was already running at the upgrade, its steers arrive at the next
-  provider boundary until you reopen it.
+  terminal was already running at the upgrade, its steers arrive after a
+  tool call or on the next turn. Reopen its Session to enable idle wake.
 - **Idle chats** wake in the terminal they are open in when steered directly
   (`lf steer <session>`, or `lf steer <ID>` when the chat is a Task's primary
   conversation), on every harness, while `lf server` is running. Task updates,

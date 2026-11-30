@@ -165,12 +165,26 @@ fn steer_turn(
     Ok(true)
 }
 
-fn pending_steer_reason(session: loopflow_model::id::LfSessionId) -> Option<String> {
+fn read_session_steers(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    session: &loopflow_model::id::LfSessionId,
+    after: i64,
+    limit: usize,
+) -> anyhow::Result<loopflow_execution::steer::SessionSteerPage> {
+    use loopflow_execution::engine::steer::SteerDeliveryContext;
     use loopflow_execution::machine::wire::ServerOperation;
-    super::write::steer_read::<Option<String>>(ServerOperation::SessionSteersWaiting { session })
-        .ok()
-        .flatten()
-        .flatten()
+    match super::write::steer_read(ServerOperation::SessionSteers {
+        session: session.clone(),
+        after,
+        limit,
+    }) {
+        Ok(Some(page)) => return Ok(page),
+        Ok(None) => {}
+        Err(error) => {
+            tracing::warn!(%error, %session, "Machine server did not provide a steer reading")
+        }
+    }
+    Ok(SteerDeliveryContext::Offline.page(store, session, after, limit)?)
 }
 
 async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result<()> {
@@ -194,14 +208,11 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
                 println!("{}", serde_json::to_string_pretty(&steer)?);
                 return Ok(());
             }
-            let status = store.sqlite.session_steers(&session.id, *after, *limit)?;
+            let status = read_session_steers(&store.sqlite, &session.id, *after, *limit)?;
             if *json {
                 println!("{}", serde_json::to_string_pretty(&status)?);
             } else {
-                let waiting = (status.pending > 0)
-                    .then(|| pending_steer_reason(session.id.clone()))
-                    .flatten();
-                if let Some(waiting) = waiting {
+                if let Some(waiting) = status.waiting {
                     println!("{} pending ({waiting})", status.pending);
                 } else {
                     println!("{} pending", status.pending);

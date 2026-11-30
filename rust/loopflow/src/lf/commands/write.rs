@@ -11,7 +11,7 @@ use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use loopflow_execution::engine::steer::{
-    SessionDelivery, SteerDeliveryContext, SteerReached, SteerReceipt,
+    SteerDeliveryContext, SteerReached, SteerReaders, SteerReceipt,
 };
 use loopflow_execution::engine::task;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
@@ -1522,7 +1522,7 @@ impl Remote {
 pub(super) fn steer_delivery(
     store: &loopflow_storage::sqlite::SqliteStore,
     steer: &loopflow_model::id::SteerId,
-) -> anyhow::Result<Vec<SessionDelivery>> {
+) -> anyhow::Result<SteerReaders> {
     use loopflow_execution::machine::wire::ServerOperation;
     match steer_read(ServerOperation::SteerDelivery {
         steer: steer.clone(),

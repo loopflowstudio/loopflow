@@ -1083,15 +1083,61 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
         .unwrap();
     let receipts = crate::engine::steer::SteerDeliveryContext::Server(Some(&registry));
     let reading = receipts.read(&store, &steer.id).unwrap();
-    assert!(reading[0]
+    assert!(reading.sessions[0]
         .sentence
-        .contains("has an unsent draft and reads it on the next submit"));
-    assert!(receipts.draft_wait(&store, &session.id).unwrap().is_some());
+        .contains("will read it when you submit your draft"));
+    assert_eq!(
+        receipts
+            .page(&store, &session.id, steer.sequence, 1)
+            .unwrap()
+            .waiting
+            .as_deref(),
+        Some("will read it when you submit your draft")
+    );
     registry
         .reset_draft(&terminal, pid, Instant::now())
         .unwrap();
     assert_eq!(readiness(), Ready);
-    assert!(receipts.draft_wait(&store, &session.id).unwrap().is_none());
+    assert_eq!(
+        receipts
+            .page(&store, &session.id, 0, 1)
+            .unwrap()
+            .waiting
+            .as_deref(),
+        Some("is set to wake")
+    );
+    let failure = "child did not exit after SIGTERM";
+    store
+        .record_start_failure(&session.id, Some(failure))
+        .unwrap();
+    assert_eq!(
+        receipts
+            .page(&store, &session.id, 0, 1)
+            .unwrap()
+            .waiting
+            .as_deref(),
+        Some("could not start for the steer (child did not exit after SIGTERM)")
+    );
+    store.record_start_failure(&session.id, None).unwrap();
+    let old_terminal = loopflow_model::id::TerminalId::new();
+    store
+        .create_terminal(&old_terminal, "without-cycle")
+        .unwrap();
+    store
+        .bind_session_terminal(&session.id, &claim, &old_terminal)
+        .unwrap();
+    assert_eq!(
+        registry.cycle_readiness(&old_terminal, pid).unwrap(),
+        super::CycleReadiness::Unavailable
+    );
+    assert_eq!(
+        receipts
+            .page(&store, &session.id, 0, 1)
+            .unwrap()
+            .waiting
+            .as_deref(),
+        Some("is idle and needs to be reopened to wake on its own")
+    );
     drop(view);
     registry.close();
     kill(&place, &terminal);

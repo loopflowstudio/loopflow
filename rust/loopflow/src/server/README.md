@@ -977,12 +977,21 @@ that lapses for the next boundary:
   the claimed steers in `-i`. Its first `PreInvocation` confirms delivery.
   The relay checks for edits since the last turn boundary before cycling.
   A draft waits for the person's next submit. Holders that predate cycling
-  deliver steers at the next provider boundary.
+  deliver steers at the next provider boundary. If the holder times out
+  waiting for the signalled child, the child's eventual exit triggers
+  recovery.
 - An Antigravity chat publishes its parent lf's socket in
   `agent_sessions.agent_socket`. The parent claims the named steers, reaps
   its child and starts the same conversation in the existing terminal with
   the claimed steers in `-i`. The provider's first `PreInvocation` confirms
-  them. An unsent draft disappears when the child restarts.
+  them. The parent keeps the replacement request after the server stops
+  waiting, so a slow exit still opens the conversation. An unsent draft
+  disappears when the child restarts.
+
+`steer.delivery` and `session.steers` use the same readiness reading. The
+former returns a summary and each recipient's line. The latter reads a
+bounded page and explains its pending steers in `waiting`. The CLI can read
+the page from the store when the server is offline.
 
 A reopened work session takes steers saved while it was closed as a turn
 before anyone types. Without a steer or an opening prompt, it waits for input.

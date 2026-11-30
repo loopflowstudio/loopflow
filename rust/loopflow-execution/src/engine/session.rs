@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::steer::{SessionDelivery, SteerDelivery, SteerReceipt};
+use super::steer::{SteerDelivery, SteerReaders, SteerReceipt};
 use super::{Error, ErrorCode, Result};
 use crate::store::SharedStore;
 use loopflow_model::id::SteerId;
@@ -26,7 +26,7 @@ pub async fn steer(
     directory: &Path,
     scope: SteerScope<'_>,
     message: &str,
-    read_delivery: impl FnOnce(&SqliteStore, &SteerId) -> anyhow::Result<Vec<SessionDelivery>>,
+    read_delivery: impl FnOnce(&SqliteStore, &SteerId) -> anyhow::Result<SteerReaders>,
 ) -> Result<SteerReceipt> {
     let author = crate::config::participant_name_in(directory)
         .map_err(written)?
@@ -65,7 +65,7 @@ pub async fn steer(
         identifier: None,
         delivery: SteerDelivery::saved(
             &steer.id,
-            "reads begin on the next matching Session boundary",
+            "the next matching Session will read it when it runs",
             read_delivery(&store.sqlite, &steer.id),
         ),
         steer_id: steer.id,

@@ -1044,12 +1044,26 @@ fn session_steers_say_when_each_was_read() {
     assert_eq!(page.items[0].delivered_at, Some(1794000000));
     assert_eq!((page.items[1].delivered_at, page.pending), (None, 1));
     assert_eq!(
+        page.waiting.as_deref(),
+        Some("will read it when you submit your draft")
+    );
+    assert_eq!(
         serde_json::to_value(page).unwrap(),
         serde_json::from_str::<serde_json::Value>(fixture).unwrap()
     );
     // A page missing a nullable key is not a complete page.
     let partial = fixture.replace(r#""delivered_at": null"#, r#""unrelated": null"#);
     assert!(serde_json::from_str::<loopflow_execution::steer::SessionSteerPage>(&partial).is_err());
+    let mut page: serde_json::Value = serde_json::from_str(fixture).unwrap();
+    page["waiting"] = serde_json::Value::Null;
+    assert!(
+        serde_json::from_value::<loopflow_execution::steer::SessionSteerPage>(page.clone())
+            .unwrap()
+            .waiting
+            .is_none()
+    );
+    page.as_object_mut().unwrap().remove("waiting");
+    assert!(serde_json::from_value::<loopflow_execution::steer::SessionSteerPage>(page).is_err());
 }
 
 #[test]

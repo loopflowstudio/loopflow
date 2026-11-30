@@ -447,6 +447,72 @@ mod tests {
         delivery: PathBuf,
     }
 
+    #[test]
+    fn repository_steer_receipts_count_sessions_and_keep_each_reading() {
+        use loopflow_execution::engine::steer::SteerDelivery;
+
+        let fixture = fixture("summary");
+        let store = &fixture.store;
+        let repo =
+            loopflow_execution::repository::discover(&fixture.home.path().join("repo")).unwrap();
+        let pid = std::process::id();
+        let started = loopflow_execution::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        for session in ["summary", "summary-2", "summary-3"] {
+            if session != "summary" {
+                store.test_session(
+                    session,
+                    &loopflow_execution::session_record::new_artifact_key(),
+                );
+                let process = store.test_lf_process();
+                let claim =
+                    attachment::claim_session_attachment(store, session, None, &process).unwrap();
+                store
+                    .record_agent_process_identity(session, &claim, pid, started)
+                    .unwrap();
+            }
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE agent_sessions SET repo=?2 WHERE id=?1",
+                    rusqlite::params![session, repo.to_string()],
+                )
+                .unwrap();
+        }
+        let read = SteerDeliveryContext::Server(None);
+        let saved = store
+            .save_repository_steer(&repo, "Fixture", "Look here")
+            .unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO steer_delivered(session_id,steer_id,claimed_at,delivered_at)
+             VALUES('summary',?1,unixepoch(),unixepoch())",
+                [&saved.id],
+            )
+            .unwrap();
+        let receipt = SteerDelivery::saved(
+            &saved.id,
+            "no reader",
+            read.read(store, &saved.id).map_err(Into::into),
+        );
+        assert_eq!(
+            receipt.sentence,
+            format!("Saved {} · 3 Sessions: 1 received it, 2 will read it after a tool call or on their next turn", saved.id)
+        );
+        assert_eq!(receipt.sessions.len(), 3);
+        assert_eq!(receipt.sessions[0].sentence, "summary already received it");
+        assert_eq!(
+            receipt.sessions[2].sentence,
+            "summary-3 will read it after a tool call or on its next turn"
+        );
+    }
+
     /// A live interactive Session bound to a Task, whose provider selected
     /// conversation `native`, and its delivery file.
     fn fixture(session: &str) -> Fixture {
@@ -868,7 +934,7 @@ mod tests {
         let receipt = SteerDeliveryContext::Server(Some(&registry))
             .read(store, &steer.id)
             .unwrap();
-        assert!(receipt[0].sentence.contains("is idle and queued to wake"));
+        assert!(receipt.sessions[0].sentence.contains("is set to wake"));
 
         let mut output = Client::connect(&place)
             .unwrap()
@@ -1093,12 +1159,12 @@ mod tests {
                 .read(store, &saved.id)
                 .unwrap();
             let next = if chat {
-                "is an idle chat queued to wake in its terminal"
+                "is set to wake in its terminal"
             } else {
-                "is idle and queued to wake"
+                "is set to wake"
             };
             assert_eq!(
-                receipt[0].sentence,
+                receipt.sessions[0].sentence,
                 format!("{session} {next}"),
                 "{harness:?}"
             );
@@ -1106,9 +1172,9 @@ mod tests {
                 .read(store, &saved.id)
                 .unwrap();
             assert!(
-                unavailable[0]
+                unavailable.sessions[0]
                     .sentence
-                    .contains("waiting for the Machine server to run"),
+                    .contains("will wake when the Machine server runs"),
                 "{harness:?}"
             );
         }
@@ -1365,8 +1431,16 @@ mod tests {
             .read(&fixture.store, &steer.steer.id)
             .unwrap();
         assert_eq!(
-            readers[0].sentence,
-            "wake-bare is an idle chat and reads it on the next turn"
+            readers.sessions[0].sentence,
+            "wake-bare will read it when you start its next turn"
+        );
+        assert_eq!(
+            SteerDeliveryContext::Server(None)
+                .page(&fixture.store, &"wake-bare".into(), 0, 1)
+                .unwrap()
+                .waiting
+                .as_deref(),
+            Some("will read it when you start its next turn")
         );
         after_turn(&fixture.store, "wake-bare", None);
         wake_idle(&fixture.store, None, None);

@@ -78,7 +78,7 @@ pub struct Steer {
 }
 
 /// One steer as a Session sees it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SessionSteerStatus {
     pub steer: Steer,
     /// When the Session read it, in Unix seconds; null while it waits.
@@ -87,12 +87,15 @@ pub struct SessionSteerStatus {
 }
 
 /// A bounded page of the steers that apply to a Session or that it read.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SessionSteerPage {
     pub items: Vec<SessionSteerStatus>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub next_after: Option<i64>,
     pub pending: i64,
+    /// Why the pending steers are waiting, if any.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub waiting: Option<String>,
 }
 
 /// A Session that could read a newly saved steer, and its receipt so far.
@@ -101,6 +104,9 @@ pub struct SteerRecipient {
     pub session: loopflow_model::id::LfSessionId,
     pub interactive: bool,
     pub identity: Option<(u32, i64)>,
+    pub idle: bool,
+    pub chat: bool,
+    pub start_failure: Option<String>,
     pub named: bool,
     pub claimed: bool,
     pub delivered: bool,

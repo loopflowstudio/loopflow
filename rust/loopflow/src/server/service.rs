@@ -2350,11 +2350,17 @@ async fn served(
             })
             .await
         }
-        Operation::Server(ServerOperation::SessionSteersWaiting { session }) => {
+        Operation::Server(ServerOperation::SessionSteers {
+            session,
+            after,
+            limit,
+        }) => {
             with_machine_store(reservation, move |store| {
                 use loopflow_execution::engine::steer::SteerDeliveryContext;
                 let context = SteerDeliveryContext::Server(terminals.as_deref());
-                Ok(serde_json::to_value(context.draft_wait(store, &session)?)?)
+                Ok(serde_json::to_value(
+                    context.page(store, &session, after, limit)?,
+                )?)
             })
             .await
         }

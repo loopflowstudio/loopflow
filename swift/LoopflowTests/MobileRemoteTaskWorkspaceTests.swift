@@ -56,11 +56,10 @@ struct MobileRemoteTaskWorkspaceTests {
             let diff = try await client.query.taskDiff(issue: task.id, path: "notes.txt")
             #expect(diff.patch.contains("+changed on mini"), "\(diff.patch)")
 
-            // A newly opened shell starts in mini's checkout.
+            // Try again on the same link starts the first shell in mini's checkout.
             world.trackShell(task.id, id: RemoteMobileClient.shellID(task: task.id), on: world.miniID)
-            let terminal = TerminalLink(client: client, task: task, target: .shell)
-            defer { terminal.close() }
-            let shellScreen = TerminalScreen(terminal)
+            let shellScreen = TerminalScreen(shell)
+            await shell.open()
             try await shellScreen.checkDirectory(checkout.path)
 
             // A clean quit leaves a saved Session for the phone to continue.

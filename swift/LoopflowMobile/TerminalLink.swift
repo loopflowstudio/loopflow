@@ -78,7 +78,7 @@ public final class TerminalLink {
         self.timing = timing
     }
 
-    var canStart: Bool { state == .ended || state == .notRunning || state == .notStarted }
+    var canStart: Bool { state == .ended || state == .notRunning }
 
     /// The terminal view reports the grid that fits the phone. The first report opens the Session.
     public func fit(columns: Int, rows: Int) {
@@ -124,7 +124,6 @@ public final class TerminalLink {
             switch target {
             case .session: state = .notRunning
             case .shell where startsShell:
-                startsShell = false
                 await begin()
             case .shell: state = .ended
             }
@@ -149,6 +148,8 @@ public final class TerminalLink {
 
     private func begin() async {
         guard let size else { return }
+        let firstShell = startsShell
+        startsShell = false
         close()
         state = .opening
         let opening = generation
@@ -158,6 +159,8 @@ public final class TerminalLink {
             await open()
         } catch let refusal as ServerError where refusal.notStarted {
             guard opening == generation else { return }
+            // The checkout did not exist, so the first shell can still start on open.
+            startsShell = firstShell
             state = .notStarted
         } catch {
             guard opening == generation else { return }

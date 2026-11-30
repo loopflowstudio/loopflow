@@ -263,7 +263,8 @@ lf session steers <session>           # delivered within 15 s, no viewer attache
 
 agy's `transcript_full.jsonl` then has one new `USER_INPUT` row containing
 the steer text, an answer containing PELICAN, and no row containing "Read the
-waiting steers". `lf steer` printed that the conversation was idle and woken.
+waiting steers". `lf steer` reports that the wake was queued or that delivery
+already advanced.
 Repeat:
 - with `lf resume` attached: same terminal, repaint, PELICAN turn shown;
 - with Esc pressed after the turn: still wakes;
@@ -402,12 +403,10 @@ woken turn adds no second start.
 2. **In-place cycle and recovery verified** in `57ab143bf`.
 3. **Held Antigravity wakes and inline steers implemented** in `5ac73e504`. [Results](agy-probe.md#held-work-session-acceptance).
 4. **Direct steers wake live chats on all five harnesses** in `1258536a62`. [Results](agy-probe.md#direct-chat-acceptance).
-5. **The sender's sentence.** `SteerReceipt` on both steer operations for
-   every harness and launch kind, DTO fixtures, and Desktop.
+5. **CLI, server and Desktop report each Session's steer delivery** in `291dcafeb3`. [Results](agy-probe.md#receipt-acceptance).
 
-Pass 5 uses the same naming and reach rules as `server/wake.rs`. A chat's
-reports are best-effort. If its Stop could not reach the server, a sender
-has no stored idle reading for that turn until another boundary reports it.
+A chat's turn reports are best-effort. When a Stop could not reach the
+server, its receipt has no stored idle reading for that turn.
 
 Done when the acceptance check passes on real `agy` and the three lagging
 cases above cannot recur: an idle, unviewed Antigravity conversation answers
@@ -416,13 +415,17 @@ name answers in the terminal it is open in.
 
 Demo: open an Antigravity Task conversation in Desktop, switch to another
 pane, run `lf steer <ID> 'Reply with only the word PELICAN.'` from a
-terminal. `lf steer` prints "idle; woken". Switch back: the same pane shows
+terminal. `lf steer` reports the queued wake or the delivery it recorded.
+Switch back. The same pane shows
 the steer as the turn's input and PELICAN under it. Then the same with a
 bare `lf -a agy` chat in a plain terminal: `lf steer <session> …` from
 another, and the chat's terminal answers.
 
 ## Deferred findings
 
+- **Real held Antigravity wake before the first native thread.** The holder
+  fixture covers this case. The real checkout ran its status turn and selected
+  a conversation before the first steer could be sent.
 - **Stopped starts on Claude, Codex, OpenCode and Pi** still go through
   `take_steers_to_start` (named steers only, stamped before spawn). Moving
   them onto the lease-confirmed claim pass 3 builds for Antigravity is a

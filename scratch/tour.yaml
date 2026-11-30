@@ -1,13 +1,17 @@
-at: 1258536a6246181682aadf25a09a3412ab7ed3bb
+at: 291dcafeb33a9d12ba472c5eb301be1fafb5351a
 first:
   - path: docs/sessions.md
     why: Steering outcomes for chats and work sessions
   - path: scratch/agy-probe.md
     why: Real terminal wake timings and transcript checks
+  - path: rust/loopflow-execution/src/engine/steer.rs
+    why: Shared receipt and what each Session can do
   - path: rust/loopflow-storage/src/sqlite/steers.rs
-    why: Idle candidates and which steers name a chat
+    why: Indexed recipient reads and which steers name chats
   - path: rust/loopflow/src/server/wake.rs
     why: Choose a wake and send the steer
+  - path: rust/loopflow/src/lf/commands/session.rs
+    why: CLI receipt and pending-draft text
   - path: rust/loopflow-execution/src/harness/codex.rs
     why: Every native client joins its private app-server
   - path: rust/loopflow-execution/src/harness/native_session.rs
@@ -18,6 +22,8 @@ first:
     why: Wake socket, opening input and inline hook replies
   - path: rust/loopflow/src/lf/commands/context.rs
     why: Report turns and confirm Antigravity delivery
+  - path: rust/loopflow-definitions/src/builtins/page/runtime.js
+    why: Review-page receipt displayed in Desktop and browser
   - path: rust/loopflow/tests/session_launch_contract.rs
     why: CLI proof of the Antigravity wake
 hide:

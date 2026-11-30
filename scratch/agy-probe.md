@@ -91,3 +91,22 @@ With a visible unsent draft, Antigravity replied in 9.88 s in the same
 terminal and conversation. The provider PID changed. The old draft stayed
 in terminal scrollback and was absent from the new input and native
 transcript after pressing Enter.
+
+## Receipt acceptance
+
+November 29, 2026. Real Antigravity chat on a private Machine. A repository
+steer reported “is an idle chat and reads it on the next turn.” A direct
+steer reported “is an idle chat queued to wake in its terminal.” The next
+turn settled 8.05 s after the direct steer. The Session and native
+conversation were the same, the provider PID changed, and
+`lf session steers --json` recorded delivery of the ID in the receipt.
+
+With 10,000 finished and 300 unfinished synthetic Session rows, five CLI
+saves with receipts had medians of 489 ms for a repository steer and
+457 ms for a direct Session steer. The fixture exercised the SQLite
+candidate reads and CLI overhead with the Machine server absent.
+
+Twenty-five focused Rust checks passed, including the receipt schema,
+indexed reads, draft hold, the two five-harness wake contracts, and the
+held and chat Antigravity CLI fixtures. Twenty-six headless Swift checks
+passed, including Desktop's review-page receipt and server protocol fixtures.

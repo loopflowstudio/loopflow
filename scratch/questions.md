@@ -29,3 +29,10 @@ Assumptions taken while nobody was in the conversation; each is reversible.
   pass 3 here. Complete or abandon it at ship-review.
 - Research files from the kickoff run, if still present:
   `/tmp/agyres_53194/`, `/tmp/agy_strings_50618.txt`.
+- **Receipts with multiple readers.** `delivery.sentence` joins the Session
+  lines for the CLI and page dock. `delivery.sessions` lists each of those
+  lines with its Session ID. The receipt reports what the Machine can see
+  at the time of the read, including claims and deliveries that raced it.
+- **Pending reason in the Session's list.** `lf session steers` adds the
+  text reason for a held draft. The sender's receipt explains the other
+  wake and wait states. The paged delivery history keeps its wire shape.

@@ -325,9 +325,9 @@ memory only: whether an editing key arrived since the last `Stop`.
 
 ## Absent and error states
 
-- Agent will not end, or the start fails: the lease lapses, the steer stays
-  unread, the failure is `agent_sessions.start_failure` and one `logs/lf.log`
-  line; the next boundary or steer tries again.
+- A slow exit keeps the replacement armed. At twenty seconds the holder or
+  chat parent kills the outgoing provider and opens the replacement. A
+  failed start leaves the steer unread after the lease lapses.
 - Draft held: steer pending; `lf steer` and `lf session steers` say why.
 - Server down: steers wait; `lf steer` says so; its first reading on return
   wakes, as today.
@@ -424,12 +424,7 @@ Pass 8 fixes, from the review's recommendations:
 5. **CLI, server and Desktop report each Session's steer delivery** in `291dcafeb3`. [Results](agy-probe.md#receipt-acceptance).
 6. **Late Antigravity exits recover and waiting steers say why** in `c1661d7df` and `895cb6a29`. [Results](agy-probe.md#late-exits-and-waiting-reasons).
 7. **Held wakes survive timeout, and pending receipts include active claims** in `b066894e7`. [Results](agy-probe.md#held-wake-recovery-and-receipts).
-8. **One wake lifecycle on both Antigravity surfaces.** Next. Delivers the
-   six fixes above. Teaches whether the slow-exit and wedged-chat paths hold
-   with one clock: holder fixture with a child that exits at 16 s and a
-   second steer at 15 s (steer delivered once), chat fixture with a child
-   that ignores SIGTERM (replacement at 20 s, later `/exit` quits), and a
-   receipt for a login-failed stopped Session.
+8. **Held and chat wakes stay armed through slow exits** in `b6a53ce7b`. [Results](agy-probe.md#armed-wakes-and-retry-receipts).
 
 A chat's turn reports are best-effort. When a Stop could not reach the
 server, its receipt has no stored idle reading for that turn.

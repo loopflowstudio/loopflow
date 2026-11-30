@@ -50,3 +50,9 @@ Assumptions taken while nobody was in the conversation; each is reversible.
   10 s and leaves the old agy running.
 - **Held wake clock** (review of `c01f8abb99`, f1). `CycleReadiness::Cycling`
   rather than a longer launch lease.
+- **Holder protocol upgrade.** Revision 4 reports the armed replacement.
+  Terminals from older holders stay attached and read steers in their hooks
+  until reopened. Revision 3 holders can still finish cycles already armed.
+- **Stopped start receipt.** Use the existing wake watcher's cursor to
+  recognize a newly queued retry. The Session's pending page shows the
+  recorded failure after the watcher tries the launch.

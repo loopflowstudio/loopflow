@@ -146,3 +146,20 @@ Five offline `lf session steers --json` reads had a 35.1 ms median with
 10,000 historical Sessions and 3,000 unrelated steers. Each showed one
 pending steer and "is picking it up". The SQLite plan check used the same
 data scale with both cold planning and recorded Machine statistics.
+
+## Armed wakes and retry receipts
+
+Sixteen focused tests passed. The holder fixture saved a second steer after
+the first claim expired. The original claim stayed in the store and the
+replacement opened with only the original steer. A hook fixture removed the
+claim before opening and confirmed delivery without returning the steer as
+inline input. The Antigravity stand-in passed both unattended work-session
+and direct chat wakes. The chat that ignored SIGTERM reopened under the
+same invocation and then quit on `/exit`. The stopped-start fixture
+reported the login failure and showed a new steer queued for reopening.
+The SQLite plan check passed with 10,000 Sessions and 3,000 unrelated steers.
+
+Five offline `lf session steers --json` reads had a 66.9 ms median with
+10,000 Sessions and 3,000 unrelated steers. Each showed one pending steer
+and printed `could not start for the steer (codex has no usable login on
+this Machine)` for the seeded stopped Session.

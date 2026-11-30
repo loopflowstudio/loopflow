@@ -1,27 +1,29 @@
-at: b066894e7e920a2c606b38f902a687421ade1ee3
+at: b6a53ce7b55374752fd140d1e526b2e76580f3b5
 first:
   - path: docs/sessions.md
     why: What steering shows and when a Session wakes
   - path: scratch/agy-probe.md
-    why: Real terminal probes, holder timeouts and CLI timings
+    why: Real terminal probes and slow replacement checks
+  - path: rust/loopflow-execution/src/terminal_holder/wire.rs
+    why: Holder reports an armed cycle across server restarts
+  - path: rust/loopflow-execution/src/terminal_holder.rs
+    why: One replacement stays armed through both deadlines
+  - path: rust/loopflow-execution/src/transport/registry.rs
+    why: The relay combines holder status and draft readiness
   - path: rust/loopflow-execution/src/engine/steer.rs
     why: One readiness reading for receipts and pending steers
   - path: rust/loopflow-storage/src/sqlite/steers.rs
-    why: Indexed receipt reads and steer claim lifecycle
-  - path: rust/loopflow-execution/src/terminal_holder/wire.rs
-    why: Holder replies for requests to replace a child
+    why: Indexed retry receipts and idempotent delivery confirmation
   - path: rust/loopflow-execution/src/machine/wire.rs
     why: Session page and receipt operations
   - path: rust/loopflow/src/server/wake.rs
-    why: Wake dispatch and handling skipped cycles
+    why: Wake dispatch leaves an armed cycle's claims alone
   - path: rust/loopflow/src/lf/commands/session.rs
     why: CLI receipts and pending reasons with offline reads
-  - path: rust/loopflow-execution/src/terminal_holder.rs
-    why: In-place replacement through either timeout
   - path: rust/loopflow-execution/src/harness/native_session.rs
     why: Antigravity chat replacement in the same invocation
   - path: rust/loopflow-execution/src/harness/antigravity.rs
-    why: Antigravity wake socket and inline hook input
+    why: Chat wake deadlines and inline hook input
   - path: rust/loopflow-execution/src/harness/codex.rs
     why: Private app-server for every Codex native client
   - path: rust/loopflow/src/lf/commands/context.rs

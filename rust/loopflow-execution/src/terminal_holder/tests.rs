@@ -2,7 +2,7 @@ use std::io::Write;
 use std::time::{Duration, Instant};
 
 use super::client::Client;
-use super::wire::{Answer, Frame, Request, Start};
+use super::wire::{Answer, Frame, Launch, Request, Start};
 use super::{recorded_exit, serve, Place, Served};
 
 const BUILD: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -40,12 +40,14 @@ fn shell(terminal: &str, request: &str, script: &str) -> Start {
     Start {
         terminal: terminal.into(),
         request: request.into(),
-        argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
-        cwd: "/".into(),
-        env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+        launch: Launch {
+            argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+            cwd: "/".into(),
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            placement: None,
+        },
         rows: 24,
         cols: 80,
-        placement: None,
     }
 }
 
@@ -123,6 +125,58 @@ fn repeating_a_start_answers_the_same_child() {
     let other = client.start(shell("t1", "r2", "sleep 5")).unwrap_err();
     assert!(other.to_string().contains("another request"), "{other:#}");
     assert_eq!(client.list().unwrap().len(), 1);
+}
+
+#[test]
+fn an_unsuccessful_cycle_reports_a_failure_even_when_the_old_child_quit_cleanly() {
+    let fixture = holder();
+    let mut client = Client::connect(&fixture.place).unwrap();
+    let pid = client
+        .start(shell(
+            "t1",
+            "r1",
+            "trap 'exit 0' TERM; printf ready; read line",
+        ))
+        .unwrap();
+    let mut output = Client::connect(&fixture.place)
+        .unwrap()
+        .read("t1", 0)
+        .unwrap();
+    output
+        .socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut ready = Vec::new();
+    while ready != b"ready" {
+        match output.frame().unwrap() {
+            Frame::Out(bytes) => ready.extend(bytes),
+            Frame::Mode(_) => {}
+            frame => panic!("unexpected frame before ready: {frame:?}"),
+        }
+    }
+    let mut launch = shell("t1", "r2", "exit 0").launch;
+    let stale = Client::connect(&fixture.place)
+        .unwrap()
+        .cycle("t1", pid + 1, launch.clone())
+        .unwrap_err();
+    assert!(stale.to_string().contains("child has changed"));
+    launch.argv[0] = fixture
+        ._directory
+        .path()
+        .join("missing")
+        .display()
+        .to_string();
+    let error = Client::connect(&fixture.place)
+        .unwrap()
+        .cycle("t1", pid, launch)
+        .unwrap_err();
+    assert!(error.to_string().contains("could not replace child"));
+    let Frame::Exit(exit) = output.frame().unwrap() else {
+        panic!("expected the terminal's final exit");
+    };
+    assert_eq!(exit.status(), 1);
+    assert_eq!(recorded_exit(&fixture.place, "t1").unwrap(), Some(exit));
+    fixture.holder.join().unwrap();
 }
 
 #[test]

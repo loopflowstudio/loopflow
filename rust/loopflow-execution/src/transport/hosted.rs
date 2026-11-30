@@ -409,12 +409,24 @@ impl Hosted {
                                     },
                                 );
                             }
-                            Request::ExitRecord { key, pid, record } if key == *control_key => {
+                            Request::ExitRecord {
+                                key,
+                                pid,
+                                mut record,
+                            } if key == *control_key => {
                                 // Graph steps share this terminal, but their Graph
                                 // still owns their wait. Only our child can hand it off.
-                                if pid != child_pid {
+                                if !child.owns(pid) {
                                     viewer.reply(answers, Reply::Busy);
                                     continue;
+                                }
+                                // A cycled launcher reopening the same Session
+                                // can take over settling its existing capture.
+                                if record.capture.is_none() {
+                                    record.capture = exit_record
+                                        .as_mut()
+                                        .filter(|previous| previous.session == record.session)
+                                        .and_then(|previous| previous.capture.take());
                                 }
                                 if let Some(directory) = kept {
                                     keep(&directory.join(EXIT_RECORD), &record);

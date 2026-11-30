@@ -146,6 +146,223 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
 }
 
 #[test]
+fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
+    use crate::harness::native_exit::NativeExit;
+    use crate::session_record::{
+        CaptureHandoff, SessionCaptureSpec, SessionGraphMembership, SessionRecorder,
+    };
+    use crate::terminal_holder::{
+        client::Client,
+        wire::{Frame, Launch},
+    };
+    use crate::transport::{receive_reply, send, wire::Reply};
+    use loopflow_model::durable::TaskId;
+    use loopflow_storage::work::task::NewTask;
+
+    let ledger = TestLedgerGuard::new();
+    let place = holder();
+    let registry = Registry::open(BUILD).unwrap();
+    let store = crate::journal::process_ledger().unwrap();
+    let capture = SessionRecorder::begin_at(
+        ledger.home(),
+        SessionCaptureSpec {
+            harness: "agy".into(),
+            model: None,
+            surface: "tui".into(),
+            cwd: ledger.home().into(),
+            repo: None,
+            worktree: None,
+            skill: None,
+            subjects: vec![],
+            graph: SessionGraphMembership::Independent,
+            work: None,
+        },
+    )
+    .unwrap();
+    let session = store
+        .session_for_artifact(&capture.artifact_key())
+        .unwrap()
+        .unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let checkout = repo.path().canonicalize().unwrap();
+    let task = TaskId::new();
+    store
+        .create_task(&NewTask {
+            parent_task_id: None,
+            repository_id: crate::repository::location::ensure_repository(
+                &store,
+                checkout.to_str().unwrap(),
+            )
+            .unwrap(),
+            id: task.clone(),
+            project_id: None,
+            title: "Wake".into(),
+            description: String::new(),
+            due_date: None,
+        })
+        .unwrap();
+    crate::store::ownership::claim_task(&store, &task).unwrap();
+    {
+        let conn = store.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+            rusqlite::params![task.as_str(), checkout.to_str().unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
+            rusqlite::params![task.as_str(), session.id],
+        )
+        .unwrap();
+    }
+    let first_tty = ledger.home().join("first-tty");
+    let second_tty = ledger.home().join("second-tty");
+    let mut start = shell(
+        Some(&session.id),
+        "wake",
+        r#"trap 'exit 0' TERM; stty raw -echo; tty > "$TTY_OUT"; printf 'first-ready\r\n'; read line"#,
+    );
+    start
+        .env
+        .push(("TTY_OUT".into(), first_tty.display().to_string()));
+    let terminal = registry.start(start).unwrap();
+    let listing = || Client::connect(&place).unwrap().list().unwrap().remove(0);
+    let pid = listing().pid;
+    let hand_off =
+        |pid, attachment: crate::process::SessionAttachment, capture: Option<CaptureHandoff>| {
+            let started = crate::process::os_process::process_started_at(pid)
+                .unwrap()
+                .unwrap();
+            store
+                .record_agent_process_identity(&session.id, &attachment, pid, started)
+                .unwrap();
+            store.test_set_holder(&session.id, pid, started);
+            store
+                .bind_session_terminal(&session.id, &attachment, &terminal)
+                .unwrap();
+            let record = NativeExit {
+                session: session.id.to_string(),
+                attachment,
+                provider: "agy".into(),
+                client: false,
+                cwd: "/".into(),
+                capture,
+                diagnostics: (ledger.home().join("absent.log"), 0),
+            };
+            let mut socket = connect(&terminal).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            send(
+                &mut socket,
+                Request::ExitRecord {
+                    pid,
+                    key: super::Meta::read(&place, &terminal).unwrap().control_key,
+                    record: Box::new(record),
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                receive_reply(&mut socket).unwrap(),
+                Reply::Accepted
+            ));
+        };
+    let first =
+        attachment::claim_session_attachment(&store, &session.id, None, &store.test_lf_process())
+            .unwrap();
+    hand_off(pid, first.clone(), Some(capture.hand_off()));
+    let mut view = View::attach_sized(&terminal, None, 96);
+    view.wait_for("first-ready");
+    wait_until("viewer size to reach the PTY", || listing().cols == 96);
+    let old_terminal = listing();
+
+    let mut child = shell(
+        None,
+        "successor",
+        r#"tty > "$TTY_OUT"; printf 'size: %s\n' "$(stty size)"; read line; printf 'got: %s\n' "$line"; kill -KILL "$$""#,
+    );
+    child
+        .env
+        .push(("TTY_OUT".into(), second_tty.display().to_string()));
+    let next = registry
+        .cycle(
+            &terminal,
+            pid,
+            Launch {
+                argv: child.argv,
+                cwd: child.cwd,
+                env: child.env,
+                placement: child.placement,
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert_ne!(next, pid);
+    assert_eq!(
+        registry.session_terminal(&session.id),
+        Some(terminal.clone())
+    );
+    assert!(
+        crate::terminal_holder::recorded_exit(&place, terminal.as_str())
+            .unwrap()
+            .is_none()
+    );
+    {
+        let mut output = Client::connect(&place)
+            .unwrap()
+            .read(terminal.as_str(), old_terminal.written)
+            .unwrap();
+        output
+            .socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let Frame::Cycle(cycle) = output.frame().unwrap() else {
+            panic!("a new holder reader missed the replacement");
+        };
+        assert_eq!((cycle.pid, cycle.previous.code), (next, Some(0)));
+    }
+    assert!(!provider_ended(&first));
+    let second =
+        crate::process::resume_session_agent_process(&store, &session.id, &store.test_lf_process())
+            .unwrap();
+    hand_off(next, second.clone(), None);
+    view.wait_for("size: 24 96");
+    assert!(view.position.unwrap() > old_terminal.written);
+    assert_eq!(
+        view.tags
+            .iter()
+            .filter(|&&tag| tag == Tag::Snapshot)
+            .count(),
+        1
+    );
+    let tty = std::fs::read_to_string(first_tty).unwrap();
+    assert!(tty.starts_with("/dev/"), "{tty}");
+    assert_eq!(std::fs::read_to_string(second_tty).unwrap(), tty);
+    view.type_in(b"still here\n");
+    view.wait_for("got: still here");
+    wait_until("replacement's actual exit to settle", || {
+        provider_ended(&second) && store.running_terminals().unwrap().is_empty()
+    });
+    let summary = session_projection::session_summary(
+        &store,
+        &session.id,
+        time::OffsetDateTime::now_utc().unix_timestamp(),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(summary.starts_since_turn, 0);
+    assert_eq!(summary.agent_end.unwrap().exit_code, Some(137));
+    assert!(capture.artifact_dir().join("terminal.json").is_file());
+    let due =
+        crate::ops::recovery::due_task_conversations(&store, loopflow_storage::rows::now_unix())
+            .unwrap();
+    assert_eq!(due.now.len(), 1);
+    assert_eq!(due.now[0].session, session.id);
+    assert_eq!(due.now[0].agent.as_ref(), Some(&second.agent_process_id));
+    registry.close();
+}
+
+#[test]
 fn held_children_get_ghostty_identity_and_default_terminal_colors() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();

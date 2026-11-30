@@ -303,6 +303,7 @@ enum Command {
     },
     /// Inspect a hosted terminal's VT screen and, if safely idle, paste `prompt`.
     WakePrompt(TerminalId, PromptWake),
+    CycleTarget(TerminalId, mpsc::Sender<Option<Place>>),
     /// Worker confirmed the exec'd provider is live so its configured directory
     /// can be reported.
     DirectoryConfirmed(TerminalId, PathBuf),
@@ -388,6 +389,7 @@ impl std::fmt::Debug for Command {
             Self::Add(terminal, _) => write!(f, "Add({terminal})"),
             Self::Resolved { place, .. } => write!(f, "Resolved({})", place.socket.display()),
             Self::WakePrompt(terminal, _) => write!(f, "WakePrompt({terminal})"),
+            Self::CycleTarget(terminal, _) => write!(f, "CycleTarget({terminal})"),
             Self::DirectoryConfirmed(terminal, _) => write!(f, "DirectoryConfirmed({terminal})"),
             Self::Settled { terminal, .. } => write!(f, "Settled({terminal})"),
             #[cfg(any(test, feature = "test-support"))]
@@ -523,6 +525,30 @@ impl Registry {
         }
     }
 
+    /// Replace the selected child in its held terminal. The caller checks
+    /// whether the Session may wake. `None` means the terminal is absent or
+    /// belongs to a holder from before cycling was supported.
+    pub fn cycle(
+        &self,
+        terminal: &TerminalId,
+        pid: u32,
+        launch: wire::Launch,
+    ) -> Result<Option<u32>> {
+        let (reply, target) = mpsc::channel();
+        self.send(Command::CycleTarget(terminal.clone(), reply))?;
+        let Some(place) = target.recv_timeout(WAKE_PROMPT_TIMEOUT)? else {
+            return Ok(None);
+        };
+        let mut client = Client::connect(&place)?;
+        let holder = client.hello()?;
+        if holder.revision < wire::CYCLE_REVISION {
+            return Ok(None);
+        }
+        let meta = Meta::read(&place, terminal).context("terminal has no readable meta.json")?;
+        let launch = held_launch(launch, terminal, holder.pid, &meta.control_key);
+        client.cycle(terminal.as_str(), pid, launch).map(Some)
+    }
+
     /// The terminal a holder that has not answered yet may be running for
     /// `session`: `wanted` when that holder keeps it, else the one started for
     /// the Session.
@@ -578,52 +604,24 @@ impl Registry {
         let mut client = Client::ensure(&self.place, &self.build)?;
         let holder = client.hello()?;
         let (rows, cols) = dimensions(start.rows, start.cols);
-        let mut env: Vec<(String, String)> = start
-            .env
-            .into_iter()
-            // Relay variables, held handoffs and terminal identity describe
-            // the caller's terminal. The child runs in a new one.
-            .filter(|(name, _)| {
-                ![
-                    HELD_ENV,
-                    WITHIN_ENV,
-                    PARENT_ENV,
-                    CONTROL_ENV,
-                    STREAM_ENV,
-                    "LF_TERMINAL_ID",
-                    "LF_TERMINAL_TTY",
-                    "LF_SERVER",
-                    "LF_SERVER_STATUS",
-                    "TERM_PROGRAM",
-                    "TERM_PROGRAM_VERSION",
-                ]
-                .contains(&name.as_str())
-            })
-            .collect();
-        // A GUI or service launch may have no terminal environment of its own.
-        for (name, default) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
-            match env.iter_mut().rev().find(|(key, _)| key == name) {
-                Some((_, value)) if value.is_empty() => *value = default.into(),
-                None => env.push((name.into(), default.into())),
-                _ => {}
-            }
-        }
-        env.push(("TERM_PROGRAM".into(), "ghostty".into()));
-        env.push((HELD_ENV.into(), terminal.to_string()));
-        env.push((WITHIN_ENV.into(), terminal.to_string()));
-        env.push((PARENT_ENV.into(), holder.pid.to_string()));
-        env.push((CONTROL_ENV.into(), meta.control_key.clone()));
         // An unanswered start may have started the child. The holder's
         // inventory says which before anything is tried again.
         let request = wire::Start {
             terminal: terminal.to_string(),
             request: start.request.clone(),
-            argv: start.argv,
-            cwd: start.cwd,
-            env,
+            launch: held_launch(
+                wire::Launch {
+                    argv: start.argv,
+                    cwd: start.cwd,
+                    env: start.env,
+                    placement: start.placement,
+                },
+                &terminal,
+                holder.pid,
+                &meta.control_key,
+            ),
             rows,
             cols,
-            placement: start.placement,
         };
         let pid = match client.start(request) {
             Ok(pid) => pid,
@@ -654,13 +652,13 @@ impl Registry {
             }
         };
         let entry = Entry::new(
+            self,
             &self.place,
             &terminal,
             pid,
             0,
+            holder.revision,
             meta.control_key,
-            &self.waker,
-            &self.watchers,
         )?;
         self.live
             .lock()
@@ -740,7 +738,7 @@ impl Registry {
 
     /// Take up what the holder at `place` lists.
     fn take_up(&self, place: &Place, mut client: Client) -> Result<TakenUp> {
-        client.hello()?;
+        let holder = client.hello()?;
         let listed = client.list()?;
         let mut taken = TakenUp {
             entries: Vec::new(),
@@ -761,7 +759,7 @@ impl Registry {
                 });
                 continue;
             }
-            match self.readopt(place, &terminal, &held) {
+            match self.readopt(place, &terminal, &held, holder.revision) {
                 Ok(entry) => taken.entries.push((terminal, entry)),
                 Err(error) => {
                     tracing::warn!(%error, %terminal, "held terminal could not be hosted again")
@@ -810,7 +808,13 @@ impl Registry {
         }
     }
 
-    fn readopt(&self, place: &Place, terminal: &TerminalId, held: &Held) -> Result<Entry> {
+    fn readopt(
+        &self,
+        place: &Place,
+        terminal: &TerminalId,
+        held: &Held,
+        revision: u32,
+    ) -> Result<Entry> {
         let meta = Meta::read(place, terminal)
             .with_context(|| format!("terminal {terminal} has no readable meta.json"))?;
         self.started
@@ -822,13 +826,13 @@ impl Registry {
             .expect("registry lock poisoned")
             .insert(terminal.clone(), meta.session.clone());
         let mut entry = Entry::new(
+            self,
             place,
             terminal,
             held.pid,
             held.ring_start,
+            revision,
             meta.control_key,
-            &self.waker,
-            &self.watchers,
         )?;
         entry.hosted.take_up(held.rows, held.cols, held.written)?;
         // The screen is rebuilt from the ring, then the program repaints what
@@ -838,6 +842,46 @@ impl Registry {
         });
         Ok(entry)
     }
+}
+
+fn held_launch(
+    mut launch: wire::Launch,
+    terminal: &TerminalId,
+    holder_pid: u32,
+    control_key: &str,
+) -> wire::Launch {
+    // These describe the caller's terminal. The child runs in a held PTY.
+    launch.env.retain(|(name, _)| {
+        ![
+            HELD_ENV,
+            WITHIN_ENV,
+            PARENT_ENV,
+            CONTROL_ENV,
+            STREAM_ENV,
+            "LF_TERMINAL_ID",
+            "LF_TERMINAL_TTY",
+            "LF_SERVER",
+            "LF_SERVER_STATUS",
+            "TERM_PROGRAM",
+            "TERM_PROGRAM_VERSION",
+        ]
+        .contains(&name.as_str())
+    });
+    for (name, default) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
+        match launch.env.iter_mut().rev().find(|(key, _)| key == name) {
+            Some((_, value)) if value.is_empty() => *value = default.into(),
+            None => launch.env.push((name.into(), default.into())),
+            _ => {}
+        }
+    }
+    launch.env.extend([
+        ("TERM_PROGRAM".into(), "ghostty".into()),
+        (HELD_ENV.into(), terminal.to_string()),
+        (WITHIN_ENV.into(), terminal.to_string()),
+        (PARENT_ENV.into(), holder_pid.to_string()),
+        (CONTROL_ENV.into(), control_key.into()),
+    ]);
+    launch
 }
 
 /// Every holder socket in this Machine's private directory, by its place.
@@ -1078,6 +1122,10 @@ fn run(
                         let _ = wake.reply.send(outcome);
                     }
                 }
+                Command::CycleTarget(terminal, reply) => {
+                    let target = terminals.get(&terminal).map(|entry| entry.place.clone());
+                    let _ = reply.send(target);
+                }
                 Command::DirectoryConfirmed(terminal, cwd) => {
                     if let Some(entry) = terminals.get_mut(&terminal) {
                         entry.hosted.confirm_directory(&cwd);
@@ -1249,19 +1297,24 @@ fn run(
 impl Entry {
     /// Host `terminal`, whose child is `pid`, reading its output from byte `at`.
     fn new(
+        registry: &Registry,
         place: &Place,
         terminal: &TerminalId,
         pid: u32,
         at: u64,
+        revision: u32,
         control_key: String,
-        waker: &UnixStream,
-        watchers: &Watchers,
     ) -> Result<Self> {
-        let mut hosted = Hosted::new(terminal.clone(), control_key, waker.try_clone()?, watchers)?;
+        let mut hosted = Hosted::new(
+            terminal.clone(),
+            control_key,
+            registry.waker.try_clone()?,
+            &registry.watchers,
+        )?;
         hosted.keep_in(place.terminal(terminal.as_str()));
         Ok(Self {
             hosted,
-            child: Source::new(place.clone(), terminal.clone(), pid, at),
+            child: Source::new(place.clone(), terminal.clone(), pid, at, revision),
             place: place.clone(),
             nudge: None,
             reported: None,

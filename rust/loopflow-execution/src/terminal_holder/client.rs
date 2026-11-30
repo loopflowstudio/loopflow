@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 
-use super::wire::{self, Answer, Decoder, Held, Request, Start};
+use super::wire::{self, Answer, Decoder, Held, Launch, Request, Start};
 use super::Place;
 
 /// How long one request waits for its answer line.
@@ -131,6 +131,19 @@ impl Client {
             Answer::Started { pid } => Ok(pid),
             Answer::Error { message } => bail!("Holder could not start: {message}"),
             other => bail!("Holder answered start with {other:?}"),
+        }
+    }
+
+    /// Replace the child the caller selected while keeping the PTY.
+    pub fn cycle(mut self, terminal: &str, pid: u32, launch: Launch) -> Result<u32> {
+        match self.request(&Request::Cycle {
+            terminal: terminal.to_owned(),
+            pid,
+            launch,
+        })? {
+            Answer::Started { pid } => Ok(pid),
+            Answer::Error { message } => bail!("Holder could not cycle: {message}"),
+            other => bail!("Holder answered cycle with {other:?}"),
         }
     }
 

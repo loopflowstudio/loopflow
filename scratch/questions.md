@@ -14,6 +14,9 @@ Assumptions taken while nobody was in the conversation; each is reversible.
 - **In-place cycle (2b) over viewer-follow (2a).** Chats force in-place;
   one mechanism for both. Held terminals started before the upgrade keep
   today's paste wake until they next start.
+- **Grace for the outgoing child.** The holder gives SIGTERM three seconds
+  before reporting a failed cycle. The macOS in-place probe took 0.97 s to
+  reap agy 1.5.20.
 - **Idle Antigravity wake restarts `agy`.** In-TUI state not saved with the
   conversation (a shift+tab mode, a `/model` pick) is lost on a wake.
 - **A held terminal with a draft defers the steer** until the next submit,

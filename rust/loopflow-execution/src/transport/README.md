@@ -109,9 +109,9 @@ runs no async runtime and knows nothing about Sessions.
   [recovery pass](../../../loopflow/src/server/README.md#recovery-pass)
   starts the Task work sessions among them again, in the current holder.
 - **Ring.** The newest 2 MiB of raw output per PTY, addressed by absolute
-  byte count since the child started. The holder drains every PTY whether or
+  byte count since the terminal started. The holder drains every PTY whether or
   not a server is connected, so a stopped server never blocks an agent.
-- **Exit.** When a child exits the holder reads what it left on the PTY,
+- **Exit.** At the terminal's final child exit the holder drains its output,
   closes the PTY, and writes `<terminal>/exit.json` (code or signal, final
   byte count) before reporting it. It keeps the ring for readers until the
   server sends `forget`.
@@ -124,12 +124,15 @@ any older holder, and no field has a default:
 |---|---|
 | `hello {revision}` | `welcome {revision, build, pid}`, or `incompatible {revision}` to an older asker |
 | `list` | `terminals [{terminal, request, pid, rows, cols, written, ring_start, exit}]` |
+| `child {terminal}` | `child {pid}` gives the current child |
 | `start {terminal, request, argv, cwd, env, rows, cols}` | `started {pid}`. `env` is complete; nothing is inherited from the holder. Repeating a `terminal` with the same `request` answers the existing child; with another `request` it is an error |
 | `read {terminal, from}` | `reading`, then the connection is that terminal's output as frames |
 | `write {terminal}` | `writing`, then the connection is that terminal's input as raw bytes |
 | `resize {terminal, rows, cols}` | `done`. The foreground program is signalled even when the size is unchanged |
 | `restore {terminal}` | `done`. The PTY returns to the modes it had before its child ran |
 | `forget {terminal}` | `done`. An exited terminal's ring is dropped; a running one is an error |
+| `cycle {terminal, pid, launch}` | `started {pid}` after the holder replaces the named child on its existing PTY |
+| `retire {terminal}` | `done` after the holder cancels a pending cycle and signals the current process group |
 
 When starting a held terminal, the server fills missing or empty `TERM` with
 `xterm-256color` and `COLORTERM` with `truecolor`. Programs launched from
@@ -148,6 +151,14 @@ forwarding its unsent tail; content is never replayed. Older holders leave the
 paste open, so their writers continue without restoring delimiters. Those
 holders keep their original behavior until their conversations end.
 
+Revision 3 adds `child`, `cycle` and `retire`. A cycle sends SIGTERM,
+waits for the child, then reopens the slave device and starts the replacement
+at the current size. A child that stays alive past the grace period keeps
+running and the cycle returns an error. If the replacement cannot start,
+the terminal ends with a failure. The same ring, byte positions and readers
+carry on through a successful cycle. The replacement launcher takes up a
+new AgentProcess attachment and hands off its own exit record.
+
 Output frames are `tag u8 · length u32 BE · payload`:
 
 | Tag | Payload |
@@ -155,10 +166,11 @@ Output frames are `tag u8 · length u32 BE · payload`:
 | `o` | Raw PTY bytes continuing the reader's position |
 | `g` | `{ring_start}`: the ring passed the reader; the stream continues there |
 | `m` | `{raw}`: whether the PTY had line editing off when the following bytes were read. The server tells a provider's screen from its exit text by it |
-| `x` | `{code, signal, at, written}`: the child's exit, last frame of the stream |
+| `c` | `{previous, pid}`: the previous child's exit for a wake and the replacement's PID. Repeated on a new reader's connection |
+| `x` | `{code, signal, at, written}`: the terminal's final exit, last frame of the stream |
 
-There is no signal request. The server signals a child's process group itself
-(same user, pid from `list`).
+For holders on revisions 1 and 2, the server signals the child's process
+group directly when retiring a terminal.
 
 A dropped holder connection says nothing about its agents. The server reads
 again from its last position with backoff; a terminal ends only on an `x`
@@ -558,9 +570,9 @@ scheduled wakeups until Claude reports settlement. Terminal status counts only
 while a view is attached to refresh it; an idle prompt cannot settle an
 unfinished native turn. Headless runs never end for want of views.
 
-Nothing else ends a conversation on its own. Removing, rebuilding or
-replacing its lf executable leaves it running on the build it started with;
-the only endings are the person quitting, Task closure, or an explicit end.
+Removing, rebuilding or replacing a conversation's lf executable leaves it
+running on the build it started with. A person quitting, Task closure and
+explicit termination end the terminal.
 Wave and repository conversations run until their agent quits. `lf resume`
 reopens provider history without starting a turn.
 

@@ -349,6 +349,10 @@ Make the choice; don't leave it as a question.
 **Rust tests:**
 - Unix-socket fixtures use short `/tmp` directories: canonicalizing macOS
   `/var/folders` paths can exceed the socket address limit.
+- On macOS a PTY session leader's exit revokes the existing slave.
+  To replace the child, keep the master and reopen the slave by device path
+  after reaping the leader. Verify the slave path from each child and keep
+  the same viewer open across the replacement.
 - External terminal-host tests use an isolated socket, configuration, state directory
   and process group. Check native identity and command replay separately: stable
   pane IDs do not prove that the same processes survived a host restart.

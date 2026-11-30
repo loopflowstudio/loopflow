@@ -171,7 +171,7 @@ model.
 <!-- architecture-shims:start -->
 | Seam | Current concept | Source and removal boundary |
 | --- | --- | --- |
-| `shim:retired-app-replacement` | Promotion removes the previously shipped app bundle after the current app commits. | [`AppPromotion`](../../rust/loopflow/src/lf/commands/install.rs); remove after the retired bundle name is outside supported installs. |
+| `shim:retired-app-replacement` | An install retires the previous `Concerto.app` before settling the switch. | [`settle_legacy_app`](../../rust/loopflow/src/lf/commands/install.rs); remove after the retired bundle name is outside supported installs. |
 <!-- architecture-shims:end -->
 
 ## Appendix: historical-only vocabulary

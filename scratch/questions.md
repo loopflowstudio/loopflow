@@ -15,9 +15,10 @@ Assumptions taken while nobody was in the conversation; each is reversible.
   one mechanism for both. Pass 3 removes synthetic input at upgrade. A
   holder that predates cycling delivers steers at the next provider boundary
   until the conversation reopens.
-- **Grace for the outgoing child.** The holder gives SIGTERM three seconds
-  before reporting a failed cycle. The macOS in-place probe took 0.97 s to
-  reap agy 1.5.20.
+- **Grace for the outgoing child.** Ten seconds for the holder's cycle reply.
+  A later clean exit is recorded as a failure so recovery can start the
+  conversation. A chat still opens the replacement when its child exits.
+  The macOS in-place probe took 0.97 s to reap agy 1.5.20.
 - **Idle Antigravity wake restarts `agy`.** In-TUI state not saved with the
   conversation (a shift+tab mode, a `/model` pick) is lost on a wake.
 - **A held terminal with a draft defers the steer** until the next submit,

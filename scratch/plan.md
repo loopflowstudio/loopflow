@@ -405,26 +405,7 @@ review of HEAD found:
 3. **Held Antigravity wakes and inline steers implemented** in `5ac73e504`. [Results](agy-probe.md#held-work-session-acceptance).
 4. **Direct steers wake live chats on all five harnesses** in `1258536a62`. [Results](agy-probe.md#direct-chat-acceptance).
 5. **CLI, server and Desktop report each Session's steer delivery** in `291dcafeb3`. [Results](agy-probe.md#receipt-acceptance).
-6. **Next: a cycle that sent SIGTERM finishes, and every wait says why.**
-   - Holder: once SIGTERM is sent the cycle is committed. Keep the pending
-     cycle past the grace (raise it to 10 s for the server's answer) and
-     remember the signalled PID; if the server already got its failure
-     answer, that PID's exit records a non-zero code, never 0, so
-     `quit_by_person` cannot read it as a quit. `ChatWake`: when the child
-     it signalled exits after the deadline, still start the replacement
-     unless the person pressed Ctrl+C. Tests: a fixture child that exits 0
-     after the grace gets a non-zero exit (holder) and a started
-     replacement (chat). Break either and the test fails.
-   - One readiness predicate on `SteerDeliveryContext` feeds receipts and
-     `SessionSteerPage.waiting` (wire fixture + Rust/Swift fixture tests);
-     offline is the fallback when no server answers; `Unavailable` gets an
-     idle-needs-reopen sentence. Delete `draft_wait`,
-     `ServerOperation::SessionSteersWaiting` and its Swift case.
-   - Plain words in each delivery sentence; 3+ Sessions summarize by state.
-     Update `docs/sessions.md`, `docs/work.md`, `docs/agent-api.md` where they
-     quote the old sentences or the draft-only reason.
-   It teaches whether one predicate covers every hold without a per-harness
-   branch.
+6. **Late Antigravity exits recover and waiting steers say why** in `c1661d7df` and `895cb6a29`. [Results](agy-probe.md#late-exits-and-waiting-reasons).
 
 A chat's turn reports are best-effort. When a Stop could not reach the
 server, its receipt has no stored idle reading for that turn.

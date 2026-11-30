@@ -1,31 +1,37 @@
-at: 291dcafeb33a9d12ba472c5eb301be1fafb5351a
+at: 895cb6a29ce28e6384c5973202acd5aeaf1bd5c5
 first:
   - path: docs/sessions.md
-    why: Steering outcomes for chats and work sessions
+    why: What steering shows and when a Session wakes
   - path: scratch/agy-probe.md
-    why: Real terminal wake timings and transcript checks
+    why: Real terminal results and late-exit fixture results
   - path: rust/loopflow-execution/src/engine/steer.rs
-    why: Shared receipt and what each Session can do
+    why: One readiness reading for receipts and pending steers
   - path: rust/loopflow-storage/src/sqlite/steers.rs
-    why: Indexed recipient reads and which steers name chats
+    why: Indexed recipient and pending-steer reads
+  - path: rust/loopflow-execution/src/machine/wire.rs
+    why: Session page and receipt operations
   - path: rust/loopflow/src/server/wake.rs
-    why: Choose a wake and send the steer
+    why: How the server wakes an idle Session
   - path: rust/loopflow/src/lf/commands/session.rs
-    why: CLI receipt and pending-draft text
-  - path: rust/loopflow-execution/src/harness/codex.rs
-    why: Every native client joins its private app-server
-  - path: rust/loopflow-execution/src/harness/native_session.rs
-    why: Replace an Antigravity chat child in place
+    why: CLI receipts and pending reasons with offline reads
   - path: rust/loopflow-execution/src/terminal_holder.rs
-    why: Replace a held child with viewers attached
+    why: Held child replacement and recovery after a timeout
+  - path: rust/loopflow-execution/src/harness/native_session.rs
+    why: Antigravity chat replacement in the same invocation
   - path: rust/loopflow-execution/src/harness/antigravity.rs
-    why: Wake socket, opening input and inline hook replies
+    why: Antigravity wake socket and inline hook input
+  - path: rust/loopflow-execution/src/harness/codex.rs
+    why: Private app-server for every Codex native client
   - path: rust/loopflow/src/lf/commands/context.rs
-    why: Report turns and confirm Antigravity delivery
+    why: Turn reports and Antigravity delivery confirmation
   - path: rust/loopflow-definitions/src/builtins/page/runtime.js
-    why: Review-page receipt displayed in Desktop and browser
+    why: Steer receipts on the review page
   - path: rust/loopflow/tests/session_launch_contract.rs
-    why: CLI proof of the Antigravity wake
+    why: CLI coverage of held and chat Antigravity wakes
+  - path: swift/Loopflow/Services/ServerProtocol.swift
+    why: Swift decoding of the Session's steer page
 hide:
+  - path: tests/fixtures/dto/server_schema.json
+    why: Generated from the Rust wire definitions
   - path: scratch/concept-review.page.html
     why: Source for the compiled concept review

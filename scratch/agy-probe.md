@@ -110,3 +110,24 @@ Twenty-five focused Rust checks passed, including the receipt schema,
 indexed reads, draft hold, the two five-harness wake contracts, and the
 held and chat Antigravity CLI fixtures. Twenty-six headless Swift checks
 passed, including Desktop's review-page receipt and server protocol fixtures.
+
+## Late exits and waiting reasons
+
+Twenty-nine focused Rust checks and 78 Swift DTO and protocol checks
+passed. The holder fixture released a child to exit with status zero
+after the cycle timeout. The existing reader got exit status 1. The chat
+fixture released its child after the recorded timeout and saw the same
+invocation reopen the conversation and deliver the steer. The unviewed
+work-session fixture also answered in the same terminal.
+
+Real Antigravity 1.5.20 woke in the same chat terminal and conversation,
+with recorded delivery and the unsent draft absent from the new composer
+and transcript. The run took 14.20 s including the draft check. Two new
+real work-session probes did not reach their first idle turn within 25 s
+and 30 s. The second still showed the initial Task status turn, before the
+probe would send a steer. The earlier real work-session readings are above.
+
+On a private store with 10,000 historical Sessions and 3,000 unrelated
+steers, five offline CLI page reads had a median of 83 ms. The SQLite
+plan test found indexed reads with both cold planning and the recorded
+Machine statistics.

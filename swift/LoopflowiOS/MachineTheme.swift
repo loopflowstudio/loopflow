@@ -1,6 +1,7 @@
 import Foundation
 import Loopflow
 import Observation
+import LoopflowMobile
 
 /// The paired Machine's `theme:`, as the phone last read it. Each Machine's last answer is kept
 /// so launch draws it before the Machine answers again; before any Machine, Loopflow's own pair.

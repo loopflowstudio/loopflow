@@ -4,21 +4,22 @@ import Loopflow
 /// One control connection to the Machine while the app is in use, opened on
 /// first use and reopened after a loss; terminals get connections of their own.
 @MainActor
-final class RemoteMobileClient: MobileTaskCreationClient {
-    let savedMachine: SavedMachine
+public final class RemoteMobileClient: MobileTaskCreationClient {
+    public let savedMachine: SavedMachine
     /// Where its control connections open.
     private let endpoint: ServerEndpoint
     private var opening: Task<ServerLink, any Error>?
 
-    /// How long a request may wait for its answer.
-    static let requestDeadline = Duration.seconds(15)
+    public convenience init(savedMachine: SavedMachine) {
+        self.init(savedMachine: savedMachine, endpoint: .machine(savedMachine.endpoint))
+    }
 
     init(savedMachine: SavedMachine, endpoint: ServerEndpoint) {
         self.savedMachine = savedMachine
         self.endpoint = endpoint
     }
 
-    static func connect(endpoint: URL, replacing: SavedMachine? = nil) async throws -> SavedMachine {
+    public static func connect(endpoint: URL, replacing: SavedMachine? = nil) async throws -> SavedMachine {
         let link = try await ServerLink.open(.machine(endpoint))
         let machineID: String
         do { machineID = try identity(link.welcome) } catch { await link.close(); throw error }
@@ -27,39 +28,38 @@ final class RemoteMobileClient: MobileTaskCreationClient {
             throw RegistryQueryError("This address belongs to a different Machine. Scan the code from your original Machine’s Mobile settings.")
         }
         try Task.checkCancellation()
-        let saved = SavedMachine(endpoint: endpoint, machineID: machineID)
-        try MachineKeychain.save(saved)
-        return saved
+        return SavedMachine(endpoint: endpoint, machineID: machineID)
     }
 
-
     /// Creations saved before their first send, for this Machine.
-    private lazy var journal: CreationSubmissions = {
+    private lazy var journal = creationJournal()
+
+    private func creationJournal() -> CreationSubmissions {
         let directory = URL.applicationSupportDirectory.appending(path: "submissions-\(savedMachine.machineID)")
         let machineID = savedMachine.machineID
         return CreationSubmissions(directory: directory, machine: { machineID }, lookup: { [self] id, task in
-            try await connection().read(.creationGet(requestID: id, task: task), deadline: Self.requestDeadline)
+            try await connection().read(.creationGet(requestID: id, task: task), deadline: ServerLink.readDeadline)
         }, send: { [self] payload in
             let creation = try JSONDecoder().decode(JSONValue.self, from: payload)
-            return String(decoding: try await connection().request(.submittedCreation(creation), deadline: Self.requestDeadline).bytes,
+            return String(decoding: try await connection().request(.submittedCreation(creation)).bytes,
                           as: UTF8.self)
         })
-    }()
+    }
 
     /// The Machine's typed reads and writes, as Desktop makes them.
-    var query: RegistryQuery {
-        RegistryQuery.served(deadline: Self.requestDeadline) { [self] in try await connection() }
+    public var query: RegistryQuery {
+        RegistryQuery.served(readDeadline: ServerLink.readDeadline) { [self] in try await connection() }
     }
 
     /// Every repository's Tasks matching `expression`, kept current.
-    func observeTasks(expression: String, saved: SavedReadings, subscription: String) -> RemoteTaskObservation {
+    public func observeTasks(expression: String, saved: SavedReadings, subscription: String) -> RemoteTaskObservation {
         RemoteTaskObservation(query: .viewSelect(expression: expression), saved: saved, subscription: subscription) { [self] in
             try await connection()
         }
     }
 
     /// One Task as `lf task show` reads it, kept current: each update is a whole reading as sent.
-    func observeTask(issue: String) -> ServerWatch<RawJSON> {
+    public func observeTask(issue: String) -> ServerWatch<RawJSON> {
         // The Machine finds a Task by its ID from any directory, as Desktop asks.
         ServerLink.subscribe(.taskGet(directory: "/", issue: issue), connect: { [self] in try await connection() }, map: { update in
             guard case .reading(let frame) = update else { return nil }
@@ -68,12 +68,12 @@ final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// The Machine's Waves that are still in use.
-    func waves() async throws -> [Wave] {
+    public func waves() async throws -> [Wave] {
         try await query.allWaves().filter { $0.status != .abandoned }
     }
 
     /// The Machine's `theme:` text; nil when it names none.
-    func themeChoice() async throws -> String? {
+    public func themeChoice() async throws -> String? {
         try await request(.config(.configTheme(value: nil))).decode(ConfigurationFileValue.self).text
     }
 
@@ -81,7 +81,7 @@ final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// The Session the Task opens on: its saved primary, read from the Machine
     /// that runs the Task. Nil before it has one.
-    func primarySession(task: String) async throws -> String? {
+    public func primarySession(task: String) async throws -> String? {
         try await query.taskDetail(issue: task).currentSession?.id
     }
 
@@ -134,7 +134,7 @@ final class RemoteMobileClient: MobileTaskCreationClient {
         })
     }
 
-    func creationContext() async throws -> MobileCreationContext {
+    public func creationContext() async throws -> MobileCreationContext {
         let portfolio = try await query.portfolio()
         if let error = portfolio.error { throw RegistryQueryError(error) }
         let machineID = savedMachine.machineID
@@ -143,7 +143,7 @@ final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// Saved before it is sent, then sent once; the answer names the Task and
     /// its conversation, so opening it reads nothing more.
-    func startTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskStart {
+    public func startTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskStart {
         try verifySubmission(submission)
         let id = submission.id.uuidString.lowercased()
         let answer = try await journal.submit(taskCreate(submission, requestID: id), requestID: id)
@@ -153,7 +153,7 @@ final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// A saved request asks the Machine first and resends the same payload
     /// only when the Machine says to continue.
-    func recoverTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskOutcome {
+    public func recoverTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskOutcome {
         try verifySubmission(submission)
         let id = submission.id.uuidString.lowercased()
         let record = try await journal.record(taskCreate(submission, requestID: id), requestID: id)
@@ -178,11 +178,11 @@ final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// The created Task is on screen: its saved creation is done.
-    func taskPresented(_ submission: MobileTaskSubmission) async throws {
+    public func taskPresented(_ submission: MobileTaskSubmission) async throws {
         try await journal.presented(submission.id.uuidString.lowercased())
     }
 
-    func createdTask(_ submission: MobileTaskSubmission, taskID: String) async throws -> MobileTask {
+    public func createdTask(_ submission: MobileTaskSubmission, taskID: String) async throws -> MobileTask {
         try verifySubmission(submission)
         guard let task = try await task(id: taskID, directory: submission.directory) else {
             throw RegistryQueryError("The Task was created, but its workspace is not available yet. Try Open Task again.")
@@ -234,16 +234,12 @@ final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// A Task change under its request ID; a repeat after a lost answer runs nothing.
-    func change(_ change: ServedWrite, requestID: String) async throws -> Revisions? {
+    public func change(_ change: ServedWrite, requestID: String) async throws -> Revisions? {
         try await connection().write(change, requestID: requestID).revisions
     }
 
     private func request(_ operation: ServerOperation) async throws -> RawJSON {
-        try await connection().request(operation, deadline: Self.requestDeadline)
-    }
-
-    private func read(_ query: ServedRead) async throws -> RawJSON {
-        try await request(.read(query))
+        try await connection().request(operation, deadline: ServerLink.readDeadline)
     }
 
     private func decode<T: Decodable>(_ type: T.Type, _ value: RawJSON) throws -> T {

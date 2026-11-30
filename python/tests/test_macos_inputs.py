@@ -26,6 +26,7 @@ def test_rust_only_change_runs_no_macos_job() -> None:
     "path",
     [
         "swift/LoopflowMac/WorkModel.swift",
+        "swift/LoopflowMobile/RemoteMobileClient.swift",
         "swift/LoopflowiOS/MobileClient.swift",
         "swift/project.yml",
         "swift/GhosttyKitPatches/a",

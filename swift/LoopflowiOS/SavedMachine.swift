@@ -1,6 +1,7 @@
 import Foundation
 import Loopflow
 import Security
+import LoopflowMobile
 
 @MainActor
 enum MachineKeychain {

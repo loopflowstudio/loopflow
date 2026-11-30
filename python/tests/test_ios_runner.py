@@ -44,6 +44,7 @@ def test_failed_native_test_removes_only_its_disposable_device(monkeypatch):
 
     def run(command, **options):
         assert "LF_HOME" not in options["env"]
+        assert command[0] in {"swift", "xcodegen", "xcrun", "xcodebuild"}
         output = ""
         if command[0] == "xcodebuild":
             assert devices == {"personal-phone", "test-phone"}

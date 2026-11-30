@@ -45,6 +45,17 @@ targets:
         INFOPLIST_FILE: Loopflow/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.loopflow.framework
         DEFINES_MODULE: YES
+  LoopflowMobile:
+    type: framework
+    supportedDestinations: [macOS, iOS]
+    sources: [LoopflowMobile]
+    dependencies:
+      - target: Loopflow
+        embed: false
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.loopflow.mobile.framework
   LoopflowMac:
     type: application
     platform: macOS
@@ -122,6 +133,8 @@ targets:
       - path: LoopflowTests
     dependencies:
       - target: LoopflowMac
+      - target: LoopflowMobile
+        embed: true
       - package: ViewInspector
     settings:
       base:

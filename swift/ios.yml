@@ -20,6 +20,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: Loopflow
+      - target: LoopflowMobile
       # Package.swift's GhosttyKit pin; `swift package resolve` downloads it.
       - framework: .build/artifacts/swift/GhosttyKit/GhosttyKit.xcframework
         embed: false
@@ -60,6 +61,8 @@ targets:
         buildPhase: resources
     dependencies:
       - target: LoopflowiOS
+      - target: LoopflowMobile
+        embed: false
       - package: ViewInspector
     settings:
       base:

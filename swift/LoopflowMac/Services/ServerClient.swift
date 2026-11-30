@@ -7,13 +7,9 @@ import Synchronization
 /// Shared Work operations use the server over one connection per location;
 /// service errors remain visible.
 enum ServerClient {
-    /// How long a read may go unanswered. A read has no effect to lose, so it
-    /// can give up; writes wait, because their outcome would become unknown.
-    static let readDeadline = Duration.seconds(60)
-
     /// Read from the link selected for this location.
     static func read(_ query: ServedRead, location: ServerLocation = .shared,
-                     deadline: Duration = readDeadline) async throws -> ReadOutput {
+                     deadline: Duration = ServerLink.readDeadline) async throws -> ReadOutput {
         try Task.checkCancellation()
         let link = try await links.link(for: location)
         return try await link.read(query, deadline: deadline)
@@ -236,7 +232,7 @@ extension ServerEndpoint {
 
 /// Newline-delimited messages over a same-account Unix socket. One queue reads,
 /// one writes; blocking calls never run on the caller's executor.
-private final class UnixSocketCarrier: ServerCarrier, @unchecked Sendable {
+final class UnixSocketCarrier: ServerCarrier, @unchecked Sendable {
     private let fd: Int32
     private let reads = DispatchQueue(label: "loopflow.server.read")
     private let writes = DispatchQueue(label: "loopflow.server.write")
@@ -275,7 +271,7 @@ private final class UnixSocketCarrier: ServerCarrier, @unchecked Sendable {
     /// Wakes a blocked read; the descriptor closes once nothing uses it.
     func close() async { Darwin.shutdown(fd, SHUT_RDWR) }
 
-    private static func write(_ fd: Int32, _ bytes: Data) throws {
+    static func write(_ fd: Int32, _ bytes: Data) throws {
         try bytes.withUnsafeBytes { buffer in
             var offset = 0
             while offset < buffer.count {
@@ -288,7 +284,7 @@ private final class UnixSocketCarrier: ServerCarrier, @unchecked Sendable {
     }
 
     /// A same-account peer; the socket's directory is private.
-    private static func connect(_ path: String) throws -> Int32 {
+    static func connect(_ path: String) throws -> Int32 {
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else {

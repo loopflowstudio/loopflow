@@ -2,12 +2,12 @@
 
 <p><strong>Area reviewed:</strong> Steering, waking, and reporting delivery for interactive Sessions across all five harnesses (Antigravity, Claude, Codex, OpenCode, Pi) and both interactive launch kinds (work sessions and chats) — covering held-terminal cycling, direct chat wakes, reopened-session steer intake, and the delivery status reported by <code>lf steer</code> and <code>lf session steers</code>.</p>
 
-<p><strong>Why this area:</strong> Six implementation passes are built and committed on this branch at <code>080ee23ba9</code> against base <code>b41658a271</code>. The previous review (<code>b266ad6d24</code>) is superseded: Pass 6 unified <code>lf steer</code> and <code>lf session steers</code> onto one <code>SteerDeliveryContext::state</code> predicate (replacing <code>session.steers.waiting</code> / <code>draft_wait</code> with <code>SessionSteerPage.waiting</code> in plain text and <code>--json</code>), summarized multi-Session receipts for 3+ Sessions, tightened receipt wording, and kept Antigravity cycles committed past <code>CYCLE_GRACE</code>. This review evaluates the whole area as it stands at <code>HEAD</code>.</p>
+<p><strong>Why this area:</strong> Seven implementation passes are built and committed on this branch at <code>c01f8abb99</code> against base <code>b41658a271</code>. The previous review (<code>92ff2ca4b9</code>) is superseded: Pass 7 (<code>b066894e7e</code>) fixed benign cycle-race poisoning via <code>CycleSkipped</code> + <code>release_launch_steers</code>, cleared <code>start_failure</code> on <code>record_woken</code> and finished live turns, kept <code>terminal_holder</code> replacements armed past <code>CYCLE_GRACE</code> with a 20&nbsp;s <code>SIGKILL</code> escalation, aligned <code>SessionSteerPage.pending</code> with <code>delivered_at IS NULL</code> so mid-wake lists report <code>"is picking it up"</code>, and restored the finished-batch receipt. This review evaluates the whole area as it stands at <code>HEAD</code>.</p>
 
 <p><strong>Built and committed vs. open:</strong></p>
 <ul>
-  <li><strong>Built &amp; committed:</strong> In-place held-terminal cycling (<code>57ab143bf7</code>); Antigravity idle wakes via <code>-i</code>, inline mid-turn <code>PreInvocation</code> steers covering LOO-1103, <code>fullyIdle</code> → <code>open_tools</code>, and post-<code>Stop</code> editing-key draft protection (<code>5ac73e504c</code>); five-harness direct chat wakes including Codex’s private app-server and Antigravity’s <code>ChatWake</code> parent loop (<code>1258536a62</code>); unified <code>SteerReceipt</code> across <code>task.steer</code> and <code>session.steer</code> (<code>291dcafeb3</code>); 10&nbsp;s committed cycle grace (<code>c1661d7df4</code>) and unified <code>SessionSteerPage.waiting</code>, multi-Session summary counts, and plain-language wording (<code>895cb6a29c</code>).</li>
-  <li><strong>Still open:</strong> Three defects remaining in the built code (sticky <code>start_failure</code> poisoning live Antigravity receipts, a post-timeout keyboard freeze &amp; terminal kill in <code>terminal_holder</code>, and a <code>0 pending</code> / <code>&lt;id&gt; pending</code> contradiction in <code>lf session steers</code> while a wake is in flight), one unconfirmed product trade-off (Antigravity chats losing unsent drafts on wake), and one deferred cleanup (unifying reopened-session steer intake across harnesses).</li>
+  <li><strong>Built &amp; committed:</strong> In-place held-terminal cycling (<code>57ab143bf7</code>); Antigravity idle wakes via <code>-i</code>, inline mid-turn <code>PreInvocation</code> steers covering LOO-1103, <code>fullyIdle</code> → <code>open_tools</code>, and post-<code>Stop</code> editing-key draft protection (<code>5ac73e504c</code>); five-harness direct chat wakes including Codex’s private app-server and Antigravity’s <code>ChatWake</code> parent loop (<code>1258536a62</code>); unified <code>SteerReceipt</code> across <code>task.steer</code> and <code>session.steer</code> (<code>291dcafeb3</code>); unified <code>SessionSteerPage.waiting</code>, multi-Session counts, and plain-language wording (<code>895cb6a29c</code>); committed held-cycle <code>SIGKILL</code> recovery, <code>CycleSkipped</code> claim release, active-claim pending counts, and finished-batch receipts (<code>b066894e7e</code>).</li>
+  <li><strong>Still open:</strong> Three defects remaining in the built code (a 15&nbsp;s claim lease vs. 20&nbsp;s committed cycle window + <code>UPDATE</code>-only delivery confirmation that causes duplicate delivery on slow held wakes; an undisarmed timeout in Antigravity <code>ChatWake</code> that wedges future wakes and hijacks a later <code>/exit</code>; and raw <code>Waiting for a harness: </code> prefixes plus un-cleared <code>start_failure</code> on late held replacements), two product choices to confirm (Antigravity chat draft loss and wedged-chat timeout behavior), and one deferred cleanup (unifying reopened-session steer intake across harnesses).</li>
 </ul>
 
 <h2>Domain concepts vs. code concepts (at <code>HEAD</code>)</h2>
@@ -16,167 +16,169 @@
   <thead>
     <tr>
       <th>Domain concept (person)</th>
-      <th>Code concept (at <code>080ee23ba9</code>)</th>
+      <th>Code concept (at <code>c01f8abb99</code>)</th>
       <th>Aligned?</th>
       <th>What is wrong</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td><strong>Send direction (<code>lf steer</code>)</strong> — tell me honestly whether each conversation will read this now, wake up, or wait</td>
-      <td><code>SteerReceipt</code> + <code>SteerDeliveryContext::state</code> (<a href="#" data-path="rust/loopflow-execution/src/engine/steer.rs">engine/steer.rs</a>), reading <code>agent_sessions.start_failure</code> and <code>CycleReadiness</code></td>
+      <td><strong>Wake an idle held work session</strong> — deliver steers, comments, and settled Graph runs visibly, once, without typing into the TUI or breaking viewers</td>
+      <td><code>IdleReach::{Codex, Inbox, Terminal}</code> + <code>terminal_holder::PendingCycle</code> (20&nbsp;s) + <code>claim_launch</code> (15&nbsp;s) + <code>release_launch_steers</code> + <code>deliver_session_steers</code> (<a href="#" data-path="rust/loopflow-execution/src/terminal_holder.rs">terminal_holder.rs</a>, <a href="#" data-path="rust/loopflow-storage/src/sqlite/steers.rs">sqlite/steers.rs</a>)</td>
       <td><strong>No</strong></td>
-      <td><code>start_failure</code> (meant for a stopped Session that could not launch) is overloaded for live Antigravity wake-cycle errors — including transient races like <code>"terminal still has input"</code> — and is never cleared when a held cycle succeeds or a live turn finishes. One transient race permanently makes every future <code>lf steer</code> and <code>lf session steers</code> on that live Session claim <code>could not start for the steer (…)</code>. Also, steering a finished batch regressed to <code>"will read it the next time it runs"</code> though a batch can never run again.</td>
+      <td>Normal wakes, draft protection, mid-turn inline steers, and <code>SIGKILL</code> recovery work. On a slow exit (&gt;15&nbsp;s, before the 20&nbsp;s <code>SIGKILL</code>), two clocks disagree: <code>CLAIM_SECS</code> (15&nbsp;s) lapses while <code>PendingCycle</code> is still armed. A retry re-claims the armed steer, gets <code>CycleSkipped</code>, and runs <code>release_launch_steers</code>, which <em>deletes</em> its <code>steer_delivered</code> row. When the replacement opens at 20&nbsp;s with <code>-i &lt;steer&gt;</code>, <code>deliver_session_steers</code> runs an <code>UPDATE</code> that matches 0 rows, and the very next line injects the exact same steer a second time on the same turn.</td>
+    </tr>
+    <tr>
+      <td><strong>Wake an idle chat on direct steer</strong> — <code>lf steer &lt;session&gt;</code> wakes an open bare <code>lf</code> terminal without trapping the person’s terminal</td>
+      <td><code>LaunchKind::Chat</code> reports turns; Claude/Codex/OpenCode/Pi reuse their work-session reach; Antigravity adds a second cycling loop (<code>IdleReach::AntigravityChat</code> + <code>ChatWake</code> in <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>)</td>
+      <td><strong>No</strong></td>
+      <td>Two divergences from held terminals. First, Pass 7 added a 20&nbsp;s <code>SIGKILL</code> deadline to <code>terminal_holder</code>, but <code>ChatWake</code> still has no post-timeout exit or disarm: if <code>agy</code> ignores <code>SIGTERM</code>, <code>replacement</code> stays <code>Some</code> forever — blocking every later wake (hanging the server’s watcher 15&nbsp;s per attempt) and hijacking the person’s later <code>/exit</code> (exit&nbsp;0) by respawning <code>agy</code> with an hours-old steer. Second, bare chats cannot detect keystrokes, so restarting <code>agy</code> discards unsent drafts (unconfirmed choice — Question&nbsp;1).</td>
+    </tr>
+    <tr>
+      <td><strong>Send direction (<code>lf steer</code>)</strong> — tell me honestly whether each conversation will read this now, wake up, or wait</td>
+      <td><code>SteerReceipt</code> + <code>SteerDeliveryContext::state</code> (<a href="#" data-path="rust/loopflow-execution/src/engine/steer.rs">engine/steer.rs</a>), reading <code>steer_recipients</code>, <code>CycleReadiness</code>, and <code>agent_sessions.start_failure</code></td>
+      <td><strong>No</strong></td>
+      <td>Mostly aligned after Pass 7 (benign cycle races no longer poison live sessions; finished batches report accurately). Remaining leaks: <code>Delivery::StartFailed</code> forgets <code>ops::recovery::start_failure_reason</code>, printing the raw storage prefix <code>Waiting for a harness: </code>; a late held replacement (11–20&nbsp;s) never clears <code>start_failure</code> until its turn ends (unlike <code>ChatWake</code>, which clears at spawn); and between 15&nbsp;s and 20&nbsp;s of a committed wake, the receipt flips to <code>could not start for the steer (Holder could not cycle: …)</code> even while the holder is still committed to respawn.</td>
     </tr>
     <tr>
       <td><strong>Inspect pending steers (<code>lf session steers</code>)</strong> — show what hasn’t been read yet and why</td>
       <td><code>SessionSteerPage</code> (<code>items</code>, <code>pending</code>, <code>waiting</code>) via <code>ServerOperation::SessionSteers</code> → <code>SteerDeliveryContext::page</code> (<a href="#" data-path="rust/loopflow-storage/src/sqlite/steers.rs">sqlite/steers.rs</a>)</td>
-      <td><strong>No</strong></td>
-      <td>One word, two definitions. Each row in <code>items</code> is <code>pending</code> whenever <code>delivered_at IS NULL</code>, while <code>pending</code> count uses <code>unread()</code> (which excludes steers with an active 15&nbsp;s claim). During the 6–10&nbsp;s Antigravity wake cycle, <code>lf session steers</code> prints <code>0 pending</code> directly above <code>&lt;id&gt; pending</code>, drops <code>waiting</code> to <code>null</code>, and can never show <code>Delivery::Claimed</code> (<code>"is picking it up"</code>).</td>
-    </tr>
-    <tr>
-      <td><strong>Wake an idle held work session</strong> — deliver steers, comments, and settled Graph runs visibly without typing into the TUI or breaking viewers</td>
-      <td><code>IdleReach::{Codex, Inbox, Terminal}</code> + <code>terminal_holder::cycle</code> + <code>PreInvocation</code> <code>userMessage</code> + <code>Hosted.draft</code> (<a href="#" data-path="rust/loopflow-execution/src/terminal_holder.rs">terminal_holder.rs</a>)</td>
-      <td><strong>No</strong></td>
-      <td>Normal wakes, draft holds, and background-work waits align cleanly. On a <code>CYCLE_GRACE</code> (10&nbsp;s) timeout, however, <code>cancel_replacement</code> clears <code>cycle.replacement</code> while keeping <code>terminal.cycling = Some(…)</code>: <code>forward_input</code> and <code>poll</code> gate on <code>terminal.cycling.is_none()</code>, so a child that survives <code>SIGTERM</code> has its <strong>keyboard permanently frozen</strong> (even <code>Ctrl+C</code> never reaches it). And a late exit at 11&nbsp;s closes the PTY with exit <code>1</code>, kicking viewers out and killing Wave/repo sessions (which do not auto-recover).</td>
-    </tr>
-    <tr>
-      <td><strong>Wake an idle chat on direct steer</strong> — <code>lf steer &lt;session&gt;</code> wakes an open bare <code>lf</code> terminal</td>
-      <td><code>LaunchKind::Chat</code> reports turns; Claude/Codex/OpenCode/Pi reuse their work-session reach; Antigravity adds a second cycling loop (<code>IdleReach::AntigravityChat</code> + <code>ChatWake</code> in <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>)</td>
-      <td><strong>No</strong></td>
-      <td>Antigravity’s two cycling engines diverge in both draft behavior and timeout recovery. <code>ChatWake</code> handles late exits cleanly (drops only <code>reply</code> at 10&nbsp;s and still spawns the replacement), but because bare chats stay out of a holder, <code>lf</code> cannot observe keystrokes and restarting <code>agy</code> silently discards any unsent draft (unconfirmed product choice — see Question 1).</td>
+      <td><strong>Yes</strong></td>
+      <td><code>pending</code> and <code>items</code> now agree on <code>delivered_at IS NULL</code>, and <code>waiting</code> reports <code>"is picking it up"</code> while claimed, draft holds, and finished batches. Fixing Findings 1 and 3 removes the remaining 15–20&nbsp;s claim lapse and raw <code>Waiting for a harness:</code> prefix in <code>waiting</code>.</td>
     </tr>
     <tr>
       <td><strong>Reopen a stopped conversation with waiting steers</strong> — run saved steers as the opening turn without losing them if launch fails</td>
       <td>Three paths in <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>: Antigravity work sessions use <code>claim_launch</code>; Codex work sessions use <code>report_first_boundary</code> → <code>wake_idle</code>; Claude/OpenCode/Pi and all chats still use <code>take_steers_to_start</code></td>
       <td><strong>No</strong></td>
-      <td>One domain action has three code paths, two renderers, and hardcoded <code>HarnessKind::Antigravity</code> (<code>native_session.rs:148</code>) and <code>LaunchKind::Chat</code> (<code>codex.rs:1209</code>) checks. <code>take_steers_to_start</code> stamps <code>delivered_at</code> before spawn (dropping steers on failed launch) and loses observation framing. Also, <code>LF_BARE_STEER</code> now means <em>Batch only</em> despite its name. Deferred follow-up.</td>
+      <td>One domain action has three code paths, two renderers, and hardcoded <code>HarnessKind::Antigravity</code> (<code>native_session.rs:148</code>) and <code>LaunchKind::Chat</code> (<code>codex.rs:1209</code>) branches. <code>take_steers_to_start</code> stamps <code>delivered_at</code> before spawn (dropping steers on failed launch) and loses observation framing. <code>LF_BARE_STEER</code> now means <em>Batch only</em>. Deferred follow-up.</td>
     </tr>
     <tr>
       <td><strong>Crash recovery vs. wake cycle vs. user quit</strong> — a server wake never disarms recovery or trips crash backoff</td>
-      <td>Held-terminal cycle keeps the PTY open on normal swap; late/failed cycle forces exit <code>1</code> so <code>quit_by_person(0)</code> never triggers</td>
-      <td><strong>Yes</strong> (with f2)</td>
-      <td>A late exit no longer settles as exit <code>0</code> (user quit). Fixing f2 lets late exits keep the terminal alive in place instead of forcing a recovery restart.</td>
+      <td>Held-terminal <code>PendingCycle</code> keeps the PTY open across normal swaps, late exits, and 20&nbsp;s <code>SIGKILL</code>; if respawn fails, forces exit&nbsp;<code>1</code> so <code>quit_by_person(0)</code> never triggers</td>
+      <td><strong>Yes</strong></td>
+      <td>Normal swaps, late exits, and wedged-child kills preserve viewers and Wave/repo panes without firing <code>quit_by_person</code> or tripping crash backoff.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: overloading <code>start_failure</code> for live wake-cycle errors poisons healthy Sessions</h2>
+<h2>Biggest mismatch: a 15&nbsp;s claim lease under a 20&nbsp;s committed wake deletes the delivery row and double-delivers the steer</h2>
 
-<p><code>agent_sessions.start_failure</code> represents one recovery fact: why a <em>stopped</em> Session could not launch (missing binary, no login, out of PTYs), cleared the next time a start succeeds. Pass 6 began writing live held-terminal cycle errors into that same column and let it override live readiness in <code>SteerDeliveryContext::state</code> — without separating transient live holds from launch failures or clearing it when the live Session keeps working.</p>
+<p>Pass 7 gave held Antigravity wakes a committed 20&nbsp;s lifecycle (<code>2 * CYCLE_GRACE</code>: reply error at 10&nbsp;s, <code>SIGKILL</code> + respawn at 20&nbsp;s) and added <code>release_launch_steers</code> (<code>DELETE FROM steer_delivered</code>) so skipped cycles free their claims. Together with <code>CLAIM_SECS = 15</code> and an <code>UPDATE</code>-only <code>deliver_session_steers</code>, the two lifecycles collide on any wake that runs past 15&nbsp;s:</p>
 
 <ol>
-  <li>An Antigravity work session is idle. A steer arrives. Between <code>cycle_readiness</code> (<a href="#" data-path="rust/loopflow/src/server/wake.rs">wake.rs</a>) and <code>holder.cycle</code> (<a href="#" data-path="rust/loopflow-execution/src/terminal_holder.rs">terminal_holder.rs</a>), the person starts typing.</li>
-  <li>The holder rejects the cycle with <code>Err("terminal still has input")</code>. <code>wake::cycle</code> writes <code>"terminal still has input"</code> into <code>agent_sessions.start_failure</code>.</li>
-  <li>The person submits their draft and the turn completes (<code>record_native_turn</code> resets <code>starts_since_turn</code> and <code>last_started_at</code>, but leaves <code>start_failure</code> untouched). Later, a subsequent wake cycle succeeds (<code>wake::cycle</code> calls <code>record_woken</code>, and also leaves <code>start_failure</code> untouched).</li>
-  <li>On every future <code>lf steer</code> and <code>lf session steers</code> for the life of that Session, <code>SteerDeliveryContext::state</code> overrides <code>Delivery::Wake</code> with <code>Delivery::StartFailed</code> and reports <code>could not start for the steer (terminal still has input)</code> — even while the Session is alive, idle, and actively waking.</li>
+  <li>At <code>t = 0&nbsp;s</code>, steer <code>S1</code> arrives for an idle held Antigravity session. <code>wake::cycle</code> calls <code>claim_launch</code> (inserting <code>steer_delivered</code> with a 15&nbsp;s lease) and asks <code>terminal_holder</code> to cycle with <code>-i &lt;S1&gt;</code> and <code>LF_LAUNCH_STEERS=[S1]</code>. The holder sends <code>SIGTERM</code> and sets <code>kill_at = t + 20&nbsp;s</code>.</li>
+  <li>At <code>t = 10&nbsp;s</code>, <code>agy</code> has not exited. The holder replies <code>"child did not exit after SIGTERM"</code> while keeping <code>launch</code> armed for <code>t = 20&nbsp;s</code>. <code>wake::cycle</code> records that message in <code>start_failure</code>.</li>
+  <li>At <code>t = 15&nbsp;s</code>, <code>S1</code>’s claim expires while the holder still holds <code>launch</code> armed with <code>S1</code>. At <code>t = 16&nbsp;s</code>, a second steer or watcher pass arrives: <code>Registry::cycle_readiness</code> does not know the holder is already cycling, so <code>wake::cycle</code> re-claims <code>S1</code>, receives <code>CycleSkipped</code> from the holder, and calls <code>release_launch_steers</code> — <strong>deleting the <code>steer_delivered</code> row for <code>S1</code></strong>.</li>
+  <li>At <code>t = 20&nbsp;s</code>, the holder <code>SIGKILL</code>s the wedged <code>agy</code> and spawns the armed replacement with <code>-i &lt;S1&gt;</code> and <code>LF_LAUNCH_STEERS=[S1]</code>.</li>
+  <li>At <code>t = 21&nbsp;s</code>, the replacement’s opening <code>PreInvocation</code> calls <code>deliver_session_steers(session, &amp;[S1])</code>. Because it runs an <code>UPDATE</code> (not an upsert) on a deleted row, <strong>0 rows are updated</strong>. The very next line calls <code>steer::claim</code>, finds <code>S1</code> unread, and <strong>injects <code>S1</code> a second time as a <code>userMessage</code> in the same turn that already opened with <code>-i &lt;S1&gt;</code></strong>.</li>
 </ol>
 
-<lf-diff path="rust/loopflow/src/server/wake.rs" lines="297-317">
-  <lf-note line="309">Successful cycle calls record_woken(adapter) and never clears start_failure.</lf-note>
-  <lf-note line="312">Every cycle error — including benign live races like "terminal still has input" or "terminal is already cycling" — is persisted into agent_sessions.start_failure.</lf-note>
+<lf-diff path="rust/loopflow-execution/src/terminal_holder.rs" lines="830-850">
+  <lf-note line="845">The holder commits the replacement launch for 2 * CYCLE_GRACE = 20 seconds — longer than the store's 15-second claim lease.</lf-note>
 </lf-diff>
 
-<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="151-189">
-  <lf-note line="158">Any stale start_failure on a live idle Session overrides Delivery::Wake and Delivery::ChatWake forever until the person manually quits and runs lf resume.</lf-note>
-  <lf-note line="182">On a stopped Session after the person fixes login and runs lf steer, this reads the prior failure synchronously before the watcher retries.</lf-note>
-  <lf-note line="188">Finished batches (interactive == false, no Graph process) fall through to Delivery::NextOpen ("will read it the next time it runs"), though a finished batch can never run again.</lf-note>
-</lf-diff>
-
-<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="198-208">
-  <lf-note line="203">A finished live turn resets starts_since_turn and last_started_at, but never clears start_failure.</lf-note>
+<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="523-526">
+  <lf-note line="525">A claim lapses after 15 s, five seconds before the holder's 20 s SIGKILL spawns the armed replacement.</lf-note>
 </lf-file>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="906-925">
+  <lf-note line="917">When a second wake races an in-flight cycle past 15 s and gets CycleSkipped, release_launch_steers deletes the steer_delivered row for the still-armed steer.</lf-note>
+</lf-diff>
+
+<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="1088-1106">
+  <lf-note line="1098">UPDATE-only: if the steer_delivered row was deleted by release_launch_steers (or never existed for that claim), delivery confirmation silently updates 0 rows.</lf-note>
+</lf-file>
+
+<lf-diff path="rust/loopflow/src/lf/commands/context.rs" lines="425-436">
+  <lf-note line="428">Opening PreInvocation stamps LF_LAUNCH_STEERS, then immediately claims remaining unread steers on line 432 — re-injecting any steer whose row was missing.</lf-note>
+</lf-diff>
 
 <lf-component name="before-after">
   <div slot="before">
-    <h4>Built at <code>080ee23ba9</code></h4>
+    <h4>Built at <code>c01f8abb99</code></h4>
     <ul>
-      <li><strong><code>start_failure</code> on live sessions:</strong> written on any cycle error (even <code>terminal still has input</code>), never cleared by <code>wake::cycle</code> success or <code>record_native_turn</code>, and overrides live <code>Wake</code> receipts permanently.</li>
-      <li><strong><code>lf session steers</code> during a wake:</strong> <code>pending</code> excludes claimed steers while <code>items</code> shows them <code>pending</code>, printing <code>0 pending</code> above <code>&lt;id&gt; pending</code> with <code>waiting: null</code>.</li>
-      <li><strong>Finished batches:</strong> <code>lf steer &lt;batch&gt;</code> says <code>will read it the next time it runs</code>.</li>
+      <li><strong>Delivery confirmation:</strong> <code>deliver_session_steers</code> runs <code>UPDATE</code> only; a deleted row silently drops confirmation and double-injects the steer on turn&nbsp;1.</li>
+      <li><strong>Two clocks:</strong> <code>CLAIM_SECS</code> (15&nbsp;s) expires while <code>PendingCycle</code> (20&nbsp;s) is still armed, so <code>wake::cycle</code> retries, gets <code>CycleSkipped</code>, deletes the row, and flips receipts to <code>could not start</code> at 15–20&nbsp;s.</li>
+      <li><strong>Late replacement failure state:</strong> nothing clears <code>start_failure</code> when a late held replacement spawns (only when its turn ends).</li>
     </ul>
   </div>
   <div slot="after">
-    <h4>Clean failure &amp; pending model</h4>
+    <h4>One committed wake lifecycle</h4>
     <ul>
-      <li><strong><code>start_failure</code> stays accurate:</strong> benign live races (<code>terminal still has input</code>, <code>terminal is already cycling</code>) do not write <code>start_failure</code>; both a successful live cycle and a finished live turn (<code>record_native_turn</code> with <code>yielded = true</code>) clear <code>start_failure</code>; a fresh steer on a stopped Session notes a prior failure without falsely claiming this retry already failed.</li>
-      <li><strong>One definition of pending:</strong> <code>SessionSteerPage.pending</code> counts every applicable steer with <code>delivered_at IS NULL</code>, and <code>session_steer_waiter</code> checks active claims so <code>waiting</code> reports <code>"is picking it up"</code> while an Antigravity wake is in flight.</li>
-      <li><strong>Honest batch receipt:</strong> steering a finished batch reports <code>"is a finished batch; nothing reads it"</code>.</li>
+      <li><strong>Idempotent delivery confirmation:</strong> <code>deliver_session_steers</code> upserts (<code>INSERT … ON CONFLICT DO UPDATE SET delivered_at = COALESCE(delivered_at, unixepoch())</code>), so confirming <code>LF_LAUNCH_STEERS</code> can never silently miss.</li>
+      <li><strong>Lease covers the cycle:</strong> either extend launch claims past <code>2 * CYCLE_GRACE</code> + spawn margin (e.g., store <code>claimed_until</code> or a launch-sized window) or let <code>CycleReadiness</code> know a cycle is in flight so <code>wake::cycle</code> never re-claims and releases steers against a cycling terminal and receipts stay on <code>"is picking it up"</code> through the swap.</li>
+      <li><strong>Clear on replacement start:</strong> clear <code>start_failure</code> when the replacement’s opening hook confirms launch (matching <code>ChatWake</code> at <code>native_session.rs:797</code>).</li>
     </ul>
   </div>
 </lf-component>
 
-<h2>Second lifecycle defect: <code>terminal_holder</code> freezes the keyboard after <code>CYCLE_GRACE</code> and kills Wave/repo terminals on late exit</h2>
+<h2>Second lifecycle defect: Antigravity <code>ChatWake</code> never disarms a timed-out wake and hijacks a later <code>/exit</code></h2>
 
-<p>Pass 6 fixed the silent-user-quit bug in <code>terminal_holder</code> by keeping <code>terminal.cycling = Some(PendingCycle { pid, replacement: None })</code> after the 10&nbsp;s <code>CYCLE_GRACE</code> timeout. Walking both post-timeout paths exposes two new bugs — and an unnecessary split from <code>ChatWake</code>:</p>
+<p>Pass 7 gave <code>terminal_holder</code> a second deadline (<code>2 * CYCLE_GRACE</code> → <code>SIGKILL</code>) so a wedged child cannot leave a cycle half-open forever. Antigravity’s second cycling loop — <code>ChatWake</code> in <code>native_session.rs</code> — was not updated:</p>
 
 <ol>
-  <li><strong>If <code>agy</code> does not exit after <code>SIGTERM</code> (hung or ignoring the signal):</strong> at 10&nbsp;s, <code>cancel_replacement</code> drops <code>replacement</code> and replies with an error, leaving <code>terminal.cycling = Some(PendingCycle { pid, replacement: None })</code>. Because <code>forward_input()</code> and <code>poll()</code> refuse to write to the PTY whenever <code>terminal.cycling.is_some()</code>, <strong>every keystroke from Desktop or <code>lf resume</code> — including <code>Ctrl+C</code> and <code>Ctrl+D</code> — is buffered forever and never reaches the child.</strong></li>
-  <li><strong>If <code>agy</code> exits late (say at 11&nbsp;s under CPU load):</strong> <code>Holder::finish</code> sees <code>replacement: None</code>, forces exit code <code>1</code>, and closes the PTY. Open viewers disconnect with <code>Session ended</code>, and <strong>Wave or repository work sessions die permanently</strong> because auto-recovery restarts only Task conversations. By contrast, <code>ChatWake</code> (<a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>) drops only the server’s <code>reply</code> socket at 10&nbsp;s and keeps <code>replacement</code> armed, so a late exit seamlessly opens the new turn in place.</li>
+  <li><code>wake.request</code> sends <code>SIGTERM</code> to <code>agy</code> and sets <code>replacement = Some(ChatWakeRequest { steers, reply: Some((_, t + 10&nbsp;s)), … })</code>.</li>
+  <li>If <code>agy</code> ignores or survives <code>SIGTERM</code>, at 10&nbsp;s <code>request.reply</code> becomes <code>None</code> and <code>start_failure</code> is written — <strong>but <code>replacement</code> remains <code>Some(request)</code> with no <code>SIGKILL</code> and no disarm</strong>.</li>
+  <li>For the rest of that <code>agy</code> process’s life, the <code>if let Some(request) = &amp;mut replacement</code> branch prevents <code>wake.request</code> from ever accepting another connection (each later server wake blocks the server’s single store-watching thread for <code>TURN_START_DEADLINE = 15&nbsp;s</code>).</li>
+  <li>When the person eventually quits cleanly with <code>/exit</code> (exit&nbsp;<code>0</code>), <code>replacement.filter(...)</code> sees <code>status.success() == true</code> and <strong>respawns a fresh <code>agy -i &lt;stale-steer&gt;</code> instead of exiting</strong>.</li>
 </ol>
 
-<lf-diff path="rust/loopflow-execution/src/terminal_holder.rs" lines="170-184">
-  <lf-note line="177">Drops the whole CycleReplacement (both reply and launch) at 10 s while leaving terminal.cycling = Some(PendingCycle { pid, replacement: None }).</lf-note>
+<lf-diff path="rust/loopflow-execution/src/harness/native_session.rs" lines="816-837">
+  <lf-note line="824">Drops only request.reply at 10 s; replacement stays Some forever, stopping wake.request from accepting future steers and never escalating or disarming.</lf-note>
 </lf-diff>
 
-<lf-diff path="rust/loopflow-execution/src/terminal_holder.rs" lines="250-256">
-  <lf-note line="251">Blocks all PTY input forever whenever cycling is Some — even after cancel_replacement abandoned the cycle. poll() on line 1089 has the same check.</lf-note>
+<lf-diff path="rust/loopflow-execution/src/harness/native_session.rs" lines="873-886">
+  <lf-note line="877">Hours later, when the person runs /exit (status.success() == true), the stale replacement survives this filter and relaunches agy with the old steer.</lf-note>
 </lf-diff>
 
-<lf-diff path="rust/loopflow-execution/src/terminal_holder.rs" lines="839-866">
-  <lf-note line="840">Because launch was dropped at 10 s, a late exit at 11 s cannot respawn in place: it closes the PTY with exit 1, dropping viewers and killing Wave/repo sessions.</lf-note>
+<p><strong>Choice (see Question 2):</strong> Either give <code>ChatWake</code> the same 20&nbsp;s <code>SIGKILL</code> escalation <code>terminal_holder</code> uses (one Antigravity cycling model across both surfaces), or disarm <code>replacement = None</code> after the grace period so a bare chat stays under the person’s control when <code>agy</code> refuses <code>SIGTERM</code>.</p>
+
+<h2>Third mismatch: <code>Delivery::StartFailed</code> leaks internal prefixes and stale failures onto healthy or retrying Sessions</h2>
+
+<p><code>agent_sessions.start_failure</code> stores <code>"Waiting for a harness: &lt;reason&gt;"</code> so disk recovery can tell a missing login from a terminal error; every other surface (<code>ops/human_session.rs:1547</code>, <code>lf/commands/session.rs:876</code>) strips that prefix via <code>ops::recovery::start_failure_reason</code>. <code>engine/steer.rs</code> prints the raw column value verbatim — and displays a prior failure synchronously even on a fresh steer that is about to retry, or on a live held session whose late replacement just spawned.</p>
+
+<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="151-191">
+  <lf-note line="159">On a live held session past 15 s of a committed 20 s wake, start_failure overrides Delivery::Wake even while the holder still has the replacement armed.</lf-note>
+  <lf-note line="182">On a stopped session after the person fixes login and runs lf steer, this reads the prior failure synchronously before start_stopped retries.</lf-note>
 </lf-diff>
 
-<lf-diff path="rust/loopflow-execution/src/harness/native_session.rs" lines="817-831">
-  <lf-note line="824">ChatWake already does the cleaner thing: drops only request.reply at 10 s while keeping the replacement ready to spawn when the signalled child exits.</lf-note>
+<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="241-254">
+  <lf-note line="247">Prints raw start_failure without ops::recovery::start_failure_reason(reason), leaking "Waiting for a harness: " into user-facing CLI and Desktop receipts.</lf-note>
 </lf-diff>
 
-<p><strong>Fix:</strong> Match <code>ChatWake</code>’s committed-cycle model in <code>terminal_holder</code>: at <code>CYCLE_GRACE</code> (10&nbsp;s), send the timeout error on <code>reply</code> so the server stops waiting, while keeping <code>launch</code> armed so a late exit still spawns the replacement in the same PTY (keeping Desktop panes, <code>lf resume</code>, and Wave/repo sessions intact). Add a second hard deadline (e.g., 10&nbsp;s after <code>CYCLE_GRACE</code>) that sends <code>SIGKILL</code> to the already-signalled idle child’s process group so a truly wedged process never leaves the PTY keyboard frozen forever.</p>
-
-<h2>Third mismatch: <code>lf session steers</code> contradicts itself while a wake is in flight</h2>
-
-<p>During an Antigravity wake (6–10&nbsp;s between <code>claim_launch</code> and the replacement child’s first <code>PreInvocation</code>), the steer has <code>claimed_at</code> set and <code>delivered_at IS NULL</code>. Because <code>pending_count</code> calls <code>unread()</code> (which hides active claims so hooks don’t double-claim) while <code>items</code> checks <code>delivered_at IS NULL</code>, <code>lf session steers &lt;session&gt;</code> prints <code>0 pending</code> right above <code>&lt;id&gt; pending</code> and sets <code>waiting: null</code>:</p>
-
-<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="551-557">
-  <lf-note line="553">Counts unread() (unclaimed steers), excluding steers currently claimed for an in-flight wake.</lf-note>
-</lf-file>
-
-<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="684-694">
-  <lf-note line="688">Hardcodes claimed = 0 and delivered = 0, so SessionSteerPage.waiting can never report Delivery::Claimed ("is picking it up").</lf-note>
-</lf-diff>
-
-<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="124-137">
-  <lf-note line="132">When all undelivered steers are currently claimed, page.pending is 0 — skipping page.waiting completely even while items lists delivered_at: null.</lf-note>
+<lf-diff path="rust/loopflow/src/server/wake.rs" lines="298-325">
+  <lf-note line="321">Writes "Holder could not cycle: child did not exit after SIGTERM" at 10 s while the holder is still committed to SIGKILL + respawn at 20 s; nothing clears it when that late replacement spawns.</lf-note>
 </lf-diff>
 
 <h2>Counterexample check (normal, failure, recovery)</h2>
 
 <ul>
-  <li><strong>Normal held Antigravity wake (viewed or unviewed, with or without native thread):</strong> <code>Stop(fullyIdle: true)</code> sets <code>yielded = 1, open_tools = 0</code> and clears <code>Hosted.draft</code> → server claims via <code>claim_launch</code> → holder replaces child on reopened PTY slave with <code>-i &lt;steers&gt;</code> and <code>LF_LAUNCH_STEERS</code> → same <code>TerminalId</code> repaints → first <code>PreInvocation</code> confirms delivery. <em>Survives.</em></li>
-  <li><strong>Background work running (<code>fullyIdle: false</code>):</strong> Maps to <code>open_tools = 1</code>, excluded from idle candidates; wakes once <code>fullyIdle: true</code> arrives. <em>Survives.</em></li>
-  <li><strong>Person starts typing right as a wake fires:</strong> Holder rejects with <code>terminal still has input</code> → currently writes sticky <code>start_failure</code> that poisons every future receipt on that live Session. <em>Fixed by f1.</em></li>
-  <li><strong>Inspecting <code>lf session steers</code> mid-wake (seconds 1–8 of an Antigravity cycle):</strong> Currently prints <code>0 pending</code> above <code>&lt;id&gt; pending</code> with <code>waiting: null</code>. <em>Fixed by f3.</em></li>
-  <li><strong>Slow or wedged <code>agy</code> after <code>SIGTERM</code> (&gt;10&nbsp;s):</strong> Currently freezes PTY keyboard input forever while alive and kills Wave/repo sessions &amp; viewers on late exit. <em>Fixed by f2.</em></li>
-  <li><strong>Person typing in a bare Antigravity chat (<code>lf -a agy</code>):</strong> <code>lf</code> is not in the chat PTY byte path; <code>ChatWake</code> restarts <code>agy</code> and discards the unsent draft. <em>Open product choice — Question 1.</em></li>
+  <li><strong>Normal held Antigravity wake (viewed or unviewed, with or without native thread):</strong> <code>Stop(fullyIdle: true)</code> sets <code>yielded = 1, open_tools = 0</code> and clears <code>Hosted.draft</code> → <code>claim_launch</code> → holder replaces child on reopened slave with <code>-i &lt;steers&gt;</code> and <code>LF_LAUNCH_STEERS</code> → same <code>TerminalId</code> repaints → opening <code>PreInvocation</code> confirms delivery. <em>Survives.</em></li>
+  <li><strong>Person starts typing as a wake fires (or mid-paste at the holder):</strong> <code>CycleReadiness::Draft</code> or holder <code>CycleSkipped</code> skips the cycle without writing <code>start_failure</code> and releases that attempt’s claim so the next hook delivers inline. <em>Survives.</em></li>
+  <li><strong>Inspecting <code>lf session steers</code> during a normal 6–10&nbsp;s wake:</strong> <code>pending</code> counts <code>delivered_at IS NULL</code> and <code>waiting</code> reports <code>"is picking it up"</code>. <em>Survives.</em></li>
+  <li><strong>Slow or wedged held <code>agy</code> (&gt;15&nbsp;s, killed at 20&nbsp;s) with a second steer or watcher tick at 16&nbsp;s:</strong> <code>CLAIM_SECS</code> lapses → retry gets <code>CycleSkipped</code> and deletes the <code>steer_delivered</code> row → 20&nbsp;s replacement’s <code>UPDATE</code> matches 0 rows → opening hook injects the steer a second time in the same turn. <em>Broken — Finding&nbsp;1.</em></li>
+  <li><strong>Wedged bare Antigravity chat (<code>lf -a agy</code> ignores <code>SIGTERM</code>):</strong> <code>ChatWake</code> drops <code>reply</code> at 10&nbsp;s but leaves <code>replacement = Some</code> forever → future wakes hang the watcher 15&nbsp;s each, and a later clean <code>/exit</code> respawns the stale steer. <em>Broken — Finding&nbsp;2.</em></li>
+  <li><strong>Steering a stopped Session whose harness login was missing:</strong> <code>lf steer</code> and <code>lf session steers</code> print <code>could not start for the steer (Waiting for a harness: codex has no usable login…)</code>, leaking the internal prefix; after fixing login, the very steer that succeeds still prints the old failure synchronously. <em>Rough edge — Finding&nbsp;3.</em></li>
+  <li><strong>Person typing in a bare Antigravity chat (<code>lf -a agy</code>):</strong> <code>lf</code> is not in the chat PTY byte path; <code>ChatWake</code> restarts <code>agy</code> and discards any unsent draft. <em>Open product choice — Question&nbsp;1.</em></li>
   <li><strong>Server offline during <code>lf steer</code> and <code>lf session steers</code>:</strong> Both fall back to <code>SteerDeliveryContext::Offline</code> and report <code>will wake when the Machine server runs</code>; steers deliver when the server returns. <em>Survives.</em></li>
 </ul>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="Stop overloading agent_sessions.start_failure with transient live cycle errors, and clear it on live progress" recommendation="Fix here">
-  <p><strong>This work.</strong> Keep <code>start_failure</code> truthful: do not record benign live wake races (<code>terminal still has input</code>, <code>terminal is already cycling</code>) as launch failures; clear <code>start_failure</code> when <code>wake::cycle</code> succeeds (<code>Ok(Some(_))</code>) and when a live turn ends (<code>record_native_turn</code> with <code>yielded = true</code>). No wire schema change.</p>
+<lf-component name="decision" id="f1" title="Align launch claim confirmation and lease with the 20 s committed cycle window" recommendation="Fix here">
+  <p><strong>This work.</strong> Three tight fixes that make the committed held wake one consistent lifecycle: (1) change <code>deliver_session_steers</code> (<a href="#" data-path="rust/loopflow-storage/src/sqlite/steers.rs">sqlite/steers.rs</a>) from <code>UPDATE</code> to an upsert (<code>INSERT … ON CONFLICT DO UPDATE SET delivered_at = COALESCE(delivered_at, unixepoch())</code>) so confirming <code>LF_LAUNCH_STEERS</code> can never silently miss and double-deliver; (2) keep a held launch claim alive across <code>2 * CYCLE_GRACE</code> + spawn margin (or expose <code>Cycling</code> in <code>CycleReadiness</code>) so retries never re-claim and delete an armed wake’s rows and receipts stay on <code>"is picking it up"</code> until the replacement spawns; (3) clear <code>start_failure</code> when a held replacement’s opening hook confirms launch, matching <code>ChatWake</code>. No wire schema change.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Fix terminal_holder post-timeout keyboard freeze and keep replacement armed for late exits" recommendation="Fix here">
-  <p><strong>This work.</strong> After <code>CYCLE_GRACE</code> (10&nbsp;s), <code>terminal_holder::cancel_replacement</code> currently drops <code>launch</code> while leaving <code>terminal.cycling = Some(…)</code>, which permanently blocks <code>forward_input()</code> if the child survives and closes the PTY with exit <code>1</code> on a late exit (dropping viewers and killing Wave/repo sessions). Release only the caller’s <code>reply</code> at 10&nbsp;s while keeping <code>launch</code> armed (matching <code>ChatWake</code>), and escalate to <code>SIGKILL</code> after a hard deadline so a hung idle child is replaced in place rather than freezing the terminal forever. See Question 2.</p>
+<lf-component name="decision" id="f2" title="Terminate or disarm timed-out Antigravity ChatWake replacements" recommendation="Fix here">
+  <p><strong>This work.</strong> <code>ChatWake</code> (<a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>) currently leaves <code>replacement = Some(request)</code> forever after its 10&nbsp;s timeout, blocking all later wakes (each hanging the server’s single watcher thread for 15&nbsp;s) and relaunching a stale steer if the person later runs <code>/exit</code>. Give <code>ChatWake</code> a bounded end — either escalate to <code>SIGKILL</code> at 20&nbsp;s (matching <code>terminal_holder</code>, recommended) or disarm <code>replacement = None</code> after the grace window (leaving the person in control of their bare terminal). See Question&nbsp;2. Also update the stale sentence in <a href="#" data-path="rust/loopflow-execution/src/transport/README.md">transport/README.md</a> (line&nbsp;59–60 still says chats do not report turn boundaries).</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="Align SessionSteerPage.pending with delivered_at IS NULL, report 'is picking it up' while claimed, and restore finished-batch receipt" recommendation="Fix here">
-  <p><strong>This work.</strong> Count <code>SessionSteerPage.pending</code> over all undelivered applicable steers (<code>delivered_at IS NULL</code>) instead of <code>unread()</code>, and let <code>session_steer_waiter</code> detect active claims so <code>lf session steers</code> never prints <code>0 pending</code> above <code>&lt;id&gt; pending</code> and shows <code>"is picking it up"</code> during a wake. Keep <code>unread()</code> internal to <code>claim_steers</code>. Also carry whether a stopped headless Session belongs to a Graph so steering a finished batch again reports <code>"is a finished batch; nothing reads it"</code> instead of <code>"will read it the next time it runs"</code>. No wire schema change.</p>
+<lf-component name="decision" id="f3" title="Strip internal Waiting for a harness: prefix in steer receipts and avoid blaming a fresh retry on an old failure" recommendation="Fix here">
+  <p><strong>This work.</strong> Pass <code>start_failure</code> through <code>ops::recovery::start_failure_reason</code> in <code>Delivery::StartFailed</code> (<a href="#" data-path="rust/loopflow-execution/src/engine/steer.rs">engine/steer.rs</a>) so CLI and Desktop receipts match <code>lf session list</code> and never expose <code>Waiting for a harness: </code>. On a stopped Session that has a prior <code>start_failure</code>, phrase a fresh <code>lf steer</code> receipt honestly (e.g. noting the last start failed and the server is retrying, or letting <code>lf session steers</code> show the failure once the retry actually fails). No wire schema change.</p>
 </lf-component>
 
 <lf-component name="decision" id="f4" title="Confirm Antigravity chat draft-loss trade-off (ChatWake built as assumption)" recommendation="Fix here">
-  <p><strong>Design choice (built in <code>1258536a62</code>, reversible before merge).</strong> Because bare chats stay outside a holder, <code>lf</code> cannot observe keystrokes in an Antigravity chat, and real <code>agy</code> 1.5.20 discards any unsent draft when restarted. Keeping <code>ChatWake</code> fulfills “direct steers ALWAYS wake an idle session” on all five harnesses, at the cost of losing unsent text in an Antigravity chat if steered mid-draft. See Question 1.</p>
+  <p><strong>Design choice (built in <code>1258536a62</code>, reversible before merge).</strong> Because bare chats stay outside a holder, <code>lf</code> cannot observe keystrokes in an Antigravity chat, and real <code>agy</code> 1.5.20 discards any unsent draft when restarted. Keeping <code>ChatWake</code> fulfills “direct steers ALWAYS wake an idle session” on all five harnesses, at the cost of losing unsent text in an Antigravity chat if steered mid-draft. See Question&nbsp;1.</p>
 </lf-component>
 
 <lf-component name="decision" id="f5" title="Unify reopened/stopped-session steer intake across all five harnesses and rename LF_BARE_STEER" recommendation="File Task">
@@ -193,11 +195,11 @@
   <button type="button" data-value="1c">1c. Run interactive <code>lf -a agy</code> inside a held terminal so it can detect drafts like work sessions (puts lf in the PTY byte path of bare Antigravity chats)</button>
 </div>
 
-<div data-choice="q2" data-label="2. Slow or wedged Antigravity exit during a held wake">
-  <p><strong>2. When Loopflow wakes an idle Antigravity pane and the old <code>agy</code> process still has not exited after 10 seconds, what should happen to that pane?</strong></p>
-  <p>Today on this branch, after 10 seconds the holder stops waiting to respawn, leaves the keyboard frozen if the old process stays alive, and closes the pane with exit 1 if the old process exits a second later (which restarts Task panes via recovery, but leaves Wave and repository panes dead).</p>
-  <button type="button" data-value="2a">2a. Keep the wake committed: still respawn in the same pane if it exits late, and force-kill the wedged idle process after another 10 seconds so the pane never freezes and Wave/repo panes survive (Recommended — matches Antigravity chats)</button>
-  <button type="button" data-value="2b">2b. Give up on the wake at 10 seconds and hand keyboard control back to the existing process if it is still alive, letting the steer arrive on the next turn (accepting that a late exit still closes the pane)</button>
+<div data-choice="q2" data-label="2. Wedged Antigravity chat during a direct wake">
+  <p><strong>2. When Loopflow wakes an idle bare <code>lf -a agy</code> chat and the old <code>agy</code> process ignores the quit signal for 10 seconds, what should happen in your terminal?</strong></p>
+  <p>In a held pane (Desktop or <code>lf resume --task</code>), Loopflow force-kills the wedged idle process after another 10 seconds and reopens the pane into the steer. In a bare chat today, Loopflow stops waiting at 10 seconds without force-killing or cancelling — so future steers hang and quitting <code>agy</code> later unexpectedly restarts it with the old steer.</p>
+  <button type="button" data-value="2a">2a. Force-kill the wedged idle <code>agy</code> after another 10 seconds and reopen it into the steer, matching held panes (Recommended — one predictable wake behavior everywhere)</button>
+  <button type="button" data-value="2b">2b. Cancel the wake at 10 seconds and leave you in the running chat (the steer waits for your next turn or a later steer, and <code>/exit</code> quits cleanly)</button>
 </div>
 
 <div data-question="q3" data-label="3. Anything else">

@@ -65,3 +65,29 @@ provider thread. Real CLI verification of that case remains deferred.
 Opening the prepared Task with an empty request still ran its status turn
 and selected a conversation before the first steer. The existing CLI steer
 reply still reports “reads it at its next boundary”. The receipt is pass 5.
+
+## Direct chat acceptance
+
+November 29, 2026. Branch `lf`, private Machine and plain terminals. One
+`lf steer <session>` opened a turn in the same terminal on every installed
+harness. All five kept the Session and provider conversation and recorded
+delivery.
+
+| CLI | Model | Steer to reply |
+|---|---|---:|
+| Antigravity 1.5.20 | Signed-in Gemini | 6.31 s |
+| Claude Code 2.1.332 | Signed-in Claude | 2.05 s |
+| Codex 0.172.0 | Signed-in Codex | 2.16 s |
+| OpenCode 2.0.32 | Scripted local model | 0.70 s |
+| Pi 1.6.0 | Scripted local model | 0.44 s |
+
+OpenCode and Pi hit the free usage limit on the hosted endpoint and were
+rechecked with their installed TUIs against a local model. The five-harness
+server and launch contracts, Antigravity CLI wake and held terminal
+regression, and the indexed store reads passed. The sender still says
+“reads it at its next boundary” until pass 5.
+
+With a visible unsent draft, Antigravity replied in 9.88 s in the same
+terminal and conversation. The provider PID changed. The old draft stayed
+in terminal scrollback and was absent from the new input and native
+transcript after pressing Enter.

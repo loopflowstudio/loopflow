@@ -1,25 +1,25 @@
-at: 5ac73e504c86ff9a6bd38c4d74e68a87b1b333d5
+at: 1258536a6246181682aadf25a09a3412ab7ed3bb
 first:
   - path: docs/sessions.md
-    why: What someone sees when they steer
+    why: Steering outcomes for chats and work sessions
   - path: scratch/agy-probe.md
-    why: Real Antigravity wake and inline delivery results
-  - path: rust/loopflow-execution/src/steer.rs
-    why: Claims, launch input and delivery
+    why: Real terminal wake timings and transcript checks
+  - path: rust/loopflow-storage/src/sqlite/steers.rs
+    why: Idle candidates and which steers name a chat
   - path: rust/loopflow/src/server/wake.rs
-    why: Select an idle child and deliver its steer
-  - path: rust/loopflow-execution/src/transport/registry.rs
-    why: Check pending edits and reach the holder
+    why: Choose a wake and send the steer
+  - path: rust/loopflow-execution/src/harness/codex.rs
+    why: Every native client joins its private app-server
+  - path: rust/loopflow-execution/src/harness/native_session.rs
+    why: Replace an Antigravity chat child in place
   - path: rust/loopflow-execution/src/terminal_holder.rs
-    why: Replace the child on the existing PTY
+    why: Replace a held child with viewers attached
   - path: rust/loopflow-execution/src/harness/antigravity.rs
-    why: Opening input and inline hook replies
+    why: Wake socket, opening input and inline hook replies
   - path: rust/loopflow/src/lf/commands/context.rs
-    why: Confirm claims when Antigravity takes the input
+    why: Report turns and confirm Antigravity delivery
   - path: rust/loopflow/tests/session_launch_contract.rs
-    why: Exercise the wake through the real CLI
-  - path: rust/loopflow-execution/src/transport/registry_tests.rs
-    why: Keep drafts, viewers and recovery working
+    why: CLI proof of the Antigravity wake
 hide:
   - path: scratch/concept-review.page.html
     why: Source for the compiled concept review

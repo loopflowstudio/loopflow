@@ -293,11 +293,11 @@ memory only: whether an editing key arrived since the last `Stop`.
   exit is neither quit nor crash.
 - `rust/loopflow-execution/src/terminal_holder.rs`: the holder replaces its
   child in the same PTY on a cycle request.
-- Chats: `harness/context.rs` and `lf/commands/context.rs` (chat hooks
-  report turns), `transport.rs` chat launch (the `lf` parent's cycle socket
-  for agy), `harness/codex.rs` (chat launches with its app-server),
-  `steers.rs::idle_conversation_candidates` (chats with a reach, waking for
-  `naming()` steers only).
+- Chats: `harness/context.rs` and `lf/commands/context.rs` report turns.
+  `harness/native_session.rs` cycles the Antigravity chat's child, and
+  `harness/codex.rs` opens its private app-server. The idle query reads the
+  live held terminal and `claim_chat_steers` shares the naming predicate
+  used for stopped starts.
 - `rust/loopflow-execution/src/steer.rs`: `IdleReach::Terminal` loses
   `prompt_ready`; `WAKE_PROMPT`, `PromptReady` and `ReopenSteers` go.
 - `rust/loopflow-execution/src/harness/antigravity.rs`: `hook_reply` answers
@@ -344,9 +344,9 @@ memory only: whether an editing key arrived since the last `Stop`.
 
 ## Operational boundary
 
-One wake costs an `agy` exit and start (seconds) and one process, no polling:
-the 2 s deferred retry loop is removed, which also ends the store reads it
-caused for every busy terminal. The idle-candidate query is unchanged.
+One Antigravity wake replaces the provider process in seconds. The server
+uses store changes instead of the old two-second retry. The idle query reads
+the unended-agent index and looks up each candidate's held terminal by ID.
 
 ## Security and privacy
 
@@ -391,7 +391,7 @@ woken turn adds no second start.
 | `take_steers_to_start` drops updates/notices/Wave/Repo, stamps before spawn, fails with no provider thread | Design "claim, don't take"; pass 3 |
 | "Any key since turn began" blocks wakes on Esc, `2`, arrows, `lf install` | Design "when the server may cycle"; pass 3 |
 | `Stop` continue hides the steer and races `yielded = 1` | Dropped; Design table |
-| `session.steer` has no receipt; `steer_reader` misleads | Design "sender's sentence"; pass 4 |
+| `session.steer` has no receipt; `steer_reader` misleads | Design "sender's sentence"; pass 5 |
 | Server-ended child reads as quit or crash | Design "wake cycle"; pass 2 |
 | Other harnesses' stopped start also uses `take_steers_to_start` | Deferred findings |
 | Q1 chats (review recommended 1a, leave unwoken) | Overridden by Jack's direction; Design "Chats"; pass 4 |
@@ -401,13 +401,13 @@ woken turn adds no second start.
 1. **Real agy 1.5.20 probe complete** in `38726723c`. [Results](agy-probe.md).
 2. **In-place cycle and recovery verified** in `57ab143bf`.
 3. **Held Antigravity wakes and inline steers implemented** in `5ac73e504`. [Results](agy-probe.md#held-work-session-acceptance).
-4. **Chats wake.** Chat turn reports, each harness's reach in a chat (Codex
-   via its app-server, agy via the `lf` parent's cycle), the candidate
-   query, the per-harness chat contract test; the acceptance check's chat
-   cases.
+4. **Direct steers wake live chats on all five harnesses** in `1258536a62`. [Results](agy-probe.md#direct-chat-acceptance).
 5. **The sender's sentence.** `SteerReceipt` on both steer operations for
-   every harness and launch kind, DTO fixtures, Desktop. Independent of 1–4;
-   can land first if pass 1 stalls.
+   every harness and launch kind, DTO fixtures, and Desktop.
+
+Pass 5 uses the same naming and reach rules as `server/wake.rs`. A chat's
+reports are best-effort. If its Stop could not reach the server, a sender
+has no stored idle reading for that turn until another boundary reports it.
 
 Done when the acceptance check passes on real `agy` and the three lagging
 cases above cannot recur: an idle, unviewed Antigravity conversation answers

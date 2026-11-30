@@ -21,52 +21,26 @@ failed 2026-11-25 (run 45609723731). Over 15 main runs the Simulator copy took
 - Hosted CI run 46343639137 at `a0dcf0649b`: every job green, including
   `swift-test` and `loopflow-ui-test`. The prior candidate (run 46341913258,
   `23cf447605`) failed `swift-test` on the provider marker `a0dcf0649b` fixed.
+- `a99d5f74f5`: routed reads, terminal tickets, watch opens and bulk fetches
+  name a stalled peer within 45 s; saves and terminal effects keep the 120 s
+  answer limit and report a lost reply as outcome unknown. The caller's
+  deadline travels with each exchange, including the existing CLI and plan
+  hub deadlines.
+- `0523ccb581`: changes to the SSH and Machine client paths select
+  `swift-test`.
+- `39c587729d`: Try again reopens the same terminal link. A shell whose first
+  start was refused for lack of a checkout can still start on the next open.
+- `587cebdd45`: the routed workspace integration test caught macOS returning
+  `EINVAL` while setting a write timeout on a closed SSH socket. Mapping that
+  error to a broken pipe restores the pooled read after a peer restart. The
+  integration test and the lost shell-close reply test passed with the fix.
 
-## Next pass: one read-vs-effect rule for peer waits
+## Before shipping
 
-From the concept review at `a0dcf0649b` (`scratch/concept-review.html`).
-Decided headless at the review's recommendations (1a, 2a, 3a); marked for
-ship-review.
-
-1. **Peer deadlines by operation, not helper** (`rust/loopflow/src/server/peers.rs`,
-   `service.rs`, `rust/loopflow-execution/src/machine/client.rs`).
-   - Read-like (45 s `READ_TIME`, `Unavailable`, names the peer):
-     `PeerPool::query`, a new attach path for `session.attach` /
-     `task.shell.attach` (today `PeerPool::terminal` passes `None` = 120 s,
-     past the phone's 60 s, so the phone blames the paired laptop),
-     `PeerSubscription::open`'s subscribe ack (today 120 s and raw
-     "deadline has elapsed"; wrap in `unavailable_on(machine, …)`), and
-     `Connection::fetch_peer` (today `None`).
-   - Effectful (120 s `ANSWER`, `OutcomeUnknown` on a lost pipe):
-     saves and `session.continue`, `task.shell.start`, `task.shell.close`.
-     `task.shell.close` passes `request_id: None` (`service.rs` ~1622), so a
-     lost pipe is tagged `Unavailable` today; classify by operation.
-   - Pass `until: Option<Instant>` per exchange into `Connection::request_as`
-     / `fetch_peer`; delete `Connection.until` / `set_deadline` mutation on
-     pooled connections.
-   - Unit tests in `peers.rs`: a stalled attach and a stalled watch open each
-     name the peer under 60 s. Break the bound in your head: both fail.
-   - Docs: `rust/loopflow/src/server/README.md` ~1290–1299 says every client
-     gives `session.attach` 10 s and terminal requests keep 120 s; rewrite to
-     the read/effect rule.
-   - Alternative passed over (1b): ship with only Files/Changes bounded and
-     file attach + watch as a follow-up. Passed over because the phone's
-     Session/Shell open is the journey this Task fixed, and it still blames
-     the wrong Machine.
-2. **CI selection** (`scripts/macos_inputs.py`): add
-   `rust/loopflow-execution/src/machine/client.rs` and `.../machine/ssh.rs` to
-   `_SWIFT_TEST_INPUTS`, one row in `python/tests/test_macos_inputs.py`.
-3. **Try again on Not started** (`swift/LoopflowiOS/TerminalView.swift:72`):
-   call `link.open()`, and drop `.notStarted` from `TerminalLink.canStart`
-   (`swift/LoopflowMobile/TerminalLink.swift:81`). On a Session it re-checks
-   instead of calling `session.continue`; a Shell still auto-starts once.
-   Alternative (2b, keep `start()`) passed over: it launches a provider on a
-   retry.
-
-Checks: `cargo test -p loopflow --lib server::peers::`, the focused macOS
-inputs pytest, a Swift build of `LoopflowiOS`. CI's `swift-test` covers the
-two-Machine journeys; the pass teaches whether the attach split changes the
-journeys' timing.
+Ship-review can start with `scratch/tour.yaml`. The updated two-Machine
+timing and the same-link shell retry need `swift-test` on the published
+candidate. The four peer tests, the macOS input classifier, the Swift
+multiplatform check and the LoopflowiOS Simulator build passed locally.
 
 ## Deferred findings
 

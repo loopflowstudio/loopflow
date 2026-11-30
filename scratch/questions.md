@@ -10,3 +10,5 @@ Assumptions made with nobody here; each is reversible.
   (2a); `MachineSocket` move filed as a follow-up (3a).
 - 45 s is a pick between clients' 60 s and the 10 s peer handshake; any
   routed read legitimately slower than that would change it.
+- A shell's first start can be refused before it has a checkout. Keep its
+  automatic start available on the next open after that refusal.

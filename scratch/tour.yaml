@@ -1,0 +1,25 @@
+at: 587cebdd458bdcdce80a97fb9489233c4973c508
+first:
+  - path: swift/LoopflowiOS/README.md
+    why: The phone workspace and its retry behavior
+  - path: rust/loopflow/src/server/README.md
+    why: Deadlines for routed reads, terminal effects and handshakes
+  - path: swift/LoopflowMobile/RemoteMobileClient.swift
+    why: The remote workspace client shared by app and tests
+  - path: swift/LoopflowMobile/TerminalLink.swift
+    why: Terminal attachment, continuation and first shell start
+  - path: rust/loopflow/src/server/peers.rs
+    why: Peer operations choose their deadline and failure outcome
+  - path: rust/loopflow-execution/src/machine/client.rs
+    why: The deadline follows the request through ticketed transfers
+  - path: swift/LoopflowTests/MobileRemoteTaskWorkspaceTests.swift
+    why: The phone opens every view across two Machines
+  - path: swift/LoopflowTests/TwoMachines.swift
+    why: Desktop and phone share the same two-server fixture
+  - path: .github/workflows/macos.yml
+    why: Both workspace journeys run in the headless Swift job
+hide:
+  - path: scratch/concept-review.html
+    why: Review artifact kept with the decision notes
+  - path: scratch/concept-review.page.html
+    why: Rendered copy of the concept review

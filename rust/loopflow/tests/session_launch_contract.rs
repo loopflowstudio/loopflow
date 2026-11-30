@@ -1296,34 +1296,76 @@ fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
 
 #[test]
 fn an_idle_antigravity_chat_takes_its_named_steer_in_the_same_invocation() {
-    antigravity_chat_wake(false);
+    antigravity_chat_wake(ChatWakeExit::Signal);
 }
 
 #[test]
 fn an_antigravity_chat_that_ignores_sigterm_is_replaced_and_can_quit() {
-    antigravity_chat_wake(true);
+    antigravity_chat_wake(ChatWakeExit::Wedged);
 }
 
-fn antigravity_chat_wake(ignore_sigterm: bool) {
-    use std::io::Write;
+#[test]
+fn an_antigravity_chat_that_exits_143_after_sigterm_is_replaced() {
+    antigravity_chat_wake(ChatWakeExit::Status143);
+}
+
+#[test]
+fn ctrl_c_ends_an_antigravity_chat_with_an_armed_wake() {
+    antigravity_chat_wake(ChatWakeExit::Interrupted);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChatWakeExit {
+    Signal,
+    Status143,
+    Interrupted,
+    Wedged,
+}
+
+fn antigravity_chat_wake(exit: ChatWakeExit) {
+    use loopflow_execution::process::os_process::OsProcess;
+    use std::io::{Read, Write};
+    use std::os::fd::AsRawFd;
     use std::time::{Duration, Instant};
 
     let fixture = Fixture::new("agy");
     let home = fixture.home.path();
     let machine = home.join("machine");
     fs::write(home.join("tui-hold"), "").unwrap();
-    if ignore_sigterm {
-        fs::write(home.join("tui-ignore-term-once"), "").unwrap();
+    let term_action = match exit {
+        ChatWakeExit::Signal => None,
+        ChatWakeExit::Status143 => Some("exit-143"),
+        ChatWakeExit::Interrupted => Some("wait-for-interrupt"),
+        ChatWakeExit::Wedged => Some("ignore"),
+    };
+    if let Some(action) = term_action {
+        fs::write(home.join("tui-term-once"), action).unwrap();
     }
-    let mut chat = fixture
-        .command()
-        .args(["-i", ":", "First turn"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = chat.stdin.take().unwrap();
+    let mut command = fixture.command();
+    command.args(["-i", ":", "First turn"]);
+    let (mut input, mut chat, mut terminal): (Box<dyn Write>, _, _) =
+        if exit == ChatWakeExit::Wedged {
+            let mut chat = command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            (Box::new(chat.stdin.take().unwrap()), chat, None)
+        } else {
+            let (terminal, chat) = support::spawn_in_terminal(&mut command);
+            // SAFETY: only this fixture's PTY master is changed.
+            assert_eq!(
+                unsafe { libc::fcntl(terminal.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) },
+                0
+            );
+            (
+                Box::new(terminal.try_clone().unwrap()),
+                chat,
+                Some(terminal),
+            )
+        };
+    drop(command);
     let db = rusqlite::Connection::open(machine.join("loopflow.db")).unwrap();
     let idle = || -> Option<(String, u32, Option<String>, String)> {
         db.query_row(
@@ -1368,6 +1410,10 @@ fn antigravity_chat_wake(ignore_sigterm: bool) {
     };
     let (session, pid, thread, invocation) = wait(None);
     let thread = thread.expect("the first turn selected a conversation");
+    let initial_input = fixture.received()["input"].clone();
+    if exit == ChatWakeExit::Wedged {
+        assert!(OsProcess::group(pid).unwrap().iter().any(|p| p.ppid == pid));
+    }
     success(
         &fixture
             .command()
@@ -1375,7 +1421,40 @@ fn antigravity_chat_wake(ignore_sigterm: bool) {
             .output()
             .unwrap(),
     );
+    let mut wait_for_exit = |mut chat: std::process::Child, action| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while chat.try_wait().unwrap().is_none() {
+            if let Some(terminal) = terminal.as_mut() {
+                // macOS drains terminal output as a process exits.
+                let _ = terminal.read(&mut [0; 4096]);
+            }
+            assert!(Instant::now() < deadline, "{action} did not end the chat");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        chat.wait_with_output().unwrap()
+    };
+    if exit == ChatWakeExit::Interrupted {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !home.join("tui-term-seen").exists() {
+            assert!(Instant::now() < deadline, "the wake never sent SIGTERM");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        input.write_all(&[3]).unwrap();
+        let output = wait_for_exit(chat, "Ctrl+C");
+        assert_eq!(output.status.code(), Some(130));
+        assert_eq!(fixture.received()["input"], initial_input);
+        assert!(idle().is_none(), "Ctrl+C settles the original chat");
+        return;
+    }
     let (same_session, _, wake_thread, same_invocation) = wait(Some(pid));
+    if exit == ChatWakeExit::Wedged {
+        let survivors = OsProcess::group(pid).unwrap();
+        for process in &survivors {
+            // SAFETY: only a remaining process in this fixture's own group is signaled.
+            unsafe { libc::kill(process.pid as i32, libc::SIGKILL) };
+        }
+        assert!(survivors.is_empty(), "chat wake left {survivors:?}");
+    }
     assert_eq!(
         (same_session, same_invocation),
         (session.clone(), invocation)
@@ -1412,12 +1491,7 @@ fn antigravity_chat_wake(ignore_sigterm: bool) {
         item["steer"]["text"] == "Wake with PELICAN" && item["delivered_at"].is_number()
     }));
     writeln!(input, "/exit").unwrap();
-    let quit_by = Instant::now() + Duration::from_secs(5);
-    while chat.try_wait().unwrap().is_none() {
-        assert!(Instant::now() < quit_by, "/exit did not end the chat");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    success(&chat.wait_with_output().unwrap());
+    success(&wait_for_exit(chat, "/exit"));
     assert!(idle().is_none(), "quitting settles the replacement");
 }
 

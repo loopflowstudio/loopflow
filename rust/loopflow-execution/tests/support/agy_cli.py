@@ -168,10 +168,19 @@ def _terminal():
         turn(conversation, (HOME / "tui-new").read_text())
     (HOME / "tui-heard.json").write_text(json.dumps(heard))
     if (HOME / "tui-hold").exists():
-        ignore_term = HOME / "tui-ignore-term-once"
-        if ignore_term.exists():
-            ignore_term.unlink()
-            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        term = HOME / "tui-term-once"
+        if term.exists():
+            action = term.read_text()
+            term.unlink()
+            if action == "ignore":
+                signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                subprocess.Popen(["/bin/sleep", "60"], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            elif action == "exit-143":
+                signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+            elif action == "wait-for-interrupt":
+                signal.signal(signal.SIGINT, signal.SIG_DFL)
+                signal.signal(signal.SIGTERM, lambda *_: (HOME / "tui-term-seen").touch())
         (HOME / "tui-ready").write_text(str(os.getpid()))
         for line in sys.stdin:
             if line.strip() == "/exit":

@@ -4,6 +4,7 @@ use crate::harness::LaunchKind;
 use anyhow::{anyhow, bail, Result};
 use std::collections::BTreeMap;
 use std::fs::File;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -744,6 +745,9 @@ fn run_provider(
     }
     let reported_thread = &client.reported_thread;
     let foreground = crate::os_process::foreground::hand_to(process);
+    if foreground.is_none() && wake.is_some() {
+        process.process_group(0);
+    }
     let spawned = match owned {
         Some(owner) => crate::harness::agent_process::spawn_native(
             std::mem::replace(process, Command::new(program)),
@@ -834,9 +838,10 @@ fn run_provider(
             tracing::warn!(%error, "cannot record the provider's exit");
         }
     }
-    let interrupted = foreground
-        .as_ref()
-        .is_some_and(|foreground| foreground.interrupted(&status));
+    // An armed wake sent SIGTERM itself. Other terminal signals still end the chat.
+    let wake_signal = replacement.as_ref().map(|_| libc::SIGTERM);
+    let interrupted = (foreground.is_some() || wake_signal.is_some())
+        && crate::os_process::foreground::interrupted(&status, wake_signal);
     // A mover ended this attachment; the conversation's home is now its business.
     let lost = attachment_lost(&attachment).unwrap_or_else(|error| {
         tracing::warn!(%error, "cannot read this launch's Session attachment");
@@ -848,8 +853,7 @@ fn run_provider(
         }
     }
     let moved = lost.then(|| departure(&attachment)).flatten();
-    let replacement = replacement
-        .filter(|request| !lost && !crate::agent::interrupted() && request.reaped(&status));
+    let replacement = replacement.filter(|_| !lost && !interrupted && !crate::agent::interrupted());
     Ok((
         NativeOutcome {
             status,

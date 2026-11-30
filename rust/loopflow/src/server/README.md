@@ -988,8 +988,9 @@ that lapses for the next boundary:
   its child and starts the same conversation in the existing terminal with
   the claimed steers in `-i`. The provider's first `PreInvocation` confirms
   them. The parent reports a pending wake after ten seconds and kills the
-  outgoing child at twenty seconds if it is still running. An unsent draft
-  disappears when the child restarts.
+  outgoing child's process group at twenty seconds if it is still running.
+  Ctrl+C, a terminal hangup, or a move ends the chat even when a wake is
+  armed. An unsent draft disappears when the child restarts.
 
 `steer.delivery` and `session.steers` use the same readiness reading. The
 former returns a summary and each recipient's line. The latter reads a

@@ -2568,33 +2568,6 @@ fn spawn_in_terminal(
     bin: &std::path::Path,
     args: &[&str],
 ) -> (std::fs::File, std::process::Child) {
-    use std::fs;
-    use std::os::fd::{AsRawFd, FromRawFd};
-    use std::os::unix::process::CommandExt;
-    use std::process::Stdio;
-
-    let mut master = -1;
-    let mut slave = -1;
-    // SAFETY: valid output pointers; null selects default PTY settings.
-    assert_eq!(
-        unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        },
-        0
-    );
-    // SAFETY: openpty returned independently owned descriptors.
-    let master = unsafe { fs::File::from_raw_fd(master) };
-    // SAFETY: the fresh slave descriptor is owned only by this File.
-    let slave = unsafe { fs::File::from_raw_fd(slave) };
-    // SAFETY: fcntl only changes this fixture's own descriptor. lf must not
-    // inherit the master, or closing it here would not hang the terminal up.
-    unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
     let mut launch = Command::new(env!("CARGO_BIN_EXE_lf"));
     launch
         .env_clear()
@@ -2605,22 +2578,8 @@ fn spawn_in_terminal(
         .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
         .env("RUST_LOG", "off")
         .env("HOME", home)
-        .env("CLAUDE_CONFIG_DIR", home.join("claude"))
-        .env("TERM", "xterm-256color")
-        .stdin(Stdio::from(slave.try_clone().unwrap()))
-        .stdout(Stdio::from(slave.try_clone().unwrap()))
-        .stderr(Stdio::from(slave));
-    // SAFETY: setsid and TIOCSCTTY are async-signal-safe.
-    unsafe {
-        launch.pre_exec(|| {
-            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    let child = launch.spawn().unwrap();
-    (master, child)
+        .env("CLAUDE_CONFIG_DIR", home.join("claude"));
+    crate::support::spawn_in_terminal(&mut launch)
 }
 
 /// Writes a stand-in `claude` that runs `body` after answering `--version`.

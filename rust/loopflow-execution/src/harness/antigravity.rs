@@ -5,9 +5,7 @@
 //! `agy -i <prompt>`, whose first hook callback names the conversation.
 use std::io::Write;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::ExitStatus;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -601,8 +599,7 @@ pub(super) struct ChatWakeRequest {
     pub thread: Option<AgentSessionId>,
     pub steers: crate::steer::ClaimedSteers,
     reply: Option<UnixStream>,
-    kill_at: Instant,
-    killed: bool,
+    kill_at: Option<Instant>,
 }
 
 impl ChatWakeRequest {
@@ -614,21 +611,16 @@ impl ChatWakeRequest {
     }
 
     fn expire(&mut self, pid: u32, now: Instant) {
-        if now >= self.kill_at - CYCLE_GRACE {
+        let Some(kill_at) = self.kill_at else { return };
+        if now >= kill_at - CYCLE_GRACE {
             if let Some(mut reply) = self.reply.take() {
                 let _ = reply.write_all(b"cycling\n");
             }
         }
-        if now >= self.kill_at && !self.killed {
-            // SAFETY: the chat parent owns this child and has not reaped it.
-            self.killed = unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) } == 0;
+        if now >= kill_at {
+            self.kill_at = None;
+            crate::os_process::kill_process_group(pid);
         }
-    }
-
-    pub fn reaped(&self, status: &ExitStatus) -> bool {
-        status.success()
-            || status.signal() == Some(libc::SIGTERM)
-            || (self.killed && status.signal() == Some(libc::SIGKILL))
     }
 }
 
@@ -695,8 +687,7 @@ impl ChatWake {
             thread,
             steers,
             reply: Some(reply),
-            kill_at: Instant::now() + 2 * CYCLE_GRACE,
-            killed: false,
+            kill_at: Some(Instant::now() + 2 * CYCLE_GRACE),
         });
         Ok(())
     }

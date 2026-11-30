@@ -1,0 +1,152 @@
+<h1>Concept Review: Multi-Machine Swift Verification &amp; <code>macOS on main</code></h1>
+
+<p><strong>Area:</strong> How Loopflow tests Desktop and phone clients across two Machines, the iOS Simulator test runner, and the post-merge <code>macOS on main</code> check (<code>scripts/test_ios.py</code>, <code>scripts/ios_fixture_host.py</code>, <code>swift/LoopflowiOS*</code>, <code>swift/LoopflowTests/RemoteTaskWorkspaceTests.swift</code>, <code>scripts/macos_inputs.py</code>, <code>.github/workflows/macos*.yml</code>). Taken because LOO-1134 and <code>scratch/plan.md</code> point at the red <code>macOS on main</code> job failing on <code>LoopflowiOSTests/RemoteTaskWorkspaceTests</code>, and the plan proposes keeping that test inside the iOS Simulator by instrumenting and tuning the Simulator host bridge.</p>
+
+<section>
+  <h2>Do the domain concepts and code concepts line up?</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Domain concept (what a person expects)</th>
+        <th>Code concept (types, scripts, CI jobs)</th>
+        <th>Aligns?</th>
+        <th>What is wrong</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Phone client logic vs. iOS app shell</strong><br>Server routing, Task file watching, and terminal ticket/state logic are platform-free Swift; only UIKit, SwiftUI views, Ghostty iOS surface, and Keychain need iOS.</td>
+        <td><code>RemoteMobileClient</code>, <code>TaskFilesTree</code>, <code>TerminalLink</code>, <code>RemoteTaskObservation</code>, and <code>MachineSocket</code> all live inside the iOS application target (<code>swift/LoopflowiOS/</code>, <code>swift/ios.yml</code>).</td>
+        <td><strong>No</strong></td>
+        <td>Platform-free client logic is trapped in the iOS app target because <code>TaskFilesTree.swift</code> mixes model and SwiftUI view, <code>TerminalLink</code> calls UIKit <code>Perf</code> in 4 lines, and <code>RemoteMobileClient.connect</code> calls <code>MachineKeychain</code> directly. That forces its two-Machine test into the iOS Simulator.</td>
+      </tr>
+      <tr>
+        <td><strong>Two-Machine client verification</strong><br>One native test harness starting two real <code>lf</code> servers over stand-in <code>ssh</code> to verify Desktop and phone clients against the same server routing.</td>
+        <td>Two 444–598 line fixtures (<code>swift/LoopflowTests/RemoteTaskWorkspaceTests.swift</code> and <code>swift/LoopflowiOSTests/RemoteTaskWorkspaceTests.swift</code>) plus a 96-line Python Unix-socket process spawner (<code>scripts/ios_fixture_host.py</code>).</td>
+        <td><strong>No</strong></td>
+        <td>One concept under two implementations, plus an entire sidecar daemon (<code>ios_fixture_host.py</code>, <code>TEST_RUNNER_LOOPFLOW_FIXTURE_HOST</code>, <code>HostLf</code>, <code>HostServer</code>, <code>FixtureHost</code>, <code>UnixCarrier</code>, <code>TerminalConnection</code>) a person never sees, built solely to work around a Simulator not being able to run <code>lf</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>iOS Simulator suite (<code>test_ios.py</code> / <code>loopflow-ui-test</code>)</strong><br>Compile-check Desktop Xcode and run iOS UI, Ghostty surface, and pairing tests in a disposable Simulator.</td>
+        <td><code>loopflow-ui-test</code> compiles Desktop Xcode, runs a second <code>cargo build -p loopflow --bin lf</code>, spawns <code>ios_fixture_host.py</code>, creates an unbooted Simulator, and runs 55 in-memory iOS tests beside 2 multi-process Rust/SSH/Git tests on a 3-vCPU runner.</td>
+        <td><strong>No</strong></td>
+        <td>One script and job mix two unrelated workloads: 55 fast in-memory UI/Ghostty tests (55/55 steady across all 15 main runs) and 2 heavy distributed server tests (49–168 s, failing on 15 s / 20 s deadlines when the runner is busy booting the Simulator).</td>
+      </tr>
+      <tr>
+        <td><strong>Client read deadline across Machines</strong><br>When a paired Machine routes a phone request to <code>mini</code>, the client waits long enough for the paired Machine to finish or report <code>mini</code> unreachable.</td>
+        <td>Desktop <code>ServerClient.readDeadline</code> is <strong>60 s</strong> (writes unbounded); phone <code>RemoteMobileClient.requestDeadline</code> is <strong>15 s</strong> for reads and <code>RegistryQuery.served</code> writes; Rust peer <code>ssh::request</code> is <strong>20 s</strong> and peer <code>client::ANSWER</code> is <strong>120 s</strong>; <code>ServerLink.busyWait</code> is <strong>60 s</strong>.</td>
+        <td><strong>No</strong></td>
+        <td>Inverted timeout hierarchy and silent surface split. On a slow or unreachable <code>mini</code>, the phone gives up at 15 s with <code>"Loopflow server did not answer in time"</code> — blaming the paired laptop before the laptop can report <code>"mini: unreachable"</code>. That exact 15 s deadline is what failed <code>testEveryViewOpensOnTheOwningMachine</code> on run 46292716917.</td>
+      </tr>
+      <tr>
+        <td><strong>macOS CI path selection (<code>macos_inputs.py</code>)</strong><br>Editing any file a macOS job runs selects that job on PRs and <code>macOS on main</code>.</td>
+        <td>Hand-maintained prefix tuples (<code>IOS_INPUTS</code>, <code>_UI_INPUTS</code>, <code>_SWIFT_TEST_INPUTS</code>) in <code>scripts/macos_inputs.py</code>.</td>
+        <td><strong>No</strong></td>
+        <td><code>scripts/ios_fixture_host.py</code> was missed on the day commit <code>80cced1bd4</code> added it, and <code>RemoteTaskWorkspaceTests</code> exercises Rust task/SSH paths outside <code>_PROTOCOL_INPUTS</code>. Deleting <code>ios_fixture_host.py</code> removes one source of drift directly.</td>
+      </tr>
+      <tr>
+        <td><strong>Post-merge <code>macOS on main</code> &amp; <code>last-green</code></strong><br>Tests commits merged since <code>last-green</code>, advances the tag on green, and tells you what broke when red.</td>
+        <td><code>.github/workflows/macos-main.yml</code> runs <code>macos.yml</code> from <code>last-green</code> to <code>HEAD</code>, advances <code>refs/tags/last-green</code> on green, and uploads <code>ios-tests.xcresult</code> on failure.</td>
+        <td><strong>Yes</strong> (with one diagnostic gap)</td>
+        <td>The <code>last-green</code> batching model is simple and clear. The gap is only on failure diagnostics: two-Machine fixtures delete <code>/tmp/lf-*</code> on exit, so a slow or failing run leaves no server log or step timings in the uploaded artifact.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>The biggest mismatch: running a non-iOS two-Machine test inside the iOS Simulator</h2>
+
+  <p><code>scratch/plan.md</code> keeps <code>RemoteTaskWorkspaceTests</code> inside <code>LoopflowiOSTests</code> and plans two CI passes — first adding permanent stderr timing lines to <code>scripts/ios_fixture_host.py</code>, then adding <code>xcrun simctl bootstatus -b</code> or changing the stand-in provider's <code>read -t 60</code> — followed by five 25-minute CI reruns. That treats the Simulator bridge as fixed infrastructure.</p>
+
+  <p>Inspecting what <code>swift/LoopflowiOSTests/RemoteTaskWorkspaceTests.swift</code> actually runs breaks that premise:</p>
+  <ul>
+    <li><strong>Zero iOS APIs exercised:</strong> It never imports <code>UIKit</code>, <code>SwiftUI</code>, or <code>GhosttyKit</code>. It bypasses <code>MachineSocket</code> (WebSocket) with a test-only <code>UnixCarrier</code> and bypasses <code>RemoteAttachment</code> with a test-only <code>TerminalConnection</code> talking directly to <code>laptopServer.socket</code>.</li>
+    <li><strong>Why it is slow and red only here:</strong> The macOS sibling (<code>swift/LoopflowTests/RemoteTaskWorkspaceTests.swift</code>) runs the same two debug <code>lf</code> servers and stand-in <code>ssh</code> on the same <code>macos-26</code> runner class in <strong>16–37 s</strong> (14/14 green). The iOS copy adds two extra cold <code>lf desktop portfolio --json</code> store opens (10–20 s in debug), proxies every CLI call through a Python Unix-socket daemon, and competes with an unbooted iOS Simulator on a 3-vCPU runner.</li>
+    <li><strong>Candidate 2 in the plan cannot explain the 146 s failure:</strong> On run 46292716917, <code>testAMoveIsFollowedAndAnOldShellAsksForANewOne</code> failed at <code>lf task move … --machine mini</code> (line 134) — <em>before</em> <code>miniCheckout</code> (line 135) or mini's stand-in <code>claude</code> (<code>read -t 60</code>) ever ran.</li>
+  </ul>
+
+  <h3>Walking one interaction: normal path, failure, and recovery</h3>
+  <ol>
+    <li><strong>Normal path (after moving client core out of <code>LoopflowiOS</code>):</strong> Platform-free phone client types (<code>RemoteMobileClient</code>, <code>TaskFilesTree</code>, <code>TerminalLink</code>, <code>RemoteTaskObservation</code>, <code>MobileTask</code>, <code>MachineSocket</code>, <code>SavedMachine</code>) live in a multiplatform SwiftPM library target (<code>LoopflowMobile</code>, or <code>swift/Loopflow/Mobile/</code>). <code>LoopflowiOS</code> links it for the phone app; <code>LoopflowTests</code> imports it on macOS and runs <code>MobileRemoteTaskWorkspaceTests</code> directly beside Desktop's <code>RemoteTaskWorkspaceTests</code>, sharing one <code>TwoMachines</code>, <code>BuiltLf</code>, and <code>LocalServerFixture</code>. <code>scripts/ios_fixture_host.py</code> and the second <code>cargo build</code> in <code>loopflow-ui-test</code> are deleted.</li>
+    <li><strong>Failure path (a phone routing regression or unreachable <code>mini</code>):</strong> A PR touching server routing or phone client state runs <code>swift-test</code>'s <code>SWIFT_MACHINE_TESTS</code> group (~40–80 s total for Desktop + phone inside a 6-minute budget). With <code>RemoteMobileClient.requestDeadline</code> aligned above the server's 20 s SSH peer timeout (matching Desktop's 60 s read deadline and unbounded writes), an unreachable <code>mini</code> fails with <code>"mini: unreachable"</code> rather than the phone cutting off at 15 s with <code>"Loopflow server did not answer in time"</code>.</li>
+    <li><strong>Recovery path (when a two-Machine test fails on CI):</strong> Because it runs natively in <code>swift-test</code>, <code>macos.yml</code> already records Swift Testing event streams (<code>swift_test_report.py</code>) and uploads failure artifacts — no custom Python RPC daemon needed to print stderr lines into the Simulator log.</li>
+  </ol>
+
+  <h3>Counterexamples tested</h3>
+  <ul>
+    <li><strong>Does moving out of the Simulator drop iOS-specific coverage?</strong> No. <code>RemoteTaskWorkspaceTests</code> uses no UIKit, SwiftUI, GhosttyKit, Keychain, or WebSocket transport. All 55 tests that touch UIKit, <code>ViewInspector</code>, Ghostty iOS surface, and Keychain stay in <code>LoopflowiOSTests</code> on the Simulator, and <code>LoopflowiOS</code> still compiles and links the extracted library on arm64 iOS Simulator.</li>
+    <li><strong>What blocks extracting the phone client types today?</strong> Only three small edges, none architectural:
+      (1) <code>TaskFilesTree.swift</code> puts pure <code>TaskFilesTree</code> (lines 1–102) in the same file as SwiftUI <code>TaskFilesTreeView</code> (lines 106–170);
+      (2) <code>TerminalLink.swift</code> calls UIKit-backed <code>Perf</code> on 4 lines (90, 170, 214, 231) — pass an optional observer/closure from <code>TerminalView</code>;
+      (3) <code>RemoteMobileClient.connect</code> calls <code>MachineKeychain.save</code> on line 31 and references <code>machineConnectionMessage</code>/<code>Loaded</code> from view files — keep Keychain persistence at the iOS app edge and move the two small Foundation helpers beside the client.</li>
+    <li><strong>Could adding the phone two-Machine tests to <code>swift-test</code> breach its 6-minute PR timeout?</strong> Desktop's suite took 16–37 s across 14 runs on <code>macos-26</code>. Adding the phone suite (~20–40 s natively without Simulator contention or redundant <code>desktop portfolio</code> pre-opens) puts the combined <code>SWIFT_MACHINE_TESTS</code> step at ~40–80 s — well under 360 s — while removing 100–300 s + a duplicate <code>cargo build</code> from <code>loopflow-ui-test</code>.</li>
+  </ul>
+
+  <lf-component name="before-after">
+    <slot name="before">
+      <h4>Current + <code>scratch/plan.md</code></h4>
+      <p>Keep <code>RemoteMobileClient</code> / <code>TaskFilesTree</code> / <code>TerminalLink</code> inside the iOS app target, build <code>lf</code> a second time in <code>loopflow-ui-test</code>, run <code>scripts/ios_fixture_host.py</code> beside an unbooted Simulator, add permanent stderr timing logs to the host daemon, tune Simulator boot / <code>read -t 60</code> across two CI passes, and keep 598 lines of duplicated two-Machine scaffolding.</p>
+      <lf-diff path="scratch/plan.md" lines="82-119"></lf-diff>
+      <lf-file path="scripts/ios_fixture_host.py" lines="1-50"></lf-file>
+      <lf-file path="scripts/test_ios.py" lines="42-78"></lf-file>
+    </slot>
+    <slot name="after">
+      <h4>Proposed: split phone client core from iOS UI shell</h4>
+      <p>Move platform-free phone client types into a multiplatform <code>LoopflowMobile</code> library target in <code>swift/Package.swift</code> + <code>swift/ios.yml</code>. Run the phone two-Machine tests in <code>swift/LoopflowTests/</code> sharing Desktop's <code>TwoMachines</code>, <code>BuiltLf</code>, and <code>LocalServerFixture</code>. Delete <code>scripts/ios_fixture_host.py</code> and the CLI build from <code>scripts/test_ios.py</code> and <code>loopflow-ui-test</code>. Align phone read/write deadlines with Desktop and peer SSH timeouts.</p>
+      <lf-file path="swift/LoopflowiOSTests/RemoteTaskWorkspaceTests.swift" lines="7-23"></lf-file>
+      <lf-file path="swift/LoopflowiOSTests/RemoteTaskWorkspaceTests.swift" lines="259-284"></lf-file>
+      <lf-file path="swift/LoopflowiOS/RemoteMobileClient.swift" lines="13-53"></lf-file>
+      <lf-file path="swift/LoopflowMac/Services/ServerClient.swift" lines="9-25"></lf-file>
+      <lf-file path="rust/loopflow-execution/src/machine/ssh.rs" lines="90-102"></lf-file>
+    </slot>
+  </lf-component>
+</section>
+
+<section>
+  <h2>Findings</h2>
+
+  <lf-component name="decision" id="f1" title="Move phone client core out of LoopflowiOS and run its two-Machine test in SwiftPM; delete ios_fixture_host.py" recommendation="Fix here">
+    <p><strong>Scope: This work.</strong> This is the root concept error behind LOO-1134. Keeping a distributed Rust/SSH integration test inside the iOS Simulator forces a custom Python socket daemon, a second Cargo build in <code>loopflow-ui-test</code>, 598 lines of duplicated fixture plumbing, and constant contention against a booting Simulator on a 3-vCPU runner.</p>
+    <p><strong>What it takes:</strong> Extract platform-free phone client types (<code>RemoteMobileClient</code>, <code>TaskFilesTree</code> model, <code>TerminalLink</code> with injectable perf hook, <code>RemoteTaskObservation</code>, <code>MachineConnection</code>, <code>SavedMachine</code>, <code>MobileTask</code> types, <code>Loaded</code>, <code>machineConnectionMessage</code>) into a multiplatform <code>LoopflowMobile</code> library target in <code>swift/Package.swift</code> and <code>swift/ios.yml</code>; move <code>RemoteTaskWorkspaceTests</code> into <code>swift/LoopflowTests/</code> sharing Desktop's <code>TwoMachines</code>; delete <code>scripts/ios_fixture_host.py</code> and remove the <code>lf</code> build/host startup from <code>scripts/test_ios.py</code> and <code>.github/workflows/macos.yml</code>; update <code>scripts/macos_inputs.py</code>, <code>scripts/check_swift_multiplatform_boundaries.py</code>, <code>scripts/testing.md</code>, and <code>.github/CI.md</code>.</p>
+    <p><strong>Passed over:</strong> (a) Putting phone client files directly into <code>swift/Loopflow/</code> — fewer target lines, but exposes phone-only types (<code>RemoteMobileClient</code>, <code>TaskFilesTree</code>, <code>MobileTask</code>) to <code>LoopflowMac</code> beside Desktop's own <code>ServerClient</code> and <code>TaskFilesStore</code>. (b) Plan's two-pass instrumentation + <code>simctl bootstatus -b</code> — stabilizes symptoms while permanently keeping <code>ios_fixture_host.py</code>, duplicate fixtures, and a duplicate Rust build in <code>loopflow-ui-test</code>. (c) Deleting the phone two-Machine tests — drops real coverage of <code>RemoteMobileClient</code>, <code>TaskFilesTree</code>, and <code>TerminalLink</code> across Machines.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f2" title="Align phone request deadlines with Desktop and server peer timeouts" recommendation="Fix here">
+    <p><strong>Scope: This work.</strong> <code>RemoteMobileClient.requestDeadline</code> is 15 s (<code>swift/LoopflowiOS/RemoteMobileClient.swift:14</code>), shorter than the server's 20 s SSH peer request timeout (<code>rust/loopflow-execution/src/machine/ssh.rs:91</code>), 120 s peer answer bound (<code>rust/loopflow-execution/src/machine/client.rs:29</code>), 60 s <code>ServerLink.busyWait</code>, and Desktop's 60 s <code>ServerClient.readDeadline</code> (<code>swift/LoopflowMac/Services/ServerClient.swift:12</code>). Worse, <code>RegistryQuery.served(deadline:)</code> (<code>swift/Loopflow/Services/ServerLink.swift:506</code>) also cancels writes at 15 s, contradicting <code>ServerLink</code>'s own rule that writes wait rather than leaving outcomes unknown.</p>
+    <p><strong>What it takes:</strong> Give <code>RemoteMobileClient</code> a read deadline above the peer timeout (matching Desktop's 60 s <code>readDeadline</code>, or 30–60 s) and leave writes in <code>RegistryQuery.served</code> unbounded (matching <code>ServerClient.write</code> and <code>ServerLink.write</code>). That fixes the exact <code>ServerLink.unanswered</code> failure on real phones reaching a slow or offline peer Machine, not just in CI.</p>
+    <p><strong>Passed over:</strong> Raising <code>ssh.rs</code>'s 20 s peer timeout (a person waiting on a dead peer should still hear back in 20 s) or keeping 15 s on the phone (causes the phone to blame the paired laptop instead of naming the unreachable peer).</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f3" title="Keep test_ios.py free of Simulator boot tuning unless pure iOS tests need it" recommendation="Fix here">
+    <p><strong>Scope: This work.</strong> Once <code>RemoteTaskWorkspaceTests</code> leaves the Simulator, <code>test_ios.py</code> runs only the 55 in-memory iOS UI/Ghostty/pairing tests that already pass 15/15 times. Adding <code>xcrun simctl bootstatus -b</code> is a small optional safeguard if Simulator boot ever races UI tests, not a substitute for removing the two-Machine host bridge.</p>
+    <p><strong>What it takes:</strong> Strip the <code>lf</code> build and <code>ios_fixture_host.py</code> lifecycle from <code>scripts/test_ios.py</code>; optionally keep <code>simctl bootstatus -b</code> only if measured needed.</p>
+  </lf-component>
+
+  <lf-component name="decision" id="f4" title="Retain server logs on two-Machine test failure in swift-test" recommendation="File Task">
+    <p><strong>Scope: Separate outcome.</strong> Both two-Machine fixtures delete <code>/tmp/lf-*</code> (including both servers' <code>logs/lf.log</code>) in <code>defer { world.remove() }</code> even when a test throws. On CI, copying <code>logs/lf.log</code> into <code>$RUNNER_TEMP/swift-tests/machines/</code> on failure would make any future peer timeout diagnosable from the uploaded artifact on the first failure, without printing noise on passing runs or pushing an instrumentation PR.</p>
+    <p><strong>What it takes:</strong> One small helper in <code>TwoMachines</code> that copies server logs into an env-configured artifact directory (e.g. <code>LOOPFLOW_TEST_ARTIFACTS</code>) in the <code>catch</code> block before <code>remove()</code>; ~30 lines in Swift + 1 env var in <code>macos.yml</code>.</p>
+  </lf-component>
+</section>
+
+<section>
+  <h2>Questions</h2>
+
+  <div data-choice="q1" data-label="1. Where should the phone's two-Machine tests run?">
+    <p><strong>1. Where should the phone's two-Machine tests run?</strong> Today they run inside the iOS Simulator through a Python sidecar daemon even though they use no iOS UI or Simulator APIs, which is why they take 49–168 s and break <code>macOS on main</code>. Moving them to macOS runs them directly beside Desktop's identical test (16–37 s) and deletes the sidecar daemon and duplicate CLI build.</p>
+    <button type="button" data-value="1a">1a. Move phone client logic into a shared library target and run its two-Machine test directly on macOS beside Desktop's, deleting the Simulator host daemon (Recommended)</button>
+    <button type="button" data-value="1b">1b. Keep the test inside the iOS Simulator and follow the plan's two CI passes (add timing logs to the host daemon, then tune Simulator boot / provider wait)</button>
+  </div>
+
+  <div data-choice="q2" data-label="2. If moved out of the iOS app target, where should the phone client core live?">
+    <p><strong>2. If moved out of the iOS app target, how should the phone client code be packaged?</strong> Both options build on macOS and iOS and let the phone's two-Machine test run natively; the choice is whether Desktop code can see phone-only types.</p>
+    <button type="button" data-value="2a">2a. Separate <code>LoopflowMobile</code> library target — Desktop never sees phone-only types like <code>RemoteMobileClient</code> or <code>TaskFilesTree</code> (Recommended)</button>
+    <button type="button" data-value="2b">2b. Inside the existing shared <code>Loopflow</code> library (<code>swift/Loopflow/Mobile/</code>) — no new build target, but Desktop imports the same module</button>
+  </div>
+
+  <div data-choice="q3" data-label="3. How long should the phone wait when its paired Machine is reaching another Machine?">
+    <p><strong>3. How long should the phone wait when its paired Machine is reaching another Machine?</strong> Today the phone times out after 15 seconds with "Loopflow server did not answer in time" before the paired Mac finishes its own 20-second check on the other Machine (which would name that Machine as unreachable). Desktop waits 60 seconds for reads and never times out writes.</p>
+    <button type="button" data-value="3a">3a. Match Desktop: 60 s for reads and no client timeout on writes, so the paired Mac's peer error reaches the phone (Recommended)</button>
+    <button type="button" data-value="3b">3b. Keep the phone's 15 s timeout and treat the timeout failure purely as CI slowness</button>
+  </div>
+</section>

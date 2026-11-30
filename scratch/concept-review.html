@@ -851,43 +851,43 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <p><strong>Area reviewed:</strong> Steering, waking, and reporting delivery for interactive Sessions across all five harnesses (Antigravity, Claude, Codex, OpenCode, Pi) and both interactive launch kinds (work sessions and chats) — covering held-terminal cycling, direct chat wakes, reopened-session steer intake, and the delivery status reported by <code>lf steer</code> and <code>lf session steers</code>.</p>
 
-<p><strong>Why this area:</strong> Eight implementation passes are built and committed on this branch at <code>e4c041003f</code> against base <code>b41658a271</code>. The previous review (<code>9d2e5b637f</code>) is superseded: Pass&nbsp;8 (<code>b6a53ce7b5</code>) closed all three lifecycle and receipt defects — <code>deliver_session_steers</code> now upserts, <code>terminal_holder</code> answers <code>CyclePending</code> at 10&nbsp;s and exposes <code>CycleState::Cycling</code> so held wakes hold one coherent lifecycle across the 15&nbsp;s claim lease and 20&nbsp;s <code>SIGKILL</code> window, <code>ChatWake</code> mirrors the 10&nbsp;s <code>"cycling"</code> / 20&nbsp;s <code>SIGKILL</code> escalation so it no longer wedges or hijacks <code>/exit</code>, and <code>Delivery::StartFailed</code> strips <code>Waiting for a harness: </code> while <code>queued_start</code> distinguishes a fresh retry from a prior failure. This review re-evaluates the whole area at <code>HEAD</code>.</p>
+<p><strong>Why this area:</strong> Nine implementation passes are built and committed on this branch at <code>43149e0f64</code> against base <code>b41658a271</code>. Pass&nbsp;9 (<code>09bbab2885</code>) closed the last in-branch code divergence from the previous review (<code>94f4178521</code>): <code>ChatWake</code> dropped its exit-code whitelist, respects <code>Ctrl+C</code> and terminal hangups via <code>foreground::interrupted(&amp;status, wake_signal)</code>, and escalates with <code>kill_process_group(pid)</code> at 20&nbsp;s (putting non-foreground children in their own process group). This page re-evaluates the whole area at <code>HEAD</code>.</p>
 
 <p><strong>Built and committed vs. open:</strong></p>
 <ul>
-  <li><strong>Built &amp; committed:</strong> In-place held-terminal cycling with 10&nbsp;s <code>CyclePending</code>, <code>CycleState::Cycling</code>, and 20&nbsp;s <code>SIGKILL</code> process-group recovery (<code>57ab143bf7</code>, <code>c1661d7df4</code>, <code>b066894e7e</code>, <code>b6a53ce7b5</code>); Antigravity idle wakes via <code>-i</code>, inline mid-turn <code>PreInvocation</code> steers covering LOO-1103, <code>fullyIdle</code> → <code>open_tools</code>, post-<code>Stop</code> editing-key draft protection, and upsert delivery confirmation (<code>5ac73e504c</code>, <code>b6a53ce7b5</code>); five-harness direct chat wakes including Codex’s private app-server and Antigravity’s <code>ChatWake</code> parent loop with 20&nbsp;s <code>SIGKILL</code> escalation (<code>1258536a62</code>, <code>b6a53ce7b5</code>); unified <code>SteerReceipt</code> across <code>task.steer</code> and <code>session.steer</code>, unified <code>SessionSteerPage.waiting</code>, multi-Session counts, plain-language failure stripping, and queued-retry reporting (<code>291dcafeb3</code>, <code>895cb6a29c</code>, <code>b066894e7e</code>, <code>b6a53ce7b5</code>). All synthetic TUI keystroke injection (<code>WAKE_PROMPT</code>, <code>prompt_ready</code>, <code>wake_idle_prompt</code>, <code>WakeNudge</code>, 2&nbsp;s deferred retry) is deleted.</li>
-  <li><strong>Still open:</strong> One small code divergence in <code>ChatWake</code> (its exit-status filter rejects non-zero <code>SIGTERM</code> exits like <code>143</code>, misses <code>foreground.interrupted(&amp;status)</code> on <code>Ctrl+C</code>, and <code>SIGKILL</code>s only the direct PID instead of its process group); two reversible product choices built as assumptions to confirm before merge (Antigravity chat draft loss and 20&nbsp;s wedged-chat force-kill); and one deferred architectural cleanup (unifying the three reopened-session steer intake paths across harnesses).</li>
+  <li><strong>Built &amp; committed:</strong> In-place held-terminal cycling with 10&nbsp;s <code>CyclePending</code>, <code>CycleState::Cycling</code>, and 20&nbsp;s process-group <code>SIGKILL</code> recovery (<code>57ab143bf7</code>, <code>c1661d7df4</code>, <code>b066894e7e</code>, <code>b6a53ce7b5</code>); Antigravity idle wakes via <code>-i</code>, inline mid-turn <code>PreInvocation</code> steers covering LOO-1103, <code>fullyIdle</code> → <code>open_tools</code>, post-<code>Stop</code> <code>edits_prompt</code> draft protection, and upsert delivery confirmation (<code>5ac73e504c</code>, <code>b6a53ce7b5</code>); five-harness direct chat wakes including Codex’s private app-server and Antigravity’s <code>ChatWake</code> aligned with <code>terminal_holder</code> on reap, <code>Ctrl+C</code>, and process-group kill (<code>1258536a62</code>, <code>b6a53ce7b5</code>, <code>09bbab2885</code>); unified <code>SteerReceipt</code> across <code>task.steer</code> and <code>session.steer</code>, unified <code>SessionSteerPage.waiting</code>, multi-Session counts, plain-language failure stripping, and queued-retry reporting (<code>291dcafeb3</code>, <code>895cb6a29c</code>, <code>b066894e7e</code>, <code>b6a53ce7b5</code>). All synthetic TUI typing (<code>WAKE_PROMPT</code>, <code>prompt_ready</code>, <code>wake_idle_prompt</code>, <code>WakeNudge</code>, 2&nbsp;s deferred retry) is deleted.</li>
+  <li><strong>Still open:</strong> No remaining in-branch conceptual code defects. Two reversible product choices built as assumptions await confirmation before merge (Antigravity chat draft loss in Question&nbsp;1 and 20&nbsp;s wedged-chat force-kill in Question&nbsp;2); real-<code>agy</code> verification of Pass&nbsp;9’s direct-chat change remains before ship; and one architectural cleanup belongs in a follow-up Task (unifying the three reopened-session steer intake paths across harnesses).</li>
 </ul>
 
-<h2>Domain concepts vs. code concepts (at <code>e4c041003f</code>)</h2>
+<h2>Domain concepts vs. code concepts (at <code>43149e0f64</code>)</h2>
 
 <table>
   <thead>
     <tr>
       <th>Domain concept (person)</th>
-      <th>Code concept (at <code>e4c041003f</code>)</th>
+      <th>Code concept (at <code>43149e0f64</code>)</th>
       <th>Aligned?</th>
       <th>What is wrong</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td><strong>Wake an idle held work session</strong> — deliver steers, comments, and settled Graph runs visibly, once, without typing into the TUI or breaking viewers</td>
-      <td><code>IdleReach::{Codex, Inbox, Terminal}</code> + <code>terminal_holder::PendingCycle</code> (10&nbsp;s <code>CyclePending</code>, 20&nbsp;s <code>SIGKILL</code>) + <code>CycleReadiness::Cycling</code> + <code>claim_launch</code> + upsert <code>deliver_session_steers</code> (<a href="#" data-path="rust/loopflow-execution/src/terminal_holder.rs">terminal_holder.rs</a>, <a href="#" data-path="rust/loopflow/src/server/wake.rs">wake.rs</a>)</td>
+      <td><strong>Wake an idle held work session</strong> — deliver steers, comments, and settled Graph runs visibly, once, without typing into the TUI or breaking open viewers</td>
+      <td><code>IdleReach::{Codex, Inbox, Terminal}</code> + <code>terminal_holder::PendingCycle</code> (10&nbsp;s <code>CyclePending</code>, 20&nbsp;s process-group <code>SIGKILL</code>) + <code>CycleReadiness::{Ready, Cycling, Draft, Unavailable}</code> + <code>claim_launch</code> + upsert <code>deliver_session_steers</code> (<a href="#" data-path="rust/loopflow-execution/src/terminal_holder.rs">terminal_holder.rs</a>, <a href="#" data-path="rust/loopflow/src/server/wake.rs">wake.rs</a>, <a href="#" data-path="rust/loopflow-execution/src/transport/hosted.rs">hosted.rs</a>)</td>
       <td><strong>Yes</strong></td>
-      <td>Normal wakes, draft protection, mid-turn inline steers (LOO-1103), <code>fullyIdle</code> gating, slow-exit <code>CycleState::Cycling</code> protection past <code>CLAIM_SECS</code>, and 20&nbsp;s <code>SIGKILL</code> recovery all hold one consistent lifecycle with zero TUI typing.</td>
+      <td>Normal wakes, draft protection, mid-turn inline steers (LOO-1103), <code>fullyIdle</code> gating, slow-exit <code>CycleState::Cycling</code> protection past the 15&nbsp;s claim lease, and 20&nbsp;s <code>SIGKILL</code> recovery hold one coherent lifecycle with zero TUI typing.</td>
     </tr>
     <tr>
-      <td><strong>Wake an idle chat on direct steer</strong> — <code>lf steer &lt;session&gt;</code> wakes an open bare <code>lf</code> terminal without trapping it</td>
-      <td><code>LaunchKind::Chat</code> reports turns; Claude/Codex/OpenCode/Pi reuse their work-session reach; Antigravity adds <code>IdleReach::AntigravityChat</code> + <code>ChatWake</code> (<a href="#" data-path="rust/loopflow-execution/src/harness/antigravity.rs">antigravity.rs</a>, <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>)</td>
-      <td><strong>No</strong></td>
-      <td>Claude, Codex, OpenCode, and Pi reuse their work-session reach cleanly. Antigravity’s second cycling loop still diverges from <code>terminal_holder</code>: <code>ChatWakeRequest::reaped</code> refuses non-zero <code>SIGTERM</code> exit codes (such as standard shell/Node <code>143</code>) and would close the chat instead of respawning; <code>native_session.rs:852</code> skips <code>foreground.interrupted(&amp;status)</code>; and <code>expire</code> kills only <code>pid</code> instead of its process group. Separately, bare Antigravity chats discard unsent drafts on wake (unconfirmed choice — Question&nbsp;1).</td>
+      <td><strong>Wake an idle chat on direct steer</strong> — <code>lf steer &lt;session&gt;</code> wakes an open bare <code>lf</code> terminal without trapping it in a holder or breaking <code>Ctrl+C</code>/<code>Ctrl+Z</code></td>
+      <td><code>LaunchKind::Chat</code> sets <code>reports_turns() = true</code>; Claude, Codex, OpenCode, and Pi reuse their work-session reach; Antigravity adds <code>IdleReach::AntigravityChat</code> + <code>ChatWake</code> (<a href="#" data-path="rust/loopflow-execution/src/harness/antigravity.rs">antigravity.rs</a>, <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>, <a href="#" data-path="rust/loopflow-execution/src/os_process/foreground.rs">foreground.rs</a>)</td>
+      <td><strong>Yes</strong></td>
+      <td>Aligned mechanically as of Pass&nbsp;9 (<code>09bbab2885</code>): <code>ChatWake</code> now matches <code>terminal_holder</code> on reap (accepting exit&nbsp;<code>143</code> and raw <code>SIGTERM</code>), <code>Ctrl+C</code>/hangup cancellation, and 20&nbsp;s process-group <code>SIGKILL</code>. Two product choices built as assumptions remain to confirm (Antigravity chat draft loss — Question&nbsp;1; 20&nbsp;s force-kill — Question&nbsp;2).</td>
     </tr>
     <tr>
       <td><strong>Send direction (<code>lf steer</code>)</strong> — tell me honestly whether each conversation will read this now, wake up, or wait</td>
       <td><code>SteerReceipt</code> + <code>SteerDeliveryContext::state</code> (<a href="#" data-path="rust/loopflow-execution/src/engine/steer.rs">engine/steer.rs</a>), reading <code>steer_recipients</code>, <code>CycleReadiness</code>, <code>start_failure_reason</code>, and <code>queued_start</code></td>
       <td><strong>Yes</strong></td>
-      <td>One receipt type and one readiness predicate across <code>task.steer</code>, <code>session.steer</code>, CLI, <code>--json</code>, and Desktop. Strips internal <code>Waiting for a harness: </code> prefixes, reports <code>"is picking it up"</code> through slow held cycles, and reports fresh stopped retries as <code>"is set to reopen"</code> rather than blaming them on a prior failure. (Minor: during seconds 15–20 of a slow bare Antigravity chat wake, receipts briefly read <code>"is set to wake in its terminal"</code> instead of <code>"is picking it up"</code> because <code>ChatWake</code> has no read-only probe.)</td>
+      <td>One receipt type and one readiness predicate across <code>task.steer</code>, <code>session.steer</code>, CLI, <code>--json</code>, and Desktop. Strips internal <code>Waiting for a harness: </code> prefixes, reports <code>"is picking it up"</code> through slow held cycles, and reports fresh stopped retries as <code>"is set to reopen"</code>. (Minor 5&nbsp;s edge: during seconds 15–20 of a wedged bare Antigravity chat wake, receipts read <code>"is set to wake in its terminal"</code> rather than <code>"is picking it up"</code> because <code>ChatWake</code> has no read-only probe.)</td>
     </tr>
     <tr>
       <td><strong>Inspect pending steers (<code>lf session steers</code>)</strong> — show what hasn’t been read yet and why</td>
@@ -896,125 +896,129 @@ button.lf-btn-quiet[aria-pressed="true"] {
       <td><code>pending</code> and <code>items</code> agree on <code>delivered_at IS NULL</code>, <code>waiting</code> shares <code>SteerDeliveryContext::state</code>, and offline CLI reads degrade cleanly to stored failure reasons or server-offline wording.</td>
     </tr>
     <tr>
-      <td><strong>Reopen a stopped conversation with waiting steers</strong> — run saved steers as the opening turn without losing them if launch fails</td>
-      <td>Three paths across <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>, <a href="#" data-path="rust/loopflow-execution/src/harness/antigravity.rs">antigravity.rs</a>, and <a href="#" data-path="rust/loopflow-execution/src/harness/codex.rs">codex.rs</a>: Antigravity work sessions use <code>claim_launch</code> + <code>render()</code>; Codex work sessions use <code>report_first_boundary</code> → <code>wake_idle</code>; Claude/OpenCode/Pi and all chats still use <code>take_steers_to_start</code> + <code>render_complete</code></td>
+      <td><strong>Reopen a stopped conversation with waiting steers</strong> — run saved steers as the opening turn without losing them if launch fails or stripping observation framing</td>
+      <td>Three paths across <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>, <a href="#" data-path="rust/loopflow-execution/src/harness/antigravity.rs">antigravity.rs</a>, and <a href="#" data-path="rust/loopflow-execution/src/harness/codex.rs">codex.rs</a>: Antigravity work sessions use <code>claim_launch</code> + <code>render()</code>; Codex work sessions use <code>report_first_boundary</code> → <code>wake_idle</code>; Claude/OpenCode/Pi work sessions and all reopened chats still use <code>take_steers_to_start</code> + <code>render_complete</code></td>
       <td><strong>No</strong></td>
-      <td><strong>Biggest remaining conceptual mismatch in the area.</strong> One domain action has three code paths, two renderers, and hardcoded <code>HarnessKind::Antigravity</code> (<code>native_session.rs:146</code>) and <code>LaunchKind::Chat</code> (<code>codex.rs:1209</code>) checks. <code>take_steers_to_start</code> stamps <code>delivered_at</code> before spawn (dropping steers on failed launch), fires only on named steers, and loses observation framing for Task updates/notices. <code>LF_BARE_STEER</code> now means <em>Batch only</em>. Separate Task.</td>
+      <td><strong>Biggest conceptual mismatch in the area.</strong> One domain action has three code paths, two renderers, and hardcoded <code>HarnessKind::Antigravity</code> (<code>native_session.rs:146</code>) and <code>LaunchKind::Chat</code> (<code>codex.rs:1209</code>) checks. The legacy path stamps <code>delivered_at</code> before spawning the provider (dropping steers on launch failure) and renders Task updates/notices as ordinary steers without observation framing. <code>LF_BARE_STEER</code> is now Batch-only. Separate Task.</td>
     </tr>
     <tr>
       <td><strong>Crash recovery vs. wake cycle vs. user quit</strong> — a server wake never disarms recovery or trips crash backoff</td>
-      <td>Held-terminal <code>PendingCycle</code> keeps the PTY open across normal swaps, late exits, and 20&nbsp;s <code>SIGKILL</code>; if respawn fails, forces exit&nbsp;<code>1</code> so <code>quit_by_person(0)</code> never triggers</td>
+      <td>Held-terminal <code>PendingCycle</code> keeps the PTY open across normal swaps, late exits, and 20&nbsp;s <code>SIGKILL</code>; if respawn fails, forces exit&nbsp;<code>1</code> so <code>quit_by_person(0)</code> never triggers; bare chats keep their invocation open across wakes and settle cleanly on <code>Ctrl+C</code> or <code>/exit</code></td>
       <td><strong>Yes</strong></td>
       <td>Normal swaps, late exits, and wedged-child kills preserve viewers and Wave/repo panes without firing <code>quit_by_person</code> or tripping crash backoff.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest remaining conceptual mismatch: reopening a stopped conversation with steers splits across three paths (separate Task)</h2>
+<h2>Biggest mismatch: reopening a stopped conversation with steers splits across three paths (separate Task)</h2>
 
 <p>Because LOO-1133 introduced lease-confirmed launch intake (<code>claim_launch</code> + <code>render()</code> + <code>LF_LAUNCH_STEERS</code>) for Antigravity without rewriting the other four harnesses, the single domain action “reopen a stopped conversation and take its waiting steers” now behaves three different ways depending on harness and launch kind:</p>
 
 <ul>
-  <li><strong>Antigravity work sessions</strong> skip <code>take_steers_to_start</code> in <code>resume_session_with_env</code>, claim with a lease in <code>antigravity.rs::open</code> (preserving observation framing and recovering if spawn fails), and confirm delivery on opening <code>PreInvocation</code>.</li>
+  <li><strong>Antigravity work sessions</strong> skip <code>take_steers_to_start</code> in <code>resume_session_with_env</code>, claim with a lease in <code>antigravity.rs::open</code> (preserving observation framing and surviving spawn failure), and confirm delivery on opening <code>PreInvocation</code>.</li>
   <li><strong>Codex work sessions</strong> keep <code>task_prompt</code>, skip opening turns when <code>turns &gt; 0</code>, and let <code>report_first_boundary</code> trigger <code>wake_idle</code> on the server.</li>
-  <li><strong>Claude, OpenCode, Pi work sessions — and every reopened chat (including Antigravity and Codex chats)</strong> run <code>take_steers_to_start</code> + <code>render_complete</code> in <code>native_session.rs</code>, stamping <code>delivered_at</code> <em>before</em> the provider even starts (permanently dropping steers if launch fails) and formatting Task updates/notices as ordinary steers.</li>
+  <li><strong>Claude, OpenCode, Pi work sessions — and every reopened chat (including Antigravity and Codex chats)</strong> run <code>take_steers_to_start</code> + <code>render_complete</code> in <code>native_session.rs</code>, stamping <code>delivered_at</code> <em>before</em> the provider binary is even found or spawned (permanently losing steers if launch fails) and formatting any queued Task updates or child notices as ordinary steers without their observation-only framing.</li>
 </ul>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/native_session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/native_session.rs:143-170</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -140,10 +143,9 @@ pub fn resume_session_with_env(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="140" data-line="143"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign"> </td><td>                config.task_prompt</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="144"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="145"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign"> </td><td>            LaunchKind::WorkSession</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/native_session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/native_session.rs:143-171</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -140,10 +144,9 @@ pub fn resume_session_with_env(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="140" data-line="144"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign"> </td><td>                config.task_prompt</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="145"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="146"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>            LaunchKind::WorkSession</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Hardcoded Antigravity work-session branch skips take_steers_to_start; reopened Antigravity chats still fall into line 151.</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if capabilities.reopen_steers == ReopenSteers::PromptHook</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    &amp;&amp; config.conversation_context.is_some() =&gt;</td></tr>
-<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>                if harness.kind() == loopflow_harness::HarnessKind::Antigravity =&gt;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Hardcoded Antigravity work-session branch skips take_steers_to_start; Antigravity chats still fall into line 150.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="147"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign"> </td><td>            {</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>                if harness.kind() == loopflow_harness::HarnessKind::Antigravity =&gt;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="148"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>            {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                prompt_for_waiting_steers(&amp;store, &amp;session.id)</td></tr>
-<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>                String::new()</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="147" data-line="149"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="148" data-line="150"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>            LaunchKind::Chat | LaunchKind::WorkSession =&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="151"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>                let steers = store.take_steers_to_start(&amp;session.id)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>                String::new()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="147" data-line="150"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="148" data-line="151"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>            LaunchKind::Chat | LaunchKind::WorkSession =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="152"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>                let steers = store.take_steers_to_start(&amp;session.id)?;</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">Stamps delivered_at before spawn and formats with render_complete instead of render().</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -156,6 +158,16 @@ pub fn resume_session_with_env(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="158"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>            LaunchKind::Batch | LaunchKind::Worker =&gt; String::new(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="159"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>        };</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="160"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>    if let Some(steers) =</td></tr>
-<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>        crate::transport::current().and_then(|_| std::env::var(crate::steer::WAKE_STEERS_ENV).ok())</td></tr>
-<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>    {</td></tr>
-<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>        // A replacement with no native thread must open the steer as its</td></tr>
-<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>        // first turn, just like a replacement that resumes native history.</td></tr>
-<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>        config.task_prompt.clear();</td></tr>
-<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>        config</td></tr>
-<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>            .env</td></tr>
-<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>            .insert(crate::steer::WAKE_STEERS_ENV.into(), steers);</td></tr>
-<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="171"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign"> </td><td>    config.env.extend(extra_environment.clone());</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="172"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign"> </td><td>    config.env.insert(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="173"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign"> </td><td>        crate::session_record::CAPTURE_KEY_ENV.into(),</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -156,6 +159,16 @@ pub fn resume_session_with_env(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="159"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>            LaunchKind::Batch | LaunchKind::Worker =&gt; String::new(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="160"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign"> </td><td>        };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="161"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>    if let Some(steers) =</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>        crate::transport::current().and_then(|_| std::env::var(crate::steer::WAKE_STEERS_ENV).ok())</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>    {</td></tr>
+<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>        // A replacement with no native thread must open the steer as its</td></tr>
+<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>        // first turn, just like a replacement that resumes native history.</td></tr>
+<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>        config.task_prompt.clear();</td></tr>
+<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>        config</td></tr>
+<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>            .env</td></tr>
+<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>            .insert(crate::steer::WAKE_STEERS_ENV.into(), steers);</td></tr>
+<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="172"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign"> </td><td>    config.env.extend(extra_environment.clone());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="173"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign"> </td><td>    config.env.insert(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="174"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign"> </td><td>        crate::session_record::CAPTURE_KEY_ENV.into(),</td></tr>
 </tbody></table></div></div>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/antigravity.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/antigravity.rs:511-548</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -488,14 +506,53 @@ impl super::Launcher for loopflow_harness::Antigravity {</td></tr>
-<tr class="lf-add lf-code-row" data-line="511"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">511</td><td class="lf-sign">+</td><td>        let opening = match launch.config.env.get(crate::steer::WAKE_STEERS_ENV) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="512"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">512</td><td class="lf-sign">+</td><td>            Some(encoded) =&gt; Some(serde_json::from_str::&lt;crate::steer::ClaimedSteers&gt;(</td></tr>
-<tr class="lf-add lf-code-row" data-line="513"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">513</td><td class="lf-sign">+</td><td>                encoded,</td></tr>
-<tr class="lf-add lf-code-row" data-line="514"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">514</td><td class="lf-sign">+</td><td>            )?),</td></tr>
-<tr class="lf-add lf-code-row" data-line="515"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">515</td><td class="lf-sign">+</td><td>            None if launch.kind == LaunchKind::WorkSession</td></tr>
-<tr class="lf-add lf-code-row" data-line="516"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">516</td><td class="lf-sign">+</td><td>                &amp;&amp; context.is_some()</td></tr>
-<tr class="lf-add lf-code-row" data-line="517"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">517</td><td class="lf-sign">+</td><td>                &amp;&amp; input.as_deref().is_none_or(str::is_empty) =&gt;</td></tr>
-<tr class="lf-add lf-code-row" data-line="518"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">518</td><td class="lf-sign">+</td><td>            {</td></tr>
-<tr class="lf-add lf-code-row" data-line="519"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">519</td><td class="lf-sign">+</td><td>                let claim = || {</td></tr>
-<tr class="lf-add lf-code-row" data-line="520"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">520</td><td class="lf-sign">+</td><td>                    super::task_updates::write(&amp;recording.store, &amp;recording.session)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="521"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">521</td><td class="lf-sign">+</td><td>                    let adapter = recording</td></tr>
-<tr class="lf-add lf-code-row" data-line="522"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">522</td><td class="lf-sign">+</td><td>                        .store</td></tr>
-<tr class="lf-add lf-code-row" data-line="523"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">523</td><td class="lf-sign">+</td><td>                        .reserve_steer_adapter(&amp;recording.session, &amp;recording.attachment)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="524"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">524</td><td class="lf-sign">+</td><td>                    Ok::&lt;_, anyhow::Error&gt;(</td></tr>
-<tr class="lf-add lf-code-row" data-line="525"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">525</td><td class="lf-sign">+</td><td>                        crate::steer::claim_launch(</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/antigravity.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/antigravity.rs:509-548</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -488,14 +504,53 @@ impl super::Launcher for loopflow_harness::Antigravity {</td></tr>
+<tr class="lf-add lf-code-row" data-line="509"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">509</td><td class="lf-sign">+</td><td>        let opening = match launch.config.env.get(crate::steer::WAKE_STEERS_ENV) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="510"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">510</td><td class="lf-sign">+</td><td>            Some(encoded) =&gt; Some(serde_json::from_str::&lt;crate::steer::ClaimedSteers&gt;(</td></tr>
+<tr class="lf-add lf-code-row" data-line="511"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">511</td><td class="lf-sign">+</td><td>                encoded,</td></tr>
+<tr class="lf-add lf-code-row" data-line="512"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">512</td><td class="lf-sign">+</td><td>            )?),</td></tr>
+<tr class="lf-add lf-code-row" data-line="513"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">513</td><td class="lf-sign">+</td><td>            None if launch.kind == LaunchKind::WorkSession</td></tr>
+<tr class="lf-add lf-code-row" data-line="514"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">514</td><td class="lf-sign">+</td><td>                &amp;&amp; context.is_some()</td></tr>
+<tr class="lf-add lf-code-row" data-line="515"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">515</td><td class="lf-sign">+</td><td>                &amp;&amp; input.as_deref().is_none_or(str::is_empty) =&gt;</td></tr>
+<tr class="lf-add lf-code-row" data-line="516"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">516</td><td class="lf-sign">+</td><td>            {</td></tr>
+<tr class="lf-add lf-code-row" data-line="517"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">517</td><td class="lf-sign">+</td><td>                let claim = || {</td></tr>
+<tr class="lf-add lf-code-row" data-line="518"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">518</td><td class="lf-sign">+</td><td>                    super::task_updates::write(&amp;recording.store, &amp;recording.session)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="519"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">519</td><td class="lf-sign">+</td><td>                    let adapter = recording</td></tr>
+<tr class="lf-add lf-code-row" data-line="520"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">520</td><td class="lf-sign">+</td><td>                        .store</td></tr>
+<tr class="lf-add lf-code-row" data-line="521"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">521</td><td class="lf-sign">+</td><td>                        .reserve_steer_adapter(&amp;recording.session, &amp;recording.attachment)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="522"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">522</td><td class="lf-sign">+</td><td>                    Ok::&lt;_, anyhow::Error&gt;(</td></tr>
+<tr class="lf-add lf-code-row" data-line="523"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">523</td><td class="lf-sign">+</td><td>                        crate::steer::claim_launch(</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">Antigravity work sessions use lease-confirmed claim_launch + LF_LAUNCH_STEERS instead of take_steers_to_start.</td></tr>
-<tr class="lf-add lf-code-row" data-line="526"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">526</td><td class="lf-sign">+</td><td>                            &amp;recording.store,</td></tr>
-<tr class="lf-add lf-code-row" data-line="527"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">527</td><td class="lf-sign">+</td><td>                            cwd.unwrap_or_else(|| Path::new(&quot;.&quot;)),</td></tr>
-<tr class="lf-add lf-code-row" data-line="528"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">528</td><td class="lf-sign">+</td><td>                            &amp;adapter,</td></tr>
-<tr class="lf-add lf-code-row" data-line="529"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">529</td><td class="lf-sign">+</td><td>                            false,</td></tr>
-<tr class="lf-add lf-code-row" data-line="530"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">530</td><td class="lf-sign">+</td><td>                        )?</td></tr>
-<tr class="lf-add lf-code-row" data-line="531"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">531</td><td class="lf-sign">+</td><td>                        .map(|(steers, _)| steers),</td></tr>
-<tr class="lf-add lf-code-row" data-line="532"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">532</td><td class="lf-sign">+</td><td>                    )</td></tr>
-<tr class="lf-add lf-code-row" data-line="533"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">533</td><td class="lf-sign">+</td><td>                };</td></tr>
-<tr class="lf-add lf-code-row" data-line="534"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">534</td><td class="lf-sign">+</td><td>                claim().unwrap_or_else(|error| {</td></tr>
-<tr class="lf-add lf-code-row" data-line="535"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">535</td><td class="lf-sign">+</td><td>                    tracing::warn!(%error, session = %recording.session, &quot;steers unread at Antigravity launch&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="536"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">536</td><td class="lf-sign">+</td><td>                    None</td></tr>
-<tr class="lf-add lf-code-row" data-line="537"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">537</td><td class="lf-sign">+</td><td>                })</td></tr>
-<tr class="lf-add lf-code-row" data-line="538"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">538</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="539"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">539</td><td class="lf-sign">+</td><td>            None =&gt; None,</td></tr>
-<tr class="lf-add lf-code-row" data-line="540"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">540</td><td class="lf-sign">+</td><td>        };</td></tr>
-<tr class="lf-add lf-code-row" data-line="541"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">541</td><td class="lf-sign">+</td><td>        client.process.env_remove(crate::steer::WAKE_STEERS_ENV);</td></tr>
-<tr class="lf-add lf-code-row" data-line="542"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">542</td><td class="lf-sign">+</td><td>        // Only the IDs need to reach the hook. The text is the opening prompt.</td></tr>
-<tr class="lf-add lf-code-row" data-line="543"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">543</td><td class="lf-sign">+</td><td>        if let Some(opening) = &amp;opening {</td></tr>
-<tr class="lf-add lf-code-row" data-line="544"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">544</td><td class="lf-sign">+</td><td>            client.process.env(</td></tr>
-<tr class="lf-add lf-code-row" data-line="545"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">545</td><td class="lf-sign">+</td><td>                crate::steer::LAUNCH_STEERS_ENV,</td></tr>
-<tr class="lf-add lf-code-row" data-line="546"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">546</td><td class="lf-sign">+</td><td>                serde_json::to_string(&amp;opening.steers)?,</td></tr>
-<tr class="lf-add lf-code-row" data-line="547"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">547</td><td class="lf-sign">+</td><td>            );</td></tr>
-<tr class="lf-add lf-code-row" data-line="548"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">548</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -508,17 +565,143 @@ impl super::Launcher for loopflow_harness::Antigravity {</td></tr>
+<tr class="lf-add lf-code-row" data-line="524"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">524</td><td class="lf-sign">+</td><td>                            &amp;recording.store,</td></tr>
+<tr class="lf-add lf-code-row" data-line="525"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">525</td><td class="lf-sign">+</td><td>                            cwd.unwrap_or_else(|| Path::new(&quot;.&quot;)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="526"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">526</td><td class="lf-sign">+</td><td>                            &amp;adapter,</td></tr>
+<tr class="lf-add lf-code-row" data-line="527"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">527</td><td class="lf-sign">+</td><td>                            false,</td></tr>
+<tr class="lf-add lf-code-row" data-line="528"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">528</td><td class="lf-sign">+</td><td>                        )?</td></tr>
+<tr class="lf-add lf-code-row" data-line="529"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">529</td><td class="lf-sign">+</td><td>                        .map(|(steers, _)| steers),</td></tr>
+<tr class="lf-add lf-code-row" data-line="530"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">530</td><td class="lf-sign">+</td><td>                    )</td></tr>
+<tr class="lf-add lf-code-row" data-line="531"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">531</td><td class="lf-sign">+</td><td>                };</td></tr>
+<tr class="lf-add lf-code-row" data-line="532"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">532</td><td class="lf-sign">+</td><td>                claim().unwrap_or_else(|error| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="533"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">533</td><td class="lf-sign">+</td><td>                    tracing::warn!(%error, session = %recording.session, &quot;steers unread at Antigravity launch&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="534"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">534</td><td class="lf-sign">+</td><td>                    None</td></tr>
+<tr class="lf-add lf-code-row" data-line="535"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">535</td><td class="lf-sign">+</td><td>                })</td></tr>
+<tr class="lf-add lf-code-row" data-line="536"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">536</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="537"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">537</td><td class="lf-sign">+</td><td>            None =&gt; None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="538"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">538</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="539"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">539</td><td class="lf-sign">+</td><td>        client.process.env_remove(crate::steer::WAKE_STEERS_ENV);</td></tr>
+<tr class="lf-add lf-code-row" data-line="540"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">540</td><td class="lf-sign">+</td><td>        // Only the IDs need to reach the hook. The text is the opening prompt.</td></tr>
+<tr class="lf-add lf-code-row" data-line="541"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">541</td><td class="lf-sign">+</td><td>        if let Some(opening) = &amp;opening {</td></tr>
+<tr class="lf-add lf-code-row" data-line="542"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">542</td><td class="lf-sign">+</td><td>            client.process.env(</td></tr>
+<tr class="lf-add lf-code-row" data-line="543"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">543</td><td class="lf-sign">+</td><td>                crate::steer::LAUNCH_STEERS_ENV,</td></tr>
+<tr class="lf-add lf-code-row" data-line="544"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">544</td><td class="lf-sign">+</td><td>                serde_json::to_string(&amp;opening.steers)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="545"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">545</td><td class="lf-sign">+</td><td>            );</td></tr>
+<tr class="lf-add lf-code-row" data-line="546"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">546</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="547"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">547</td><td class="lf-sign">+</td><td>        let input = opening.map(|steers| steers.text).or(input);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="491" data-line="548"><td class="lf-ln lf-ln-old">491</td><td class="lf-ln lf-ln-new">548</td><td class="lf-sign"> </td><td>        if let Some(input) = input.filter(|input| !input.is_empty()) {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -508,17 +563,136 @@ impl super::Launcher for loopflow_harness::Antigravity {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="509" data-line="564"><td class="lf-ln lf-ln-old">509</td><td class="lf-ln lf-ln-new">564</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="510" data-line="565"><td class="lf-ln lf-ln-old">510</td><td class="lf-ln lf-ln-new">565</td><td class="lf-sign"> </td><td>        }</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="511"><td class="lf-ln lf-ln-old">511</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if let Some(context) = &amp;launch.config.conversation_context {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="512" data-line="569"><td class="lf-ln lf-ln-old">512</td><td class="lf-ln lf-ln-new">569</td><td class="lf-sign"> </td><td>            let delivery = context.configure_hooks(&amp;mut client.process)?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="513" data-line="570"><td class="lf-ln lf-ln-old">513</td><td class="lf-ln lf-ln-new">570</td><td class="lf-sign"> </td><td>            // Hook callbacks keep the conversation the person is in there:</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="514" data-line="571"><td class="lf-ln lf-ln-old">514</td><td class="lf-ln lf-ln-new">571</td><td class="lf-sign"> </td><td>            // a new one, or one `/new`, `/fork` or `/resume` switched to.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="515" data-line="572"><td class="lf-ln lf-ln-old">515</td><td class="lf-ln lf-ln-new">572</td><td class="lf-sign"> </td><td>            client.reported_thread = Some(crate::context_block::reported_thread_path(&amp;delivery));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="516" data-line="586"><td class="lf-ln lf-ln-old">516</td><td class="lf-ln lf-ln-new">586</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="517" data-line="587"><td class="lf-ln lf-ln-old">517</td><td class="lf-ln lf-ln-new">587</td><td class="lf-sign"> </td><td>        client.process.args(args);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="518" data-line="588"><td class="lf-ln lf-ln-old">518</td><td class="lf-ln lf-ln-new">588</td><td class="lf-sign"> </td><td>        Ok(client)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="519" data-line="589"><td class="lf-ln lf-ln-old">519</td><td class="lf-ln lf-ln-new">589</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="520" data-line="590"><td class="lf-ln lf-ln-old">520</td><td class="lf-ln lf-ln-new">590</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="521" data-line="591"><td class="lf-ln lf-ln-old">521</td><td class="lf-ln lf-ln-new">591</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="522" data-line="705"><td class="lf-ln lf-ln-old">522</td><td class="lf-ln lf-ln-new">705</td><td class="lf-sign"> </td><td>/// The main repository&#39;s Git directory, for a terminal in one of its</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="523" data-line="706"><td class="lf-ln lf-ln-old">523</td><td class="lf-ln lf-ln-new">706</td><td class="lf-sign"> </td><td>/// worktrees. The TUI runs commands in a sandbox that reaches only workspace</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="524" data-line="707"><td class="lf-ln lf-ln-old">524</td><td class="lf-ln lf-ln-new">707</td><td class="lf-sign"> </td><td>/// folders, and a worktree keeps its Git data outside its own: without this</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -533,72 +716,6 @@ fn main_git_dir(cwd: &amp;Path) -&gt; Option&lt;PathBuf&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="533" data-line="716"><td class="lf-ln lf-ln-old">533</td><td class="lf-ln lf-ln-new">716</td><td class="lf-sign"> </td><td>    (git.as_os_str() &gt; cwd.canonicalize().ok()?.as_os_str()).then_some(git)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="534" data-line="717"><td class="lf-ln lf-ln-old">534</td><td class="lf-ln lf-ln-new">717</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="535" data-line="718"><td class="lf-ln lf-ln-old">535</td><td class="lf-ln lf-ln-new">718</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="512" data-line="567"><td class="lf-ln lf-ln-old">512</td><td class="lf-ln lf-ln-new">567</td><td class="lf-sign"> </td><td>            let delivery = context.configure_hooks(&amp;mut client.process)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="513" data-line="568"><td class="lf-ln lf-ln-old">513</td><td class="lf-ln lf-ln-new">568</td><td class="lf-sign"> </td><td>            // Hook callbacks keep the conversation the person is in there:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="514" data-line="569"><td class="lf-ln lf-ln-old">514</td><td class="lf-ln lf-ln-new">569</td><td class="lf-sign"> </td><td>            // a new one, or one `/new`, `/fork` or `/resume` switched to.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="515" data-line="570"><td class="lf-ln lf-ln-old">515</td><td class="lf-ln lf-ln-new">570</td><td class="lf-sign"> </td><td>            client.reported_thread = Some(crate::context_block::reported_thread_path(&amp;delivery));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="516" data-line="584"><td class="lf-ln lf-ln-old">516</td><td class="lf-ln lf-ln-new">584</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="517" data-line="585"><td class="lf-ln lf-ln-old">517</td><td class="lf-ln lf-ln-new">585</td><td class="lf-sign"> </td><td>        client.process.args(args);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="518" data-line="586"><td class="lf-ln lf-ln-old">518</td><td class="lf-ln lf-ln-new">586</td><td class="lf-sign"> </td><td>        Ok(client)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="519" data-line="587"><td class="lf-ln lf-ln-old">519</td><td class="lf-ln lf-ln-new">587</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="520" data-line="588"><td class="lf-ln lf-ln-old">520</td><td class="lf-ln lf-ln-new">588</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="521" data-line="589"><td class="lf-ln lf-ln-old">521</td><td class="lf-ln lf-ln-new">589</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="522" data-line="696"><td class="lf-ln lf-ln-old">522</td><td class="lf-ln lf-ln-new">696</td><td class="lf-sign"> </td><td>/// The main repository&#39;s Git directory, for a terminal in one of its</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="523" data-line="697"><td class="lf-ln lf-ln-old">523</td><td class="lf-ln lf-ln-new">697</td><td class="lf-sign"> </td><td>/// worktrees. The TUI runs commands in a sandbox that reaches only workspace</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="524" data-line="698"><td class="lf-ln lf-ln-old">524</td><td class="lf-ln lf-ln-new">698</td><td class="lf-sign"> </td><td>/// folders, and a worktree keeps its Git data outside its own: without this</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -533,72 +707,6 @@ fn main_git_dir(cwd: &amp;Path) -&gt; Option&lt;PathBuf&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="533" data-line="707"><td class="lf-ln lf-ln-old">533</td><td class="lf-ln lf-ln-new">707</td><td class="lf-sign"> </td><td>    (git.as_os_str() &gt; cwd.canonicalize().ok()?.as_os_str()).then_some(git)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="534" data-line="708"><td class="lf-ln lf-ln-old">534</td><td class="lf-ln lf-ln-new">708</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="535" data-line="709"><td class="lf-ln lf-ln-old">535</td><td class="lf-ln lf-ln-new">709</td><td class="lf-sign"> </td><td></td></tr>
 <tr class="lf-del lf-code-row" data-old-line="536"><td class="lf-ln lf-ln-old">536</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Whether `terminal` shows Antigravity&#39;s empty top-level prompt box and no</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="537"><td class="lf-ln lf-ln-old">537</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// running turn, dialog, picker, or typed draft.</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="538"><td class="lf-ln lf-ln-old">538</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>///</td></tr>
@@ -1056,22 +1060,41 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="1037"><td class="lf-ln lf-ln-single">1037</td><td>        }</td></tr>
 <tr class="lf-code-row" data-line="1038"><td class="lf-ln lf-ln-single">1038</td><td>        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;</td></tr>
 <tr class="lf-code-row" data-line="1039"><td class="lf-ln lf-ln-single">1039</td><td>        let steers = take_unread_in(&amp;tx, session)?;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">take_unread_in writes delivered_at immediately inside resume_session_with_env, before the provider binary is even found or spawned.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">take_unread_in writes delivered_at immediately inside resume_session_with_env, before the provider binary is found or spawned.</td></tr>
 <tr class="lf-code-row" data-line="1040"><td class="lf-ln lf-ln-single">1040</td><td>        tx.commit()?;</td></tr>
 <tr class="lf-code-row" data-line="1041"><td class="lf-ln lf-ln-single">1041</td><td>        Ok(steers)</td></tr>
 <tr class="lf-code-row" data-line="1042"><td class="lf-ln lf-ln-single">1042</td><td>    }</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/steer.rs:178-192</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>/// Steers a turn of its own reads as its prompt: each one&#39;s attribution and</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>/// complete text, unlike the excerpts a hook prints between tool calls.</td></tr>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>pub fn render_complete(steers: &amp;[Steer]) -&gt; String {</td></tr>
+<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>    let mut text = String::from(&quot;&lt;lf:steers&gt;\n&quot;);</td></tr>
+<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>    for steer in steers {</td></tr>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>        text.push_str(&amp;format!(</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">render_complete labels every row "Steer …", dropping the Task-update and Task-notice observation framing that render() adds.</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>            &quot;Steer {}; author {}:\n{}\n&quot;,</td></tr>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>            steer.id,</td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>            steer.author,</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>            steer.text.trim_end()</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>        ));</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>    text.push_str(&quot;&lt;/lf:steers&gt;\n&quot;);</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>    text</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>}</td></tr>
 </tbody></table></div></div>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h4>Built at <code>e4c041003f</code> (three reopen paths)</h4>
+    <h4>Built at <code>43149e0f64</code> (three reopen paths)</h4>
     <ul>
       <li><strong>Antigravity work sessions:</strong> <code>claim_launch</code> + <code>render()</code>, confirmed at opening hook.</li>
       <li><strong>Codex work sessions:</strong> <code>report_first_boundary</code> → server <code>wake_idle</code>.</li>
-      <li><strong>Claude/OpenCode/Pi &amp; all chats:</strong> <code>take_steers_to_start</code> + <code>render_complete</code> (stamps <code>delivered_at</code> pre-spawn, drops observation framing).</li>
-      <li><strong>Env naming:</strong> <code>LF_BARE_STEER</code> still named “bare” even though chats moved to <code>LF_PROVIDER_CONTEXT</code> and only batches use it.</li>
+      <li><strong>Claude/OpenCode/Pi &amp; all reopened chats:</strong> <code>take_steers_to_start</code> + <code>render_complete</code> (stamps <code>delivered_at</code> pre-spawn; drops observation framing on updates/notices).</li>
+      <li><strong>Env naming:</strong> <code>LF_BARE_STEER</code> still named “bare” even though chats moved to <code>LF_PROVIDER_CONTEXT</code> and only <code>Batch</code> uses it.</li>
     </ul>
   
   </div>
@@ -1089,143 +1112,16 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </div>
 
 
-<h2>Remaining code divergence in this work: <code>ChatWake</code> reap filter and kill scope diverge from <code>terminal_holder</code></h2>
-
-<p>Pass&nbsp;8 aligned <code>ChatWake</code>’s 10&nbsp;s pending / 20&nbsp;s <code>SIGKILL</code> schedule with <code>terminal_holder</code>, so wedged bare chats no longer hang the watcher or hijack a later <code>/exit</code>. Three small divergences remain between the two Antigravity cycling loops:</p>
-
-<ol>
-  <li><strong>Exit-code filtering on reap:</strong> Once <code>terminal_holder</code> arms a cycle and sends <code>SIGTERM</code>, <em>any</em> child exit spawns the replacement. <code>ChatWakeRequest::reaped(&amp;status)</code> only respawns on exit&nbsp;<code>0</code>, raw <code>SIGTERM</code> signal, or <code>killed &amp;&amp; SIGKILL</code>. If <code>agy</code> (or a wrapper) catches <code>SIGTERM</code> and exits with standard POSIX code <code>143</code> or <code>1</code>, <code>ChatWake</code> drops the wake and closes the user’s bare chat terminal with an error.</li>
-  <li><strong><code>Ctrl+C</code> check during a wake:</strong> <code>native_session.rs:852</code> checks <code>!crate::agent::interrupted()</code>, which stays <code>false</code> when the user presses <code>Ctrl+C</code> in the foreground child’s terminal (<code>lf</code> ignores <code>SIGINT</code> while the child leads). It only avoids respawning on <code>Ctrl+C</code> incidentally because <code>reaped(&amp;status)</code> happens to reject <code>SIGINT</code> — checking <code>!interrupted</code> (from <code>foreground.interrupted(&amp;status)</code>) expresses the real condition directly.</li>
-  <li><strong>Kill scope:</strong> <code>terminal_holder</code> calls <code>kill_process_group(pid)</code> at 20&nbsp;s; <code>ChatWakeRequest::expire</code> calls <code>libc::kill(pid, SIGKILL)</code> only, even though <code>foreground.lead(child.id())</code> placed <code>agy</code> in its own process group.</li>
-</ol>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/antigravity.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/antigravity.rs:616-633</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -508,17 +565,143 @@ impl super::Launcher for loopflow_harness::Antigravity {</td></tr>
-<tr class="lf-add lf-code-row" data-line="616"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">616</td><td class="lf-sign">+</td><td>    fn expire(&amp;mut self, pid: u32, now: Instant) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="617"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">617</td><td class="lf-sign">+</td><td>        if now &gt;= self.kill_at - CYCLE_GRACE {</td></tr>
-<tr class="lf-add lf-code-row" data-line="618"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">618</td><td class="lf-sign">+</td><td>            if let Some(mut reply) = self.reply.take() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="619"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">619</td><td class="lf-sign">+</td><td>                let _ = reply.write_all(b&quot;cycling\n&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="620"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">620</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="621"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">621</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="622"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">622</td><td class="lf-sign">+</td><td>        if now &gt;= self.kill_at &amp;&amp; !self.killed {</td></tr>
-<tr class="lf-add lf-code-row" data-line="623"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">623</td><td class="lf-sign">+</td><td>            // SAFETY: the chat parent owns this child and has not reaped it.</td></tr>
-<tr class="lf-add lf-code-row" data-line="624"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">624</td><td class="lf-sign">+</td><td>            self.killed = unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) } == 0;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Kills only pid rather than kill_process_group(pid), even though foreground.lead placed agy in its own process group.</td></tr>
-<tr class="lf-add lf-code-row" data-line="625"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">625</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="626"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">626</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="627"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">627</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="628"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">628</td><td class="lf-sign">+</td><td>    pub fn reaped(&amp;self, status: &amp;ExitStatus) -&gt; bool {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Rejects non-zero SIGTERM exit codes (such as 143 or 1); if agy handles SIGTERM with exit 143, the bare chat terminates instead of respawning.</td></tr>
-<tr class="lf-add lf-code-row" data-line="629"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">629</td><td class="lf-sign">+</td><td>        status.success()</td></tr>
-<tr class="lf-add lf-code-row" data-line="630"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">630</td><td class="lf-sign">+</td><td>            || status.signal() == Some(libc::SIGTERM)</td></tr>
-<tr class="lf-add lf-code-row" data-line="631"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">631</td><td class="lf-sign">+</td><td>            || (self.killed &amp;&amp; status.signal() == Some(libc::SIGKILL))</td></tr>
-<tr class="lf-add lf-code-row" data-line="632"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">632</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="633"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">633</td><td class="lf-sign">+</td><td>}</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/native_session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/native_session.rs:848-861</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -730,11 +848,16 @@ fn run_client(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="730" data-line="848"><td class="lf-ln lf-ln-old">730</td><td class="lf-ln lf-ln-new">848</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="731" data-line="849"><td class="lf-ln lf-ln-old">731</td><td class="lf-ln lf-ln-new">849</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="732" data-line="850"><td class="lf-ln lf-ln-old">732</td><td class="lf-ln lf-ln-new">850</td><td class="lf-sign"> </td><td>    let moved = lost.then(|| departure(&amp;attachment)).flatten();</td></tr>
-<tr class="lf-add lf-code-row" data-line="851"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">851</td><td class="lf-sign">+</td><td>    let replacement = replacement</td></tr>
-<tr class="lf-add lf-code-row" data-line="852"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">852</td><td class="lf-sign">+</td><td>        .filter(|request| !lost &amp;&amp; !crate::agent::interrupted() &amp;&amp; request.reaped(&amp;status));</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Checks !crate::agent::interrupted() instead of !interrupted (foreground.interrupted(&amp;status)); relies on reaped(&amp;status) to reject SIGINT.</td></tr>
-<tr class="lf-add lf-code-row" data-line="853"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">853</td><td class="lf-sign">+</td><td>    Ok((</td></tr>
-<tr class="lf-add lf-code-row" data-line="854"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">854</td><td class="lf-sign">+</td><td>        NativeOutcome {</td></tr>
-<tr class="lf-add lf-code-row" data-line="855"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">855</td><td class="lf-sign">+</td><td>            status,</td></tr>
-<tr class="lf-add lf-code-row" data-line="856"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">856</td><td class="lf-sign">+</td><td>            interrupted: interrupted || lost,</td></tr>
-<tr class="lf-add lf-code-row" data-line="857"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">857</td><td class="lf-sign">+</td><td>            moved,</td></tr>
-<tr class="lf-add lf-code-row" data-line="858"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">858</td><td class="lf-sign">+</td><td>        },</td></tr>
-<tr class="lf-add lf-code-row" data-line="859"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">859</td><td class="lf-sign">+</td><td>        replacement,</td></tr>
-<tr class="lf-add lf-code-row" data-line="860"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">860</td><td class="lf-sign">+</td><td>    ))</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="738" data-line="861"><td class="lf-ln lf-ln-old">738</td><td class="lf-ln lf-ln-new">861</td><td class="lf-sign"> </td><td>}</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_holder.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_holder.rs:173-184</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -138,9 +141,48 @@ struct Terminal {</td></tr>
-<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td>    fn expire(&amp;mut self, pid: u32, now: Instant) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>        let Some(kill_at) = self.kill_at else { return };</td></tr>
-<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>        if now &gt;= kill_at - CYCLE_GRACE &amp;&amp; self.reply.is_some() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td>            // SIGTERM is already in flight. Keep the launch even after the reply.</td></tr>
-<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>            self.answer(Answer::CyclePending);</td></tr>
-<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>        if now &gt;= kill_at {</td></tr>
-<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>            self.kill_at = None;</td></tr>
-<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>            crate::os_process::kill_process_group(pid);</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">terminal_holder kills the child's whole process group at 2 * CYCLE_GRACE.</td></tr>
-<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="184"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign">+</td><td>}</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_holder.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_holder.rs:877-904</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -732,27 +811,100 @@ impl Holder&lt;&#39;_&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="877"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">877</td><td class="lf-sign">+</td><td>        if let Some(mut cycle) = terminal.cycling.take() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="878"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">878</td><td class="lf-sign">+</td><td>            if let Some(launch) = cycle.launch.take() {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">terminal_holder spawns the armed replacement on any child exit once cycling is armed — no exit-code whitelist.</td></tr>
-<tr class="lf-add lf-code-row" data-line="879"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">879</td><td class="lf-sign">+</td><td>                match reopen_slave(terminal)</td></tr>
-<tr class="lf-add lf-code-row" data-line="880"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">880</td><td class="lf-sign">+</td><td>                    .and_then(|slave| spawn(name, launch, slave, &amp;self.exits, &amp;self.waker))</td></tr>
-<tr class="lf-add lf-code-row" data-line="881"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">881</td><td class="lf-sign">+</td><td>                {</td></tr>
-<tr class="lf-add lf-code-row" data-line="882"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">882</td><td class="lf-sign">+</td><td>                    Ok(pid) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="883"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">883</td><td class="lf-sign">+</td><td>                        terminal.pid = pid;</td></tr>
-<tr class="lf-add lf-code-row" data-line="884"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">884</td><td class="lf-sign">+</td><td>                        terminal.drained = false;</td></tr>
-<tr class="lf-add lf-code-row" data-line="885"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">885</td><td class="lf-sign">+</td><td>                        terminal.cycle = Some(Cycle {</td></tr>
-<tr class="lf-add lf-code-row" data-line="886"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">886</td><td class="lf-sign">+</td><td>                            previous: exit,</td></tr>
-<tr class="lf-add lf-code-row" data-line="887"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">887</td><td class="lf-sign">+</td><td>                            pid,</td></tr>
-<tr class="lf-add lf-code-row" data-line="888"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">888</td><td class="lf-sign">+</td><td>                        });</td></tr>
-<tr class="lf-add lf-code-row" data-line="889"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">889</td><td class="lf-sign">+</td><td>                        cycle.answer(Answer::Started { pid });</td></tr>
-<tr class="lf-add lf-code-row" data-line="890"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">890</td><td class="lf-sign">+</td><td>                        return;</td></tr>
-<tr class="lf-add lf-code-row" data-line="891"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">891</td><td class="lf-sign">+</td><td>                    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="892"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">892</td><td class="lf-sign">+</td><td>                    Err(error) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="893"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">893</td><td class="lf-sign">+</td><td>                        let message =</td></tr>
-<tr class="lf-add lf-code-row" data-line="894"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">894</td><td class="lf-sign">+</td><td>                            format!(&quot;could not replace child in terminal {name}: {error:#}&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="895"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">895</td><td class="lf-sign">+</td><td>                        eprintln!(&quot;lf holder: {message}&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="896"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">896</td><td class="lf-sign">+</td><td>                        cycle.answer(Answer::Error { message });</td></tr>
-<tr class="lf-add lf-code-row" data-line="897"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">897</td><td class="lf-sign">+</td><td>                    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="898"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">898</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-add lf-code-row" data-line="899"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">899</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="900"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">900</td><td class="lf-sign">+</td><td>            // This exit follows our SIGTERM and needs recovery even if the</td></tr>
-<tr class="lf-add lf-code-row" data-line="901"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">901</td><td class="lf-sign">+</td><td>            // outgoing provider returned zero.</td></tr>
-<tr class="lf-add lf-code-row" data-line="902"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">902</td><td class="lf-sign">+</td><td>            exit.code = Some(1);</td></tr>
-<tr class="lf-add lf-code-row" data-line="903"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">903</td><td class="lf-sign">+</td><td>            exit.signal = None;</td></tr>
-<tr class="lf-add lf-code-row" data-line="904"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">904</td><td class="lf-sign">+</td><td>        }</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-    <h4><code>ChatWake</code> at <code>e4c041003f</code></h4>
-    <ul>
-      <li><code>reaped(&amp;status)</code> whitelists exit&nbsp;<code>0</code>, raw <code>SIGTERM</code>, or <code>killed &amp;&amp; SIGKILL</code>; exit&nbsp;<code>143</code> aborts the chat.</li>
-      <li><code>native_session.rs:852</code> omits <code>!interrupted</code>, leaning on <code>reaped</code> for <code>Ctrl+C</code>.</li>
-      <li><code>expire</code> signals only <code>pid</code>, leaving child processes in <code>agy</code>’s group alive after a 20&nbsp;s force-kill.</li>
-    </ul>
-  
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-    <h4>Aligned with <code>terminal_holder</code> (~10 lines)</h4>
-    <ul>
-      <li>Drop <code>ChatWakeRequest::reaped</code>; spawn the armed replacement whenever <code>!lost &amp;&amp; !interrupted &amp;&amp; !crate::agent::interrupted()</code>.</li>
-      <li>Call <code>crate::os_process::kill_process_group(pid)</code> at <code>2 * CYCLE_GRACE</code>.</li>
-    </ul>
-  
-  </div>
-</div>
-
-
 <h2>Counterexample check (normal, failure, recovery)</h2>
 
 <ul>
   <li><strong>Normal held Antigravity wake (viewed or unviewed, with or without native thread):</strong> <code>Stop(fullyIdle: true)</code> sets <code>yielded = 1, open_tools = 0</code> and clears <code>Hosted.draft</code> → <code>claim_launch</code> → holder replaces child on reopened slave with <code>-i &lt;steers&gt;</code> and <code>LF_LAUNCH_STEERS</code> → same <code>TerminalId</code> repaints → opening <code>PreInvocation</code> upserts delivery and calls <code>record_woken</code>. <em>Survives.</em></li>
   <li><strong>Person starts typing as a wake fires (or mid-paste at the holder):</strong> <code>CycleReadiness::Draft</code> or holder <code>CycleSkipped</code> skips the cycle without writing <code>start_failure</code> and releases only that attempt’s <code>claimed_at</code> so the next hook delivers inline. <em>Survives.</em></li>
-  <li><strong>Slow or wedged held <code>agy</code> (&gt;15&nbsp;s, killed at 20&nbsp;s) with a second steer arriving at 16&nbsp;s:</strong> At 10&nbsp;s holder replies <code>CyclePending</code> (no <code>start_failure</code>). At 16&nbsp;s <code>CycleState::Cycling</code> prevents <code>wake::cycle</code> from re-claiming or releasing and keeps receipts on <code>"is picking it up"</code>. At 20&nbsp;s holder <code>SIGKILL</code>s the process group and spawns the replacement with <code>S1</code>; opening <code>PreInvocation</code> upserts <code>S1</code> delivered and injects <code>S2</code> inline. <em>Survives (fixed in Pass&nbsp;8).</em></li>
-  <li><strong>Wedged bare Antigravity chat (<code>lf -a agy</code> ignores <code>SIGTERM</code>):</strong> Replies <code>"cycling"</code> at 10&nbsp;s, ignores repeat wake requests without hanging the watcher, <code>SIGKILL</code>s at 20&nbsp;s, reopens into the steer, and quits cleanly on a later <code>/exit</code>. <em>Survives (fixed in Pass&nbsp;8; exit-code <code>143</code> &amp; process-group kill gap tracked in Finding&nbsp;1).</em></li>
-  <li><strong>Steering a stopped Session after fixing a missing harness login:</strong> <code>lf steer</code> sees <code>queued_start = true</code> ahead of <code>steer_wake_reading.seq</code> and prints <code>is set to reopen</code>; if the retry still fails, <code>lf session steers</code> strips <code>Waiting for a harness: </code> and shows the clean failure reason. <em>Survives (fixed in Pass&nbsp;8).</em></li>
-  <li><strong>Person typing in a bare Antigravity chat (<code>lf -a agy</code>):</strong> <code>lf</code> is outside the chat PTY byte path; <code>ChatWake</code> restarts <code>agy</code> and discards any unsent draft. <em>Open product choice — Question&nbsp;1.</em></li>
+  <li><strong>Slow or wedged held <code>agy</code> (&gt;15&nbsp;s, killed at 20&nbsp;s) with a second steer arriving at 16&nbsp;s:</strong> At 10&nbsp;s holder replies <code>CyclePending</code> (no <code>start_failure</code>). At 16&nbsp;s <code>CycleState::Cycling</code> prevents <code>wake::cycle</code> from re-claiming or releasing and keeps receipts on <code>"is picking it up"</code>. At 20&nbsp;s holder <code>SIGKILL</code>s the process group and spawns the replacement with <code>S1</code>; opening <code>PreInvocation</code> upserts <code>S1</code> delivered and injects <code>S2</code> inline. <em>Survives.</em></li>
+  <li><strong>Bare Antigravity chat wake across shutdowns, non-zero <code>SIGTERM</code> (<code>143</code>), wedged children, and <code>Ctrl+C</code>:</strong> Raw <code>SIGTERM</code>, exit&nbsp;<code>143</code>, and 20&nbsp;s process-group <code>SIGKILL</code> all reopen the chat into the steer in the same terminal; <code>Ctrl+C</code>, <code>SIGHUP</code>, or a Session move cancels the armed wake and ends the chat cleanly. <em>Survives (aligned in Pass&nbsp;9 <code>09bbab2885</code>; real-<code>agy</code> pass still pending before ship).</em></li>
+  <li><strong>Steering a stopped Session after fixing a missing harness login:</strong> <code>lf steer</code> sees <code>queued_start = true</code> ahead of <code>steer_wake_reading.seq</code> and prints <code>is set to reopen</code>; if the retry still fails, <code>lf session steers</code> strips <code>Waiting for a harness: </code> and shows the clean failure reason. <em>Survives.</em></li>
+  <li><strong>Person typing a draft in a bare Antigravity chat (<code>lf -a agy</code>):</strong> <code>lf</code> stays outside the chat PTY byte path; <code>ChatWake</code> restarts <code>agy</code> and discards any unsent draft. <em>Open product choice — Question&nbsp;1.</em></li>
+  <li><strong>Reopening a stopped Claude/OpenCode/Pi work session or chat when launch fails or a Task update waits beside a steer:</strong> <code>take_steers_to_start</code> marks steers delivered before spawn (losing them on launch failure) and <code>render_complete</code> strips observation framing from updates/notices. <em>Fails on legacy path — Finding&nbsp;1 (separate Task).</em></li>
   <li><strong>Server offline during <code>lf steer</code> and <code>lf session steers</code>:</strong> Both fall back to <code>SteerDeliveryContext::Offline</code> and report <code>will wake when the Machine server runs</code> (or a recorded prior start failure); steers deliver when the server returns. <em>Survives.</em></li>
 </ul>
 
@@ -1233,13 +1129,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Align ChatWake reap condition and process-group SIGKILL with terminal_holder</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Unify reopened/stopped-session steer intake across all five harnesses and rename LF_BARE_STEER</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work (~10 lines).</strong> Remove <code>ChatWakeRequest::reaped</code> (<a href="#" data-path="rust/loopflow-execution/src/harness/antigravity.rs">antigravity.rs</a>), guard replacement on <code>!lost &amp;&amp; !interrupted &amp;&amp; !crate::agent::interrupted()</code> in <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a> so a non-zero <code>SIGTERM</code> exit (e.g. <code>143</code>) still respawns while <code>Ctrl+C</code> cancels cleanly, and escalate with <code>kill_process_group(pid)</code> at <code>2 * CYCLE_GRACE</code> to match <code>terminal_holder</code>. No wire schema change.</p>
+  <p><strong>Separate outcome (~half a day).</strong> Move every reopened start onto lease-confirmed <code>claim_launch</code> + <code>render()</code>, deleting the hardcoded <code>HarnessKind::Antigravity</code> check (<a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>), the <code>LaunchKind::Chat</code> check (<a href="#" data-path="rust/loopflow-execution/src/harness/codex.rs">codex.rs</a>), <code>take_steers_to_start</code>, and <code>render_complete</code>. Prevents dropped steers on failed launches and preserves observation framing for Task updates and child notices. Rename <code>LF_BARE_STEER</code> to match its Batch-only scope in the same Task.</p>
 </div>
-  <div data-choice="f1" data-label="Align ChatWake reap condition and process-group SIGKILL with terminal_holder">
+  <div data-choice="f1" data-label="Unify reopened/stopped-session steer intake across all five harnesses and rename LF_BARE_STEER">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1249,13 +1145,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Confirm Antigravity chat draft-loss and 20 s force-kill choices (built as assumptions)</span>
+    <span class="lf-decision-title">Confirm Antigravity chat draft-loss and 20 s force-kill assumptions, and re-run real agy chat check</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Design choices (built in <code>1258536a62</code> and <code>b6a53ce7b5</code>, reversible before merge).</strong> Because bare chats stay outside a holder, <code>lf</code> cannot observe typing in an Antigravity chat, and real <code>agy</code> 1.5.20 discards any unsent draft when restarted. Keeping <code>ChatWake</code> fulfills “direct steers ALWAYS wake an idle session” on all five harnesses at the cost of losing unsent text in a bare Antigravity chat if steered mid-draft (Question&nbsp;1), and force-killing a wedged idle chat at 20&nbsp;s keeps one wake behavior across held panes and bare chats (Question&nbsp;2).</p>
+  <p><strong>Design choices (built in <code>1258536a62</code>, <code>b6a53ce7b5</code>, and <code>09bbab2885</code>, reversible before merge).</strong> Because bare chats stay outside a holder, <code>lf</code> cannot observe typing in an Antigravity chat, and real <code>agy</code> 1.5.20 discards any unsent draft when restarted. Keeping <code>ChatWake</code> fulfills “direct steers ALWAYS wake an idle session” on all five harnesses at the cost of losing unsent text in a bare Antigravity chat if steered mid-draft (Question&nbsp;1), and force-killing a wedged idle chat at 20&nbsp;s keeps one wake behavior across held panes and bare chats (Question&nbsp;2). Before shipping, re-run the real-<code>agy</code> direct-chat acceptance check on the Pass&nbsp;9 build.</p>
 </div>
-  <div data-choice="f2" data-label="Confirm Antigravity chat draft-loss and 20 s force-kill choices (built as assumptions)">
+  <div data-choice="f2" data-label="Confirm Antigravity chat draft-loss and 20 s force-kill assumptions, and re-run real agy chat check">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1265,13 +1161,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Unify reopened/stopped-session steer intake across all five harnesses and rename LF_BARE_STEER</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">Skip adding a read-only cycling probe to ChatWake for seconds 15–20 of a wedged bare chat wake</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Separate outcome (~half a day, already listed in deferred findings).</strong> Reopening a stopped Session still splits across three paths (<code>claim_launch</code> for Antigravity work sessions, <code>report_first_boundary</code> → <code>wake_idle</code> for Codex work sessions, and <code>take_steers_to_start</code> + <code>render_complete</code> for Claude/OpenCode/Pi and all chats), leaving hardcoded <code>HarnessKind::Antigravity</code> (<code>native_session.rs:146</code>) and <code>LaunchKind::Chat</code> (<code>codex.rs:1209</code>) checks. Moving every reopened start onto lease-confirmed <code>claim_launch</code> + <code>render()</code> removes both special cases, <code>take_steers_to_start</code>, and <code>render_complete</code>, and prevents dropped steers on failed launches. Rename <code>LF_BARE_STEER</code> to match its Batch-only scope in the same Task.</p>
+  <p><strong>Small asymmetry (~1 hour if ever wanted).</strong> Between seconds 15 and 20 of a wedged bare Antigravity chat wake (after the 15&nbsp;s claim lease lapses and before the 20&nbsp;s <code>SIGKILL</code>), <code>lf steer</code> and <code>lf session steers</code> briefly say <code>"is set to wake in its terminal"</code> instead of <code>"is picking it up"</code> because <code>ChatWake</code> has no read-only state probe like the holder’s <code>CycleState</code>. Adding a probe means a second socket verb and protocol parsing on a socket that currently carries zero input; drop unless slow bare-chat wakes show up in real use.</p>
 </div>
-  <div data-choice="f3" data-label="Unify reopened/stopped-session steer intake across all five harnesses and rename LF_BARE_STEER">
+  <div data-choice="f3" data-label="Skip adding a read-only cycling probe to ChatWake for seconds 15–20 of a wedged bare chat wake">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1291,7 +1187,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div data-choice="q2" data-label="2. Wedged Antigravity chat during a direct wake">
   <p><strong>2. When Loopflow wakes an idle bare <code>lf -a agy</code> chat and the old <code>agy</code> process ignores the quit signal for 10 seconds, what should happen in your terminal?</strong></p>
-  <p>In a held pane (Desktop or <code>lf resume --task</code>), Loopflow force-kills the wedged idle process after another 10 seconds and reopens the pane into the steer. Pass&nbsp;8 built the same 20-second force-kill for bare Antigravity chats (<strong>2a</strong>). Confirming before merge:</p>
+  <p>In a held pane (Desktop or <code>lf resume --task</code>), Loopflow force-kills the wedged idle process after another 10 seconds and reopens the pane into the steer. The current branch does the same 20-second force-kill for bare Antigravity chats (<strong>2a</strong>). Confirming before merge:</p>
   <button type="button" data-value="2a">2a. Keep force-killing the wedged idle <code>agy</code> after 20 seconds and reopening it into the steer, matching held panes (Recommended — built on current branch)</button>
   <button type="button" data-value="2b">2b. Cancel the wake at 10 seconds and leave you in the running chat (the steer waits for your next turn or a later steer, and <code>/exit</code> quits cleanly)</button>
 </div>
@@ -1301,7 +1197,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
   <textarea placeholder="Optional notes..."></textarea>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1133"},"directory":"/Users/jack/src/loopflow.058675-steering-still-doesnt","base":"b41658a27180220e47aa202dd6c903d2fcb8dbcb","head":"e4c041003f","path":"scratch/concept-review.html","build_id":"4dd39262d78de325","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1133"},"directory":"/Users/jack/src/loopflow.058675-steering-still-doesnt","base":"b41658a27180220e47aa202dd6c903d2fcb8dbcb","head":"43149e0f64","path":"scratch/concept-review.html","build_id":"2710272e9b06065c","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

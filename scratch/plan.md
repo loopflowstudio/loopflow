@@ -326,8 +326,8 @@ memory only: whether an editing key arrived since the last `Stop`.
 ## Absent and error states
 
 - A slow exit keeps the replacement armed. At twenty seconds the holder or
-  chat parent kills the outgoing provider and opens the replacement. A
-  failed start leaves the steer unread after the lease lapses.
+  chat parent kills the outgoing provider's process group and opens the
+  replacement. A failed start leaves the steer unread after the lease lapses.
 - Draft held: steer pending; `lf steer` and `lf session steers` say why.
 - Server down: steers wait; `lf steer` says so; its first reading on return
   wakes, as today.
@@ -375,29 +375,16 @@ woken turn adds no second start.
 
 ## Review findings and where each went (concept review of `e4c041003f`)
 
-Pass 8's fixes are built (`b6a53ce7b`); the review at `94f4178521` found
-held wakes, receipts, `lf session steers` and recovery aligned. Open, each
-checked against the code at HEAD:
+Pass 8 (`b6a53ce7b`) covered held wakes, receipts, `lf session steers` and
+recovery. Pass 9 covers the review's three findings on a bare chat's exit
+status, foreground interruption and process group.
 
 | Finding | Place |
 |---|---|
-| f1: `ChatWakeRequest::reaped` (`antigravity.rs:628`) respawns only on exit 0, raw SIGTERM, or our SIGKILL. An agy (or wrapper) that catches SIGTERM and exits 143 or 1 closes the chat instead of opening the steer; `terminal_holder` spawns on any exit once armed | Pass 9 |
-| f1b: `native_session.rs:852` checks `crate::agent::interrupted()` but not the local `interrupted` (`foreground.interrupted(&status)`, a Ctrl+C in the child's terminal); it holds only because `reaped` happens to reject SIGINT | Pass 9 |
-| f1c: `ChatWakeRequest::expire` SIGKILLs `pid` only; `foreground.lead` put agy in its own group, and the holder uses `kill_process_group` | Pass 9 |
 | Q1: Antigravity chats lose an unsent draft on wake | 1a kept (built) |
 | Q2: wedged chat force-killed at 20 s | 2a kept (built) |
 | During 15–20 s of a slow chat wake the receipt reads "is set to wake in its terminal", not "is picking it up": `ChatWake` has no read-only probe | Deferred findings |
 | Reopened-start intake on three paths | Deferred findings |
-
-Pass 9, from the review's recommendation (about ten lines):
-
-1. Delete `ChatWakeRequest::reaped`. Open the armed replacement whenever
-   `!lost && !interrupted && !crate::agent::interrupted()`, as the holder
-   does.
-2. `expire` calls `crate::os_process::kill_process_group(pid)` at
-   `2 * CYCLE_GRACE`.
-3. Test: a chat child that traps SIGTERM and exits 143 is replaced by the
-   steer's child; a Ctrl+C exit during an armed wake ends the chat.
 
 ## Passes
 
@@ -409,10 +396,7 @@ Pass 9, from the review's recommendation (about ten lines):
 6. **Late Antigravity exits recover and waiting steers say why** in `c1661d7df` and `895cb6a29`. [Results](agy-probe.md#late-exits-and-waiting-reasons).
 7. **Held wakes survive timeout, and pending receipts include active claims** in `b066894e7`. [Results](agy-probe.md#held-wake-recovery-and-receipts).
 8. **Held and chat wakes stay armed through slow exits** in `b6a53ce7b`. [Results](agy-probe.md#armed-wakes-and-retry-receipts).
-9. **Next: an armed Antigravity chat wake opens the steer whatever the old
-   agy's exit code**, and a 20 s kill takes its whole process group. Teaches
-   whether the two Antigravity cycle loops now agree; the review after it
-   should find nothing left in this Task.
+9. **Armed chat wakes survive provider exit and honor Ctrl+C** in `09bbab288`. [Results](agy-probe.md#chat-wake-exits).
 
 A chat's turn reports are best-effort. When a Stop could not reach the
 server, its receipt has no stored idle reading for that turn.
@@ -431,6 +415,9 @@ bare `lf -a agy` chat in a plain terminal: `lf steer <session> …` from
 another, and the chat's terminal answers.
 
 ## Deferred findings
+
+- **Real Antigravity after pass 9.** Repeat the direct-chat acceptance check
+  on the branch build during the next probe or review.
 
 - **Chat receipt during a slow Antigravity wake.** Seconds 15–20 read "is
   set to wake in its terminal". A read-only `ChatWake` probe (like the

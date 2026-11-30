@@ -1,9 +1,15 @@
-at: b6a53ce7b55374752fd140d1e526b2e76580f3b5
+at: 09bbab28854f28cb2658b52ccbf62572286709e9
 first:
   - path: docs/sessions.md
     why: What steering shows and when a Session wakes
   - path: scratch/agy-probe.md
     why: Real terminal probes and slow replacement checks
+  - path: rust/loopflow-execution/src/harness/native_session.rs
+    why: Armed chat replacement in the same invocation
+  - path: rust/loopflow-execution/src/os_process/foreground.rs
+    why: Foreground interruption after the wake sends SIGTERM
+  - path: rust/loopflow-execution/src/harness/antigravity.rs
+    why: Chat wake deadlines and inline hook input
   - path: rust/loopflow-execution/src/terminal_holder/wire.rs
     why: Holder reports an armed cycle across server restarts
   - path: rust/loopflow-execution/src/terminal_holder.rs
@@ -20,10 +26,6 @@ first:
     why: Wake dispatch leaves an armed cycle's claims alone
   - path: rust/loopflow/src/lf/commands/session.rs
     why: CLI receipts and pending reasons with offline reads
-  - path: rust/loopflow-execution/src/harness/native_session.rs
-    why: Antigravity chat replacement in the same invocation
-  - path: rust/loopflow-execution/src/harness/antigravity.rs
-    why: Chat wake deadlines and inline hook input
   - path: rust/loopflow-execution/src/harness/codex.rs
     why: Private app-server for every Codex native client
   - path: rust/loopflow/src/lf/commands/context.rs
@@ -31,7 +33,7 @@ first:
   - path: rust/loopflow-definitions/src/builtins/page/runtime.js
     why: Steer receipts on the review page
   - path: rust/loopflow/tests/session_launch_contract.rs
-    why: CLI coverage of held and chat Antigravity wakes
+    why: CLI wake coverage including SIGTERM, Ctrl+C and SIGKILL
   - path: rust/loopflow-execution/src/terminal_holder/tests.rs
     why: Late exit and SIGKILL with the reader attached
   - path: swift/Loopflow/Services/ServerProtocol.swift

@@ -163,3 +163,14 @@ Five offline `lf session steers --json` reads had a 66.9 ms median with
 10,000 Sessions and 3,000 unrelated steers. Each showed one pending steer
 and printed `could not start for the steer (codex has no usable login on
 this Machine)` for the seeded stopped Session.
+
+## Chat wake exits
+
+Four CLI checks passed with the Antigravity stand-in and an isolated Machine.
+After raw SIGTERM and after a SIGTERM handler returned 143, the replacement
+took the steer in the same terminal, Session and conversation. Ctrl+C after
+the child acknowledged SIGTERM ended the original chat with exit 130. The
+wedged child reopened after the force-kill deadline, and its process group
+had no live members. The two existing bare-terminal hangup checks and four
+documentation checks also passed. Real `agy` verification for this pass is
+deferred to the next probe or review.

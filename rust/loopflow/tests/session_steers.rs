@@ -956,7 +956,15 @@ fn a_steer_starts_a_stopped_conversation_on_the_machine_server() {
     let server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home.path(), &path);
     let saved = lf(&["steer", &id, "WHAT_WORD_DIRECTION"]);
     assert!(
-        saved.contains(&format!("the Machine server starts {id} to read it")),
+        saved.contains(&id)
+            && [
+                "queued to start",
+                "at its next provider boundary",
+                "claimed for delivery",
+                "recorded delivery"
+            ]
+            .iter()
+            .any(|outcome| saved.contains(outcome)),
         "{saved}"
     );
     let given = first_inputs(home.path(), 1);
@@ -966,7 +974,11 @@ fn a_steer_starts_a_stopped_conversation_on_the_machine_server() {
     assert_eq!(page["pending"], 0, "{page}");
 
     drop(server);
-    lf(&["steer", &id, "FIRST_WAITING_DIRECTION"]);
+    let waiting = lf(&["steer", &id, "FIRST_WAITING_DIRECTION"]);
+    assert!(
+        waiting.contains("waiting for the Machine server to run"),
+        "{waiting}"
+    );
     lf(&["steer", &id, "SECOND_WAITING_DIRECTION"]);
     let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home.path(), &path);
     let given = first_inputs(home.path(), 2);

@@ -208,24 +208,25 @@ lf session steers <session>                          # pending vs. delivered
 
 ```console
 $ lf steer LOO-12 "use the existing retry helper"
-Saved 0199a2f1; session_675c… is idle, waking now
+Saved 0199a2f1 · session_675c… is idle and queued to wake
 
 $ lf steer session_b129… "hold the 0.3.0 tag until tests pass"
-Saved 0199a304; session_b129… is an idle chat, waking in its terminal
+Saved 0199a304 · session_b129… is an idle chat queued to wake in its terminal
 
 $ lf steer LOO-15 "check the empty-list case too"
-Saved 0199a318; session_21fe… has an unsent draft; reads it on the next submit
+Saved 0199a318 · session_21fe… has an unsent draft and reads it on the next submit
 
 $ lf session steers session_21fe…
-1 pending (unsent draft; waits for next submit)
+1 pending (unsent draft, waits for the next submit)
 0199a318 pending
 ```
 
-`lf steer` reports what happens to each conversation it reached: delivered at
-the next tool call, idle and woken, waiting on an unsent draft, idle chat woken
-in its terminal, stopped and starting, waiting for a chat's next turn, or
-waiting until `lf server` runs. Pass `--json` to read the same line in
-`delivery.sentence`, whether steering a Task or a Session.
+`lf steer` reports what each Session will do with the steer. Idle Sessions
+can be queued to wake, held for a draft, or waiting for the Machine server.
+When delivery already started, the receipt reports the saved claim or
+delivery. Pass `--json` to read the same line in `delivery.sentence` and each
+Session's line in `delivery.sessions`. The same receipt is available for
+Task, Session, Wave, and repository steers.
 
 - **Running Sessions** receive steers at their next provider boundary (after a
   tool call or turn). Antigravity shows the steer inline in the conversation.

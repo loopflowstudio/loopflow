@@ -4,23 +4,31 @@ const WAVE_DETAIL: &str = include_str!("../../../tests/fixtures/dto/wave_detail.
 const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot.json");
 
 #[test]
-fn task_steer_receipt_requires_its_delivery_and_nullable_machine() {
-    use loopflow_execution::engine::task::TaskSteerReceipt;
-    let wire: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../tests/fixtures/dto/task_steer_receipt.json"
+fn steer_receipt_requires_its_delivery_and_nullable_machine() {
+    use loopflow_execution::engine::steer::SteerReceipt;
+    let task = include_str!("../../../tests/fixtures/dto/task_steer_receipt.json");
+    let session: serde_json::Value = serde_json::from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_steered.json"
     ))
     .unwrap();
-    assert_eq!(
-        serde_json::to_value(serde_json::from_value::<TaskSteerReceipt>(wire.clone()).unwrap())
-            .unwrap(),
-        wire
-    );
-    let mut missing = wire;
-    missing["delivery"]
-        .as_object_mut()
-        .unwrap()
-        .remove("runs_on");
-    assert!(serde_json::from_value::<TaskSteerReceipt>(missing).is_err());
+    for wire in [
+        serde_json::from_str(task).unwrap(),
+        session["result"].clone(),
+    ] {
+        assert_eq!(
+            serde_json::to_value(serde_json::from_value::<SteerReceipt>(wire.clone()).unwrap())
+                .unwrap(),
+            wire
+        );
+        for field in ["runs_on", "sessions"] {
+            let mut missing = wire.clone();
+            missing["delivery"].as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<SteerReceipt>(missing).is_err());
+        }
+        let mut missing = wire;
+        missing.as_object_mut().unwrap().remove("identifier");
+        assert!(serde_json::from_value::<SteerReceipt>(missing).is_err());
+    }
 }
 
 #[test]

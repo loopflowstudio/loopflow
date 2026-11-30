@@ -23,7 +23,7 @@ use anyhow::{anyhow, Context, Result};
 use serde_json::json;
 
 use loopflow_execution::steer::{self, IdleConversation, IdleReach, Inbox};
-use loopflow_execution::transport::registry::Registry;
+use loopflow_execution::transport::registry::{CycleReadiness, Registry};
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -199,13 +199,16 @@ fn wake(store: &SqliteStore, conversation: &IdleConversation, terminals: Option<
     } = conversation;
     let session = &adapter.session;
     let outcome = (|| -> Result<()> {
-        let pending = if *chat {
+        let named = if *chat {
             store.has_undelivered_named_steers(session)?
         } else {
             loopflow_execution::harness::task_updates::write(store, session)?;
-            store.has_undelivered_steers(session)?
+            if !store.has_undelivered_steers(session)? {
+                return Ok(());
+            }
+            false
         };
-        if !pending {
+        if !conversation.wakes_for(named) {
             return Ok(());
         }
         if let IdleReach::Terminal(terminal) = reach {
@@ -268,7 +271,7 @@ fn cycle(
 ) -> Result<()> {
     use loopflow_execution::terminal_holder::wire::Launch;
     let adapter = &conversation.adapter;
-    if !terminals.can_cycle(terminal, pid)? {
+    if terminals.cycle_readiness(terminal, pid)? != CycleReadiness::Ready {
         return Ok(());
     }
     let session = LfSessionId::from(adapter.session.as_str());
@@ -419,6 +422,7 @@ fn send_inbox(socket: &mut UnixStream, token: &str, thread: &str, text: &str) ->
 
 #[cfg(test)]
 mod tests {
+    use loopflow_execution::engine::steer::SteerDeliveryContext;
     use loopflow_execution::process::attachment;
     use loopflow_harness::HarnessKind;
 
@@ -799,11 +803,11 @@ mod tests {
     }
 
     fn check_antigravity_wake() {
-        use loopflow_execution::terminal_holder::{client::Client, serve, Place};
+        use loopflow_execution::terminal_holder::{client::Client, serve, wire::Frame, Place};
         use loopflow_execution::transport::registry::Start;
         use std::os::unix::fs::PermissionsExt;
         use std::sync::mpsc;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         let fixture = fixture("waiting-agy");
         let session = &fixture.adapter.session;
@@ -861,34 +865,43 @@ mod tests {
             .save_session_steer(session, "Fixture author", "use the other table")
             .unwrap();
 
+        let receipt = SteerDeliveryContext::Server(Some(&registry))
+            .read(store, &steer.id)
+            .unwrap();
+        assert!(receipt[0].sentence.contains("is idle and queued to wake"));
+
+        let mut output = Client::connect(&place)
+            .unwrap()
+            .read(terminal.as_str(), 0)
+            .unwrap();
+        output
+            .socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         after_turn(store, session, Some(&registry));
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let sent: loopflow_execution::steer::ClaimedSteers = loop {
-            if let Some(launch) = std::fs::read(&opening)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            {
-                break launch;
+
+        let mut cycled = false;
+        loop {
+            match output.frame().unwrap() {
+                Frame::Cycle(cycle) => {
+                    assert_ne!(cycle.pid, pid);
+                    cycled = true;
+                }
+                Frame::Exit(exit) => {
+                    assert_eq!(exit.status(), 0, "the replacement exited normally");
+                    break;
+                }
+                _ => {}
             }
-            assert!(
-                Instant::now() < deadline,
-                "no Antigravity replacement started"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        };
+        }
+        assert!(cycled, "the existing terminal streamed the replacement");
+        let sent: loopflow_execution::steer::ClaimedSteers =
+            serde_json::from_slice(&std::fs::read(opening).unwrap()).unwrap();
         assert_eq!(sent.steers, [steer.id]);
         assert!(sent.text.contains("use the other table"), "{}", sent.text);
         assert!(store.session_steers(session, 0, 8).unwrap().items[0]
             .delivered_at
             .is_none());
-        assert_eq!(
-            registry.session_terminal(&session.as_str().into()),
-            Some(terminal.clone())
-        );
-        Client::connect(&place)
-            .unwrap()
-            .forget(terminal.as_str())
-            .unwrap();
         registry.close();
         drop(fixture);
     }
@@ -1075,7 +1088,29 @@ mod tests {
                 stop["fullyIdle"] = true.into();
             }
             report(BoundaryMoment::Stop, stop, inbox);
-            steer();
+            let saved = steer();
+            let receipt = SteerDeliveryContext::Server(None)
+                .read(store, &saved.id)
+                .unwrap();
+            let next = if chat {
+                "is an idle chat queued to wake in its terminal"
+            } else {
+                "is idle and queued to wake"
+            };
+            assert_eq!(
+                receipt[0].sentence,
+                format!("{session} {next}"),
+                "{harness:?}"
+            );
+            let unavailable = SteerDeliveryContext::Offline
+                .read(store, &saved.id)
+                .unwrap();
+            assert!(
+                unavailable[0]
+                    .sentence
+                    .contains("waiting for the Machine server to run"),
+                "{harness:?}"
+            );
         }
         after_turn(store, session, None);
         let text = message();
@@ -1320,6 +1355,19 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         fixture.comment(&fixture.store, "c-1", "PR: https://example.test/pr/1");
         loopflow_execution::harness::task_updates::write(&fixture.store, "wake-bare").unwrap();
+        let page = fixture.store.session_steers("wake-bare", 0, 8).unwrap();
+        let steer = page
+            .items
+            .iter()
+            .find(|row| row.steer.text.contains("pr/1"))
+            .unwrap();
+        let readers = SteerDeliveryContext::Server(None)
+            .read(&fixture.store, &steer.steer.id)
+            .unwrap();
+        assert_eq!(
+            readers[0].sentence,
+            "wake-bare is an idle chat and reads it on the next turn"
+        );
         after_turn(&fixture.store, "wake-bare", None);
         wake_idle(&fixture.store, None, None);
         assert_eq!(

@@ -8,6 +8,7 @@
 //! runs here: the caller sends a Task another Machine runs to that Machine,
 //! whose server starts it with the `environment` the sender carried.
 
+use super::steer::{SessionDelivery, SteerDelivery, SteerReached, SteerReceipt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -135,30 +136,6 @@ pub fn auto_off(issue: &str, reason: Option<&str>) -> Result<AutoOff> {
     })
 }
 
-/// Where the steer has been saved so far.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SteerReached {
-    Owner,
-    Shared,
-    Here,
-}
-
-#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct SteerDelivery {
-    pub reached: SteerReached,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub runs_on: Option<loopflow_model::durable::MachineRef>,
-    pub sentence: String,
-}
-
-#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskSteerReceipt {
-    pub identifier: String,
-    pub steer_id: loopflow_model::id::SteerId,
-    pub delivery: SteerDelivery,
-}
-
 /// Save a direction once. When the owner could not be reached, wait for the
 /// exchange and read the acknowledgement for this comment before answering.
 pub async fn steer(
@@ -167,7 +144,11 @@ pub async fn steer(
     message: &str,
     participant: Option<String>,
     elsewhere: Option<(loopflow_model::durable::MachineRef, String)>,
-) -> anyhow::Result<TaskSteerReceipt> {
+    read_delivery: impl FnOnce(
+        &loopflow_storage::sqlite::SqliteStore,
+        &loopflow_model::id::SteerId,
+    ) -> anyhow::Result<Vec<SessionDelivery>>,
+) -> anyhow::Result<SteerReceipt> {
     use crate::ops::{
         planning_sync,
         task::{append_task_comment_as, repository_for_task},
@@ -190,13 +171,18 @@ pub async fn steer(
     let id = &steer.id;
     let delivery = match elsewhere {
         None => {
+            let otherwise = if store
+                .sqlite
+                .task_state(&task.id)
+                .is_ok_and(|state| state.is_terminal())
+            {
+                format!("{} is finished", task.identifier)
+            } else {
+                format!("nothing reads it until {} runs", task.identifier)
+            };
+            let delivery = SteerDelivery::saved(id, &otherwise, read_delivery(&store.sqlite, id));
             planning_sync::sync_after_save(store, &repo, Some(&owner)).await;
-            let reader = super::session::task_steer_reader(&store.sqlite, task)?;
-            SteerDelivery {
-                reached: SteerReached::Owner,
-                runs_on: None,
-                sentence: format!("Saved {id}; {reader}"),
-            }
+            delivery
         }
         Some((machine, reason)) => {
             planning_sync::sync_saved(store, &repo, Some(&owner)).await;
@@ -230,11 +216,12 @@ pub async fn steer(
                 reached,
                 runs_on: Some(machine),
                 sentence,
+                sessions: Vec::new(),
             }
         }
     };
-    Ok(TaskSteerReceipt {
-        identifier: task.identifier.clone(),
+    Ok(SteerReceipt {
+        identifier: Some(task.identifier.clone()),
         steer_id: steer.id,
         delivery,
     })

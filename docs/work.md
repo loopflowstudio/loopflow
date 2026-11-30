@@ -64,7 +64,7 @@ lf task unassign LOO-12                        # release ownership; stops CI rep
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
-Saved 0199a2f1; LOO-12's worker reads it at its next boundary
+Saved 0199a2f1 · session_675c… reads it at its next provider boundary
 ```
 
 A steer reaches every Session working on the Task at its next provider
@@ -77,8 +77,9 @@ that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer
 (the steer is in the store of the Machine running the Task), `shared` (it is
 in Linear, Asana or the plan carrier, waiting for that Machine to sync) or
 `here` (only this Machine has it so far); `delivery.runs_on` names the Machine
-the Task runs on, or `null`; `delivery.sentence` is the line above. The thread
-itself is in `lf task status LOO-12 --json`.
+the Task runs on, or `null`. The CLI prints `delivery.sentence`, which includes
+the lines in `delivery.sessions` for Sessions the answering Machine can see.
+Read the thread with `lf task status LOO-12 --json`.
 
 `lf task claim LOO-12` takes ownership without starting a run; `lf task run`
 claims and runs. To jump into the conversation directly, run

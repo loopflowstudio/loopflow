@@ -7,7 +7,7 @@ use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
     IdleCandidate, IdleEndpoints, Inbox, NativeBoundary, SessionSteerPage, SessionSteerStatus,
-    Steer, SteerAdapter, SteerWake,
+    Steer, SteerAdapter, SteerRecipient, SteerWake,
 };
 use crate::{StoreError, StoreResult};
 
@@ -296,11 +296,15 @@ impl SqliteStore {
         session: Option<&str>,
     ) -> StoreResult<Vec<IdleCandidate>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut statement = conn.prepare_cached(
+        let (index, filter) = match session {
+            Some(_) => ("", "AND s.id=?1"),
+            None => ("INDEXED BY agent_sessions_unended_agent", ""),
+        };
+        let mut statement = conn.prepare_cached(&format!(
             "SELECT s.id,s.agent_process_id,a.capability,s.provider_thread,s.cwd,
                 s.provider,s.agent_endpoint,s.agent_inbox,s.agent_socket,t.id,
                 s.agent_pid,s.agent_os_started_at
-             FROM agent_sessions s INDEXED BY agent_sessions_unended_agent
+             FROM agent_sessions s {index}
              JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
              JOIN session_activity act ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id
              LEFT JOIN held_terminals t ON t.id=s.held_terminal_id AND t.ended_at IS NULL
@@ -309,9 +313,9 @@ impl SqliteStore {
                AND (s.provider IS NOT 'agy' OR act.open_tools=0)
                AND (s.provider_thread IS NOT NULL OR t.id IS NOT NULL
                     OR (s.provider='agy' AND s.agent_socket IS NOT NULL))
-               AND (?1 IS NULL OR s.id=?1)",
-        )?;
-        let rows = statement.query_map([session], |row| {
+               {filter}",
+        ))?;
+        let rows = statement.query_map(rusqlite::params_from_iter(session), |row| {
             let path = |column| {
                 row.get::<_, Option<String>>(column)
                     .map(|path| path.map(Into::into))
@@ -461,7 +465,7 @@ pub(super) fn save_in(
 }
 
 /// The steers that apply to Session `?1`, as CTE `applicable`.
-fn scopes() -> String {
+fn scopes(filter: &str) -> String {
     // Membership is derived here; receipts alone retain delivery state.
     // Reuse Task inventory's association rule: the Session's recorded Task.
     // UNION terminates even in malformed cyclic ancestry.
@@ -474,7 +478,7 @@ fn scopes() -> String {
         UNION SELECT pr.wave_id FROM projects pr JOIN tasks t ON t.project_id=pr.id WHERE t.id IN member_tasks
         UNION SELECT w.parent_wave_id FROM waves w JOIN member_waves m ON w.id=m.id WHERE w.parent_wave_id IS NOT NULL
         ), applicable(id) AS (
-        SELECT p.id FROM steers p WHERE
+        SELECT p.id FROM steers p WHERE {filter}
         -- A notice (`notice:<Task>:<key>`) is owned by the Task it is about
         -- and read by the conversations that conduct it, never by its own.
         (p.session_id=?1 OR (p.task_id IN member_tasks AND p.source NOT LIKE 'notice:%')
@@ -510,7 +514,7 @@ fn unread() -> String {
         "{} SELECT {COLUMNS} FROM applicable a JOIN steers p ON p.id=a.id
         WHERE NOT EXISTS(SELECT 1 FROM steer_delivered d WHERE d.session_id=?1 AND d.steer_id=a.id
             AND (d.delivered_at IS NOT NULL OR d.claimed_at>unixepoch()-{CLAIM_SECS}))",
-        scopes()
+        scopes("")
     )
 }
 
@@ -518,12 +522,11 @@ fn unread() -> String {
 /// is the Task's primary conversation. The server starts a stopped Session
 /// for these, and its start takes its unread steers when one exists.
 fn naming() -> String {
-    format!(
-        "{} AND (p.session_id=?1 OR p.source NOT LIKE 'update:%'
-            AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))",
-        unread()
-    )
+    format!("{} AND {NAMES_SESSION}", unread())
 }
+
+const NAMES_SESSION: &str = "(p.session_id=?1 OR p.source NOT LIKE 'update:%'
+    AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))";
 
 fn pending_count(conn: &Connection, session: &str) -> StoreResult<i64> {
     Ok(conn.query_row(
@@ -616,6 +619,58 @@ impl SqliteStore {
         )
     }
 
+    /// Readers of this steer among unfinished agents, plus the Session it
+    /// names and any Session that already has a delivery record for it.
+    pub fn steer_recipients(
+        &self,
+        steer: &loopflow_model::id::SteerId,
+    ) -> StoreResult<Vec<SteerRecipient>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let read = conn.savepoint()?;
+        let sessions = read.prepare_cached(
+            "WITH saved AS MATERIALIZED (
+                 SELECT session_id, task_id FROM steers WHERE id=?1
+             )
+             SELECT s.id FROM saved p JOIN agent_sessions s INDEXED BY agent_sessions_unended_agent
+               ON p.session_id IS NULL AND s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL
+             UNION SELECT COALESCE(p.session_id,t.session_id) FROM saved p
+               LEFT JOIN task_primary_sessions t ON p.task_id=t.task_id
+             UNION SELECT session_id FROM steer_delivered WHERE steer_id=?1
+             ORDER BY 1",
+        )?
+        .query_map([steer], |row| row.get::<_, Option<String>>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut recipient = read.prepare_cached(&format!(
+            "{} SELECT s.id,s.interactive,
+                CASE WHEN s.agent_ended_at IS NULL THEN s.agent_pid END,
+                s.agent_os_started_at, COALESCE({NAMES_SESSION},0),
+                COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0), d.delivered_at IS NOT NULL
+             FROM agent_sessions s JOIN steers p ON p.id=?2
+             LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
+             WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
+            scopes("p.id=?2 AND")
+        ))?;
+        let mut readers = Vec::new();
+        for session in sessions.into_iter().flatten() {
+            if let Some(reader) = recipient
+                .query_row(params![session, steer], |row| {
+                    Ok(SteerRecipient {
+                        session: row.get(0)?,
+                        interactive: row.get(1)?,
+                        identity: row.get::<_, Option<u32>>(2)?.zip(row.get(3)?),
+                        named: row.get(4)?,
+                        claimed: row.get(5)?,
+                        delivered: row.get(6)?,
+                    })
+                })
+                .optional()?
+            {
+                readers.push(reader);
+            }
+        }
+        Ok(readers)
+    }
+
     /// Every steer that applies to the Session or that it read, oldest first,
     /// with when it read each.
     pub fn session_steers(
@@ -643,7 +698,7 @@ impl SqliteStore {
                 JOIN steers p ON p.id=known.id
                 LEFT JOIN steer_delivered d ON d.session_id=?1 AND d.steer_id=p.id
                 WHERE p.seq>?2 ORDER BY p.seq LIMIT ?3",
-                scopes()
+                scopes("")
             ))?
             .query_map(params![session, after, (limit + 1) as i64], |row| {
                 Ok(SessionSteerStatus {
@@ -675,7 +730,7 @@ impl SqliteStore {
             &format!(
                 "{} SELECT {COLUMNS} FROM steers p WHERE p.id=?2 AND (p.id IN applicable
                 OR EXISTS(SELECT 1 FROM steer_delivered d WHERE d.session_id=?1 AND d.steer_id=p.id))",
-                scopes()
+                scopes("")
             ),
             params![session, id],
             read_steer,

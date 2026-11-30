@@ -95,6 +95,17 @@ pub struct SessionSteerPage {
     pub pending: i64,
 }
 
+/// A Session that could read a newly saved steer, and its receipt so far.
+#[derive(Debug)]
+pub struct SteerRecipient {
+    pub session: loopflow_model::id::LfSessionId,
+    pub interactive: bool,
+    pub identity: Option<(u32, i64)>,
+    pub named: bool,
+    pub claimed: bool,
+    pub delivered: bool,
+}
+
 /// A steer the server read that names `session`, an interactive Session
 /// that has not read it; `identity` is its unfinished AgentProcess, if any.
 #[derive(Debug, Clone, PartialEq, Eq)]

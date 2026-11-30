@@ -246,7 +246,7 @@ pub fn is_idle_reachable(
         }))
 }
 
-fn is_live(identity: Option<(u32, i64)>) -> bool {
+pub(crate) fn is_live(identity: Option<(u32, i64)>) -> bool {
     identity.is_some_and(|(pid, start)| {
         crate::process::os_process::process_identity_evidence(pid, start)
             == crate::store::ProcessIdentityEvidence::Live
@@ -292,14 +292,21 @@ pub fn sessions_to_start(
         .collect())
 }
 
+impl IdleConversation {
+    /// Chats wake only when the steer names their conversation.
+    pub fn wakes_for(&self, named: bool) -> bool {
+        !self.chat || named
+    }
+}
+
 /// Publication is local; Session claims and receipts never enter planning sync.
 pub async fn save_steer(
     store: &crate::store::SharedStore,
+    directory: &std::path::Path,
     wave: &str,
     author: &str,
     message: &str,
 ) -> anyhow::Result<crate::steer::Steer> {
-    let wave = crate::work::wave::context::resolve_in(store, &std::env::current_dir()?, Some(wave))
-        .await?;
+    let wave = crate::work::wave::context::resolve_in(store, directory, Some(wave)).await?;
     Ok(store.sqlite.save_wave_steer(wave.id(), author, message)?)
 }

@@ -521,7 +521,7 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `session.history` | `lf session history` (`lf history`) | read |
 | `session.retention` | `lf session retention` | read |
 | `session.rename`, `.bind`, `.resume`, `.new` | `lf session <verb>`, `lf resume` | write |
-| `session.steer` | `lf [--wave <wave>] steer [<id>] <message>` | write; `engine::session::steer` |
+| `session.steer` | `lf [--wave <wave>] steer [<id>] <message>` | write; the saved steer ID and delivery receipt |
 | `session.boundary` | none; provider hooks through `lf __context-block` ([Turn and tool boundaries](#turn-and-tool-boundaries)) | server |
 | `plan.changes`, `plan.apply` | none; another Machine whose hub this is (`lf machine hub`), over `lf server connect` | server; stamped records in both directions, `ops::plan_hub::changes_here`, `apply_here` (revision 9); `plan.apply` answers how many records the hub could not write, which the sender keeps unsent |
 | `session.status` | `lf session observe-status <id> --terminal <terminal> --stream <stream> --sequence <n>`, the snapshot on stdin | write; one Program Status reading from the terminal showing a Session. A stream's first reading replaces any earlier stream; a late reading never replaces a newer one |
@@ -659,7 +659,10 @@ the phone's `view.select` Task list and its creation destinations all read it.
   otherwise stops before the next one. A null `agent` uses each step's
   configured harness. `lf task run <issue> --json` and `lf task auto on --json`
   print the same value. `task.auto.off {directory, issue, reason}` turns auto off (`{issue, was_on}`); only `task.auto.on` turns it on. `task.report {message}` returns the updated thread. `task.steer`
-  returns the identifier, steer ID and delivery receipt. `task.interrupt` returns its receipt.
+  and `session.steer` return `SteerReceipt`. Its `identifier` names the Task
+  for a Task steer and is null for other scopes. `delivery.sessions` carries one
+  Rust-written sentence per reader. `delivery.sentence` is what the CLI and
+  review pages display. `task.interrupt` returns its receipt.
 - A write uses the shared `Write` shape. `Write::run` calls the shared Rust
   function its CLI handler calls and returns the typed value; the CLI prints
   that value with `--json` and renders it as text otherwise. Nothing parses
@@ -999,6 +1002,14 @@ Claude inbox, extension socket, or busy held terminal leaves its news
 unclaimed. After a failed send the steers arrive again. One watcher serves
 every Session, with a 60 s fallback for a missed checkpoint, a Machine's sleep,
 or a steer that arrived during launch.
+
+The sender's receipt uses the same idle endpoints, chat naming rule, and held
+terminal draft check. A receipt can record that the steer was claimed or
+delivered by the time it answers. A queued wake represents the action the
+watcher can take. Check `lf session steers <session>` for actual delivery.
+The CLI saves with the caller's Session attribution and asks the local server
+for the delivery reading. A saved steer remains pending when the Machine
+server is down.
 
 ### Starting a stopped conversation
 

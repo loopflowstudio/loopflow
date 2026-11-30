@@ -210,11 +210,14 @@ impl Hosted {
         self.draft = self.draft.filter(|edited| *edited > at);
     }
 
+    pub fn has_draft(&self) -> bool {
+        self.draft.is_some() || self.pending_input.in_paste()
+    }
+
     pub fn may_cycle(&self) -> bool {
         self.exit.is_none()
             && self.settling.is_none()
-            && self.draft.is_none()
-            && !self.pending_input.in_paste()
+            && !self.has_draft()
             && self.pending_input.is_empty()
     }
 

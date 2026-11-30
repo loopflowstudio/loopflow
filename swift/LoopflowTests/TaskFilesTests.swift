@@ -2824,6 +2824,23 @@ struct TaskFilesTests {
         #expect((errReply.0 as? [String: Any])?["error"] as? String == "permission denied")
     }
 
+    @Test func reviewPageBridgeCarriesTheMachineSteerReceipt() async throws {
+        let file = "task_steer_receipt.json"
+        let payload = try loadFixtureData(file)
+        let source = try JSONDecoder().decode(JSONValue.self, from: payload)
+        let files = try twoFileStore()
+        files.sendPageOperation = { _, _ in RawJSON(payload) }
+        let bridge = TaskHTMLBridge(store: files, path: "scratch/ship-review.html")
+        let reply = await bridge.handle([
+            "type": "operation",
+            "operation": ["kind": "task.steer", "directory": "/repo", "issue": "MTG-419", "message": "Direction"],
+        ]) { _ in true }
+        let result = try #require((reply.0 as? [String: Any])?["result"])
+        let passed = try JSONDecoder().decode(JSONValue.self, from: JSONSerialization.data(withJSONObject: result))
+        #expect(passed == source)
+        #expect(passed["delivery"]["sessions"] == .array([]))
+    }
+
     @Test func reviewPageBridgeAttachesOnlyToFileReaderNotRenderedDiff() async throws {
         let files = try twoFileStore()
         let pagePath = "scratch/ship-review.html"

@@ -1583,7 +1583,8 @@
       sendingReply = true;
       setStatus("Sending…", "");
       renderDock();
-      sendOperation(buildSteerOperation(message), randomId()).then(
+      const operation = buildSteerOperation(message);
+      sendOperation(operation, randomId()).then(
         (result) => {
           sendingReply = false;
           state.notes = state.notes.filter((note) => !sent.notes.has(note));
@@ -1597,7 +1598,7 @@
           for (const receipt of state.receipts) {
             if (sent.receipts.has(receipt)) receipt.reported = true;
           }
-          setStatus(result?.delivery?.sentence || "Steer saved.", "ok");
+          setStatus(formatReceipt(operation.kind, result), "ok");
           saveState();
           refresh(false);
         },

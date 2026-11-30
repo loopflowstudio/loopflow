@@ -1387,6 +1387,7 @@ pub(super) async fn session<C: Carrier>(
                     local_authority.clone(),
                 );
                 let uploaded_reservation = uploaded_reservation.take();
+                let terminals = terminals.clone();
                 let task = tasks.spawn(async move {
                     let Some(reservation) =
                         reserve_answer(&outgoing, uploaded_reservation, (slot, write)).await
@@ -1403,6 +1404,7 @@ pub(super) async fn session<C: Carrier>(
                         outgoing,
                         reservation,
                         local_authority,
+                        terminals,
                     )
                     .await;
                 });
@@ -2098,6 +2100,7 @@ async fn request(
     outgoing: Outbox,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
+    terminals: Option<Arc<Registry>>,
 ) {
     #[cfg(test)]
     let completion = tests::take_request_completion(&id);
@@ -2124,6 +2127,7 @@ async fn request(
                 &trace_id,
                 reservation.clone(),
                 local_authority,
+                terminals,
             )
             .await
         }
@@ -2193,6 +2197,7 @@ async fn operate(
     trace_id: &loopflow_model::id::TraceId,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
+    terminals: Option<Arc<Registry>>,
 ) -> Answer {
     let measured = matches!(&operation, Operation::Measured(_));
     let remembered = request_id
@@ -2215,11 +2220,14 @@ async fn operate(
                 measured,
                 move || {
                     let _held = reservation;
+                    use loopflow_execution::engine::steer::SteerDeliveryContext;
+                    let steering = SteerDeliveryContext::Server(terminals.as_deref());
                     Ok(serde_json::to_value(match origin {
-                        Origin::Local(peers) => change.run_with(|machine, sender, write| {
-                            peers.save(machine, sender, write, request_id)
-                        })?,
-                        Origin::Machine(sender) => change.run_here(&sender)?,
+                        Origin::Local(peers) => change
+                            .run_with(steering, |machine, sender, write| {
+                                peers.save(machine, sender, write, request_id)
+                            })?,
+                        Origin::Machine(sender) => change.run_here(&sender, steering)?,
                     })?)
                 },
             )
@@ -2227,7 +2235,17 @@ async fn operate(
         }
         operation => operation,
     };
-    Answer::read(served(operation, origin, measured, reservation, local_authority).await)
+    Answer::read(
+        served(
+            operation,
+            origin,
+            measured,
+            reservation,
+            local_authority,
+            terminals,
+        )
+        .await,
+    )
 }
 
 /// A read or a server operation; writes answer through `effect`.
@@ -2237,6 +2255,7 @@ async fn served(
     measured: bool,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
+    terminals: Option<Arc<Registry>>,
 ) -> Result<serde_json::Value, Error> {
     match operation {
         Operation::Server(ServerOperation::MobileStatus) => {
@@ -2323,11 +2342,27 @@ async fn served(
         Operation::Server(ServerOperation::SessionBoundary(_)) => {
             unreachable!("request dispatches boundaries")
         }
+        Operation::Server(ServerOperation::SteerDelivery { steer }) => {
+            with_machine_store(reservation, move |store| {
+                use loopflow_execution::engine::steer::SteerDeliveryContext;
+                let context = SteerDeliveryContext::Server(terminals.as_deref());
+                Ok(serde_json::to_value(context.read(store, &steer)?)?)
+            })
+            .await
+        }
+        Operation::Server(ServerOperation::SessionSteersWaiting { session }) => {
+            with_machine_store(reservation, move |store| {
+                use loopflow_execution::engine::steer::SteerDeliveryContext;
+                let context = SteerDeliveryContext::Server(terminals.as_deref());
+                Ok(serde_json::to_value(context.draft_wait(store, &session)?)?)
+            })
+            .await
+        }
         Operation::Server(ServerOperation::PlanApply {
             repository,
             records,
         }) => {
-            plan_here(reservation, move |store| {
+            with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(
                     loopflow_execution::ops::plan_hub::apply_here(store, &repository, &records)?,
                 )?)
@@ -2335,7 +2370,7 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::PlanChanges { repository, since }) => {
-            plan_here(reservation, move |store| {
+            with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(
                     loopflow_execution::ops::plan_hub::changes_here(store, &repository, since)?,
                 )?)
@@ -2416,8 +2451,8 @@ async fn mobile_control(
     Ok(())
 }
 
-/// The hub's answer to another Machine's plan exchange, from this Machine's store.
-async fn plan_here(
+/// Read or write the Machine store without opening provider or planning clients.
+async fn with_machine_store(
     reservation: Arc<Reservation>,
     answer: impl FnOnce(&loopflow_execution::store::sqlite::SqliteStore) -> Result<serde_json::Value>
         + Send

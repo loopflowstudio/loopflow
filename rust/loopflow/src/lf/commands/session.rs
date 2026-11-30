@@ -70,7 +70,7 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
 /// `lf steer`: save `message` for a Session or a Task named by `target`, or
 /// with none for the Wave or repository the invocation selected. A target
 /// that names no Session is a Task. `--json` prints what the server answers:
-/// `task.steer` the Task's delivery receipt, `session.steer` the steer.
+/// the delivery receipt from `task.steer` or `session.steer`.
 pub fn steer(
     cli: &crate::lf::Cli,
     target: Option<&str>,
@@ -98,7 +98,7 @@ pub fn steer(
             let unknown = || format!("{issue} names no Session and no Task");
             let repo = super::mutation::selected_task_repository(cli, &directory, Some(issue))
                 .with_context(unknown)?;
-            let receipt = super::write::steer_task(&repo, issue, wave, message, None)?;
+            let receipt = super::write::steer_task(&repo, issue, wave, message, None, None)?;
             match json {
                 true => println!("{}", serde_json::to_string(&receipt)?),
                 false => println!("{}", receipt.delivery.sentence),
@@ -112,17 +112,17 @@ pub fn steer(
             "name who to steer: a Session ID, a Task ID, `--wave WAVE` or `--repo NAME_OR_PATH`"
         ),
     };
-    let steer = loopflow_execution::runtime::block_on(loopflow_execution::engine::session::steer(
-        &store, &directory, scope, message,
-    ))?;
-    match (json, &session) {
-        (true, _) => println!("{}", serde_json::to_string(&steer)?),
-        (false, Some(session)) => println!(
-            "Saved {}; {}",
-            steer.id,
-            loopflow_execution::engine::session::steer_reader(&store.sqlite, session)?
-        ),
-        (false, None) => println!("Saved {}", steer.id),
+    let receipt =
+        loopflow_execution::runtime::block_on(loopflow_execution::engine::session::steer(
+            &store,
+            &directory,
+            scope,
+            message,
+            super::write::steer_delivery,
+        ))?;
+    match json {
+        true => println!("{}", serde_json::to_string(&receipt)?),
+        false => println!("{}", receipt.delivery.sentence),
     }
     Ok(())
 }
@@ -165,6 +165,14 @@ fn steer_turn(
     Ok(true)
 }
 
+fn pending_steer_reason(session: loopflow_model::id::LfSessionId) -> Option<String> {
+    use loopflow_execution::machine::wire::ServerOperation;
+    super::write::steer_read::<Option<String>>(ServerOperation::SessionSteersWaiting { session })
+        .ok()
+        .flatten()
+        .flatten()
+}
+
 async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result<()> {
     match command {
         SessionCommand::Steers {
@@ -190,7 +198,14 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
             if *json {
                 println!("{}", serde_json::to_string_pretty(&status)?);
             } else {
-                println!("{} pending", status.pending);
+                let waiting = (status.pending > 0)
+                    .then(|| pending_steer_reason(session.id.clone()))
+                    .flatten();
+                if let Some(waiting) = waiting {
+                    println!("{} pending ({waiting})", status.pending);
+                } else {
+                    println!("{} pending", status.pending);
+                }
                 if let Some(after) = status.next_after {
                     println!("Next page: --after {after}");
                 }

@@ -1009,10 +1009,14 @@ read next",
 fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
+    let store = crate::journal::process_ledger().unwrap();
+    let session = store.test_session("editing", &crate::session_record::new_artifact_key());
+    let launcher = store.test_lf_process();
+    let claim = attachment::claim_session_attachment(&store, &session.id, None, &launcher).unwrap();
     let registry = Registry::open(BUILD).unwrap();
     let terminal = registry
         .start(shell(
-            None,
+            Some(&session.id),
             "draft",
             "stty raw -echo; printf ready; exec cat",
         ))
@@ -1023,22 +1027,45 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
         .unwrap()
         .remove(0)
         .pid;
+    store
+        .bind_session_terminal(&session.id, &claim, &terminal)
+        .unwrap();
+    let started = crate::process::os_process::process_started_at(pid)
+        .unwrap()
+        .unwrap();
+    store
+        .record_agent_process_identity(&session.id, &claim, pid, started)
+        .unwrap();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET provider='agy' WHERE id=?1",
+            [&session.id],
+        )
+        .unwrap();
+    let adapter = store.reserve_steer_adapter(&session.id, &claim).unwrap();
+    store.record_first_boundary(&adapter).unwrap();
+
     let mut view = View::attach(&terminal);
     view.wait_for("ready");
-    let can_cycle = || registry.can_cycle(&terminal, pid).unwrap();
+    use super::CycleReadiness::{Draft, Ready};
+    let readiness = || registry.cycle_readiness(&terminal, pid).unwrap();
 
     view.type_in(b"2");
     view.wait_for("2");
-    assert!(!can_cycle());
+    assert_eq!(readiness(), Draft);
     registry
         .reset_draft(&terminal, pid, Instant::now())
         .unwrap();
-    assert!(can_cycle(), "mid-turn input precedes Stop");
+    assert_eq!(readiness(), Ready, "mid-turn input precedes Stop");
 
     view.type_in(b"\x1b[I\x1b[<64;10;20M\x1b[A\x1b[Z\x1b");
     view.wait_for("\x1b[A");
-    assert!(
-        can_cycle(),
+    assert_eq!(
+        readiness(),
+        Ready,
         "navigation and terminal reports are not drafts"
     );
 
@@ -1046,14 +1073,25 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     view.type_in(b"my draft");
     view.wait_for("my draft");
     registry.reset_draft(&terminal, pid, stop).unwrap();
-    assert!(
-        !can_cycle(),
+    assert_eq!(
+        readiness(),
+        Draft,
         "a draft typed during Stop handling is protected"
     );
+    let steer = store
+        .save_session_steer(&session.id, "Fixture", "Read after submit")
+        .unwrap();
+    let receipts = crate::engine::steer::SteerDeliveryContext::Server(Some(&registry));
+    let reading = receipts.read(&store, &steer.id).unwrap();
+    assert!(reading[0]
+        .sentence
+        .contains("has an unsent draft and reads it on the next submit"));
+    assert!(receipts.draft_wait(&store, &session.id).unwrap().is_some());
     registry
         .reset_draft(&terminal, pid, Instant::now())
         .unwrap();
-    assert!(can_cycle());
+    assert_eq!(readiness(), Ready);
+    assert!(receipts.draft_wait(&store, &session.id).unwrap().is_none());
     drop(view);
     registry.close();
     kill(&place, &terminal);

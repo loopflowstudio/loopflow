@@ -1004,3 +1004,34 @@ fn reading_steers_for_starts_scans_nothing_growing() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() {
+    let (_home, store, _adapter) = fixture();
+    crate::test_fixture::start_steer_session(&store, "worker");
+    task_with_primary(&store, "primary", "worker");
+    let steer = save_in(
+        &store.conn.lock().unwrap(),
+        ("task", "task"),
+        "task",
+        "1",
+        &Author::Named("Author".into()),
+        "Keep the API small",
+    )
+    .unwrap();
+    let traced = crate::query_plans::statements(&store, || {
+        let readers = store.steer_recipients(&steer.id).unwrap();
+        assert_eq!(
+            readers
+                .iter()
+                .map(|reader| (reader.session.as_str(), reader.named, reader.delivered))
+                .collect::<Vec<_>>(),
+            [("primary", true, false), ("worker", false, false)]
+        );
+        store.idle_conversation_candidates(Some("worker")).unwrap();
+    });
+    assert_eq!(
+        crate::query_plans::growing_scans(&store, &traced),
+        Vec::<String>::new(),
+    );
+}

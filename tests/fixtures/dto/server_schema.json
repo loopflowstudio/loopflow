@@ -3748,7 +3748,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The Unix socket an OpenCode plugin or Pi extension listens on.",
+          "description": "The Unix socket a plugin, extension or chat launcher listens on.",
           "properties": {
             "socket": {
               "type": "string"
@@ -10022,6 +10022,54 @@
         },
         {
           "additionalProperties": false,
+          "description": "How the Sessions that could read this saved steer are receiving it.",
+          "properties": {
+            "kind": {
+              "const": "steer.delivery",
+              "type": "string"
+            },
+            "steer": {
+              "$ref": "#/$defs/SteerId"
+            }
+          },
+          "required": [
+            "kind",
+            "steer"
+          ],
+          "type": "object",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/SessionDelivery"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "The current reason a Session's pending steers are held, if it has a draft.",
+          "properties": {
+            "kind": {
+              "const": "session.steers.waiting",
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session"
+          ],
+          "type": "object",
+          "x-result": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "The hub's side of a plan exchange: take in another Machine's stamped\nrecords of `repository`'s plan, in one transaction. Each field is\nwritten only when its stamp is newer than the one held here, so\nrepeating it changes nothing.",
           "properties": {
             "kind": {
@@ -10228,6 +10276,21 @@
         "liveness",
         "control_holder",
         "last_line"
+      ],
+      "type": "object"
+    },
+    "SessionDelivery": {
+      "properties": {
+        "sentence": {
+          "type": "string"
+        },
+        "session": {
+          "$ref": "#/$defs/LfSessionId"
+        }
+      },
+      "required": [
+        "session",
+        "sentence"
       ],
       "type": "object"
     },
@@ -11735,12 +11798,19 @@
         },
         "sentence": {
           "type": "string"
+        },
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/SessionDelivery"
+          },
+          "type": "array"
         }
       },
       "required": [
         "reached",
         "runs_on",
-        "sentence"
+        "sentence",
+        "sessions"
       ],
       "type": "object"
     },
@@ -11755,6 +11825,29 @@
         "here"
       ],
       "type": "string"
+    },
+    "SteerReceipt": {
+      "properties": {
+        "delivery": {
+          "$ref": "#/$defs/SteerDelivery"
+        },
+        "identifier": {
+          "description": "The Task's identifier, when a steer was sent to a Task.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steer_id": {
+          "$ref": "#/$defs/SteerId"
+        }
+      },
+      "required": [
+        "identifier",
+        "steer_id",
+        "delivery"
+      ],
+      "type": "object"
     },
     "StepContext": {
       "properties": {
@@ -15354,25 +15447,6 @@
         }
       ]
     },
-    "TaskSteerReceipt": {
-      "properties": {
-        "delivery": {
-          "$ref": "#/$defs/SteerDelivery"
-        },
-        "identifier": {
-          "type": "string"
-        },
-        "steer_id": {
-          "$ref": "#/$defs/SteerId"
-        }
-      },
-      "required": [
-        "identifier",
-        "steer_id",
-        "delivery"
-      ],
-      "type": "object"
-    },
     "TaskSummary": {
       "properties": {
         "assignee": {
@@ -17528,7 +17602,7 @@
           ],
           "type": "object",
           "x-result": {
-            "$ref": "#/$defs/TaskSteerReceipt"
+            "$ref": "#/$defs/SteerReceipt"
           }
         },
         {
@@ -17762,7 +17836,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf [--wave <wave>] steer [<id>] <message> --json`: a steer\none Session, every Session of the Wave or, with neither, every Session\nof the repository reads at its next boundary.",
+          "description": "`lf [--wave <wave>] steer [<id>] <message> --json`: save a steer for\none Session, a Wave's Sessions or a repository's Sessions and return\nits delivery receipt.",
           "examples": [
             {
               "directory": "/repo",
@@ -17805,18 +17879,22 @@
           ],
           "type": "object",
           "x-result": {
-            "$ref": "#/$defs/Steer"
+            "$ref": "#/$defs/SteerReceipt"
           },
           "x-result-example": {
-            "author": {
-              "id": "Maya",
-              "kind": "named"
+            "delivery": {
+              "reached": "owner",
+              "runs_on": null,
+              "sentence": "Saved 9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f · session_11111111111111111111111111111111 is an idle chat and reads it on the next turn",
+              "sessions": [
+                {
+                  "sentence": "session_11111111111111111111111111111111 is an idle chat and reads it on the next turn",
+                  "session": "session_11111111111111111111111111111111"
+                }
+              ]
             },
-            "id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f",
-            "revision": "1",
-            "sequence": 12,
-            "source": "c0ffee00-1111-4222-8333-444455556666",
-            "text": "Ship the smallest slice first"
+            "identifier": null,
+            "steer_id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
           }
         },
         {

@@ -1232,13 +1232,23 @@ fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
     );
     let (session, pid, terminal, thread, _) = activity().unwrap();
     let initial_thread = thread.unwrap();
-    success(
-        &fixture
-            .command()
-            .args(["steer", &session, "Wake with PELICAN"])
-            .output()
-            .unwrap(),
-    );
+    let receipt = fixture
+        .command()
+        .args([
+            "steer",
+            task.task.id.as_str(),
+            "Wake with PELICAN",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    success(&receipt);
+    let receipt: Value = serde_json::from_slice(&receipt.stdout).unwrap();
+    assert_eq!(receipt["delivery"]["sessions"][0]["session"], session);
+    assert!(receipt["delivery"]["sentence"]
+        .as_str()
+        .unwrap()
+        .contains(&session));
     wait(
         Box::new(|| activity().is_some_and(|row| row.1 != pid && row.3.is_some() && row.4)),
         "replacement reached the end of its first turn",
@@ -1276,11 +1286,12 @@ fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
         .unwrap();
     success(&page);
     let page: Value = serde_json::from_slice(&page.stdout).unwrap();
-    assert!(page["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|row| row["steer"]["text"] == "Wake with PELICAN" && row["delivered_at"].is_number()));
+    assert!(
+        page["items"].as_array().unwrap().iter().any(|row| {
+            row["steer"]["id"] == receipt["steer_id"] && row["delivered_at"].is_number()
+        }),
+        "the printed receipt identifies the delivered Task steer: {receipt}, {page}"
+    );
 }
 
 #[test]

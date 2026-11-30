@@ -1279,12 +1279,13 @@ async fn steer_from_sibling(selector: &str, text: &str) {
                 text,
                 None,
                 Some((owner, "owner is not registered here".into())),
+                |_, _| unreachable!("the remote Machine has the readers"),
             )
             .await
             .unwrap();
             assert_eq!(
                 receipt.delivery.reached,
-                crate::engine::task::SteerReached::Shared
+                crate::engine::steer::SteerReached::Shared
             );
             assert!(
                 receipt.delivery.sentence.contains("in Linear"),

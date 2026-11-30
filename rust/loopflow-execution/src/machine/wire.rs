@@ -324,6 +324,16 @@ pub enum ServerOperation {
     #[serde(rename = "session.boundary")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionBoundaryAnswer>()))]
     SessionBoundary(SessionBoundary),
+    /// How the Sessions that could read this saved steer are receiving it.
+    #[serde(rename = "steer.delivery")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::engine::steer::SessionDelivery>>()))]
+    SteerDelivery { steer: loopflow_model::id::SteerId },
+    /// The current reason a Session's pending steers are held, if it has a draft.
+    #[serde(rename = "session.steers.waiting")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<String>>()))]
+    SessionSteersWaiting {
+        session: loopflow_model::id::LfSessionId,
+    },
     /// The hub's side of a plan exchange: take in another Machine's stamped
     /// records of `repository`'s plan, in one transaction. Each field is
     /// written only when its stamp is newer than the one held here, so

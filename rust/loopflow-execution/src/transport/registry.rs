@@ -43,6 +43,20 @@ const SETTLE_RETRY: Duration = Duration::from_secs(2);
 const STARTUP_ANSWER: Duration = Duration::from_secs(1);
 /// The longest pause between asks of a holder that has not answered.
 const PENDING_RETRY: Duration = Duration::from_secs(5);
+/// Whether the relay can replace an idle child in place.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CycleReadiness {
+    Ready,
+    Draft,
+    Unavailable,
+}
+
+enum CycleTarget {
+    Ready(Place),
+    Draft,
+    Unavailable,
+}
+
 /// How long a caller waits for the relay to inspect an idle prompt.
 const CYCLE_TARGET_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -283,7 +297,7 @@ enum Command {
         unsettled: Vec<Unsettled>,
     },
     ResetDraft(TerminalId, u32, Instant),
-    CycleTarget(TerminalId, u32, mpsc::Sender<Option<Place>>),
+    CycleTarget(TerminalId, u32, mpsc::Sender<CycleTarget>),
     /// Worker confirmed the exec'd provider is live so its configured directory
     /// can be reported.
     DirectoryConfirmed(TerminalId, PathBuf),
@@ -481,11 +495,15 @@ impl Registry {
     }
 
     /// Can this holder cycle the selected child without dropping edited input?
-    pub fn can_cycle(&self, terminal: &TerminalId, pid: u32) -> Result<bool> {
-        Ok(self.cycle_target(terminal, pid)?.is_some())
+    pub fn cycle_readiness(&self, terminal: &TerminalId, pid: u32) -> Result<CycleReadiness> {
+        Ok(match self.cycle_target(terminal, pid)? {
+            CycleTarget::Ready(_) => CycleReadiness::Ready,
+            CycleTarget::Draft => CycleReadiness::Draft,
+            CycleTarget::Unavailable => CycleReadiness::Unavailable,
+        })
     }
 
-    fn cycle_target(&self, terminal: &TerminalId, pid: u32) -> Result<Option<Place>> {
+    fn cycle_target(&self, terminal: &TerminalId, pid: u32) -> Result<CycleTarget> {
         let (reply, target) = mpsc::channel();
         self.send(Command::CycleTarget(terminal.clone(), pid, reply))?;
         target
@@ -502,7 +520,7 @@ impl Registry {
         pid: u32,
         launch: wire::Launch,
     ) -> Result<Option<u32>> {
-        let Some(place) = self.cycle_target(terminal, pid)? else {
+        let CycleTarget::Ready(place) = self.cycle_target(terminal, pid)? else {
             return Ok(None);
         };
         let mut client = Client::connect(&place)?;
@@ -1178,9 +1196,16 @@ fn run(
                     entry.child.supports_cycle()
                         && entry.child.pid() == pid
                         && !entry.child.drained()
-                        && entry.hosted.may_cycle()
                 })
-                .map(|entry| entry.place.clone());
+                .map_or(CycleTarget::Unavailable, |entry| {
+                    if entry.hosted.may_cycle() {
+                        CycleTarget::Ready(entry.place.clone())
+                    } else if entry.hosted.has_draft() {
+                        CycleTarget::Draft
+                    } else {
+                        CycleTarget::Unavailable
+                    }
+                });
             let _ = reply.send(target);
         }
         for (terminal, code) in ended {

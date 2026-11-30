@@ -108,13 +108,12 @@ Whatever else the move drags in, follow the compiler; keep the public surface
 to what the app and the test use. `scripts/check_swift_multiplatform_boundaries.py`
 treats the new directory as shared (no platform-only imports).
 
-**The test.** `swift/LoopflowiOSTests/RemoteTaskWorkspaceTests.swift` becomes
-`swift/LoopflowTests/MobileRemoteTaskWorkspaceTests.swift`, built on Desktop's
-`TwoMachines`, `BuiltLf` and `LocalServerFixture` instead of `HostLf`,
-`HostServer`, `FixtureHost`, `UnixCarrier` and `TerminalConnection`. Drop the
-cold `desktop portfolio` pre-opens unless the shared fixture needs them. The
-`SWIFT_MACHINE_TESTS: 'RemoteTaskWorkspaceTests'` filter in
-`.github/workflows/macos.yml` already matches the new name; check it does.
+**The test.** `swift/LoopflowTests/MobileRemoteTaskWorkspaceTests.swift` uses
+Desktop's `TwoMachines`, `BuiltLf`, `LocalServerFixture` and Unix carrier. The
+terminal fixture redeems the phone's ticket on that socket and reads the owner
+protocol. The Session test uses the phone's Start action when the prepared
+Session needs it. `SWIFT_MACHINE_TESTS` in `.github/workflows/macos.yml`
+matches both suites.
 
 **Deleted:** `scripts/ios_fixture_host.py`; the `cargo build -p loopflow --bin lf`
 and host lifecycle in `scripts/test_ios.py` (lines ~45–80) and whatever
@@ -155,12 +154,15 @@ Updated in place for the intended design:
 
 ## Passes
 
-1. **Move and fix.** `LoopflowMobile` target, the moved test on shared
-   fixtures, the deadline change, the deletions, docs. Teaches whether the
-   extraction stays as small as the three edges above, and the phone tests'
-   native duration.
+1. **Move and fix.** `5e1f583a16` moved the phone tests to macOS, removed the Simulator host and fixed the deadlines.
 2. **CI.** Push; read `swift-test` and `loopflow-ui-test` on the PR; fix what
    they show.
+
+The headless filter ran both phone journeys (21.885 s and 12.516 s), both
+Desktop journeys and the served-write deadline regression in 65.081 s. The
+prepared debug CLI was at `8e7cc155c8`; the merge into this checkout changes
+only the installer in Rust. The Simulator ran 21 `MobileTaskCreationTests`
+successfully. The focused Python checks passed all 41 cases.
 
 ## Deferred findings
 

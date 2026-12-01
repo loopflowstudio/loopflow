@@ -1,0 +1,101 @@
+[
+ {
+  "step": "a-first",
+  "body": {
+   "row": {
+    "condition": {
+     "local_progress": {
+      "dirty": false
+     }
+    }
+   }
+  },
+  "t": 0.078
+ },
+ {
+  "step": "threads-idle",
+  "threads": 18,
+  "t": 5.094
+ },
+ {
+  "step": "s1-dirty-after-write",
+  "secs": 0.2,
+  "body": {
+   "row": {
+    "condition": {
+     "local_progress": {
+      "dirty": true
+     }
+    }
+   }
+  },
+  "t": 5.296
+ },
+ {
+  "step": "s1-clean-after-remove",
+  "secs": 0.2,
+  "body": {
+   "row": {
+    "condition": {
+     "local_progress": {
+      "dirty": false
+     }
+    }
+   }
+  },
+  "t": 9.497
+ },
+ {
+  "step": "s2-dirty-during-churn",
+  "secs": 0.16,
+  "body": {
+   "row": {
+    "condition": {
+     "local_progress": {
+      "dirty": true
+     }
+    }
+   }
+  },
+  "t": 18.669
+ },
+ {
+  "step": "s2-churn",
+  "cycles": 133,
+  "open": {
+   "n": 133,
+   "median_ms": 83,
+   "max_ms": 147
+  },
+  "hello": {
+   "n": 59,
+   "median_ms": 1,
+   "max_ms": 2
+  },
+  "task_get_request": {
+   "n": 59,
+   "median_ms": 81,
+   "max_ms": 120
+  },
+  "max_threads": 23,
+  "t": 24.797
+ },
+ {
+  "step": "s2-clean-after-churn",
+  "body": {
+   "row": {
+    "condition": {
+     "local_progress": {
+      "dirty": false
+     }
+    }
+   }
+  },
+  "t": 27.936
+ },
+ {
+  "step": "threads-after",
+  "threads": 18,
+  "t": 32.955
+ }
+]

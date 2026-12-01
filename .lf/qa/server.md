@@ -269,3 +269,18 @@ home stops server and holders within a second and leaves no directory behind.
 A home made by the released `lf` keeps its `com.loopflow.server.<hash>` job
 while that server answers: branch launches reuse it. `lf install server` from
 the branch replaces it and boots the job out.
+
+# Filesystem watch churn
+
+The Dec 1 stall (a thread yield-spinning in `notify::FsEventWatcher::stop`,
+every other in `__psynch_mutexwait`, `hello` never answered) reproduces in
+seconds against 0.16.0's server, and stays wedged until SIGKILL. Make a private
+home with one repository and eight linked worktrees adopted by
+`lf task create '<title>' --worktree <path>`. Then, over the socket at once:
+hold `task.get` plus `task.files.watch` for four Tasks; from three connections
+open and cancel both subscriptions for the other four as fast as their first
+readings arrive; rewrite a file in every worktree every 20 ms; and from fresh
+connections send `hello` and a `task.get` request with a 10 s timeout. A wedged
+server stops completing churn cycles after one or two. `sample <pid> 3` names it.
+A move of a checkout aside and back drops its `task.files.watch` for good
+(`follow_record` sees no `.git`, and nothing wakes it again), on 0.16.0 too.

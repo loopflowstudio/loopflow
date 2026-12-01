@@ -11,3 +11,7 @@ Implementation choices:
 4. Reuse `notify::Watcher` and `PathsMut` for the native backend and the test double; each worker serves one cache and carries one weak cache reference.
 5. Construct the native watcher on `observe-fs` too; a backend startup error follows the asynchronous install error path. Failure to spawn the worker still returns immediately.
 6. The worker lives in `observe/fs.rs`. Guards refer directly to their watcher, and transcript events share one set of hints per batch. The existing transcript guard name remains public.
+
+From QA at `f5a60a33a9` (`scratch/qa.html`):
+
+7. A `task.files.watch` whose checkout is moved aside, or missing at open, never comes back when the directory returns: `follow_record` drops the watch when `.git` is missing, and only a planning write wakes the subscription again. Released 0.16.0 does the same. Not this Task's change; left for a separate Task (not filed).

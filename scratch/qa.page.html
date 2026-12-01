@@ -1,0 +1,71 @@
+<h1>LOO-1136 QA: filesystem watches off the Work read path</h1>
+
+<p>Branch <code>f5a60a33a9</code>, debug <code>lf</code>, against a private Machine at <code>/tmp/lf-qa-1136/home</code>: one repository, eight linked worktrees adopted with <code>lf task create --worktree</code> by the installed 0.16.0 (the branch base), so the branch opened a returning user's home. Driven over the server socket the way Desktop drives it: <code>task.get</code> and <code>task.files.watch</code> subscriptions, plus <code>hello</code> and <code>task.get</code> requests from fresh connections. macOS 26, Darwin 25.6.0.</p>
+
+<h2>1. The Dec 1 stall, before and after</h2>
+
+<p>Load: four Tasks held open (both subscriptions each); three connections opening and cancelling both subscriptions for the other four as fast as their first readings arrive; a file rewritten in every worktree every 20 ms; a reader opening a fresh connection and requesting <code>task.get</code> with a 10 s timeout.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><b>Installed 0.16.0</b>, three runs, each on a fresh server:</p>
+<pre>{"server": "base-0.16.0", "secs": 60, "churn_cycles": 2, "churn_timeouts": 9, "reads": 1, "read_timeouts": 1, "hello_timeouts": 1}
+{"server": "base-0.16.0-run2", "secs": 30, "churn_cycles": 1, "churn_timeouts": 9, "reads": 1, "read_timeouts": 1}
+{"server": "base-0.16.0-run3", "secs": 30, "churn_cycles": 2, "churn_timeouts": 7, "reads": 1, "read_timeouts": 1}</pre>
+<p>Wedged for good: a later <code>hello</code> got no <code>welcome</code> in 30 s, and <code>kill</code> was needed. <code>sample</code> showed the incident's signature:</p>
+<pre>2276 notify::fsevent::FsEventWatcher::stop  (in lf) + 60
+  14 CFRunLoopIsWaiting  (in CoreFoundation) + 24
+     __psynch_mutexwait  ×19 stacks</pre>
+</div>
+<div slot="after">
+<p><b>Branch</b>, same home, same load:</p>
+<pre>{"server": "branch-f5a60a33a", "secs": 60, "churn_cycles": 1812, "churn_timeouts": 0, "writes": 20216, "reads": 420, "read_p50_ms": 90, "read_max_ms": 236, "read_timeouts": 0, "hello_timeouts": 0}
+{"server": "branch-f5a60a33a-120s", "secs": 120, "churn_cycles": 3444, "churn_timeouts": 0, "writes": 40072, "reads": 812, "read_p50_ms": 93, "read_max_ms": 174, "read_timeouts": 0, "hello_timeouts": 0}</pre>
+<p>Afterwards the server went back to idle: CPU time <code>0:40.52 → 0:40.53</code> over 20 s, 16 threads.</p>
+</div>
+</lf-component>
+
+<h2>2. A parked checkout still hears its writes while others churn</h2>
+
+<p>Held <code>task.get</code> on checkout A with <code>select: ["row.condition.local_progress.dirty"]</code>, let it park, wrote a file; then the same while one connection cycled watches on six other checkouts and another measured <code>hello</code> and <code>task.get</code>.</p>
+<pre>{"step": "s1-dirty-after-write", "secs": 0.2, "body": {"row": {"condition": {"local_progress": {"dirty": true}}}}}
+{"step": "s1-clean-after-remove", "secs": 0.19, ...dirty: false}
+{"step": "s2-dirty-during-churn", "secs": 0.18, ...dirty: true}
+{"step": "s2-churn", "cycles": 142, "open": {"median_ms": 78, "max_ms": 107}, "hello": {"median_ms": 0, "max_ms": 2}, "task_get_request": {"median_ms": 77, "max_ms": 106}, "max_threads": 24}
+{"step": "threads-after", "threads": 18}</pre>
+<p>Rerun after the 120 s stress gave the same numbers (0.2 s, 0.2 s, 0.16 s). Removing the file after churn reported clean about 3 s later: the 3 s edit throttle, as designed.</p>
+
+<h2>3. Task files watch</h2>
+<pre>create file              2 frames, first after 0.00 s
+edit tracked file        1 frame,  0.04 s
+write scratch page       1 frame,  0.03 s
+git commit               3 frames, 0.05 s
+burst 6000 files         24 frames, first after 0.42 s   (past the 4096 queue: coalesced, no stall)
+single edit after burst  1 frame,  0.04 s                (per-path delivery resumed)
+remove burst             19 frames, 0.28 s</pre>
+
+<h2>4. Idle benchmark (acceptance check 3)</h2>
+<pre>$ scripts/benchmarks/server_idle.py target/debug/lf --seconds 12      # exit 0
+Phase             CPU%  Threads   Spawns   Opens   Held  Frames
+quiet            0.08%       19        0       0     97       0
+file_edits       0.83%       18        4       0     97       2
+db_writes        0.08%       19        0       0     97       0
+held_idle        0.17%       22        0       0     97       0
+held_writes      0.25%       21        0       0     97       0</pre>
+<p><code>quiet</code> 19 and <code>file_edits</code> 18 against the raised <code>&lt; 21</code> limit; zero quiet spawns and store opens.</p>
+
+<h2>Fixed</h2>
+<p>Nothing in the branch needed fixing. The reproduction recipe is now in <code>.lf/qa/server.md</code> under "Filesystem watch churn".</p>
+
+<h2>Still wrong, worst first</h2>
+<ol>
+<li><b>A Task files watch dies when its checkout disappears and comes back</b> (moved aside, or missing when the page opens). The watch read once with <code>checkout: null</code>, then sent no frame after the directory returned, and an edit 10 s later never arrived. 0.16.0 behaves the same: <code>follow_record</code> drops the watch when <code>.git</code> is missing, and only a planning write wakes it. Outside this change; <code>scratch/questions.md</code> item 7.</li>
+<li><code>task.get</code> on a Task whose checkout is missing answers <code>error unavailable "read the working directory"</code> at open. Reasonable, but it is the only signal a page gets.</li>
+</ol>
+
+<h2>Not reached</h2>
+<ul>
+<li>Desktop windows: no Swift changes, and every Desktop read here goes through the same socket operations exercised above. The Task files page was not looked at in a window.</li>
+<li>Linux: the <code>inotify</code> refusal flicker (questions item 3) is read from code only.</li>
+<li>A <code>notify</code> hang on the branch itself (the accepted loss for already-parked checkouts) has no way to provoke from outside.</li>
+</ul>

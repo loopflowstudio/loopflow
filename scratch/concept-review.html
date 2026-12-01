@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1137 concept review: what a hello is</title>
+<title>LOO-1137 concept review: who needs the Machine&#39;s identity, and when</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,58 +847,59 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1137 concept review: what a hello is</h1>
+<h1>LOO-1137 concept review: who needs the Machine's identity, and when</h1>
 
 <p>
-  <strong>Area taken:</strong> everything between a client opening a connection to <code>lf server</code> and
-  that connection being usable or gone: the 64 control slots, <code>hello</code>/<code>welcome</code>, the
-  <code>clients</code> list in <code>lf server status</code>, and the session loop's handling of a disconnect.
-  The plan in <code>scratch/plan.md</code> patches <code>welcome()</code>; this review asks whether
-  <code>welcome()</code> should be doing the thing that needs patching.
+  <strong>Area taken:</strong> a client's path from opening a connection to <code>lf server</code> until that
+  connection is usable or gone, on every carrier: the 64 slots, <code>hello</code>/<code>welcome</code>, the
+  Machine identity in the welcome, phone access, <code>lf server status</code>, and a peer's subscription. The
+  branch built the peer half and stopped the greeting half on a phone counterexample, so the review centres on
+  the greeting and the phone, and reads the built half as someone new to it.
 </p>
-<p>
-  <strong>State of the work:</strong> nothing is built. The branch holds the incident record and the plan.
-  Everything marked "proposed" below is a sketch, not code in this checkout.
-</p>
-
-<h2>One hook, during a stall</h2>
-
-<p>An agent finishes a turn. Its hook opens the socket, sends <code>hello</code>, and has two seconds in total.</p>
 
 <table>
-  <thead>
-    <tr><th></th><th>Released build</th><th>The plan</th><th>Proposed here</th></tr>
-  </thead>
+  <thead><tr><th>Part</th><th>At <code>HEAD</code></th></tr></thead>
+  <tbody>
+    <tr><td>Peer subscription placement off the connection loop</td><td><strong>Built and committed</strong>, with its regression test.</td></tr>
+    <tr><td>Greeting that never reads Work; welcomed-only client list</td><td><strong>Not built.</strong> <code>welcome()</code> is the released code: the outage this Task exists for can still happen on this branch.</td></tr>
+    <tr><td>Server README</td><td><strong>Describes the unbuilt greeting as fact</strong> (finding 3).</td></tr>
+    <tr><td>Choices taken with nobody present</td><td>Stalled Work lets connections in; identity stays in the greeting. Both still reversible. The second is what the phone case reopens below.</td></tr>
+  </tbody>
+</table>
+
+<h2>One phone, after the Machine restarts</h2>
+
+<p>
+  You install an update. The server restarts. The phone in your pocket, already paired, reconnects within the
+  same second. This happens on every <code>lf install</code>, with nothing stalled.
+</p>
+
+<table>
+  <thead><tr><th></th><th>Released build</th><th>The plan as written (held copy, null until first read)</th><th>Proposed here</th></tr></thead>
   <tbody>
     <tr>
-      <td>Server on hello</td>
-      <td>Takes a slot, lists the client, starts a store and config read, awaits it with no deadline and without reading the socket.</td>
-      <td>Takes a slot, joins one shared read, races it against a 2s deadline and the socket, buffering any frames that arrive.</td>
-      <td>Takes a slot, sends <code>welcome</code> with the identity the server already holds. No read in the path.</td>
+      <td>Server on the phone's hello</td>
+      <td>Reads the registry inside the greeting, answers with the identity.</td>
+      <td>Answers at once. The first read has not landed, so <code>machine</code> is <code>null</code>.</td>
+      <td>Phone access is not open yet. It opens when the server holds its identity, normally milliseconds after start.</td>
     </tr>
     <tr>
-      <td>Hook sees</td>
-      <td>Nothing. Gives up at 2s, logs a recording gap.</td>
-      <td>Nothing: the server's 2s deadline and the hook's 2s budget expire together. Recording gap.</td>
-      <td><code>welcome</code> at once; its request then waits on stalled Work. Gives up at 2s, recording gap.</td>
+      <td>Phone sees</td>
+      <td>Connected.</td>
+      <td>"The Machine did not return its identity", on every request, until the app is force-quit. It keeps the connection it rejected and never greets again.</td>
+      <td>Its ordinary cannot-reach state for a moment, then connected on its own retry.</td>
     </tr>
     <tr>
-      <td>Slot</td>
-      <td>Held forever. 64 of these and the server is full.</td>
-      <td>Returned on disconnect or at 2s.</td>
-      <td>Returned on disconnect: the session loop already does this.</td>
-    </tr>
-    <tr>
-      <td>Everyone else</td>
-      <td><code>Server has 64 connections; retry shortly</code></td>
-      <td>Every new connection is refused after 2s with "could not read Machine identity", including ones that need no Work.</td>
-      <td>Connections open. Requests that read Work wait; a request that reads none can still answer.</td>
+      <td>If Work is stalled at that start</td>
+      <td>The phone's hello hangs and holds a slot: the incident.</td>
+      <td>Same dead phone as the row above, and one slot held by it for as long as the app lives.</td>
+      <td>Phone access stays closed and <code>lf server mobile status</code> says why. Hooks, CLI and Desktop are welcomed regardless.</td>
     </tr>
     <tr>
       <td>Recovery</td>
       <td>Restart the server.</td>
-      <td>Next hello after Work recovers is welcomed.</td>
-      <td>Nothing to recover: hellos were never refused.</td>
+      <td>Force-quit the phone app.</td>
+      <td>The read lands, phone access opens, the phone's next attempt connects.</td>
     </tr>
   </tbody>
 </table>
@@ -906,57 +907,55 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <h2>Do the concepts line up?</h2>
 
 <table>
-  <thead>
-    <tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr>
-  </thead>
+  <thead><tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr></thead>
   <tbody>
     <tr>
+      <td>"Which Machine did my phone reach?"</td>
+      <td><code>Welcome.machine</code>, sent to every client on every carrier; nullable</td>
+      <td><strong>no</strong></td>
+      <td>A fact one client needs is modelled as a property of every greeting. Hooks, CLI, Desktop, pages and peers drop it. The phone cannot work without it, yet the type lets the server greet a phone with none. The biggest mismatch.</td>
+    </tr>
+    <tr>
+      <td>"Phone access is ready"</td>
+      <td><code>mobile::Status.ready</code>: the listener is bound and has a certificate</td>
+      <td><strong>no</strong></td>
+      <td>Ready does not include the one thing a phone checks on arrival. The concept exists and already has a status line, an error string and a retry loop; identity is missing from it.</td>
+    </tr>
+    <tr>
+      <td>A phone's connection to its Machine</td>
+      <td><code>RemoteMobileClient.opening</code>: a <code>ServerLink</code> kept once opened, its welcome immutable</td>
+      <td><strong>no</strong></td>
+      <td>The phone keeps a link whose welcome it rejects. Every later request reuses it and fails the same way; the Machine holds a slot for a client that will never send a request. Also true today when the address answers as a different Machine.</td>
+    </tr>
+    <tr>
       <td>Connecting to the server</td>
-      <td><code>welcome()</code>: negotiate revision, take a slot, <em>and read the Machine registry and preferences</em></td>
-      <td><strong>no</strong></td>
-      <td>One name, two ideas. A protocol greeting and a Work read share a function and a lifetime. This is the biggest mismatch.</td>
-    </tr>
-    <tr>
-      <td>"Which Machine did I reach?" (the phone asks this)</td>
-      <td><code>Welcome.machine</code>, filled by <code>Read::MachineSelf</code> on every hello</td>
-      <td><strong>no</strong></td>
-      <td>One reader, the phone, uses one field, <code>id</code>, which never changes. Hooks, the CLI, Desktop, review pages and peer Machines all pay for the read and drop the value.</td>
-    </tr>
-    <tr>
-      <td>A connection slot (64 at a time)</td>
-      <td><code>slots</code> semaphore; permit lives in <code>Listed</code></td>
-      <td><strong>no</strong> today, yes either way after</td>
-      <td>A slot's life includes a wait nothing bounds. The plan bounds the wait; the proposal removes it.</td>
+      <td><code>welcome()</code>: negotiate, take a slot, read registry and preferences, then send</td>
+      <td><strong>no</strong> (unchanged at <code>HEAD</code>)</td>
+      <td>A protocol greeting and a Work read share a function. Finding 1 of the first review; still the fix.</td>
     </tr>
     <tr>
       <td>Connected clients in <code>lf server status</code></td>
-      <td><code>Clients.listed</code>, row inserted before <code>welcome</code> is sent, log line "welcomed" at the same point</td>
-      <td><strong>no</strong> today, yes after</td>
-      <td>The list is documented as welcomed connections and holds unwelcomed ones. The plan's fix (list after the send) is right and stays.</td>
-    </tr>
-    <tr>
-      <td>"Work is stalled"</td>
-      <td>Nothing. Under the plan, the identity deadline stands in for it.</td>
-      <td><strong>no</strong></td>
-      <td>A concept people need has no code, and the plan gives it an accidental one under a name that hides it: a hook asking for a context block is told the server "could not read Machine identity".</td>
-    </tr>
-    <tr>
-      <td>Server "ready"</td>
-      <td><code>status</code> before hello answers at a compatible revision</td>
-      <td><strong>no</strong></td>
-      <td>"Ready" means the protocol answers, not that Work does. Outside this Task; see finding 7.</td>
-    </tr>
-    <tr>
-      <td>Messages sent before the welcome</td>
-      <td>Plan only: an <code>early</code> queue with a count cap, a byte cap, and a decoder shared with the session</td>
-      <td><strong>no</strong></td>
-      <td>A concept the code would have and no client has. All five clients wait for <code>welcome</code> before writing.</td>
+      <td><code>Clients.listed</code>, row made before the welcome is sent</td>
+      <td><strong>no</strong> (unchanged at <code>HEAD</code>)</td>
+      <td>Lists connections that were never welcomed. Moves after the send with the greeting change.</td>
     </tr>
     <tr>
       <td>Watching a Task that runs on another Machine</td>
-      <td><code>Start::Subscribe</code> with <code>Origin::Machine</code>: placement awaited inside the session loop. Plan: <code>SubscriptionRegistration { Placing | Live | Cancelled }</code></td>
-      <td><strong>no</strong></td>
-      <td>The session stops listening while it places. The plan fixes that with a three-state lifecycle nobody sees; the subscription's producer can own placement instead.</td>
+      <td><code>Subscriptions::join(.., Placement)</code>; the producer places a peer's read before it is ready</td>
+      <td>yes, built</td>
+      <td>The session loop keeps reading. Refusals keep their code and arrive before any acknowledgement.</td>
+    </tr>
+    <tr>
+      <td>Where a read runs</td>
+      <td><code>Placement { Here, FollowTask, Peer(RepositoryId) }</code></td>
+      <td><strong>no</strong>, built</td>
+      <td>One name for two ideas. <code>FollowTask</code> is not a place; it says the reader also wakes on Task revisions, and it is derivable from the read (finding 4).</td>
+    </tr>
+    <tr>
+      <td>"Work is stalled"</td>
+      <td>Nothing here; LOO-1138 is filed and unstarted</td>
+      <td>no, separate outcome</td>
+      <td>Owns the probe, the status line and shedding load during a stall.</td>
     </tr>
     <tr>
       <td>A terminal view</td>
@@ -967,38 +966,38 @@ button.lf-btn-quiet[aria-pressed="true"] {
   </tbody>
 </table>
 
-<h2>The biggest mismatch: the greeting reads Work</h2>
+<h2>The biggest mismatch: every greeting carries what only the phone's door needs</h2>
 
-<p>The outage needed three things in one function: a slot taken, a read with no bound, and no eyes on the socket.</p>
+<p>The greeting at <code>HEAD</code>, still reading Work between the slot and the send:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs:733-754</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="733"><td class="lf-ln lf-ln-single">733</td><td>    let (outbox, queue) = Outbox::new();</td></tr>
-<tr class="lf-code-row" data-line="734"><td class="lf-ln lf-ln-single">734</td><td>    let listed = Listed::new(</td></tr>
-<tr class="lf-code-row" data-line="735"><td class="lf-ln lf-ln-single">735</td><td>        clients,</td></tr>
-<tr class="lf-code-row" data-line="736"><td class="lf-ln lf-ln-single">736</td><td>        hello.client,</td></tr>
-<tr class="lf-code-row" data-line="737"><td class="lf-ln lf-ln-single">737</td><td>        permit,</td></tr>
-<tr class="lf-code-row" data-line="738"><td class="lf-ln lf-ln-single">738</td><td>        outbox,</td></tr>
-<tr class="lf-code-row" data-line="739"><td class="lf-ln lf-ln-single">739</td><td>        Arc::new(Semaphore::new(MAX_OPEN)),</td></tr>
-<tr class="lf-code-row" data-line="740"><td class="lf-ln lf-ln-single">740</td><td>    );</td></tr>
-<tr class="lf-code-row" data-line="741"><td class="lf-ln lf-ln-single">741</td><td>    tracing::debug!(%instance, client = %listed.id, revision, &quot;Server connection welcomed&quot;);</td></tr>
-<tr class="lf-code-row" data-line="742"><td class="lf-ln lf-ln-single">742</td><td>    // A Machine registry that is unavailable or uninitialized leaves `machine`</td></tr>
-<tr class="lf-code-row" data-line="743"><td class="lf-ln lf-ln-single">743</td><td>    // null; file settings stay reachable through the same connection.</td></tr>
-<tr class="lf-code-row" data-line="744"><td class="lf-ln lf-ln-single">744</td><td>    let machine = tokio::task::spawn_blocking(|| {</td></tr>
-<tr class="lf-code-row" data-line="745"><td class="lf-ln lf-ln-single">745</td><td>        loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())</td></tr>
-<tr class="lf-code-row" data-line="746"><td class="lf-ln lf-ln-single">746</td><td>    })</td></tr>
-<tr class="lf-code-row" data-line="747"><td class="lf-ln lf-ln-single">747</td><td>    .await?;</td></tr>
-<tr class="lf-code-row" data-line="748"><td class="lf-ln lf-ln-single">748</td><td>    let machine = match machine {</td></tr>
-<tr class="lf-code-row" data-line="749"><td class="lf-ln lf-ln-single">749</td><td>        Ok(machine) =&gt; Some(machine),</td></tr>
-<tr class="lf-code-row" data-line="750"><td class="lf-ln lf-ln-single">750</td><td>        Err(error) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="751"><td class="lf-ln lf-ln-single">751</td><td>            tracing::warn!(client = %listed.id, %error, &quot;Machine identity unavailable during server welcome&quot;);</td></tr>
-<tr class="lf-code-row" data-line="752"><td class="lf-ln lf-ln-single">752</td><td>            None</td></tr>
-<tr class="lf-code-row" data-line="753"><td class="lf-ln lf-ln-single">753</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="754"><td class="lf-ln lf-ln-single">754</td><td>    };</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs:734-755</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="734"><td class="lf-ln lf-ln-single">734</td><td>    let (outbox, queue) = Outbox::new();</td></tr>
+<tr class="lf-code-row" data-line="735"><td class="lf-ln lf-ln-single">735</td><td>    let listed = Listed::new(</td></tr>
+<tr class="lf-code-row" data-line="736"><td class="lf-ln lf-ln-single">736</td><td>        clients,</td></tr>
+<tr class="lf-code-row" data-line="737"><td class="lf-ln lf-ln-single">737</td><td>        hello.client,</td></tr>
+<tr class="lf-code-row" data-line="738"><td class="lf-ln lf-ln-single">738</td><td>        permit,</td></tr>
+<tr class="lf-code-row" data-line="739"><td class="lf-ln lf-ln-single">739</td><td>        outbox,</td></tr>
+<tr class="lf-code-row" data-line="740"><td class="lf-ln lf-ln-single">740</td><td>        Arc::new(Semaphore::new(MAX_OPEN)),</td></tr>
+<tr class="lf-code-row" data-line="741"><td class="lf-ln lf-ln-single">741</td><td>    );</td></tr>
+<tr class="lf-code-row" data-line="742"><td class="lf-ln lf-ln-single">742</td><td>    tracing::debug!(%instance, client = %listed.id, revision, &quot;Server connection welcomed&quot;);</td></tr>
+<tr class="lf-code-row" data-line="743"><td class="lf-ln lf-ln-single">743</td><td>    // A Machine registry that is unavailable or uninitialized leaves `machine`</td></tr>
+<tr class="lf-code-row" data-line="744"><td class="lf-ln lf-ln-single">744</td><td>    // null; file settings stay reachable through the same connection.</td></tr>
+<tr class="lf-code-row" data-line="745"><td class="lf-ln lf-ln-single">745</td><td>    let machine = tokio::task::spawn_blocking(|| {</td></tr>
+<tr class="lf-code-row" data-line="746"><td class="lf-ln lf-ln-single">746</td><td>        loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())</td></tr>
+<tr class="lf-code-row" data-line="747"><td class="lf-ln lf-ln-single">747</td><td>    })</td></tr>
+<tr class="lf-code-row" data-line="748"><td class="lf-ln lf-ln-single">748</td><td>    .await?;</td></tr>
+<tr class="lf-code-row" data-line="749"><td class="lf-ln lf-ln-single">749</td><td>    let machine = match machine {</td></tr>
+<tr class="lf-code-row" data-line="750"><td class="lf-ln lf-ln-single">750</td><td>        Ok(machine) =&gt; Some(machine),</td></tr>
+<tr class="lf-code-row" data-line="751"><td class="lf-ln lf-ln-single">751</td><td>        Err(error) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="752"><td class="lf-ln lf-ln-single">752</td><td>            tracing::warn!(client = %listed.id, %error, &quot;Machine identity unavailable during server welcome&quot;);</td></tr>
+<tr class="lf-code-row" data-line="753"><td class="lf-ln lf-ln-single">753</td><td>            None</td></tr>
+<tr class="lf-code-row" data-line="754"><td class="lf-ln lf-ln-single">754</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="755"><td class="lf-ln lf-ln-single">755</td><td>    };</td></tr>
 </tbody></table></div></div>
 
-<p>What the read returns, and who looks at it. This is the only non-test reader of <code>welcome.machine</code> in Rust, Swift or JavaScript:</p>
+<p>The only reader of that value outside tests, and where it gets stuck:</p>
 
-<div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteMobileClient.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteMobileClient.swift:221-228</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteMobileClient.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteMobileClient.swift:221-248</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>    /// The Machine&#39;s identity from its welcome. The negotiated revision is the</td></tr>
 <tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>    /// compatibility check; a server that speaks it offers every operation here.</td></tr>
 <tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>    private static func identity(_ welcome: ServerWelcome) throws -&gt; String {</td></tr>
@@ -1007,76 +1006,77 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>        }</td></tr>
 <tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>        return machineID</td></tr>
 <tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td></td></tr>
+<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>    /// The live control connection, opened once for concurrent callers.</td></tr>
+<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>    private func connection() async throws -&gt; ServerLink {</td></tr>
+<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>        let link: ServerLink</td></tr>
+<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>        if let opening, let live = try? await opening.value, await !live.isClosed {</td></tr>
+<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>            link = live</td></tr>
+<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>            let endpoint = endpoint</td></tr>
+<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>            let task = Task { try await ServerLink.open(endpoint) }</td></tr>
+<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>            opening = task</td></tr>
+<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>            do { link = try await task.value } catch {</td></tr>
+<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>                if opening == task { opening = nil }</td></tr>
+<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>                throw error</td></tr>
+<tr class="lf-code-row" data-line="242"><td class="lf-ln lf-ln-single">242</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>            if opening != task { await link.close(); return try await connection() }</td></tr>
+<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>        guard try Self.identity(link.welcome) == savedMachine.machineID else {</td></tr>
+<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>            throw RegistryQueryError(&quot;This address now identifies a different Machine. Forget this connection and scan its code again.&quot;)</td></tr>
+<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>        return link</td></tr>
 </tbody></table></div></div>
 
 <p>
-  The hook client, 35 of the 64 wedged rows, goes straight from <code>welcome</code> to its request:
+  Line 233 returns the kept link whenever it is open. Line 245 throws on it. Nothing between clears
+  <code>opening</code> or closes the link, and <code>ServerLink.welcome</code> is a <code>let</code>.
 </p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/server_connection.js"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/server_connection.js:57-71</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    timer = setTimeout(() =&gt; finish(new Error(&quot;Loopflow server did not answer within 2s&quot;)), 2000);</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    timer.unref();</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    socket.on(&quot;error&quot;, finish);</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    socket.on(&quot;close&quot;, () =&gt; finish(new Error(&quot;Loopflow server closed the connection&quot;)));</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    socket.on(&quot;data&quot;, (chunk) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>      buffer += chunk;</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>      for (let end = buffer.indexOf(&quot;\n&quot;); end &gt;= 0; end = buffer.indexOf(&quot;\n&quot;)) {</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        let message;</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        try { message = JSON.parse(buffer.slice(0, end)); } catch (error) { return finish(error); }</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        buffer = buffer.slice(end + 1);</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        if (message.type === &quot;welcome&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>          socket.write(`${JSON.stringify({ type: &quot;request&quot;, id: &quot;boundary&quot;, operation, select: null, sender: null, request_id: null })}\n`);</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>        } else if (message.type === &quot;response&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>          finish(undefined, message.result);</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>        } else if (message.type === &quot;error&quot;) {</td></tr>
+<p>Phone access opens here, at server start, knowing nothing about identity:</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/remote.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/remote.rs:72-74</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>    if let Some(saved) = status.configuration.as_ref().filter(|c| c.enabled) {</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        bindings.spawn(bind(saved.clone(), false));</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    }</td></tr>
 </tbody></table></div></div>
-
-<p>
-  The read opens the store and resolves preferences through <code>observe</code> to attach a label and a route to
-  the saved Machine row. During the incident the preferences half was what blocked. The <code>id</code> the phone
-  wants was in a row that had not changed since the Machine was set up.
-</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>The plan: keep the read in the greeting, make the wait safe.</strong></p>
+    <p><strong>The plan as written.</strong></p>
     <ul>
-      <li><code>IdentityLookup</code> on <code>Clients</code>: a <code>watch</code> channel behind a mutex, an unwind guard, clear-before-wake ordering.</li>
-      <li><code>welcome()</code> becomes a three-way <code>select!</code> loop: lookup, 2s deadline, carrier.</li>
-      <li>Reading the carrier can yield a frame, so: an <code>early</code> queue, two caps, a new <code>Invalid</code> refusal, <code>decode_session_frame</code> shared with the session, a third field on <code>Greeting::Session</code>, threaded through three carriers.</li>
-      <li>A new failure every client must handle: <code>unavailable</code> at hello.</li>
-      <li>Pass 1 tests each of these on Unix and WebSocket.</li>
+      <li><code>Clients.machine: Arc&lt;Mutex&lt;Option&lt;Value&gt;&gt;&gt;</code> plus <code>hello: Arc&lt;Notify&gt;</code>; one task refreshes on each hello.</li>
+      <li><code>welcome()</code> copies whatever is held, on every carrier.</li>
+      <li>Null until the first read: harmless on the Unix socket, fatal to a paired phone that arrives first.</li>
+      <li>The phone's failure is outside the server's view: status shows one more quiet client.</li>
     </ul>
-    <p>Each piece follows from the one before. All of them follow from the read staying where it is.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed: the server holds its identity; the greeting hands it over.</strong></p>
-    <pre><code>// proposed: one task, started in run(), owns the read
-async fn keep_identity(clients: Clients) {
-    loop {
-        let read = spawn_blocking(|| isolate(|| Read::MachineSelf.read())).await;
-        if let Ok(Ok(machine)) = read {
-            *lock(&amp;clients.machine) = Some(machine);
-        }
-        clients.hello.notified().await;   // next hello asks for a fresh one
-    }
+    <p><strong>Proposed: same held copy; the phone's door waits for it.</strong></p>
+    <pre><code>// proposed, service.rs: the held identity is something a task can wait on
+pub(super) struct Clients {
+    machine: watch::Sender&lt;Option&lt;Value&gt;&gt;,   // was Mutex&lt;Option&lt;Value&gt;&gt;
+    hello: Arc&lt;Notify&gt;,
+    ..
 }
 
-// proposed: in welcome(), after the slot is taken
-clients.hello.notify_one();
-let machine = lock(&amp;clients.machine).clone();
-send(carrier, &amp;ServerMessage::Welcome(Welcome { machine, .. })).await?;
-let listed = Listed::new(clients, client_id, hello.client, permit, ..);</code></pre>
+// proposed, remote.rs manage(): the saved approval binds once identity is held
+let mut identity = clients.machine.subscribe();
+bindings.spawn(async move {
+    identity.wait_for(Option::is_some).await?;
+    bind(saved, false).await
+});
+// until then: Status { ready: false, error: "This Machine has not read its identity yet" }</code></pre>
     <ul>
-      <li>One task is one read at a time. No single-flight type, no guard.</li>
-      <li>Nothing unbounded sits between taking a slot and the session loop, so there is nothing to race the socket against, no early frames, no deadline, no new error.</li>
-      <li>The wire, the schema and all five clients are untouched.</li>
-      <li><code>Listed</code> after the send, as the plan has it.</li>
+      <li><code>welcome()</code> is the plan's: slot, copy, send, then list. No deadline, no carrier race.</li>
+      <li>The held copy never returns to null, so once phone access opens it stays open through later stalls.</li>
+      <li>An explicit <code>mobile enable</code> with no identity held is refused at once with that sentence, where today it succeeds and the scan then fails on the phone.</li>
+      <li>Wire, revisions and every shipped client untouched.</li>
     </ul>
   
   </div>
@@ -1088,9 +1088,9 @@ let listed = Listed::new(clients, client_id, hello.client, permit, ..);</code></
 <table>
   <thead><tr><th>Path</th><th>What happens</th></tr></thead>
   <tbody>
-    <tr><td>Normal</td><td>Server starts, the task reads once. Each hello is welcomed with the held identity and nudges a refresh. A renamed Machine shows its new label one connection late; no client reads the label from the welcome.</td></tr>
-    <tr><td>Failure</td><td>Work stalls. The task parks on one blocked read. Hellos keep being welcomed with the last identity; the phone still verifies its Machine. 72 clients connect and drop: 72 slots return through the existing session EOF path, <code>status</code> lists none, one read ran.</td></tr>
-    <tr><td>Recovery</td><td>The blocked read returns, the task stores it and waits for the next hello. No client was ever refused, so none is backing off.</td></tr>
+    <tr><td>Normal</td><td>Server starts; the first read lands; phone access binds. Each hello is welcomed from the held copy and nudges one refresh. A phone reconnecting through an update sees a refused connection for that interval and retries (<code>ServerLink.lostLink</code> already counts <code>cannotConnectToHost</code>).</td></tr>
+    <tr><td>Failure</td><td>Work stalls. If the server was already up, nothing changes for anyone: welcomes carry the last identity. If it starts into the stall, Unix clients are welcomed with <code>machine: null</code>, which none of them read, and phone access stays closed with its reason in <code>lf server mobile status</code>. 72 clients connect and drop: 72 slots return, one read ran.</td></tr>
+    <tr><td>Recovery</td><td>The parked read returns, the watch fires, the listener binds. No client holds a welcome it cannot use.</td></tr>
   </tbody>
 </table>
 
@@ -1098,26 +1098,30 @@ let listed = Listed::new(clients, client_id, hello.client, permit, ..);</code></
 
 <ol>
   <li>
-    <strong>The plan's deadline sheds load; this does not.</strong> Under the plan a stalled server turns hooks away
-    at the door, so they never issue a request. Welcomed, each hook's request is handed to the server's blocking
-    pool. That pool is 12 threads (<code>server/mod.rs:45</code>); in a full stall all 12 are already parked, so
-    later requests wait in its queue as closures. The session aborts the answer on disconnect, and a queued read
-    checks whether its requester is gone when it finally starts (<code>service.rs:2288-2303</code>). The cost is a
-    growing queue of small entries for the length of the stall, drained on recovery. Every request already behaves
-    this way in any stall the identity read does not touch. Question 1 is whether the greeting should be that gate.
+    <strong>A home with no store yet.</strong> Identity never arrives, so phone access never opens. Today such a
+    Machine accepts the phone and tells it "The Machine did not return its identity"; pairing fails either way.
+    Proposed: the refusal moves to the Machine, where the person running <code>mobile enable</code> reads it. The
+    held copy must refresh on a hello after <code>lf init</code> for this to clear without a restart, which the
+    per-hello nudge does.
   </li>
   <li>
-    <strong>Identity is null until the first read lands.</strong> A phone that connects in that window is told
-    "The Machine did not return its identity" and succeeds on retry. Phone access is configured over a local
-    connection, which is itself a hello that nudges the read, so a phone cannot be the first client of a new
-    home. If the server starts into a stall, the phone gets that message until recovery where the plan would
-    say <code>unavailable</code>. Chosen: accept it; no case today reaches it outside a stall at startup.
+    <strong><code>mobile enable</code> in the first milliseconds after start.</strong> It can be refused for a
+    read that was about to land. Accepted: the sentence says retry, and waiting instead would hang the command for
+    the length of a stall.
   </li>
   <li>
-    <strong><code>welcome().machine</code> right after registering a Machine.</strong>
-    <code>transport_tests.rs:3130</code> registers a Machine then expects it in the next welcome. If its server
-    started first, that welcome is one behind. The fixture changes or the server starts after registration; the
-    behavior it pins, an exact identity in the same hello that follows a registry write, is what changes on purpose.
+    <strong>Peers arrive over SSH-forwarded Unix sockets, not the phone listener.</strong> They are welcomed with
+    null during a cold stall. Checked: <code>peers.rs</code> and <code>machine/client.rs</code> verify a peer by a
+    probe, not by the welcome.
+  </li>
+  <li>
+    <strong>Server-only gate, phone unfixed.</strong> Enough for the cold start. Not enough for a phone whose saved
+    address now answers as a different Machine: it still keeps that link and that Machine's slot. Finding 2.
+  </li>
+  <li>
+    <strong>From the first review, unchanged:</strong> welcomed requests queue behind the 12-thread blocking pool
+    during a stall; <code>transport_tests.rs:3130</code> expects a just-registered Machine in the next welcome and
+    must poll.
   </li>
 </ol>
 
@@ -1125,24 +1129,27 @@ let listed = Listed::new(clients, client_id, hello.client, permit, ..);</code></
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Take the Machine read out of the greeting</span>
+    <span class="lf-decision-title">1. Phone access opens when the server holds its identity</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    Replace Pass 1's <code>IdentityLookup</code>, deadline, carrier race and early-frame queue with one task that
-    holds the identity and a welcome that copies it. This is this work: the Task's title is the symptom of a
-    greeting that reads Work.
+    This work, and the missing piece of Pass 1. The held copy becomes a <code>watch</code>; the saved-approval bind
+    and its retry wait on it; <code>Status.error</code> names the reason; explicit setup with none held is refused.
+    Acceptance stays the plan's: a saved phone reconnecting through a cold start and through a stalled identity
+    read ends up connected without touching the phone.
   </p>
   <p>
-    <strong>Passed over:</strong> the plan as written, which is correct line by line and leaves the greeting
-    coupled to the store and preferences for every client so that one client can read one constant.
-    <strong>Also passed over:</strong> reading only the saved row's <code>id</code> once and never again. Smaller
-    still, but <code>Welcome.machine</code> is a whole <code>Machine</code> on the wire and its label would go stale
-    until restart.
+    <strong>Passed over: refuse the phone's hello with <code>unavailable</code> while identity is null.</strong>
+    Also works with today's phones and gives them a sentence. It leaves <code>mobile status</code> saying ready
+    while every phone is turned away, and puts a carrier-specific rule inside the shared <code>welcome()</code>.
+    <strong>Passed over: read identity before listening anywhere.</strong> A stall at start would leave the Unix
+    socket unbound, and <code>require_server</code> would start replacing a server that is running.
+    <strong>Passed over: the phone asks after connecting.</strong> Needs every phone updated before its Machine;
+    cannot be taken back for phones on the older app.
   </p>
 </div>
-  <div data-choice="f1" data-label="1. Take the Machine read out of the greeting">
+  <div data-choice="f1" data-label="1. Phone access opens when the server holds its identity">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1152,19 +1159,26 @@ let listed = Listed::new(clients, client_id, hello.client, permit, ..);</code></
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. No queue for frames before the welcome</span>
+    <span class="lf-decision-title">2. The phone drops a connection it will not use</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    <code>machine/client.rs</code>, <code>peers.rs</code>, <code>server_connection.js</code>,
-    <code>ServerLink.swift</code> and the page runtime all wait for <code>welcome</code> before writing. With
-    finding 1 the server never reads the carrier during the greeting and the question disappears. If finding 1 is
-    declined, a frame before the welcome should be a refusal ("wait for welcome", connection ends), not 64 buffered
-    frames and a megabyte budget per pending connection on carriers that face the tailnet.
+    When the welcome has no identity or a different one, close the link and clear <code>opening</code> before
+    throwing. A few lines in <code>connection()</code>; the next request greets again. It is the client half of
+    this Task's title: a slot held by a connection nobody will use. Finding 1 does not depend on it and protects
+    phones that have not updated.
   </p>
+  <pre><code>// proposed, RemoteMobileClient.connection()
+do {
+    guard try Self.identity(link.welcome) == savedMachine.machineID else { throw differentMachine }
+} catch {
+    opening = nil
+    await link.close()
+    throw error
+}</code></pre>
 </div>
-  <div data-choice="f2" data-label="2. No queue for frames before the welcome">
+  <div data-choice="f2" data-label="2. The phone drops a connection it will not use">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1174,55 +1188,30 @@ let listed = Listed::new(clients, client_id, hello.client, permit, ..);</code></
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. If the 2s deadline stays, hooks never see its error</span>
+    <span class="lf-decision-title">3. The README is ahead of the code</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>
-    <code>WELCOME_IDENTITY</code> is 2s from hello. <code>HOOK_DEADLINE</code> is 2s from connect and covers the
-    answer too. The plan's "typed <code>unavailable</code>" outcome reaches the CLI (10s), Desktop and phone, and
-    never the hook, which was 35 of the 64 rows. Under the plan the hook's only gain is the returned slot; the
-    plan's outcome list reads as if it gets the error. Moot under finding 1.
-  </p>
-</div>
-  <div data-choice="f3" data-label="3. If the 2s deadline stays, hooks never see its error">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f7">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. The plan&#39;s thread count is wrong, and it matters to the plan</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>
-    The plan's operational boundary says the released build could wedge "64+" blocking threads and that
-    single-flight brings this to one. The server's runtime allows 12:
-  </p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/server/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/mod.rs:41-50</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>pub fn run() -&gt; anyhow::Result&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    raise_descriptor_limit();</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    let runtime = tokio::runtime::Builder::new_multi_thread()</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        .worker_threads(4)</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        .max_blocking_threads(12)</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        .thread_keep_alive(std::time::Duration::from_secs(2))</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        .thread_stack_size(8 * 1024 * 1024)</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        .thread_name(&quot;lf-server&quot;)</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        .enable_all()</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>        .build()?;</td></tr>
+  <p>These lines are on the branch; the behaviour is not:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/server/README.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/README.md:327-337</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td>The first message is `hello` with the revisions the client speaks. The server</td></tr>
+<tr class="lf-code-row" data-line="328"><td class="lf-ln lf-ln-single">328</td><td>chooses the newest revision both sides speak and answers `welcome` immediately,</td></tr>
+<tr class="lf-code-row" data-line="329"><td class="lf-ln lf-ln-single">329</td><td>without reading Work, with that revision, a server-assigned `client_id`, the</td></tr>
+<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>server&#39;s own range, its incarnation (`instance` changes with every start),</td></tr>
+<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>build, executable SHA-256, its last successful Machine reading (`null` until</td></tr>
+<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>one succeeds) and limits. Each `hello` triggers a background refresh of that</td></tr>
+<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>Machine reading (coalesced to one read at a time); a newly registered or</td></tr>
+<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>renamed Machine appears on a later `welcome`, and a failed refresh keeps the</td></tr>
+<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>previous reading. A connection enters `status.clients` only after `welcome` is</td></tr>
+<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>sent; a dropped or failed handshake leaves no row and returns its slot. The</td></tr>
+<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>negotiated revision is the whole</td></tr>
 </tbody></table></div></div>
   <p>
-    Consequence for the plan as written: its one lookup is a job in that pool. When 12 reads are parked on
-    anything, a stuck checkout as much as stuck preferences, the lookup cannot start, and every hello is refused
-    at 2s even though the Machine's identity is readable. The greeting's health becomes the pool's. A welcome that
-    copies a held value (finding 1) does not enter the pool.
+    They ship with the greeting change or come out. When they stay, they gain the phone rule: phone access is ready
+    once the Machine reading exists, and a phone's welcome always carries it.
   </p>
 </div>
-  <div data-choice="f7" data-label="4. The plan&#39;s thread count is wrong, and it matters to the plan">
+  <div data-choice="f3" data-label="3. The README is ahead of the code">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1232,50 +1221,49 @@ let listed = Listed::new(clients, client_id, hello.client, permit, ..);</code></
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Let the subscription&#39;s producer place a peer&#39;s read</span>
+    <span class="lf-decision-title">4. Placement holds a variant that is not a place</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>The session stops reading the socket here, for as long as the store takes:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs:1335-1351</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1335"><td class="lf-ln lf-ln-single">1335</td><td>            Start::Subscribe(query, select, resume) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1336"><td class="lf-ln lf-ln-single">1336</td><td>                let origin = origin.expect(&quot;only terminal requests run without an origin&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1337"><td class="lf-ln lf-ln-single">1337</td><td>                let follow = matches!(origin, Origin::Local(_)) &amp;&amp; query.follows_task();</td></tr>
-<tr class="lf-code-row" data-line="1338"><td class="lf-ln lf-ln-single">1338</td><td>                let placed = match origin {</td></tr>
-<tr class="lf-code-row" data-line="1339"><td class="lf-ln lf-ln-single">1339</td><td>                    Origin::Machine(_) =&gt; tokio::task::spawn_blocking(move || origin.place(query))</td></tr>
-<tr class="lf-code-row" data-line="1340"><td class="lf-ln lf-ln-single">1340</td><td>                        .await</td></tr>
-<tr class="lf-code-row" data-line="1341"><td class="lf-ln lf-ln-single">1341</td><td>                        .map_err(unavailable)</td></tr>
-<tr class="lf-code-row" data-line="1342"><td class="lf-ln lf-ln-single">1342</td><td>                        .and_then(|placed| placed),</td></tr>
-<tr class="lf-code-row" data-line="1343"><td class="lf-ln lf-ln-single">1343</td><td>                    Origin::Local(_) =&gt; Ok(query),</td></tr>
-<tr class="lf-code-row" data-line="1344"><td class="lf-ln lf-ln-single">1344</td><td>                };</td></tr>
-<tr class="lf-code-row" data-line="1345"><td class="lf-ln lf-ln-single">1345</td><td>                let query = match placed {</td></tr>
-<tr class="lf-code-row" data-line="1346"><td class="lf-ln lf-ln-single">1346</td><td>                    Ok(query) =&gt; query,</td></tr>
-<tr class="lf-code-row" data-line="1347"><td class="lf-ln lf-ln-single">1347</td><td>                    Err(refusal) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1348"><td class="lf-ln lf-ln-single">1348</td><td>                        send(lines, &amp;ServerMessage::error(Some(id), refusal)).await?;</td></tr>
-<tr class="lf-code-row" data-line="1349"><td class="lf-ln lf-ln-single">1349</td><td>                        continue;</td></tr>
-<tr class="lf-code-row" data-line="1350"><td class="lf-ln lf-ln-single">1350</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="1351"><td class="lf-ln lf-ln-single">1351</td><td>                };</td></tr>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/server/subscriptions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/subscriptions.rs:20-36</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -11,23 +11,30 @@ use tokio::sync::{broadcast, watch, Notify};</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>use loopflow_model::durable::Machine;</td></tr>
+<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td>use loopflow_model::durable::{Machine, RepositoryId};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="21"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign"> </td><td>use loopflow_storage::sqlite::StoreRevisions;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>#[derive(Debug, Clone, PartialEq, Eq, Hash)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="24" data-line="24"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td>struct Key {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="25"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    follow: bool,</td></tr>
+<tr class="lf-add lf-code-row" data-line="25"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign">+</td><td>    placement: Placement,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="26" data-line="26"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign"> </td><td>    read: Vec&lt;u8&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="27" data-line="27"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign"> </td><td>    database: PathBuf,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="28" data-line="28"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign"> </td><td>    directory: PathBuf,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="29" data-line="29"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td>pub(super) enum Placement {</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>    Here,</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>    FollowTask,</td></tr>
+<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>    Peer(RepositoryId),</td></tr>
+<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="38"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td>#[derive(Debug, Default)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="39"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign"> </td><td>pub(super) struct Subscriptions {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="33" data-line="40"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign"> </td><td>    demands: Mutex&lt;HashMap&lt;Key, Arc&lt;Demand&gt;&gt;&gt;,</td></tr>
 </tbody></table></div></div>
   <p>
-    A plain read from a peer already places inside its own blocking worker (<code>service.rs:2293</code>). A
-    subscription cannot do the same because <code>join</code> wants the placed read to key shared demand, so the
-    plan adds <code>SubscriptionRegistration { Placing | Live | Cancelled }</code> and an attach handle to carry
-    a <code>Member</code> across the gap. The simpler shape: <code>join</code> takes the read as the peer sent it
-    plus the sender's repository, keys on both, and the producer places before its first reading. The producer
-    already runs blocking work and already ends a subscription with an error (<code>latest.ended</code>).
-    <code>Member</code> is made synchronously as today, <code>Cancel</code> and EOF drop it as today, and
-    <code>Inflight.checkpoints</code> keeps its type.
+    <code>FollowTask</code> replaced <code>follow: bool</code>. It is always "local, and the read is one of three
+    Task reads", and the producer holds the read. The read's bytes are already in the key, so following never
+    needed to be part of it. Smaller and truer: the key carries <code>peer: Option&lt;RepositoryId&gt;</code>, and the
+    producer computes <code>peer.is_none() &amp;&amp; query.follows_task()</code> where it uses it. The enum and the
+    three-arm match in <code>session()</code> go.
   </p>
   <p>
-    <strong>Changes on purpose:</strong> a placement refusal arrives as the subscription's terminal error after
-    its acknowledgement instead of in place of it, and its code must be carried through rather than mapped to
-    <code>unavailable</code> (<code>subscriptions.rs:459</code>). A local client and a peer asking for the same
-    read no longer share a producer. <strong>Passed over:</strong> the plan's three-state registration, which
-    keeps the refusal ordering exactly and adds a lifecycle to do it.
+    Checked while here: the acknowledgement stays gated on <code>latest.ready</code>, a refusal from placement
+    keeps its code (<code>not_found</code> in the test), and a cancelled placement that has not started returns
+    without reading. Nothing else found in the built half.
   </p>
-  <p>No stall of this kind has been observed; the incident audit found it by reading. It is the same defect as the greeting's (a wait that hides the socket), so it belongs here.</p>
 </div>
-  <div data-choice="f4" data-label="5. Let the subscription&#39;s producer place a peer&#39;s read">
+  <div data-choice="f4" data-label="4. Placement holds a variant that is not a place">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1285,16 +1273,18 @@ let listed = Listed::new(clients, client_id, hello.client, permit, ..);</code></
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Keep from the plan: list a client only once welcomed</span>
+    <span class="lf-decision-title">5. The outage fix is the part not yet built</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    <code>Listed</code> and the "Server connection welcomed" log move after the send; the connection id is made up
-    front. It makes <code>lf server status</code> mean what the README says. Small, and independent of finding 1.
+    A statement of order, not a new idea. The branch as it stands improves a stall nobody has observed (peer
+    placement) and leaves the observed one. It should not publish until the greeting, the welcomed-only list and
+    finding 1 are in, with the Unix test (more than 64 hello-and-drop clients against a blocked read) and the
+    phone cold-start check.
   </p>
 </div>
-  <div data-choice="f5" data-label="6. Keep from the plan: list a client only once welcomed">
+  <div data-choice="f5" data-label="5. The outage fix is the part not yet built">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1304,20 +1294,18 @@ let listed = Listed::new(clients, client_id, hello.client, permit, ..);</code></
 
 <div class="lf-decision" data-decision-id="f6">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">7. &quot;Work is stalled&quot; needs its own name and its own gate</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">6. Refresh on every hello stays, for now</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    A separate outcome: incident proposals 3 and 4. A bounded Work probe outside admission, reported beside
-    <code>ready</code>, used by <code>lf install server</code> and by the server to answer Work requests with a
-    typed refusal while stalled. Counterexample 1 belongs to it: shedding hook load during a stall should be that
-    probe's job, said in its own words, and should cover every stall rather than the ones the identity read
-    touches. The plan lists this as a follow-up; nothing shows it filed.
+    Only <code>id</code> is read and it never changes once the store exists, so "read until the first success, then
+    stop" would be smaller still and would leave no identity read running for a later stall to park. Not taken:
+    the welcome carries a whole <code>Machine</code>, and its label would be wrong until restart after a rename.
+    Worth revisiting only if the per-hello read shows up in the blocking pool.
   </p>
-  <button data-lf='{"kind":"task.create","directory":"/Users/jack/src/loopflow.loo-1137-return-server-connection","request_id":"__LF_REQUEST_ID__","title":"Report and refuse on stalled Work: a bounded readiness probe for status, install and requests","request":null,"wave":null,"parent":null,"graph":null,"session":null,"run":false}'>File the readiness Task</button>
 </div>
-  <div data-choice="f6" data-label="7. &quot;Work is stalled&quot; needs its own name and its own gate">
+  <div data-choice="f6" data-label="6. Refresh on every hello stays, for now">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1327,44 +1315,42 @@ let listed = Listed::new(clients, client_id, hello.client, permit, ..);</code></
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. During a stall, at the door or inside?">
+<div data-choice="q1" data-label="1. A paired phone right after the Machine restarts">
   <p>
-    <strong>1.</strong> Work is stuck and something tries to connect. Which should happen until the readiness Task
-    (finding 7) exists?
+    <strong>1.</strong> The Machine has just restarted and does not yet know its own identity (normally for a
+    moment; for as long as Work is stuck if it starts into a stall). A paired phone tries to connect.
   </p>
   <p>
-    <strong>a. Let it in.</strong> The connection opens at once. Anything that needs Work waits and times out on
-    the client's own clock; things that need none can still answer. During a long stall the waiting requests queue inside the server and are
-    dropped when Work returns. <em>Recommended, with finding 7 filed.</em>
+    <strong>a. Phone access is closed until the Machine knows.</strong> The phone shows it cannot reach the Machine
+    and keeps retrying; it connects by itself when the Machine is ready. On the Machine,
+    <code>lf server mobile status</code> says not ready and why. Turning phone access on while the Machine has no
+    identity is refused on the Machine with that reason. <em>Recommended.</em>
   </p>
   <p>
-    <strong>b. Turn it away after two seconds.</strong> Desktop, the CLI and the phone get "unavailable, retry
-    shortly" and cannot connect at all until Work returns; hooks time out as before. Nothing queues inside the server
-    during the stall. The message names Machine identity, which is not what anyone asked for. This is the plan.
+    <strong>b. The phone is let in and told to retry.</strong> The phone shows "this Machine is not ready yet,
+    retry shortly". On the Machine, mobile status says ready the whole time.
   </p>
-  <button data-value="a">a. Let it in</button>
-  <button data-value="b">b. Turn it away</button>
+  <p>
+    <strong>c. Fix only the phone app.</strong> The phone reconnects by itself once updated. A phone still on
+    today's app gets stuck after any Machine restart until the app is force-quit.
+  </p>
+  <button data-value="a">a. Closed until known</button>
+  <button data-value="b">b. Let in, told to retry</button>
+  <button data-value="c">c. Phone app only</button>
 </div>
 
-<div data-choice="q2" data-label="2. Where does the phone learn which Machine it reached?">
+<div data-choice="q2" data-label="2. Does the phone app change ride with this Task?">
   <p>
-    <strong>2.</strong> The phone checks it reached the Machine it saved by reading an id off the greeting. Nothing
-    else uses that part of the greeting.
+    <strong>2.</strong> Finding 2 changes the phone app so it lets go of a connection it has decided not to use.
+    The server change in question 1 works without it.
   </p>
-  <p>
-    <strong>a. Leave it in the greeting.</strong> No phone update. The server keeps a copy ready so the greeting
-    never waits (finding 1). <em>Recommended.</em>
-  </p>
-  <p>
-    <strong>b. The phone asks after connecting.</strong> The greeting carries nothing about the Machine and the
-    server keeps no copy. A phone on today's app cannot connect to an updated Machine until the app updates; once
-    a build without it ships, that cannot be taken back for those phones.
-  </p>
-  <button data-value="a">a. In the greeting</button>
-  <button data-value="b">b. Phone asks</button>
+  <p><strong>a. Same pull request.</strong> One change, both halves of "a slot nobody is using". <em>Recommended.</em></p>
+  <p><strong>b. Its own Task.</strong> This pull request stays server-only; the phone keeps holding a slot on a Machine it rejects until that Task lands.</p>
+  <button data-value="a">a. Same pull request</button>
+  <button data-value="b">b. Its own Task</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1137"},"directory":"/Users/jack/src/loopflow.loo-1137-return-server-connection","base":"10f43f14322aa2f3fd68ab9b0bb7f251377237a4","head":"2da10dfe9e","path":"scratch/concept-review.html","build_id":"f078b745366e0eae","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1137"},"directory":"/Users/jack/src/loopflow.loo-1137-return-server-connection","base":"10f43f14322aa2f3fd68ab9b0bb7f251377237a4","head":"430ee8855d","path":"scratch/concept-review.html","build_id":"8fdf9450d2f5a059","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

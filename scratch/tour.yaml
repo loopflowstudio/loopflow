@@ -1,4 +1,4 @@
-at: 8fd48c203116092b046bf2c4981bae74230c0215
+at: 9ce40f28d674352db54d53869c2a08e9f02fa834
 first:
   - path: docs/dev/server-first.md
     why: What Work subscribers see when a watch changes
@@ -8,3 +8,7 @@ first:
     why: Initial Task files reading and deferred install errors
   - path: rust/loopflow-execution/src/observe/fs_tests.rs
     why: Backend stalls, overflow, transcript delivery, and native restart coverage
+  - path: .github/workflows/macos.yml
+    why: Native watch regressions on macOS 15 and 26
+  - path: python/tests/test_macos_inputs.py
+    why: Observation changes select the native test job

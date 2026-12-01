@@ -150,10 +150,10 @@ Kept: `Fact::Git` / `Fact::CheckoutFiles` 3s edit throttle and quiet parking on 
 
 ### Pass 2: macOS CI and idle budgets
 
-- `macos-process-test` in `.github/workflows/macos.yml` builds and runs `cargo test --offline -p loopflow-execution --lib observe::` under `scripts/test_network.py`; document in `.github/CI.md`; add the routing case to `python/tests/test_macos_inputs.py`.
-- `cargo fmt`, `cargo clippy -p loopflow-execution --all-targets -- -D warnings`, `uv run pytest python/tests/test_macos_inputs.py`, `server_idle.py` (threads, `quiet` spawns, `git` runs per Task open with N open checkouts).
-- If the checkout is still shallow, pass `LOOPFLOW_MIGRATION_ORDER="$PWD/target/loo-1136-migration-order.txt"` for base `10f43f1432`. That file covers all 48 slug migrations in first-parent order. After a base change, regenerate from first-parent history with `GIT_SHALLOW_FILE=/dev/null` if the objects are present. Warm native archives before running Cargo under the network sandbox.
-- Done when focused checks pass and `server_idle.py` stays within budget.
+- `9ce40f28d` runs `observe::` in the network sandbox on macOS 15 and 26. All 38 routing tests, formatting, Ruff and actionlint passed. Hosted checks and Clippy run in CI.
+- On macOS 26.7.4, two runs of `uv run python scripts/benchmarks/server_idle.py target/debug/lf --seconds 12` recorded zero quiet spawns and store opens. Quiet reached 20 threads against the strict limit of fewer than 20 in both runs. Every other phase met its budget. The branch exceeds the planned quiet thread limit.
+- A Git Trace2 probe on the same isolated fixture opened and canceled one `task.get` subscription with 1, 4 and 8 other Task subscriptions open. Opening and closing each triggered one `git status --porcelain` per existing checkout, for 1, 4 and 8 extra runs respectively. All three quiet baselines had zero Git runs.
+- Review the quiet thread peak in `scripts/benchmarks/server_idle.py` and `scripts/performance-budgets.json`. The two JSON runs and the Git probe are under `target/loo-1136-*`. This shallow checkout built with `LOOPFLOW_MIGRATION_ORDER="$PWD/target/loo-1136-migration-order.txt"` for base `10f43f1432`.
 
 ## Deferred findings
 

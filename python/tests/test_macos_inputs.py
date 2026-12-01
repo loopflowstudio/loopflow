@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from scripts.macos_inputs import (
@@ -101,6 +103,13 @@ def test_macos_rust_runs_the_process_test(path: str) -> None:
 
 def test_tailscale_discovery_runs_the_native_fixtures() -> None:
     assert MACOS_PROCESS_TEST in _jobs("rust/loopflow/src/server/mobile/tailscale/macos.rs")
+
+
+@pytest.mark.parametrize("source", ["observe.rs", "observe/fs_tests.rs"])
+def test_filesystem_observation_runs_the_native_fixtures(source: str) -> None:
+    path = f"rust/loopflow-execution/src/{source}"
+    root = Path(__file__).resolve().parents[2]
+    assert affected_jobs([path], lambda name: (root / name).read_text()) == {MACOS_PROCESS_TEST}
 
 
 def test_deleted_rust_file_without_text_skips_the_process_test() -> None:

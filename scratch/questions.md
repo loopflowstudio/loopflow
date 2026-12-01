@@ -11,3 +11,13 @@ All reversible; recommended options taken, listed in the plan's Decisions for sh
 - Third review Q2: Identity type and failure-text status land in this PR (a), not a follow-up Task.
 - Fifth review Q1: LOO-1138 notes posted to its thread (a), not left to rediscovery (b).
 - Compression uses one server instance for all three carriers. Each listener keeps its own admission checks.
+
+## Ship review
+
+Advance to delivery. Defer the installed Desktop and paired iPhone demo until
+both are available. Private-server QA exercised Unix and browser slot release,
+including disconnects with Work requests pending. The Mac exercised saved
+access over Tailscale and Swift fixtures exercised rejected phone links.
+Keep the existing setup behavior after a CLI timeout. Both choices are open
+for the operator on the ship-review page. LOO-1138 already carries the stall
+and disable findings.

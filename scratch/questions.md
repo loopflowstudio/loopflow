@@ -4,7 +4,7 @@ From the concept review of the built watcher (`scratch/concept-review.html`, `22
 
 1. Opening or closing any Task on a Mac runs `git status` once in every other open checkout and rescans each open Task files page (8 open: 8 runs on open, 8 on close). Taken: (a) file a separate Task for one FSEvents stream per root. Alternatives: (b) leave it; (c) do it here before landing.
 2. Earlier idle runs reached 20 threads in `quiet`. The chosen limit is `< 21` for `quiet` and `file_edits`. The Pass 4 rerun measured 19 and 18 respectively. Running watcher work on `observe-refresh` would delay Task files and turn updates behind slow refreshes.
-3. After review at `ef72251844` (f2), `watch_checkout_paths` refuses roots that fail canonicalization or macOS UTF-8 validation before registration. A new Task files subscription returns the error before its first reading. Backend startup and install errors still arrive through the callback. Alternatives considered were changing Desktop's retry reset or waiting for the backend at open.
+3. After review at `ef72251844` (f2), `watch_checkout_paths` refuses roots that fail canonicalization or macOS UTF-8 validation before registration. A new Task files subscription returns the error before its first reading. Backend startup and install errors still arrive through the callback. Alternatives considered were changing Desktop's retry reset or waiting for the backend at open. Review at `d1575157bf`: on Linux an `inotify` refusal still comes after the first update and the page flickers every 5s (relay) or 1s (direct). Taken: (a) land as is, file a small Task holding the first update until the watch leaves `Pending`. Alternatives: (b) fix here; (c) leave it.
 
 Implementation choices:
 

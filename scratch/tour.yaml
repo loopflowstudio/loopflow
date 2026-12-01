@@ -1,0 +1,27 @@
+at: ba86d2e29a043aefb5e0fce93d02042806adf41c
+first:
+  - path: rust/loopflow-definitions/src/builtins/task/skill/concept-review.md
+    why: First-contact walkthrough, re-plan surface scope, premise collisions
+  - path: rust/loopflow-definitions/src/builtins/task/skill/realign.md
+    why: Headless constraint guard and real blocked escalation rules
+  - path: rust/loopflow-definitions/src/builtins/LOOPFLOW.md
+    why: Record considered direction; skip casual nods and navigation
+  - path: AGENTS.md
+    why: Matching voice rule for this repository
+  - path: rust/loopflow-definitions/src/builtins/task/graph/incident.yaml
+    why: Cut incident graph from four steps to three
+  - path: rust/loopflow-definitions/src/builtins/task/skill/unbreak.md
+    why: Combine restore-first unbreaking with root-cause fix and scratch note
+  - path: rust/loopflow-definitions/src/builtins/task/skill/
+    why: Trim repeated verbatim-quote boilerplate across task skills
+  - path: rust/loopflow-definitions/src/builtins/ops/skill/
+    why: Same cleanup in pr-submit, pr-land, repo_session
+  - path: rust/loopflow-definitions/src/builtins/wave/skill/wave_session.md
+    why: Same cleanup in wave_session
+  - path: rust/loopflow-execution/src/graph/compiled.rs
+    why: Update compiled incident step assertion
+  - path: rust/loopflow-execution/src/graph/mod.rs
+    why: Update incident step list assertion
+hide:
+  - path: tests/goldens/
+    why: Regenerated snapshots reflecting LOOPFLOW.md and realign.md wording

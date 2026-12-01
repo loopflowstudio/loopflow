@@ -1,0 +1,207 @@
+<h1>Ship review: Core code loop, note discipline, and 3-step incident graph</h1>
+
+<p>
+  <strong>Branch:</strong> <code>jack-heart/core-code-loop</code> on
+  <code>ba86d2e29a</code> (uncommitted working tree; no PR published yet).
+</p>
+
+<h2>1. What was built</h2>
+
+<p>Four related changes to how Loopflow reviews, records direction, and handles incidents:</p>
+
+<ol>
+  <li>
+    <strong><code>concept-review</code> starts at first contact and challenges stale premises.</strong>
+    Reviewers now begin from nothing in the person's world (adopting, setting up,
+    configuring, authoring, or entering the thing) before tracing internal state
+    and failure recovery. On a re-plan over an existing branch, the whole branch
+    surface is in scope. When a newer direction collides with an older fence or
+    legacy name, the review calls out the collision instead of downgrading the
+    new direction to match the old shape.
+  </li>
+  <li>
+    <strong><code>realign</code> escalates instead of silently overriding or spinning.</strong>
+    Headless runs never silently override a deliberate human constraint and never
+    downgrade a newer architecture doc to fit a legacy name. <code>realign</code>
+    now returns <code>blocked</code> on premise collisions, open irreversible
+    public-surface choices, or outer loops that fail to converge (~3 review passes).
+  </li>
+  <li>
+    <strong>Stop archiving casual nods as scripture.</strong>
+    <code>LOOPFLOW.md</code>, <code>AGENTS.md</code>, and 10 builtin skills now
+    distinguish considered direction (vision, real constraints, deliberate
+    trade-offs) from casual nods and fast navigation (<code>"lgtm"</code>,
+    <code>"looks fine"</code>, <code>"go"</code>) — quoting direction plainly
+    without upgrading it into a stronger verdict and without cluttering notes or
+    PRs with navigation chatter.
+  </li>
+  <li>
+    <strong>3-step <code>incident</code> Graph.</strong>
+    <code>incident</code> drops from four steps (<code>unbreak → debug → 5whys → launch-plan</code>)
+    to three (<code>unbreak → 5whys → launch-plan</code>). <code>unbreak</code>
+    now restores first when someone is actively blocked, then reproduces and
+    fixes the root cause in the same pass and writes a scratch incident note for
+    <code>5whys</code> and <code>launch-plan</code>. Standalone <code>lf debug</code>
+    remains untouched.
+  </li>
+</ol>
+
+<p>
+  <strong>How to try it:</strong>
+  <code>lf help concept-review &amp;&amp; lf help realign &amp;&amp; lf help unbreak</code>
+  (after rebuilding/installing from this branch, or inspect the diff in Desktop Files via
+  <code>scratch/tour.yaml</code>).
+</p>
+
+<h2>2. How it works</h2>
+
+<h3><code>concept-review.md</code> — first contact, re-plan scope, and premise collisions</h3>
+<lf-diff path="rust/loopflow-definitions/src/builtins/task/skill/concept-review.md" lines="8-71">
+  <lf-note line="9">Shifts the reviewer's stance from checking compliance with the last plan to reaching the best, simplest version unimpaired by earlier assumptions.</lf-note>
+  <lf-note line="25">Closes the Nov 30 re-plan loophole: reviewing only newly added slices left the earlier branch surface unexamined.</lf-note>
+  <lf-note line="36">Domain-neutral front-door walkthrough — works equally for CLIs/packages, ML training/model authoring, and SaaS apps.</lf-note>
+  <lf-note line="54">Stops the pass-10 failure mode where a review noticed a naming collision and recommended editing the new architecture doc down to the old name.</lf-note>
+</lf-diff>
+
+<h3><code>realign.md</code> — decoupling challenging from headless overriding, plus convergence stop</h3>
+<lf-diff path="rust/loopflow-definitions/src/builtins/task/skill/realign.md" lines="17-79">
+  <lf-note line="26">Blocks silent doc-downgrading when a review flags a legacy naming collision.</lf-note>
+  <lf-note line="36">Safety valve against headless runs going off the rails: concept-review can always challenge a constraint, but headless realign cannot silently discard one.</lf-note>
+  <lf-note line="54">Concrete blocked triggers: premise collision, irreversible public surface, or failing to converge after ~3 outer review passes.</lf-note>
+</lf-diff>
+
+<h3><code>LOOPFLOW.md</code> — considered direction vs. casual navigation</h3>
+<lf-diff path="rust/loopflow-definitions/src/builtins/LOOPFLOW.md" lines="42-50">
+  <lf-note line="44">Single canonical rule in LOOPFLOW.md (mirrored in AGENTS.md); the 10 builtin skills drop the repeated "word for word / 'Looks fine' stays 'looks fine'" boilerplate.</lf-note>
+</lf-diff>
+
+<h3><code>incident.yaml</code> and <code>unbreak.md</code> — 3-step incident flow</h3>
+<lf-diff path="rust/loopflow-definitions/src/builtins/task/graph/incident.yaml" lines="1-5"></lf-diff>
+<lf-diff path="rust/loopflow-definitions/src/builtins/task/skill/unbreak.md" lines="1-40">
+  <lf-note line="15">Keeps restore-first when people are actively blocked, then immediately replaces any workaround with the root-cause fix in the same pass.</lf-note>
+  <lf-note line="28">Explicit scratch/ handoff contract so 5whys and launch-plan have the original observations, commands, and remaining risks.</lf-note>
+</lf-diff>
+
+<h2>3. Key data structures and APIs</h2>
+
+<ul>
+  <li>
+    <strong>Compiled <code>incident</code> Graph</strong>
+    (<code>rust/loopflow-definitions/src/builtins/task/graph/incident.yaml</code>):
+    now compiles to <code>["unbreak", "5whys", "launch-plan"]</code> (pinned in
+    <code>rust/loopflow-execution/src/graph/compiled.rs</code> and
+    <code>rust/loopflow-execution/src/graph/mod.rs</code>).
+  </li>
+  <li>
+    <strong><code>unbreak</code> → <code>5whys</code> → <code>launch-plan</code> scratch contract</strong>:
+    <code>unbreak</code> writes or updates an incident note under <code>scratch/</code>
+    (e.g. <code>scratch/incident.md</code>) with what failed, original before/after
+    observations, temporary workarounds, root cause, fix, and unresolved risks.
+  </li>
+  <li>
+    <strong><code>concept-review</code> → <code>realign</code> escalation contract</strong>:
+    <code>concept-review</code> stays read-only and flags premise collisions or
+    irreversible choices on <code>scratch/concept-review.html</code>;
+    <code>realign</code> reads them and returns <code>blocked</code> (instead of
+    silently overriding or looping) when a human decision is needed.
+  </li>
+  <li>
+    <strong>Prompt goldens</strong> (<code>tests/goldens/*.md</code>):
+    regenerated for the <code>LOOPFLOW.md</code> and <code>realign.md</code> prose updates.
+  </li>
+</ul>
+
+<h2>4. Trade-offs and invariants going forward</h2>
+
+<ul>
+  <li>
+    <strong><code>build.yaml</code> loop shape unchanged.</strong>
+    <code>concept-review</code> already sits outside the inner
+    <code>sync → implement</code> loop in <code>build.yaml</code>. Keeping the
+    outer loop and adding the <code>~3</code>-pass convergence stop in
+    <code>realign.md</code> preserves self-healing when a build genuinely needs a
+    second conceptual pass, at the cost of being prompt-enforced rather than a
+    hard runtime cap.
+  </li>
+  <li>
+    <strong>Read-only challenge vs. headless override.</strong>
+    <code>concept-review</code> is now explicitly encouraged to question stale
+    premises and prior fences, while headless <code>realign</code> is forbidden
+    from silently throwing away a deliberate human constraint (it must
+    <code>blocked</code> or surface the challenge at <code>ship-review</code>).
+    This holds the tension between over-obedience and unattended runs going off
+    the rails.
+  </li>
+  <li>
+    <strong>Standalone <code>debug</code> skill kept.</strong>
+    Merging root-cause debugging into <code>unbreak</code> simplifies the
+    <code>incident</code> Graph to three steps without breaking direct
+    <code>lf debug</code> usage for ordinary bugs or diagnosis-only questions.
+  </li>
+  <li>
+    <strong>No security-relevant code touched</strong> (prose, one graph YAML,
+    two unit-test assertions, and prompt goldens only).
+  </li>
+</ul>
+
+<h2>5. Findings</h2>
+
+<lf-component name="decision" id="f1" title="Algodonic channel for mid-Graph human escalation" recommendation="File Task">
+  <p>
+    Today a Graph step can only ask a person for direction by returning
+    <code>blocked</code> from a loop decider (which stops the Graph) or waiting
+    until an <code>interactive:</code> step like <code>ship-review</code>.
+    Any non-decider step (including <code>concept-review</code> inside
+    <code>plan</code>, where <code>realign</code> emits no loop verdict) has no
+    explicit tool to raise a high-signal "should we proceed or change premise?"
+    prompt to a human mid-run.
+  </p>
+  <p>
+    <strong>What it would take:</strong> design and implement an algodonic
+    escalation channel / tool so any Graph step can raise a structured question
+    for human feedback without waiting for a loop decider.
+  </p>
+  <button data-lf='{"kind":"task.create","title":"Algodonic escalation channel for mid-Graph human feedback"}'>File Task now</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Runtime convergence cap vs. prompt-guided ~3-pass stop in build" recommendation="Drop">
+  <p>
+    The <code>~3</code> review-pass stop in <code>realign.md</code> is prompt
+    guidance, not a runtime counter in <code>build.yaml</code> or the Graph
+    runner. If real runs still spin past 3–4 outer passes after this change, a
+    runtime cap or splitting bug-fix passes out of the conceptual re-review loop
+    would be warranted.
+  </p>
+  <p>
+    <strong>Recommendation:</strong> observe real runs first; drop for now
+    unless the prompt rule fails to hold in practice.
+  </p>
+</lf-component>
+
+<h2>6. Questions</h2>
+
+<div data-choice="q1" data-label="1. concept-review and realign tone">
+  <p>Does the balance between pushing for the best design in <code>concept-review</code> and guarding against silent headless overrides in <code>realign</code> feel right?</p>
+  <button data-value="1a">1a — Right balance; ship as written</button>
+  <button data-value="1b">1b — Push harder on simplification / premise questioning</button>
+  <button data-value="1c">1c — Make headless realign less quick to block</button>
+</div>
+
+<div data-choice="q2" data-label="2. incident / unbreak naming">
+  <p>Keep the combined first step of <code>incident</code> named <code>unbreak</code> (leaving standalone <code>lf debug</code> intact)?</p>
+  <button data-value="2a">2a — Yes, keep unbreak + standalone debug</button>
+  <button data-value="2b">2b — Rename the skill to unbreak-debug</button>
+  <button data-value="2c">2c — Merge debug into unbreak and retire one of them</button>
+</div>
+
+<div data-choice="q3" data-label="3. Next step for this branch">
+  <p>What should happen next on <code>jack-heart/core-code-loop</code>?</p>
+  <button data-value="3a">3a — Commit, publish PR, and land</button>
+  <button data-value="3b">3b — Commit and open PR for another look</button>
+  <button data-value="3c">3c — Revise before committing</button>
+</div>
+
+<div data-question="q4" data-label="4. Anything else to adjust">
+  <p>Any wording tweaks, missing skills, or thoughts on the algodonic-channel Task brief?</p>
+  <textarea placeholder="Optional notes..."></textarea>
+</div>

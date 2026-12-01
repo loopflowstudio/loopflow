@@ -93,10 +93,11 @@ final class TwoMachines {
         }
     }
 
-    /// Start both servers, whose first opens migrate each store, then register
-    /// mini: its reachability probe must not wait out a migration.
+    /// Migrate both stores before starting the servers and probing mini over SSH.
     func serve() async throws {
         struct Identity: Decodable { let id: String }
+        _ = try await mini.run(["desktop", "portfolio", "--json"])
+        _ = try await laptop.run(["desktop", "portfolio", "--json"])
         _ = try await miniServer.status()
         _ = try await laptopServer.status()
         miniID = try await laptop.json(["machine", "add", "mini", "--json"], as: Identity.self).id

@@ -1,0 +1,82 @@
+<h1>LOO-1137 QA: greetings during a Work stall</h1>
+
+<p>Branch <code>lf</code> (debug, built from <code>f81db046b5</code>) against private homes under
+<code>/tmp/lfqa1137</code>, compared with the installed <code>lf 0.16.0+10f43f143</code>, which is this
+branch's base. The stall is real: <code>$LF_HOME/config.yaml</code> is a FIFO, so the server's Machine
+identity read blocks in <code>open()</code>. <code>sample</code> showed the reader parked in
+<code>global_settings_at → config::files::read → __open</code>, the same read that hung behind the
+deadlocked observe cache during the incident.</p>
+
+<h2>1. Before: the installed build under the same stall</h2>
+<pre>hello                → TIMEOUT after 10 s
+status               → clients: 1 (the dead hello)
+80 hellos, 2 s each  → 63 TIMEOUT, 17 error:busy
+status               → clients: 64, all "hook"
+hello                → error busy "Server has 64 connections; retry shortly"</pre>
+<p>That is the outage from <code>incident-server-connections.md</code>, reproduced on demand.</p>
+
+<lf-component name="before-after">
+<div slot="before"><h3>Base, stalled</h3><pre>hello → TIMEOUT
+status → 64 clients, 0 requests
+hello → busy</pre></div>
+<div slot="after"><h3>Branch, stalled</h3><pre>hello → welcome, machine: null (0 ms)
+160 hellos → 160 welcome (0 ms)
+status → 0 clients</pre></div>
+</lf-component>
+
+<h2>2. Branch: greetings during the stall</h2>
+<pre>lf server status            → ready, 0.017 s
+hello                       → welcome, machine null, 0 ms
+80 hellos, then close       → welcome:null ×80; status clients 0
+80 more                     → welcome:null ×80; status clients 0
+lf server diagnostics       → answered (threads 14, store_opens 6)</pre>
+
+<h2>3. Branch: clients whose requests hang on the stall</h2>
+<p>70 concurrent connections, each sending <code>plan.list</code> (which waits on Work), reading for 2 s,
+then closing.</p>
+<pre>{"TIMEOUT": 64, "no-welcome: busy": 6}     ← capacity is 64 at once, as designed
+status after close          → clients 0
+70 fresh hellos             → welcome:null ×70</pre>
+<p>A hanging request no longer pins its slot once the client leaves.</p>
+
+<h2>4. Releasing the stall</h2>
+<p>Opened the FIFO for writing, replaced it with a real empty <code>config.yaml</code>, closed the writer.</p>
+<pre>hello                       → welcome, machine home_50925ae0…
+plan.list request           → response in 30 ms
+lf server diagnostics       → threads 22, store_opens 14</pre>
+
+<h2>5. Phone access during the stall (real Tailscale on this Mac)</h2>
+<pre>lf server mobile --status (stalled)  → configuration null, error "This Machine has not read its identity yet"
+lf server mobile (stalled)           → waits; stall released at ~6 s
+                                     → enabled, https://jacks-macbook-pro.tail0eda02.ts.net:50321, exit 0 after 7 s</pre>
+<p>Saved access across a restart into a new stall:</p>
+<pre>--status (stalled)   → enabled: true, ready: false, error "This Machine has not read its identity yet"
+curl endpoint        → exit 7 (refused: listener closed)
+release stall
+--status after 1 s   → ready: true
+curl endpoint        → exit 52 (listener up, same-device refused)
+WebSocket hello with mobile-same-device → welcome carrying home_50925ae0…
+70 WebSocket hellos  → 70 welcome; Unix status afterwards clients 0
+lf server mobile --off → "Mobile access is off"</pre>
+
+<h2>What works now</h2>
+<ul>
+<li>Unix greetings answer immediately while the identity read is stuck; disconnected clients, including ones with hanging Work requests, return their slots.</li>
+<li>The first welcome after the read succeeds carries the Machine ID; nothing restarts.</li>
+<li>Explicit phone enable waits for identity and finishes on release; saved phone access stays closed until identity is held, then opens within a second.</li>
+<li>No warning lines were logged for a stall (the warn fires only on a read error), and the server's stderr stayed empty.</li>
+</ul>
+
+<h2>What I couldn't reach</h2>
+<ul>
+<li><strong>A failed (not stalled) identity read from the outside.</strong> Invalid YAML in <code>config.yaml</code> does not fail it; the retry-after-failure path rests on <code>a_hello_retries_a_failed_machine_identity_read</code>.</li>
+<li><strong>Desktop and a physical iPhone.</strong> Desktop was not launched against the stalled home; its hello is the same Unix path exercised above with a <code>hook</code> client. The Swift change that closes a phone link whose welcome lacks the paired Machine needs the iOS app; <code>MobileControlConnectionTests</code> cover it. The plan's installed demo (stall Work on the live Machine, reconnect a paired iPhone after <code>lf install</code>) is left for ship-review.</li>
+</ul>
+
+<h2>Still wrong (known, LOO-1138)</h2>
+<ul>
+<li>During a stall the server reads as connected while Work requests never answer: <code>plan.list</code> sat past its 2 s window with no word of why.</li>
+<li>Six of 70 simultaneous connections got <code>busy</code> while 64 sat on hanging requests: load shedding is still the 64-slot cap.</li>
+</ul>
+
+<p>Fixes made in this run: none needed. Notes added to <code>.lf/qa/server.md</code> (stalling Work with a FIFO) and <code>.lf/qa/mobile.md</code> (phone-shaped WebSocket from the Mac).</p>

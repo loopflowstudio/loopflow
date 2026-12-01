@@ -269,3 +269,19 @@ home stops server and holders within a second and leaves no directory behind.
 A home made by the released `lf` keeps its `com.loopflow.server.<hash>` job
 while that server answers: branch launches reuse it. `lf install server` from
 the branch replaces it and boots the job out.
+
+# Stalling Work
+
+To hold every read of Machine settings open, make the home's config a FIFO
+before `lf server run`: `mkfifo $LF_HOME/config.yaml`. `open()` blocks until a
+writer appears, so the server's Machine identity read (`Read::MachineSelf` →
+`global_settings_at` → `config::files::read`) and any served Work read wait;
+`sample <pid> 1` shows them in `__open`. `status`, hellos and
+`lf server diagnostics` still answer; a local `lf task list` blocks in its own
+process, never reaching the server. To release every waiter at once, open the
+FIFO for writing, `unlink` it, write the real `config.yaml`, then close the
+writer (Python `os.open(p, os.O_WRONLY)`): blocked readers get EOF and read an
+empty config. The identity is held after its first success, so re-stalling
+needs a server restart onto a new FIFO. Bad YAML does not fail the identity
+read. The installed `lf` on the same setup reproduces the 2026-12-01 outage:
+hellos time out and 64 dead connections answer `busy` to everyone.

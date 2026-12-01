@@ -38,3 +38,12 @@ It holds a phone connection and local subscription open, changes the daemon
 owner, stops the private socket, and brings the approved owner back at the
 same address. The virtual-clock test in `server/remote.rs` holds requests
 open to exercise status and cancellation while the daemon is unresponsive.
+
+## A phone-shaped client from the Mac
+
+With `mobile-same-device` in the private home, a WebSocket to
+`wss://<endpoint>/v1/machine` from this Mac is admitted:
+`uv run -q --no-project --with websockets python -I ws.py <url>` sending the
+same `hello` JSON as the Unix socket (`client.kind` `mobile`). Without the file
+the listener answers with an empty reply (curl exit 52); before saved access
+opens, the port refuses (curl exit 7).

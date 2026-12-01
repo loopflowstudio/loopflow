@@ -1,13 +1,15 @@
-at: c01e9395e9b7c3cb07042b89b3389ab19988f7b5
+at: 909c0d590af9c539c7f97a5e7b7780e2824e3bd4
 first:
   - path: docs/server.md
-    why: Phone readiness and cancellation during setup
+    why: Phone readiness, restart and cancellation
   - path: rust/loopflow/src/server/README.md
     why: Greeting, client listing and phone protocol
   - path: rust/loopflow/src/server/service.rs
-    why: Held Machine identity and Unix slot lifecycle
+    why: First successful Machine identity and connection slot lifecycle
   - path: rust/loopflow/src/server/remote.rs
     why: One wait for saved and explicit setup
+  - path: rust/loopflow/src/server/loopback.rs
+    why: Browser review welcomes share the Machine identity
   - path: rust/loopflow/src/server/subscriptions.rs
     why: Peer placement runs in the shared reader
   - path: swift/LoopflowMobile/RemoteMobileClient.swift

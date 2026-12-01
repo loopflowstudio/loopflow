@@ -2,13 +2,14 @@
 
 The [incident record](incident-server-connections.md) traces the 64 occupied
 slots to greetings waiting for Work. The [concept review](concept-review.html)
-records the Pass 1 findings that led to Pass 2.
+records the findings that led to Pass 3.
 
 ## Built
 
 - `998eb8768e` moves peer subscription placement into shared reader setup so cancellation and EOF can return their slots during a stalled placement. Peer readers are now keyed by peer repository and the unplaced read; one extra reader when a peer and a local client watch the same Task (review finding 5, dropped in all reviews).
 - Pass 1, `4061f40785`, answers hellos from a held Machine identity, lists a client only after its welcome is sent (the row owns the slot), gates saved phone access on identity and closes phone links whose welcome lacks the paired Machine.
 - Pass 2, `c01e9395e`, gives the reading to `Identity` and sends saved and explicit phone setup through one wait. `--off` cancels pending setup, and status gives the read error while identity is missing.
+- Pass 3, `909c0d590a`, holds the first successful Machine identity read until restart. Hellos prompt retries only while the identity is missing, and a changed read error is logged.
 
 ## Decisions for ship-review
 
@@ -20,14 +21,6 @@ records the Pass 1 findings that led to Pass 2.
 - **`--off` hanging during a stall goes with LOO-1138 (fourth review finding 2 / Q2 a, taken headless).** Predates this branch: `manage` awaits `save_disabled` on the shared blocking pool (`rust/loopflow/src/server/remote.rs:97-113`). Passed over: fix it here so the `docs/server.md` sentence about `--off` holds during a stall from day one.
 - The phone link fix ships with the server fix; concurrent phone requests share welcome validation and cleanup.
 
-## Pass 3 (next): hold the identity once read
-
-Delivers a server that reads its Machine identity once per start and never again while healthy. Teaches whether anything besides the phone depended on the refresh.
-
-- `rust/loopflow/src/server/service.rs` `Identity`: `current()` asks for a read only while nothing is held; `keep` returns after the first success; a failure replaces the held error and warns once per changed message. Delete `send_if_modified` and `warned`. `known()`, `missing()`, phone setup and status stay as they are. Sketch in `scratch/concept-review.html` finding 1.
-- `rust/loopflow/src/server/README.md:328-336`: drop the refresh, coalescing, rename and "failed refresh keeps the previous reading" sentences; say the reading is read once at start, retried by hellos until it succeeds. Use "Machine identity" there and in the phone section (fourth review finding 4); check `docs/server.md` uses the same name.
-- Test: a hello after a successful read does not trigger a second read (the 72-client test already asserts one read; extend it or add one that greets after release and counts reads). Keep the failed-first-read-then-hello-retries case covered. Rerun the phone setup and restart fixtures in `rust/loopflow/tests/transport_tests.rs` that depend on identity.
-
 ## Verification (Pass 1)
 
 - 72 Unix clients each received a welcome while the first identity read was blocked. All 64 slots returned, status was empty, and a later welcome carried the identity after release. A socket that could not take its welcome stayed out of the client list.
@@ -38,6 +31,11 @@ Delivers a server that reads its Machine identity once per start and never again
 
 - 13 focused Rust checks passed. The 72-client and failed-welcome regressions returned their slots. A waiting enable opened after the read was released, and `--off` superseded a waiting enable. The real server fixtures passed without polling greetings before setup, including restart, port repair and owner change.
 - With an unreadable store, phone status reported the SQLite error while local configuration reads and edits completed. Browser WebSocket admission, documented commands and formatting passed.
+
+## Verification (Pass 3)
+
+- 13 focused Rust checks passed. The 72-client test counted one identity read through a later successful welcome. A separate test recovered from a failed first read after a hello. Phone setup, saved approval and restart passed against the branch server, along with unreadable-store and documented-command checks. `cargo fmt --check` passed.
+- The shallow checkout build used the last generated migration order after checking it covered every migration slug at the branch base.
 - Deferred to review: the installed demo. Stall Work, confirm `lf server status` answers and Desktop stays connected, then verify that a paired physical iPhone reconnects after `lf install`.
 
 ## Deferred findings

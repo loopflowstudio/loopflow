@@ -43,10 +43,10 @@ ballot. The answer may be one outright, A + B, or "three more, keep X fixed
 and vary Y", for many rounds. Don't steer toward closure, summarize a choice
 not yet made, or turn a remark into a decision.
 
-**Write the decision in the design, not the page.** Record what will be built
-in the Markdown design, with the exact words people used and the speaker's
-name. "Looks fine" stays "looks fine"; open threads stay open. After "build
-this", write the chosen direction there for planning and link the latest page.
+**Write the decision in the design, not the page.** Record the chosen direction
+and any deliberate trade-offs in the Markdown design; leave open threads open,
+and don't turn a casual nod into a decision. After "build this", write the
+chosen direction there for planning and link the latest page.
 
 ## Headless
 

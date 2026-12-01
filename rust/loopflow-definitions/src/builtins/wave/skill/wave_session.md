@@ -32,7 +32,7 @@ For a new idea, follow `lf help capture-tasks` here. Captured Tasks start when
 someone selects them. Never replan just to make ordinary work possible.
 
 The Wave's direction lives in `.lf/wave/<wave>/MEMORY.md`: what it will do,
-with what people said about it word for word. Working plans stay in
+and the considered direction behind it. Working plans stay in
 `scratch/`. `.lf/wave/` is read-only unless the running Graph maintains it or
 someone asks for the edit here; otherwise put proposed changes in `scratch/`.
 

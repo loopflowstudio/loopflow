@@ -36,13 +36,12 @@ side by side and numbered questions, compile with
 `lf page build scratch/demo.page.html`, and present with
 `lf page open scratch/demo.html`.
 
-## Keep their words
+## Capture what mattered
 
-Write what they said, word for word with their name, in a note under
-`scratch/`, along with what they did that surprised you. Keep their words apart
-from your reading of them. "Looks fine" stays "looks fine". Shape reactions
-into design changes with them, and save the changes they asked for in the
-design.
+Write the substantive reactions and design direction under `scratch/`, along
+with what they did that surprised you, keeping their words apart from your
+reading of them. Skip casual nods; shape real reactions into design changes
+with them, and save the changes they asked for in the design.
 
 Then go back to implement with their words, or move on when they're done.
 Closing the window, going quiet or the provider exiting is never approval.

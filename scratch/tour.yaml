@@ -1,17 +1,21 @@
-at: 4061f40785e5e48f80b68608508753234269f449
+at: c01e9395e9b7c3cb07042b89b3389ab19988f7b5
 first:
   - path: docs/server.md
-    why: Phone readiness after a server restart
+    why: Phone readiness and cancellation during setup
   - path: rust/loopflow/src/server/README.md
     why: Greeting, client listing and phone protocol
   - path: rust/loopflow/src/server/service.rs
-    why: Background identity reader and Unix slot lifecycle
+    why: Held Machine identity and Unix slot lifecycle
   - path: rust/loopflow/src/server/remote.rs
-    why: Saved phone access waits for identity
-  - path: swift/LoopflowMobile/RemoteMobileClient.swift
-    why: Shared opening closes links rejected by identity
+    why: One wait for saved and explicit setup
   - path: rust/loopflow/src/server/subscriptions.rs
     why: Peer placement runs in the shared reader
+  - path: swift/LoopflowMobile/RemoteMobileClient.swift
+    why: Shared opening closes links rejected by identity
+  - path: rust/loopflow/tests/transport_tests.rs
+    why: Phone setup and restart without greeting polls
+  - path: rust/loopflow/tests/served_reads.rs
+    why: Phone status reports the unreadable store
   - path: swift/LoopflowTests/MobileControlConnectionTests.swift
     why: Rejected links close before a successful retry
 hide: []

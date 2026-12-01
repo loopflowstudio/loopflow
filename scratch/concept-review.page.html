@@ -1,12 +1,11 @@
-<h1>LOO-1137 concept review: connecting lines up; the Machine's identity is one fact kept as a feed</h1>
+<h1>LOO-1137 concept review: the concepts line up; two notes must leave scratch before landing</h1>
 
 <p>
   <strong>Area taken:</strong> a client's path from opening a connection to <code>lf server</code> until that
   connection is usable or gone, on every carrier: the 64 slots, <code>hello</code>/<code>welcome</code>, the
   Machine identity the server holds, phone access, <code>lf server status</code> and a peer's subscription.
-  Read as built at <code>edbb5210b0</code> against the Task's base, by someone seeing it for the first time.
-  The three earlier reviews are superseded: what they asked for is committed, including the
-  <code>Identity</code> type and the single wait for phone setup.
+  Read as built at <code>9264538113</code> against the Task's base, by someone seeing it for the first time.
+  The four earlier reviews are superseded; everything they asked for in this work is committed.
 </p>
 
 <table>
@@ -14,43 +13,53 @@
   <tbody>
     <tr><td>Greeting answers from a held identity, never reads Work</td><td>Built.</td></tr>
     <tr><td>A client is listed only after its welcome is sent; the row owns the slot</td><td>Built.</td></tr>
-    <tr><td><code>Identity</code> is its own type; <code>Clients</code> is connections again</td><td>Built in Pass 2.</td></tr>
-    <tr><td>Saved and explicit phone setup share one wait; <code>--off</code> cancels; status carries the read error</td><td>Built in Pass 2.</td></tr>
+    <tr><td>Identity is read until it succeeds, then held until restart</td><td>Built in Pass 3. The last review's finding 1.</td></tr>
+    <tr><td>Saved and explicit phone setup share one wait; <code>--off</code> cancels; status carries the read error</td><td>Built.</td></tr>
     <tr><td>Phone closes a link whose welcome it rejects</td><td>Built.</td></tr>
     <tr><td>Peer placement inside reader setup</td><td>Built.</td></tr>
+    <tr><td>One name in prose, "Machine identity"</td><td>Built. "Machine reading" is gone from the server README.</td></tr>
     <tr><td>Installed check: stall Work, then a paired iPhone reconnecting after <code>lf install</code></td><td>Not run. The plan leaves it for review.</td></tr>
-    <tr><td>Everything under Findings below</td><td>Not built. Read from the code; nothing on this page was run in this review.</td></tr>
+    <tr><td>Notes for LOO-1138 (finding 1)</td><td>Only in <code>scratch/plan.md</code>. LOO-1138 has no comments and is unstarted.</td></tr>
   </tbody>
 </table>
 
-<h2>One walk: the server starts, then Work stalls</h2>
+<p>
+  Nothing on this page was run in this review. It is read from the code and the plan's recorded checks.
+</p>
+
+<h2>One walk: the incident again, on this branch</h2>
 
 <ol>
   <li>
-    <strong>Start.</strong> The server reads the Machine's identity once in the background. Clients that say
-    hello first get a welcome with <code>machine: null</code>; a moment later the read lands and saved phone
-    access opens. Nothing here asks a person to know anything. This lines up.
+    <strong>Start.</strong> The server reads which Machine it is, once, in the background. A client that says
+    hello in those first milliseconds gets a welcome with <code>machine: null</code>. The read lands; saved
+    phone access opens. The reader task ends.
   </li>
   <li>
-    <strong>Steady state.</strong> Every admitted hello, from each hook, CLI call and Desktop reconnect, asks
-    for the identity to be read again. Reads run one at a time; each opens the store on the server's 12-thread
-    blocking pool. The answer is the same Machine ID every time.
+    <strong>29 hours later Work deadlocks</strong> (LOO-1136). A hook connects. <code>welcome()</code> negotiates,
+    takes a slot, copies the held identity, sends. It touches no store and no blocking thread. The hook's
+    request then waits on Work; the hook gives up after two seconds and closes; the session loop sees the close
+    and the row, with its slot, is dropped.
   </li>
   <li>
-    <strong>Work stalls.</strong> Greetings keep answering and slots come back, which is the fix. Requests that
-    need Work fill the 12 threads. One of them, sooner or later, is the identity refresh, stuck behind the same
-    stall; the held value stays, so nobody notices.
+    <strong>What the person sees.</strong> <code>lf server status</code> answers and lists live clients only.
+    Desktop stays connected. Views stop updating and commands that need Work do not return. Nothing says
+    "Work is stalled"; that sentence is LOO-1138.
   </li>
   <li>
-    <strong>The person reaches for phone access during the stall.</strong>
-    <code>lf server mobile --status</code> answers. <code>lf server mobile --off</code> stops the listener and
-    any pending setup, then waits for a file save queued on the full pool; the command does not return, and
-    while it waits the next <code>--status</code> does not return either (finding 2).
+    <strong>The person turns phone access off during the stall.</strong> It turns off; the command hangs on a
+    file save queued behind stuck Work reads, and the next <code>--status</code> hangs with it (finding 1).
   </li>
   <li>
-    <strong>Recovery.</strong> Work comes back, queued reads drain, everything above completes without a rerun.
+    <strong>Recovery.</strong> Restart. The identity is read again, the paired phone's next request opens a
+    fresh link and checks the Machine ID in its welcome.
   </li>
 </ol>
+
+<p>
+  The failure the Task names cannot be reached by this path any more: the greeting holds a slot only across
+  one socket write, and a write to a closed socket fails.
+</p>
 
 <h2>Do the concepts line up?</h2>
 
@@ -71,39 +80,33 @@
     </tr>
     <tr>
       <td>The connection notices I left</td>
-      <td><code>session()</code> loop; Work and peer placement run in spawned tasks</td>
+      <td><code>session()</code>: every await in the loop is a socket read or a socket write; Work, peers and placement run in spawned tasks</td>
       <td>yes</td>
-      <td></td>
+      <td>Checked line by line in this review.</td>
     </tr>
     <tr>
       <td>"Which Machine is this?" A fact set when the Machine was registered</td>
-      <td><code>Identity</code>: a watch channel plus <code>asked</code>, reread on every hello, with keep-the-last-good rules</td>
-      <td><strong>no</strong></td>
-      <td>A lifecycle the person never sees. The one reader of <code>welcome.machine</code> outside tests is the phone, and it reads <code>id</code>. The biggest mismatch.</td>
+      <td><code>Identity</code>: read until the first success, then held; a hello asks again only while it is missing</td>
+      <td>yes</td>
+      <td>What it holds is the whole Machine record, not only the ID (finding 3, dropped).</td>
     </tr>
     <tr>
       <td>"Phone access is ready" / turning it on and off</td>
       <td><code>manage</code>: every bind goes through <code>bind(identity, ..)</code>; one <code>Status</code></td>
       <td>yes</td>
-      <td>One path since Pass 2. Its loop awaits file saves inline (finding 2).</td>
+      <td>Its loop awaits file saves on the pool a stall fills (finding 1).</td>
     </tr>
     <tr>
       <td>"Why is phone access not ready?"</td>
-      <td><code>Status.error</code> = <code>identity.missing()</code> over the manager's own error</td>
+      <td><code>Status.error</code> = <code>identity.missing()</code> over the manager's own error, while setup is pending or saved access is on</td>
       <td>yes</td>
-      <td>The sentence for "not read yet" is the type's default value. During a stall the real cause is Work, which LOO-1138 owns saying.</td>
-    </tr>
-    <tr>
-      <td>The Machine's identity, by name</td>
-      <td><code>Identity</code> in code, "Machine reading" in the server README, <code>machine</code> on the wire, "identity" in status and <code>docs/server.md</code></td>
-      <td><strong>no</strong></td>
-      <td>One idea under two names in prose written on this branch (finding 4).</td>
+      <td></td>
     </tr>
     <tr>
       <td>A phone's connection to its Machine</td>
       <td><code>RemoteMobileClient.opening</code>: one task that opens, checks identity, closes on rejection</td>
       <td>yes</td>
-      <td></td>
+      <td>"Did not return its identity" and "a different Machine" are separate messages.</td>
     </tr>
     <tr>
       <td>Watching a Task that runs on another Machine</td>
@@ -115,211 +118,165 @@
       <td>"Work is stalled"</td>
       <td>Nothing; LOO-1138</td>
       <td>no, separate outcome</td>
-      <td>A stall now reads as connected clients whose requests do not return.</td>
+      <td>A stall reads as connected clients whose requests do not return. The biggest mismatch left in the area, and not this work.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>The biggest mismatch: the identity is a fact, and the code keeps it as a feed</h2>
+<h2>The identity, as built</h2>
 
-<p>
-  As built. <code>current()</code> returns the held value and, by the same call, asks for another read.
-  <code>keep</code> loops for the life of the server:
-</p>
+<p>The last review's biggest mismatch is closed. The type is now one screen:</p>
 
-<lf-diff path="rust/loopflow/src/server/service.rs" lines="144-208">
-  <lf-note line="162">A getter that also schedules a store read. Every admitted hello lands here.</lf-note>
-  <lf-note line="193">Only needed because reads continue after a success: a later failure must not erase a good value.</lf-note>
-  <lf-note line="206">The next read waits for a hello. A failed first read is retried when some local client connects; a phone cannot be that client, because its listener is what is waiting.</lf-note>
+<lf-diff path="rust/loopflow/src/server/service.rs" lines="144-205">
+  <lf-note line="154">The sentence for "not read yet" is the starting value, so status needs no third state.</lf-note>
+  <lf-note line="164">A hello knocks only while the identity is missing. Once held, <code>current()</code> is a copy.</lf-note>
+  <lf-note line="191">First success ends the reader. No refresh, no keep-the-last-good rule.</lf-note>
+  <lf-note line="202">A failed read waits here for the next local hello. A phone cannot be that hello: its listener is what is waiting (finding 2).</lf-note>
 </lf-diff>
 
-<p>What the refresh buys, as the server README states it:</p>
+<p>And the greeting holds a slot across one send:</p>
 
-<lf-diff path="rust/loopflow/src/server/README.md" lines="328-336"></lf-diff>
-
-<p>
-  "A renamed Machine appears in a later welcome": in a field whose only reader takes <code>id</code>
-  (<code>swift/LoopflowMobile/RemoteMobileClient.swift</code>, <code>identity(_:)</code>). The base did one
-  store read per hello; this branch coalesces them to one at a time. Both treat the identity as something that
-  changes while the server runs.
-</p>
+<lf-diff path="rust/loopflow/src/server/service.rs" lines="812-845"></lf-diff>
 
 <lf-component name="before-after">
   <slot name="before">
-    <p><strong>Built.</strong></p>
+    <p><strong>Base (the released build).</strong></p>
     <ul>
-      <li>Read at start, then again after every burst of hellos, forever.</li>
-      <li>Each read opens the store on the pool a Work stall fills.</li>
-      <li><code>current()</code> reads and asks.</li>
-      <li>A failure after a success is dropped by <code>send_if_modified</code>; <code>warned</code> resets on success.</li>
-      <li>README: refresh, coalescing, rename, "a failed refresh keeps the previous reading".</li>
+      <li>Take a slot, list the client, then read the Machine from Work inside the greeting.</li>
+      <li>A stuck read keeps the row and the slot after the client has gone.</li>
+      <li>64 such greetings and the server refuses everyone until restart.</li>
+      <li>One store read per hello.</li>
     </ul>
   </slot>
   <slot name="after">
-    <p><strong>Proposed, not built.</strong> Read until the first success, then stop.</p>
-    <pre><code>// proposed, service.rs
-fn current(&amp;self) -&gt; Option&lt;Value&gt; {
-    let held = self.held.borrow().as_ref().ok().cloned();
-    if held.is_none() {
-        self.asked.notify_one();      // a hello retries a read that failed
-    }
-    held
-}
-
-pub(super) async fn keep(self, read: impl Fn() -&gt; Result&lt;Value&gt; + Send + Sync + 'static) {
-    let read = Arc::new(read);
-    loop {
-        let read = read.clone();
-        match tokio::task::spawn_blocking(move || read()).await
-            .map_err(anyhow::Error::from).and_then(|result| result)
-        {
-            Ok(machine) =&gt; {
-                self.held.send_replace(Ok(machine));
-                return;
-            }
-            Err(error) =&gt; {
-                let text = format!("{error:#}");
-                if self.held.send_replace(Err(text.clone())) != Err(text) {
-                    tracing::warn!(%error, "Machine identity unavailable");
-                }
-            }
-        }
-        self.asked.notified().await;
-    }
-}</code></pre>
+    <p><strong>Built at <code>HEAD</code>.</strong></p>
     <ul>
-      <li>A healthy server reads its identity once per start.</li>
-      <li><code>send_if_modified</code>, <code>warned</code> and four README sentences go.</li>
-      <li><code>known()</code>, <code>missing()</code>, phone setup, status and every test on the branch are unchanged; the 72-client test already asserts one read.</li>
+      <li>Take a slot, copy the held identity, send, then list.</li>
+      <li>No await in the greeting except the client's own socket.</li>
+      <li>One store read per server start once it succeeds.</li>
+      <li>Phone access, the one consumer that needs the identity, waits for it instead of greeting without it.</li>
     </ul>
   </slot>
 </lf-component>
 
-<h3>Tested against the three paths</h3>
+<h3>Designs tested against it and passed over</h3>
 
 <table>
-  <thead><tr><th>Path</th><th>Under the proposal</th></tr></thead>
+  <thead><tr><th>Simpler-looking design</th><th>Counterexample that keeps the built one</th></tr></thead>
   <tbody>
-    <tr><td>Normal</td><td>One read at start. Hellos copy the held value and touch nothing else.</td></tr>
-    <tr><td>Failure</td><td>The store is unreadable or not yet created at start: welcomes carry <code>null</code>, phone access waits, status carries the error. Each hello retries, as now. During a later Work stall there is no refresh to get stuck.</td></tr>
-    <tr><td>Recovery</td><td>The store becomes readable; the next hello's retry succeeds; phone access opens. Same as built.</td></tr>
+    <tr>
+      <td>Read the identity before accepting any connection; no <code>null</code>, no waiting phone setup</td>
+      <td>A Machine with no store yet, or an unreadable one, must still answer <code>lf server status</code> and serve file settings. A stall at start would refuse every client, which is the incident.</td>
+    </tr>
+    <tr>
+      <td>Keep the identity out of the greeting; the phone asks for it as a request</td>
+      <td>Released phone builds read <code>welcome.machine.id</code>. It is also the right place: the phone must know which Machine answered before it sends anything.</td>
+    </tr>
+    <tr>
+      <td>Welcome the phone with <code>null</code> and let it retry</td>
+      <td>The phone reads a missing identity as a failed connection. Holding the listener closed gives one behaviour: not ready, with the reason in status.</td>
+    </tr>
   </tbody>
 </table>
 
-<h3>Counterexamples kept</h3>
-
-<ol>
-  <li>
-    <strong>A Machine is renamed while the server runs.</strong> The welcome keeps the old label until the
-    next server start. Nothing shown to a person reads that label today. If something later does, it should
-    read the Machine like any other record, through a subscription, not through the greeting.
-  </li>
-  <li>
-    <strong>The store is replaced under a running server and the Machine gets a new ID.</strong> Built: the next
-    hello picks up the new ID and a paired phone correctly refuses the Machine. Proposed: the old ID is served
-    until restart. No product path does this; <code>lf install</code> restarts the server. Chosen: drop the case.
-  </li>
-  <li>
-    <strong>The first read fails and no local client ever connects.</strong> Phone access stays closed, in both
-    designs, because the phone cannot knock. Any <code>lf</code> command, hook or Desktop reconnect is a knock,
-    including <code>lf server mobile --status</code> itself. Not seen happening; a timer would cure it at the
-    cost of an idle server doing work (LOO-1110). Left out, recorded as finding 3.
-  </li>
-</ol>
-
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. Read the identity until it succeeds, then hold it" recommendation="Fix here">
+<lf-component name="decision" id="f1" title="1. The notes for LOO-1138 exist only in scratch" recommendation="File Task">
   <p>
-    This work: the held identity is this branch's concept. Two earlier headless passes left the per-hello
-    refresh "as decided" with a note to revisit if it showed in the blocking pool. Reading the whole area
-    again, the refresh is the only reason <code>Identity</code> needs keep-the-last-good rules, and its one
-    benefit lands in a field nobody displays. Question 1.
+    Separate outcome, already filed as LOO-1138 ("Show when a reachable Loopflow server has stalled Work and
+    recover safely"), unstarted, with no comments. Two things this branch learned are written only in
+    <code>scratch/plan.md</code>, which landing clears:
   </p>
-  <p>
-    <strong>Passed over: keep the refresh.</strong> Correct today and already an improvement on the base (one
-    read at a time instead of one per hello). <strong>Passed over: refresh on a timer.</strong> Work on an
-    idle server for the same unread label.
-  </p>
-</lf-component>
-
-<lf-component name="decision" id="f2" title="2. The phone access manager waits on the pool a stall fills" recommendation="File Task">
-  <p>
-    Separate outcome; it predates this branch and belongs with LOO-1138. <code>manage</code> is one loop, and
-    on every setup change it awaits a file save on the shared 12-thread pool:
-  </p>
+  <ul>
+    <li>
+      After this branch a stall looks like "connected, nothing answers" instead of "cannot connect". That is
+      the picture LOO-1138 starts from.
+    </li>
+    <li>
+      <code>lf server mobile --off</code> turns phone access off during a stall and then hangs, and every later
+      <code>--status</code> hangs with it, because the manager awaits its file save on the shared 12-thread
+      pool. This predates the branch. <code>docs/server.md</code> now says "Use <code>lf server mobile --off</code>
+      to cancel pending setup", true of the effect and not of the command returning.
+    </li>
+  </ul>
   <lf-file path="rust/loopflow/src/server/remote.rs" lines="97-113"></lf-file>
   <p>
-    With the pool full of stuck Work reads, <code>--off</code> has already stopped the listener and the pending
-    setup by line 101, but its answer never comes, and the loop answers no later <code>--status</code> until
-    the pool drains. The same holds for the save after a successful bind. <code>docs/server.md</code> on this
-    branch says "Use <code>lf server mobile --off</code> to cancel pending setup", which is true of the effect
-    and not of the command returning. What it would take: saves that do not queue behind Work (their own
-    thread), or a manager that keeps answering while one is in flight. Read from the code, not run.
+    What it would take: a comment on LOO-1138 carrying both before <code>lf land</code>. The code fix, there:
+    saves on their own thread, or a manager that keeps answering while one is in flight.
   </p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. A failed first read is retried only when someone connects locally" recommendation="Drop">
+<lf-component name="decision" id="f2" title="2. A failed first read is retried only when someone connects locally" recommendation="Drop">
   <p>
-    Counterexample 3 above. True of the built code and of the proposal. No case found where a Machine restarts,
-    fails its first read, recovers, and sees no local <code>lf</code> traffic. If it shows up, the cure is a
-    retry while a phone bind is waiting, which is not idle work.
+    Unchanged from the last review and still true. Any <code>lf</code> command, hook or Desktop reconnect is
+    the knock, including <code>lf server mobile --status</code> itself. No case found where a Machine restarts,
+    fails its first read, recovers and sees no local traffic. If one shows up, the cure is a retry while a
+    phone bind is waiting. Related and also fine: a read that is stuck, not failed, is never retried; that is a
+    stall at start, and it ends with the stall or a restart.
   </p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. One name in prose: Machine identity" recommendation="Fix here">
+<lf-component name="decision" id="f3" title="3. The held identity is the whole Machine record" recommendation="Drop">
   <p>
-    The server README's protocol section says "Machine reading"; its phone section, <code>docs/server.md</code>,
-    the status sentence and the type say "identity". Both README passages were written on this branch. Use
-    "Machine identity" in both. If finding 1 is taken, the same paragraph is being rewritten anyway.
+    <code>Identity</code> holds the JSON of <code>machine.self</code> (ID, label, connection) as of server
+    start and sends it in every welcome. The one reader outside tests,
+    <code>RemoteMobileClient.identity(_:)</code>, takes <code>id</code>. So the name says identity and the value
+    is a record whose other fields can go stale until restart. Narrowing the welcome to the ID is a wire change
+    for no reader. Left as is; the README already says the result is kept until restart. A future reader of the
+    label should read <code>machine.self</code>, not the greeting.
   </p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="5. Peer readers are keyed by the read as sent" recommendation="Drop">
+<lf-component name="decision" id="f4" title="4. Peer readers are keyed by the read as sent" recommendation="Drop">
   <p>
-    Unchanged from the last review. One extra reader when a peer and a local client watch the same Task; the
-    price of keeping placement off the connection loop.
+    Unchanged. One extra reader when a peer and a local client watch the same Task; the price of keeping
+    placement off the connection loop.
   </p>
 </lf-component>
 
-<lf-component name="decision" id="f6" title="6. A stall is visible only as requests that do not return" recommendation="File Task">
-  <p>
-    Already filed as LOO-1138, unstarted. This branch changes a stall from "cannot connect" to "connected,
-    nothing answers". Finding 2 is one more thing for it to start from.
-  </p>
-</lf-component>
+<h2>Chosen with nobody there</h2>
+
+<p>
+  These were taken by headless passes and are built. No person has answered them; the plan lists them for
+  ship-review. This review would take the same options.
+</p>
+
+<table>
+  <thead><tr><th>Choice</th><th>What you would see</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Clients are let in during a Work stall</td>
+      <td>Desktop and <code>lf server status</code> stay connected; requests that need Work do not return.</td>
+    </tr>
+    <tr>
+      <td>Phone access opens only once the server knows which Machine it is</td>
+      <td>After a restart the phone connects a moment later than local clients, never to an unidentified Machine.</td>
+    </tr>
+    <tr>
+      <td><code>lf server mobile</code> waits for that too</td>
+      <td>Normally invisible. If the server cannot read its identity, the command gives up after 60 seconds and phone access turns on when the read succeeds; <code>--status</code> shows it pending with the reason, <code>--off</code> cancels it.</td>
+    </tr>
+    <tr>
+      <td>The identity is read once per server start</td>
+      <td>A renamed Machine reaches greetings after the next restart; <code>lf install</code> restarts the server.</td>
+    </tr>
+    <tr>
+      <td><code>--off</code> hanging during a stall goes with LOO-1138</td>
+      <td>Finding 1.</td>
+    </tr>
+  </tbody>
+</table>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. How often the server rereads which Machine it is">
+<div data-choice="q1" data-label="1. Carrying the stall notes to LOO-1138">
   <p>
-    <strong>1.</strong> You rename this Machine, or nothing changes at all, while the server is running.
+    <strong>1.</strong> The follow-up Task for a stalled server has no record of what this branch found: that
+    a stall now shows as connected clients with nothing answering, and that turning phone access off during a
+    stall hangs the command. Landing this pull request deletes the only copy.
   </p>
-  <p>
-    <strong>a. The server learns which Machine it is once per start.</strong> A rename reaches connecting
-    clients after the next server restart (every <code>lf install</code> restarts it). Nothing you can see
-    today uses the name from that greeting. The server stops opening the store each time something connects.
-    <em>Recommended.</em>
-  </p>
-  <p>
-    <strong>b. The server rereads it every time something connects.</strong> A rename reaches the next client
-    to connect without a restart. This is what is built.
-  </p>
-  <button data-value="a">a. Once per start</button>
-  <button data-value="b">b. Every connection (built)</button>
-</div>
-
-<div data-choice="q2" data-label="2. Turning phone access off while the server is stuck">
-  <p>
-    <strong>2.</strong> Work is stuck and you run <code>lf server mobile --off</code>. Phone access does turn
-    off, but the command hangs, and after it <code>lf server mobile --status</code> hangs too until the server
-    recovers or is restarted. This was already so before this pull request.
-  </p>
-  <p>
-    <strong>a. Fix it with the stalled-server work (LOO-1138).</strong> This pull request ships the outage fix
-    as is, and <code>docs/server.md</code> keeps its sentence. <em>Recommended.</em>
-  </p>
-  <p><strong>b. Fix it in this pull request,</strong> so the new sentence about <code>--off</code> holds during a stall from the day it ships.</p>
-  <button data-value="a">a. With LOO-1138</button>
-  <button data-value="b">b. In this pull request</button>
+  <p><strong>a. Add both to LOO-1138 as a comment before landing.</strong> <em>Recommended.</em></p>
+  <p><strong>b. Let them go.</strong> LOO-1138 rediscovers them from the code when it starts.</p>
+  <button data-value="a">a. Comment on LOO-1138</button>
+  <button data-value="b">b. Let them go</button>
 </div>

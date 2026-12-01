@@ -610,6 +610,28 @@ struct DesktopHeadlessTests {
         #expect(try session("run").statusLabel == "Session")
     }
 
+    @Test("Missing Task details distinguish an unread plan from a current omission")
+    func unavailableSelection() throws {
+        let model = WorkModel(query: RegistryQuery { _, _ in throw RegistryQueryError("Unexpected external read") })
+        let selection = WorkReference.task(id: "selected-task")
+        let view = WorkSurfaceView(model: model)
+        model.applySelectionPlans([fixtureWorkingPlan([selection.id])], reason: "")
+        model.select(selection)
+        #expect(try view.inspect().find(text: "Reading the plan…").string() == "Reading the plan…")
+
+        let data = try Data(contentsOf: fixtures.appendingPathComponent("roadmap_snapshot.json"))
+        let roadmap = try JSONDecoder().decode(RoadmapSnapshot.self, from: data)
+        model.applyFixture(roadmap: .unavailable(lastGood: roadmap, reason: "offline"),
+                           waves: .available([]), workActivity: .loading, repos: [])
+        #expect(try view.inspect().find(text: "The current Work reading is unavailable.").string()
+                == "The current Work reading is unavailable.")
+        _ = try view.inspect().find(button: "Read the plan again")
+
+        model.applyFixture(roadmap: .available(roadmap), waves: .available([]), workActivity: .loading, repos: [])
+        let omission = "The latest plan does not include it. Its workspace and conversations are kept."
+        #expect(try view.inspect().find(text: omission).string() == omission)
+    }
+
     @Test("Loading, unread and selected Work have distinct content")
     func workStates() async throws {
         let query = RegistryQuery { _, _ in throw RegistryQueryError("Unexpected external read") }

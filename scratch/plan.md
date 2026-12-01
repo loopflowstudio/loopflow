@@ -26,7 +26,7 @@ Expected: exit 0, including:
 `rust/loopflow-execution/src/observe.rs`:
 
 - `FsWatchRoutes` (behind `routes`, a leaf mutex) is the wanted-watch set: one `Watch` per registration. It is the only record of what should be watched and whether it is installed.
-- `observe-fs` is the only thread that calls the OS backend (`FsWatchBackend`, `notify::RecommendedWatcher` in production). It owns the backend and the installed-root set outright; no mutex.
+- `observe-fs` is the only thread that calls the OS backend (`notify::Watcher`, `notify::RecommendedWatcher` in production). It owns the backend and installed-root set outright.
 - `FsEventQueue` (`Mutex<FsEventQueueState>` + `Condvar`) is the only handoff from the native callback to `observe-fs`, carrying events and "wanted set changed".
 
 ## Root cause (verified)
@@ -119,7 +119,7 @@ No wire types, DTOs, migrations, CLI flags or Swift sources change.
 
 ## Absent and error states
 
-- **Watcher startup fails**: `Cache.fs_watcher` caches `None`; nothing is ever installed; checkouts poll every 3s; `watch_checkout_paths` returns its existing error; `watch_transcripts` returns an empty guard (`TURN_RECONCILE` covers it).
+- **Worker spawn fails**: `Cache.fs_watcher` caches `None`; checkouts poll every 3s; `watch_checkout_paths` returns an error; `watch_transcripts` returns an empty guard. **Native backend startup fails**: the worker reports it through the install error path.
 - **Root cannot be watched**: its `Watch` stays uninstalled; checkout polls; a Task files listener gets `Err`.
 - **`notify` hangs**: `observe-fs` stops; new watches never install and poll; reads and subscriptions keep answering. Already-parked checkouts stop hearing events — the one loss. A stall shows as the queue never draining.
 - **Queue overflow**: one full rescan, then per-path delivery resumes.
@@ -146,21 +146,16 @@ Kept: `Fact::Git` / `Fact::CheckoutFiles` 3s edit throttle and quiet parking on 
 
 ## Passes
 
-### Pass 1: wanted-watch set reconciled on `observe-fs`
-
-- Build `Watch`/`Sink`, the queue with overflow, `observe-fs` routing + reconcile with one `paths_mut()` commit, restart re-reads, unlocked routing and slot invalidation, pure `held_due_at`, and shutdown, in `observe.rs`.
-- Backend double (`FsWatchBackend` with `paths_mut`-style batch apply) whose apply can block on a test gate and whose callback blocks until released.
-- Tests: acceptance check 1 list; cross-platform except checkout routing (macOS-only).
-- Native: update `held_git_fact_reruns_after_checkout_write_and_not_before` to settle the post-install pass, then add the add/remove-B-while-writing-A test.
-- Done when `cargo test -p loopflow-execution --lib observe::`, `transcript::watch::` and `ops::task::workspace::` pass on macOS.
-- Teaches: whether restart loss is real on this Mac (native test), and whether one-commit batching holds under the Desktop reconnect pattern.
+- Pass 1 landed in `8fd48c203` on this branch. All 28 focused tests passed in the macOS network sandbox, including native checkout watch churn and one Git refresh per checkout in a batched restart.
 
 ### Pass 2: macOS CI and idle budgets
 
 - `macos-process-test` in `.github/workflows/macos.yml` builds and runs `cargo test --offline -p loopflow-execution --lib observe::` under `scripts/test_network.py`; document in `.github/CI.md`; add the routing case to `python/tests/test_macos_inputs.py`.
 - `cargo fmt`, `cargo clippy -p loopflow-execution --all-targets -- -D warnings`, `uv run pytest python/tests/test_macos_inputs.py`, `server_idle.py` (threads, `quiet` spawns, `git` runs per Task open with N open checkouts).
+- If the checkout is still shallow, pass `LOOPFLOW_MIGRATION_ORDER="$PWD/target/loo-1136-migration-order.txt"` for base `10f43f1432`. That file covers all 48 slug migrations in first-parent order. After a base change, regenerate from first-parent history with `GIT_SHALLOW_FILE=/dev/null` if the objects are present. Warm native archives before running Cargo under the network sandbox.
 - Done when focused checks pass and `server_idle.py` stays within budget.
 
 ## Deferred findings
 
 - **Resume FSEvents from the last delivered event ID** (concept review f5). Would make a stream restart lose nothing and need no rescan or re-read. `notify` hardcodes `kFSEventStreamEventIdSinceNow`; takes a direct FSEvents binding for macOS in place of `notify`, about this Task's size again. Worth filing only if Pass 2 measures the per-open re-read cost as noticeable.
+- `notify` 8.2.0 discards stream-start failures inside `FsEventPathsMut::commit`. A reported per-root failure falls back to polling. A failure `notify` suppresses can leave already parked checkouts without events.

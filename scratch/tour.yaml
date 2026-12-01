@@ -1,0 +1,10 @@
+at: 8fd48c203116092b046bf2c4981bae74230c0215
+first:
+  - path: docs/dev/server-first.md
+    why: What Work subscribers see when a watch changes
+  - path: rust/loopflow-execution/src/observe.rs
+    why: Wanted watches, event queue, and native worker
+  - path: rust/loopflow-execution/src/ops/task/workspace.rs
+    why: Initial Task files reading and deferred install errors
+  - path: rust/loopflow-execution/src/observe/fs_tests.rs
+    why: Backend stalls, overflow, transcript delivery, and native restart coverage

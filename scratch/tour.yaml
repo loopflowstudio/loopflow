@@ -1,17 +1,17 @@
-at: 4e8efeed49020f51f761c36f1f315af48a4e3260
+at: 5b13c413b77ac34840730ba3218ee94d746288cc
 first:
   - path: docs/dev/server-first.md
     why: What Work subscribers see when a watch changes
   - path: rust/loopflow-execution/src/observe.rs
-    why: Wanted watches, event queue, and native worker
+    why: Path preparation, wanted watches, and native worker
   - path: rust/loopflow-execution/src/ops/task/workspace.rs
-    why: Initial Task files reading and deferred install errors
+    why: Task files readings and watch errors
   - path: rust/loopflow-execution/src/transcript/watch.rs
     why: Turn hints and reconciliation when watches fail
   - path: scripts/performance-budgets.json
     why: One thread for filesystem observation
   - path: rust/loopflow-execution/src/observe/fs_tests.rs
-    why: Backend stalls, overflow, transcript delivery, and native restart coverage
+    why: Path rejection, backend stalls, overflow, and native restarts
   - path: .github/workflows/macos.yml
     why: Native watch regressions on macOS 15 and 26
   - path: python/tests/test_macos_inputs.py

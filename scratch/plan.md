@@ -119,7 +119,7 @@ No wire types, DTOs, migrations, CLI flags or Swift sources change.
 ## Absent and error states
 
 - **Worker spawn fails**: `Cache.fs_watcher` caches `None`; checkouts poll every 3s; `watch_checkout_paths` returns an error; `watch_transcripts` returns an empty guard. **Native backend startup fails**: the worker reports it through the install error path.
-- **Root cannot be watched**: refused while preparing on the caller (Pass 4): a Task files open returns `Err` before any frame; a checkout is not registered and polls. A root deleted between preparation and `add` leaves its `Watch` `Failed`; a Task files listener gets `Err` on its next `reading()`.
+- **Root preparation fails**: a Task files subscription returns `Err` before its first frame, and checkout status polls. A backend install error, for example when a root is deleted between preparation and `add`, leaves its `Watch` `Failed` and reaches the Task files listener on its next `reading()`.
 - **`notify` hangs**: `observe-fs` stops; new watches never install and poll; reads and subscriptions keep answering. Already-parked checkouts stop hearing events — the one loss. A stall shows as the queue never draining.
 - **Queue overflow**: one full rescan, then per-path delivery resumes.
 - **Backend `Err` event**: to `Sink::Paths` callbacks, full rescan for transcripts and checkouts, as today.
@@ -148,29 +148,17 @@ Kept: `Fact::Git` / `Fact::CheckoutFiles` 3s edit throttle and quiet parking on 
 - Pass 1 landed in `8fd48c203`. All 28 focused tests passed in the macOS network sandbox, including native checkout watch churn and one Git refresh per checkout in a batched restart.
 - Pass 2 landed in `9ce40f28d` (macOS CI) and `030323312d` (measurements). `observe::` runs in the network sandbox on macOS 15 and 26; all 38 routing tests, formatting, Ruff and actionlint passed. On macOS 26.7.4, two `server_idle.py target/debug/lf --seconds 12` runs recorded zero quiet spawns and store opens, and `quiet` reached 20 threads against the strict `< 20` limit in both (17–19 before the branch). A Git Trace2 probe opened and canceled one `task.get` subscription with 1, 4 and 8 other Task subscriptions open: one `git status --porcelain` per other checkout on open and again on close; quiet baselines ran none. Results under `target/loo-1136-*`; built with `LOOPFLOW_MIGRATION_ORDER="$PWD/target/loo-1136-migration-order.txt"` for base `10f43f1432`.
 - Pass 3 named the watch set `FsWatches` and raised the strict `quiet` and `file_edits` thread limits to `< 21` for `observe-fs`. All 24 `observe::` tests and 38 macOS routing tests passed. Both recorded benchmark runs passed all five phases when checked against the updated budgets. Include the extra `observe-fs` thread in the PR description.
+- Pass 4 built in `5b13c413b`. Canonicalization and macOS UTF-8 validation happen before registration. The regression test removes the checkout after Git resolves its metadata and verifies the open returns the I/O error without starting the watcher. Seven filesystem-watch tests, 38 macOS routing tests and four documentation command tests passed. Backend startup, install and runtime errors still arrive asynchronously. On macOS 26.7.4, the rebuilt CLI passed all five phases of `server_idle.py --seconds 12`. Peak threads by phase were 19 (< 21) quiet, 18 (< 21) file edits, 20 (< 24) database writes, 22 (< 28) held idle and 21 (< 28) held writes. The quiet phase had zero spawns and store opens. Full result at `target/loo-1136-server-idle-pass4.json`.
 
 ### Concept review at `ef72251844` (`scratch/concept-review.html`, commit `7f6707de0c`)
 
 Earlier findings settled: `FsWatches` naming and the `< 21` thread limit are built; f3 (`Installed` stays true when events stop) and f4 (failed root retried on every registration) stay dropped as recorded in the Pass 3 realign — f4 mostly disappears with Pass 4.
 
 - **f1 One stream for every root.** Unchanged; deferred below. Task not filed yet.
-- **f2 An unwatchable Task files root retries every second.** Read from code, not run. The first frame goes out before `observe-fs` tries the install; the `Err` ends the subscription after it; Desktop resets its retry pause on any frame, so it resubscribes every second, and each attempt registers and releases a root (two commits, two re-reads of every open checkout). Before the branch the failure came at open and the pause grew to 30s. In scope: Pass 4.
+- **f2 An unwatchable Task files root retries every second.** The review traced how a frame before a failed install resets Desktop's retry pause, so it resubscribes every second and each attempt changes the watch set twice. Pass 4 returns path preparation errors before the first frame.
 - **f3 Checkout holding is counted twice** (`FactSlot.holders` and `Sink::Checkout { holders }`). Deferred into f1's Task, which rewrites the reconciler.
 - **f4 Watch liveness.** Same as the earlier f3; dropped.
-- **Thread limit 21** checked against recorded runs by arithmetic, not rerun (review question 2). Pass 4 reruns the benchmark once.
-
-### Pass 4 (next): refuse unwatchable roots at open
-
-Recommended by review f2 and taken headless; marked for review. Passed over: fixing the retry reset in Desktop (two clients, the restarts remain) and making the caller wait for install (a caller waits on `notify` again).
-
-- `WatchPath::new` returns the `canonicalize` error instead of falling back to the raw path, and on macOS refuses a non-UTF-8 resolved path (the check moves out of `reconcile_watches`). `WatchPaths::root` / `checkout` propagate it.
-- `watch_checkout_paths` returns that error, so a Task files open fails before any frame, as before the branch, with no OS call on the caller. A checkout whose roots cannot be prepared is not registered and keeps the 3s poll; transcripts skip the root.
-- What reaches `observe-fs` as a failure is only a root deleted between preparation and `add`; keep `WatchState::Failed` and its `Err` delivery for that race (collapsing it is optional cleanup, not required).
-- Test: `watch_checkout_paths` on a checkout whose Git dir resolves but whose root cannot be canonicalised (or a missing path) returns `Err` without registering a watch, and `observe-fs` commits nothing.
-- Rerun `scripts/benchmarks/server_idle.py target/debug/lf --seconds 12` once and record the thread counts against the `< 21` limits.
-- Update the `watch_checkout_paths` doc comment and `scratch/questions.md` question 3.
-
-Teaches: whether any remaining `Err`-after-first-frame path exists outside the deletion race.
+- **Thread limit 21** had been checked against earlier runs by arithmetic (review question 2). Pass 4 measured it on the rebuilt CLI.
 
 ## Deferred findings
 

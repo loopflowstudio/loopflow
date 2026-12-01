@@ -10,49 +10,67 @@
 //! event under its home hints each OpenCode conversation read; one read costs
 //! a query on that store, a few milliseconds.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::observe::{Cache, TranscriptWatchGuard};
 
 /// Watch each harness's shared home through `cache`'s single shared filesystem
-/// watcher until the returned guard drops. A home that is missing or cannot be
-/// watched is logged and left to the reconcile interval.
+/// watcher until the returned guard drops. Missing homes and failed watches
+/// use the reconcile interval. Install errors are logged.
 pub fn watch(cache: &Arc<Cache>) -> TranscriptWatchGuard {
     cache.watch_transcripts()
 }
 
-/// The transcripts an event on `paths` changes: `store` when the watch is
-/// OpenCode's, else the `.jsonl` files among them. FSEvents may name a file
-/// by its resolved path; facts keep the spelling they were read with, so both
-/// are hinted.
-pub(crate) fn transcripts(paths: &[PathBuf], store: Option<&Path>) -> Vec<PathBuf> {
-    let changed = match store {
-        Some(store) => vec![store.to_path_buf()],
-        None => paths
-            .iter()
-            .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
-            .cloned()
-            .collect(),
-    };
-    changed
-        .into_iter()
-        .flat_map(|path| {
-            let resolved = path
-                .canonicalize()
-                .ok()
-                .filter(|resolved| *resolved != path);
-            std::iter::once(path).chain(resolved)
-        })
-        .collect()
+/// Coalesce a batch before resolving paths or touching the observation cache.
+#[derive(Default)]
+pub(crate) struct TranscriptHints {
+    paths: HashSet<PathBuf>,
+    creates: HashSet<PathBuf>,
+    created_transcript: bool,
+}
+
+impl TranscriptHints {
+    pub(crate) fn record(&mut self, path: &Path, store: Option<&Path>, created: bool) {
+        if let Some(store) = store {
+            self.paths.insert(store.to_owned());
+            return;
+        }
+        if created {
+            self.creates.insert(path.to_owned());
+        }
+        if path.extension().is_some_and(|ext| ext == "jsonl") {
+            self.paths.insert(path.to_owned());
+            self.created_transcript |= created;
+        }
+    }
+
+    pub(crate) fn deliver(mut self, cache: &Cache) {
+        for path in self.creates {
+            loopflow_harness::transcript::invalidate_misses(Some(&path));
+        }
+        if !self.paths.is_empty() {
+            // Facts can use either spelling of a path reported by the watcher.
+            let resolved: Vec<_> = self
+                .paths
+                .iter()
+                .filter_map(|path| path.canonicalize().ok().filter(|resolved| resolved != path))
+                .collect();
+            self.paths.extend(resolved);
+            cache.hint_transcripts(Some(&self.paths), self.created_transcript);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::Write;
+    use std::path::Path;
+    use std::sync::Arc;
     use std::time::SystemTime;
 
-    use super::*;
+    use super::{Cache, TranscriptHints};
     use loopflow_harness::transcript::live::TurnState;
     use loopflow_harness::HarnessKind;
 
@@ -86,9 +104,9 @@ mod tests {
             "the reconcile interval has not passed and no event arrived"
         );
 
-        for hinted in transcripts(std::slice::from_ref(&path), None) {
-            cache.hint_transcript(Some(&hinted), false);
-        }
+        let mut hints = TranscriptHints::default();
+        hints.record(&path, None, false);
+        hints.deliver(&cache);
         // The hint makes it due after TURN_HINTED, not immediately.
         cache.refresh_due_at(SystemTime::now());
         assert!(subscribers.iter().all(|(_, seen)| !seen.changed()));
@@ -105,21 +123,26 @@ mod tests {
 
     #[test]
     fn only_transcript_files_are_hinted() {
-        let found = transcripts(
-            &[
-                PathBuf::from("/nowhere/a.jsonl"),
-                PathBuf::from("/nowhere/a"),
-                PathBuf::from("/nowhere/settings.json"),
-            ],
-            None,
-        );
-        assert_eq!(found, [PathBuf::from("/nowhere/a.jsonl")]);
+        let mut hints = TranscriptHints::default();
+        let transcript = Path::new("/nowhere/a.jsonl");
+        for path in [
+            transcript,
+            Path::new("/nowhere/a"),
+            Path::new("/nowhere/settings.json"),
+        ] {
+            hints.record(path, None, false);
+        }
+        assert_eq!(hints.paths, [transcript.to_owned()].into());
     }
 
     #[test]
     fn a_snapshot_under_opencodes_home_hints_its_store() {
         let store = Path::new("/nowhere/opencode/opencode.db");
-        let snapshot = PathBuf::from("/nowhere/opencode/snapshot/e2c4/b0db/index");
-        assert_eq!(transcripts(&[snapshot], Some(store)), [store.to_path_buf()]);
+        let snapshot = Path::new("/nowhere/opencode/snapshot/e2c4/b0db/index");
+        let mut hints = TranscriptHints::default();
+        hints.record(snapshot, Some(store), true);
+        assert_eq!(hints.paths, [store.to_owned()].into());
+        assert!(hints.creates.is_empty());
+        assert!(!hints.created_transcript);
     }
 }

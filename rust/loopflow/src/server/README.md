@@ -634,8 +634,9 @@ the phone's `view.select` Task list and its creation destinations all read it.
   {id,checkpoint}` asks for a reading now; the next reading's `answers` carries
   that consumer's newest requested number, changed or not; numbers need not
   increase. Concurrent checkpoints coalesce. The answer comes from a read begun
-  after the request. Identical operation, arguments, selection and server context
-  share one reader across connections. Each consumer has its own acknowledgement,
+  after the request. Identical operation, arguments, selection and placement
+  share one reader across connections. A peer's placement includes its repository.
+  Each consumer has its own acknowledgement,
   checkpoints and latest delivery; a slow consumer does not hold up siblings.
   Peer repository placement runs inside reader setup, so a stalled placement
   does not block other requests, `cancel` or disconnect on the connection.

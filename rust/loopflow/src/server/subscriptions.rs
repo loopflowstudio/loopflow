@@ -11,21 +11,28 @@ use tokio::sync::{broadcast, watch, Notify};
 use tokio::task::AbortHandle;
 
 use super::outbox::{Materializing, Outbox, Retained};
-use super::service::{deliver, lock, reading_checkpoint, unavailable};
+use super::service::{deliver, lock, place_peer_read, reading_checkpoint, unavailable};
 use super::wire::{ServerMessage, SubscriptionEvent, MAX_BULK};
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::{client, wire::Sender};
 use loopflow_execution::read_stream::Subscription;
-use loopflow_model::durable::Machine;
+use loopflow_model::durable::{Machine, RepositoryId};
 use loopflow_storage::sqlite::StoreRevisions;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Key {
-    follow: bool,
+    placement: Placement,
     read: Vec<u8>,
     database: PathBuf,
     directory: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
+pub(super) enum Placement {
+    Here,
+    FollowTask,
+    Peer(RepositoryId),
 }
 
 #[derive(Debug, Default)]
@@ -102,12 +109,12 @@ impl Subscriptions {
         id: &str,
         query: Read,
         select: Option<Vec<String>>,
-        follow: bool,
+        placement: Placement,
     ) -> Result<(Member, Delivery)> {
         // Reads are isolated from request attribution. The service's process
         // environment is fixed; paths and all wire arguments distinguish demand.
         let key = Key {
-            follow,
+            placement,
             read: serde_json::to_vec(&(&query, &select))?,
             database: loopflow_execution::store::database_path_from_env()?,
             directory: std::env::current_dir()?,
@@ -135,7 +142,8 @@ impl Subscriptions {
                     .run(
                         query,
                         select,
-                        follow.then(|| self.revisions(&key.database)),
+                        matches!(key.placement, Placement::FollowTask)
+                            .then(|| self.revisions(&key.database)),
                     ),
                 );
                 Arc::new(Demand {
@@ -460,6 +468,30 @@ impl Producer {
         });
     }
 
+    async fn place(&self, query: Read) -> Result<Option<Read>> {
+        let Placement::Peer(repository) = &self.key.placement else {
+            return Ok(Some(query));
+        };
+        let repository = repository.clone();
+        let cancelled = self.cancelled.clone();
+        #[cfg(test)]
+        let mut pause = super::service::subscription_measurement::take_pause(&self.id, "placement");
+        let job = tokio::task::spawn_blocking(move || {
+            if cancelled.load(Ordering::Acquire) {
+                return Ok(None);
+            }
+            #[cfg(test)]
+            if let Some(pause) = &mut pause {
+                pause.wait();
+            }
+            place_peer_read(query, &repository).map(Some)
+        });
+        let queued = Queued(job.abort_handle());
+        let placed = job.await??;
+        drop(queued);
+        Ok(placed)
+    }
+
     // Join and terminal retirement hold the registry before the generation.
     // A request admitted before this cut gets a trailing read; after it, a join
     // gets a new Subscription and an old checkpoint is no longer admitted.
@@ -656,6 +688,9 @@ impl Producer {
     }
 
     async fn here(&self, query: Read, select: Option<Vec<String>>) -> Result<()> {
+        let Some(query) = self.place(query).await? else {
+            return Ok(());
+        };
         if let Read::TaskFilesWatch { issue } = query {
             return self.files(issue, select).await;
         }
@@ -845,7 +880,7 @@ mod tests {
     use tokio::sync::mpsc;
     use tokio::task::JoinHandle;
 
-    use super::{Delivery, Member, Subscriptions};
+    use super::{Delivery, Member, Placement, Subscriptions};
     use crate::lf::commands::read::Read;
     use crate::server::outbox::Outbox;
     use crate::server::service::subscription_measurement::pause;
@@ -884,7 +919,7 @@ mod tests {
             read: Read,
             select: Option<Vec<String>>,
         ) -> Self {
-            let (member, delivery) = registry.join(id, read, select, false).unwrap();
+            let (member, delivery) = registry.join(id, read, select, Placement::Here).unwrap();
             Self::from_join(member, delivery, id)
         }
         fn from_join(member: Member, delivery: Delivery, id: &str) -> Self {

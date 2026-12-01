@@ -25,7 +25,7 @@ use super::answers::{Answer, Remembered};
 use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
 use super::remote::Control;
-use super::subscriptions::{Member, Subscriptions};
+use super::subscriptions::{Member, Placement, Subscriptions};
 use super::ticket::{Admission, Purpose, Tickets};
 use super::wire::{
     ClientIdentity, ClientMessage, ConnectedClient, Hello, Limits, Operation, Sender,
@@ -35,6 +35,7 @@ use super::wire::{
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::transport::registry::Registry;
+use loopflow_model::durable::RepositoryId;
 
 /// How long a connection has to send its first message.
 pub(super) const FIRST_MESSAGE: Duration = Duration::from_secs(5);
@@ -843,22 +844,17 @@ enum Origin {
     Machine(Box<Sender>),
 }
 
-impl Origin {
-    /// `read` where it runs: in the sender's repository here.
-    fn place(&self, mut read: Read) -> Result<Read, Error> {
-        if let Self::Machine(sender) = self {
-            if let Some(issue) = read.workspace_task_mut() {
-                *issue = crate::lf::commands::work_route::peer_task_id(&sender.repository, issue)
-                    .map_err(unavailable)?;
-            }
-            if let Some(directory) = read.directory_mut() {
-                *directory =
-                    crate::lf::commands::work_route::repository_path(&sender.repository)
-                        .map_err(|error| Error::new(ErrorCode::NotFound, format!("{error:#}")))?;
-            }
-        }
-        Ok(read)
+/// Run a peer's read in this Machine's checkout of the sender's repository.
+pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Result<Read, Error> {
+    if let Some(issue) = read.workspace_task_mut() {
+        *issue = crate::lf::commands::work_route::peer_task_id(repository, issue)
+            .map_err(unavailable)?;
     }
+    if let Some(directory) = read.directory_mut() {
+        *directory = crate::lf::commands::work_route::repository_path(repository)
+            .map_err(|error| Error::new(ErrorCode::NotFound, format!("{error:#}")))?;
+    }
+    Ok(read)
 }
 
 /// Requests until the client closes. Terminal bytes and messages over the
@@ -1333,32 +1329,20 @@ pub(super) async fn session<C: Carrier>(
                 continue;
             }
             Start::Subscribe(query, select, resume) => {
-                let origin = origin.expect("only terminal requests run without an origin");
-                let follow = matches!(origin, Origin::Local(_)) && query.follows_task();
-                let placed = match origin {
-                    Origin::Machine(_) => tokio::task::spawn_blocking(move || origin.place(query))
-                        .await
-                        .map_err(unavailable)
-                        .and_then(|placed| placed),
-                    Origin::Local(_) => Ok(query),
+                let placement = match origin.expect("only terminal requests run without an origin")
+                {
+                    Origin::Machine(sender) => Placement::Peer(sender.repository),
+                    Origin::Local(_) if query.follows_task() => Placement::FollowTask,
+                    Origin::Local(_) => Placement::Here,
                 };
-                let query = match placed {
-                    Ok(query) => query,
-                    Err(refusal) => {
-                        send(lines, &ServerMessage::error(Some(id), refusal)).await?;
+                let scope = serde_json::to_vec(&(&*instance, &placement, &query, &select))?;
+                let (member, delivery) = match subscriptions.join(&id, query, select, placement) {
+                    Ok(joined) => joined,
+                    Err(failure) => {
+                        send(lines, &ServerMessage::error(Some(id), unavailable(failure))).await?;
                         continue;
                     }
                 };
-                let (member, delivery) =
-                    match subscriptions.join(&id, query.clone(), select.clone(), follow) {
-                        Ok(joined) => joined,
-                        Err(failure) => {
-                            send(lines, &ServerMessage::error(Some(id), unavailable(failure)))
-                                .await?;
-                            continue;
-                        }
-                    };
-                let scope = serde_json::to_vec(&(&*instance, &query, &select))?;
                 let (delivery_id, output) = (id.clone(), outgoing.clone());
                 let task = tasks.spawn(async move {
                     let _slot = slot;
@@ -2290,7 +2274,10 @@ async fn served(
             let requester = Arc::downgrade(&request);
             tokio::task::spawn_blocking(move || {
                 let _held = reservation;
-                let query = origin.place(query)?;
+                let query = match &origin {
+                    Origin::Local(_) => query,
+                    Origin::Machine(sender) => place_peer_read(query, &sender.repository)?,
+                };
                 measured_result(measured, || {
                     loopflow_execution::journal::request::isolate(|| {
                         loopflow_execution::observe::Cache::shared().read_once(|| match origin {
@@ -4254,6 +4241,110 @@ mod tests {
             drop(client.writer);
             drop(client.reader);
             client.server.await.unwrap().unwrap();
+        });
+    }
+
+    #[test]
+    fn a_stalled_peer_subscription_releases_its_id_and_connection() {
+        use loopflow_execution::config::remote::Profile;
+        use loopflow_execution::machine::wire::{Selection, Sender, MACHINE_CLIENT};
+        use loopflow_model::durable::RepositoryId;
+
+        with_empty_home(async {
+            let lifecycle = async {
+                let clients = Clients::default();
+                let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+                let subscriptions = Arc::new(Subscriptions::default());
+                let connect = || {
+                    Client::connect_counted(&clients, Default::default(), &subscriptions, &slots)
+                };
+                let sender = Sender {
+                    repository: RepositoryId::new(),
+                    selection: Selection {
+                        profile: Profile {
+                            origin: "fixture".into(),
+                            revision: 0,
+                            repository: None,
+                            global_path: "/sender/.lf/config.yaml".into(),
+                            global: Default::default(),
+                            repository_path: None,
+                            repository_values: Default::default(),
+                            definitions: Vec::new(),
+                        },
+                        participant: None,
+                        agent: None,
+                        settings: None,
+                        source: None,
+                    },
+                    secrets: Default::default(),
+                };
+                let subscribe = ClientMessage::Subscribe {
+                    id: "placing".into(),
+                    operation: Read::RepoTracker {
+                        directory: "/sender".into(),
+                    },
+                    select: None,
+                    resume: None,
+                    sender: Some(sender.clone()),
+                };
+                let mut client = connect();
+                client.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
+                let cancelled = super::subscription_measurement::pause("placing", "placement");
+                client.send(&subscribe).await;
+                cancelled.entered.await.unwrap();
+
+                client
+                    .send(&ClientMessage::Request {
+                        id: "catalog".into(),
+                        operation: catalog(),
+                        select: None,
+                        sender: Some(sender.clone()),
+                        request_id: None,
+                    })
+                    .await;
+                assert!(matches!(
+                    client.receive().await.unwrap(),
+                    ServerMessage::Response { id, .. } if id == "catalog"
+                ));
+
+                client
+                    .send(&ClientMessage::Cancel {
+                        id: "placing".into(),
+                    })
+                    .await;
+                client.send(&subscribe).await;
+                assert!(matches!(
+                    client.receive().await.unwrap(),
+                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, message, .. }
+                        if id == "placing" && message.contains(sender.repository.as_str())
+                ));
+                cancelled.release.send(()).unwrap();
+                cancelled.finished.await.unwrap();
+
+                let disconnected = super::subscription_measurement::pause("placing", "placement");
+                client.send(&subscribe).await;
+                disconnected.entered.await.unwrap();
+                drop(client.writer);
+                drop(client.reader);
+                client.server.await.unwrap().unwrap();
+                assert_eq!(slots.available_permits(), MAX_CONNECTIONS);
+
+                let mut retry = connect();
+                retry.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
+                retry.send(&subscribe).await;
+                assert!(matches!(
+                    retry.receive().await.unwrap(),
+                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, message, .. }
+                        if id == "placing" && message.contains(sender.repository.as_str())
+                ));
+                disconnected.release.send(()).unwrap();
+                disconnected.finished.await.unwrap();
+                drop(retry.writer);
+                retry.server.await.unwrap().unwrap();
+            };
+            tokio::time::timeout(Duration::from_secs(10), lifecycle)
+                .await
+                .expect("requests, cancellation and EOF proceed before placement resumes");
         });
     }
 

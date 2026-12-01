@@ -14,7 +14,7 @@ uv run python scripts/test_network.py cargo test --offline -p loopflow-execution
 
 Expected: exit 0, including:
 - Backend-double tests: registering and releasing a checkout watch, `is_checkout_watched`, and an unrelated `Cache::read` / `derived` all return while the double's `watch` is blocked forever and a matching `Fact::Git` slot is locked; the checkout keeps 3s polling until installed; after install it and every other watched checkout refresh once and park.
-- `TaskFilesWatch` (`Sink::Paths`) delivery with `routes` unlocked, transcript hint + miss invalidation, overflow collapsing to one full rescan, install failure reaching the listener as `Err` on its next `reading()`, and one reconcile commit for a burst of registrations.
+- `TaskFilesWatch` (`Sink::Paths`) delivery with `watches` unlocked, transcript hint + miss invalidation, overflow collapsing to one full rescan, install failure reaching the listener as `Err` on its next `reading()`, and one reconcile commit for a burst of registrations.
 - Native FSEvents: `held_git_fact_reruns_after_checkout_write_and_not_before` (delivery after a write, `next.is_none()` once settled) and a new test: watch A, park, add and remove B in a loop while writing A once; A refreshes.
 
 2. `uv run pytest python/tests/test_macos_inputs.py` — `rust/loopflow-execution/src/observe.rs` routes to `macos-process-test`.
@@ -25,7 +25,7 @@ Expected: exit 0, including:
 
 `rust/loopflow-execution/src/observe.rs`:
 
-- `FsWatchRoutes` (behind `routes`, a leaf mutex) is the wanted-watch set: one `Watch` per registration. It is the only record of what should be watched and whether it is installed.
+- `FsWatches` (behind `watches`, a leaf mutex) stores wanted watches by `WatchKey`. Checkout holders share a `Watch`; each transcript or Task files registration has its own. Each `Watch` records its installation state.
 - `observe-fs` is the only thread that calls the OS backend (`notify::Watcher`, `notify::RecommendedWatcher` in production). It owns the backend and installed-root set outright.
 - `FsEventQueue` (`Mutex<FsEventQueueState>` + `Condvar`) is the only handoff from the native callback to `observe-fs`, carrying events and "wanted set changed".
 
@@ -49,40 +49,39 @@ Recommended by the concept review (`scratch/concept-review.html`, findings f1–
 
 ```rust
 struct Watch {
-    roots: Vec<PathBuf>,      // what the OS should watch
-    prefixes: Vec<PathBuf>,   // how events match, canonical forms included
+    paths: WatchPaths,        // checkout and optional Git directory, original and resolved paths
     sink: Sink,
-    installed: bool,          // set by observe-fs; "watched" means this
+    state: WatchState,        // Pending, Installed, or Failed
 }
 enum Sink {
-    Checkout { cache: Weak<Cache>, checkout: PathBuf, holders: usize },
-    Transcripts { cache: Weak<Cache>, store: Option<PathBuf> },
-    Paths(Arc<Mutex<Box<dyn FnMut(notify::Result<Vec<String>>) + Send>>>),
+    Checkout { holders: usize },
+    Transcripts { store: Option<PathBuf> },
+    Paths(PathCallback),
 }
 ```
 
 `Watch` replaces `CheckoutRoute`, `PathListener` and `TranscriptRoute`. One root-preparation function (checkout, external Git directory via `git::absolute_git_dir` inside `scope(None, ..)`, canonical forms) serves checkouts and Task files; it runs on the caller with no lock held. `FsWatcher.watched_paths` and the `backend` mutex go: the installed-root set is derived from `Watch.roots` and lives on `observe-fs`.
 
-Registration (`acquire_checkout_watch`, `watch_checkout_paths`, `watch_transcripts`) prepares roots, locks `routes`, inserts or bumps `holders`, unlocks, sets `wanted_changed` on the queue and wakes `observe-fs`. Release does the same in reverse. No caller ever calls the OS or waits for it. `Hold.checkouts` records every registration and releases each exactly once.
+Registration (`acquire_checkouts`, `watch_checkout_paths`, `watch_transcripts`) locks `watches` to insert a prepared watch or bump `holders`, then sets `wanted_changed` on the queue and wakes `observe-fs` when the set grows. Release wakes the worker when the set shrinks. `FsWatchGuard` records the keys it acquired and releases them on drop.
 
-`is_checkout_watched` reads `installed` under `routes`, before `slot.entry` is taken; `held_due_at(fact, entry, checkout_watched)` is pure. Uninstalled checkouts keep the 3s poll, which is also the fallback for a root that cannot be watched.
+`is_checkout_watched` checks for `WatchState::Installed` under `watches` before `slot.entry` is taken. `held_due_at(fact, entry, checkout_watched)` is pure. Uninstalled checkouts keep the 3s poll, which also covers roots that cannot be watched.
 
 ### `observe-fs`
 
 Loop: wait on the queue condvar for events, overflow or `wanted_changed`; take them and unlock the queue; route events (below); if `wanted_changed`, reconcile:
 
-1. Lock `routes`, compute wanted roots, unlock.
+1. Lock `watches`, compute wanted roots, unlock.
 2. Diff against installed roots; apply all adds and removes in one `paths_mut()` commit (always commit, even after a per-path error, or the stream stays stopped). A per-root `add` error marks that root failed.
-3. Lock `routes`; set `installed` per `Watch` (all its roots installed); collect failed `Sink::Paths` callbacks; unlock. Deliver `Err` to those callbacks.
-4. If the commit restarted the stream (anything added or removed): mark every installed checkout `dirty` with `hinted_due = Some(now)` and wake `observe-refresh`; send `""` (full rescan) to every installed `Sink::Paths`; `hint_transcript(None, true)`. Transcript roots also call `loopflow_harness::transcript::register_watched_root` here, after install, outside `routes`.
+3. Lock `watches` and update each `Watch` state. A watch is installed when all its roots are installed. Collect failed `Sink::Paths` callbacks and release the lock before delivering `Err`.
+4. If the commit restarted the stream, mark every installed checkout `dirty` with `hinted_due = Some(now)` and wake `observe-refresh`. Send `""` (full rescan) to every installed `Sink::Paths` and call `hint_transcripts(None, true)`. Call `loopflow_harness::transcript::register_watched_root` for roots newly installed, outside `watches`.
 
-A burst of registrations (Desktop reconnect opening twenty subscriptions) collapses into one commit and one rescan.
+Registrations queued before `observe-fs` takes the next batch share one commit and one rescan.
 
 ### Native callback and routing
 
 - Callback: drop access events; lock queue; if closed or overflowed return; at `FS_EVENT_QUEUE_CAPACITY = 4096` clear events and set `overflowed`; else push; notify; return.
-- Routing: lock `routes`, collect actions (path-callback arcs + paths, transcript actions deduplicated by cache, dirty checkouts deduplicated), unlock, then run them. Overflow or `need_rescan()` keeps today's full-rescan semantics: every `Sink::Paths` gets `Ok(vec![""])`, `invalidate_misses(None)` + `hint_transcript(None, true)`, and on macOS `mark_checkout_dirty(None)` per cache.
-- `hint_transcript`, `mark_checkout_dirty` and test `refresh_all` clone matching slots under `entries`, drop `entries`, then lock each `slot.entry` alone, and `notify_refresh()` once.
+- Routing locks `watches` to collect path callbacks, transcript actions and dirty checkout keys, then delivers them after releasing the lock. On overflow or `need_rescan()`, every `Sink::Paths` gets `Ok(vec![""])`, transcript misses are invalidated, and all watched checkouts are marked dirty.
+- `hint_transcripts`, `mark_checkouts_dirty` and test `refresh_all` clone matching slots under `entries`, release `entries`, lock each `slot.entry` alone, and call `notify_refresh()` once.
 
 ### Locks after the change
 
@@ -148,21 +147,16 @@ Kept: `Fact::Git` / `Fact::CheckoutFiles` 3s edit throttle and quiet parking on 
 
 - Pass 1 landed in `8fd48c203`. All 28 focused tests passed in the macOS network sandbox, including native checkout watch churn and one Git refresh per checkout in a batched restart.
 - Pass 2 landed in `9ce40f28d` (macOS CI) and `030323312d` (measurements). `observe::` runs in the network sandbox on macOS 15 and 26; all 38 routing tests, formatting, Ruff and actionlint passed. On macOS 26.7.4, two `server_idle.py target/debug/lf --seconds 12` runs recorded zero quiet spawns and store opens, and `quiet` reached 20 threads against the strict `< 20` limit in both (17–19 before the branch). A Git Trace2 probe opened and canceled one `task.get` subscription with 1, 4 and 8 other Task subscriptions open: one `git status --porcelain` per other checkout on open and again on close; quiet baselines ran none. Results under `target/loo-1136-*`; built with `LOOPFLOW_MIGRATION_ORDER="$PWD/target/loo-1136-migration-order.txt"` for base `10f43f1432`.
+- Pass 3 named the watch set `FsWatches` and raised the strict `quiet` and `file_edits` thread limits to `< 21` for `observe-fs`. All 24 `observe::` tests and 38 macOS routing tests passed. Both recorded benchmark runs passed all five phases when checked against the updated budgets. Include the extra `observe-fs` thread in the PR description.
 
 ### Concept review of the built watcher (`2206fd8f00`)
 
 - **f1 Every open/close re-reads every other checkout** (one FSEvents stream for all roots). Separate outcome; deferred below.
-- **f2 Idle benchmark fails its thread budget.** Fix here: Pass 3.
+- **f2 Idle benchmark fails its thread budget.** Addressed in Pass 3.
 - **f3 `Installed` stays true when events stop** (`observe-fs` stuck or panicked, or `notify` swallowed a stream-start failure). Dropped: none observed. Outcome sentence corrected above to say parked checkouts go quiet if `notify` hangs. A fix, if one is needed later: a slow re-read of parked checkouts, or marking every watch uninstalled when `observe-fs` exits.
 - **f4 A failed root is retried, with a restart, on every unrelated registration** (wanted never equals installed). Dropped: failing roots are rare; disappears with f1's per-root streams.
-- **f5 `FsWatchRoutes` holds watches, not routes.** Fix here: Pass 3.
+- **f5 Name the watch set for what it holds.** Addressed in Pass 3.
 - Noted, not acted on: bursts coalesce only while `observe-fs` is busy (no debounce), so a live Desktop reconnect may commit several times; the burst test holds the backend.
-
-### Pass 3: budget and naming (next)
-
-- `scripts/performance-budgets.json`: `server_idle.quiet.max_threads` and `server_idle.file_edits.max_threads` `20` → `21`; the PR description says the extra thread is `observe-fs`. Marked for review: passed over moving the work onto `observe-refresh`, which would delay Task files updates and turn hints behind slow `git`/`gh` (review question 2b).
-- `observe.rs`: rename `FsWatchRoutes` / `routes` / `"fs routes"` to `FsWatches` / `watches` / `"fs watches"` (fields, parameters, `expect` messages, `fs_tests.rs`); the inner map is already `.watches`, so name the struct for the set (`FsWatches { by_key }` or similar) rather than writing `watches.lock().watches`. Update the Design section's `routes` wording.
-- Check: `cargo test --offline -p loopflow-execution --lib observe::` in the network sandbox; no benchmark rerun needed (budget-only change).
 
 ## Deferred findings
 

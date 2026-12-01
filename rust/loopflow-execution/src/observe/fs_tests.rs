@@ -281,7 +281,7 @@ fn a_burst_commits_once_and_keeps_working_when_one_root_fails() {
 }
 
 #[test]
-fn a_blocked_listener_keeps_routes_free_and_overflow_rescans_once() {
+fn a_blocked_listener_keeps_watches_unlocked_and_overflow_rescans_once() {
     let repo = TestRepo::new();
     let metadata = repo.create_named_worktree("files");
     let (cache, control) = fake_cache();
@@ -290,9 +290,9 @@ fn a_blocked_listener_keeps_routes_free_and_overflow_rescans_once() {
     let index = paths.metadata.as_ref().unwrap().resolved.join("index");
     let (send, events) = mpsc::channel();
     let (resume, proceed) = mpsc::channel();
-    let routes = Arc::downgrade(&watcher.routes);
+    let watches = Arc::downgrade(&watcher.watches);
     let _guard = paths_watch(&cache, paths, move |event| {
-        assert!(routes.upgrade().unwrap().try_lock().is_ok());
+        assert!(watches.upgrade().unwrap().try_lock().is_ok());
         let blocked = event.as_ref().is_ok_and(|paths| paths == &[".git/index"]);
         let _ = send.send(event);
         if blocked {

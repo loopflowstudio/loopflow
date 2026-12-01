@@ -809,10 +809,10 @@ impl Cache {
                 .and_then(Option::as_ref)
                 .is_some_and(|watcher| {
                     watcher
-                        .routes
-                        .lock()
-                        .expect("fs routes")
                         .watches
+                        .lock()
+                        .expect("fs watches")
+                        .by_key
                         .get(&WatchKey::Checkout(checkout.to_path_buf()))
                         .is_some_and(|watch| watch.state == WatchState::Installed)
                 })
@@ -1153,14 +1153,14 @@ impl FsEventQueue {
 #[derive(Debug)]
 struct FsWatcher {
     queue: Arc<FsEventQueue>,
-    routes: Arc<Mutex<FsWatchRoutes>>,
+    watches: Arc<Mutex<FsWatches>>,
     // Accessed only in Drop. The mutex keeps Cache unwind-safe for its callers.
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 #[derive(Default, Debug)]
-struct FsWatchRoutes {
-    watches: HashMap<WatchKey, Watch>,
+struct FsWatches {
+    by_key: HashMap<WatchKey, Watch>,
     next_id: u64,
 }
 
@@ -1303,24 +1303,24 @@ impl FsWatcher {
         backend: impl FnOnce(Arc<FsEventQueue>) -> notify::Result<W> + Send + 'static,
     ) -> io::Result<Self> {
         let queue = Arc::new(FsEventQueue::default());
-        let routes = Arc::new(Mutex::new(FsWatchRoutes::default()));
+        let watches = Arc::new(Mutex::new(FsWatches::default()));
         let worker_queue = queue.clone();
-        let worker_routes = routes.clone();
+        let worker_watches = watches.clone();
         let worker = std::thread::Builder::new()
             .name("observe-fs".into())
             .spawn(move || {
                 let mut backend = backend(worker_queue.clone());
                 let mut installed = HashSet::new();
                 while let Some(batch) = worker_queue.wait() {
-                    route_fs_events(&worker_routes, &cache, batch.events, batch.overflowed);
+                    route_fs_events(&worker_watches, &cache, batch.events, batch.overflowed);
                     if batch.wanted_changed {
-                        reconcile_watches(&worker_routes, &cache, &mut backend, &mut installed);
+                        reconcile_watches(&worker_watches, &cache, &mut backend, &mut installed);
                     }
                 }
             })?;
         Ok(Self {
             queue,
-            routes,
+            watches,
             worker: Mutex::new(Some(worker)),
         })
     }
@@ -1328,16 +1328,16 @@ impl FsWatcher {
     fn register(
         &self,
         cache: &Arc<Cache>,
-        watches: impl IntoIterator<Item = Watch>,
+        registrations: impl IntoIterator<Item = Watch>,
     ) -> FsWatchGuard {
         let keys = {
-            let mut routes = self.routes.lock().expect("fs routes");
-            watches
+            let mut watches = self.watches.lock().expect("fs watches");
+            registrations
                 .into_iter()
                 .map(|watch| {
-                    let key = routes.next_id;
-                    routes.next_id += 1;
-                    routes.watches.insert(WatchKey::Registration(key), watch);
+                    let key = watches.next_id;
+                    watches.next_id += 1;
+                    watches.by_key.insert(WatchKey::Registration(key), watch);
                     WatchKey::Registration(key)
                 })
                 .collect::<Vec<_>>()
@@ -1354,14 +1354,14 @@ impl FsWatcher {
     fn acquire_checkouts(&self, cache: &Arc<Cache>, checkouts: HashSet<PathBuf>) -> FsWatchGuard {
         let mut keys = Vec::new();
         let missing = {
-            let mut routes = self.routes.lock().expect("fs routes");
+            let mut watches = self.watches.lock().expect("fs watches");
             let mut missing = Vec::new();
             for checkout in checkouts {
                 let key = WatchKey::Checkout(checkout);
                 if let Some(Watch {
                     sink: Sink::Checkout { holders },
                     ..
-                }) = routes.watches.get_mut(&key)
+                }) = watches.by_key.get_mut(&key)
                 {
                     *holders += 1;
                     keys.push(key);
@@ -1382,10 +1382,10 @@ impl FsWatcher {
             })
             .collect();
         if !prepared.is_empty() {
-            let mut routes = self.routes.lock().expect("fs routes");
+            let mut watches = self.watches.lock().expect("fs watches");
             for (key, paths) in prepared {
-                let watch = routes
-                    .watches
+                let watch = watches
+                    .by_key
                     .entry(key.clone())
                     .or_insert_with(|| Watch::new(paths, Sink::Checkout { holders: 0 }));
                 if let Sink::Checkout { holders } = &mut watch.sink {
@@ -1393,7 +1393,7 @@ impl FsWatcher {
                 }
                 keys.push(key);
             }
-            drop(routes);
+            drop(watches);
             self.queue.wanted_changed();
         }
         FsWatchGuard {
@@ -1404,20 +1404,20 @@ impl FsWatcher {
 
     fn unregister(&self, keys: &[WatchKey]) {
         let removed = {
-            let mut routes = self.routes.lock().expect("fs routes");
+            let mut watches = self.watches.lock().expect("fs watches");
             let mut removed = Vec::new();
             for key in keys {
                 if let Some(Watch {
                     sink: Sink::Checkout { holders },
                     ..
-                }) = routes.watches.get_mut(key)
+                }) = watches.by_key.get_mut(key)
                 {
                     *holders -= 1;
                     if *holders > 0 {
                         continue;
                     }
                 }
-                removed.extend(routes.watches.remove(key));
+                removed.extend(watches.by_key.remove(key));
             }
             removed
         };
@@ -1441,21 +1441,21 @@ impl Drop for FsWatcher {
 }
 
 fn reconcile_watches<W: Watcher>(
-    routes: &Mutex<FsWatchRoutes>,
+    watches: &Mutex<FsWatches>,
     cache: &Weak<Cache>,
     backend: &mut notify::Result<W>,
     installed: &mut HashSet<PathBuf>,
 ) {
-    let wanted: HashSet<_> = routes
+    let wanted: HashSet<_> = watches
         .lock()
-        .expect("fs routes")
-        .watches
+        .expect("fs watches")
+        .by_key
         .values()
         .flat_map(|watch| watch.paths.roots().cloned())
         .collect();
     if wanted == *installed {
         // A registration may share roots that already have a watch.
-        finish_watches(routes, cache, installed, &HashMap::new(), false);
+        finish_watches(watches, cache, installed, &HashMap::new(), false);
         return;
     }
 
@@ -1502,11 +1502,11 @@ fn reconcile_watches<W: Watcher>(
             false
         }
     };
-    finish_watches(routes, cache, installed, &failures, restarted);
+    finish_watches(watches, cache, installed, &failures, restarted);
 }
 
 fn finish_watches(
-    routes: &Mutex<FsWatchRoutes>,
+    watches: &Mutex<FsWatches>,
     cache: &Weak<Cache>,
     installed: &HashSet<PathBuf>,
     failures: &HashMap<PathBuf, String>,
@@ -1516,8 +1516,8 @@ fn finish_watches(
     let mut transcript_roots = Vec::new();
     let mut errors = Vec::new();
     {
-        let mut routes = routes.lock().expect("fs routes");
-        for (key, watch) in &mut routes.watches {
+        let mut watches = watches.lock().expect("fs watches");
+        for (key, watch) in &mut watches.by_key {
             let was_installed = watch.state == WatchState::Installed;
             if watch.paths.roots().all(|path| installed.contains(path)) {
                 watch.state = WatchState::Installed;
@@ -1627,7 +1627,7 @@ impl RoutedEvents {
 }
 
 fn route_fs_events(
-    routes: &Mutex<FsWatchRoutes>,
+    watches: &Mutex<FsWatches>,
     cache: &Weak<Cache>,
     events: Vec<notify::Result<notify::Event>>,
     overflowed: bool,
@@ -1643,8 +1643,8 @@ fn route_fs_events(
         overflowed || error.is_some() || events.iter().flatten().any(notify::Event::need_rescan);
     let mut routed = RoutedEvents::default();
     {
-        let routes = routes.lock().expect("fs routes");
-        for (key, watch) in &routes.watches {
+        let watches = watches.lock().expect("fs watches");
+        for (key, watch) in &watches.by_key {
             if rescan {
                 routed.rescan(key, &watch.sink, error.as_deref());
                 continue;

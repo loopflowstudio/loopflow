@@ -54,7 +54,7 @@ impl std::fmt::Debug for TaskFilesWatch {
 
 #[derive(Debug)]
 struct CheckoutWatch {
-    _watcher: crate::observe::CheckoutWatchGuard,
+    _watcher: crate::observe::FsWatchGuard,
     pending: Arc<Mutex<PendingPaths>>,
     ignore_failed: bool,
 }
@@ -95,7 +95,9 @@ impl TaskFilesWatch {
 
     /// The current reading. A changed checkout record replaces the watcher.
     pub fn reading(&mut self) -> Result<&TaskFilesRevision> {
-        self.follow_record()?;
+        if self.follow_record()? {
+            return Ok(&self.current);
+        }
         let Some(watching) = &mut self.watching else {
             return Ok(&self.current);
         };
@@ -119,7 +121,7 @@ impl TaskFilesWatch {
         Ok(&self.current)
     }
 
-    fn follow_record(&mut self) -> Result<()> {
+    fn follow_record(&mut self) -> Result<bool> {
         // The record names a checkout before Git makes it; its CheckoutReady
         // event is the next planning write, which reads it again.
         let checkout = self
@@ -128,7 +130,7 @@ impl TaskFilesWatch {
             .map(|checkout| checkout.worktree)
             .filter(|worktree| worktree.join(".git").exists());
         if checkout == self.current.checkout {
-            return Ok(());
+            return Ok(false);
         }
         self.watching = checkout
             .as_deref()
@@ -140,7 +142,7 @@ impl TaskFilesWatch {
             .and_then(|path| scan_scratch_pages(path).ok())
             .unwrap_or_default();
         self.current.checkout = checkout;
-        Ok(())
+        Ok(true)
     }
 
     fn watch(&self, checkout: &Path) -> Result<CheckoutWatch> {

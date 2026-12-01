@@ -170,9 +170,10 @@ jobs:
         with:
           key: macos-process-${{ matrix.os }}-${{ steps.rust-profiles.outputs.key }}
           save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
-      - name: Build the macOS process tests
+      - name: Build the macOS process and observation tests
         run: |
           /usr/bin/time -l cargo test -p loopflow --lib app_process_tests --no-run
+          /usr/bin/time -l cargo test -p loopflow-execution --lib observe:: --no-run
       - name: Test macOS installation process discovery
         run: uv run python scripts/test_network.py cargo test --offline -p loopflow --lib app_process_tests
       - name: Test native process identity
@@ -181,6 +182,9 @@ jobs:
       - name: Test Tailscale App Store and Standalone discovery
         run: |
           uv run python scripts/test_network.py cargo test --offline -p loopflow --lib server::mobile::tailscale::macos::
+      - name: Test filesystem observation during native watch changes
+        run: |
+          uv run python scripts/test_network.py cargo test --offline -p loopflow-execution --lib observe::
 
   loopflow-ui-test:
     if: inputs.loopflow-ui-test

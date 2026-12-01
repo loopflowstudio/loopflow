@@ -170,9 +170,10 @@ running. When the approved account returns, the saved QR address works again.
 Retries start after five seconds and back off to once every 30 seconds.
 
 Local server access and SSH Machines work independently of phone access.
-After a server restart, saved phone access opens as soon as the server has
-read its Machine identity. `lf server mobile --status` shows when that read
-is still pending.
+After a server restart, saved phone access and new setup both wait for the
+server to read its Machine identity. `lf server mobile --status` shows why
+the identity is unavailable, including any read error. Use
+`lf server mobile --off` to cancel pending setup.
 Without phone access enabled, the server listens only on the private Unix
 socket and loopback `127.0.0.1` (never on a non-loopback network interface).
 

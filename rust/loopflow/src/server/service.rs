@@ -135,53 +135,76 @@ pub(super) struct LocalAuthority {
 }
 
 /// Connections to this server and from it to other Machines.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct Clients {
     listed: Arc<Mutex<HashMap<String, ClientState>>>,
     peers: Arc<PeerPool>,
-    machine: watch::Sender<Option<Value>>,
-    hello: Arc<Notify>,
-    #[cfg(test)]
-    read_identity: Option<Arc<dyn Fn() -> Result<Value> + Send + Sync>>,
 }
 
-impl Default for Clients {
+/// The most recent successful Machine reading, refreshed outside greetings.
+#[derive(Clone)]
+pub(super) struct Identity {
+    held: watch::Sender<Result<Value, String>>,
+    asked: Arc<Notify>,
+}
+
+impl Default for Identity {
     fn default() -> Self {
         Self {
-            listed: Arc::default(),
-            peers: Arc::default(),
-            machine: watch::channel(None).0,
-            hello: Arc::default(),
-            #[cfg(test)]
-            read_identity: None,
+            held: watch::channel(Err("This Machine has not read its identity yet".into())).0,
+            asked: Arc::default(),
         }
     }
 }
 
-async fn keep_identity(clients: Clients) {
-    let mut warned = false;
-    loop {
-        #[cfg(test)]
-        let read_identity = clients.read_identity.clone();
-        let read = tokio::task::spawn_blocking(move || {
-            #[cfg(test)]
-            if let Some(read) = read_identity {
-                return read();
+impl Identity {
+    fn current(&self) -> Option<Value> {
+        self.asked.notify_one();
+        self.held.borrow().as_ref().ok().cloned()
+    }
+
+    pub(super) async fn known(&self) {
+        self.held
+            .subscribe()
+            .wait_for(Result::is_ok)
+            .await
+            .expect("this identity holds its sender");
+    }
+
+    pub(super) fn missing(&self) -> Option<String> {
+        self.held.borrow().as_ref().err().cloned()
+    }
+
+    pub(super) async fn keep(self, read: impl Fn() -> Result<Value> + Send + Sync + 'static) {
+        let read = Arc::new(read);
+        let mut warned = false;
+        loop {
+            let read = read.clone();
+            let result = tokio::task::spawn_blocking(move || read())
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|result| result);
+            match result {
+                Ok(machine) => {
+                    let _ = self.held.send_replace(Ok(machine));
+                    warned = false;
+                }
+                Err(error) => {
+                    self.held.send_if_modified(|held| {
+                        if held.is_ok() {
+                            return false;
+                        }
+                        *held = Err(format!("{error:#}"));
+                        true
+                    });
+                    if !warned {
+                        tracing::warn!(%error, "Machine identity unavailable");
+                        warned = true;
+                    }
+                }
             }
-            loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())
-        });
-        match read.await.map_err(anyhow::Error::from).and_then(|r| r) {
-            Ok(machine) => {
-                clients.machine.send_replace(Some(machine));
-                warned = false;
-            }
-            Err(error) if !warned => {
-                tracing::warn!(%error, "Machine identity unavailable");
-                warned = true;
-            }
-            Err(_) => {}
+            self.asked.notified().await;
         }
-        clients.hello.notified().await;
     }
 }
 
@@ -309,7 +332,12 @@ pub(super) async fn run() -> Result<()> {
     let instance: Arc<str> = uuid::Uuid::new_v4().to_string().into();
     let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     let clients = Clients::default();
-    tokio::spawn(keep_identity(clients.clone()));
+    let identity = Identity::default();
+    tokio::spawn(
+        identity
+            .clone()
+            .keep(|| loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())),
+    );
     let peers = clients.peers.clone();
     // One ticket store: a terminal or bulk connection on either carrier
     // redeems what a control connection on the same carrier requested.
@@ -344,7 +372,7 @@ pub(super) async fn run() -> Result<()> {
     let remote = super::remote::manage(
         super::mobile::configured(),
         remote_requests,
-        clients.machine.subscribe(),
+        identity.clone(),
         instance.clone(),
         executable_sha256.clone(),
         slots.clone(),
@@ -359,6 +387,7 @@ pub(super) async fn run() -> Result<()> {
             executable_sha256.clone(),
             slots.clone(),
             clients.clone(),
+            identity.clone(),
             tickets.clone(),
             subscriptions.clone(),
             terminals.clone(),
@@ -416,7 +445,7 @@ pub(super) async fn run() -> Result<()> {
             }
             Ok(())
         }
-        result = local(listener, instance, executable_sha256, slots, clients, local_authority, tickets.clone(), subscriptions, terminals, client_activity) => result,
+        result = local(listener, instance, executable_sha256, slots, clients, identity, local_authority, tickets.clone(), subscriptions, terminals, client_activity) => result,
     }
 }
 
@@ -559,6 +588,7 @@ async fn local(
     executable_sha256: Arc<String>,
     slots: Arc<Semaphore>,
     clients: Clients,
+    identity: Identity,
     local_authority: LocalAuthority,
     tickets: Arc<Tickets>,
     subscriptions: Arc<Subscriptions>,
@@ -592,6 +622,7 @@ async fn local(
         let instance = instance.clone();
         let executable_sha256 = executable_sha256.clone();
         let clients = clients.clone();
+        let identity = identity.clone();
         let local_authority = local_authority.clone();
         let tickets = tickets.clone();
         let subscriptions = subscriptions.clone();
@@ -605,6 +636,7 @@ async fn local(
                 &instance,
                 &executable_sha256,
                 &clients,
+                &identity,
                 Some(local_authority),
                 terminals.clone(),
                 tickets,
@@ -627,6 +659,7 @@ pub(super) async fn connection(
     instance: &str,
     executable_sha256: &str,
     clients: &Clients,
+    identity: &Identity,
     local_authority: Option<LocalAuthority>,
     terminals: Option<Arc<Registry>>,
     tickets: Arc<Tickets>,
@@ -656,6 +689,7 @@ pub(super) async fn connection(
         instance,
         executable_sha256,
         clients,
+        identity,
         slots,
     )
     .await?
@@ -707,6 +741,7 @@ pub(super) async fn welcome<C: Carrier>(
     instance: &str,
     executable_sha256: &str,
     clients: &Clients,
+    identity: &Identity,
     slots: &Arc<Semaphore>,
 ) -> Result<Greeting> {
     let hello = match serde_json::from_str::<ClientMessage>(line) {
@@ -778,10 +813,8 @@ pub(super) async fn welcome<C: Carrier>(
         .await?;
         return Ok(Greeting::Ended);
     };
-    // A Machine registry that is unavailable or uninitialized leaves `machine`
-    // null; file settings stay reachable through the same connection.
-    clients.hello.notify_one();
-    let machine = clients.machine.borrow().clone();
+    // The welcome carries null until the first successful Machine read.
+    let machine = identity.current();
     let id = uuid::Uuid::new_v4().to_string();
     send(
         carrier,
@@ -2598,7 +2631,7 @@ mod tests {
     use std::sync::{Arc, LazyLock, Mutex};
     use std::time::Duration;
 
-    use super::{connection, deliver_or_spill, local, Clients};
+    use super::{connection, deliver_or_spill, local, Clients, Identity};
     use crate::lf::commands::read::Read;
     use crate::server::subscriptions::Subscriptions;
     use crate::server::ticket::{Admission, Purpose, Tickets};
@@ -2661,6 +2694,7 @@ mod tests {
         ) -> Self {
             Self::connect_counted(
                 clients,
+                &Identity::default(),
                 tickets,
                 subscriptions,
                 &Arc::new(Semaphore::new(MAX_CONNECTIONS)),
@@ -2671,6 +2705,7 @@ mod tests {
         /// server's connections share.
         fn connect_counted(
             clients: &Clients,
+            identity: &Identity,
             tickets: Arc<Tickets>,
             subscriptions: &Arc<Subscriptions>,
             slots: &Arc<Semaphore>,
@@ -2678,12 +2713,14 @@ mod tests {
             let (subscriptions, slots) = (subscriptions.clone(), slots.clone());
             let (client, server) = UnixStream::pair().unwrap();
             let clients = clients.clone();
+            let identity = identity.clone();
             let server = tokio::spawn(async move {
                 connection(
                     server,
                     "incarnation",
                     "fixture",
                     &clients,
+                    &identity,
                     None,
                     None,
                     tickets,
@@ -2893,6 +2930,7 @@ mod tests {
             Arc::new("fixture".into()),
             Arc::new(Semaphore::new(MAX_CONNECTIONS)),
             Clients::default(),
+            Identity::default(),
             super::LocalAuthority {
                 remote: remote_control,
                 loopback: Ok(loopback_handle),
@@ -3204,11 +3242,17 @@ mod tests {
             // admits clients, and a client still gets in.
             let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
             let subscriptions = Arc::new(Subscriptions::default());
+            let identity = Identity::default();
             let mut bridges = Vec::new();
             for _ in 0..MAX_CONNECTIONS + 8 {
                 let ticket = tickets.issue(Admission::Local, Purpose::Terminal(terminal.clone()));
-                let mut bridge =
-                    Client::connect_counted(&clients, tickets.clone(), &subscriptions, &slots);
+                let mut bridge = Client::connect_counted(
+                    &clients,
+                    &identity,
+                    tickets.clone(),
+                    &subscriptions,
+                    &slots,
+                );
                 let entrance = tokio::spawn({
                     let listener = listener.clone();
                     async move { entrance_answers(&listener, "hosted").await }
@@ -3220,8 +3264,13 @@ mod tests {
                 ));
                 bridges.push((bridge, entrance.await.unwrap()));
             }
-            let mut desktop =
-                Client::connect_counted(&clients, tickets.clone(), &subscriptions, &slots);
+            let mut desktop = Client::connect_counted(
+                &clients,
+                &identity,
+                tickets.clone(),
+                &subscriptions,
+                &slots,
+            );
             assert!(matches!(
                 desktop.hello(REVISION, REVISION).await,
                 ServerMessage::Welcome(_)
@@ -3332,26 +3381,26 @@ mod tests {
         let (release, blocked) = std::sync::mpsc::channel::<()>();
         let pause = Mutex::new(Some((started, blocked)));
         let reads = Arc::new(AtomicUsize::new(0));
-        let clients = Clients {
-            read_identity: Some(Arc::new({
-                let reads = reads.clone();
-                let machine = machine.clone();
-                move || {
-                    reads.fetch_add(1, Ordering::Relaxed);
-                    if let Some((started, blocked)) = pause.lock().unwrap().take() {
-                        started.send(()).unwrap();
-                        blocked.recv()?;
-                    }
-                    Ok(machine.clone())
+        let clients = Clients::default();
+        let identity = Identity::default();
+        let refresh = tokio::spawn(identity.clone().keep({
+            let reads = reads.clone();
+            let machine = machine.clone();
+            move || {
+                reads.fetch_add(1, Ordering::Relaxed);
+                if let Some((started, blocked)) = pause.lock().unwrap().take() {
+                    started.send(()).unwrap();
+                    blocked.recv()?;
                 }
-            })),
-            ..Clients::default()
-        };
-        let refresh = tokio::spawn(super::keep_identity(clients.clone()));
+                Ok(machine.clone())
+            }
+        }));
         let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
         let tickets = Arc::new(Tickets::default());
         let subscriptions = Arc::new(Subscriptions::default());
-        let connect = || Client::connect_counted(&clients, tickets.clone(), &subscriptions, &slots);
+        let connect = || {
+            Client::connect_counted(&clients, &identity, tickets.clone(), &subscriptions, &slots)
+        };
 
         tokio::time::timeout(Duration::from_secs(5), async {
             reading.await.unwrap();
@@ -3374,12 +3423,7 @@ mod tests {
             assert_eq!(reads.load(Ordering::Relaxed), 1);
 
             release.send(()).unwrap();
-            clients
-                .machine
-                .subscribe()
-                .wait_for(Option::is_some)
-                .await
-                .unwrap();
+            identity.known().await;
             let mut client = connect();
             let ServerMessage::Welcome(welcome) = client.hello(REVISION, REVISION).await else {
                 panic!("expected welcome after identity recovered");
@@ -3423,6 +3467,7 @@ mod tests {
                     "instance",
                     "fixture",
                     &clients,
+                    &Identity::default(),
                     None,
                     None,
                     Arc::new(Tickets::default()),
@@ -3532,6 +3577,7 @@ mod tests {
                 "incarnation",
                 "fixture",
                 &Clients::default(),
+                &Identity::default(),
                 None,
                 None,
                 Default::default(),
@@ -4415,10 +4461,17 @@ mod tests {
         with_empty_home(async {
             let lifecycle = async {
                 let clients = Clients::default();
+                let identity = Identity::default();
                 let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
                 let subscriptions = Arc::new(Subscriptions::default());
                 let connect = || {
-                    Client::connect_counted(&clients, Default::default(), &subscriptions, &slots)
+                    Client::connect_counted(
+                        &clients,
+                        &identity,
+                        Default::default(),
+                        &subscriptions,
+                        &slots,
+                    )
                 };
                 let sender = Sender {
                     repository: RepositoryId::new(),

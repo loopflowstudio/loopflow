@@ -7,17 +7,16 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::mobile::{Configuration, Status, Tailscale};
-use super::service::{self, Clients, Greeting, Messages};
+use super::service::{self, Clients, Greeting, Identity, Messages};
 use super::subscriptions::Subscriptions;
 use super::ticket::{Admission, Tickets};
 use super::wire::MAX_BULK;
 use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use loopflow_execution::transport::registry::Registry;
-use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::{mpsc, oneshot, watch, Semaphore};
+use tokio::sync::{mpsc, oneshot, Semaphore};
 use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::tungstenite::{
@@ -30,7 +29,6 @@ use tokio_tungstenite::{accept_hdr_async_with_config, WebSocketStream};
 
 /// Owner bytes copied per binary frame; a bound on buffering, not a protocol limit.
 const CHUNK: usize = 64 * 1024;
-const IDENTITY_PENDING: &str = "This Machine has not read its identity yet";
 
 #[derive(Debug)]
 pub(super) enum Control {
@@ -47,7 +45,7 @@ pub(super) enum Control {
 pub(super) async fn manage(
     initial: Result<Option<Configuration>>,
     mut requests: mpsc::Receiver<Control>,
-    identity: watch::Receiver<Option<Value>>,
+    identity: Identity,
     instance: Arc<str>,
     executable: Arc<String>,
     slots: Arc<Semaphore>,
@@ -73,7 +71,7 @@ pub(super) async fn manage(
     let mut setup: Option<oneshot::Sender<Result<Option<Configuration>, String>>> = None;
     let mut retry = Duration::from_secs(5);
     if let Some(saved) = status.configuration.as_ref().filter(|c| c.enabled) {
-        bindings.spawn(restore(saved.clone(), identity.clone(), Duration::ZERO));
+        bindings.spawn(bind(identity.clone(), saved.clone(), false, Duration::ZERO));
     }
 
     loop {
@@ -83,18 +81,14 @@ pub(super) async fn manage(
                 let (requested, reply) = match request {
                     Control::Status { reply } => {
                         let mut reading = status.clone();
-                        if reading.configuration.as_ref().is_some_and(|c| c.enabled) && identity.borrow().is_none() {
-                            reading.error = Some(IDENTITY_PENDING.into());
+                        if setup.is_some() || reading.configuration.as_ref().is_some_and(|c| c.enabled) {
+                            reading.error = identity.missing().or(reading.error);
                         }
                         let _ = reply.send(reading);
                         continue;
                     }
                     Control::Configure { configuration, reply } => (configuration, reply),
                 };
-                if requested.is_some() && identity.borrow().is_none() {
-                    let _ = reply.send(Err(IDENTITY_PENDING.into()));
-                    continue;
-                }
                 if status.ready && requested.as_ref().zip(status.configuration.as_ref())
                     .is_some_and(|(requested, current)| requested.owner == current.owner && requested.endpoint == current.endpoint) {
                     let _ = reply.send(Ok(status.configuration.clone()));
@@ -118,7 +112,7 @@ pub(super) async fn manage(
                     }
                 }
                 if let Some(config) = requested {
-                    bindings.spawn(bind(config, true));
+                    bindings.spawn(bind(identity.clone(), config, true, Duration::ZERO));
                     setup = Some(reply);
                 } else {
                     let _ = reply.send(Ok(None));
@@ -160,6 +154,7 @@ pub(super) async fn manage(
                     executable.clone(),
                     slots.clone(),
                     clients.clone(),
+                    identity.clone(),
                     tickets.clone(),
                     subscriptions.clone(),
                     terminals.clone(),
@@ -176,25 +171,13 @@ pub(super) async fn manage(
                     if status.error.as_ref() != Some(&message) {
                         tracing::warn!(%error, "Mobile listener unavailable; retrying the saved approval");
                     }
-                    bindings.spawn(restore(saved.clone(), identity.clone(), retry));
+                    bindings.spawn(bind(identity.clone(), saved.clone(), false, retry));
                     retry = (2 * retry).min(Duration::from_secs(30));
                 }
                 status.error = Some(message);
             }
         }
     }
-}
-
-async fn restore(
-    saved: Configuration,
-    mut identity: watch::Receiver<Option<Value>>,
-    delay: Duration,
-) -> Result<Listener> {
-    identity.wait_for(Option::is_some).await?;
-    if !delay.is_zero() {
-        tokio::time::sleep(delay).await;
-    }
-    bind(saved, false).await
 }
 
 struct Listener {
@@ -204,7 +187,16 @@ struct Listener {
     tls: TlsAcceptor,
 }
 
-async fn bind(mut config: Configuration, allow_port_change: bool) -> Result<Listener> {
+async fn bind(
+    identity: Identity,
+    mut config: Configuration,
+    allow_port_change: bool,
+    delay: Duration,
+) -> Result<Listener> {
+    identity.known().await;
+    if !delay.is_zero() {
+        tokio::time::sleep(delay).await;
+    }
     let (host, observed) = Tailscale::discover().await?;
     observed.verify(&config)?;
     let tls = host.certificate(&observed.dns).await?;
@@ -273,6 +265,7 @@ async fn run(
     executable: Arc<String>,
     slots: Arc<Semaphore>,
     clients: Clients,
+    identity: Identity,
     tickets: Arc<Tickets>,
     subscriptions: Arc<Subscriptions>,
     terminals: Option<Arc<Registry>>,
@@ -309,6 +302,7 @@ async fn run(
         let slots = slots.clone();
         let subscriptions = subscriptions.clone();
         let terminals = terminals.clone();
+        let identity = identity.clone();
         let (host, owner, tls, instance, executable, clients, tickets) = (
             bound.host.clone(),
             bound.config.owner.clone(),
@@ -329,6 +323,7 @@ async fn run(
                     &instance,
                     &executable,
                     &clients,
+                    &identity,
                     tickets,
                     terminals,
                     &slots,
@@ -363,6 +358,7 @@ async fn connection<S>(
     instance: &str,
     executable: &str,
     clients: &Clients,
+    identity: &Identity,
     tickets: Arc<Tickets>,
     terminals: Option<Arc<Registry>>,
     slots: &Arc<Semaphore>,
@@ -404,8 +400,16 @@ where
         .await
         .context("no message within five seconds")?
         .context("closed before its first message")??;
-    let ended = match service::welcome(&mut messages, &first, instance, executable, clients, slots)
-        .await?
+    let ended = match service::welcome(
+        &mut messages,
+        &first,
+        instance,
+        executable,
+        clients,
+        identity,
+        slots,
+    )
+    .await?
     {
         Greeting::Ended => Ok(()),
         Greeting::Ticket(ticket) if ticket_path => {
@@ -503,7 +507,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::{bridge, connection};
-    use crate::server::service::Clients;
+    use crate::server::service::{Clients, Identity};
     use crate::server::ticket::{Admission, Purpose, Tickets};
     use crate::server::wire::{
         ClientIdentity, ClientMessage, Hello, Operation, ServerMessage, ServerOperation,
@@ -561,10 +565,19 @@ mod tests {
 
     #[test]
     fn saved_phone_access_opens_when_the_machine_reads_its_identity() {
+        phone_access_waits_for_identity(true);
+    }
+
+    #[test]
+    fn explicit_phone_access_waits_for_identity_and_off_supersedes_it() {
+        phone_access_waits_for_identity(false);
+    }
+
+    fn phone_access_waits_for_identity(saved: bool) {
         use crate::server::mobile::localapi_fixture::{approval, status, Daemon};
         use loopflow_execution::config::environment::EnvVarGuard;
         use serde_json::json;
-        use tokio::sync::{mpsc, oneshot, watch, Semaphore};
+        use tokio::sync::{mpsc, oneshot, Semaphore};
         use tokio::time::timeout;
 
         let _env = loopflow_test_support::env_lock().lock().unwrap();
@@ -583,18 +596,26 @@ mod tests {
                 certificate.cert.pem()
             ),
         );
-        let saved = approval(0);
+        let config = approval(0);
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
         runtime.block_on(async {
-            let (identity, held) = watch::channel(None);
+            let identity = Identity::default();
+            let (release, blocked) = std::sync::mpsc::channel::<()>();
+            let blocked = std::sync::Mutex::new(Some(blocked));
+            let keeper = tokio::spawn(identity.clone().keep(move || {
+                if let Some(blocked) = blocked.lock().unwrap().take() {
+                    blocked.recv()?;
+                }
+                Ok(json!({"id":"home_fixture"}))
+            }));
             let (requests, received) = mpsc::channel(4);
             let manager = tokio::spawn(super::manage(
-                Ok(Some(saved.clone())),
+                Ok(saved.then(|| config.clone())),
                 received,
-                held,
+                identity.clone(),
                 Arc::from("instance"),
                 Arc::new("executable".to_owned()),
                 Arc::new(Semaphore::new(crate::server::wire::MAX_CONNECTIONS)),
@@ -603,46 +624,86 @@ mod tests {
                 Default::default(),
                 None,
             ));
+            let configure = {
+                let requests = &requests;
+                move |configuration| async move {
+                    let (reply, answer) = oneshot::channel();
+                    requests
+                        .send(super::Control::Configure {
+                            configuration,
+                            reply,
+                        })
+                        .await
+                        .unwrap();
+                    answer
+                }
+            };
             timeout(Duration::from_secs(5), async {
+                let answer = if saved {
+                    None
+                } else {
+                    let mut cancelled = configure(Some(config.clone())).await;
+                    let pending = mobile_status(&requests).await;
+                    assert!(!pending.ready);
+                    assert_eq!(
+                        pending.error.as_deref(),
+                        Some("This Machine has not read its identity yet")
+                    );
+                    assert!(matches!(
+                        cancelled.try_recv(),
+                        Err(oneshot::error::TryRecvError::Empty)
+                    ));
+                    assert!(configure(None).await.await.unwrap().unwrap().is_none());
+                    assert!(cancelled.await.unwrap().unwrap_err().contains("superseded"));
+                    let off = mobile_status(&requests).await;
+                    assert!(!off.ready);
+                    assert!(off.configuration.is_none());
+                    assert!(off.error.is_none());
+
+                    Some(configure(Some(config.clone())).await)
+                };
                 let pending = mobile_status(&requests).await;
                 assert!(!pending.ready);
-                assert_eq!(pending.error.as_deref(), Some(super::IDENTITY_PENDING));
-                let (reply, answer) = oneshot::channel();
-                requests
-                    .send(super::Control::Configure {
-                        configuration: Some(saved.clone()),
-                        reply,
-                    })
-                    .await
-                    .unwrap();
-                assert_eq!(answer.await.unwrap().unwrap_err(), super::IDENTITY_PENDING);
                 assert_eq!(
-                    mobile_status(&requests)
-                        .await
-                        .configuration
-                        .unwrap()
-                        .endpoint,
-                    saved.endpoint
+                    pending.error.as_deref(),
+                    Some("This Machine has not read its identity yet")
+                );
+                assert_eq!(
+                    pending.configuration.as_ref().map(|c| c.endpoint.as_str()),
+                    saved.then_some(config.endpoint.as_str())
                 );
 
-                identity.send_replace(Some(json!({"id":"home_fixture"})));
-                loop {
+                release.send(()).unwrap();
+                let current = if let Some(answer) = answer {
+                    let enabled = answer.await.unwrap().unwrap().unwrap();
                     let current = mobile_status(&requests).await;
-                    if current.ready {
-                        assert!(current.error.is_none());
-                        let port = current.configuration.unwrap().port().unwrap();
-                        tokio::net::TcpStream::connect(("127.0.0.1", port))
-                            .await
-                            .unwrap();
-                        break;
+                    assert!(current.ready);
+                    assert_eq!(
+                        current.configuration.as_ref().map(|c| c.endpoint.as_str()),
+                        Some(enabled.endpoint.as_str())
+                    );
+                    current
+                } else {
+                    loop {
+                        let current = mobile_status(&requests).await;
+                        if current.ready {
+                            break current;
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
                     }
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
+                };
+                assert!(current.error.is_none());
+                let port = current.configuration.unwrap().port().unwrap();
+                tokio::net::TcpStream::connect(("127.0.0.1", port))
+                    .await
+                    .unwrap();
             })
             .await
-            .expect("saved phone access should open after identity arrives");
+            .expect("phone access should open after identity arrives");
             drop(requests);
             manager.await.unwrap().unwrap();
+            keeper.abort();
+            assert!(keeper.await.unwrap_err().is_cancelled());
         });
     }
 
@@ -669,11 +730,15 @@ mod tests {
             .build()
             .unwrap()
             .block_on(async {
+                let identity = Identity::default();
+                let keeper =
+                    tokio::spawn(identity.clone().keep(|| Ok(json!({"id":"home_fixture"}))));
+                identity.known().await;
                 let (requests, received) = mpsc::channel(4);
                 let manager = tokio::spawn(super::manage(
                     configured(),
                     received,
-                    tokio::sync::watch::channel(Some(json!({"id":"home_fixture"}))).1,
+                    identity,
                     Arc::from("instance"),
                     Arc::new("executable".to_owned()),
                     Arc::new(tokio::sync::Semaphore::new(
@@ -750,6 +815,8 @@ mod tests {
                 manager.await.unwrap().unwrap();
                 server.abort();
                 assert!(server.await.unwrap_err().is_cancelled());
+                keeper.abort();
+                assert!(keeper.await.unwrap_err().is_cancelled());
             });
     }
 
@@ -826,6 +893,7 @@ mod tests {
                 "test-instance",
                 "test-executable",
                 &Clients::default(),
+                &Identity::default(),
                 tickets,
                 None,
                 &Arc::new(tokio::sync::Semaphore::new(

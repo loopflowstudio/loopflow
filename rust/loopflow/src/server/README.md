@@ -791,11 +791,12 @@ bytes and a control failure never closes a bridged terminal. Follow
 The [attachment contract above](#terminal-attachment) applies over the remote
 carrier (`lf server mobile`), with these transport differences.
 
-Saved phone access opens once the server has read its Machine identity.
-Until then `lf server mobile --status` reports “This Machine has not read its
-identity yet”, and an explicit enable returns the same error. The phone closes
-a control link if its welcome lacks the paired Machine's ID. The next request
-opens a fresh link.
+Saved phone access and explicit setup wait for the first successful Machine
+identity read. While either is waiting, `lf server mobile --status` reports
+“This Machine has not read its identity yet” or the latest read error.
+`lf server mobile --off` cancels pending setup. The phone closes a control
+link if its welcome lacks the paired Machine's ID. The next request opens
+a fresh link.
 
 Connect to the host's `/v1/machine` WebSocket, complete
 [`hello`/`welcome`](#local-protocol), and request `session.attach`

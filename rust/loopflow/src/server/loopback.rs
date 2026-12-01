@@ -35,7 +35,7 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::WebSocketStream;
 
-use super::service::{self, Clients, Greeting, Messages};
+use super::service::{self, Clients, Greeting, Identity, Messages};
 use super::subscriptions::Subscriptions;
 use super::ticket::{Admission, Tickets};
 use super::wire::MAX_BULK;
@@ -154,6 +154,7 @@ impl Loopback {
         executable: Arc<String>,
         slots: Arc<Semaphore>,
         clients: Clients,
+        identity: Identity,
         tickets: Arc<Tickets>,
         subscriptions: Arc<Subscriptions>,
         terminals: Option<Arc<Registry>>,
@@ -164,6 +165,7 @@ impl Loopback {
             executable,
             slots,
             clients,
+            identity,
             tickets,
             subscriptions,
             terminals,
@@ -210,6 +212,7 @@ struct State {
     executable: Arc<String>,
     slots: Arc<Semaphore>,
     clients: Clients,
+    identity: Identity,
     tickets: Arc<Tickets>,
     subscriptions: Arc<Subscriptions>,
     terminals: Option<Arc<Registry>>,
@@ -335,6 +338,7 @@ where
         &state.instance,
         &state.executable,
         &state.clients,
+        &state.identity,
         &state.slots,
     )
     .await?
@@ -603,6 +607,7 @@ mod tests {
                 Arc::new("test-executable".into()),
                 Arc::new(Semaphore::new(MAX_CONNECTIONS)),
                 Clients::default(),
+                Default::default(),
                 Arc::new(Tickets::default()),
                 Arc::new(Subscriptions::default()),
                 None,

@@ -15,7 +15,7 @@ use tokio::net::UnixListener;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use super::{connection, Clients, Tickets};
+use super::{connection, Clients, Identity, Tickets};
 use crate::server::subscriptions::Subscriptions;
 use crate::server::wire::MAX_CONNECTIONS;
 use loopflow_execution::performance::subscription_measurement as meter;
@@ -256,6 +256,7 @@ fn subscription_server() {
     let serving = runtime.spawn(async move {
         let listener = UnixListener::bind(path).unwrap();
         let clients = Clients::default();
+        let identity = Identity::default();
         let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
         let tickets = Arc::new(Tickets::default());
         let subscriptions = Arc::new(Subscriptions::default());
@@ -266,11 +267,12 @@ fn subscription_server() {
                 socket = listener.accept() => {
                     let (socket, _) = socket.unwrap();
                     let clients = clients.clone();
+                    let identity = identity.clone();
                     let slots = slots.clone();
                     let tickets = tickets.clone();
                     let subscriptions = subscriptions.clone();
                     connections.spawn(async move {
-                        connection(socket, "subscription-fixture", "frozen-by-runner", &clients, None, None, tickets, &slots, &subscriptions).await
+                        connection(socket, "subscription-fixture", "frozen-by-runner", &clients, &identity, None, None, tickets, &slots, &subscriptions).await
                     });
                 }
                 Some(result) = connections.join_next(), if !connections.is_empty() => { result.unwrap().unwrap(); }

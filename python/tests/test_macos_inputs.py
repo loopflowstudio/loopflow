@@ -105,7 +105,7 @@ def test_tailscale_discovery_runs_the_native_fixtures() -> None:
     assert MACOS_PROCESS_TEST in _jobs("rust/loopflow/src/server/mobile/tailscale/macos.rs")
 
 
-@pytest.mark.parametrize("source", ["observe.rs", "observe/fs_tests.rs"])
+@pytest.mark.parametrize("source", ["observe.rs", "observe/fs.rs", "observe/fs/tests.rs"])
 def test_filesystem_observation_runs_the_native_fixtures(source: str) -> None:
     path = f"rust/loopflow-execution/src/{source}"
     root = Path(__file__).resolve().parents[2]

@@ -23,7 +23,7 @@ Expected: exit 0, including:
 
 ## Source of truth
 
-`rust/loopflow-execution/src/observe.rs`:
+`rust/loopflow-execution/src/observe/fs.rs` owns filesystem watches. `observe.rs` owns held facts and refresh scheduling.
 
 - `FsWatches` (behind `watches`, a leaf mutex) stores wanted watches by `WatchKey`. Checkout holders share a `Watch`; each transcript or Task files registration has its own. Each `Watch` records its installation state.
 - `observe-fs` is the only thread that calls the OS backend (`notify::Watcher`, `notify::RecommendedWatcher` in production). It owns the backend and installed-root set outright.
@@ -109,8 +109,8 @@ The OS backend is called only by `observe-fs` with no lock held.
 
 ## Affected surfaces
 
-- `rust/loopflow-execution/src/observe.rs` — the change and its tests.
-- `rust/loopflow-execution/src/ops/task/workspace.rs` (`TaskFilesWatch` via `watch_checkout_paths`) — signature unchanged; install errors now arrive through the callback.
+- `rust/loopflow-execution/src/observe.rs` — cache integration. The worker and its regression tests live under `observe/fs.rs` and `observe/fs/tests.rs`.
+- `rust/loopflow-execution/src/ops/task/workspace.rs` (`TaskFilesWatch` via `watch_checkout_paths`) receives install errors through the callback.
 - `rust/loopflow-execution/src/transcript/watch.rs` — signature unchanged; `TURN_HINTED` / `TURN_RECONCILE` and miss invalidation kept.
 - `.github/workflows/macos.yml`, `.github/CI.md`, `python/tests/test_macos_inputs.py` — macOS coverage.
 

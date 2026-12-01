@@ -10,3 +10,4 @@ Implementation choices:
 
 4. Reuse `notify::Watcher` and `PathsMut` for the native backend and the test double; each worker serves one cache and carries one weak cache reference.
 5. Construct the native watcher on `observe-fs` too; a backend startup error follows the asynchronous install error path. Failure to spawn the worker still returns immediately.
+6. The worker lives in `observe/fs.rs`. Guards refer directly to their watcher, and transcript events share one set of hints per batch. The existing transcript guard name remains public.

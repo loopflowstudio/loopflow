@@ -10,12 +10,16 @@ use loopflow_harness::{transcript, HarnessKind};
 use loopflow_test_support::TestRepo;
 use notify::{event::CreateKind, Event, EventHandler, EventKind, PathsMut, RecursiveMode, Watcher};
 
-#[cfg(target_os = "macos")]
-use super::{derived, git, read_to_string, thread_spawns, Dependencies, Derived, SharedSlot};
 use super::{
-    transcript_turn, watch_checkout_paths, Cache, FsWatchGuard, FsWatcher, Sink, Watch, WatchPaths,
-    FS_EVENT_QUEUE_CAPACITY, PROCESS_CACHE, TURN_HINTED,
+    watch_checkout_paths, Cache, FsWatchGuard, FsWatcher, Sink, Watch, WatchPaths,
+    FS_EVENT_QUEUE_CAPACITY,
 };
+#[cfg(target_os = "macos")]
+use crate::observe::{
+    derived, git, read_to_string, thread_spawns, Dependencies, Derived, SharedSlot,
+};
+
+use crate::observe::{transcript_turn, PROCESS_CACHE, TURN_HINTED};
 
 const WAIT: Duration = Duration::from_secs(8);
 
@@ -156,15 +160,12 @@ fn settle_checkout(cache: &Cache, checkout: &Path, slot: &SharedSlot, checked_be
 fn paths_watch(
     cache: &Arc<Cache>,
     paths: WatchPaths,
-    changed: impl FnMut(notify::Result<Vec<String>>) + Send + 'static,
+    changed: impl Fn(notify::Result<Vec<String>>) + Send + Sync + 'static,
 ) -> FsWatchGuard {
-    cache.fs_watcher().unwrap().register(
-        cache,
-        [Watch::new(
-            paths,
-            Sink::Paths(Arc::new(Mutex::new(changed))),
-        )],
-    )
+    cache
+        .fs_watcher()
+        .unwrap()
+        .register([Watch::new(paths, Sink::Paths(Arc::new(changed)))])
 }
 
 fn create(path: PathBuf) -> notify::Result<Event> {
@@ -198,9 +199,9 @@ fn blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive() {
             // A duplicate Hold only changes the reference count. B comes and goes
             // while C remains wanted, all before the backend returns from A.
             let watcher = cache.fs_watcher().unwrap();
-            let duplicate = watcher.acquire_checkouts(&cache, HashSet::from([a.clone()]));
+            let duplicate = watcher.acquire_checkouts(HashSet::from([a.clone()]));
             let held_c = hold_git(&cache, &c);
-            let transient = watcher.acquire_checkouts(&cache, HashSet::from([b]));
+            let transient = watcher.acquire_checkouts(HashSet::from([b]));
             drop(transient);
             drop(duplicate);
             assert!(!cache.is_checkout_watched(&a));
@@ -220,7 +221,7 @@ fn blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive() {
         HashSet::from([a.path().canonicalize().unwrap()])
     );
     worker.join().unwrap();
-    let ((slot_c, _keep_c), observed) =
+    let ((slot_c, keep_c), observed) =
         progress.expect("watch operations and reads must not await the OS");
     assert!(observed.starts_with("ref: "));
     control.applying.recv_timeout(WAIT).unwrap();
@@ -238,6 +239,12 @@ fn blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive() {
     cache.refresh_due_at(after + Duration::from_secs(4));
     assert_eq!(slot.entry.lock().unwrap().checked, after);
     assert_eq!(thread_spawns() - before, 2, "one refresh per checkout");
+
+    drop(keep_c);
+    assert_eq!(
+        control.finish_batch().removed,
+        HashSet::from([c.path().canonicalize().unwrap()])
+    );
 }
 
 #[test]
@@ -274,7 +281,7 @@ printf '%s/.git\n' "$checkout"
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "observe::fs_tests::an_unpreparable_checkout_is_refused_before_registration",
+            "observe::fs::tests::an_unpreparable_checkout_is_refused_before_registration",
         ])
         .env(CHECKOUT, &checkout)
         .env("PATH", format!("{}:{path}", directory.path().display()))
@@ -344,13 +351,14 @@ fn a_blocked_listener_keeps_watches_unlocked_and_overflow_rescans_once() {
     let index = paths.metadata.as_ref().unwrap().resolved.join("index");
     let (send, events) = mpsc::channel();
     let (resume, proceed) = mpsc::channel();
+    let proceed = Mutex::new(proceed);
     let watches = Arc::downgrade(&watcher.watches);
     let _guard = paths_watch(&cache, paths, move |event| {
         assert!(watches.upgrade().unwrap().try_lock().is_ok());
         let blocked = event.as_ref().is_ok_and(|paths| paths == &[".git/index"]);
         let _ = send.send(event);
         if blocked {
-            let _ = proceed.recv_timeout(WAIT);
+            let _ = proceed.lock().unwrap().recv_timeout(WAIT);
         }
     });
     control.applying.recv_timeout(WAIT).unwrap();
@@ -383,21 +391,18 @@ fn a_transcript_create_hints_the_turn_and_invalidates_cached_misses() {
     let (cache, control) = fake_cache();
     let (send, events) = mpsc::channel();
     let watcher = cache.fs_watcher().unwrap();
-    let _guard = watcher.register(
-        &cache,
-        [
-            Watch::new(
-                WatchPaths::root(&root).unwrap(),
-                Sink::Transcripts { store: None },
-            ),
-            Watch::new(
-                WatchPaths::root(&root).unwrap(),
-                Sink::Paths(Arc::new(Mutex::new(move |event| {
-                    let _ = send.send(event);
-                }))),
-            ),
-        ],
-    );
+    let _guard = watcher.register([
+        Watch::new(
+            WatchPaths::root(&root).unwrap(),
+            Sink::Transcripts { store: None },
+        ),
+        Watch::new(
+            WatchPaths::root(&root).unwrap(),
+            Sink::Paths(Arc::new(move |event| {
+                let _ = send.send(event);
+            })),
+        ),
+    ]);
     control.applying.recv_timeout(WAIT).unwrap();
     control.finish_batch();
     assert_eq!(events.recv_timeout(WAIT).unwrap().unwrap(), [""]);

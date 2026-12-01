@@ -28,6 +28,12 @@ The old status probe answered before the server's hello or any Work read. Diagno
 
 **Shipped.** LOO-1136 (#2065) moves native watch changes to `observe-fs` and has the native callback queue events. Checkout status polls while its watch is pending or fails, and the worker refreshes watched checkouts after a stream restart. The macOS CI fixture holds the backend blocked while watch registration and an unrelated read complete. The private macOS run recorded in #2065 wedged 0.16.0 after one or two watch churn cycles in all three runs. The fixed build completed 1,812 cycles in 60 seconds and 3,444 in 120 seconds with zero churn, welcome, or Work timeouts. LOO-1137 (#2066) moves Machine identity off the hello path so that failure does not consume greeting slots. No additional watcher fix is indicated by this incident. The existing fixture covers a blocked backend, and the real-backend procedure is in [server QA](../.lf/qa/server.md#filesystem-watch-churn).
 
-**Proposed.** Desktop's [Work detail](../swift/LoopflowMac/Views/WorkSurfaceView.swift) says “The latest plan does not include it” whenever the selected Task lookup returns no value. That branch has no freshness check. During the disconnect, the stale sidebar and a readable CLI Task made that claim misleading. Show that the current reading is unavailable while the read is failed or pending. Reserve the plan-omission message for a current reading that omits the Task. A headless view test should inject a failed Work read with a retained selection, then deliver a current reading with the Task absent and verify the two messages.
+### Desktop follow-up in this checkout
 
-On the next normal Mac reboot, reopen LOO-1133 and check for current Work, Task and Session readings, a usable terminal, and a readable `docs/agent-api.md`.
+Desktop's [Work detail](../swift/LoopflowMac/Views/WorkSurfaceView.swift) says “The latest plan does not include it” whenever the selected Task lookup returns no value. During the disconnect, the stale sidebar and a readable CLI Task made that claim misleading. When a selected Task cannot be resolved, use the existing Work reading status to show that the current plan is unavailable or still loading. Reserve the plan-omission message for a current reading that omits the Task. Keep the reread action available when the read fails.
+
+A headless view test should retain the Task selection while its details cannot be resolved. Check the pending and failed readings, then deliver a current reading with the Task absent and check that the message changes.
+
+### Verification after the next normal reboot
+
+Reopen LOO-1133 and check for current Work, Task and Session readings, a usable terminal, and a readable `docs/agent-api.md`.

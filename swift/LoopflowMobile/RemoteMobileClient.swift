@@ -37,9 +37,8 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     public static func connect(endpoint: URL, replacing: SavedMachine? = nil) async throws -> SavedMachine {
         let link = try await ServerLink.open(.machine(endpoint))
-        let machineID: String
-        do { machineID = try identity(link.welcome) } catch { await link.close(); throw error }
         await link.close()
+        let machineID = try identity(link.welcome)
         if let replacing, replacing.machineID != machineID {
             throw RegistryQueryError("This address belongs to a different Machine. Scan the code from your original Machine’s Mobile settings.")
         }
@@ -229,36 +228,31 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// The live control connection, opened once for concurrent callers.
     private func connection() async throws -> ServerLink {
-        let pending = opening
-        let task: Task<ServerLink, any Error>
-        if let pending {
-            task = pending
-        } else {
-            let endpoint = endpoint
-            let machineID = savedMachine.machineID
-            task = Task {
-                let link = try await ServerLink.open(endpoint)
-                do {
-                    guard try Self.identity(link.welcome) == machineID else {
-                        throw RegistryQueryError("This address now identifies a different Machine. Forget this connection and scan its code again.")
-                    }
-                    return link
-                } catch {
-                    await link.close()
-                    throw error
-                }
-            }
-            opening = task
+        while let cached = opening {
+            let link = try await cached.value
+            if await !link.isClosed { return link }
+            if opening == cached { opening = nil }
         }
+        let task = Task {
+            do { return try await openPairedLink() } catch {
+                // Clear the failed opening before any waiter receives its error.
+                opening = nil
+                throw error
+            }
+        }
+        opening = task
+        return try await task.value
+    }
+
+    private func openPairedLink() async throws -> ServerLink {
+        let link = try await ServerLink.open(endpoint)
         do {
-            let link = try await task.value
-            if pending != nil, await link.isClosed {
-                if opening == task { opening = nil }
-                return try await connection()
+            guard try Self.identity(link.welcome) == savedMachine.machineID else {
+                throw RegistryQueryError("This address now identifies a different Machine. Forget this connection and scan its code again.")
             }
             return link
         } catch {
-            if opening == task { opening = nil }
+            await link.close()
             throw error
         }
     }

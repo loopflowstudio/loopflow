@@ -1,23 +1,25 @@
-at: 909c0d590af9c539c7f97a5e7b7780e2824e3bd4
+at: cac3c047c08e9324230b726d717f3598dd8b80b9
 first:
   - path: docs/server.md
-    why: Phone readiness, restart and cancellation
+    why: Phone readiness and cancellation
   - path: rust/loopflow/src/server/README.md
-    why: Greeting, client listing and phone protocol
+    why: Greeting and subscription contracts
   - path: rust/loopflow/src/server/service.rs
-    why: First successful Machine identity and connection slot lifecycle
+    why: Shared server, Machine identity and connection slot lifetime
   - path: rust/loopflow/src/server/remote.rs
-    why: One wait for saved and explicit setup
+    why: Saved and explicit phone setup await identity
   - path: rust/loopflow/src/server/loopback.rs
-    why: Browser review welcomes share the Machine identity
+    why: Browser admission leads into the shared greeting
   - path: rust/loopflow/src/server/subscriptions.rs
-    why: Peer placement runs in the shared reader
+    why: Queued peer placement ends with its last consumer
   - path: swift/LoopflowMobile/RemoteMobileClient.swift
-    why: Shared opening closes links rejected by identity
-  - path: rust/loopflow/tests/transport_tests.rs
-    why: Phone setup and restart without greeting polls
-  - path: rust/loopflow/tests/served_reads.rs
-    why: Phone status reports the unreadable store
+    why: Concurrent callers share one validated phone link
   - path: swift/LoopflowTests/MobileControlConnectionTests.swift
-    why: Rejected links close before a successful retry
-hide: []
+    why: Rejected welcomes close before retry
+  - path: rust/loopflow/tests/transport_tests.rs
+    why: Phone setup and restart on a running server
+  - path: rust/loopflow/tests/served_reads.rs
+    why: Status reports the underlying identity read error
+hide:
+  - path: rust/loopflow/src/server/subscription_measurement.rs
+    why: Benchmark fixture adopts shared server construction

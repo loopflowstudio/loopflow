@@ -9,6 +9,7 @@ use anyhow::Result;
 use serde_json::Value;
 use tokio::sync::{broadcast, watch, Notify};
 use tokio::task::AbortHandle;
+use tokio_util::task::AbortOnDropHandle;
 
 use super::outbox::{Materializing, Outbox, Retained};
 use super::service::{deliver, lock, place_peer_read, reading_checkpoint, unavailable};
@@ -370,15 +371,6 @@ impl Delivery {
     }
 }
 
-/// A queued job must be aborted, not detached, when its last consumer leaves.
-#[derive(Debug)]
-struct Queued(AbortHandle);
-impl Drop for Queued {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 /// Runtime and SQLite destruction must finish off the async workers, including
 /// when an admitted setup finishes after cancellation.
 #[derive(Debug)]
@@ -476,10 +468,8 @@ impl Producer {
             }
             place_peer_read(query, &repository).map(Some)
         });
-        let queued = Queued(job.abort_handle());
-        let placed = job.await??;
-        drop(queued);
-        Ok(placed)
+        // When the last consumer leaves, discard placement still queued on the pool.
+        Ok(AbortOnDropHandle::new(job).await??)
     }
 
     // Join and terminal retirement hold the registry before the generation.
@@ -714,11 +704,9 @@ impl Producer {
             });
             subscription.map(|subscription| Some((Arc::new(Held(Some(subscription))), work)))
         });
-        let queued = Queued(setup.abort_handle());
-        let Some((subscription, mut pending_work)) = setup.await?? else {
+        let Some((subscription, mut pending_work)) = AbortOnDropHandle::new(setup).await?? else {
             return Ok(());
         };
-        drop(queued);
         latest.send_modify(|latest| latest.ready = true);
         let mut applied = 0;
         loop {
@@ -760,9 +748,7 @@ impl Producer {
                 });
                 (update, headroom, work)
             });
-            let queued = Queued(job.abort_handle());
-            let (update, headroom, work) = job.await?;
-            drop(queued);
+            let (update, headroom, work) = AbortOnDropHandle::new(job).await?;
             pending_work.statements += work.statements;
             pending_work.rows += work.rows;
             applied = generation;

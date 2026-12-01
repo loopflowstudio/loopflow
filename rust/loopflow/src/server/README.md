@@ -632,24 +632,22 @@ the phone's `view.select` Task list and its creation destinations all read it.
   {id,checkpoint}` asks for a reading now; the next reading's `answers` carries
   that consumer's newest requested number, changed or not; numbers need not
   increase. Concurrent checkpoints coalesce. The answer comes from a read begun
-  after the request. Identical operation, arguments, selection and placement
-  share one reader across connections. A peer's placement includes its repository.
-  Each consumer has its own acknowledgement,
-  checkpoints and latest delivery; a slow consumer does not hold up siblings.
-  Peer repository placement runs inside reader setup, so a stalled placement
-  does not block other requests, `cancel` or disconnect on the connection.
-  Cancelling the last consumer removes the demand, including queued setup or
-  pulls. Already admitted reads may finish and release their resources. Reader
-  execution remains independent of the server's blocking pool. These readers
-  own no provider or terminal lifetime. A subscription's arguments are fixed: new
-  arguments are a new subscription with a complete first reading. A failure
-  during setup or placement answers `error {id, code, ...}` with the refusal's
-  code (for example `not_found` for an unknown `sender.repository`) and no
-  acknowledgement; a terminal reader failure after start sends its
-  `unavailable` reading, then `error {id, code: unavailable}` ends the
-  subscription. In both cases the connection stays open. A read with no
-  subscription is `invalid`. On reconnect, supply the last applied reading's checkpoint to resume the
-  same read without receiving an unchanged complete reading; see
+  after the request. Connections share a reader for the same operation,
+  arguments, selection and peer repository (if any). Each consumer has its own
+  acknowledgement, checkpoints and latest delivery. A slow consumer leaves its
+  siblings free to receive updates.
+  The reader resolves the peer repository during setup. The connection can
+  still handle other requests, cancellation and disconnect while placement waits.
+  Cancelling the last consumer releases queued placement, setup and pulls.
+  Admitted reads may finish. Idle readers wait for changes without holding a
+  blocking worker. Readers own no provider or terminal lifetime.
+  Changing arguments starts a new subscription with a complete first reading.
+  A setup failure sends an error for that ID before acknowledgement, such as
+  `not_found` for an unknown `sender.repository`. A terminal reader failure
+  after acknowledgement sends an `unavailable` reading followed by
+  `error {id, code: unavailable}`. Both leave the connection open. A read
+  without subscription support is `invalid`. On reconnect, supply the last
+  applied checkpoint to skip an unchanged first reading. See
   [Reconnect a watch](#reconnect-a-watch). `task.wait {issue,
   until}` (`submitted` or `terminal`) reads `{reached, task}` whenever the Task
   changes; after the reading whose `reached` is true and its events, the server
@@ -790,12 +788,10 @@ bytes and a control failure never closes a bridged terminal. Follow
 The [attachment contract above](#terminal-attachment) applies over the remote
 carrier (`lf server mobile`), with these transport differences.
 
-Saved phone access and explicit setup wait for the server's Machine identity.
-While either is waiting, `lf server mobile --status` reports
-“This Machine has not read its identity yet” or the latest read error.
-`lf server mobile --off` cancels pending setup. The phone closes a control
-link if its welcome lacks the paired Machine's ID. The next request opens
-a fresh link.
+The phone listener waits for the server's Machine identity. The phone closes
+a control link whose welcome lacks its paired Machine ID and opens a fresh link
+on the next request. For setup, status and cancellation, see
+[Phone access](../../../../docs/server.md#phone-access).
 
 Connect to the host's `/v1/machine` WebSocket, complete
 [`hello`/`welcome`](#local-protocol), and request `session.attach`

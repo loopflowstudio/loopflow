@@ -13,7 +13,6 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use base64::Engine as _;
 use bytes::Bytes;
-use futures_util::StreamExt;
 use http_body_util::Full;
 use hyper::body::Incoming;
 use hyper::header::{
@@ -26,18 +25,15 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use loopflow_execution::engine::{Error, ErrorCode};
-use loopflow_execution::transport::registry::Registry;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
-use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::WebSocketStream;
 
-use super::service::{self, Clients, Greeting, Identity, Messages};
-use super::subscriptions::Subscriptions;
-use super::ticket::{Admission, Tickets};
+use super::service::{self, Greeting, Messages, Server};
+use super::ticket::Admission;
 use super::wire::MAX_BULK;
 
 const PAGE_CSP: &str = "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
@@ -147,28 +143,10 @@ impl Loopback {
         ))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn run(
-        self,
-        instance: Arc<str>,
-        executable: Arc<String>,
-        slots: Arc<Semaphore>,
-        clients: Clients,
-        identity: Identity,
-        tickets: Arc<Tickets>,
-        subscriptions: Arc<Subscriptions>,
-        terminals: Option<Arc<Registry>>,
-    ) -> Result<()> {
+    pub(super) async fn run(self, server: Arc<Server>) -> Result<()> {
         let state = Arc::new(State {
             handle: self.handle,
-            instance,
-            executable,
-            slots,
-            clients,
-            identity,
-            tickets,
-            subscriptions,
-            terminals,
+            server,
         });
         tracing::info!(
             port = state.handle.port,
@@ -208,14 +186,7 @@ impl Loopback {
 
 struct State {
     handle: Arc<Handle>,
-    instance: Arc<str>,
-    executable: Arc<String>,
-    slots: Arc<Semaphore>,
-    clients: Clients,
-    identity: Identity,
-    tickets: Arc<Tickets>,
-    subscriptions: Arc<Subscriptions>,
-    terminals: Option<Arc<Registry>>,
+    server: Arc<Server>,
 }
 
 fn empty(status: StatusCode) -> Response<Full<Bytes>> {
@@ -309,7 +280,7 @@ fn handle_websocket(req: Request<Incoming>, state: Arc<State>) -> Response<Full<
         let socket =
             WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Server, Some(config))
                 .await;
-        if let Err(error) = run_websocket(socket, &state).await {
+        if let Err(error) = run_websocket(socket, &state.server).await {
             tracing::debug!(%error, "Loopback WebSocket session ended");
         }
     });
@@ -323,40 +294,15 @@ fn handle_websocket(req: Request<Incoming>, state: Arc<State>) -> Response<Full<
         .expect("WebSocket upgrade response is valid")
 }
 
-async fn run_websocket<S>(socket: WebSocketStream<S>, state: &State) -> Result<()>
+async fn run_websocket<S>(socket: WebSocketStream<S>, server: &Server) -> Result<()>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send,
 {
     let mut messages = Messages(socket);
-    let first = tokio::time::timeout(service::FIRST_MESSAGE, messages.next())
-        .await
-        .context("no message within five seconds")?
-        .context("closed before its first message")??;
-    let ended = match service::welcome(
-        &mut messages,
-        &first,
-        &state.instance,
-        &state.executable,
-        &state.clients,
-        &state.identity,
-        &state.slots,
-    )
-    .await?
-    {
+    let ended = match service::welcome(&mut messages, server).await? {
         Greeting::Ended | Greeting::Ticket(_) => Ok(()),
         Greeting::Session(listed, queue) => {
-            service::session(
-                &mut messages,
-                state.instance.clone(),
-                &listed,
-                None,
-                Admission::Local,
-                state.tickets.clone(),
-                state.terminals.clone(),
-                &state.subscriptions,
-                queue,
-            )
-            .await
+            service::session(&mut messages, &listed, None, Admission::Local, queue).await
         }
     };
     let _ = messages.0.close(None).await;
@@ -532,18 +478,13 @@ mod tests {
         constant_time_eq, decode_absolute_path, encode_absolute_path, preferred_port, Loopback,
         PAGE_CSP,
     };
-    use crate::server::service::Clients;
-    use crate::server::subscriptions::Subscriptions;
-    use crate::server::ticket::Tickets;
+    use crate::server::service::Server;
     use crate::server::wire::{
-        ClientIdentity, ClientMessage, Hello, Operation, ServerMessage, ServerOperation,
-        MAX_CONNECTIONS, REVISION,
+        ClientIdentity, ClientMessage, Hello, Operation, ServerMessage, ServerOperation, REVISION,
     };
     use futures_util::{SinkExt, StreamExt};
     use std::path::Path;
-    use std::sync::Arc;
     use std::time::Duration;
-    use tokio::sync::Semaphore;
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     use tokio_tungstenite::tungstenite::Message;
 
@@ -602,16 +543,7 @@ mod tests {
             let (loopback, handle) = Loopback::bind(&home_socket()).await.unwrap();
             let port = handle.port;
             let token = handle.token.clone();
-            let server = tokio::spawn(loopback.run(
-                Arc::from("test-instance"),
-                Arc::new("test-executable".into()),
-                Arc::new(Semaphore::new(MAX_CONNECTIONS)),
-                Clients::default(),
-                Default::default(),
-                Arc::new(Tickets::default()),
-                Arc::new(Subscriptions::default()),
-                None,
-            ));
+            let server = tokio::spawn(loopback.run(Server::fixture()));
 
             let dir = tempfile::tempdir().unwrap();
             let page = dir.path().join("ship-review.html");
@@ -726,7 +658,7 @@ mod tests {
                 panic!("expected text welcome");
             };
             let parsed: ServerMessage = serde_json::from_str(&text).unwrap();
-            assert!(matches!(parsed, ServerMessage::Welcome(w) if w.instance == "test-instance"));
+            assert!(matches!(parsed, ServerMessage::Welcome(w) if w.instance == "incarnation"));
 
             // `page.url` is refused on the loopback carrier itself.
             let mint = ClientMessage::Request {

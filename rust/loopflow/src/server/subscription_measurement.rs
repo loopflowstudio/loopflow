@@ -7,17 +7,13 @@ use std::os::unix::net::UnixListener as ControlListener;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::net::UnixListener;
-use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use super::{connection, Clients, Identity, Tickets};
-use crate::server::subscriptions::Subscriptions;
-use crate::server::wire::MAX_CONNECTIONS;
+use super::{connection, Server};
 use loopflow_execution::performance::subscription_measurement as meter;
 use loopflow_execution::process::SessionAttachment;
 use loopflow_model::durable::TaskId;
@@ -255,25 +251,15 @@ fn subscription_server() {
     let path = home.join("server.sock");
     let serving = runtime.spawn(async move {
         let listener = UnixListener::bind(path).unwrap();
-        let clients = Clients::default();
-        let identity = Identity::default();
-        let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
-        let tickets = Arc::new(Tickets::default());
-        let subscriptions = Arc::new(Subscriptions::default());
+        let server = Server::new("subscription-fixture".into(), "frozen-by-runner".into(), None);
         let mut connections = JoinSet::new();
         tokio::pin!(stopped);
         loop {
             tokio::select! {
                 socket = listener.accept() => {
                     let (socket, _) = socket.unwrap();
-                    let clients = clients.clone();
-                    let identity = identity.clone();
-                    let slots = slots.clone();
-                    let tickets = tickets.clone();
-                    let subscriptions = subscriptions.clone();
-                    connections.spawn(async move {
-                        connection(socket, "subscription-fixture", "frozen-by-runner", &clients, &identity, None, None, tickets, &slots, &subscriptions).await
-                    });
+                    let server = server.clone();
+                    connections.spawn(async move { connection(socket, &server, None).await });
                 }
                 Some(result) = connections.join_next(), if !connections.is_empty() => { result.unwrap().unwrap(); }
                 _ = &mut stopped => break,

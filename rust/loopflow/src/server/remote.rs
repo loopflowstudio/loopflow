@@ -526,25 +526,21 @@ mod tests {
                 received,
                 server.clone(),
             ));
-            let configure = {
-                let requests = &requests;
-                move |configuration| async move {
-                    let (reply, answer) = oneshot::channel();
-                    requests
-                        .send(super::Control::Configure {
-                            configuration,
-                            reply,
-                        })
-                        .await
-                        .unwrap();
-                    answer
-                }
+            let configure = |configuration| {
+                let (reply, answer) = oneshot::channel();
+                requests
+                    .try_send(super::Control::Configure {
+                        configuration,
+                        reply,
+                    })
+                    .unwrap();
+                answer
             };
             timeout(Duration::from_secs(5), async {
                 let answer = if saved {
                     None
                 } else {
-                    let mut cancelled = configure(Some(config.clone())).await;
+                    let mut cancelled = configure(Some(config.clone()));
                     let pending = mobile_status(&requests).await;
                     assert!(!pending.ready);
                     assert_eq!(
@@ -555,14 +551,14 @@ mod tests {
                         cancelled.try_recv(),
                         Err(oneshot::error::TryRecvError::Empty)
                     ));
-                    assert!(configure(None).await.await.unwrap().unwrap().is_none());
+                    assert!(configure(None).await.unwrap().unwrap().is_none());
                     assert!(cancelled.await.unwrap().unwrap_err().contains("superseded"));
                     let off = mobile_status(&requests).await;
                     assert!(!off.ready);
                     assert!(off.configuration.is_none());
                     assert!(off.error.is_none());
 
-                    Some(configure(Some(config.clone())).await)
+                    Some(configure(Some(config.clone())))
                 };
                 let pending = mobile_status(&requests).await;
                 assert!(!pending.ready);

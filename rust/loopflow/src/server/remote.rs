@@ -702,8 +702,7 @@ mod tests {
             .expect("phone access should open after identity arrives");
             drop(requests);
             manager.await.unwrap().unwrap();
-            keeper.abort();
-            assert!(keeper.await.unwrap_err().is_cancelled());
+            keeper.await.unwrap();
         });
     }
 
@@ -815,8 +814,7 @@ mod tests {
                 manager.await.unwrap().unwrap();
                 server.abort();
                 assert!(server.await.unwrap_err().is_cancelled());
-                keeper.abort();
-                assert!(keeper.await.unwrap_err().is_cancelled());
+                keeper.await.unwrap();
             });
     }
 

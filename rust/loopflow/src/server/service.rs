@@ -141,7 +141,7 @@ pub(super) struct Clients {
     peers: Arc<PeerPool>,
 }
 
-/// The most recent successful Machine reading, refreshed outside greetings.
+/// The Machine identity held after the first successful read.
 #[derive(Clone)]
 pub(super) struct Identity {
     held: watch::Sender<Result<Value, String>>,
@@ -159,8 +159,11 @@ impl Default for Identity {
 
 impl Identity {
     fn current(&self) -> Option<Value> {
-        self.asked.notify_one();
-        self.held.borrow().as_ref().ok().cloned()
+        let machine = self.held.borrow().as_ref().ok().cloned();
+        if machine.is_none() {
+            self.asked.notify_one();
+        }
+        machine
     }
 
     pub(super) async fn known(&self) {
@@ -177,7 +180,6 @@ impl Identity {
 
     pub(super) async fn keep(self, read: impl Fn() -> Result<Value> + Send + Sync + 'static) {
         let read = Arc::new(read);
-        let mut warned = false;
         loop {
             let read = read.clone();
             let result = tokio::task::spawn_blocking(move || read())
@@ -187,19 +189,13 @@ impl Identity {
             match result {
                 Ok(machine) => {
                     let _ = self.held.send_replace(Ok(machine));
-                    warned = false;
+                    return;
                 }
                 Err(error) => {
-                    self.held.send_if_modified(|held| {
-                        if held.is_ok() {
-                            return false;
-                        }
-                        *held = Err(format!("{error:#}"));
-                        true
-                    });
-                    if !warned {
-                        tracing::warn!(%error, "Machine identity unavailable");
-                        warned = true;
+                    let message = format!("{error:#}");
+                    let previous = self.held.send_replace(Err(message.clone()));
+                    if previous.as_ref().err() != Some(&message) {
+                        tracing::warn!(error = %message, "Machine identity unavailable");
                     }
                 }
             }
@@ -3383,7 +3379,7 @@ mod tests {
         let reads = Arc::new(AtomicUsize::new(0));
         let clients = Clients::default();
         let identity = Identity::default();
-        let refresh = tokio::spawn(identity.clone().keep({
+        let keeper = tokio::spawn(identity.clone().keep({
             let reads = reads.clone();
             let machine = machine.clone();
             move || {
@@ -3429,11 +3425,56 @@ mod tests {
                 panic!("expected welcome after identity recovered");
             };
             assert_eq!(welcome.machine, Some(machine));
+            keeper.await.unwrap();
+            assert_eq!(reads.load(Ordering::Relaxed), 1);
         })
         .await
-        .expect("greetings must not wait for the identity read");
-        refresh.abort();
-        assert!(refresh.await.unwrap_err().is_cancelled());
+        .expect("greetings must keep working and the identity reader must finish on success");
+    }
+
+    #[tokio::test]
+    async fn a_hello_retries_a_failed_machine_identity_read() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let identity = Identity::default();
+        let mut reading = identity.held.subscribe();
+        let first = AtomicBool::new(true);
+        let machine = serde_json::json!({"id": "home_fixture"});
+        let keeper = tokio::spawn(identity.clone().keep({
+            let machine = machine.clone();
+            move || {
+                if first.swap(false, Ordering::Relaxed) {
+                    anyhow::bail!("Machine registry unavailable");
+                }
+                Ok(machine.clone())
+            }
+        }));
+        let clients = Clients::default();
+        let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+        let tickets = Arc::new(Tickets::default());
+        let subscriptions = Arc::new(Subscriptions::default());
+        let connect = || {
+            Client::connect_counted(&clients, &identity, tickets.clone(), &subscriptions, &slots)
+        };
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            reading.changed().await.unwrap();
+            assert_eq!(
+                identity.missing().as_deref(),
+                Some("Machine registry unavailable")
+            );
+            let ServerMessage::Welcome(welcome) = connect().hello(REVISION, REVISION).await else {
+                panic!("expected welcome after the failed read");
+            };
+            assert!(welcome.machine.is_none());
+            keeper.await.unwrap();
+            let ServerMessage::Welcome(welcome) = connect().hello(REVISION, REVISION).await else {
+                panic!("expected welcome after the retry");
+            };
+            assert_eq!(welcome.machine, Some(machine));
+        })
+        .await
+        .expect("a hello should retry the failed Machine identity read");
     }
 
     #[tokio::test]

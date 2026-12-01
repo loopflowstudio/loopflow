@@ -328,12 +328,11 @@ The first message is `hello` with the revisions the client speaks. The server
 chooses the newest shared revision and sends `welcome` without waiting for
 Work. The welcome carries the negotiated revision, the server's revision range,
 a server-assigned `client_id`, `instance` (new on every start), the build,
-executable SHA-256, limits and the last successful Machine reading. The reading
-is `null` until the background reader succeeds. The reader starts with the
-server, and admitted hellos ask it to refresh. It coalesces requests while a
-read is in progress. A newly registered or renamed Machine appears in a later
-welcome, and a failed refresh keeps the previous reading. A connection enters
-`status.clients` after the welcome is sent. A failed send returns its slot.
+executable SHA-256, limits and the Machine identity. The server reads its
+identity in the background at startup and keeps the first successful result
+until it restarts. Before the first success, admitted hellos request a retry
+and receive `null` for the identity. A connection enters `status.clients` after
+the welcome is sent. A failed send returns its slot.
 
 A server offers every operation in the negotiated revision. With no revision
 in common it answers `error {code: incompatible}` naming the side to update in
@@ -791,8 +790,8 @@ bytes and a control failure never closes a bridged terminal. Follow
 The [attachment contract above](#terminal-attachment) applies over the remote
 carrier (`lf server mobile`), with these transport differences.
 
-Saved phone access and explicit setup wait for the first successful Machine
-identity read. While either is waiting, `lf server mobile --status` reports
+Saved phone access and explicit setup wait for the server's Machine identity.
+While either is waiting, `lf server mobile --status` reports
 “This Machine has not read its identity yet” or the latest read error.
 `lf server mobile --off` cancels pending setup. The phone closes a control
 link if its welcome lacks the paired Machine's ID. The next request opens

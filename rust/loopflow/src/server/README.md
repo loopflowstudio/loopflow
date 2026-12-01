@@ -325,10 +325,16 @@ by a test and every server fixture must decode.
 ```
 
 The first message is `hello` with the revisions the client speaks. The server
-chooses the newest revision both sides speak and answers `welcome` with it, a
-server-assigned `client_id`, the server's own range, its incarnation (`instance` changes with every start), build,
-executable SHA-256, the Machine reading (`null` while the registry is
-unavailable or uninitialized) and limits. The negotiated revision is the whole
+chooses the newest revision both sides speak and answers `welcome` immediately,
+without reading Work, with that revision, a server-assigned `client_id`, the
+server's own range, its incarnation (`instance` changes with every start),
+build, executable SHA-256, its last successful Machine reading (`null` until
+one succeeds) and limits. Each `hello` triggers a background refresh of that
+Machine reading (coalesced to one read at a time); a newly registered or
+renamed Machine appears on a later `welcome`, and a failed refresh keeps the
+previous reading. A connection enters `status.clients` only after `welcome` is
+sent; a dropped or failed handshake leaves no row and returns its slot. The
+negotiated revision is the whole
 compatibility check: a server that speaks it offers every operation below, so
 no capability list travels. With no revision in
 common it answers `error {code: incompatible}` naming the side to update in
@@ -631,14 +637,19 @@ the phone's `view.select` Task list and its creation destinations all read it.
   after the request. Identical operation, arguments, selection and server context
   share one reader across connections. Each consumer has its own acknowledgement,
   checkpoints and latest delivery; a slow consumer does not hold up siblings.
+  Peer repository placement runs inside reader setup, so a stalled placement
+  does not block other requests, `cancel` or disconnect on the connection.
   Cancelling the last consumer removes the demand, including queued setup or
   pulls. Already admitted reads may finish and release their resources. Reader
   execution remains independent of the server's blocking pool. These readers
   own no provider or terminal lifetime. A subscription's arguments are fixed: new
-  arguments are a new subscription with a complete first reading. A terminal
-  reader failure sends its `unavailable` reading, then `error {id, code: unavailable}`
-  ends the subscription; the connection stays open. A read with no subscription is
-  `invalid`. On reconnect, supply the last applied reading's checkpoint to resume the
+  arguments are a new subscription with a complete first reading. A failure
+  during setup or placement answers `error {id, code, ...}` with the refusal's
+  code (for example `not_found` for an unknown `sender.repository`) and no
+  acknowledgement; a terminal reader failure after start sends its
+  `unavailable` reading, then `error {id, code: unavailable}` ends the
+  subscription. In both cases the connection stays open. A read with no
+  subscription is `invalid`. On reconnect, supply the last applied reading's checkpoint to resume the
   same read without receiving an unchanged complete reading; see
   [Reconnect a watch](#reconnect-a-watch). `task.wait {issue,
   until}` (`submitted` or `terminal`) reads `{reached, task}` whenever the Task

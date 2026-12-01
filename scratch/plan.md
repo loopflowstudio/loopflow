@@ -42,10 +42,15 @@ reversible (no wire or client change).
    reading only the row id once at startup (label goes stale until restart).
 3. **Peer subscription placement moves into the producer (review finding 6).**
    Passed over: the old plan's `SubscriptionRegistration { Placing | Live |
-   Cancelled }` + attach handle, which keeps refusal ordering exactly at the
-   cost of a lifecycle no one sees. Changes on purpose: a placement refusal
-   arrives as the subscription's terminal error after its acknowledgement,
-   and a local client and a peer asking for the same read no longer share a
+   Cancelled }` + attach handle, which added a lifecycle no one sees.
+   Checking `subscriptions.rs` during `write-docs` showed `Delivery::deliver`
+   already gates the `response {result: null}` acknowledgement on
+   `latest.ready`, which is set only after setup succeeds (`subscriptions.rs:284,631,697`),
+   and `service::unavailable` already preserves `engine::Error` codes via
+   `Error::refused` (`service.rs:2086`). Running placement in the producer
+   before `latest.ready = true` keeps pre-acknowledgement refusal ordering
+   (and `PeerSubscription::open` unchanged); the only behavior difference is
+   that a local client and a peer asking for the same read no longer share a
    producer.
 
 ## Design
@@ -83,14 +88,15 @@ identity.
 - `Start::Subscribe` no longer awaits `spawn_blocking(origin.place(query))`.
   `subscriptions.join` takes the read as the peer sent it plus the sender's
   repository (part of `Key`), and `Member` is made synchronously as today.
-- The producer places before its first reading, inside its existing blocking
-  work. A placement refusal ends the subscription with that error;
-  `latest.ended` must carry the refusal's own code (`NotFound` from
-  `repository_path`) instead of mapping everything to `unavailable`
-  (`subscriptions.rs:459`).
+- The producer places before setup sets `latest.ready = true`, inside its
+  existing blocking work. Because `Delivery::deliver` withholds the
+  `response {result: null}` acknowledgement until `latest.ready` is true and
+  `service::unavailable` preserves `engine::Error` codes (`NotFound` from
+  `repository_path`), a placement refusal ends the subscription with that
+  error and no prior acknowledgement, keeping `peers.rs` (`PeerSubscription::open`)
+  unchanged.
 - `Cancel` and EOF drop `Member` as today; `Inflight.checkpoints` keeps its
-  type. Check how `peers.rs` / `client.rs` treat a terminal error after a
-  subscribe acknowledgement before changing ordering.
+  type.
 
 ### What goes
 
@@ -124,8 +130,9 @@ welcome reading the registry in the same hello.
   very next welcome. Under this design that welcome can be one behind: the
   fixture polls `connect().welcome()` until it matches (bounded), since an
   exact identity in the hello right after a registry write is what changes.
-- `rust/loopflow/src/server/README.md:330-332`: welcome carries the server's
-  last Machine reading (null until one succeeds); `clients` = welcomed only.
+- `rust/loopflow/src/server/README.md` (written in `write-docs`): documents
+  `welcome` answering immediately from the held Machine reading, welcomed-only
+  `status.clients`, and peer subscription placement inside reader setup.
 
 ### Pass 2: peer subscription placement
 

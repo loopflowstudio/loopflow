@@ -9,3 +9,4 @@ All reversible; recommended options taken, listed in the plan's Decisions for sh
 - Fourth review Q2: `--off` hanging during a Work stall goes with LOO-1138 (a), not this PR (b).
 - Third review Q1: explicit `lf server mobile` waits for identity like saved access (a) instead of the built immediate refusal (b).
 - Third review Q2: Identity type and failure-text status land in this PR (a), not a follow-up Task.
+- Fifth review Q1: LOO-1138 notes posted to its thread (a), not left to rediscovery (b).

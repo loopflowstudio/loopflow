@@ -36,12 +36,15 @@ records the findings that led to Pass 3.
 
 - 13 focused Rust checks passed. The 72-client test counted one identity read through a later successful welcome. A separate test recovered from a failed first read after a hello. Phone setup, saved approval and restart passed against the branch server, along with unreadable-store and documented-command checks. `cargo fmt --check` passed.
 - The shallow checkout build used the last generated migration order after checking it covered every migration slug at the branch base.
-- Deferred to review: the installed demo. Stall Work, confirm `lf server status` answers and Desktop stays connected, then verify that a paired physical iPhone reconnects after `lf install`.
+
+## Fifth review (at `9264538113`)
+
+No implementation work. Every part the plan promised is built; findings 2-4 dropped (retry only on a local hello, the held value is the whole `machine.self` record, one extra peer reader). Finding 1 / Q1 a: the two LOO-1138 notes below were posted to LOO-1138's thread on 2026-12-01 so landing can clear scratch.
 
 ## Deferred findings
 
-- Stall visibility and load shedding: LOO-1138 (review finding 6), starting from the "connected, nothing answers" picture this branch creates. Add to it: the phone access manager awaits file saves on the shared pool, so `lf server mobile --off` and every later `--status` hang during a stall (fourth review finding 2). Takes saves on their own thread, or a manager that keeps answering while a save is in flight.
-- A failed first identity read is retried only when a local client connects (fourth review finding 3, dropped): not seen; the cure would be a retry while a phone bind waits.
+- Stall visibility and load shedding: LOO-1138 (review finding 6). Its thread carries both notes from this branch: a stall now reads as "connected, nothing answers", and `lf server mobile --off` plus every later `--status` hang during a stall because `manage` awaits `save_disabled` on the shared pool (`rust/loopflow/src/server/remote.rs:105`).
+- Installed demo not run: stall Work, confirm `lf server status` answers and Desktop stays connected, then verify a paired physical iPhone reconnects after `lf install`. Left for ship-review.
 - macOS FSEvents deadlock: LOO-1136. Store reuse: LOO-843.
 
 Start review from [the reading order](tour.yaml).

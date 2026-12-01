@@ -1,0 +1,348 @@
+<h1>LOO-1137 concept review: what a hello is</h1>
+
+<p>
+  <strong>Area taken:</strong> everything between a client opening a connection to <code>lf server</code> and
+  that connection being usable or gone: the 64 control slots, <code>hello</code>/<code>welcome</code>, the
+  <code>clients</code> list in <code>lf server status</code>, and the session loop's handling of a disconnect.
+  The plan in <code>scratch/plan.md</code> patches <code>welcome()</code>; this review asks whether
+  <code>welcome()</code> should be doing the thing that needs patching.
+</p>
+<p>
+  <strong>State of the work:</strong> nothing is built. The branch holds the incident record and the plan.
+  Everything marked "proposed" below is a sketch, not code in this checkout.
+</p>
+
+<h2>One hook, during a stall</h2>
+
+<p>An agent finishes a turn. Its hook opens the socket, sends <code>hello</code>, and has two seconds in total.</p>
+
+<table>
+  <thead>
+    <tr><th></th><th>Released build</th><th>The plan</th><th>Proposed here</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Server on hello</td>
+      <td>Takes a slot, lists the client, starts a store and config read, awaits it with no deadline and without reading the socket.</td>
+      <td>Takes a slot, joins one shared read, races it against a 2s deadline and the socket, buffering any frames that arrive.</td>
+      <td>Takes a slot, sends <code>welcome</code> with the identity the server already holds. No read in the path.</td>
+    </tr>
+    <tr>
+      <td>Hook sees</td>
+      <td>Nothing. Gives up at 2s, logs a recording gap.</td>
+      <td>Nothing: the server's 2s deadline and the hook's 2s budget expire together. Recording gap.</td>
+      <td><code>welcome</code> at once; its request then waits on stalled Work. Gives up at 2s, recording gap.</td>
+    </tr>
+    <tr>
+      <td>Slot</td>
+      <td>Held forever. 64 of these and the server is full.</td>
+      <td>Returned on disconnect or at 2s.</td>
+      <td>Returned on disconnect: the session loop already does this.</td>
+    </tr>
+    <tr>
+      <td>Everyone else</td>
+      <td><code>Server has 64 connections; retry shortly</code></td>
+      <td>Every new connection is refused after 2s with "could not read Machine identity", including ones that need no Work.</td>
+      <td>Connections open. Requests that read Work wait; a request that reads none can still answer.</td>
+    </tr>
+    <tr>
+      <td>Recovery</td>
+      <td>Restart the server.</td>
+      <td>Next hello after Work recovers is welcomed.</td>
+      <td>Nothing to recover: hellos were never refused.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+  <thead>
+    <tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Connecting to the server</td>
+      <td><code>welcome()</code>: negotiate revision, take a slot, <em>and read the Machine registry and preferences</em></td>
+      <td><strong>no</strong></td>
+      <td>One name, two ideas. A protocol greeting and a Work read share a function and a lifetime. This is the biggest mismatch.</td>
+    </tr>
+    <tr>
+      <td>"Which Machine did I reach?" (the phone asks this)</td>
+      <td><code>Welcome.machine</code>, filled by <code>Read::MachineSelf</code> on every hello</td>
+      <td><strong>no</strong></td>
+      <td>One reader, the phone, uses one field, <code>id</code>, which never changes. Hooks, the CLI, Desktop, review pages and peer Machines all pay for the read and drop the value.</td>
+    </tr>
+    <tr>
+      <td>A connection slot (64 at a time)</td>
+      <td><code>slots</code> semaphore; permit lives in <code>Listed</code></td>
+      <td><strong>no</strong> today, yes either way after</td>
+      <td>A slot's life includes a wait nothing bounds. The plan bounds the wait; the proposal removes it.</td>
+    </tr>
+    <tr>
+      <td>Connected clients in <code>lf server status</code></td>
+      <td><code>Clients.listed</code>, row inserted before <code>welcome</code> is sent, log line "welcomed" at the same point</td>
+      <td><strong>no</strong> today, yes after</td>
+      <td>The list is documented as welcomed connections and holds unwelcomed ones. The plan's fix (list after the send) is right and stays.</td>
+    </tr>
+    <tr>
+      <td>"Work is stalled"</td>
+      <td>Nothing. Under the plan, the identity deadline stands in for it.</td>
+      <td><strong>no</strong></td>
+      <td>A concept people need has no code, and the plan gives it an accidental one under a name that hides it: a hook asking for a context block is told the server "could not read Machine identity".</td>
+    </tr>
+    <tr>
+      <td>Server "ready"</td>
+      <td><code>status</code> before hello answers at a compatible revision</td>
+      <td><strong>no</strong></td>
+      <td>"Ready" means the protocol answers, not that Work does. Outside this Task; see finding 7.</td>
+    </tr>
+    <tr>
+      <td>Messages sent before the welcome</td>
+      <td>Plan only: an <code>early</code> queue with a count cap, a byte cap, and a decoder shared with the session</td>
+      <td><strong>no</strong></td>
+      <td>A concept the code would have and no client has. All five clients wait for <code>welcome</code> before writing.</td>
+    </tr>
+    <tr>
+      <td>Watching a Task that runs on another Machine</td>
+      <td><code>Start::Subscribe</code> with <code>Origin::Machine</code>: placement awaited inside the session loop. Plan: <code>SubscriptionRegistration { Placing | Live | Cancelled }</code></td>
+      <td><strong>no</strong></td>
+      <td>The session stops listening while it places. The plan fixes that with a three-state lifecycle nobody sees; the subscription's producer can own placement instead.</td>
+    </tr>
+    <tr>
+      <td>A terminal view</td>
+      <td><code>Greeting::Ticket</code>, no slot</td>
+      <td>yes</td>
+      <td></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>The biggest mismatch: the greeting reads Work</h2>
+
+<p>The outage needed three things in one function: a slot taken, a read with no bound, and no eyes on the socket.</p>
+
+<lf-file path="rust/loopflow/src/server/service.rs" lines="733-754"></lf-file>
+
+<p>What the read returns, and who looks at it. This is the only non-test reader of <code>welcome.machine</code> in Rust, Swift or JavaScript:</p>
+
+<lf-file path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="221-228"></lf-file>
+
+<p>
+  The hook client, 35 of the 64 wedged rows, goes straight from <code>welcome</code> to its request:
+</p>
+
+<lf-file path="rust/loopflow-execution/src/harness/server_connection.js" lines="57-71"></lf-file>
+
+<p>
+  The read opens the store and resolves preferences through <code>observe</code> to attach a label and a route to
+  the saved Machine row. During the incident the preferences half was what blocked. The <code>id</code> the phone
+  wants was in a row that had not changed since the Machine was set up.
+</p>
+
+<lf-component name="before-after">
+  <slot name="before">
+    <p><strong>The plan: keep the read in the greeting, make the wait safe.</strong></p>
+    <ul>
+      <li><code>IdentityLookup</code> on <code>Clients</code>: a <code>watch</code> channel behind a mutex, an unwind guard, clear-before-wake ordering.</li>
+      <li><code>welcome()</code> becomes a three-way <code>select!</code> loop: lookup, 2s deadline, carrier.</li>
+      <li>Reading the carrier can yield a frame, so: an <code>early</code> queue, two caps, a new <code>Invalid</code> refusal, <code>decode_session_frame</code> shared with the session, a third field on <code>Greeting::Session</code>, threaded through three carriers.</li>
+      <li>A new failure every client must handle: <code>unavailable</code> at hello.</li>
+      <li>Pass 1 tests each of these on Unix and WebSocket.</li>
+    </ul>
+    <p>Each piece follows from the one before. All of them follow from the read staying where it is.</p>
+  </slot>
+  <slot name="after">
+    <p><strong>Proposed: the server holds its identity; the greeting hands it over.</strong></p>
+    <pre><code>// proposed: one task, started in run(), owns the read
+async fn keep_identity(clients: Clients) {
+    loop {
+        let read = spawn_blocking(|| isolate(|| Read::MachineSelf.read())).await;
+        if let Ok(Ok(machine)) = read {
+            *lock(&amp;clients.machine) = Some(machine);
+        }
+        clients.hello.notified().await;   // next hello asks for a fresh one
+    }
+}
+
+// proposed: in welcome(), after the slot is taken
+clients.hello.notify_one();
+let machine = lock(&amp;clients.machine).clone();
+send(carrier, &amp;ServerMessage::Welcome(Welcome { machine, .. })).await?;
+let listed = Listed::new(clients, client_id, hello.client, permit, ..);</code></pre>
+    <ul>
+      <li>One task is one read at a time. No single-flight type, no guard.</li>
+      <li>Nothing unbounded sits between taking a slot and the session loop, so there is nothing to race the socket against, no early frames, no deadline, no new error.</li>
+      <li>The wire, the schema and all five clients are untouched.</li>
+      <li><code>Listed</code> after the send, as the plan has it.</li>
+    </ul>
+  </slot>
+</lf-component>
+
+<h3>Tested against the three paths</h3>
+
+<table>
+  <thead><tr><th>Path</th><th>What happens</th></tr></thead>
+  <tbody>
+    <tr><td>Normal</td><td>Server starts, the task reads once. Each hello is welcomed with the held identity and nudges a refresh. A renamed Machine shows its new label one connection late; no client reads the label from the welcome.</td></tr>
+    <tr><td>Failure</td><td>Work stalls. The task parks on one blocked read. Hellos keep being welcomed with the last identity; the phone still verifies its Machine. 72 clients connect and drop: 72 slots return through the existing session EOF path, <code>status</code> lists none, one read ran.</td></tr>
+    <tr><td>Recovery</td><td>The blocked read returns, the task stores it and waits for the next hello. No client was ever refused, so none is backing off.</td></tr>
+  </tbody>
+</table>
+
+<h3>Counterexamples kept</h3>
+
+<ol>
+  <li>
+    <strong>The plan's deadline sheds load; this does not.</strong> Under the plan a stalled server turns hooks away
+    at the door, so they never issue a request. Welcomed, each hook's request is handed to the server's blocking
+    pool. That pool is 12 threads (<code>server/mod.rs:45</code>); in a full stall all 12 are already parked, so
+    later requests wait in its queue as closures. The session aborts the answer on disconnect, and a queued read
+    checks whether its requester is gone when it finally starts (<code>service.rs:2288-2303</code>). The cost is a
+    growing queue of small entries for the length of the stall, drained on recovery. Every request already behaves
+    this way in any stall the identity read does not touch. Question 1 is whether the greeting should be that gate.
+  </li>
+  <li>
+    <strong>Identity is null until the first read lands.</strong> A phone that connects in that window is told
+    "The Machine did not return its identity" and succeeds on retry. Phone access is configured over a local
+    connection, which is itself a hello that nudges the read, so a phone cannot be the first client of a new
+    home. If the server starts into a stall, the phone gets that message until recovery where the plan would
+    say <code>unavailable</code>. Chosen: accept it; no case today reaches it outside a stall at startup.
+  </li>
+  <li>
+    <strong><code>welcome().machine</code> right after registering a Machine.</strong>
+    <code>transport_tests.rs:3130</code> registers a Machine then expects it in the next welcome. If its server
+    started first, that welcome is one behind. The fixture changes or the server starts after registration; the
+    behavior it pins, an exact identity in the same hello that follows a registry write, is what changes on purpose.
+  </li>
+</ol>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Take the Machine read out of the greeting" recommendation="Fix here">
+  <p>
+    Replace Pass 1's <code>IdentityLookup</code>, deadline, carrier race and early-frame queue with one task that
+    holds the identity and a welcome that copies it. This is this work: the Task's title is the symptom of a
+    greeting that reads Work.
+  </p>
+  <p>
+    <strong>Passed over:</strong> the plan as written, which is correct line by line and leaves the greeting
+    coupled to the store and preferences for every client so that one client can read one constant.
+    <strong>Also passed over:</strong> reading only the saved row's <code>id</code> once and never again. Smaller
+    still, but <code>Welcome.machine</code> is a whole <code>Machine</code> on the wire and its label would go stale
+    until restart.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. No queue for frames before the welcome" recommendation="Fix here">
+  <p>
+    <code>machine/client.rs</code>, <code>peers.rs</code>, <code>server_connection.js</code>,
+    <code>ServerLink.swift</code> and the page runtime all wait for <code>welcome</code> before writing. With
+    finding 1 the server never reads the carrier during the greeting and the question disappears. If finding 1 is
+    declined, a frame before the welcome should be a refusal ("wait for welcome", connection ends), not 64 buffered
+    frames and a megabyte budget per pending connection on carriers that face the tailnet.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. If the 2s deadline stays, hooks never see its error" recommendation="Fix here">
+  <p>
+    <code>WELCOME_IDENTITY</code> is 2s from hello. <code>HOOK_DEADLINE</code> is 2s from connect and covers the
+    answer too. The plan's "typed <code>unavailable</code>" outcome reaches the CLI (10s), Desktop and phone, and
+    never the hook, which was 35 of the 64 rows. Under the plan the hook's only gain is the returned slot; the
+    plan's outcome list reads as if it gets the error. Moot under finding 1.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="4. The plan's thread count is wrong, and it matters to the plan" recommendation="Fix here">
+  <p>
+    The plan's operational boundary says the released build could wedge "64+" blocking threads and that
+    single-flight brings this to one. The server's runtime allows 12:
+  </p>
+  <lf-file path="rust/loopflow/src/server/mod.rs" lines="41-50"></lf-file>
+  <p>
+    Consequence for the plan as written: its one lookup is a job in that pool. When 12 reads are parked on
+    anything, a stuck checkout as much as stuck preferences, the lookup cannot start, and every hello is refused
+    at 2s even though the Machine's identity is readable. The greeting's health becomes the pool's. A welcome that
+    copies a held value (finding 1) does not enter the pool.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="5. Let the subscription's producer place a peer's read" recommendation="Fix here">
+  <p>The session stops reading the socket here, for as long as the store takes:</p>
+  <lf-file path="rust/loopflow/src/server/service.rs" lines="1335-1351"></lf-file>
+  <p>
+    A plain read from a peer already places inside its own blocking worker (<code>service.rs:2293</code>). A
+    subscription cannot do the same because <code>join</code> wants the placed read to key shared demand, so the
+    plan adds <code>SubscriptionRegistration { Placing | Live | Cancelled }</code> and an attach handle to carry
+    a <code>Member</code> across the gap. The simpler shape: <code>join</code> takes the read as the peer sent it
+    plus the sender's repository, keys on both, and the producer places before its first reading. The producer
+    already runs blocking work and already ends a subscription with an error (<code>latest.ended</code>).
+    <code>Member</code> is made synchronously as today, <code>Cancel</code> and EOF drop it as today, and
+    <code>Inflight.checkpoints</code> keeps its type.
+  </p>
+  <p>
+    <strong>Changes on purpose:</strong> a placement refusal arrives as the subscription's terminal error after
+    its acknowledgement instead of in place of it, and its code must be carried through rather than mapped to
+    <code>unavailable</code> (<code>subscriptions.rs:459</code>). A local client and a peer asking for the same
+    read no longer share a producer. <strong>Passed over:</strong> the plan's three-state registration, which
+    keeps the refusal ordering exactly and adds a lifecycle to do it.
+  </p>
+  <p>No stall of this kind has been observed; the incident audit found it by reading. It is the same defect as the greeting's (a wait that hides the socket), so it belongs here.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="6. Keep from the plan: list a client only once welcomed" recommendation="Fix here">
+  <p>
+    <code>Listed</code> and the "Server connection welcomed" log move after the send; the connection id is made up
+    front. It makes <code>lf server status</code> mean what the README says. Small, and independent of finding 1.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="7. &quot;Work is stalled&quot; needs its own name and its own gate" recommendation="File Task">
+  <p>
+    A separate outcome: incident proposals 3 and 4. A bounded Work probe outside admission, reported beside
+    <code>ready</code>, used by <code>lf install server</code> and by the server to answer Work requests with a
+    typed refusal while stalled. Counterexample 1 belongs to it: shedding hook load during a stall should be that
+    probe's job, said in its own words, and should cover every stall rather than the ones the identity read
+    touches. The plan lists this as a follow-up; nothing shows it filed.
+  </p>
+  <button data-lf='{"kind":"task.create","title":"Report and refuse on stalled Work: a bounded readiness probe for status, install and requests"}'>File the readiness Task</button>
+</lf-component>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. During a stall, at the door or inside?">
+  <p>
+    <strong>1.</strong> Work is stuck and something tries to connect. Which should happen until the readiness Task
+    (finding 7) exists?
+  </p>
+  <p>
+    <strong>a. Let it in.</strong> The connection opens at once. Anything that needs Work waits and times out on
+    the client's own clock; things that need none can still answer. During a long stall the waiting requests queue inside the server and are
+    dropped when Work returns. <em>Recommended, with finding 7 filed.</em>
+  </p>
+  <p>
+    <strong>b. Turn it away after two seconds.</strong> Desktop, the CLI and the phone get "unavailable, retry
+    shortly" and cannot connect at all until Work returns; hooks time out as before. Nothing queues inside the server
+    during the stall. The message names Machine identity, which is not what anyone asked for. This is the plan.
+  </p>
+  <button data-value="a">a. Let it in</button>
+  <button data-value="b">b. Turn it away</button>
+</div>
+
+<div data-choice="q2" data-label="2. Where does the phone learn which Machine it reached?">
+  <p>
+    <strong>2.</strong> The phone checks it reached the Machine it saved by reading an id off the greeting. Nothing
+    else uses that part of the greeting.
+  </p>
+  <p>
+    <strong>a. Leave it in the greeting.</strong> No phone update. The server keeps a copy ready so the greeting
+    never waits (finding 1). <em>Recommended.</em>
+  </p>
+  <p>
+    <strong>b. The phone asks after connecting.</strong> The greeting carries nothing about the Machine and the
+    server keeps no copy. A phone on today's app cannot connect to an updated Machine until the app updates; once
+    a build without it ships, that cannot be taken back for those phones.
+  </p>
+  <button data-value="a">a. In the greeting</button>
+  <button data-value="b">b. Phone asks</button>
+</div>

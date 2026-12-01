@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1136 concept review: filesystem watching under the observation cache, at ef72251844</title>
+<title>LOO-1136 concept review: filesystem watching under the observation cache, at d1575157bf</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,11 +847,11 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1136 concept review: filesystem watching under the observation cache, at <code>ef72251844</code></h1>
+<h1>LOO-1136 concept review: filesystem watching under the observation cache, at <code>d1575157bf</code></h1>
 
-<p><strong>Area taken:</strong> everything that turns "a file changed" into "a held fact refreshes", "a Task files page updates" or "a conversation shows a new turn": <code>rust/loopflow-execution/src/observe.rs</code>, its two callers (<code>ops/task/workspace.rs</code>, <code>transcript/watch.rs</code>), and the Desktop client that reads the Task files subscription. The whole branch against base <code>10f43f1432</code>. This replaces the page written at <code>2206fd8f00</code>; two of that page's findings are now built.</p>
+<p><strong>Area taken:</strong> everything that turns "a file changed" into "a held fact refreshes", "a Task files page updates" or "a conversation shows a new turn": <code>rust/loopflow-execution/src/observe.rs</code>, its two callers (<code>ops/task/workspace.rs</code>, <code>transcript/watch.rs</code>), the subscription that serves Task files (<code>server/subscriptions.rs</code>) and the Desktop client that reads it. The whole branch against base <code>10f43f1432</code>, on macOS and on Linux, since both run this code. This replaces the page written at <code>ef72251844</code>.</p>
 
-<p><strong>What it found:</strong> the Dec 1 stall is gone by construction: no thread that serves a read calls the OS watcher. Three things remain. Opening or closing any Task still makes lf run <code>git status</code> in every other open checkout, because macOS watching is one shared stream. A watch that fails to install now reaches a Task files viewer one update late, which resets Desktop's retry pause and turns a slow retry into one per second, each restarting the stream for everyone (read from the code, not run; the trigger is rare). And "someone holds this checkout" is counted in two places.</p>
+<p><strong>What it found:</strong> the Dec 1 stall is gone by construction: no thread that serves a read calls the OS watcher. Pass 4 closed the macOS half of the last page's second finding. Three things remain, none of which blocks this Task's outcome. Opening or closing any Task still runs <code>git status</code> in every other open checkout, because macOS watching is one shared stream. On Linux, the OS refusing a watch is the ordinary failure, and it still reaches the Task files viewer one update late (read from the code, not run on Linux). And "someone holds this checkout" is counted in two places.</p>
 
 <h2>Built and committed</h2>
 <ul>
@@ -860,18 +860,19 @@ button.lf-btn-quiet[aria-pressed="true"] {
   <li>The native callback takes one leaf mutex and pushes onto a bounded queue; overflow becomes one full rescan.</li>
   <li>After a commit restarts FSEvents, every watched checkout is re-read once and every Task files listener gets a full rescan.</li>
   <li><code>observe::</code> tests run on macOS 15 and 26 in <code>macos-process-test</code>.</li>
-  <li>Since the last page: <code>FsWatchRoutes</code> became <code>FsWatches</code>, and the idle benchmark's <code>quiet</code> and <code>file_edits</code> thread limits went from 20 to 21.</li>
+  <li>Since the last page (<code>5b13c413b7</code>): a root that cannot be resolved, or on macOS is not UTF-8, never enters the wanted set. A Task files subscription fails before its first update; a checkout polls every 3 seconds.</li>
+  <li>Since the last page: the thread limit of 21 was measured on the rebuilt CLI, 19 in <code>quiet</code> and 18 in <code>file_edits</code>. That question is closed.</li>
 </ul>
 
-<p>Built on recommendations nobody has confirmed (taken in headless runs, listed in <code>scratch/questions.md</code>): the thread limit of 21, deferring the one-stream cost to a separate Task, and reporting an install failure on the next update instead of at open. The Task for the one-stream cost has not been filed.</p>
+<p>Built on recommendations nobody has confirmed (taken in headless runs, listed in <code>scratch/questions.md</code>): the thread limit of 21, deferring the one-stream cost to a separate Task, and refusing unwatchable roots at open. The Task for the one-stream cost has not been filed.</p>
 
 <h2>One interaction, walked through the code</h2>
 
-<p>A second Mac shows the changed files of Task A, which lives on this Machine. Task B is opened here.</p>
+<p>A Mac shows the changed files of Task A, which lives on another Machine. Task B is opened on that Machine.</p>
 <ol>
-  <li><strong>Normal.</strong> B's reading captures <code>Fact::Git(B)</code>. <code>acquire_checkouts</code> runs <code>git rev-parse --absolute-git-dir</code> on the reading thread, inserts a <code>Watch</code> for B and returns. <code>observe-fs</code> wakes, adds B's roots, commits. FSEvents restarted, so A and B are both marked for an immediate look: one <code>git status</code> each, and A's Task files page rescans. They park again.</li>
-  <li><strong>Failure.</strong> A's checkout cannot be watched. The Task files subscription opens, sends its first frame, then receives the install error and ends. Desktop shows "Live file observation unavailable", waits one second and subscribes again. The first frame arrives again, so the pause never grows. Every attempt registers a root, so <code>observe-fs</code> commits and restarts the stream, and B is re-read each time.</li>
-  <li><strong>Recovery.</strong> None by itself. The loop runs until the viewer leaves the page or the path becomes watchable. Before the branch the same failure happened at open, before any frame, and the pause grew to 30 seconds.</li>
+  <li><strong>Normal (the Machine is a Mac).</strong> B's reading captures <code>Fact::Git(B)</code>. <code>acquire_checkouts</code> runs <code>git rev-parse --absolute-git-dir</code> on the reading thread, inserts a <code>Watch</code> for B and returns. <code>observe-fs</code> wakes, adds B's roots, commits. FSEvents restarted, so A and B are both marked for an immediate look: one <code>git status</code> each, and A's Task files page rescans. They park again.</li>
+  <li><strong>Failure (the Machine is Linux).</strong> A's checkout has more directories than the inotify watch limit leaves, or one directory the server cannot read. The path resolves, so the subscription opens and sends its first update. <code>observe-fs</code> then walks the tree adding watches until the kernel refuses, and the error reaches the listener. The next <code>reading()</code> returns it and the subscription ends.</li>
+  <li><strong>Recovery.</strong> The viewer's server treats the ended stream as "Machine unavailable", waits 5 seconds and subscribes again. Each attempt sends one good update and then the error, so the page shows files, then "unavailable", every 5 seconds, and the Linux Machine walks the tree each time. A Desktop connected straight to that server retries every second, because any update resets its pause. Nothing ends the loop but leaving the page. Before the branch the refusal came at open: one steady error, and a pause that grew to 30 seconds.</li>
 </ol>
 
 <h2>Do the concepts line up?</h2>
@@ -884,109 +885,89 @@ button.lf-btn-quiet[aria-pressed="true"] {
     <tr><td>The Task files page updates when the tree changes</td><td><code>Watch</code> with <code>Sink::Paths</code>, released by <code>FsWatchGuard</code></td><td>yes</td><td></td></tr>
     <tr><td>A conversation shows a new turn</td><td><code>Watch</code> with <code>Sink::Transcripts</code></td><td>yes</td><td></td></tr>
     <tr><td>(nothing: nobody sees a watch)</td><td>Wanted: <code>FsWatches.by_key</code>. Installed: a set local to <code>observe-fs</code>, summarised per watch in <code>WatchState</code>. Changed only by <code>reconcile_watches</code></td><td>yes</td><td>One owner. Was three callers each waiting on the OS.</td></tr>
+    <tr><td>A checkout that cannot be watched is still shown, a little later</td><td><code>WatchPaths::checkout</code> fails → no <code>Watch</code> → 3-second poll</td><td>yes</td><td>Built in Pass 4.</td></tr>
     <tr><td>Tasks are independent: opening one costs nothing in another</td><td>One FSEvents stream for every root; any add or remove restarts it, so <code>finish_watches</code> re-reads all of them</td><td>no</td><td>Nothing goes stale. The price is work in every other open checkout on each open and each close. Biggest mismatch, below.</td></tr>
-    <tr><td>"Live file observation unavailable" stays up and retries slowly</td><td>Install failure delivered through the listener after the first frame; Desktop resets its pause on any frame</td><td>no</td><td>Two halves that each look right: the server defers the error so no caller waits on the OS; the client treats a frame as health. Together they retry every second. Finding f2.</td></tr>
+    <tr><td>"Live file observation unavailable" is one state: it appears, stays, and retries slowly</td><td>Two failures. Path cannot be prepared: <code>Err</code> at open. OS refuses the watch: an update first, then <code>Err</code> through the listener</td><td>no</td><td>The page is told "here are the files" before lf knows whether it can watch them. On macOS the second kind is now only a checkout deleted in a few milliseconds' gap. On Linux it is every real failure. Finding f2.</td></tr>
     <tr><td>A checkout is open or it is not</td><td><code>FactSlot.holders</code> (is a fact held) and <code>Sink::Checkout { holders }</code> (is its checkout wanted)</td><td>no</td><td>One idea counted twice. The second count is the first one grouped by checkout. Finding f3.</td></tr>
-    <tr><td>"Watched" means changes arrive</td><td><code>WatchState::Installed</code></td><td>no</td><td>True when the commit returned. Stays true if <code>observe-fs</code> is stuck inside <code>notify</code> or has panicked. Parked checkouts then never refresh. Finding f4.</td></tr>
-    <tr><td>An idle server is light</td><td><code>scripts/performance-budgets.json</code>, read by <code>server_idle.py</code></td><td>yes</td><td>Limit is now "fewer than 21"; both recorded runs measured 20. The margin is one thread, as it was before the branch.</td></tr>
+    <tr><td>"Watched" means changes arrive</td><td><code>WatchState::Installed</code></td><td>no</td><td>True when the commit returned. Stays true if <code>observe-fs</code> is stuck inside <code>notify</code> or has panicked. Parked checkouts then never refresh. Finding f4, dropped twice already.</td></tr>
+    <tr><td>An idle server is light</td><td><code>scripts/performance-budgets.json</code>, read by <code>server_idle.py</code></td><td>yes</td><td>Fewer than 21 threads allowed; 19 measured.</td></tr>
   </tbody>
 </table>
 
 <h2>Biggest mismatch: one stream for everything</h2>
 
-<p>The reconciler compares wanted roots with installed roots and commits the difference. On macOS, opening <code>paths_mut()</code> stops the stream for every root, and the new stream starts at "now":</p>
+<p>Unchanged since the last page, and still undecided. The reconciler compares wanted roots with installed roots and commits the difference. On macOS, opening <code>paths_mut()</code> stops the stream for every root, and the new stream starts at "now":</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:1443-1506</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -1233,340 +1277,425 @@ impl PathListener {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1443"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1443</td><td class="lf-sign">+</td><td>fn reconcile_watches&lt;W: Watcher&gt;(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1444"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1444</td><td class="lf-sign">+</td><td>    watches: &amp;Mutex&lt;FsWatches&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1445"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1445</td><td class="lf-sign">+</td><td>    cache: &amp;Weak&lt;Cache&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1446"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1446</td><td class="lf-sign">+</td><td>    backend: &amp;mut notify::Result&lt;W&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1447"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1447</td><td class="lf-sign">+</td><td>    installed: &amp;mut HashSet&lt;PathBuf&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1448"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1448</td><td class="lf-sign">+</td><td>) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1449"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1449</td><td class="lf-sign">+</td><td>    let wanted: HashSet&lt;_&gt; = watches</td></tr>
-<tr class="lf-add lf-code-row" data-line="1450"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1450</td><td class="lf-sign">+</td><td>        .lock()</td></tr>
-<tr class="lf-add lf-code-row" data-line="1451"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1451</td><td class="lf-sign">+</td><td>        .expect(&quot;fs watches&quot;)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1452"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1452</td><td class="lf-sign">+</td><td>        .by_key</td></tr>
-<tr class="lf-add lf-code-row" data-line="1453"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1453</td><td class="lf-sign">+</td><td>        .values()</td></tr>
-<tr class="lf-add lf-code-row" data-line="1454"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1454</td><td class="lf-sign">+</td><td>        .flat_map(|watch| watch.paths.roots().cloned())</td></tr>
-<tr class="lf-add lf-code-row" data-line="1455"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1455</td><td class="lf-sign">+</td><td>        .collect();</td></tr>
-<tr class="lf-add lf-code-row" data-line="1456"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1456</td><td class="lf-sign">+</td><td>    if wanted == *installed {</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:1457-1513</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1233,340 +1291,418 @@ impl PathListener {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1457"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1457</td><td class="lf-sign">+</td><td>fn reconcile_watches&lt;W: Watcher&gt;(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1458"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1458</td><td class="lf-sign">+</td><td>    watches: &amp;Mutex&lt;FsWatches&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1459"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1459</td><td class="lf-sign">+</td><td>    cache: &amp;Weak&lt;Cache&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1460"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1460</td><td class="lf-sign">+</td><td>    backend: &amp;mut notify::Result&lt;W&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1461"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1461</td><td class="lf-sign">+</td><td>    installed: &amp;mut HashSet&lt;PathBuf&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1462"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1462</td><td class="lf-sign">+</td><td>) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1463"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1463</td><td class="lf-sign">+</td><td>    let wanted: HashSet&lt;_&gt; = watches</td></tr>
+<tr class="lf-add lf-code-row" data-line="1464"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1464</td><td class="lf-sign">+</td><td>        .lock()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1465"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1465</td><td class="lf-sign">+</td><td>        .expect(&quot;fs watches&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1466"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1466</td><td class="lf-sign">+</td><td>        .by_key</td></tr>
+<tr class="lf-add lf-code-row" data-line="1467"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1467</td><td class="lf-sign">+</td><td>        .values()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1468"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1468</td><td class="lf-sign">+</td><td>        .flat_map(|watch| watch.paths.roots().cloned())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1469"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1469</td><td class="lf-sign">+</td><td>        .collect();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1470"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1470</td><td class="lf-sign">+</td><td>    if wanted == *installed {</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">While any root has failed, wanted never equals installed, so every later registration commits and restarts.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1457"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1457</td><td class="lf-sign">+</td><td>        // A registration may share roots that already have a watch.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1458"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1458</td><td class="lf-sign">+</td><td>        finish_watches(watches, cache, installed, &amp;HashMap::new(), false);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1459"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1459</td><td class="lf-sign">+</td><td>        return;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1460"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1460</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1461"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1461</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="1462"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1462</td><td class="lf-sign">+</td><td>    let mut failures = HashMap::new();</td></tr>
-<tr class="lf-add lf-code-row" data-line="1463"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1463</td><td class="lf-sign">+</td><td>    let restarted = match backend {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1464"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1464</td><td class="lf-sign">+</td><td>        Ok(backend) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1465"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1465</td><td class="lf-sign">+</td><td>            let mut paths = backend.paths_mut();</td></tr>
-<tr class="lf-add lf-code-row" data-line="1466"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1466</td><td class="lf-sign">+</td><td>            for path in installed.difference(&amp;wanted) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1467"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1467</td><td class="lf-sign">+</td><td>                if let Err(error) = paths.remove(path) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1468"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1468</td><td class="lf-sign">+</td><td>                    tracing::debug!(root = %path.display(), %error, &quot;Could not remove filesystem watch&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1469"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1469</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1337" data-line="1470"><td class="lf-ln lf-ln-old">1337</td><td class="lf-ln lf-ln-new">1470</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1471"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1471</td><td class="lf-sign">+</td><td>            installed.retain(|path| wanted.contains(path));</td></tr>
-<tr class="lf-add lf-code-row" data-line="1472"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1472</td><td class="lf-sign">+</td><td>            for path in &amp;wanted {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1473"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1473</td><td class="lf-sign">+</td><td>                if installed.contains(path) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1474"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1474</td><td class="lf-sign">+</td><td>                    continue;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1475"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1475</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1476"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1476</td><td class="lf-sign">+</td><td>                // notify&#39;s FSEvents implementation assumes UTF-8 path strings.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1477"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1477</td><td class="lf-sign">+</td><td>                let result = if W::kind() == notify::WatcherKind::Fsevent &amp;&amp; path.to_str().is_none()</td></tr>
-<tr class="lf-add lf-code-row" data-line="1478"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1478</td><td class="lf-sign">+</td><td>                {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1479"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1479</td><td class="lf-sign">+</td><td>                    Err(notify::Error::generic(&quot;FSEvents requires a UTF-8 path&quot;))</td></tr>
-<tr class="lf-add lf-code-row" data-line="1480"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1480</td><td class="lf-sign">+</td><td>                } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1481"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1481</td><td class="lf-sign">+</td><td>                    paths.add(path, RecursiveMode::Recursive)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1482"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1482</td><td class="lf-sign">+</td><td>                };</td></tr>
-<tr class="lf-add lf-code-row" data-line="1483"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1483</td><td class="lf-sign">+</td><td>                match result {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1484"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1484</td><td class="lf-sign">+</td><td>                    Ok(()) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1485"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1485</td><td class="lf-sign">+</td><td>                        installed.insert(path.clone());</td></tr>
-<tr class="lf-add lf-code-row" data-line="1486"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1486</td><td class="lf-sign">+</td><td>                    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1487"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1487</td><td class="lf-sign">+</td><td>                    Err(error) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1488"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1488</td><td class="lf-sign">+</td><td>                        failures.insert(path.clone(), error.to_string());</td></tr>
-<tr class="lf-add lf-code-row" data-line="1489"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1489</td><td class="lf-sign">+</td><td>                    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1490"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1490</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1347" data-line="1491"><td class="lf-ln lf-ln-old">1347</td><td class="lf-ln lf-ln-new">1491</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1492"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1492</td><td class="lf-sign">+</td><td>            // FSEvents stops the stream when paths_mut opens, including when add fails.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1493"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1493</td><td class="lf-sign">+</td><td>            if let Err(error) = paths.commit() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1494"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1494</td><td class="lf-sign">+</td><td>                for path in installed.drain() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1495"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1495</td><td class="lf-sign">+</td><td>                    failures.insert(path, error.to_string());</td></tr>
-<tr class="lf-add lf-code-row" data-line="1496"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1496</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1497"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1497</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1498"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1498</td><td class="lf-sign">+</td><td>            W::kind() == notify::WatcherKind::Fsevent</td></tr>
+<tr class="lf-add lf-code-row" data-line="1471"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1471</td><td class="lf-sign">+</td><td>        // A registration may share roots that already have a watch.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1472"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1472</td><td class="lf-sign">+</td><td>        finish_watches(watches, cache, installed, &amp;HashMap::new(), false);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1473"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1473</td><td class="lf-sign">+</td><td>        return;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1474"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1474</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1475"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1475</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1476"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1476</td><td class="lf-sign">+</td><td>    let mut failures = HashMap::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1477"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1477</td><td class="lf-sign">+</td><td>    let restarted = match backend {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1478"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1478</td><td class="lf-sign">+</td><td>        Ok(backend) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1479"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1479</td><td class="lf-sign">+</td><td>            let mut paths = backend.paths_mut();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1480"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1480</td><td class="lf-sign">+</td><td>            for path in installed.difference(&amp;wanted) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1481"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1481</td><td class="lf-sign">+</td><td>                if let Err(error) = paths.remove(path) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1482"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1482</td><td class="lf-sign">+</td><td>                    tracing::debug!(root = %path.display(), %error, &quot;Could not remove filesystem watch&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1483"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1483</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1337" data-line="1484"><td class="lf-ln lf-ln-old">1337</td><td class="lf-ln lf-ln-new">1484</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1485"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1485</td><td class="lf-sign">+</td><td>            installed.retain(|path| wanted.contains(path));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1486"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1486</td><td class="lf-sign">+</td><td>            for path in &amp;wanted {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1487"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1487</td><td class="lf-sign">+</td><td>                if installed.contains(path) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1488"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1488</td><td class="lf-sign">+</td><td>                    continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1489"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1489</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1490"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1490</td><td class="lf-sign">+</td><td>                match paths.add(path, RecursiveMode::Recursive) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1491"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1491</td><td class="lf-sign">+</td><td>                    Ok(()) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1492"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1492</td><td class="lf-sign">+</td><td>                        installed.insert(path.clone());</td></tr>
+<tr class="lf-add lf-code-row" data-line="1493"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1493</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1494"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1494</td><td class="lf-sign">+</td><td>                    Err(error) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1495"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1495</td><td class="lf-sign">+</td><td>                        failures.insert(path.clone(), error.to_string());</td></tr>
+<tr class="lf-add lf-code-row" data-line="1496"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1496</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1497"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1497</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1347" data-line="1498"><td class="lf-ln lf-ln-old">1347</td><td class="lf-ln lf-ln-new">1498</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1499"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1499</td><td class="lf-sign">+</td><td>            // FSEvents stops the stream when paths_mut opens, including when add fails.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1500"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1500</td><td class="lf-sign">+</td><td>            if let Err(error) = paths.commit() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1501"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1501</td><td class="lf-sign">+</td><td>                for path in installed.drain() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1502"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1502</td><td class="lf-sign">+</td><td>                    failures.insert(path, error.to_string());</td></tr>
+<tr class="lf-add lf-code-row" data-line="1503"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1503</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1504"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1504</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1505"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1505</td><td class="lf-sign">+</td><td>            W::kind() == notify::WatcherKind::Fsevent</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">Every FSEvents commit counts as a restart, whatever it added or removed.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1348" data-line="1499"><td class="lf-ln lf-ln-old">1348</td><td class="lf-ln lf-ln-new">1499</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1500"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1500</td><td class="lf-sign">+</td><td>        Err(error) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1501"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1501</td><td class="lf-sign">+</td><td>            failures.extend(wanted.into_iter().map(|path| (path, error.to_string())));</td></tr>
-<tr class="lf-add lf-code-row" data-line="1502"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1502</td><td class="lf-sign">+</td><td>            false</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1351" data-line="1503"><td class="lf-ln lf-ln-old">1351</td><td class="lf-ln lf-ln-new">1503</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1504"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1504</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="1505"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1505</td><td class="lf-sign">+</td><td>    finish_watches(watches, cache, installed, &amp;failures, restarted);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1506"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1506</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1443"><td class="lf-ln lf-ln-old">1443</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if let Some(paths) = removed {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1444"><td class="lf-ln lf-ln-old">1444</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            for path in paths {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1445"><td class="lf-ln lf-ln-old">1445</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                self.unwatch_path(&amp;path);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1446" data-line="1620"><td class="lf-ln lf-ln-old">1446</td><td class="lf-ln lf-ln-new">1620</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1447" data-line="1625"><td class="lf-ln lf-ln-old">1447</td><td class="lf-ln lf-ln-new">1625</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1448" data-line="1626"><td class="lf-ln lf-ln-old">1448</td><td class="lf-ln lf-ln-new">1626</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1449" data-line="1627"><td class="lf-ln lf-ln-old">1449</td><td class="lf-ln lf-ln-new">1627</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1450" data-line="1628"><td class="lf-ln lf-ln-old">1450</td><td class="lf-ln lf-ln-new">1628</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1451"><td class="lf-ln lf-ln-old">1451</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn dispatch_fs_event(routes: &amp;Mutex&lt;FsWatchRoutes&gt;, event: notify::Result&lt;notify::Event&gt;) {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1452"><td class="lf-ln lf-ln-old">1452</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    enum TranscriptAction {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1453"><td class="lf-ln lf-ln-old">1453</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Rescan(Weak&lt;Cache&gt;),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1454"><td class="lf-ln lf-ln-old">1454</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Paths {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1455"><td class="lf-ln lf-ln-old">1455</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            cache: Weak&lt;Cache&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1456"><td class="lf-ln lf-ln-old">1456</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            store: Option&lt;PathBuf&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1348" data-line="1506"><td class="lf-ln lf-ln-old">1348</td><td class="lf-ln lf-ln-new">1506</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1507"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1507</td><td class="lf-sign">+</td><td>        Err(error) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1508"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1508</td><td class="lf-sign">+</td><td>            failures.extend(wanted.into_iter().map(|path| (path, error.to_string())));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1509"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1509</td><td class="lf-sign">+</td><td>            false</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1351" data-line="1510"><td class="lf-ln lf-ln-old">1351</td><td class="lf-ln lf-ln-new">1510</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1511"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1511</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1512"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1512</td><td class="lf-sign">+</td><td>    finish_watches(watches, cache, installed, &amp;failures, restarted);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1513"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1513</td><td class="lf-sign">+</td><td>}</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1457"><td class="lf-ln lf-ln-old">1457</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            created: bool,</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1458"><td class="lf-ln lf-ln-old">1458</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            paths: Vec&lt;PathBuf&gt;,</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1459"><td class="lf-ln lf-ln-old">1459</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        },</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1460" data-line="1637"><td class="lf-ln lf-ln-old">1460</td><td class="lf-ln lf-ln-new">1637</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1460" data-line="1644"><td class="lf-ln lf-ln-old">1460</td><td class="lf-ln lf-ln-new">1644</td><td class="lf-sign"> </td><td>    }</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1461"><td class="lf-ln lf-ln-old">1461</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    #[cfg(target_os = &quot;macos&quot;)]</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1462"><td class="lf-ln lf-ln-old">1462</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let mut dirty_checkouts: Vec&lt;(Weak&lt;Cache&gt;, Option&lt;PathBuf&gt;)&gt; = Vec::new();</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1463"><td class="lf-ln lf-ln-old">1463</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let mut transcript_actions: Vec&lt;TranscriptAction&gt; = Vec::new();</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1464"><td class="lf-ln lf-ln-old">1464</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1465" data-line="1645"><td class="lf-ln lf-ln-old">1465</td><td class="lf-ln lf-ln-new">1645</td><td class="lf-sign"> </td><td>    {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1465" data-line="1652"><td class="lf-ln lf-ln-old">1465</td><td class="lf-ln lf-ln-new">1652</td><td class="lf-sign"> </td><td>    {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1466"><td class="lf-ln lf-ln-old">1466</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let mut routes = routes.lock().expect(&quot;fs routes&quot;);</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1467"><td class="lf-ln lf-ln-old">1467</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let mut queue_rescan = |routes: &amp;FsWatchRoutes| {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1468"><td class="lf-ln lf-ln-old">1468</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            for tr in &amp;routes.transcripts {</td></tr>
@@ -1016,39 +997,45 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-del lf-code-row" data-old-line="1492"><td class="lf-ln lf-ln-old">1492</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    (listener.callback)(Err(notify::Error::generic(&amp;message)));</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1493"><td class="lf-ln lf-ln-old">1493</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                }</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1494"><td class="lf-ln lf-ln-old">1494</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                queue_rescan(&amp;routes);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1495" data-line="1651"><td class="lf-ln lf-ln-old">1495</td><td class="lf-ln lf-ln-new">1651</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1495" data-line="1658"><td class="lf-ln lf-ln-old">1495</td><td class="lf-ln lf-ln-new">1658</td><td class="lf-sign"> </td><td>            }</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1496"><td class="lf-ln lf-ln-old">1496</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Ok(ev) =&gt; {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1497"><td class="lf-ln lf-ln-old">1497</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                for listener in &amp;mut routes.path_listeners {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1498"><td class="lf-ln lf-ln-old">1498</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    let paths: Vec&lt;_&gt; = ev</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1499"><td class="lf-ln lf-ln-old">1499</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .paths</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1500"><td class="lf-ln lf-ln-old">1500</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .iter()</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1501"><td class="lf-ln lf-ln-old">1501</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .filter_map(|path| listener.relative(path))</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1502" data-line="1658"><td class="lf-ln lf-ln-old">1502</td><td class="lf-ln lf-ln-new">1658</td><td class="lf-sign"> </td><td>                        .collect();</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1503" data-line="1659"><td class="lf-ln lf-ln-old">1503</td><td class="lf-ln lf-ln-new">1659</td><td class="lf-sign"> </td><td>                    if !paths.is_empty() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1502" data-line="1665"><td class="lf-ln lf-ln-old">1502</td><td class="lf-ln lf-ln-new">1665</td><td class="lf-sign"> </td><td>                        .collect();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1503" data-line="1666"><td class="lf-ln lf-ln-old">1503</td><td class="lf-ln lf-ln-new">1666</td><td class="lf-sign"> </td><td>                    if !paths.is_empty() {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="1504"><td class="lf-ln lf-ln-old">1504</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        (listener.callback)(Ok(paths));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1505" data-line="1661"><td class="lf-ln lf-ln-old">1505</td><td class="lf-ln lf-ln-new">1661</td><td class="lf-sign"> </td><td>                    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1506" data-line="1662"><td class="lf-ln lf-ln-old">1506</td><td class="lf-ln lf-ln-new">1662</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1505" data-line="1668"><td class="lf-ln lf-ln-old">1505</td><td class="lf-ln lf-ln-new">1668</td><td class="lf-sign"> </td><td>                    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1506" data-line="1669"><td class="lf-ln lf-ln-old">1506</td><td class="lf-ln lf-ln-new">1669</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1507"><td class="lf-ln lf-ln-old">1507</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                for tr in &amp;routes.transcripts {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1508"><td class="lf-ln lf-ln-old">1508</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    let matched: Vec&lt;PathBuf&gt; = ev</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1509"><td class="lf-ln lf-ln-old">1509</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .paths</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1510"><td class="lf-ln lf-ln-old">1510</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .iter()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1511"><td class="lf-ln lf-ln-old">1511</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .filter(|path| tr.roots.iter().any(|root| path.starts_with(root)))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1512"><td class="lf-ln lf-ln-old">1512</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .cloned()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1513"><td class="lf-ln lf-ln-old">1513</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .collect();</td></tr>
 </tbody></table></div></div>
 
 <p>So each restart is followed by a look at everything already installed:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:1520-1530</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1520"><td class="lf-ln lf-ln-single">1520</td><td>        for (key, watch) in &amp;mut watches.by_key {</td></tr>
-<tr class="lf-code-row" data-line="1521"><td class="lf-ln lf-ln-single">1521</td><td>            let was_installed = watch.state == WatchState::Installed;</td></tr>
-<tr class="lf-code-row" data-line="1522"><td class="lf-ln lf-ln-single">1522</td><td>            if watch.paths.roots().all(|path| installed.contains(path)) {</td></tr>
-<tr class="lf-code-row" data-line="1523"><td class="lf-ln lf-ln-single">1523</td><td>                watch.state = WatchState::Installed;</td></tr>
-<tr class="lf-code-row" data-line="1524"><td class="lf-ln lf-ln-single">1524</td><td>                if !was_installed &amp;&amp; matches!(watch.sink, Sink::Transcripts { .. }) {</td></tr>
-<tr class="lf-code-row" data-line="1525"><td class="lf-ln lf-ln-single">1525</td><td>                    transcript_roots.push(watch.paths.root.original.clone());</td></tr>
-<tr class="lf-code-row" data-line="1526"><td class="lf-ln lf-ln-single">1526</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="1527"><td class="lf-ln lf-ln-single">1527</td><td>                if restarted || !was_installed {</td></tr>
-<tr class="lf-code-row" data-line="1528"><td class="lf-ln lf-ln-single">1528</td><td>                    routed.rescan(key, &amp;watch.sink, None);</td></tr>
-<tr class="lf-code-row" data-line="1529"><td class="lf-ln lf-ln-single">1529</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="1530"><td class="lf-ln lf-ln-single">1530</td><td>            } else if let Some((path, error)) = watch</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:1527-1536</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1527"><td class="lf-ln lf-ln-single">1527</td><td>        for (key, watch) in &amp;mut watches.by_key {</td></tr>
+<tr class="lf-code-row" data-line="1528"><td class="lf-ln lf-ln-single">1528</td><td>            let was_installed = watch.state == WatchState::Installed;</td></tr>
+<tr class="lf-code-row" data-line="1529"><td class="lf-ln lf-ln-single">1529</td><td>            if watch.paths.roots().all(|path| installed.contains(path)) {</td></tr>
+<tr class="lf-code-row" data-line="1530"><td class="lf-ln lf-ln-single">1530</td><td>                watch.state = WatchState::Installed;</td></tr>
+<tr class="lf-code-row" data-line="1531"><td class="lf-ln lf-ln-single">1531</td><td>                if !was_installed &amp;&amp; matches!(watch.sink, Sink::Transcripts { .. }) {</td></tr>
+<tr class="lf-code-row" data-line="1532"><td class="lf-ln lf-ln-single">1532</td><td>                    transcript_roots.push(watch.paths.root.original.clone());</td></tr>
+<tr class="lf-code-row" data-line="1533"><td class="lf-ln lf-ln-single">1533</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="1534"><td class="lf-ln lf-ln-single">1534</td><td>                if restarted || !was_installed {</td></tr>
+<tr class="lf-code-row" data-line="1535"><td class="lf-ln lf-ln-single">1535</td><td>                    routed.rescan(key, &amp;watch.sink, None);</td></tr>
+<tr class="lf-code-row" data-line="1536"><td class="lf-ln lf-ln-single">1536</td><td>                }</td></tr>
 </tbody></table></div></div>
 
 <p>Measured on this branch with a Git Trace2 probe (<code>target/loo-1136-watch-probe.jsonl</code>): opening one <code>task.get</code> subscription with 1, 4 and 8 others open ran <code>git status --porcelain</code> 1, 4 and 8 extra times; cancelling it ran the same again. Quiet baselines ran none. The runs happen one after another on <code>observe-refresh</code>, which also refreshes turns and every other held fact.</p>
 
-<p>Not measured: Desktop starting up or reconnecting, when every subscription opens within a few milliseconds. Registrations share a commit only while <code>observe-fs</code> is busy with the previous one; there is no pause between "wanted changed" and the commit. The burst test proves sharing with the backend held, not on a live reconnect.</p>
+<p>Not measured: Desktop starting up or reconnecting, when every subscription opens within a few milliseconds. Registrations share a commit only while <code>observe-fs</code> is busy with the previous one; there is no pause between "wanted changed" and the commit.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
@@ -1078,7 +1065,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </div>
 
 
-<p>Passed over: resuming the one stream from its last event ID, which loses nothing but still restarts every root on every change. Also passed over: skipping the commit when roots are only removed. It halves the restarts, but a closed checkout stays watched until the next open; with Desktop closed and agents building in those checkouts, <code>observe-fs</code> would wake for every batch of events that nobody reads. Not checked: whether macOS limits streams per process at the counts a busy Machine reaches. That is the first thing the Task would measure.</p>
+<p>Passed over: resuming the one stream from its last event ID, which loses nothing but still restarts every root on every change. Also passed over: skipping the commit when roots are only removed, which leaves closed checkouts watched and waking <code>observe-fs</code> for events nobody reads. Not checked: whether macOS limits streams per process at the counts a busy Machine reaches. That is the first thing the Task would measure.</p>
 
 <h2>Findings</h2>
 
@@ -1101,31 +1088,64 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">A watch that cannot be installed makes its viewer retry every second, restarting the stream each time</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">When the OS refuses a watch, the Task files page is told one update late</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work: the branch moved the failure from "at open" to "after the first frame". Read from the code, not run.</p>
-  <p>The server returns the first reading before the install has been tried:</p>
+  <p>The branch moved every watcher call to <code>observe-fs</code>, so a caller can no longer learn the outcome at open. Pass 4 put back the failures lf can see for itself. What the OS decides still arrives after the first update:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:1087-1103</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1087"><td class="lf-ln lf-ln-single">1087</td><td>pub(crate) fn watch_checkout_paths(</td></tr>
+<tr class="lf-code-row" data-line="1088"><td class="lf-ln lf-ln-single">1088</td><td>    checkout: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-line="1089"><td class="lf-ln lf-ln-single">1089</td><td>    changed: impl FnMut(notify::Result&lt;Vec&lt;String&gt;&gt;) + Send + &#39;static,</td></tr>
+<tr class="lf-code-row" data-line="1090"><td class="lf-ln lf-ln-single">1090</td><td>) -&gt; anyhow::Result&lt;FsWatchGuard&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1091"><td class="lf-ln lf-ln-single">1091</td><td>    let paths = WatchPaths::checkout(checkout)?;</td></tr>
+<tr class="lf-code-row" data-line="1092"><td class="lf-ln lf-ln-single">1092</td><td>    let cache = Cache::shared();</td></tr>
+<tr class="lf-code-row" data-line="1093"><td class="lf-ln lf-ln-single">1093</td><td>    let watcher = cache</td></tr>
+<tr class="lf-code-row" data-line="1094"><td class="lf-ln lf-ln-single">1094</td><td>        .fs_watcher()</td></tr>
+<tr class="lf-code-row" data-line="1095"><td class="lf-ln lf-ln-single">1095</td><td>        .ok_or_else(|| anyhow::anyhow!(&quot;shared filesystem watcher could not start&quot;))?;</td></tr>
+<tr class="lf-code-row" data-line="1096"><td class="lf-ln lf-ln-single">1096</td><td>    Ok(watcher.register(</td></tr>
+<tr class="lf-code-row" data-line="1097"><td class="lf-ln lf-ln-single">1097</td><td>        &amp;cache,</td></tr>
+<tr class="lf-code-row" data-line="1098"><td class="lf-ln lf-ln-single">1098</td><td>        [Watch::new(</td></tr>
+<tr class="lf-code-row" data-line="1099"><td class="lf-ln lf-ln-single">1099</td><td>            paths,</td></tr>
+<tr class="lf-code-row" data-line="1100"><td class="lf-ln lf-ln-single">1100</td><td>            Sink::Paths(Arc::new(Mutex::new(changed))),</td></tr>
+<tr class="lf-code-row" data-line="1101"><td class="lf-ln lf-ln-single">1101</td><td>        )],</td></tr>
+<tr class="lf-code-row" data-line="1102"><td class="lf-ln lf-ln-single">1102</td><td>    ))</td></tr>
+<tr class="lf-code-row" data-line="1103"><td class="lf-ln lf-ln-single">1103</td><td>}</td></tr>
+</tbody></table></div></div>
   <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task/workspace.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task/workspace.rs:96-108</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -95,7 +95,9 @@ impl TaskFilesWatch {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="96" data-line="96"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign"> </td><td>    /// The current reading. A changed checkout record replaces the watcher.</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="97" data-line="97"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign"> </td><td>    pub fn reading(&amp;mut self) -&gt; Result&lt;&amp;TaskFilesRevision&gt; {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="98"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        self.follow_record()?;</td></tr>
 <tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign">+</td><td>        if self.follow_record()? {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The first frame goes out here. The install error arrives through the listener and ends the subscription on the next call.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The first update goes out here, with the watch still <code>Pending</code>. A refusal arrives through the listener and ends the subscription on the next call.</td></tr>
 <tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign">+</td><td>            return Ok(&amp;self.current);</td></tr>
 <tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>        }</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="99" data-line="101"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign"> </td><td>        let Some(watching) = &amp;mut self.watching else {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="100" data-line="102"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign"> </td><td>            return Ok(&amp;self.current);</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="101" data-line="103"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign"> </td><td>        };</td></tr>
 </tbody></table></div></div>
-  <p>Desktop treats any frame as a healthy stream and resets its pause:</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/TaskFilesStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/TaskFilesStore.swift:330-362</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>            while !Task.isCancelled {</td></tr>
-<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>                do {</td></tr>
-<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>                    let subscription = try query.watchTaskFiles(issue: issue)</td></tr>
-<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>                    defer { Task { await subscription.cancel() } }</td></tr>
+  <p>Where it happens. On macOS <code>notify</code>'s <code>add</code> only repeats the checks Pass 4 now runs first, so what is left is a checkout deleted between the two. On Linux <code>add</code> is where inotify watches are placed, one per directory, and the first refusal fails the whole root: the per-user watch limit, or a directory the server cannot read. Before the branch that also came back at open. Linux Machines serve Task files to a Mac's Desktop today; how often a rental's checkout hits the limit is not measured.</p>
+  <p>Who retries, and how fast. Through another Machine's server, the relay retries on a fixed 5 seconds and shows each attempt's good update before its error:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/server/subscriptions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/subscriptions.rs:526-540</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="526"><td class="lf-ln lf-ln-single">526</td><td>                    result = &amp;mut active =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="527"><td class="lf-ln lf-ln-single">527</td><td>                        let failure = match result {</td></tr>
+<tr class="lf-code-row" data-line="528"><td class="lf-ln lf-ln-single">528</td><td>                            Err(failure) if route.is_some()</td></tr>
+<tr class="lf-code-row" data-line="529"><td class="lf-ln lf-ln-single">529</td><td>                                &amp;&amp; Error::refused(&amp;failure, ErrorCode::Unavailable).code</td></tr>
+<tr class="lf-code-row" data-line="530"><td class="lf-ln lf-ln-single">530</td><td>                                    == ErrorCode::Unavailable =&gt; failure,</td></tr>
+<tr class="lf-code-row" data-line="531"><td class="lf-ln lf-ln-single">531</td><td>                            other =&gt; return other,</td></tr>
+<tr class="lf-code-row" data-line="532"><td class="lf-ln lf-ln-single">532</td><td>                        };</td></tr>
+<tr class="lf-code-row" data-line="533"><td class="lf-ln lf-ln-single">533</td><td>                        self.peer_unavailable(failure, generation).await?;</td></tr>
+<tr class="lf-code-row" data-line="534"><td class="lf-ln lf-ln-single">534</td><td>                        tokio::select! {</td></tr>
+<tr class="lf-code-row" data-line="535"><td class="lf-ln lf-ln-single">535</td><td>                            changed = wait_planning_change(&amp;mut revisions, &amp;mut last_planning) =&gt; changed?,</td></tr>
+<tr class="lf-code-row" data-line="536"><td class="lf-ln lf-ln-single">536</td><td>                            _ = tokio::time::sleep(Duration::from_secs(5)) =&gt; {}</td></tr>
+<tr class="lf-code-row" data-line="537"><td class="lf-ln lf-ln-single">537</td><td>                        }</td></tr>
+<tr class="lf-code-row" data-line="538"><td class="lf-ln lf-ln-single">538</td><td>                        break resolve().await??;</td></tr>
+<tr class="lf-code-row" data-line="539"><td class="lf-ln lf-ln-single">539</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="540"><td class="lf-ln lf-ln-single">540</td><td>                }</td></tr>
+</tbody></table></div></div>
+  <p>Connected straight to the serving Machine, Desktop resets its pause on any update, so it retries every second instead of backing off to 30:</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowMac/TaskFilesStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/TaskFilesStore.swift:334-343</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>                    for try await line in subscription.lines {</td></tr>
 <tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>                        try Task.checkCancellation()</td></tr>
 <tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>                        let frame = try JSONDecoder().decode(SubscriptionFrame&lt;TaskFilesRevision&gt;.self, from: line)</td></tr>
@@ -1136,42 +1156,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>                            continue</td></tr>
 <tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>                        }</td></tr>
 <tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>                        self.error = nil</td></tr>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>                        // Back on this Mac, its own checkout is watched directly.</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>                        if revision.machineID == self.localMachineID, let checkout = revision.checkout {</td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>                            self.relocate(machine: nil, cwd: checkout)</td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>                            return</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>                        self.receive(revision)</td></tr>
-<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>                    // The local server went away mid-stream; subscribe again.</td></tr>
-<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>                    guard let self, !Task.isCancelled else { return }</td></tr>
-<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>                    self.error = &quot;Live file observation unavailable: the Loopflow server stopped answering&quot;</td></tr>
-<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>                } catch is CancellationError {</td></tr>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>                    return</td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>                } catch {</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>                    guard let self, !Task.isCancelled else { return }</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>                    self.invalidation?.cancel()</td></tr>
-<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>                    self.error = &quot;Live file observation unavailable: \(error.localizedDescription)&quot;</td></tr>
-<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>                do { try await Task.sleep(for: delay) } catch { return }</td></tr>
-<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>                delay = min(delay * 2, .seconds(30))</td></tr>
 </tbody></table></div></div>
-  <p>Each retry registers and releases a root, which is two commits and two re-reads of every open checkout (f1), and the failed root keeps wanted from ever equalling installed.</p>
-  <p>How rare: <code>notify</code>'s FSEvents <code>add</code> fails only when the path does not exist, cannot be canonicalised, or is not UTF-8. <code>TaskFilesWatch</code> already requires <code>.git</code> to exist, so this needs a checkout with a non-UTF-8 path, a parent directory that lost its permissions, or one deleted between the check and the add.</p>
-  <p>Recommended: decide it where the roots are prepared. The caller already canonicalises each root and throws the failure away:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:1221-1227</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1221"><td class="lf-ln lf-ln-single">1221</td><td>impl WatchPath {</td></tr>
-<tr class="lf-code-row" data-line="1222"><td class="lf-ln lf-ln-single">1222</td><td>    fn new(path: &amp;Path) -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="1223"><td class="lf-ln lf-ln-single">1223</td><td>        Self {</td></tr>
-<tr class="lf-code-row" data-line="1224"><td class="lf-ln lf-ln-single">1224</td><td>            original: path.to_path_buf(),</td></tr>
-<tr class="lf-code-row" data-line="1225"><td class="lf-ln lf-ln-single">1225</td><td>            resolved: path.canonicalize().unwrap_or_else(|_| path.to_path_buf()),</td></tr>
-<tr class="lf-code-row" data-line="1226"><td class="lf-ln lf-ln-single">1226</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1227"><td class="lf-ln lf-ln-single">1227</td><td>    }</td></tr>
-</tbody></table></div></div>
-  <p>If <code>WatchPath::new</code> returned that error, and the UTF-8 check moved here from <code>reconcile_watches</code>, a root that cannot be watched would never enter the wanted set. A Task files open fails at once, as it did before the branch, with no OS call on the caller; a checkout polls. What reaches <code>observe-fs</code> as a failure is then only a root deleted in the gap, and the next retry refuses it at open.</p>
-  <p>Passed over: fixing the reset in Desktop (two clients, and the restarts remain); making the caller wait for the install (a caller waits on <code>notify</code> again). Follows from the fix but not needed for it: <code>WatchState::Failed</code>, the <code>failures</code> map and the <code>Err</code> delivery in <code>finish_watches</code> would serve only the deletion race, and could collapse to "not installed".</p>
+  <p>Each attempt registers and releases a root. On a Mac that is two stream restarts (f1); on Linux it is a walk of the checkout up to the point of refusal.</p>
+  <p>Recommended, as a small separate Task: the first Task files update waits for the watch to leave <code>Pending</code>. The worker already calls the listener once either way (a full rescan on install, <code>Err</code> on refusal), so <code>TaskFilesWatch</code> needs no new signal, only to hold its first reading until one arrives, with a short bound so a stuck <code>notify</code> delays one page and nothing else. A refusal is then an error before any update on every OS, the page shows one steady message, and both retry pauses behave as they did. Passed over: changing the pause reset in Desktop (the relay's flicker stays, and so does the tree walk); calling inotify on the caller on Linux (two owners of the backend again); polling a refused Task files root the way checkouts do (the page needs "a file's contents changed", which <code>git status</code> does not report).</p>
+  <p>Why not here: this Task's outcome is macOS, where the case is now a race nobody has hit; the Linux path was read, not run; and the incident fix should not wait on it. Question 2 offers the other call.</p>
+  <button data-lf='{"kind":"task.create","directory":"/Users/jack/src/loopflow.loo-1136-keep-work-responsive","request_id":"__LF_REQUEST_ID__","title":"A Task files page whose checkout cannot be watched says so before its first update","request":null,"wave":null,"parent":null,"graph":null,"session":null,"run":false}'>File the Task</button>
 </div>
-  <div data-choice="f2" data-label="A watch that cannot be installed makes its viewer retry every second, restarting the stream each time">
+  <div data-choice="f2" data-label="When the OS refuses a watch, the Task files page is told one update late">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1186,56 +1177,55 @@ button.lf-btn-quiet[aria-pressed="true"] {
   </div>
   <div class="lf-decision-body">
   <p>A <code>Hold</code> carries two things that end together: the slots it holds, and a guard that decrements a second count for the same checkouts.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:380-403</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>/// RAII hold that keeps observed facts refreshing while a `Dependencies` lives,</td></tr>
-<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>/// and releases checkout filesystem watches when dropped.</td></tr>
-<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>struct Hold {</td></tr>
-<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>    slots: Vec&lt;SharedSlot&gt;,</td></tr>
-<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>    _checkouts: Option&lt;FsWatchGuard&gt;,</td></tr>
-<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td></td></tr>
-<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>impl std::fmt::Debug for Hold {</td></tr>
-<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>    fn fmt(&amp;self, f: &amp;mut std::fmt::Formatter&lt;&#39;_&gt;) -&gt; std::fmt::Result {</td></tr>
-<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>        f.debug_struct(&quot;Hold&quot;)</td></tr>
-<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>            .field(&quot;slots&quot;, &amp;self.slots.len())</td></tr>
-<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>            .finish_non_exhaustive()</td></tr>
-<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td></td></tr>
-<tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td>impl Drop for Hold {</td></tr>
-<tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>    fn drop(&amp;mut self) {</td></tr>
-<tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td>        for slot in &amp;self.slots {</td></tr>
-<tr class="lf-code-row" data-line="398"><td class="lf-ln lf-ln-single">398</td><td>            slot.holders.fetch_sub(1, Ordering::AcqRel);</td></tr>
-<tr class="lf-code-row" data-line="399"><td class="lf-ln lf-ln-single">399</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td></td></tr>
-<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>/// A value computed from observed facts. Each variant is the whole identity</td></tr>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:383-402</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>struct Hold {</td></tr>
+<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>    slots: Vec&lt;SharedSlot&gt;,</td></tr>
+<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>    _checkouts: Option&lt;FsWatchGuard&gt;,</td></tr>
+<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td></td></tr>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>impl std::fmt::Debug for Hold {</td></tr>
+<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>    fn fmt(&amp;self, f: &amp;mut std::fmt::Formatter&lt;&#39;_&gt;) -&gt; std::fmt::Result {</td></tr>
+<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>        f.debug_struct(&quot;Hold&quot;)</td></tr>
+<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>            .field(&quot;slots&quot;, &amp;self.slots.len())</td></tr>
+<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>            .finish_non_exhaustive()</td></tr>
+<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td></td></tr>
+<tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>impl Drop for Hold {</td></tr>
+<tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td>    fn drop(&amp;mut self) {</td></tr>
+<tr class="lf-code-row" data-line="398"><td class="lf-ln lf-ln-single">398</td><td>        for slot in &amp;self.slots {</td></tr>
+<tr class="lf-code-row" data-line="399"><td class="lf-ln lf-ln-single">399</td><td>            slot.holders.fetch_sub(1, Ordering::AcqRel);</td></tr>
+<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>}</td></tr>
 </tbody></table></div></div>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:1354-1373</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1354"><td class="lf-ln lf-ln-single">1354</td><td>    fn acquire_checkouts(&amp;self, cache: &amp;Arc&lt;Cache&gt;, checkouts: HashSet&lt;PathBuf&gt;) -&gt; FsWatchGuard {</td></tr>
-<tr class="lf-code-row" data-line="1355"><td class="lf-ln lf-ln-single">1355</td><td>        let mut keys = Vec::new();</td></tr>
-<tr class="lf-code-row" data-line="1356"><td class="lf-ln lf-ln-single">1356</td><td>        let missing = {</td></tr>
-<tr class="lf-code-row" data-line="1357"><td class="lf-ln lf-ln-single">1357</td><td>            let mut watches = self.watches.lock().expect(&quot;fs watches&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1358"><td class="lf-ln lf-ln-single">1358</td><td>            let mut missing = Vec::new();</td></tr>
-<tr class="lf-code-row" data-line="1359"><td class="lf-ln lf-ln-single">1359</td><td>            for checkout in checkouts {</td></tr>
-<tr class="lf-code-row" data-line="1360"><td class="lf-ln lf-ln-single">1360</td><td>                let key = WatchKey::Checkout(checkout);</td></tr>
-<tr class="lf-code-row" data-line="1361"><td class="lf-ln lf-ln-single">1361</td><td>                if let Some(Watch {</td></tr>
-<tr class="lf-code-row" data-line="1362"><td class="lf-ln lf-ln-single">1362</td><td>                    sink: Sink::Checkout { holders },</td></tr>
-<tr class="lf-code-row" data-line="1363"><td class="lf-ln lf-ln-single">1363</td><td>                    ..</td></tr>
-<tr class="lf-code-row" data-line="1364"><td class="lf-ln lf-ln-single">1364</td><td>                }) = watches.by_key.get_mut(&amp;key)</td></tr>
-<tr class="lf-code-row" data-line="1365"><td class="lf-ln lf-ln-single">1365</td><td>                {</td></tr>
-<tr class="lf-code-row" data-line="1366"><td class="lf-ln lf-ln-single">1366</td><td>                    *holders += 1;</td></tr>
-<tr class="lf-code-row" data-line="1367"><td class="lf-ln lf-ln-single">1367</td><td>                    keys.push(key);</td></tr>
-<tr class="lf-code-row" data-line="1368"><td class="lf-ln lf-ln-single">1368</td><td>                } else {</td></tr>
-<tr class="lf-code-row" data-line="1369"><td class="lf-ln lf-ln-single">1369</td><td>                    missing.push(key);</td></tr>
-<tr class="lf-code-row" data-line="1370"><td class="lf-ln lf-ln-single">1370</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="1371"><td class="lf-ln lf-ln-single">1371</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1372"><td class="lf-ln lf-ln-single">1372</td><td>            missing</td></tr>
-<tr class="lf-code-row" data-line="1373"><td class="lf-ln lf-ln-single">1373</td><td>        };</td></tr>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:1419-1441</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1419"><td class="lf-ln lf-ln-single">1419</td><td>    fn unregister(&amp;self, keys: &amp;[WatchKey]) {</td></tr>
+<tr class="lf-code-row" data-line="1420"><td class="lf-ln lf-ln-single">1420</td><td>        let removed = {</td></tr>
+<tr class="lf-code-row" data-line="1421"><td class="lf-ln lf-ln-single">1421</td><td>            let mut watches = self.watches.lock().expect(&quot;fs watches&quot;);</td></tr>
+<tr class="lf-code-row" data-line="1422"><td class="lf-ln lf-ln-single">1422</td><td>            let mut removed = Vec::new();</td></tr>
+<tr class="lf-code-row" data-line="1423"><td class="lf-ln lf-ln-single">1423</td><td>            for key in keys {</td></tr>
+<tr class="lf-code-row" data-line="1424"><td class="lf-ln lf-ln-single">1424</td><td>                if let Some(Watch {</td></tr>
+<tr class="lf-code-row" data-line="1425"><td class="lf-ln lf-ln-single">1425</td><td>                    sink: Sink::Checkout { holders },</td></tr>
+<tr class="lf-code-row" data-line="1426"><td class="lf-ln lf-ln-single">1426</td><td>                    ..</td></tr>
+<tr class="lf-code-row" data-line="1427"><td class="lf-ln lf-ln-single">1427</td><td>                }) = watches.by_key.get_mut(key)</td></tr>
+<tr class="lf-code-row" data-line="1428"><td class="lf-ln lf-ln-single">1428</td><td>                {</td></tr>
+<tr class="lf-code-row" data-line="1429"><td class="lf-ln lf-ln-single">1429</td><td>                    *holders -= 1;</td></tr>
+<tr class="lf-code-row" data-line="1430"><td class="lf-ln lf-ln-single">1430</td><td>                    if *holders &gt; 0 {</td></tr>
+<tr class="lf-code-row" data-line="1431"><td class="lf-ln lf-ln-single">1431</td><td>                        continue;</td></tr>
+<tr class="lf-code-row" data-line="1432"><td class="lf-ln lf-ln-single">1432</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="1433"><td class="lf-ln lf-ln-single">1433</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="1434"><td class="lf-ln lf-ln-single">1434</td><td>                removed.extend(watches.by_key.remove(key));</td></tr>
+<tr class="lf-code-row" data-line="1435"><td class="lf-ln lf-ln-single">1435</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="1436"><td class="lf-ln lf-ln-single">1436</td><td>            removed</td></tr>
+<tr class="lf-code-row" data-line="1437"><td class="lf-ln lf-ln-single">1437</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="1438"><td class="lf-ln lf-ln-single">1438</td><td>        if !removed.is_empty() {</td></tr>
+<tr class="lf-code-row" data-line="1439"><td class="lf-ln lf-ln-single">1439</td><td>            self.queue.wanted_changed();</td></tr>
+<tr class="lf-code-row" data-line="1440"><td class="lf-ln lf-ln-single">1440</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="1441"><td class="lf-ln lf-ln-single">1441</td><td>    }</td></tr>
 </tbody></table></div></div>
-  <p>The set of wanted checkouts is the held slots grouped by <code>checkout_root()</code>. If <code>reconcile_watches</code> read it from there, <code>acquire_checkouts</code>, <code>Sink::Checkout { holders }</code>, <code>Hold._checkouts</code> and the <code>unreachable!</code> on the key variant would go, and the <code>git rev-parse --absolute-git-dir</code> that now runs on the reading thread for each newly opened checkout would run on <code>observe-fs</code>. A capture or a dropped <code>Hold</code> would only wake the worker when a checkout's first slot is held or its last released. Counterexample checked: a subscription re-read takes its new hold before dropping the old one, so the grouped set does not change and nothing commits.</p>
-  <p>Not this Task: nothing a person sees is wrong, and the two counts cannot disagree today because one guard owns both. Recommended inside f1's Task, which rewrites the reconciler anyway. Passed over: doing it here, days after the incident, for no visible change.</p>
+  <p>The set of wanted checkouts is the held slots grouped by <code>checkout_root()</code>. If <code>reconcile_watches</code> read it from there, <code>acquire_checkouts</code>, <code>Sink::Checkout { holders }</code>, <code>Hold._checkouts</code> and the <code>unreachable!</code> on the key variant would go, and the <code>git rev-parse --absolute-git-dir</code> that runs on the reading thread for each newly opened checkout would run on <code>observe-fs</code>. Counterexample checked: a subscription re-read takes its new hold before dropping the old one, so the grouped set does not change and nothing commits.</p>
+  <p>Not this Task: nothing a person sees is wrong, and the two counts cannot disagree today because one guard owns both. Belongs in f1's Task, which rewrites the reconciler anyway; the plan already records it there.</p>
 </div>
   <div data-choice="f3" data-label="Whether a checkout is open is counted twice">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1251,43 +1241,27 @@ button.lf-btn-quiet[aria-pressed="true"] {
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:804-819</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="804"><td class="lf-ln lf-ln-single">804</td><td>    fn is_checkout_watched(&amp;self, checkout: &amp;Path) -&gt; bool {</td></tr>
-<tr class="lf-code-row" data-line="805"><td class="lf-ln lf-ln-single">805</td><td>        self.use_fs_watcher</td></tr>
-<tr class="lf-code-row" data-line="806"><td class="lf-ln lf-ln-single">806</td><td>            &amp;&amp; self</td></tr>
-<tr class="lf-code-row" data-line="807"><td class="lf-ln lf-ln-single">807</td><td>                .fs_watcher</td></tr>
-<tr class="lf-code-row" data-line="808"><td class="lf-ln lf-ln-single">808</td><td>                .get()</td></tr>
-<tr class="lf-code-row" data-line="809"><td class="lf-ln lf-ln-single">809</td><td>                .and_then(Option::as_ref)</td></tr>
-<tr class="lf-code-row" data-line="810"><td class="lf-ln lf-ln-single">810</td><td>                .is_some_and(|watcher| {</td></tr>
-<tr class="lf-code-row" data-line="811"><td class="lf-ln lf-ln-single">811</td><td>                    watcher</td></tr>
-<tr class="lf-code-row" data-line="812"><td class="lf-ln lf-ln-single">812</td><td>                        .watches</td></tr>
-<tr class="lf-code-row" data-line="813"><td class="lf-ln lf-ln-single">813</td><td>                        .lock()</td></tr>
-<tr class="lf-code-row" data-line="814"><td class="lf-ln lf-ln-single">814</td><td>                        .expect(&quot;fs watches&quot;)</td></tr>
-<tr class="lf-code-row" data-line="815"><td class="lf-ln lf-ln-single">815</td><td>                        .by_key</td></tr>
-<tr class="lf-code-row" data-line="816"><td class="lf-ln lf-ln-single">816</td><td>                        .get(&amp;WatchKey::Checkout(checkout.to_path_buf()))</td></tr>
-<tr class="lf-code-row" data-line="817"><td class="lf-ln lf-ln-single">817</td><td>                        .is_some_and(|watch| watch.state == WatchState::Installed)</td></tr>
-<tr class="lf-code-row" data-line="818"><td class="lf-ln lf-ln-single">818</td><td>                })</td></tr>
-<tr class="lf-code-row" data-line="819"><td class="lf-ln lf-ln-single">819</td><td>    }</td></tr>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/observe.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/observe.rs:805-820</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="805"><td class="lf-ln lf-ln-single">805</td><td>    fn is_checkout_watched(&amp;self, checkout: &amp;Path) -&gt; bool {</td></tr>
+<tr class="lf-code-row" data-line="806"><td class="lf-ln lf-ln-single">806</td><td>        self.use_fs_watcher</td></tr>
+<tr class="lf-code-row" data-line="807"><td class="lf-ln lf-ln-single">807</td><td>            &amp;&amp; self</td></tr>
+<tr class="lf-code-row" data-line="808"><td class="lf-ln lf-ln-single">808</td><td>                .fs_watcher</td></tr>
+<tr class="lf-code-row" data-line="809"><td class="lf-ln lf-ln-single">809</td><td>                .get()</td></tr>
+<tr class="lf-code-row" data-line="810"><td class="lf-ln lf-ln-single">810</td><td>                .and_then(Option::as_ref)</td></tr>
+<tr class="lf-code-row" data-line="811"><td class="lf-ln lf-ln-single">811</td><td>                .is_some_and(|watcher| {</td></tr>
+<tr class="lf-code-row" data-line="812"><td class="lf-ln lf-ln-single">812</td><td>                    watcher</td></tr>
+<tr class="lf-code-row" data-line="813"><td class="lf-ln lf-ln-single">813</td><td>                        .watches</td></tr>
+<tr class="lf-code-row" data-line="814"><td class="lf-ln lf-ln-single">814</td><td>                        .lock()</td></tr>
+<tr class="lf-code-row" data-line="815"><td class="lf-ln lf-ln-single">815</td><td>                        .expect(&quot;fs watches&quot;)</td></tr>
+<tr class="lf-code-row" data-line="816"><td class="lf-ln lf-ln-single">816</td><td>                        .by_key</td></tr>
+<tr class="lf-code-row" data-line="817"><td class="lf-ln lf-ln-single">817</td><td>                        .get(&amp;WatchKey::Checkout(checkout.to_path_buf()))</td></tr>
+<tr class="lf-code-row" data-line="818"><td class="lf-ln lf-ln-single">818</td><td>                        .is_some_and(|watch| watch.state == WatchState::Installed)</td></tr>
+<tr class="lf-code-row" data-line="819"><td class="lf-ln lf-ln-single">819</td><td>                })</td></tr>
+<tr class="lf-code-row" data-line="820"><td class="lf-ln lf-ln-single">820</td><td>    }</td></tr>
 </tbody></table></div></div>
-  <p>If <code>observe-fs</code> hangs in <code>notify</code> or panics, parked checkouts keep saying "watched" and never refresh, and nothing logs it. Transcripts have a 30-second reconcile for this; checkouts have none, by #2051's choice of zero <code>git</code> runs when quiet. Not seen: Dec 1 was lf's own lock cycle. The plan's outcome sentence now says parked checkouts go quiet if <code>notify</code> hangs. What a fix would take if one shows up: a guard in the worker that marks every watch uninstalled when the thread exits, so everything falls back to the 3-second poll; that covers a panic and not a hang.</p>
+  <p>If <code>observe-fs</code> hangs in <code>notify</code> or panics, parked checkouts keep saying "watched" and never refresh, and nothing logs it. Transcripts have a 30-second reconcile for this; checkouts have none, by #2051's choice of zero <code>git</code> runs when quiet. Not seen: Dec 1 was lf's own lock cycle. The plan's outcome sentence says parked checkouts go quiet if <code>notify</code> hangs. Dropped in two earlier passes; nothing new argues otherwise.</p>
 </div>
   <div data-choice="f4" data-label="Installed stays true when events stop">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">The thread limit was raised without a new run</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><code>quiet</code> and <code>file_edits</code> now allow fewer than 21 threads. The two recorded runs (<code>target/loo-1136-server-idle.json</code> and <code>-repeat.json</code>) measured 20 and 18, and were checked against the new numbers by arithmetic, not rerun. The margin on <code>quiet</code> is one thread, which is what it was before the branch (17 to 19 against 20). The benchmark is run by hand, not in CI. Question 2 is the choice behind it.</p>
-</div>
-  <div data-choice="f5" data-label="The thread limit was raised without a new run">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1304,17 +1278,18 @@ button.lf-btn-quiet[aria-pressed="true"] {
   <button data-value="c">c. Do it in this Task before it lands.</button>
 </div>
 
-<div data-choice="q2" data-label="2. Thread budget for an idle server">
-  <p>2. The idle server has one more long-lived thread, the one that keeps watcher calls off everything else. The hand-run idle benchmark allowed fewer than 20 threads and measured 20. Built: the limit is now 21. Keep that?</p>
-  <button data-value="a">a. Keep the thread and the limit of 21. (built)</button>
-  <button data-value="b">b. Put the limit back to 20 and do the watcher work on the existing refresh thread, accepting that a slow <code>git</code> run delays file-list and new-turn updates.</button>
+<div data-choice="q2" data-label="2. A files page for a checkout the OS will not watch">
+  <p>2. When a Linux Machine cannot watch a Task's checkout (too many directories for its watch limit, or one it cannot read), the files page on your Mac now shows the files, then "Live file observation unavailable", then the files again, every 5 seconds, and the Linux Machine rescans the checkout's directories each time. Before this branch it showed the message steadily. On a Mac this takes a checkout deleted at the exact moment its page opens.</p>
+  <button data-value="a">a. Land this Task as it is and file a small Task so the page gets one steady message again. (recommended)</button>
+  <button data-value="b">b. Fix it in this Task before it lands.</button>
+  <button data-value="c">c. Leave it; a checkout that cannot be watched is already a broken page.</button>
 </div>
 
 <div data-question="q3" data-label="3. Anything this review gets wrong">
   <textarea></textarea>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1136"},"directory":"/Users/jack/src/loopflow.loo-1136-keep-work-responsive","base":"10f43f14322aa2f3fd68ab9b0bb7f251377237a4","head":"ef72251844","path":"scratch/concept-review.html","build_id":"ffccb33183ab8d9d","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1136"},"directory":"/Users/jack/src/loopflow.loo-1136-keep-work-responsive","base":"10f43f14322aa2f3fd68ab9b0bb7f251377237a4","head":"d1575157bf","path":"scratch/concept-review.html","build_id":"b8c84aa35665aa3a","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

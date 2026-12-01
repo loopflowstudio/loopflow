@@ -1,8 +1,8 @@
-<h1>LOO-1136 concept review: filesystem watching under the observation cache, at <code>ef72251844</code></h1>
+<h1>LOO-1136 concept review: filesystem watching under the observation cache, at <code>d1575157bf</code></h1>
 
-<p><strong>Area taken:</strong> everything that turns "a file changed" into "a held fact refreshes", "a Task files page updates" or "a conversation shows a new turn": <code>rust/loopflow-execution/src/observe.rs</code>, its two callers (<code>ops/task/workspace.rs</code>, <code>transcript/watch.rs</code>), and the Desktop client that reads the Task files subscription. The whole branch against base <code>10f43f1432</code>. This replaces the page written at <code>2206fd8f00</code>; two of that page's findings are now built.</p>
+<p><strong>Area taken:</strong> everything that turns "a file changed" into "a held fact refreshes", "a Task files page updates" or "a conversation shows a new turn": <code>rust/loopflow-execution/src/observe.rs</code>, its two callers (<code>ops/task/workspace.rs</code>, <code>transcript/watch.rs</code>), the subscription that serves Task files (<code>server/subscriptions.rs</code>) and the Desktop client that reads it. The whole branch against base <code>10f43f1432</code>, on macOS and on Linux, since both run this code. This replaces the page written at <code>ef72251844</code>.</p>
 
-<p><strong>What it found:</strong> the Dec 1 stall is gone by construction: no thread that serves a read calls the OS watcher. Three things remain. Opening or closing any Task still makes lf run <code>git status</code> in every other open checkout, because macOS watching is one shared stream. A watch that fails to install now reaches a Task files viewer one update late, which resets Desktop's retry pause and turns a slow retry into one per second, each restarting the stream for everyone (read from the code, not run; the trigger is rare). And "someone holds this checkout" is counted in two places.</p>
+<p><strong>What it found:</strong> the Dec 1 stall is gone by construction: no thread that serves a read calls the OS watcher. Pass 4 closed the macOS half of the last page's second finding. Three things remain, none of which blocks this Task's outcome. Opening or closing any Task still runs <code>git status</code> in every other open checkout, because macOS watching is one shared stream. On Linux, the OS refusing a watch is the ordinary failure, and it still reaches the Task files viewer one update late (read from the code, not run on Linux). And "someone holds this checkout" is counted in two places.</p>
 
 <h2>Built and committed</h2>
 <ul>
@@ -11,18 +11,19 @@
   <li>The native callback takes one leaf mutex and pushes onto a bounded queue; overflow becomes one full rescan.</li>
   <li>After a commit restarts FSEvents, every watched checkout is re-read once and every Task files listener gets a full rescan.</li>
   <li><code>observe::</code> tests run on macOS 15 and 26 in <code>macos-process-test</code>.</li>
-  <li>Since the last page: <code>FsWatchRoutes</code> became <code>FsWatches</code>, and the idle benchmark's <code>quiet</code> and <code>file_edits</code> thread limits went from 20 to 21.</li>
+  <li>Since the last page (<code>5b13c413b7</code>): a root that cannot be resolved, or on macOS is not UTF-8, never enters the wanted set. A Task files subscription fails before its first update; a checkout polls every 3 seconds.</li>
+  <li>Since the last page: the thread limit of 21 was measured on the rebuilt CLI, 19 in <code>quiet</code> and 18 in <code>file_edits</code>. That question is closed.</li>
 </ul>
 
-<p>Built on recommendations nobody has confirmed (taken in headless runs, listed in <code>scratch/questions.md</code>): the thread limit of 21, deferring the one-stream cost to a separate Task, and reporting an install failure on the next update instead of at open. The Task for the one-stream cost has not been filed.</p>
+<p>Built on recommendations nobody has confirmed (taken in headless runs, listed in <code>scratch/questions.md</code>): the thread limit of 21, deferring the one-stream cost to a separate Task, and refusing unwatchable roots at open. The Task for the one-stream cost has not been filed.</p>
 
 <h2>One interaction, walked through the code</h2>
 
-<p>A second Mac shows the changed files of Task A, which lives on this Machine. Task B is opened here.</p>
+<p>A Mac shows the changed files of Task A, which lives on another Machine. Task B is opened on that Machine.</p>
 <ol>
-  <li><strong>Normal.</strong> B's reading captures <code>Fact::Git(B)</code>. <code>acquire_checkouts</code> runs <code>git rev-parse --absolute-git-dir</code> on the reading thread, inserts a <code>Watch</code> for B and returns. <code>observe-fs</code> wakes, adds B's roots, commits. FSEvents restarted, so A and B are both marked for an immediate look: one <code>git status</code> each, and A's Task files page rescans. They park again.</li>
-  <li><strong>Failure.</strong> A's checkout cannot be watched. The Task files subscription opens, sends its first frame, then receives the install error and ends. Desktop shows "Live file observation unavailable", waits one second and subscribes again. The first frame arrives again, so the pause never grows. Every attempt registers a root, so <code>observe-fs</code> commits and restarts the stream, and B is re-read each time.</li>
-  <li><strong>Recovery.</strong> None by itself. The loop runs until the viewer leaves the page or the path becomes watchable. Before the branch the same failure happened at open, before any frame, and the pause grew to 30 seconds.</li>
+  <li><strong>Normal (the Machine is a Mac).</strong> B's reading captures <code>Fact::Git(B)</code>. <code>acquire_checkouts</code> runs <code>git rev-parse --absolute-git-dir</code> on the reading thread, inserts a <code>Watch</code> for B and returns. <code>observe-fs</code> wakes, adds B's roots, commits. FSEvents restarted, so A and B are both marked for an immediate look: one <code>git status</code> each, and A's Task files page rescans. They park again.</li>
+  <li><strong>Failure (the Machine is Linux).</strong> A's checkout has more directories than the inotify watch limit leaves, or one directory the server cannot read. The path resolves, so the subscription opens and sends its first update. <code>observe-fs</code> then walks the tree adding watches until the kernel refuses, and the error reaches the listener. The next <code>reading()</code> returns it and the subscription ends.</li>
+  <li><strong>Recovery.</strong> The viewer's server treats the ended stream as "Machine unavailable", waits 5 seconds and subscribes again. Each attempt sends one good update and then the error, so the page shows files, then "unavailable", every 5 seconds, and the Linux Machine walks the tree each time. A Desktop connected straight to that server retries every second, because any update resets its pause. Nothing ends the loop but leaving the page. Before the branch the refusal came at open: one steady error, and a pause that grew to 30 seconds.</li>
 </ol>
 
 <h2>Do the concepts line up?</h2>
@@ -35,30 +36,31 @@
     <tr><td>The Task files page updates when the tree changes</td><td><code>Watch</code> with <code>Sink::Paths</code>, released by <code>FsWatchGuard</code></td><td>yes</td><td></td></tr>
     <tr><td>A conversation shows a new turn</td><td><code>Watch</code> with <code>Sink::Transcripts</code></td><td>yes</td><td></td></tr>
     <tr><td>(nothing: nobody sees a watch)</td><td>Wanted: <code>FsWatches.by_key</code>. Installed: a set local to <code>observe-fs</code>, summarised per watch in <code>WatchState</code>. Changed only by <code>reconcile_watches</code></td><td>yes</td><td>One owner. Was three callers each waiting on the OS.</td></tr>
+    <tr><td>A checkout that cannot be watched is still shown, a little later</td><td><code>WatchPaths::checkout</code> fails → no <code>Watch</code> → 3-second poll</td><td>yes</td><td>Built in Pass 4.</td></tr>
     <tr><td>Tasks are independent: opening one costs nothing in another</td><td>One FSEvents stream for every root; any add or remove restarts it, so <code>finish_watches</code> re-reads all of them</td><td>no</td><td>Nothing goes stale. The price is work in every other open checkout on each open and each close. Biggest mismatch, below.</td></tr>
-    <tr><td>"Live file observation unavailable" stays up and retries slowly</td><td>Install failure delivered through the listener after the first frame; Desktop resets its pause on any frame</td><td>no</td><td>Two halves that each look right: the server defers the error so no caller waits on the OS; the client treats a frame as health. Together they retry every second. Finding f2.</td></tr>
+    <tr><td>"Live file observation unavailable" is one state: it appears, stays, and retries slowly</td><td>Two failures. Path cannot be prepared: <code>Err</code> at open. OS refuses the watch: an update first, then <code>Err</code> through the listener</td><td>no</td><td>The page is told "here are the files" before lf knows whether it can watch them. On macOS the second kind is now only a checkout deleted in a few milliseconds' gap. On Linux it is every real failure. Finding f2.</td></tr>
     <tr><td>A checkout is open or it is not</td><td><code>FactSlot.holders</code> (is a fact held) and <code>Sink::Checkout { holders }</code> (is its checkout wanted)</td><td>no</td><td>One idea counted twice. The second count is the first one grouped by checkout. Finding f3.</td></tr>
-    <tr><td>"Watched" means changes arrive</td><td><code>WatchState::Installed</code></td><td>no</td><td>True when the commit returned. Stays true if <code>observe-fs</code> is stuck inside <code>notify</code> or has panicked. Parked checkouts then never refresh. Finding f4.</td></tr>
-    <tr><td>An idle server is light</td><td><code>scripts/performance-budgets.json</code>, read by <code>server_idle.py</code></td><td>yes</td><td>Limit is now "fewer than 21"; both recorded runs measured 20. The margin is one thread, as it was before the branch.</td></tr>
+    <tr><td>"Watched" means changes arrive</td><td><code>WatchState::Installed</code></td><td>no</td><td>True when the commit returned. Stays true if <code>observe-fs</code> is stuck inside <code>notify</code> or has panicked. Parked checkouts then never refresh. Finding f4, dropped twice already.</td></tr>
+    <tr><td>An idle server is light</td><td><code>scripts/performance-budgets.json</code>, read by <code>server_idle.py</code></td><td>yes</td><td>Fewer than 21 threads allowed; 19 measured.</td></tr>
   </tbody>
 </table>
 
 <h2>Biggest mismatch: one stream for everything</h2>
 
-<p>The reconciler compares wanted roots with installed roots and commits the difference. On macOS, opening <code>paths_mut()</code> stops the stream for every root, and the new stream starts at "now":</p>
+<p>Unchanged since the last page, and still undecided. The reconciler compares wanted roots with installed roots and commits the difference. On macOS, opening <code>paths_mut()</code> stops the stream for every root, and the new stream starts at "now":</p>
 
-<lf-diff path="rust/loopflow-execution/src/observe.rs" lines="1443-1506">
-  <lf-note line="1498">Every FSEvents commit counts as a restart, whatever it added or removed.</lf-note>
-  <lf-note line="1456">While any root has failed, wanted never equals installed, so every later registration commits and restarts.</lf-note>
+<lf-diff path="rust/loopflow-execution/src/observe.rs" lines="1457-1513">
+  <lf-note line="1505">Every FSEvents commit counts as a restart, whatever it added or removed.</lf-note>
+  <lf-note line="1470">While any root has failed, wanted never equals installed, so every later registration commits and restarts.</lf-note>
 </lf-diff>
 
 <p>So each restart is followed by a look at everything already installed:</p>
 
-<lf-file path="rust/loopflow-execution/src/observe.rs" lines="1520-1530"></lf-file>
+<lf-file path="rust/loopflow-execution/src/observe.rs" lines="1527-1536"></lf-file>
 
 <p>Measured on this branch with a Git Trace2 probe (<code>target/loo-1136-watch-probe.jsonl</code>): opening one <code>task.get</code> subscription with 1, 4 and 8 others open ran <code>git status --porcelain</code> 1, 4 and 8 extra times; cancelling it ran the same again. Quiet baselines ran none. The runs happen one after another on <code>observe-refresh</code>, which also refreshes turns and every other held fact.</p>
 
-<p>Not measured: Desktop starting up or reconnecting, when every subscription opens within a few milliseconds. Registrations share a commit only while <code>observe-fs</code> is busy with the previous one; there is no pause between "wanted changed" and the commit. The burst test proves sharing with the backend held, not on a live reconnect.</p>
+<p>Not measured: Desktop starting up or reconnecting, when every subscription opens within a few milliseconds. Registrations share a commit only while <code>observe-fs</code> is busy with the previous one; there is no pause between "wanted changed" and the commit.</p>
 
 <lf-component name="before-after">
   <div slot="before">
@@ -81,7 +83,7 @@
   </div>
 </lf-component>
 
-<p>Passed over: resuming the one stream from its last event ID, which loses nothing but still restarts every root on every change. Also passed over: skipping the commit when roots are only removed. It halves the restarts, but a closed checkout stays watched until the next open; with Desktop closed and agents building in those checkouts, <code>observe-fs</code> would wake for every batch of events that nobody reads. Not checked: whether macOS limits streams per process at the counts a busy Machine reaches. That is the first thing the Task would measure.</p>
+<p>Passed over: resuming the one stream from its last event ID, which loses nothing but still restarts every root on every change. Also passed over: skipping the commit when roots are only removed, which leaves closed checkouts watched and waking <code>observe-fs</code> for events nobody reads. Not checked: whether macOS limits streams per process at the counts a busy Machine reaches. That is the first thing the Task would measure.</p>
 
 <h2>Findings</h2>
 
@@ -90,37 +92,34 @@
   <button data-lf='{"kind":"task.create","title":"A filesystem watch change touches only its own checkout"}'>File the Task</button>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="A watch that cannot be installed makes its viewer retry every second, restarting the stream each time" recommendation="Fix here">
-  <p>This work: the branch moved the failure from "at open" to "after the first frame". Read from the code, not run.</p>
-  <p>The server returns the first reading before the install has been tried:</p>
+<lf-component name="decision" id="f2" title="When the OS refuses a watch, the Task files page is told one update late" recommendation="File Task">
+  <p>The branch moved every watcher call to <code>observe-fs</code>, so a caller can no longer learn the outcome at open. Pass 4 put back the failures lf can see for itself. What the OS decides still arrives after the first update:</p>
+  <lf-file path="rust/loopflow-execution/src/observe.rs" lines="1087-1103"></lf-file>
   <lf-diff path="rust/loopflow-execution/src/ops/task/workspace.rs" lines="96-108">
-    <lf-note line="98">The first frame goes out here. The install error arrives through the listener and ends the subscription on the next call.</lf-note>
+    <lf-note line="98">The first update goes out here, with the watch still <code>Pending</code>. A refusal arrives through the listener and ends the subscription on the next call.</lf-note>
   </lf-diff>
-  <p>Desktop treats any frame as a healthy stream and resets its pause:</p>
-  <lf-file path="swift/LoopflowMac/TaskFilesStore.swift" lines="330-362"></lf-file>
-  <p>Each retry registers and releases a root, which is two commits and two re-reads of every open checkout (f1), and the failed root keeps wanted from ever equalling installed.</p>
-  <p>How rare: <code>notify</code>'s FSEvents <code>add</code> fails only when the path does not exist, cannot be canonicalised, or is not UTF-8. <code>TaskFilesWatch</code> already requires <code>.git</code> to exist, so this needs a checkout with a non-UTF-8 path, a parent directory that lost its permissions, or one deleted between the check and the add.</p>
-  <p>Recommended: decide it where the roots are prepared. The caller already canonicalises each root and throws the failure away:</p>
-  <lf-file path="rust/loopflow-execution/src/observe.rs" lines="1221-1227"></lf-file>
-  <p>If <code>WatchPath::new</code> returned that error, and the UTF-8 check moved here from <code>reconcile_watches</code>, a root that cannot be watched would never enter the wanted set. A Task files open fails at once, as it did before the branch, with no OS call on the caller; a checkout polls. What reaches <code>observe-fs</code> as a failure is then only a root deleted in the gap, and the next retry refuses it at open.</p>
-  <p>Passed over: fixing the reset in Desktop (two clients, and the restarts remain); making the caller wait for the install (a caller waits on <code>notify</code> again). Follows from the fix but not needed for it: <code>WatchState::Failed</code>, the <code>failures</code> map and the <code>Err</code> delivery in <code>finish_watches</code> would serve only the deletion race, and could collapse to "not installed".</p>
+  <p>Where it happens. On macOS <code>notify</code>'s <code>add</code> only repeats the checks Pass 4 now runs first, so what is left is a checkout deleted between the two. On Linux <code>add</code> is where inotify watches are placed, one per directory, and the first refusal fails the whole root: the per-user watch limit, or a directory the server cannot read. Before the branch that also came back at open. Linux Machines serve Task files to a Mac's Desktop today; how often a rental's checkout hits the limit is not measured.</p>
+  <p>Who retries, and how fast. Through another Machine's server, the relay retries on a fixed 5 seconds and shows each attempt's good update before its error:</p>
+  <lf-file path="rust/loopflow/src/server/subscriptions.rs" lines="526-540"></lf-file>
+  <p>Connected straight to the serving Machine, Desktop resets its pause on any update, so it retries every second instead of backing off to 30:</p>
+  <lf-file path="swift/LoopflowMac/TaskFilesStore.swift" lines="334-343"></lf-file>
+  <p>Each attempt registers and releases a root. On a Mac that is two stream restarts (f1); on Linux it is a walk of the checkout up to the point of refusal.</p>
+  <p>Recommended, as a small separate Task: the first Task files update waits for the watch to leave <code>Pending</code>. The worker already calls the listener once either way (a full rescan on install, <code>Err</code> on refusal), so <code>TaskFilesWatch</code> needs no new signal, only to hold its first reading until one arrives, with a short bound so a stuck <code>notify</code> delays one page and nothing else. A refusal is then an error before any update on every OS, the page shows one steady message, and both retry pauses behave as they did. Passed over: changing the pause reset in Desktop (the relay's flicker stays, and so does the tree walk); calling inotify on the caller on Linux (two owners of the backend again); polling a refused Task files root the way checkouts do (the page needs "a file's contents changed", which <code>git status</code> does not report).</p>
+  <p>Why not here: this Task's outcome is macOS, where the case is now a race nobody has hit; the Linux path was read, not run; and the incident fix should not wait on it. Question 2 offers the other call.</p>
+  <button data-lf='{"kind":"task.create","title":"A Task files page whose checkout cannot be watched says so before its first update"}'>File the Task</button>
 </lf-component>
 
 <lf-component name="decision" id="f3" title="Whether a checkout is open is counted twice" recommendation="File Task">
   <p>A <code>Hold</code> carries two things that end together: the slots it holds, and a guard that decrements a second count for the same checkouts.</p>
-  <lf-file path="rust/loopflow-execution/src/observe.rs" lines="380-403"></lf-file>
-  <lf-file path="rust/loopflow-execution/src/observe.rs" lines="1354-1373"></lf-file>
-  <p>The set of wanted checkouts is the held slots grouped by <code>checkout_root()</code>. If <code>reconcile_watches</code> read it from there, <code>acquire_checkouts</code>, <code>Sink::Checkout { holders }</code>, <code>Hold._checkouts</code> and the <code>unreachable!</code> on the key variant would go, and the <code>git rev-parse --absolute-git-dir</code> that now runs on the reading thread for each newly opened checkout would run on <code>observe-fs</code>. A capture or a dropped <code>Hold</code> would only wake the worker when a checkout's first slot is held or its last released. Counterexample checked: a subscription re-read takes its new hold before dropping the old one, so the grouped set does not change and nothing commits.</p>
-  <p>Not this Task: nothing a person sees is wrong, and the two counts cannot disagree today because one guard owns both. Recommended inside f1's Task, which rewrites the reconciler anyway. Passed over: doing it here, days after the incident, for no visible change.</p>
+  <lf-file path="rust/loopflow-execution/src/observe.rs" lines="383-402"></lf-file>
+  <lf-file path="rust/loopflow-execution/src/observe.rs" lines="1419-1441"></lf-file>
+  <p>The set of wanted checkouts is the held slots grouped by <code>checkout_root()</code>. If <code>reconcile_watches</code> read it from there, <code>acquire_checkouts</code>, <code>Sink::Checkout { holders }</code>, <code>Hold._checkouts</code> and the <code>unreachable!</code> on the key variant would go, and the <code>git rev-parse --absolute-git-dir</code> that runs on the reading thread for each newly opened checkout would run on <code>observe-fs</code>. Counterexample checked: a subscription re-read takes its new hold before dropping the old one, so the grouped set does not change and nothing commits.</p>
+  <p>Not this Task: nothing a person sees is wrong, and the two counts cannot disagree today because one guard owns both. Belongs in f1's Task, which rewrites the reconciler anyway; the plan already records it there.</p>
 </lf-component>
 
 <lf-component name="decision" id="f4" title="Installed stays true when events stop" recommendation="Drop">
-  <lf-file path="rust/loopflow-execution/src/observe.rs" lines="804-819"></lf-file>
-  <p>If <code>observe-fs</code> hangs in <code>notify</code> or panics, parked checkouts keep saying "watched" and never refresh, and nothing logs it. Transcripts have a 30-second reconcile for this; checkouts have none, by #2051's choice of zero <code>git</code> runs when quiet. Not seen: Dec 1 was lf's own lock cycle. The plan's outcome sentence now says parked checkouts go quiet if <code>notify</code> hangs. What a fix would take if one shows up: a guard in the worker that marks every watch uninstalled when the thread exits, so everything falls back to the 3-second poll; that covers a panic and not a hang.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="The thread limit was raised without a new run" recommendation="Drop">
-  <p><code>quiet</code> and <code>file_edits</code> now allow fewer than 21 threads. The two recorded runs (<code>target/loo-1136-server-idle.json</code> and <code>-repeat.json</code>) measured 20 and 18, and were checked against the new numbers by arithmetic, not rerun. The margin on <code>quiet</code> is one thread, which is what it was before the branch (17 to 19 against 20). The benchmark is run by hand, not in CI. Question 2 is the choice behind it.</p>
+  <lf-file path="rust/loopflow-execution/src/observe.rs" lines="805-820"></lf-file>
+  <p>If <code>observe-fs</code> hangs in <code>notify</code> or panics, parked checkouts keep saying "watched" and never refresh, and nothing logs it. Transcripts have a 30-second reconcile for this; checkouts have none, by #2051's choice of zero <code>git</code> runs when quiet. Not seen: Dec 1 was lf's own lock cycle. The plan's outcome sentence says parked checkouts go quiet if <code>notify</code> hangs. Dropped in two earlier passes; nothing new argues otherwise.</p>
 </lf-component>
 
 <h2>Questions</h2>
@@ -132,10 +131,11 @@
   <button data-value="c">c. Do it in this Task before it lands.</button>
 </div>
 
-<div data-choice="q2" data-label="2. Thread budget for an idle server">
-  <p>2. The idle server has one more long-lived thread, the one that keeps watcher calls off everything else. The hand-run idle benchmark allowed fewer than 20 threads and measured 20. Built: the limit is now 21. Keep that?</p>
-  <button data-value="a">a. Keep the thread and the limit of 21. (built)</button>
-  <button data-value="b">b. Put the limit back to 20 and do the watcher work on the existing refresh thread, accepting that a slow <code>git</code> run delays file-list and new-turn updates.</button>
+<div data-choice="q2" data-label="2. A files page for a checkout the OS will not watch">
+  <p>2. When a Linux Machine cannot watch a Task's checkout (too many directories for its watch limit, or one it cannot read), the files page on your Mac now shows the files, then "Live file observation unavailable", then the files again, every 5 seconds, and the Linux Machine rescans the checkout's directories each time. Before this branch it showed the message steadily. On a Mac this takes a checkout deleted at the exact moment its page opens.</p>
+  <button data-value="a">a. Land this Task as it is and file a small Task so the page gets one steady message again. (recommended)</button>
+  <button data-value="b">b. Fix it in this Task before it lands.</button>
+  <button data-value="c">c. Leave it; a checkout that cannot be watched is already a broken page.</button>
 </div>
 
 <div data-question="q3" data-label="3. Anything this review gets wrong">

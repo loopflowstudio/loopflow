@@ -1,0 +1,11 @@
+at: 998eb8768e2108c446530f08bc4032f8531a69d8
+first:
+  - path: scratch/plan.md
+    why: Cold-start phone counterexample and remaining greeting work
+  - path: rust/loopflow/src/server/README.md
+    why: Subscription placement, cancellation, and refusal ordering
+  - path: rust/loopflow/src/server/subscriptions.rs
+    why: Shared readers resolve peer placement by repository
+  - path: rust/loopflow/src/server/service.rs
+    why: Connection dispatch and stalled placement regression
+hide: []

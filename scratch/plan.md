@@ -3,8 +3,26 @@
 Incident record: `scratch/incident-server-connections.md` (prevention proposal 2).
 Concept review: `scratch/concept-review.html` (2026-12-01). This plan follows
 its findings; the earlier plan (single-flight `IdentityLookup`, 2s deadline,
-carrier race, early-frame queue, `SubscriptionRegistration`) is replaced, not
-extended. Nothing is built yet.
+carrier race, early-frame queue, `SubscriptionRegistration`) was set aside.
+
+## Greeting design needs realignment
+
+A freshly started server can accept a saved phone's hello before the first
+identity refresh completes. The proposed `welcome.machine: null` makes
+`RemoteMobileClient.identity` throw, but `RemoteMobileClient.connection()`
+keeps `opening` once `ServerLink.open` succeeds. Every later request on that
+client reuses the healthy link and rejects its original welcome, even after
+the server learns the ID. `ServerLink.welcome` is immutable. This follows from
+`swift/LoopflowMobile/RemoteMobileClient.swift:221–248` and
+`swift/Loopflow/Services/ServerLink.swift:37,108`. It requires neither a broken
+registry nor a full blocking pool. Retrying a request cannot recover it.
+
+Pass 1 is unbuilt. Revisit the identity available to the phone when its
+listener opens in `rust/loopflow/src/server/remote.rs`. Keep the acceptance
+check on a saved phone reconnecting through a server cold start and a stalled
+identity read, alongside the original Unix and WebSocket slot tests. The
+greeting and status text in the server README still describes the proposed
+behavior and needs reconciliation before shipping.
 
 ## User-visible outcome
 
@@ -27,7 +45,7 @@ When Work stalls (a blocked `observe::Cache`, a slow store read):
 Concept review questions, answered with the recommended option. Both are
 reversible (no wire or client change).
 
-1. **Stalled Work: let connections in (review Q1 a).** Passed over: refusing
+1. **Stalled Work: let connections in (review Q1 a, revisit for phone).** Passed over: refusing
    hellos after 2s with `unavailable` (the old plan). It names Machine
    identity, which nobody asked about, refuses clients that need no Work, and
    never reaches hooks (their 2s budget expires first). Shedding load during
@@ -36,7 +54,7 @@ reversible (no wire or client change).
    the 12-thread blocking pool (`server/mod.rs:45`); disconnect aborts the
    answer and a queued read checks its requester when it starts
    (`service.rs:2288-2303`).
-2. **Identity stays in the greeting, served from a held copy (review Q2 a).**
+2. **Identity stays in the greeting, served from a held copy (review Q2 a, cold start unresolved).**
    Passed over: the phone asking after connect (needs a phone update; a phone
    on today's app could not reach an updated Machine). Also passed over:
    reading only the row id once at startup (label goes stale until restart).
@@ -81,28 +99,10 @@ shows its new label on the next connection; no client reads the label from
 the welcome. If the registry fails after a success, the welcome keeps the old
 identity.
 
-### 2. Peer subscription placement in the producer
-
-`rust/loopflow/src/server/service.rs:1335-1371`, `subscriptions.rs:100-135, 440-460`
-
-- `Start::Subscribe` no longer awaits `spawn_blocking(origin.place(query))`.
-  `subscriptions.join` takes the read as the peer sent it plus the sender's
-  repository (part of `Key`), and `Member` is made synchronously as today.
-- The producer places before setup sets `latest.ready = true`, inside its
-  existing blocking work. Because `Delivery::deliver` withholds the
-  `response {result: null}` acknowledgement until `latest.ready` is true and
-  `service::unavailable` preserves `engine::Error` codes (`NotFound` from
-  `repository_path`), a placement refusal ends the subscription with that
-  error and no prior acknowledgement, keeping `peers.rs` (`PeerSubscription::open`)
-  unchanged.
-- `Cancel` and EOF drop `Member` as today; `Inflight.checkpoints` keeps its
-  type.
-
 ### What goes
 
 - Per-hello `spawn_blocking(Read::MachineSelf)` in `welcome()` (`service.rs:744-756`).
 - `Listed::new` and the welcomed log before the send (`service.rs:733-741`).
-- Inline placement await in `Start::Subscribe` (`service.rs:1338-1351`).
 
 **Must survive:** `MAX_CONNECTIONS = 64`; zero-permit `status`; ticket
 `Attach` / `/v1/ticket` bypass; `Welcome { machine: null }` when the registry
@@ -134,12 +134,8 @@ welcome reading the registry in the same hello.
   `welcome` answering immediately from the held Machine reading, welcomed-only
   `status.clients`, and peer subscription placement inside reader setup.
 
-### Pass 2: peer subscription placement
-
-- Design §2, plus a `service.rs` test: peer `Subscribe` with placement
-  blocked → a concurrent request answers, `Cancel` frees the ID, EOF ends the
-  session and returns the slot, and releasing placement leaks no demand; a
-  refused placement arrives as a terminal error with its own code.
+Pass 2 is implemented in `998eb8768`. Three focused tests passed, covering
+stalled placement, cancellation, EOF, typed refusal and shared reader behavior.
 
 ## Demo
 

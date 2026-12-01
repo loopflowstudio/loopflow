@@ -22,17 +22,10 @@ use loopflow_storage::sqlite::StoreRevisions;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Key {
-    placement: Placement,
+    peer: Option<RepositoryId>,
     read: Vec<u8>,
     database: PathBuf,
     directory: PathBuf,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
-pub(super) enum Placement {
-    Here,
-    FollowTask,
-    Peer(RepositoryId),
 }
 
 #[derive(Debug, Default)]
@@ -109,12 +102,12 @@ impl Subscriptions {
         id: &str,
         query: Read,
         select: Option<Vec<String>>,
-        placement: Placement,
+        peer: Option<RepositoryId>,
     ) -> Result<(Member, Delivery)> {
         // Reads are isolated from request attribution. The service's process
         // environment is fixed; paths and all wire arguments distinguish demand.
         let key = Key {
-            placement,
+            peer,
             read: serde_json::to_vec(&(&query, &select))?,
             database: loopflow_execution::store::database_path_from_env()?,
             directory: std::env::current_dir()?,
@@ -128,6 +121,8 @@ impl Subscriptions {
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let (latest, receiver) = watch::channel(Latest::default());
                 let (events, _) = broadcast::channel(16);
+                let revisions = (key.peer.is_none() && query.follows_task())
+                    .then(|| self.revisions(&key.database));
                 let task = tokio::spawn(
                     Producer {
                         registry: Arc::downgrade(self),
@@ -139,12 +134,7 @@ impl Subscriptions {
                         latest,
                         events: events.clone(),
                     }
-                    .run(
-                        query,
-                        select,
-                        matches!(key.placement, Placement::FollowTask)
-                            .then(|| self.revisions(&key.database)),
-                    ),
+                    .run(query, select, revisions),
                 );
                 Arc::new(Demand {
                     requested,
@@ -469,7 +459,7 @@ impl Producer {
     }
 
     async fn place(&self, query: Read) -> Result<Option<Read>> {
-        let Placement::Peer(repository) = &self.key.placement else {
+        let Some(repository) = &self.key.peer else {
             return Ok(Some(query));
         };
         let repository = repository.clone();
@@ -880,7 +870,7 @@ mod tests {
     use tokio::sync::mpsc;
     use tokio::task::JoinHandle;
 
-    use super::{Delivery, Member, Placement, Subscriptions};
+    use super::{Delivery, Member, Subscriptions};
     use crate::lf::commands::read::Read;
     use crate::server::outbox::Outbox;
     use crate::server::service::subscription_measurement::pause;
@@ -919,7 +909,7 @@ mod tests {
             read: Read,
             select: Option<Vec<String>>,
         ) -> Self {
-            let (member, delivery) = registry.join(id, read, select, Placement::Here).unwrap();
+            let (member, delivery) = registry.join(id, read, select, None).unwrap();
             Self::from_join(member, delivery, id)
         }
         fn from_join(member: Member, delivery: Delivery, id: &str) -> Self {

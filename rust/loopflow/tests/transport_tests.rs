@@ -2482,6 +2482,23 @@ impl<'a> ServerProof<'a> {
         self.request(json!({"kind":"mobile.status"}))
     }
 
+    fn wait_for_welcome_machine(&self, reached: impl Fn(&Value) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let connection = self.connect();
+            let machine = connection.welcome().machine.as_ref();
+            if machine.is_some_and(&reached) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Last Machine identity: {machine:?}"
+            );
+            drop(connection);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn wait_for_mobile(&self, description: &str, reached: impl Fn(&Value) -> bool) -> Value {
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
@@ -2859,6 +2876,7 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {
     );
     let mut service = ServerProof::start(&fixture, false);
     let instance = service.ready();
+    service.wait_for_welcome_machine(|machine| machine["id"].is_string());
     let roadmap = json!({"kind":"plan.list","directory":"/","wave":null,"task":null,"all":true});
     let mut watch = service.connect();
     let watched = watch
@@ -3006,18 +3024,17 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {
     service.ready();
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
     // A saved approval does not migrate to a new Tailscale owner after restart.
+    service.wait_for_welcome_machine(|machine| machine["id"].is_string());
     service.configure_remote(config.clone());
     replacement.status.send_replace(tailscale::status(2));
     service.restart();
     service.ready();
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
     let mobile = service.wait_for_mobile("saved approval refused after owner change", |s| {
-        s["error"].is_string()
+        s["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("Tailscale account changed"))
     });
-    assert!(mobile["error"]
-        .as_str()
-        .unwrap()
-        .contains("Tailscale account changed"));
     assert_eq!(mobile["ready"], false);
     assert_eq!(mobile["configuration"]["owner"]["user"], 1);
     drop(service);
@@ -3074,6 +3091,7 @@ fn server_mobile_setup_repairs_obsolete_settings_and_occupied_ports() {
     std::fs::write(&saved, serde_yaml_ng::to_string(&settings).unwrap()).unwrap();
     let service = ServerProof::start(&fixture, false);
     let instance = service.ready();
+    service.wait_for_welcome_machine(|machine| machine["id"].is_string());
     let initial = service.mobile_status();
     assert_eq!(initial["ready"], false);
     assert!(initial["error"].is_string());
@@ -3127,7 +3145,7 @@ fn server_mobile_setup_repairs_obsolete_settings_and_occupied_ports() {
     assert_eq!(std::fs::read_to_string(&preferences).unwrap(), unrelated);
     let machine = service.request(json!({"kind":"machine.self"}));
     assert!(machine["id"].is_string(), "{machine}");
-    assert_eq!(service.connect().welcome().machine.as_ref(), Some(&machine));
+    service.wait_for_welcome_machine(|held| held == &machine);
 
     let port = reqwest::Url::parse(first["endpoint"].as_str().unwrap())
         .unwrap()
@@ -3137,7 +3155,11 @@ fn server_mobile_setup_repairs_obsolete_settings_and_occupied_ports() {
     let occupied = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     let service = ServerProof::start(&fixture, false);
     let instance = service.ready();
-    let mobile = service.wait_for_mobile("occupied port", |s| s["error"].is_string());
+    let mobile = service.wait_for_mobile("occupied port", |s| {
+        s["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("Could not listen"))
+    });
     assert_eq!(mobile["ready"], false);
     assert_eq!(
         mobile["configuration"], first,

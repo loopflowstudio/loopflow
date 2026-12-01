@@ -14,9 +14,10 @@ use super::wire::MAX_BULK;
 use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use loopflow_execution::transport::registry::Registry;
+use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::{mpsc, oneshot, Semaphore};
+use tokio::sync::{mpsc, oneshot, watch, Semaphore};
 use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::tungstenite::{
@@ -29,6 +30,7 @@ use tokio_tungstenite::{accept_hdr_async_with_config, WebSocketStream};
 
 /// Owner bytes copied per binary frame; a bound on buffering, not a protocol limit.
 const CHUNK: usize = 64 * 1024;
+const IDENTITY_PENDING: &str = "This Machine has not read its identity yet";
 
 #[derive(Debug)]
 pub(super) enum Control {
@@ -45,6 +47,7 @@ pub(super) enum Control {
 pub(super) async fn manage(
     initial: Result<Option<Configuration>>,
     mut requests: mpsc::Receiver<Control>,
+    identity: watch::Receiver<Option<Value>>,
     instance: Arc<str>,
     executable: Arc<String>,
     slots: Arc<Semaphore>,
@@ -70,7 +73,7 @@ pub(super) async fn manage(
     let mut setup: Option<oneshot::Sender<Result<Option<Configuration>, String>>> = None;
     let mut retry = Duration::from_secs(5);
     if let Some(saved) = status.configuration.as_ref().filter(|c| c.enabled) {
-        bindings.spawn(bind(saved.clone(), false));
+        bindings.spawn(restore(saved.clone(), identity.clone(), Duration::ZERO));
     }
 
     loop {
@@ -78,9 +81,20 @@ pub(super) async fn manage(
             request = requests.recv() => {
                 let Some(request) = request else { return Ok(()) };
                 let (requested, reply) = match request {
-                    Control::Status { reply } => { let _ = reply.send(status.clone()); continue; }
+                    Control::Status { reply } => {
+                        let mut reading = status.clone();
+                        if reading.configuration.as_ref().is_some_and(|c| c.enabled) && identity.borrow().is_none() {
+                            reading.error = Some(IDENTITY_PENDING.into());
+                        }
+                        let _ = reply.send(reading);
+                        continue;
+                    }
                     Control::Configure { configuration, reply } => (configuration, reply),
                 };
+                if requested.is_some() && identity.borrow().is_none() {
+                    let _ = reply.send(Err(IDENTITY_PENDING.into()));
+                    continue;
+                }
                 if status.ready && requested.as_ref().zip(status.configuration.as_ref())
                     .is_some_and(|(requested, current)| requested.owner == current.owner && requested.endpoint == current.endpoint) {
                     let _ = reply.send(Ok(status.configuration.clone()));
@@ -162,17 +176,25 @@ pub(super) async fn manage(
                     if status.error.as_ref() != Some(&message) {
                         tracing::warn!(%error, "Mobile listener unavailable; retrying the saved approval");
                     }
-                    let saved = saved.clone();
-                    bindings.spawn(async move {
-                        tokio::time::sleep(retry).await;
-                        bind(saved, false).await
-                    });
+                    bindings.spawn(restore(saved.clone(), identity.clone(), retry));
                     retry = (2 * retry).min(Duration::from_secs(30));
                 }
                 status.error = Some(message);
             }
         }
     }
+}
+
+async fn restore(
+    saved: Configuration,
+    mut identity: watch::Receiver<Option<Value>>,
+    delay: Duration,
+) -> Result<Listener> {
+    identity.wait_for(Option::is_some).await?;
+    if !delay.is_zero() {
+        tokio::time::sleep(delay).await;
+    }
+    bind(saved, false).await
 }
 
 struct Listener {
@@ -538,6 +560,93 @@ mod tests {
     }
 
     #[test]
+    fn saved_phone_access_opens_when_the_machine_reads_its_identity() {
+        use crate::server::mobile::localapi_fixture::{approval, status, Daemon};
+        use loopflow_execution::config::environment::EnvVarGuard;
+        use serde_json::json;
+        use tokio::sync::{mpsc, oneshot, watch, Semaphore};
+        use tokio::time::timeout;
+
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let path = dir.path().join("tailscaled.sock");
+        let _home = EnvVarGuard::set("LF_HOME", dir.path().to_str().unwrap());
+        let _socket = EnvVarGuard::set("TS_SOCKET", path.to_str().unwrap());
+        let certificate =
+            rcgen::generate_simple_self_signed(vec!["fixture.tail.ts.net".into()]).unwrap();
+        let _daemon = Daemon::start(
+            dir.path(),
+            &status(1),
+            format!(
+                "{}{}",
+                certificate.signing_key.serialize_pem(),
+                certificate.cert.pem()
+            ),
+        );
+        let saved = approval(0);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (identity, held) = watch::channel(None);
+            let (requests, received) = mpsc::channel(4);
+            let manager = tokio::spawn(super::manage(
+                Ok(Some(saved.clone())),
+                received,
+                held,
+                Arc::from("instance"),
+                Arc::new("executable".to_owned()),
+                Arc::new(Semaphore::new(crate::server::wire::MAX_CONNECTIONS)),
+                Default::default(),
+                Default::default(),
+                Default::default(),
+                None,
+            ));
+            timeout(Duration::from_secs(5), async {
+                let pending = mobile_status(&requests).await;
+                assert!(!pending.ready);
+                assert_eq!(pending.error.as_deref(), Some(super::IDENTITY_PENDING));
+                let (reply, answer) = oneshot::channel();
+                requests
+                    .send(super::Control::Configure {
+                        configuration: Some(saved.clone()),
+                        reply,
+                    })
+                    .await
+                    .unwrap();
+                assert_eq!(answer.await.unwrap().unwrap_err(), super::IDENTITY_PENDING);
+                assert_eq!(
+                    mobile_status(&requests)
+                        .await
+                        .configuration
+                        .unwrap()
+                        .endpoint,
+                    saved.endpoint
+                );
+
+                identity.send_replace(Some(json!({"id":"home_fixture"})));
+                loop {
+                    let current = mobile_status(&requests).await;
+                    if current.ready {
+                        assert!(current.error.is_none());
+                        let port = current.configuration.unwrap().port().unwrap();
+                        tokio::net::TcpStream::connect(("127.0.0.1", port))
+                            .await
+                            .unwrap();
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("saved phone access should open after identity arrives");
+            drop(requests);
+            manager.await.unwrap().unwrap();
+        });
+    }
+
+    #[test]
     fn saved_restores_back_off_from_completion_and_off_cancels_a_pending_request() {
         use crate::server::mobile::{configured, localapi_fixture::approval, save};
         use axum::{routing::get, Json, Router};
@@ -564,6 +673,7 @@ mod tests {
                 let manager = tokio::spawn(super::manage(
                     configured(),
                     received,
+                    tokio::sync::watch::channel(Some(json!({"id":"home_fixture"}))).1,
                     Arc::from("instance"),
                     Arc::new("executable".to_owned()),
                     Arc::new(tokio::sync::Semaphore::new(

@@ -307,8 +307,8 @@ a described kind with exactly its fields, every client fixture must be encoded
 by a test and every server fixture must decode.
 
 ```text
-→ {"type":"hello","revision":10,"min_revision":10,"client":{"kind":"desktop","platform":"macos","name":"Loopflow","version":"0.15.1"}}
-← {"type":"welcome","client_id":"…","revision":10,"server_revision":10,"min_revision":10,"instance":"…","build":"0.15.1","executable_sha256":"…","machine":{…},"limits":{"max_message":1048576,"max_connections":64,"max_open":256,"max_retained_bytes":67108864}}
+→ {"type":"hello","revision":11,"min_revision":10,"client":{"kind":"desktop","platform":"macos","name":"Loopflow","version":"0.15.1"}}
+← {"type":"welcome","client_id":"…","revision":11,"server_revision":11,"min_revision":10,"instance":"…","build":"0.15.1","executable_sha256":"…","machine":{…},"limits":{"max_message":1048576,"max_connections":64,"max_open":256,"max_retained_bytes":67108864}}
 → {"type":"request","id":"a","operation":{"kind":"plan.list","directory":"/","wave":null,"task":null,"all":true},"select":null,"request_id":null,"sender":null}
 → {"type":"subscribe","id":"b","operation":{"kind":"session.list","directory":"/repo","headless":false,"after":null,"limit":null,"task":null},"select":["id","title","state"],"resume":null,"sender":null}
 ← {"type":"response","id":"a","trace_id":"…","result":{…}}
@@ -325,23 +325,22 @@ by a test and every server fixture must decode.
 ```
 
 The first message is `hello` with the revisions the client speaks. The server
-chooses the newest revision both sides speak and answers `welcome` immediately,
-without reading Work, with that revision, a server-assigned `client_id`, the
-server's own range, its incarnation (`instance` changes with every start),
-build, executable SHA-256, its last successful Machine reading (`null` until
-one succeeds) and limits. Each `hello` triggers a background refresh of that
-Machine reading (coalesced to one read at a time); a newly registered or
-renamed Machine appears on a later `welcome`, and a failed refresh keeps the
-previous reading. A connection enters `status.clients` only after `welcome` is
-sent; a dropped or failed handshake leaves no row and returns its slot. The
-negotiated revision is the whole
-compatibility check: a server that speaks it offers every operation below, so
-no capability list travels. With no revision in
-common it answers `error {code: incompatible}` naming the side to update in
-its message and in `data.update` (`client` or `server`), then closes. This build speaks revision 10 only; the shape lets a later server speak
-two. A revision-1 client's four-byte length prefix starts below `0x20`; the
-server answers it a revision-1 framed `incompatible` error carrying `instance`
-and closes. That sniff is the whole compatibility layer and goes with revision 1.
+chooses the newest shared revision and sends `welcome` without waiting for
+Work. The welcome carries the negotiated revision, the server's revision range,
+a server-assigned `client_id`, `instance` (new on every start), the build,
+executable SHA-256, limits and the last successful Machine reading. The reading
+is `null` until the background reader succeeds. The reader starts with the
+server, and admitted hellos ask it to refresh. It coalesces requests while a
+read is in progress. A newly registered or renamed Machine appears in a later
+welcome, and a failed refresh keeps the previous reading. A connection enters
+`status.clients` after the welcome is sent. A failed send returns its slot.
+
+A server offers every operation in the negotiated revision. With no revision
+in common it answers `error {code: incompatible}` naming the side to update in
+its message and in `data.update` (`client` or `server`), then closes. This build
+speaks revisions 10 and 11. A revision-1 client's four-byte length prefix starts
+below `0x20`. The server answers it with a revision-1 framed `incompatible`
+error carrying `instance` and closes.
 
 Revision 10 routes Task operations to the Task's Machine
 ([Tasks on another Machine](#tasks-on-another-machine)).
@@ -791,6 +790,12 @@ bytes and a control failure never closes a bridged terminal. Follow
 
 The [attachment contract above](#terminal-attachment) applies over the remote
 carrier (`lf server mobile`), with these transport differences.
+
+Saved phone access opens once the server has read its Machine identity.
+Until then `lf server mobile --status` reports “This Machine has not read its
+identity yet”, and an explicit enable returns the same error. The phone closes
+a control link if its welcome lacks the paired Machine's ID. The next request
+opens a fresh link.
 
 Connect to the host's `/v1/machine` WebSocket, complete
 [`hello`/`welcome`](#local-protocol), and request `session.attach`

@@ -13,9 +13,10 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{Context, Result};
 use fs2::FileExt;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
+use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{mpsc, Notify, Semaphore};
+use tokio::sync::{mpsc, watch, Notify, Semaphore};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
@@ -25,7 +26,7 @@ use super::answers::{Answer, Remembered};
 use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
 use super::remote::Control;
-use super::subscriptions::{Member, Placement, Subscriptions};
+use super::subscriptions::{Member, Subscriptions};
 use super::ticket::{Admission, Purpose, Tickets};
 use super::wire::{
     ClientIdentity, ClientMessage, ConnectedClient, Hello, Limits, Operation, Sender,
@@ -134,10 +135,54 @@ pub(super) struct LocalAuthority {
 }
 
 /// Connections to this server and from it to other Machines.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct Clients {
     listed: Arc<Mutex<HashMap<String, ClientState>>>,
     peers: Arc<PeerPool>,
+    machine: watch::Sender<Option<Value>>,
+    hello: Arc<Notify>,
+    #[cfg(test)]
+    read_identity: Option<Arc<dyn Fn() -> Result<Value> + Send + Sync>>,
+}
+
+impl Default for Clients {
+    fn default() -> Self {
+        Self {
+            listed: Arc::default(),
+            peers: Arc::default(),
+            machine: watch::channel(None).0,
+            hello: Arc::default(),
+            #[cfg(test)]
+            read_identity: None,
+        }
+    }
+}
+
+async fn keep_identity(clients: Clients) {
+    let mut warned = false;
+    loop {
+        #[cfg(test)]
+        let read_identity = clients.read_identity.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            #[cfg(test)]
+            if let Some(read) = read_identity {
+                return read();
+            }
+            loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())
+        });
+        match read.await.map_err(anyhow::Error::from).and_then(|r| r) {
+            Ok(machine) => {
+                clients.machine.send_replace(Some(machine));
+                warned = false;
+            }
+            Err(error) if !warned => {
+                tracing::warn!(%error, "Machine identity unavailable");
+                warned = true;
+            }
+            Err(_) => {}
+        }
+        clients.hello.notified().await;
+    }
 }
 
 pub(super) struct ClientState {
@@ -160,12 +205,12 @@ pub(super) struct Listed {
 impl Listed {
     fn new(
         clients: &Clients,
+        id: String,
         client: ClientIdentity,
         permit: tokio::sync::OwnedSemaphorePermit,
         outbox: Outbox,
         open: Arc<Semaphore>,
     ) -> Self {
-        let id = uuid::Uuid::new_v4().to_string();
         let machine = client.kind == loopflow_execution::machine::wire::MACHINE_CLIENT;
         let connected_at = time::OffsetDateTime::now_utc()
             .format(&time::format_description::well_known::Rfc3339)
@@ -264,6 +309,7 @@ pub(super) async fn run() -> Result<()> {
     let instance: Arc<str> = uuid::Uuid::new_v4().to_string().into();
     let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     let clients = Clients::default();
+    tokio::spawn(keep_identity(clients.clone()));
     let peers = clients.peers.clone();
     // One ticket store: a terminal or bulk connection on either carrier
     // redeems what a control connection on the same carrier requested.
@@ -298,6 +344,7 @@ pub(super) async fn run() -> Result<()> {
     let remote = super::remote::manage(
         super::mobile::configured(),
         remote_requests,
+        clients.machine.subscribe(),
         instance.clone(),
         executable_sha256.clone(),
         slots.clone(),
@@ -731,32 +778,15 @@ pub(super) async fn welcome<C: Carrier>(
         .await?;
         return Ok(Greeting::Ended);
     };
-    let (outbox, queue) = Outbox::new();
-    let listed = Listed::new(
-        clients,
-        hello.client,
-        permit,
-        outbox,
-        Arc::new(Semaphore::new(MAX_OPEN)),
-    );
-    tracing::debug!(%instance, client = %listed.id, revision, "Server connection welcomed");
     // A Machine registry that is unavailable or uninitialized leaves `machine`
     // null; file settings stay reachable through the same connection.
-    let machine = tokio::task::spawn_blocking(|| {
-        loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())
-    })
-    .await?;
-    let machine = match machine {
-        Ok(machine) => Some(machine),
-        Err(error) => {
-            tracing::warn!(client = %listed.id, %error, "Machine identity unavailable during server welcome");
-            None
-        }
-    };
+    clients.hello.notify_one();
+    let machine = clients.machine.borrow().clone();
+    let id = uuid::Uuid::new_v4().to_string();
     send(
         carrier,
         &ServerMessage::Welcome(Welcome {
-            client_id: listed.id.clone(),
+            client_id: id.clone(),
             revision,
             server_revision: REVISION,
             min_revision: MIN_REVISION,
@@ -773,6 +803,16 @@ pub(super) async fn welcome<C: Carrier>(
         }),
     )
     .await?;
+    let (outbox, queue) = Outbox::new();
+    let listed = Listed::new(
+        clients,
+        id,
+        hello.client,
+        permit,
+        outbox,
+        Arc::new(Semaphore::new(MAX_OPEN)),
+    );
+    tracing::debug!(%instance, client = %listed.id, revision, "Server connection welcomed");
     Ok(Greeting::Session(listed, queue))
 }
 
@@ -1329,14 +1369,12 @@ pub(super) async fn session<C: Carrier>(
                 continue;
             }
             Start::Subscribe(query, select, resume) => {
-                let placement = match origin.expect("only terminal requests run without an origin")
-                {
-                    Origin::Machine(sender) => Placement::Peer(sender.repository),
-                    Origin::Local(_) if query.follows_task() => Placement::FollowTask,
-                    Origin::Local(_) => Placement::Here,
+                let peer = match origin.expect("only terminal requests run without an origin") {
+                    Origin::Machine(sender) => Some(sender.repository),
+                    Origin::Local(_) => None,
                 };
-                let scope = serde_json::to_vec(&(&*instance, &placement, &query, &select))?;
-                let (member, delivery) = match subscriptions.join(&id, query, select, placement) {
+                let scope = serde_json::to_vec(&(&*instance, &peer, &query, &select))?;
+                let (member, delivery) = match subscriptions.join(&id, query, select, peer) {
                     Ok(joined) => joined,
                     Err(failure) => {
                         send(lines, &ServerMessage::error(Some(id), unavailable(failure))).await?;
@@ -3282,6 +3320,130 @@ mod tests {
             drop(client.writer);
             client.server.await.unwrap().unwrap();
         });
+    }
+
+    #[tokio::test]
+    async fn greetings_and_disconnects_continue_while_identity_is_blocked() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::sync::oneshot;
+
+        let machine = serde_json::json!({"id": "home_fixture"});
+        let (started, reading) = oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let pause = Mutex::new(Some((started, blocked)));
+        let reads = Arc::new(AtomicUsize::new(0));
+        let clients = Clients {
+            read_identity: Some(Arc::new({
+                let reads = reads.clone();
+                let machine = machine.clone();
+                move || {
+                    reads.fetch_add(1, Ordering::Relaxed);
+                    if let Some((started, blocked)) = pause.lock().unwrap().take() {
+                        started.send(()).unwrap();
+                        blocked.recv()?;
+                    }
+                    Ok(machine.clone())
+                }
+            })),
+            ..Clients::default()
+        };
+        let refresh = tokio::spawn(super::keep_identity(clients.clone()));
+        let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+        let tickets = Arc::new(Tickets::default());
+        let subscriptions = Arc::new(Subscriptions::default());
+        let connect = || Client::connect_counted(&clients, tickets.clone(), &subscriptions, &slots);
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            reading.await.unwrap();
+            for _ in 0..MAX_CONNECTIONS + 8 {
+                let mut client = connect();
+                let ServerMessage::Welcome(welcome) = client.hello(REVISION, REVISION).await else {
+                    panic!("expected welcome while identity was blocked");
+                };
+                assert!(welcome.machine.is_none());
+                let Client {
+                    reader,
+                    writer,
+                    server,
+                } = client;
+                drop((reader, writer));
+                server.await.unwrap().unwrap();
+            }
+            assert!(status(&clients).await.is_empty());
+            assert_eq!(slots.available_permits(), MAX_CONNECTIONS);
+            assert_eq!(reads.load(Ordering::Relaxed), 1);
+
+            release.send(()).unwrap();
+            clients
+                .machine
+                .subscribe()
+                .wait_for(Option::is_some)
+                .await
+                .unwrap();
+            let mut client = connect();
+            let ServerMessage::Welcome(welcome) = client.hello(REVISION, REVISION).await else {
+                panic!("expected welcome after identity recovered");
+            };
+            assert_eq!(welcome.machine, Some(machine));
+        })
+        .await
+        .expect("greetings must not wait for the identity read");
+        refresh.abort();
+        assert!(refresh.await.unwrap_err().is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn a_failed_welcome_returns_its_slot_without_listing_a_client() {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        // Fill the outgoing buffer so the welcome cannot reach the client.
+        server.writable().await.unwrap();
+        let junk = [0; 4096];
+        loop {
+            match server.try_write(&junk) {
+                Ok(n) => assert!(n > 0),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(error) => panic!("could not fill the socket buffer: {error}"),
+            }
+        }
+        let hello = serde_json::json!({
+            "type": "hello", "revision": REVISION, "min_revision": MIN_REVISION,
+            "client": {"kind": "test", "name": "test", "platform": "test", "version": "0"}
+        });
+        client
+            .write_all(format!("{hello}\n").as_bytes())
+            .await
+            .unwrap();
+        let clients = Clients::default();
+        let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+        let greeting = tokio::spawn({
+            let (clients, slots) = (clients.clone(), slots.clone());
+            async move {
+                connection(
+                    server,
+                    "instance",
+                    "fixture",
+                    &clients,
+                    None,
+                    None,
+                    Arc::new(Tickets::default()),
+                    &slots,
+                    &Arc::new(Subscriptions::default()),
+                )
+                .await
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while slots.available_permits() == MAX_CONNECTIONS {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the greeting should reserve a slot before sending");
+        assert!(status(&clients).await.is_empty());
+        drop(client);
+        assert!(greeting.await.unwrap().is_err());
+        assert!(status(&clients).await.is_empty());
+        assert_eq!(slots.available_permits(), MAX_CONNECTIONS);
     }
 
     #[test]

@@ -229,23 +229,38 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// The live control connection, opened once for concurrent callers.
     private func connection() async throws -> ServerLink {
-        let link: ServerLink
-        if let opening, let live = try? await opening.value, await !live.isClosed {
-            link = live
+        let pending = opening
+        let task: Task<ServerLink, any Error>
+        if let pending {
+            task = pending
         } else {
             let endpoint = endpoint
-            let task = Task { try await ServerLink.open(endpoint) }
-            opening = task
-            do { link = try await task.value } catch {
-                if opening == task { opening = nil }
-                throw error
+            let machineID = savedMachine.machineID
+            task = Task {
+                let link = try await ServerLink.open(endpoint)
+                do {
+                    guard try Self.identity(link.welcome) == machineID else {
+                        throw RegistryQueryError("This address now identifies a different Machine. Forget this connection and scan its code again.")
+                    }
+                    return link
+                } catch {
+                    await link.close()
+                    throw error
+                }
             }
-            if opening != task { await link.close(); return try await connection() }
+            opening = task
         }
-        guard try Self.identity(link.welcome) == savedMachine.machineID else {
-            throw RegistryQueryError("This address now identifies a different Machine. Forget this connection and scan its code again.")
+        do {
+            let link = try await task.value
+            if pending != nil, await link.isClosed {
+                if opening == task { opening = nil }
+                return try await connection()
+            }
+            return link
+        } catch {
+            if opening == task { opening = nil }
+            throw error
         }
-        return link
     }
 
     /// A Task change under its request ID; a repeat after a lost answer runs nothing.

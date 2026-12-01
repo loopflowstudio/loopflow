@@ -261,7 +261,7 @@ fn describe_prints_the_protocol_with_no_server_and_no_store() {
 fn configuration_edits_use_the_server_without_work_processes() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
-    use loopflow::server::wire::Operation;
+    use loopflow::server::wire::{Operation, ServerOperation};
     use loopflow_execution::config::files::Destination;
 
     let home = tempfile::tempdir().unwrap();
@@ -273,6 +273,11 @@ fn configuration_edits_use_the_server_without_work_processes() {
     // over a later overwrite of just the main database file.
     fs::write(&database, "unreadable Work registry").unwrap();
     let before = fs::read(&database).unwrap();
+    fs::write(
+        home.path().join("mobile.yaml"),
+        "enabled: true\nendpoint: https://fixture.tail.ts.net:8443\nowner: {node: node1, user: 1}\n",
+    )
+    .unwrap();
     let _server = Server::start(repo.path(), home.path());
     let status: Value =
         serde_json::from_str(&read(repo.path(), home.path(), &["server", "status"], None)).unwrap();
@@ -292,6 +297,20 @@ fn configuration_edits_use_the_server_without_work_processes() {
                     .unwrap()
             })
     };
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let mobile = request(Operation::Server(ServerOperation::MobileStatus)).unwrap();
+        assert_eq!(mobile["configuration"]["enabled"], true);
+        assert_eq!(mobile["ready"], false);
+        if mobile["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("not a database"))
+        {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{mobile}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let catalog = request(Operation::Read(Read::ConfigCatalog)).unwrap();
     assert!(catalog
         .as_array()

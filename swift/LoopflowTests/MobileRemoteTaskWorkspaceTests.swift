@@ -172,6 +172,18 @@ private extension TwoMachines {
     /// The phone speaks the mobile protocol to the laptop, using its Unix socket in place of Tailscale.
     func phone(disconnect: ShellStartDisconnect? = nil) async throws -> RemoteMobileClient {
         let socket = try await laptopServer.location().path()
+        // The Tailscale listener opens after the server holds its Machine identity.
+        // Mirror that readiness gate when connecting directly to the Unix socket.
+        let local = ServerEndpoint.unix(path: socket)
+        let deadline = ContinuousClock.now + .seconds(20)
+        while true {
+            let link = try await ServerLink.open(local)
+            await link.close()
+            if link.welcome.machine != .null { break }
+            try #require(ContinuousClock.now < deadline, "Laptop server did not read its Machine identity")
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
         let endpoint = ServerEndpoint(
             client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
             control: {

@@ -17,6 +17,10 @@ Settings → Mobile → **Enable mobile access**, then scan its code on the phon
 only the address: Tailscale identifies the caller and the Machine admits its
 owner. The phone keeps the address and Machine identity in Keychain.
 
+After the server restarts, phone access returns when the Machine has read its
+identity. If a connection returns a missing or different identity, the phone
+closes it and opens a fresh connection on the next request.
+
 A Simulator on the server's Mac shares its Tailscale identity and is refused
 until that Mac opts in with `touch ~/.lf/mobile-same-device`.
 

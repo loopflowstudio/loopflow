@@ -9,20 +9,21 @@ use anyhow::Result;
 use serde_json::Value;
 use tokio::sync::{broadcast, watch, Notify};
 use tokio::task::AbortHandle;
+use tokio_util::task::AbortOnDropHandle;
 
 use super::outbox::{Materializing, Outbox, Retained};
-use super::service::{deliver, lock, reading_checkpoint, unavailable};
+use super::service::{deliver, lock, place_peer_read, reading_checkpoint, unavailable};
 use super::wire::{ServerMessage, SubscriptionEvent, MAX_BULK};
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::{client, wire::Sender};
 use loopflow_execution::read_stream::Subscription;
-use loopflow_model::durable::Machine;
+use loopflow_model::durable::{Machine, RepositoryId};
 use loopflow_storage::sqlite::StoreRevisions;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Key {
-    follow: bool,
+    peer: Option<RepositoryId>,
     read: Vec<u8>,
     database: PathBuf,
     directory: PathBuf,
@@ -102,12 +103,12 @@ impl Subscriptions {
         id: &str,
         query: Read,
         select: Option<Vec<String>>,
-        follow: bool,
+        peer: Option<RepositoryId>,
     ) -> Result<(Member, Delivery)> {
         // Reads are isolated from request attribution. The service's process
         // environment is fixed; paths and all wire arguments distinguish demand.
         let key = Key {
-            follow,
+            peer,
             read: serde_json::to_vec(&(&query, &select))?,
             database: loopflow_execution::store::database_path_from_env()?,
             directory: std::env::current_dir()?,
@@ -121,6 +122,8 @@ impl Subscriptions {
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let (latest, receiver) = watch::channel(Latest::default());
                 let (events, _) = broadcast::channel(16);
+                let revisions = (key.peer.is_none() && query.follows_task())
+                    .then(|| self.revisions(&key.database));
                 let task = tokio::spawn(
                     Producer {
                         registry: Arc::downgrade(self),
@@ -132,11 +135,7 @@ impl Subscriptions {
                         latest,
                         events: events.clone(),
                     }
-                    .run(
-                        query,
-                        select,
-                        follow.then(|| self.revisions(&key.database)),
-                    ),
+                    .run(query, select, revisions),
                 );
                 Arc::new(Demand {
                     requested,
@@ -372,15 +371,6 @@ impl Delivery {
     }
 }
 
-/// A queued job must be aborted, not detached, when its last consumer leaves.
-#[derive(Debug)]
-struct Queued(AbortHandle);
-impl Drop for Queued {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 /// Runtime and SQLite destruction must finish off the async workers, including
 /// when an admitted setup finishes after cancellation.
 #[derive(Debug)]
@@ -458,6 +448,28 @@ impl Producer {
         self.latest.send_modify(|latest| {
             latest.ended = Some(result.map_err(|error| Arc::new(unavailable(error))));
         });
+    }
+
+    async fn place(&self, query: Read) -> Result<Option<Read>> {
+        let Some(repository) = &self.key.peer else {
+            return Ok(Some(query));
+        };
+        let repository = repository.clone();
+        let cancelled = self.cancelled.clone();
+        #[cfg(test)]
+        let mut pause = super::service::subscription_measurement::take_pause(&self.id, "placement");
+        let job = tokio::task::spawn_blocking(move || {
+            if cancelled.load(Ordering::Acquire) {
+                return Ok(None);
+            }
+            #[cfg(test)]
+            if let Some(pause) = &mut pause {
+                pause.wait();
+            }
+            place_peer_read(query, &repository).map(Some)
+        });
+        // When the last consumer leaves, discard placement still queued on the pool.
+        Ok(AbortOnDropHandle::new(job).await??)
     }
 
     // Join and terminal retirement hold the registry before the generation.
@@ -656,6 +668,9 @@ impl Producer {
     }
 
     async fn here(&self, query: Read, select: Option<Vec<String>>) -> Result<()> {
+        let Some(query) = self.place(query).await? else {
+            return Ok(());
+        };
         if let Read::TaskFilesWatch { issue } = query {
             return self.files(issue, select).await;
         }
@@ -689,11 +704,9 @@ impl Producer {
             });
             subscription.map(|subscription| Some((Arc::new(Held(Some(subscription))), work)))
         });
-        let queued = Queued(setup.abort_handle());
-        let Some((subscription, mut pending_work)) = setup.await?? else {
+        let Some((subscription, mut pending_work)) = AbortOnDropHandle::new(setup).await?? else {
             return Ok(());
         };
-        drop(queued);
         latest.send_modify(|latest| latest.ready = true);
         let mut applied = 0;
         loop {
@@ -735,9 +748,7 @@ impl Producer {
                 });
                 (update, headroom, work)
             });
-            let queued = Queued(job.abort_handle());
-            let (update, headroom, work) = job.await?;
-            drop(queued);
+            let (update, headroom, work) = AbortOnDropHandle::new(job).await?;
             pending_work.statements += work.statements;
             pending_work.rows += work.rows;
             applied = generation;
@@ -884,7 +895,7 @@ mod tests {
             read: Read,
             select: Option<Vec<String>>,
         ) -> Self {
-            let (member, delivery) = registry.join(id, read, select, false).unwrap();
+            let (member, delivery) = registry.join(id, read, select, None).unwrap();
             Self::from_join(member, delivery, id)
         }
         fn from_join(member: Member, delivery: Delivery, id: &str) -> Self {

@@ -37,9 +37,8 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     public static func connect(endpoint: URL, replacing: SavedMachine? = nil) async throws -> SavedMachine {
         let link = try await ServerLink.open(.machine(endpoint))
-        let machineID: String
-        do { machineID = try identity(link.welcome) } catch { await link.close(); throw error }
         await link.close()
+        let machineID = try identity(link.welcome)
         if let replacing, replacing.machineID != machineID {
             throw RegistryQueryError("This address belongs to a different Machine. Scan the code from your original Machine’s Mobile settings.")
         }
@@ -229,23 +228,33 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// The live control connection, opened once for concurrent callers.
     private func connection() async throws -> ServerLink {
-        let link: ServerLink
-        if let opening, let live = try? await opening.value, await !live.isClosed {
-            link = live
-        } else {
-            let endpoint = endpoint
-            let task = Task { try await ServerLink.open(endpoint) }
-            opening = task
-            do { link = try await task.value } catch {
-                if opening == task { opening = nil }
+        while let cached = opening {
+            let link = try await cached.value
+            if await !link.isClosed { return link }
+            if opening == cached { opening = nil }
+        }
+        let task = Task {
+            do { return try await openPairedLink() } catch {
+                // Clear the failed opening before any waiter receives its error.
+                opening = nil
                 throw error
             }
-            if opening != task { await link.close(); return try await connection() }
         }
-        guard try Self.identity(link.welcome) == savedMachine.machineID else {
-            throw RegistryQueryError("This address now identifies a different Machine. Forget this connection and scan its code again.")
+        opening = task
+        return try await task.value
+    }
+
+    private func openPairedLink() async throws -> ServerLink {
+        let link = try await ServerLink.open(endpoint)
+        do {
+            guard try Self.identity(link.welcome) == savedMachine.machineID else {
+                throw RegistryQueryError("This address now identifies a different Machine. Forget this connection and scan its code again.")
+            }
+            return link
+        } catch {
+            await link.close()
+            throw error
         }
-        return link
     }
 
     /// A Task change under its request ID; a repeat after a lost answer runs nothing.

@@ -307,8 +307,8 @@ a described kind with exactly its fields, every client fixture must be encoded
 by a test and every server fixture must decode.
 
 ```text
-→ {"type":"hello","revision":10,"min_revision":10,"client":{"kind":"desktop","platform":"macos","name":"Loopflow","version":"0.15.1"}}
-← {"type":"welcome","client_id":"…","revision":10,"server_revision":10,"min_revision":10,"instance":"…","build":"0.15.1","executable_sha256":"…","machine":{…},"limits":{"max_message":1048576,"max_connections":64,"max_open":256,"max_retained_bytes":67108864}}
+→ {"type":"hello","revision":11,"min_revision":10,"client":{"kind":"desktop","platform":"macos","name":"Loopflow","version":"0.15.1"}}
+← {"type":"welcome","client_id":"…","revision":11,"server_revision":11,"min_revision":10,"instance":"…","build":"0.15.1","executable_sha256":"…","machine":{…},"limits":{"max_message":1048576,"max_connections":64,"max_open":256,"max_retained_bytes":67108864}}
 → {"type":"request","id":"a","operation":{"kind":"plan.list","directory":"/","wave":null,"task":null,"all":true},"select":null,"request_id":null,"sender":null}
 → {"type":"subscribe","id":"b","operation":{"kind":"session.list","directory":"/repo","headless":false,"after":null,"limit":null,"task":null},"select":["id","title","state"],"resume":null,"sender":null}
 ← {"type":"response","id":"a","trace_id":"…","result":{…}}
@@ -325,17 +325,21 @@ by a test and every server fixture must decode.
 ```
 
 The first message is `hello` with the revisions the client speaks. The server
-chooses the newest revision both sides speak and answers `welcome` with it, a
-server-assigned `client_id`, the server's own range, its incarnation (`instance` changes with every start), build,
-executable SHA-256, the Machine reading (`null` while the registry is
-unavailable or uninitialized) and limits. The negotiated revision is the whole
-compatibility check: a server that speaks it offers every operation below, so
-no capability list travels. With no revision in
-common it answers `error {code: incompatible}` naming the side to update in
-its message and in `data.update` (`client` or `server`), then closes. This build speaks revision 10 only; the shape lets a later server speak
-two. A revision-1 client's four-byte length prefix starts below `0x20`; the
-server answers it a revision-1 framed `incompatible` error carrying `instance`
-and closes. That sniff is the whole compatibility layer and goes with revision 1.
+chooses the newest shared revision and sends `welcome` without waiting for
+Work. The welcome carries the negotiated revision, the server's revision range,
+a server-assigned `client_id`, `instance` (new on every start), the build,
+executable SHA-256, limits and the Machine identity. The server reads its
+identity in the background at startup and keeps the first successful result
+until it restarts. Before the first success, admitted hellos request a retry
+and receive `null` for the identity. A connection enters `status.clients` after
+the welcome is sent. A failed send returns its slot.
+
+A server offers every operation in the negotiated revision. With no revision
+in common it answers `error {code: incompatible}` naming the side to update in
+its message and in `data.update` (`client` or `server`), then closes. This build
+speaks revisions 10 and 11. A revision-1 client's four-byte length prefix starts
+below `0x20`. The server answers it with a revision-1 framed `incompatible`
+error carrying `instance` and closes.
 
 Revision 10 routes Task operations to the Task's Machine
 ([Tasks on another Machine](#tasks-on-another-machine)).
@@ -628,18 +632,22 @@ the phone's `view.select` Task list and its creation destinations all read it.
   {id,checkpoint}` asks for a reading now; the next reading's `answers` carries
   that consumer's newest requested number, changed or not; numbers need not
   increase. Concurrent checkpoints coalesce. The answer comes from a read begun
-  after the request. Identical operation, arguments, selection and server context
-  share one reader across connections. Each consumer has its own acknowledgement,
-  checkpoints and latest delivery; a slow consumer does not hold up siblings.
-  Cancelling the last consumer removes the demand, including queued setup or
-  pulls. Already admitted reads may finish and release their resources. Reader
-  execution remains independent of the server's blocking pool. These readers
-  own no provider or terminal lifetime. A subscription's arguments are fixed: new
-  arguments are a new subscription with a complete first reading. A terminal
-  reader failure sends its `unavailable` reading, then `error {id, code: unavailable}`
-  ends the subscription; the connection stays open. A read with no subscription is
-  `invalid`. On reconnect, supply the last applied reading's checkpoint to resume the
-  same read without receiving an unchanged complete reading; see
+  after the request. Connections share a reader for the same operation,
+  arguments, selection and peer repository (if any). Each consumer has its own
+  acknowledgement, checkpoints and latest delivery. A slow consumer leaves its
+  siblings free to receive updates.
+  The reader resolves the peer repository during setup. The connection can
+  still handle other requests, cancellation and disconnect while placement waits.
+  Cancelling the last consumer releases queued placement, setup and pulls.
+  Admitted reads may finish. Idle readers wait for changes without holding a
+  blocking worker. Readers own no provider or terminal lifetime.
+  Changing arguments starts a new subscription with a complete first reading.
+  A setup failure sends an error for that ID before acknowledgement, such as
+  `not_found` for an unknown `sender.repository`. A terminal reader failure
+  after acknowledgement sends an `unavailable` reading followed by
+  `error {id, code: unavailable}`. Both leave the connection open. A read
+  without subscription support is `invalid`. On reconnect, supply the last
+  applied checkpoint to skip an unchanged first reading. See
   [Reconnect a watch](#reconnect-a-watch). `task.wait {issue,
   until}` (`submitted` or `terminal`) reads `{reached, task}` whenever the Task
   changes; after the reading whose `reached` is true and its events, the server
@@ -779,6 +787,11 @@ bytes and a control failure never closes a bridged terminal. Follow
 
 The [attachment contract above](#terminal-attachment) applies over the remote
 carrier (`lf server mobile`), with these transport differences.
+
+The phone listener waits for the server's Machine identity. The phone closes
+a control link whose welcome lacks its paired Machine ID and opens a fresh link
+on the next request. For setup, status and cancellation, see
+[Phone access](../../../../docs/server.md#phone-access).
 
 Connect to the host's `/v1/machine` WebSocket, complete
 [`hello`/`welcome`](#local-protocol), and request `session.attach`

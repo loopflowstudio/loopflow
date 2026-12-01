@@ -3012,12 +3012,10 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {
     service.ready();
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
     let mobile = service.wait_for_mobile("saved approval refused after owner change", |s| {
-        s["error"].is_string()
+        s["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("Tailscale account changed"))
     });
-    assert!(mobile["error"]
-        .as_str()
-        .unwrap()
-        .contains("Tailscale account changed"));
     assert_eq!(mobile["ready"], false);
     assert_eq!(mobile["configuration"]["owner"]["user"], 1);
     drop(service);
@@ -3137,7 +3135,11 @@ fn server_mobile_setup_repairs_obsolete_settings_and_occupied_ports() {
     let occupied = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     let service = ServerProof::start(&fixture, false);
     let instance = service.ready();
-    let mobile = service.wait_for_mobile("occupied port", |s| s["error"].is_string());
+    let mobile = service.wait_for_mobile("occupied port", |s| {
+        s["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("Could not listen"))
+    });
     assert_eq!(mobile["ready"], false);
     assert_eq!(
         mobile["configuration"], first,

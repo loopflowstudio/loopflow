@@ -15,3 +15,9 @@ Implementation choices:
 From QA at `f5a60a33a9` (`scratch/qa.html`):
 
 7. A `task.files.watch` whose checkout is moved aside, or missing at open, never comes back when the directory returns: `follow_record` drops the watch when `.git` is missing, and only a planning write wakes the subscription again. Released 0.16.0 does the same. Not this Task's change; left for a separate Task (not filed).
+
+## Headless ship review
+
+- Filed LOO-1139 for item 1, including the duplicate checkout holder count and unchecked FSEvents stream starts. Native stream limits and alternate backend ownership need their own measurement.
+- Filed LOO-1140 for items 3 and 7 together. The Linux refusal still needs a live reproduction, and both cases belong to the same Task Files subscription lifecycle. macOS QA reproduced the missing-checkout case on both builds.
+- Kept the current idle behavior if the native watcher itself hangs. QA reproduced the old lock cycle, and the branch completed the churn runs with no timeouts. Desktop window behavior, Linux refusal, and a live hang inside the branch's native backend were outside that run.

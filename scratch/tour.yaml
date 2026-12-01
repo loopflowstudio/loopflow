@@ -1,7 +1,9 @@
-at: 0c0c7cd58d71aa2af605dce6e87e178288c1db20
+at: 99b6b649e500d496f7dad7e200ade4362d932c1c
 first:
   - path: docs/dev/server-first.md
     why: What Work subscribers see during watch changes
+  - path: .lf/qa/server.md
+    why: Reproduce the December stall with eight linked worktrees
   - path: rust/loopflow-execution/src/observe/fs.rs
     why: Registrations, native worker, and event delivery
   - path: rust/loopflow-execution/src/observe.rs

@@ -1,5 +1,8 @@
 # LOO-1137 open choices (headless realign, 2026-12-01)
 
-- Concept review Q1 (stalled Work: let hellos in vs refuse after 2s): took "let it in". Reversible; LOO-1138 owns load shedding.
-- Concept review Q2 (identity in greeting vs phone asks): took "in the greeting, held copy". Reversible; option b would be irreversible for shipped phones.
-- Peer placement runs once per shared demand, before reader setup reserves frame memory. A stalled placement leaves answer capacity available. Placement errors keep their code and precede the acknowledgement.
+All reversible; recommended options taken, listed in the plan's Decisions for ship-review.
+
+- First review Q1 (stalled Work): non-phone clients let in. LOO-1138 owns shedding.
+- Second review Q1 (phone at cold start): phone access closed until identity is held (a). Alternatives b (let in, told retry) and c (phone-only).
+- Second review Q2: phone link-release fix in this PR (a), not its own Task.
+- Review finding 6: identity refreshed per hello rather than read once; revisit if it shows in the blocking pool.

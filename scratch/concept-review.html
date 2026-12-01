@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1137 concept review: the greeting is fixed; phone access has two answers to one missing fact</title>
+<title>LOO-1137 concept review: connecting lines up; the Machine&#39;s identity is one fact kept as a feed</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,58 +847,59 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1137 concept review: the greeting is fixed; phone access has two answers to one missing fact</h1>
+<h1>LOO-1137 concept review: connecting lines up; the Machine's identity is one fact kept as a feed</h1>
 
 <p>
   <strong>Area taken:</strong> a client's path from opening a connection to <code>lf server</code> until that
   connection is usable or gone, on every carrier: the 64 slots, <code>hello</code>/<code>welcome</code>, the
   Machine identity the server holds, phone access, <code>lf server status</code> and a peer's subscription.
-  Read as built at <code>HEAD</code> against the Task's base, by someone seeing it for the first time. The two
-  earlier reviews on this page are superseded: everything they asked for is committed.
+  Read as built at <code>edbb5210b0</code> against the Task's base, by someone seeing it for the first time.
+  The three earlier reviews are superseded: what they asked for is committed, including the
+  <code>Identity</code> type and the single wait for phone setup.
 </p>
 
 <table>
   <thead><tr><th>Part</th><th>At <code>HEAD</code></th></tr></thead>
   <tbody>
-    <tr><td>Greeting answers from a held identity, never reads Work</td><td>Built. 72 hello-and-drop clients against a blocked read: 72 welcomes, 64 slots back, one read.</td></tr>
-    <tr><td>A client is listed only after its welcome is sent</td><td>Built. The row owns the slot, so <code>status.clients</code> and occupied slots are the same set except for a welcome in flight (bounded by the send deadline).</td></tr>
-    <tr><td>Saved phone access opens once identity is held</td><td>Built. Status names the wait.</td></tr>
-    <tr><td>Phone closes a link whose welcome it rejects</td><td>Built, with both the missing and the different identity covered.</td></tr>
-    <tr><td>Peer placement inside reader setup</td><td>Built. <code>Placement</code> enum gone; the key carries <code>peer: Option&lt;RepositoryId&gt;</code>.</td></tr>
-    <tr><td>Installed check with a physical iPhone through <code>lf install</code></td><td>Not run. It is the plan's remaining review step.</td></tr>
+    <tr><td>Greeting answers from a held identity, never reads Work</td><td>Built.</td></tr>
+    <tr><td>A client is listed only after its welcome is sent; the row owns the slot</td><td>Built.</td></tr>
+    <tr><td><code>Identity</code> is its own type; <code>Clients</code> is connections again</td><td>Built in Pass 2.</td></tr>
+    <tr><td>Saved and explicit phone setup share one wait; <code>--off</code> cancels; status carries the read error</td><td>Built in Pass 2.</td></tr>
+    <tr><td>Phone closes a link whose welcome it rejects</td><td>Built.</td></tr>
+    <tr><td>Peer placement inside reader setup</td><td>Built.</td></tr>
+    <tr><td>Installed check: stall Work, then a paired iPhone reconnecting after <code>lf install</code></td><td>Not run. The plan leaves it for review.</td></tr>
+    <tr><td>Everything under Findings below</td><td>Not built. Read from the code; nothing on this page was run in this review.</td></tr>
   </tbody>
 </table>
 
-<h2>One walk: turning phone access on</h2>
+<h2>One walk: the server starts, then Work stalls</h2>
 
-<p>
-  The outage path now holds. The walk that still has a seam is the person at the Machine, running
-  <code>lf server mobile</code> while the server does not yet hold its identity: the moment after a start, or
-  for as long as Work is stuck.
-</p>
-
-<table>
-  <thead><tr><th></th><th>Phone access was already on (saved)</th><th>The person turns it on now</th></tr></thead>
-  <tbody>
-    <tr><td>Server does</td><td>Waits. Opens the listener when the read lands.</td><td>Refuses at once: "This Machine has not read its identity yet".</td></tr>
-    <tr><td>Person does</td><td>Nothing.</td><td>Runs the command again, at a moment they have to guess.</td></tr>
-    <tr><td>Recovery</td><td>By itself.</td><td>By hand.</td></tr>
-  </tbody>
-</table>
-
-<p>
-  Same missing fact, same listener, two behaviours. Three server fixtures had to learn the new precondition to
-  keep passing, which is what a script that installs and then enables would also have to learn:
-</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow/tests/transport_tests.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/tests/transport_tests.rs:2876-2880</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -2859,6 +2876,7 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2859" data-line="2876"><td class="lf-ln lf-ln-old">2859</td><td class="lf-ln lf-ln-new">2876</td><td class="lf-sign"> </td><td>    );</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2860" data-line="2877"><td class="lf-ln lf-ln-old">2860</td><td class="lf-ln lf-ln-new">2877</td><td class="lf-sign"> </td><td>    let mut service = ServerProof::start(&amp;fixture, false);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2861" data-line="2878"><td class="lf-ln lf-ln-old">2861</td><td class="lf-ln lf-ln-new">2878</td><td class="lf-sign"> </td><td>    let instance = service.ready();</td></tr>
-<tr class="lf-add lf-code-row" data-line="2879"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2879</td><td class="lf-sign">+</td><td>    service.wait_for_welcome_machine(|machine| machine[&quot;id&quot;].is_string());</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2862" data-line="2880"><td class="lf-ln lf-ln-old">2862</td><td class="lf-ln lf-ln-new">2880</td><td class="lf-sign"> </td><td>    let roadmap = json!({&quot;kind&quot;:&quot;plan.list&quot;,&quot;directory&quot;:&quot;/&quot;,&quot;wave&quot;:null,&quot;task&quot;:null,&quot;all&quot;:true});</td></tr>
-</tbody></table></div></div>
+<ol>
+  <li>
+    <strong>Start.</strong> The server reads the Machine's identity once in the background. Clients that say
+    hello first get a welcome with <code>machine: null</code>; a moment later the read lands and saved phone
+    access opens. Nothing here asks a person to know anything. This lines up.
+  </li>
+  <li>
+    <strong>Steady state.</strong> Every admitted hello, from each hook, CLI call and Desktop reconnect, asks
+    for the identity to be read again. Reads run one at a time; each opens the store on the server's 12-thread
+    blocking pool. The answer is the same Machine ID every time.
+  </li>
+  <li>
+    <strong>Work stalls.</strong> Greetings keep answering and slots come back, which is the fix. Requests that
+    need Work fill the 12 threads. One of them, sooner or later, is the identity refresh, stuck behind the same
+    stall; the held value stays, so nobody notices.
+  </li>
+  <li>
+    <strong>The person reaches for phone access during the stall.</strong>
+    <code>lf server mobile --status</code> answers. <code>lf server mobile --off</code> stops the listener and
+    any pending setup, then waits for a file save queued on the full pool; the command does not return, and
+    while it waits the next <code>--status</code> does not return either (finding 2).
+  </li>
+  <li>
+    <strong>Recovery.</strong> Work comes back, queued reads drain, everything above completes without a rerun.
+  </li>
+</ol>
 
 <h2>Do the concepts line up?</h2>
 
@@ -915,167 +916,182 @@ button.lf-btn-quiet[aria-pressed="true"] {
       <td>"The server is full" / connected clients in <code>lf server status</code></td>
       <td><code>Listed</code> owns the <code>OwnedSemaphorePermit</code>; made after the send</td>
       <td>yes</td>
-      <td>One object is the row and the slot. The incident's state (64 slots, no usable clients) can no longer be built from greetings.</td>
+      <td>One object is the row and the slot.</td>
     </tr>
     <tr>
       <td>The connection notices I left</td>
-      <td><code>session()</code> loop; Work runs in spawned tasks</td>
+      <td><code>session()</code> loop; Work and peer placement run in spawned tasks</td>
       <td>yes</td>
-      <td>Checked the whole loop: the two remaining <code>spawn_blocking</code> awaits inside it are in spawned request tasks, not on the loop.</td>
+      <td></td>
     </tr>
     <tr>
-      <td>"Which Machine is this?"</td>
-      <td><code>Clients.machine</code> + <code>Clients.hello</code> + <code>keep_identity</code> + a test-only <code>read_identity</code></td>
+      <td>"Which Machine is this?" A fact set when the Machine was registered</td>
+      <td><code>Identity</code>: a watch channel plus <code>asked</code>, reread on every hello, with keep-the-last-good rules</td>
       <td><strong>no</strong></td>
-      <td>A concept the code has no name for. It is four members of the connection registry, whose own comment says "Connections to this server and from it to other Machines". <code>remote::manage</code> receives it twice: as <code>identity</code> and inside <code>clients</code>.</td>
+      <td>A lifecycle the person never sees. The one reader of <code>welcome.machine</code> outside tests is the phone, and it reads <code>id</code>. The biggest mismatch.</td>
     </tr>
     <tr>
-      <td>"Phone access is ready"</td>
-      <td><code>Status.ready</code>, plus the identity rule written three ways in <code>manage</code>: <code>restore</code> waits, <code>Control::Status</code> overlays a sentence, <code>Control::Configure</code> refuses</td>
-      <td><strong>no</strong></td>
-      <td>An action with no single owner. Saved and explicit enable disagree about what a missing identity means. The biggest mismatch.</td>
+      <td>"Phone access is ready" / turning it on and off</td>
+      <td><code>manage</code>: every bind goes through <code>bind(identity, ..)</code>; one <code>Status</code></td>
+      <td>yes</td>
+      <td>One path since Pass 2. Its loop awaits file saves inline (finding 2).</td>
     </tr>
     <tr>
       <td>"Why is phone access not ready?"</td>
-      <td><code>IDENTITY_PENDING</code>, one sentence</td>
+      <td><code>Status.error</code> = <code>identity.missing()</code> over the manager's own error</td>
+      <td>yes</td>
+      <td>The sentence for "not read yet" is the type's default value. During a stall the real cause is Work, which LOO-1138 owns saying.</td>
+    </tr>
+    <tr>
+      <td>The Machine's identity, by name</td>
+      <td><code>Identity</code> in code, "Machine reading" in the server README, <code>machine</code> on the wire, "identity" in status and <code>docs/server.md</code></td>
       <td><strong>no</strong></td>
-      <td>One name for two ideas: the read has not returned, and the read failed (an unreadable store). The second is logged once in <code>logs/lf.log</code> and status still says "not yet".</td>
+      <td>One idea under two names in prose written on this branch (finding 4).</td>
     </tr>
     <tr>
       <td>A phone's connection to its Machine</td>
-      <td><code>RemoteMobileClient.opening</code>: one task that opens, checks identity, and closes on rejection</td>
+      <td><code>RemoteMobileClient.opening</code>: one task that opens, checks identity, closes on rejection</td>
       <td>yes</td>
-      <td>Opening and verifying are one thing callers share. A rejected link costs one hello per request and holds no slot.</td>
+      <td></td>
     </tr>
     <tr>
       <td>Watching a Task that runs on another Machine</td>
       <td><code>Subscriptions::join(.., peer)</code>; <code>Producer::place</code> before the first read</td>
       <td>yes</td>
-      <td>Readers are now shared by peer repository and the read as sent, not by where it lands. A peer and a local client watching the same Task get a reader each. Same answers; one extra reader. Left.</td>
+      <td>A peer and a local client watching the same Task get a reader each. Left.</td>
     </tr>
     <tr>
       <td>"Work is stalled"</td>
       <td>Nothing; LOO-1138</td>
       <td>no, separate outcome</td>
-      <td>With greetings live, a stall now reads as connected clients whose requests do not return. LOO-1138 owns saying so and shedding load.</td>
+      <td>A stall now reads as connected clients whose requests do not return.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>The biggest mismatch: one rule about phone access, written three times with two outcomes</h2>
+<h2>The biggest mismatch: the identity is a fact, and the code keeps it as a feed</h2>
 
-<p>The rule as built. Line 86 overlays, line 94 refuses, and <code>restore</code> waits:</p>
+<p>
+  As built. <code>current()</code> returns the held value and, by the same call, asks for another read.
+  <code>keep</code> loops for the life of the server:
+</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/remote.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/remote.rs:80-98</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -78,9 +81,20 @@ pub(super) async fn manage(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="78" data-line="81"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign"> </td><td>            request = requests.recv() =&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="79" data-line="82"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign"> </td><td>                let Some(request) = request else { return Ok(()) };</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="80" data-line="83"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td>                let (requested, reply) = match request {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="81"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    Control::Status { reply } =&gt; { let _ = reply.send(status.clone()); continue; }</td></tr>
-<tr class="lf-add lf-code-row" data-line="84"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign">+</td><td>                    Control::Status { reply } =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="85"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign">+</td><td>                        let mut reading = status.clone();</td></tr>
-<tr class="lf-add lf-code-row" data-line="86"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign">+</td><td>                        if reading.configuration.as_ref().is_some_and(|c| c.enabled) &amp;&amp; identity.borrow().is_none() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="87"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign">+</td><td>                            reading.error = Some(IDENTITY_PENDING.into());</td></tr>
-<tr class="lf-add lf-code-row" data-line="88"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign">+</td><td>                        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="89"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign">+</td><td>                        let _ = reply.send(reading);</td></tr>
-<tr class="lf-add lf-code-row" data-line="90"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign">+</td><td>                        continue;</td></tr>
-<tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>                    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="92"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td>                    Control::Configure { configuration, reply } =&gt; (configuration, reply),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="83" data-line="93"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>                };</td></tr>
-<tr class="lf-add lf-code-row" data-line="94"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign">+</td><td>                if requested.is_some() &amp;&amp; identity.borrow().is_none() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign">+</td><td>                    let _ = reply.send(Err(IDENTITY_PENDING.into()));</td></tr>
-<tr class="lf-add lf-code-row" data-line="96"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign">+</td><td>                    continue;</td></tr>
-<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="84" data-line="98"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign"> </td><td>                if status.ready &amp;&amp; requested.as_ref().zip(status.configuration.as_ref())</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="85" data-line="99"><td class="lf-ln lf-ln-old">85</td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign"> </td><td>                    .is_some_and(|(requested, current)| requested.owner == current.owner &amp;&amp; requested.endpoint == current.endpoint) {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="86" data-line="100"><td class="lf-ln lf-ln-old">86</td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign"> </td><td>                    let _ = reply.send(Ok(status.configuration.clone()));</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/remote.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/remote.rs:188-198</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -175,6 +185,18 @@ pub(super) async fn manage(</td></tr>
-<tr class="lf-add lf-code-row" data-line="188"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign">+</td><td>async fn restore(</td></tr>
-<tr class="lf-add lf-code-row" data-line="189"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign">+</td><td>    saved: Configuration,</td></tr>
-<tr class="lf-add lf-code-row" data-line="190"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign">+</td><td>    mut identity: watch::Receiver&lt;Option&lt;Value&gt;&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="191"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign">+</td><td>    delay: Duration,</td></tr>
-<tr class="lf-add lf-code-row" data-line="192"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;Listener&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="193"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign">+</td><td>    identity.wait_for(Option::is_some).await?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="194"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign">+</td><td>    if !delay.is_zero() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="195"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign">+</td><td>        tokio::time::sleep(delay).await;</td></tr>
-<tr class="lf-add lf-code-row" data-line="196"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="197"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign">+</td><td>    bind(saved, false).await</td></tr>
-<tr class="lf-add lf-code-row" data-line="198"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign">+</td><td>}</td></tr>
-</tbody></table></div></div>
-
-<p>The identity it depends on, living in the connection registry:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs:137-186</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -133,10 +135,54 @@ pub(super) struct LocalAuthority {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="135" data-line="137"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign"> </td><td>/// Connections to this server and from it to other Machines.</td></tr>
-<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>#[derive(Clone)]</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="137" data-line="139"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign"> </td><td>pub(super) struct Clients {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="138" data-line="140"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign"> </td><td>    listed: Arc&lt;Mutex&lt;HashMap&lt;String, ClientState&gt;&gt;&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="139" data-line="141"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign"> </td><td>    peers: Arc&lt;PeerPool&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>    machine: watch::Sender&lt;Option&lt;Value&gt;&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>    hello: Arc&lt;Notify&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>    #[cfg(test)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>    read_identity: Option&lt;Arc&lt;dyn Fn() -&gt; Result&lt;Value&gt; + Send + Sync&gt;&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>impl Default for Clients {</td></tr>
-<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>    fn default() -&gt; Self {</td></tr>
-<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>        Self {</td></tr>
-<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>            listed: Arc::default(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>            peers: Arc::default(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>            machine: watch::channel(None).0,</td></tr>
-<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>            hello: Arc::default(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>            #[cfg(test)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>            read_identity: None,</td></tr>
-<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>async fn keep_identity(clients: Clients) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>    let mut warned = false;</td></tr>
-<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>    loop {</td></tr>
-<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>        #[cfg(test)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>        let read_identity = clients.read_identity.clone();</td></tr>
-<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>        let read = tokio::task::spawn_blocking(move || {</td></tr>
-<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>            #[cfg(test)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>            if let Some(read) = read_identity {</td></tr>
-<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>                return read();</td></tr>
-<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>            loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())</td></tr>
-<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>        });</td></tr>
-<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td>        match read.await.map_err(anyhow::Error::from).and_then(|r| r) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>            Ok(machine) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>                clients.machine.send_replace(Some(machine));</td></tr>
-<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td>                warned = false;</td></tr>
-<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>            Err(error) if !warned =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>                tracing::warn!(%error, &quot;Machine identity unavailable&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>                warned = true;</td></tr>
-<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>            Err(_) =&gt; {}</td></tr>
-<tr class="lf-add lf-code-row" data-line="183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="184"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign">+</td><td>        clients.hello.notified().await;</td></tr>
-<tr class="lf-add lf-code-row" data-line="185"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="140" data-line="186"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="187"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="188"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign"> </td><td>pub(super) struct ClientState {</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -159,12 +205,12 @@ pub(super) struct Listed {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="205"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign"> </td><td>impl Listed {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="206"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign"> </td><td>    fn new(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="207"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign"> </td><td>        clients: &amp;Clients,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="209"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">209</td><td class="lf-sign"> </td><td>        client: ClientIdentity,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="163" data-line="210"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new">210</td><td class="lf-sign"> </td><td>        permit: tokio::sync::OwnedSemaphorePermit,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="164" data-line="211"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">211</td><td class="lf-sign"> </td><td>        outbox: Outbox,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="212"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">212</td><td class="lf-sign"> </td><td>        open: Arc&lt;Semaphore&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="166" data-line="213"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">213</td><td class="lf-sign"> </td><td>    ) -&gt; Self {</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs:144-208</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -139,6 +141,73 @@ pub(super) struct Clients {</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>/// The most recent successful Machine reading, refreshed outside greetings.</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>#[derive(Clone)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>pub(super) struct Identity {</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>    held: watch::Sender&lt;Result&lt;Value, String&gt;&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>    asked: Arc&lt;Notify&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>impl Default for Identity {</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>    fn default() -&gt; Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>        Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>            held: watch::channel(Err(&quot;This Machine has not read its identity yet&quot;.into())).0,</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>            asked: Arc::default(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>impl Identity {</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>    fn current(&amp;self) -&gt; Option&lt;Value&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>        self.asked.notify_one();</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">A getter that also schedules a store read. Every admitted hello lands here.</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>        self.held.borrow().as_ref().ok().cloned()</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>    pub(super) async fn known(&amp;self) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>        self.held</td></tr>
+<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>            .subscribe()</td></tr>
+<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>            .wait_for(Result::is_ok)</td></tr>
+<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>            .await</td></tr>
+<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>            .expect(&quot;this identity holds its sender&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>    pub(super) fn missing(&amp;self) -&gt; Option&lt;String&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>        self.held.borrow().as_ref().err().cloned()</td></tr>
+<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>    pub(super) async fn keep(self, read: impl Fn() -&gt; Result&lt;Value&gt; + Send + Sync + &#39;static) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>        let read = Arc::new(read);</td></tr>
+<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>        let mut warned = false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>        loop {</td></tr>
+<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>            let read = read.clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign">+</td><td>            let result = tokio::task::spawn_blocking(move || read())</td></tr>
+<tr class="lf-add lf-code-row" data-line="184"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign">+</td><td>                .await</td></tr>
+<tr class="lf-add lf-code-row" data-line="185"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign">+</td><td>                .map_err(anyhow::Error::from)</td></tr>
+<tr class="lf-add lf-code-row" data-line="186"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign">+</td><td>                .and_then(|result| result);</td></tr>
+<tr class="lf-add lf-code-row" data-line="187"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign">+</td><td>            match result {</td></tr>
+<tr class="lf-add lf-code-row" data-line="188"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign">+</td><td>                Ok(machine) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="189"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign">+</td><td>                    let _ = self.held.send_replace(Ok(machine));</td></tr>
+<tr class="lf-add lf-code-row" data-line="190"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign">+</td><td>                    warned = false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="191"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="192"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign">+</td><td>                Err(error) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="193"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign">+</td><td>                    self.held.send_if_modified(|held| {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Only needed because reads continue after a success: a later failure must not erase a good value.</td></tr>
+<tr class="lf-add lf-code-row" data-line="194"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign">+</td><td>                        if held.is_ok() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="195"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign">+</td><td>                            return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="196"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign">+</td><td>                        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="197"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign">+</td><td>                        *held = Err(format!(&quot;{error:#}&quot;));</td></tr>
+<tr class="lf-add lf-code-row" data-line="198"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign">+</td><td>                        true</td></tr>
+<tr class="lf-add lf-code-row" data-line="199"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign">+</td><td>                    });</td></tr>
+<tr class="lf-add lf-code-row" data-line="200"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">200</td><td class="lf-sign">+</td><td>                    if !warned {</td></tr>
+<tr class="lf-add lf-code-row" data-line="201"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign">+</td><td>                        tracing::warn!(%error, &quot;Machine identity unavailable&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="202"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign">+</td><td>                        warned = true;</td></tr>
+<tr class="lf-add lf-code-row" data-line="203"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">203</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="204"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">204</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="205"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="206"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign">+</td><td>            self.asked.notified().await;</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The next read waits for a hello. A failed first read is retried when some local client connects; a phone cannot be that client, because its listener is what is waiting.</td></tr>
+<tr class="lf-add lf-code-row" data-line="207"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="208"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">208</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="213"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">213</td><td class="lf-sign"> </td><td>    outbox: Outbox,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -159,12 +228,12 @@ pub(super) struct Listed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="228"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">228</td><td class="lf-sign"> </td><td>impl Listed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="229"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">229</td><td class="lf-sign"> </td><td>    fn new(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="230"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">230</td><td class="lf-sign"> </td><td>        clients: &amp;Clients,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="232"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">232</td><td class="lf-sign"> </td><td>        client: ClientIdentity,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="163" data-line="233"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new">233</td><td class="lf-sign"> </td><td>        permit: tokio::sync::OwnedSemaphorePermit,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="164" data-line="234"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">234</td><td class="lf-sign"> </td><td>        outbox: Outbox,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="165" data-line="235"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new">235</td><td class="lf-sign"> </td><td>        open: Arc&lt;Semaphore&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="166" data-line="236"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">236</td><td class="lf-sign"> </td><td>    ) -&gt; Self {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="167"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let id = uuid::Uuid::new_v4().to_string();</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="168" data-line="214"><td class="lf-ln lf-ln-old">168</td><td class="lf-ln lf-ln-new">214</td><td class="lf-sign"> </td><td>        let machine = client.kind == loopflow_execution::machine::wire::MACHINE_CLIENT;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="169" data-line="215"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new">215</td><td class="lf-sign"> </td><td>        let connected_at = time::OffsetDateTime::now_utc()</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="170" data-line="216"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new">216</td><td class="lf-sign"> </td><td>            .format(&amp;time::format_description::well_known::Rfc3339)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="168" data-line="237"><td class="lf-ln lf-ln-old">168</td><td class="lf-ln lf-ln-new">237</td><td class="lf-sign"> </td><td>        let machine = client.kind == loopflow_execution::machine::wire::MACHINE_CLIENT;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="169" data-line="238"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new">238</td><td class="lf-sign"> </td><td>        let connected_at = time::OffsetDateTime::now_utc()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="170" data-line="239"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new">239</td><td class="lf-sign"> </td><td>            .format(&amp;time::format_description::well_known::Rfc3339)</td></tr>
 </tbody></table></div></div>
+
+<p>What the refresh buys, as the server README states it:</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/README.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/README.md:328-336</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -325,17 +325,22 @@ by a test and every server fixture must decode.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="328"><td class="lf-ln lf-ln-old">328</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>chooses the newest revision both sides speak and answers `welcome` with it, a</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="329"><td class="lf-ln lf-ln-old">329</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>server-assigned `client_id`, the server&#39;s own range, its incarnation (`instance` changes with every start), build,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="330"><td class="lf-ln lf-ln-old">330</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>executable SHA-256, the Machine reading (`null` while the registry is</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="331"><td class="lf-ln lf-ln-old">331</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>unavailable or uninitialized) and limits. The negotiated revision is the whole</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="332"><td class="lf-ln lf-ln-old">332</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>compatibility check: a server that speaks it offers every operation below, so</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="333"><td class="lf-ln lf-ln-old">333</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>no capability list travels. With no revision in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="334"><td class="lf-ln lf-ln-old">334</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>common it answers `error {code: incompatible}` naming the side to update in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="335"><td class="lf-ln lf-ln-old">335</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>its message and in `data.update` (`client` or `server`), then closes. This build speaks revision 10 only; the shape lets a later server speak</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="336"><td class="lf-ln lf-ln-old">336</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>two. A revision-1 client&#39;s four-byte length prefix starts below `0x20`; the</td></tr>
+<tr class="lf-add lf-code-row" data-line="328"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">328</td><td class="lf-sign">+</td><td>chooses the newest shared revision and sends `welcome` without waiting for</td></tr>
+<tr class="lf-add lf-code-row" data-line="329"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">329</td><td class="lf-sign">+</td><td>Work. The welcome carries the negotiated revision, the server&#39;s revision range,</td></tr>
+<tr class="lf-add lf-code-row" data-line="330"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">330</td><td class="lf-sign">+</td><td>a server-assigned `client_id`, `instance` (new on every start), the build,</td></tr>
+<tr class="lf-add lf-code-row" data-line="331"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">331</td><td class="lf-sign">+</td><td>executable SHA-256, limits and the last successful Machine reading. The reading</td></tr>
+<tr class="lf-add lf-code-row" data-line="332"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">332</td><td class="lf-sign">+</td><td>is `null` until the background reader succeeds. The reader starts with the</td></tr>
+<tr class="lf-add lf-code-row" data-line="333"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">333</td><td class="lf-sign">+</td><td>server, and admitted hellos ask it to refresh. It coalesces requests while a</td></tr>
+<tr class="lf-add lf-code-row" data-line="334"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">334</td><td class="lf-sign">+</td><td>read is in progress. A newly registered or renamed Machine appears in a later</td></tr>
+<tr class="lf-add lf-code-row" data-line="335"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">335</td><td class="lf-sign">+</td><td>welcome, and a failed refresh keeps the previous reading. A connection enters</td></tr>
+<tr class="lf-add lf-code-row" data-line="336"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">336</td><td class="lf-sign">+</td><td>`status.clients` after the welcome is sent. A failed send returns its slot.</td></tr>
+</tbody></table></div></div>
+
+<p>
+  "A renamed Machine appears in a later welcome": in a field whose only reader takes <code>id</code>
+  (<code>swift/LoopflowMobile/RemoteMobileClient.swift</code>, <code>identity(_:)</code>). The base did one
+  store read per hello; this branch coalesces them to one at a time. Both treat the identity as something that
+  changes while the server runs.
+</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
@@ -1083,38 +1099,52 @@ button.lf-btn-quiet[aria-pressed="true"] {
     
     <p><strong>Built.</strong></p>
     <ul>
-      <li>Identity is <code>Clients.machine</code>, <code>Clients.hello</code>, a free function and a <code>#[cfg(test)]</code> field that forces a hand-written <code>Default</code>.</li>
-      <li><code>manage(.., identity, .., clients, ..)</code>: the same value by two routes.</li>
-      <li>Saved enable waits; explicit enable is refused; status computes the sentence on each read.</li>
-      <li>A failed read and a pending read show the same sentence.</li>
+      <li>Read at start, then again after every burst of hellos, forever.</li>
+      <li>Each read opens the store on the pool a Work stall fills.</li>
+      <li><code>current()</code> reads and asks.</li>
+      <li>A failure after a success is dropped by <code>send_if_modified</code>; <code>warned</code> resets on success.</li>
+      <li>README: refresh, coalescing, rename, "a failed refresh keeps the previous reading".</li>
     </ul>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed, not built.</strong></p>
-    <pre><code>// proposed, service.rs: the Machine's identity as this server holds it
-#[derive(Clone)]
-pub(super) struct Identity {
-    held: watch::Sender&lt;Result&lt;Value, String&gt;&gt;,  // Err("not read yet") until the first answer
-    asked: Arc&lt;Notify&gt;,
-}
-impl Identity {
-    pub(super) fn current(&amp;self) -&gt; Option&lt;Value&gt;;      // welcome(): copy, and ask for a refresh
-    pub(super) async fn known(&amp;self) -&gt; Value;          // phone access waits here
-    pub(super) fn missing(&amp;self) -&gt; Option&lt;String&gt;;     // status: why, in the read's own words
-    pub(super) async fn keep(self, read: impl Fn() -&gt; Result&lt;Value&gt;);
+    <p><strong>Proposed, not built.</strong> Read until the first success, then stop.</p>
+    <pre><code>// proposed, service.rs
+fn current(&amp;self) -&gt; Option&lt;Value&gt; {
+    let held = self.held.borrow().as_ref().ok().cloned();
+    if held.is_none() {
+        self.asked.notify_one();      // a hello retries a read that failed
+    }
+    held
 }
 
-// proposed, remote.rs manage(): every bind, saved or asked for, takes one path
-bindings.spawn(open(config, identity.clone(), delay, explicit));
-// Control::Configure no longer refuses; Control::Status reads identity.missing()</code></pre>
+pub(super) async fn keep(self, read: impl Fn() -&gt; Result&lt;Value&gt; + Send + Sync + 'static) {
+    let read = Arc::new(read);
+    loop {
+        let read = read.clone();
+        match tokio::task::spawn_blocking(move || read()).await
+            .map_err(anyhow::Error::from).and_then(|result| result)
+        {
+            Ok(machine) =&gt; {
+                self.held.send_replace(Ok(machine));
+                return;
+            }
+            Err(error) =&gt; {
+                let text = format!("{error:#}");
+                if self.held.send_replace(Err(text.clone())) != Err(text) {
+                    tracing::warn!(%error, "Machine identity unavailable");
+                }
+            }
+        }
+        self.asked.notified().await;
+    }
+}</code></pre>
     <ul>
-      <li><code>Clients</code> is connections again and derives <code>Default</code>; the test passes its reader to <code>keep</code>.</li>
-      <li>An explicit enable waits like a saved one. <code>lf server mobile</code> already waits up to 60 s for its answer, and <code>manage</code> already finishes a setup whose CLI has gone.</li>
-      <li>A failed read keeps the last good identity, as now; before any good one, status carries the failure's text.</li>
-      <li>The three <code>wait_for_welcome_machine</code> calls ahead of an enable go.</li>
+      <li>A healthy server reads its identity once per start.</li>
+      <li><code>send_if_modified</code>, <code>warned</code> and four README sentences go.</li>
+      <li><code>known()</code>, <code>missing()</code>, phone setup, status and every test on the branch are unchanged; the 72-client test already asserts one read.</li>
     </ul>
   
   </div>
@@ -1124,11 +1154,11 @@ bindings.spawn(open(config, identity.clone(), delay, explicit));
 <h3>Tested against the three paths</h3>
 
 <table>
-  <thead><tr><th>Path</th><th>What happens under the proposal</th></tr></thead>
+  <thead><tr><th>Path</th><th>Under the proposal</th></tr></thead>
   <tbody>
-    <tr><td>Normal</td><td>Unchanged for every connection. <code>lf server mobile</code> run in the first milliseconds after a start prints its address a moment later instead of an error.</td></tr>
-    <tr><td>Failure</td><td>Work stalls at start. Saved access waits, as built. An explicit enable waits; after 60 s the command reports no answer, and <code>lf server mobile --status</code> says the Machine has not read its identity. With an unreadable store it says that, with the error.</td></tr>
-    <tr><td>Recovery</td><td>The read lands. The waiting enable binds, saves, and is on; nobody reruns anything. <code>--off</code> in the meantime cancels it, through the existing supersede path.</td></tr>
+    <tr><td>Normal</td><td>One read at start. Hellos copy the held value and touch nothing else.</td></tr>
+    <tr><td>Failure</td><td>The store is unreadable or not yet created at start: welcomes carry <code>null</code>, phone access waits, status carries the error. Each hello retries, as now. During a later Work stall there is no refresh to get stuck.</td></tr>
+    <tr><td>Recovery</td><td>The store becomes readable; the next hello's retry succeeds; phone access opens. Same as built.</td></tr>
   </tbody>
 </table>
 
@@ -1136,18 +1166,20 @@ bindings.spawn(open(config, identity.clone(), delay, explicit));
 
 <ol>
   <li>
-    <strong>The person waits a minute and gets a timeout instead of a sentence.</strong> Worse at that instant
-    than the built refusal. Better afterwards: the request is still standing and completes. If that trade reads
-    wrong, the built behaviour stays and only the type moves (question 1).
+    <strong>A Machine is renamed while the server runs.</strong> The welcome keeps the old label until the
+    next server start. Nothing shown to a person reads that label today. If something later does, it should
+    read the Machine like any other record, through a subscription, not through the greeting.
   </li>
   <li>
-    <strong>An enable that completes after its command gave up.</strong> Phone access turning on with nobody
-    watching. Already possible today when Tailscale is slow; <code>manage</code> documents it. The person asked
-    for it on.
+    <strong>The store is replaced under a running server and the Machine gets a new ID.</strong> Built: the next
+    hello picks up the new ID and a paired phone correctly refuses the Machine. Proposed: the old ID is served
+    until restart. No product path does this; <code>lf install</code> restarts the server. Chosen: drop the case.
   </li>
   <li>
-    <strong>A phone must never be welcomed without identity.</strong> Still holds: every bind waits on
-    <code>known()</code>, and a held identity is never replaced by a failure.
+    <strong>The first read fails and no local client ever connects.</strong> Phone access stays closed, in both
+    designs, because the phone cannot knock. Any <code>lf</code> command, hook or Desktop reconnect is a knock,
+    including <code>lf server mobile --status</code> itself. Not seen happening; a timer would cure it at the
+    cost of an idle server doing work (LOO-1110). Left out, recorded as finding 3.
   </li>
 </ol>
 
@@ -1155,19 +1187,23 @@ bindings.spawn(open(config, identity.clone(), delay, explicit));
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Identity gets its own type and leaves the connection registry</span>
+    <span class="lf-decision-title">1. Read the identity until it succeeds, then hold it</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    This work: the branch introduced the held identity, and it landed as four loose members of
-    <code>Clients</code>. A type with <code>current</code>, <code>known</code> and <code>keep</code> removes the
-    doubled parameter to <code>manage</code>, the <code>#[cfg(test)]</code> field and the manual
-    <code>Default</code>. No behaviour changes. The comment in <code>welcome()</code> that says null means
-    "unavailable or uninitialized" is also stale: null now means no successful read yet.
+    This work: the held identity is this branch's concept. Two earlier headless passes left the per-hello
+    refresh "as decided" with a note to revisit if it showed in the blocking pool. Reading the whole area
+    again, the refresh is the only reason <code>Identity</code> needs keep-the-last-good rules, and its one
+    benefit lands in a field nobody displays. Question 1.
+  </p>
+  <p>
+    <strong>Passed over: keep the refresh.</strong> Correct today and already an improvement on the base (one
+    read at a time instead of one per hello). <strong>Passed over: refresh on a timer.</strong> Work on an
+    idle server for the same unread label.
   </p>
 </div>
-  <div data-choice="f1" data-label="1. Identity gets its own type and leaves the connection registry">
+  <div data-choice="f1" data-label="1. Read the identity until it succeeds, then hold it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1177,22 +1213,43 @@ bindings.spawn(open(config, identity.clone(), delay, explicit));
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Explicit enable waits for identity like saved access does</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. The phone access manager waits on the pool a stall fills</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    This work, and question 1. The built refusal is a precondition the fix added; the saved path next to it shows
-    the server can simply wait. One path for both removes the refusal, its test, its README sentence and the
-    fixture polling.
+    Separate outcome; it predates this branch and belongs with LOO-1138. <code>manage</code> is one loop, and
+    on every setup change it awaits a file save on the shared 12-thread pool:
   </p>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/server/remote.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/remote.rs:97-113</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>                bindings.shutdown().await;</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>                if let Some(previous) = setup.take() {</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>                    let _ = previous.send(Err(&quot;Mobile setup was superseded&quot;.into()));</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>                listeners.shutdown().await;</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>                status.ready = false;</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>                status.error = None;</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>                if let Some(config) = &amp;mut status.configuration { config.enabled = false; }</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>                match tokio::task::spawn_blocking(super::mobile::save_disabled).await? {</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>                    Ok(disabled) =&gt; status.configuration = disabled,</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>                    Err(error) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>                        let error = format!(&quot;Mobile access stopped, but disabled state could not be saved: {error:#}&quot;);</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>                        status.error = Some(error.clone());</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>                        let _ = reply.send(Err(error));</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>                        continue;</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>                }</td></tr>
+</tbody></table></div></div>
   <p>
-    <strong>Passed over: keep the refusal.</strong> Clearer for the one person who enables during a stall, at the
-    cost of two behaviours for everyone and a retry by hand. <strong>Passed over: wait a few seconds, then
-    refuse.</strong> A third behaviour and a new constant.
+    With the pool full of stuck Work reads, <code>--off</code> has already stopped the listener and the pending
+    setup by line 101, but its answer never comes, and the loop answers no later <code>--status</code> until
+    the pool drains. The same holds for the save after a successful bind. <code>docs/server.md</code> on this
+    branch says "Use <code>lf server mobile --off</code> to cancel pending setup", which is true of the effect
+    and not of the command returning. What it would take: saves that do not queue behind Work (their own
+    thread), or a manager that keeps answering while one is in flight. Read from the code, not run.
   </p>
 </div>
-  <div data-choice="f2" data-label="2. Explicit enable waits for identity like saved access does">
+  <div data-choice="f2" data-label="2. The phone access manager waits on the pool a stall fills">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1202,18 +1259,17 @@ bindings.spawn(open(config, identity.clone(), delay, explicit));
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Status says why identity is missing</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. A failed first read is retried only when someone connects locally</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    Small and this work: the sentence is new on this branch. When the read failed, status should carry the
-    failure ("could not read its identity: …") instead of "has not read its identity yet", which promises
-    something that will not happen by itself. Falls out of finding 1 if the held value is a
-    <code>Result</code>.
+    Counterexample 3 above. True of the built code and of the proposal. No case found where a Machine restarts,
+    fails its first read, recovers, and sees no local <code>lf</code> traffic. If it shows up, the cure is a
+    retry while a phone bind is waiting, which is not idle work.
   </p>
 </div>
-  <div data-choice="f3" data-label="3. Status says why identity is missing">
+  <div data-choice="f3" data-label="3. A failed first read is retried only when someone connects locally">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1223,18 +1279,17 @@ bindings.spawn(open(config, identity.clone(), delay, explicit));
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Refresh on every hello</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">4. One name in prose: Machine identity</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    Unchanged from the last review and recorded in <code>scratch/questions.md</code>. The one reader of
-    <code>welcome.machine</code> outside tests reads <code>id</code>, which does not change. The refresh exists so
-    a renamed Machine's label is right in a field nobody shows. Left as decided; revisit if the read appears in
-    the blocking pool under hundreds of hooks.
+    The server README's protocol section says "Machine reading"; its phone section, <code>docs/server.md</code>,
+    the status sentence and the type say "identity". Both README passages were written on this branch. Use
+    "Machine identity" in both. If finding 1 is taken, the same paragraph is being rewritten anyway.
   </p>
 </div>
-  <div data-choice="f4" data-label="4. Refresh on every hello">
+  <div data-choice="f4" data-label="4. One name in prose: Machine identity">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1249,10 +1304,8 @@ bindings.spawn(open(config, identity.clone(), delay, explicit));
   </div>
   <div class="lf-decision-body">
   <p>
-    Before, a peer's read was placed first and shared a reader with any local client watching the same thing.
-    Now the key is the peer's repository and the unplaced read. Answers are identical; the cost is one extra
-    reader when a peer and a local client watch the same Task. Placing before keying is what put Work on the
-    connection loop, so this is the right side of the trade.
+    Unchanged from the last review. One extra reader when a peer and a local client watch the same Task; the
+    price of keeping placement off the connection loop.
   </p>
 </div>
   <div data-choice="f5" data-label="5. Peer readers are keyed by the read as sent">
@@ -1270,9 +1323,8 @@ bindings.spawn(open(config, identity.clone(), delay, explicit));
   </div>
   <div class="lf-decision-body">
   <p>
-    Separate outcome, already filed as LOO-1138. This branch changes what a stall looks like from "cannot
-    connect" to "connected, nothing answers", for Desktop and for a phone that connected before the stall. That
-    is the correct half to ship first; LOO-1138 should start from this new picture.
+    Already filed as LOO-1138, unstarted. This branch changes a stall from "cannot connect" to "connected,
+    nothing answers". Finding 2 is one more thing for it to start from.
   </p>
 </div>
   <div data-choice="f6" data-label="6. A stall is visible only as requests that do not return">
@@ -1285,37 +1337,40 @@ bindings.spawn(open(config, identity.clone(), delay, explicit));
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Turning phone access on while the Machine does not know its identity">
+<div data-choice="q1" data-label="1. How often the server rereads which Machine it is">
   <p>
-    <strong>1.</strong> You run <code>lf server mobile</code> right after the server starts, or while Work is
-    stuck, and the Machine has not read its own identity.
+    <strong>1.</strong> You rename this Machine, or nothing changes at all, while the server is running.
   </p>
   <p>
-    <strong>a. The command waits.</strong> Normally it prints the address a moment later. If Work is stuck it
-    gives up after a minute, and phone access still turns on by itself when the Machine recovers;
-    <code>lf server mobile --status</code> says what it is waiting for, and <code>--off</code> cancels.
+    <strong>a. The server learns which Machine it is once per start.</strong> A rename reaches connecting
+    clients after the next server restart (every <code>lf install</code> restarts it). Nothing you can see
+    today uses the name from that greeting. The server stops opening the store each time something connects.
     <em>Recommended.</em>
   </p>
   <p>
-    <strong>b. The command is refused at once</strong> with "This Machine has not read its identity yet", and
-    you run it again later. This is what is built.
+    <strong>b. The server rereads it every time something connects.</strong> A rename reaches the next client
+    to connect without a restart. This is what is built.
   </p>
-  <button data-value="a">a. Waits</button>
-  <button data-value="b">b. Refused at once (built)</button>
+  <button data-value="a">a. Once per start</button>
+  <button data-value="b">b. Every connection (built)</button>
 </div>
 
-<div data-choice="q2" data-label="2. Tidy the identity type in this pull request?">
+<div data-choice="q2" data-label="2. Turning phone access off while the server is stuck">
   <p>
-    <strong>2.</strong> Findings 1 and 3 change no behaviour a person sees except the status sentence when the
-    store is unreadable. They touch the two files this pull request already rewrites.
+    <strong>2.</strong> Work is stuck and you run <code>lf server mobile --off</code>. Phone access does turn
+    off, but the command hangs, and after it <code>lf server mobile --status</code> hangs too until the server
+    recovers or is restarted. This was already so before this pull request.
   </p>
-  <p><strong>a. In this pull request,</strong> before it publishes. <em>Recommended.</em></p>
-  <p><strong>b. Ship as built;</strong> the outage fix goes out now and the tidy-up becomes its own Task.</p>
-  <button data-value="a">a. In this pull request</button>
-  <button data-value="b">b. Ship as built</button>
+  <p>
+    <strong>a. Fix it with the stalled-server work (LOO-1138).</strong> This pull request ships the outage fix
+    as is, and <code>docs/server.md</code> keeps its sentence. <em>Recommended.</em>
+  </p>
+  <p><strong>b. Fix it in this pull request,</strong> so the new sentence about <code>--off</code> holds during a stall from the day it ships.</p>
+  <button data-value="a">a. With LOO-1138</button>
+  <button data-value="b">b. In this pull request</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1137"},"directory":"/Users/jack/src/loopflow.loo-1137-return-server-connection","base":"10f43f14322aa2f3fd68ab9b0bb7f251377237a4","head":"0cc5400a28","path":"scratch/concept-review.html","build_id":"842b42aab497c9c3","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1137"},"directory":"/Users/jack/src/loopflow.loo-1137-return-server-connection","base":"10f43f14322aa2f3fd68ab9b0bb7f251377237a4","head":"edbb5210b0","path":"scratch/concept-review.html","build_id":"2935dbe96a7558f1","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

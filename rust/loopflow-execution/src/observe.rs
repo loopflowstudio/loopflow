@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock, Weak};
 use std::time::{Duration, SystemTime};
 
+use anyhow::Context;
 use notify::{RecursiveMode, Watcher};
 
 use crate::ops::task::TaskFileInventory;
@@ -828,8 +829,11 @@ impl Cache {
                 let home = harness.transcript_home();
                 let root = harness.transcript_root(&home).0;
                 let store = harness.transcript_watch_store(&home);
-                root.is_dir()
-                    .then(|| Watch::new(WatchPaths::root(&root), Sink::Transcripts { store }))
+                if !root.is_dir() {
+                    return None;
+                }
+                let paths = WatchPaths::root(&root).ok()?;
+                Some(Watch::new(paths, Sink::Transcripts { store }))
             })
             .collect::<Vec<_>>();
         let watch = (!watches.is_empty())
@@ -1078,7 +1082,8 @@ impl Drop for FsWatchGuard {
 }
 
 /// Subscribe a Task files callback to the shared watcher for `checkout` and
-/// its Git metadata directory. Backend failures arrive through `changed`.
+/// its Git metadata directory. Path preparation and worker spawn errors return
+/// before registration. Backend failures after registration arrive through `changed`.
 pub(crate) fn watch_checkout_paths(
     checkout: &Path,
     changed: impl FnMut(notify::Result<Vec<String>>) + Send + 'static,
@@ -1219,11 +1224,20 @@ struct WatchPath {
 }
 
 impl WatchPath {
-    fn new(path: &Path) -> Self {
-        Self {
+    fn new(path: &Path) -> anyhow::Result<Self> {
+        let resolved = path
+            .canonicalize()
+            .with_context(|| format!("resolve filesystem watch path {}", path.display()))?;
+        // notify's FSEvents implementation assumes UTF-8 path strings.
+        anyhow::ensure!(
+            !cfg!(target_os = "macos") || resolved.to_str().is_some(),
+            "FSEvents requires a UTF-8 path: {}",
+            resolved.display()
+        );
+        Ok(Self {
             original: path.to_path_buf(),
-            resolved: path.canonicalize().unwrap_or_else(|_| path.to_path_buf()),
-        }
+            resolved,
+        })
     }
 
     fn relative<'a>(&self, path: &'a Path) -> Option<&'a Path> {
@@ -1240,18 +1254,18 @@ struct WatchPaths {
 }
 
 impl WatchPaths {
-    fn root(root: &Path) -> Self {
-        Self {
-            root: WatchPath::new(root),
+    fn root(root: &Path) -> anyhow::Result<Self> {
+        Ok(Self {
+            root: WatchPath::new(root)?,
             metadata: None,
-        }
+        })
     }
 
     fn checkout(checkout: &Path) -> anyhow::Result<Self> {
         let metadata = scope(None, || crate::git::absolute_git_dir(checkout))?;
         Ok(Self {
-            root: WatchPath::new(checkout),
-            metadata: Some(WatchPath::new(&metadata)),
+            root: WatchPath::new(checkout)?,
+            metadata: Some(WatchPath::new(&metadata)?),
         })
     }
 
@@ -1473,14 +1487,7 @@ fn reconcile_watches<W: Watcher>(
                 if installed.contains(path) {
                     continue;
                 }
-                // notify's FSEvents implementation assumes UTF-8 path strings.
-                let result = if W::kind() == notify::WatcherKind::Fsevent && path.to_str().is_none()
-                {
-                    Err(notify::Error::generic("FSEvents requires a UTF-8 path"))
-                } else {
-                    paths.add(path, RecursiveMode::Recursive)
-                };
-                match result {
+                match paths.add(path, RecursiveMode::Recursive) {
                     Ok(()) => {
                         installed.insert(path.clone());
                     }

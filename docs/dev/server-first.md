@@ -100,7 +100,9 @@ while OpenCode holds it open, but OpenCode writes worktree snapshots under
 
 Work subscriptions queue filesystem watch changes on a separate thread. On
 macOS, changing the watch set restarts FSEvents, so the server refreshes watched
-checkouts once to pick up writes made during the restart.
+checkouts once to pick up writes made during the restart. If a checkout or its
+Git directory cannot be prepared for watching, checkout status keeps polling
+and a new Task files subscription returns an error before its first reading.
 
 Raw conversations are `claude`, `codex`, `pi` or `opencode` processes with no
 `lf` or provider ancestor (`transcript/raw.rs`); Pi runs as `node`, its

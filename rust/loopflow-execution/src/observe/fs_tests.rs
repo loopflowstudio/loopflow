@@ -1,5 +1,8 @@
 use std::collections::HashSet;
+use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -10,8 +13,8 @@ use notify::{event::CreateKind, Event, EventHandler, EventKind, PathsMut, Recurs
 #[cfg(target_os = "macos")]
 use super::{derived, git, read_to_string, thread_spawns, Dependencies, Derived, SharedSlot};
 use super::{
-    transcript_turn, Cache, FsWatchGuard, FsWatcher, Sink, Watch, WatchPaths,
-    FS_EVENT_QUEUE_CAPACITY, TURN_HINTED,
+    transcript_turn, watch_checkout_paths, Cache, FsWatchGuard, FsWatcher, Sink, Watch, WatchPaths,
+    FS_EVENT_QUEUE_CAPACITY, PROCESS_CACHE, TURN_HINTED,
 };
 
 const WAIT: Duration = Duration::from_secs(8);
@@ -238,22 +241,73 @@ fn blocked_backend_leaves_checkout_watches_and_unrelated_reads_responsive() {
 }
 
 #[test]
+fn an_unpreparable_checkout_is_refused_before_registration() {
+    const CHECKOUT: &str = "LOOPFLOW_TEST_WATCH_CHECKOUT";
+    if let Some(checkout) = std::env::var_os(CHECKOUT) {
+        let error = watch_checkout_paths(Path::new(&checkout), |_| {})
+            .expect_err("the missing checkout must fail before a watch is registered");
+        assert_eq!(
+            error.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::NotFound
+        );
+        assert!(PROCESS_CACHE.fs_watcher.get().is_none());
+        return;
+    }
+
+    // Keep the Git stand-in out of the PATH of other tests.
+    let directory = tempfile::tempdir().unwrap();
+    let checkout = directory.path().join("checkout");
+    std::fs::create_dir_all(checkout.join(".git")).unwrap();
+    let executable = directory.path().join("git");
+    std::fs::write(
+        &executable,
+        r#"#!/bin/sh
+[ "$1" = rev-parse ] && [ "$2" = --absolute-git-dir ] || exit 2
+checkout="$(pwd -P)"
+printf '%s/.git\n' "$checkout"
+/bin/mv "$checkout" "$checkout.removed"
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "observe::fs_tests::an_unpreparable_checkout_is_refused_before_registration",
+        ])
+        .env(CHECKOUT, &checkout)
+        .env("PATH", format!("{}:{path}", directory.path().display()))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(directory.path().join("checkout.removed").is_dir());
+}
+
+#[test]
 fn a_burst_commits_once_and_keeps_working_when_one_root_fails() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let (cache, control) = fake_cache();
     let (first, first_event) = mpsc::channel();
-    let _a = paths_watch(&cache, WatchPaths::root(a.path()), move |event| {
+    let _a = paths_watch(&cache, WatchPaths::root(a.path()).unwrap(), move |event| {
         let _ = first.send(event);
     });
     control.applying.recv_timeout(WAIT).unwrap();
     let (second, second_event) = mpsc::channel();
-    let _b = paths_watch(&cache, WatchPaths::root(b.path()), move |event| {
+    let _b = paths_watch(&cache, WatchPaths::root(b.path()).unwrap(), move |event| {
         let _ = second.send(event);
     });
     let (failure, failed_event) = mpsc::channel();
     let missing = b.path().join("missing");
-    let _missing = paths_watch(&cache, WatchPaths::root(&missing), move |event| {
+    std::fs::create_dir(&missing).unwrap();
+    let prepared = WatchPaths::root(&missing).unwrap();
+    std::fs::remove_dir(&missing).unwrap();
+    let _missing = paths_watch(&cache, prepared, move |event| {
         let _ = failure.send(event);
     });
 
@@ -332,9 +386,12 @@ fn a_transcript_create_hints_the_turn_and_invalidates_cached_misses() {
     let _guard = watcher.register(
         &cache,
         [
-            Watch::new(WatchPaths::root(&root), Sink::Transcripts { store: None }),
             Watch::new(
-                WatchPaths::root(&root),
+                WatchPaths::root(&root).unwrap(),
+                Sink::Transcripts { store: None },
+            ),
+            Watch::new(
+                WatchPaths::root(&root).unwrap(),
                 Sink::Paths(Arc::new(Mutex::new(move |event| {
                     let _ = send.send(event);
                 }))),

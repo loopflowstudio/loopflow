@@ -2,7 +2,7 @@
 
 ## User-visible outcome
 
-Opening a Task, running `lf` or Desktop subscriptions, or watching Task files on macOS stays responsive while checkouts add or remove filesystem watches. Adding or removing a watch never stalls a Work read (including `welcome` / `Read::MachineSelf` and settings lookups), never yield-spins a serving thread inside `notify::FsEventWatcher::stop`, and still delivers checkout refreshes (for the opened checkout and every other watched one), transcript hints and miss invalidations, and `TaskFilesWatch` updates — including after a burst overflows the event queue, when a watch cannot be installed, and when `notify` itself hangs.
+Opening a Task, running `lf` or Desktop subscriptions, or watching Task files on macOS stays responsive while checkouts add or remove filesystem watches. Adding or removing a watch never stalls a Work read (including `welcome` / `Read::MachineSelf` and settings lookups), never yield-spins a serving thread inside `notify::FsEventWatcher::stop`, and still delivers checkout refreshes (for the opened checkout and every other watched one), transcript hints and miss invalidations, and `TaskFilesWatch` updates — including after a burst overflows the event queue and when a watch cannot be installed. If `notify` itself hangs, reads and subscriptions keep answering and new watches fall back to polling; checkouts already parked stop hearing events (accepted, see Absent and error states).
 
 ## Acceptance check
 
@@ -19,7 +19,7 @@ Expected: exit 0, including:
 
 2. `uv run pytest python/tests/test_macos_inputs.py` — `rust/loopflow-execution/src/observe.rs` routes to `macos-process-test`.
 
-3. Demo: `scripts/benchmarks/server_idle.py` against a local build; `quiet` stays at `0` spawns, all phases within budget (the `+1` `observe-fs` thread against `max_threads: 20`), and record the extra `git` runs a Task open costs per other open checkout.
+3. Demo: `scripts/benchmarks/server_idle.py` against a local build; `quiet` stays at `0` spawns and every phase is within budget, with `quiet` and `file_edits` `max_threads` raised to `21` for the `observe-fs` thread.
 
 ## Source of truth
 
@@ -89,7 +89,7 @@ A burst of registrations (Desktop reconnect opening twenty subscriptions) collap
 | Lock | May take while held |
 |------|---------------------|
 | queue (`Mutex<FsEventQueueState>`) | nothing |
-| `routes` | nothing |
+| `watches` (`FsWatches`) | nothing |
 | `FactSlot.entry` | nothing |
 | `Cache.wake` | nothing |
 | `Cache.entries` | `slot.entry.try_lock()` only (eviction, `trim_idle_checkouts`) |
@@ -146,16 +146,25 @@ Kept: `Fact::Git` / `Fact::CheckoutFiles` 3s edit throttle and quiet parking on 
 
 ## Passes
 
-- Pass 1 landed in `8fd48c203` on this branch. All 28 focused tests passed in the macOS network sandbox, including native checkout watch churn and one Git refresh per checkout in a batched restart.
+- Pass 1 landed in `8fd48c203`. All 28 focused tests passed in the macOS network sandbox, including native checkout watch churn and one Git refresh per checkout in a batched restart.
+- Pass 2 landed in `9ce40f28d` (macOS CI) and `030323312d` (measurements). `observe::` runs in the network sandbox on macOS 15 and 26; all 38 routing tests, formatting, Ruff and actionlint passed. On macOS 26.7.4, two `server_idle.py target/debug/lf --seconds 12` runs recorded zero quiet spawns and store opens, and `quiet` reached 20 threads against the strict `< 20` limit in both (17–19 before the branch). A Git Trace2 probe opened and canceled one `task.get` subscription with 1, 4 and 8 other Task subscriptions open: one `git status --porcelain` per other checkout on open and again on close; quiet baselines ran none. Results under `target/loo-1136-*`; built with `LOOPFLOW_MIGRATION_ORDER="$PWD/target/loo-1136-migration-order.txt"` for base `10f43f1432`.
 
-### Pass 2: macOS CI and idle budgets
+### Concept review of the built watcher (`2206fd8f00`)
 
-- `9ce40f28d` runs `observe::` in the network sandbox on macOS 15 and 26. All 38 routing tests, formatting, Ruff and actionlint passed. Hosted checks and Clippy run in CI.
-- On macOS 26.7.4, two runs of `uv run python scripts/benchmarks/server_idle.py target/debug/lf --seconds 12` recorded zero quiet spawns and store opens. Quiet reached 20 threads against the strict limit of fewer than 20 in both runs. Every other phase met its budget. The branch exceeds the planned quiet thread limit.
-- A Git Trace2 probe on the same isolated fixture opened and canceled one `task.get` subscription with 1, 4 and 8 other Task subscriptions open. Opening and closing each triggered one `git status --porcelain` per existing checkout, for 1, 4 and 8 extra runs respectively. All three quiet baselines had zero Git runs.
-- Review the quiet thread peak in `scripts/benchmarks/server_idle.py` and `scripts/performance-budgets.json`. The two JSON runs and the Git probe are under `target/loo-1136-*`. This shallow checkout built with `LOOPFLOW_MIGRATION_ORDER="$PWD/target/loo-1136-migration-order.txt"` for base `10f43f1432`.
+- **f1 Every open/close re-reads every other checkout** (one FSEvents stream for all roots). Separate outcome; deferred below.
+- **f2 Idle benchmark fails its thread budget.** Fix here: Pass 3.
+- **f3 `Installed` stays true when events stop** (`observe-fs` stuck or panicked, or `notify` swallowed a stream-start failure). Dropped: none observed. Outcome sentence corrected above to say parked checkouts go quiet if `notify` hangs. A fix, if one is needed later: a slow re-read of parked checkouts, or marking every watch uninstalled when `observe-fs` exits.
+- **f4 A failed root is retried, with a restart, on every unrelated registration** (wanted never equals installed). Dropped: failing roots are rare; disappears with f1's per-root streams.
+- **f5 `FsWatchRoutes` holds watches, not routes.** Fix here: Pass 3.
+- Noted, not acted on: bursts coalesce only while `observe-fs` is busy (no debounce), so a live Desktop reconnect may commit several times; the burst test holds the backend.
+
+### Pass 3: budget and naming (next)
+
+- `scripts/performance-budgets.json`: `server_idle.quiet.max_threads` and `server_idle.file_edits.max_threads` `20` → `21`; the PR description says the extra thread is `observe-fs`. Marked for review: passed over moving the work onto `observe-refresh`, which would delay Task files updates and turn hints behind slow `git`/`gh` (review question 2b).
+- `observe.rs`: rename `FsWatchRoutes` / `routes` / `"fs routes"` to `FsWatches` / `watches` / `"fs watches"` (fields, parameters, `expect` messages, `fs_tests.rs`); the inner map is already `.watches`, so name the struct for the set (`FsWatches { by_key }` or similar) rather than writing `watches.lock().watches`. Update the Design section's `routes` wording.
+- Check: `cargo test --offline -p loopflow-execution --lib observe::` in the network sandbox; no benchmark rerun needed (budget-only change).
 
 ## Deferred findings
 
-- **Resume FSEvents from the last delivered event ID** (concept review f5). Would make a stream restart lose nothing and need no rescan or re-read. `notify` hardcodes `kFSEventStreamEventIdSinceNow`; takes a direct FSEvents binding for macOS in place of `notify`, about this Task's size again. Worth filing only if Pass 2 measures the per-open re-read cost as noticeable.
+- **A watch change touches only its own checkout** (review f1, question 1a recommended: file a Task). Measured cost today: one `git status` per other open checkout and a full rescan of each open Task files page on every Task open and close. Takes a direct FSEvents binding on macOS in place of `notify`, one stream per root on one dispatch queue; `Watch`, `Sink`, the queue and `observe-fs` stay, `restarted` and the re-read-all branch go, and stream-start failures become visible (removes f3's swallowed-failure case and f4). First measurement: macOS per-process stream limits at busy-Machine counts. About this Task's size. Passed over: resuming the one stream from its last event ID, which still restarts every root.
 - `notify` 8.2.0 discards stream-start failures inside `FsEventPathsMut::commit`. A reported per-root failure falls back to polling. A failure `notify` suppresses can leave already parked checkouts without events.

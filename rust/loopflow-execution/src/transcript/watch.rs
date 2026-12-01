@@ -16,8 +16,8 @@ use std::sync::Arc;
 use crate::observe::{Cache, TranscriptWatchGuard};
 
 /// Watch each harness's shared home through `cache`'s single shared filesystem
-/// watcher until the returned guard drops. A home that is missing or cannot be
-/// watched is logged and left to the reconcile interval.
+/// watcher until the returned guard drops. Missing homes and failed watches
+/// use the reconcile interval. Install errors are logged.
 pub fn watch(cache: &Arc<Cache>) -> TranscriptWatchGuard {
     cache.watch_transcripts()
 }
@@ -49,6 +49,7 @@ pub(crate) fn transcripts(paths: &[PathBuf], store: Option<&Path>) -> Vec<PathBu
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::io::Write;
     use std::time::SystemTime;
 
@@ -86,9 +87,10 @@ mod tests {
             "the reconcile interval has not passed and no event arrived"
         );
 
-        for hinted in transcripts(std::slice::from_ref(&path), None) {
-            cache.hint_transcript(Some(&hinted), false);
-        }
+        let hinted = transcripts(std::slice::from_ref(&path), None)
+            .into_iter()
+            .collect::<HashSet<_>>();
+        cache.hint_transcripts(Some(&hinted), false);
         // The hint makes it due after TURN_HINTED, not immediately.
         cache.refresh_due_at(SystemTime::now());
         assert!(subscribers.iter().all(|(_, seen)| !seen.changed()));

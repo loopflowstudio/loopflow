@@ -2,9 +2,7 @@
 //! inline; only a bounded reading scope retains answers and dependencies.
 use std::any::Any;
 use std::cell::RefCell;
-#[cfg(target_os = "macos")]
-use std::collections::HashSet;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -195,7 +193,6 @@ impl Fact {
         }
     }
 
-    #[cfg(target_os = "macos")]
     fn checkout_root(&self) -> Option<&Path> {
         match self {
             Self::Git(path, _) | Self::CheckoutFiles(path) => Some(path.as_path()),
@@ -383,11 +380,8 @@ type SharedSlot = Arc<FactSlot>;
 /// RAII hold that keeps observed facts refreshing while a `Dependencies` lives,
 /// and releases checkout filesystem watches when dropped.
 struct Hold {
-    #[cfg(target_os = "macos")]
-    cache: Weak<Cache>,
     slots: Vec<SharedSlot>,
-    #[cfg(target_os = "macos")]
-    checkouts: Vec<PathBuf>,
+    _checkouts: Option<FsWatchGuard>,
 }
 
 impl std::fmt::Debug for Hold {
@@ -402,14 +396,6 @@ impl Drop for Hold {
     fn drop(&mut self) {
         for slot in &self.slots {
             slot.holders.fetch_sub(1, Ordering::AcqRel);
-        }
-        #[cfg(target_os = "macos")]
-        if !self.checkouts.is_empty() {
-            if let Some(cache) = self.cache.upgrade() {
-                for checkout in &self.checkouts {
-                    cache.release_checkout_watch(checkout);
-                }
-            }
         }
     }
 }
@@ -539,7 +525,7 @@ pub struct Cache {
     derived: Mutex<HashMap<Derived, Slot>>,
     wake: (Mutex<u64>, Condvar),
     use_fs_watcher: bool,
-    fs_watcher: OnceLock<Option<Mutex<FsWatcher>>>,
+    fs_watcher: OnceLock<Option<FsWatcher>>,
     #[cfg(test)]
     computations: Mutex<Vec<Derived>>,
 }
@@ -616,7 +602,7 @@ impl Cache {
         }
     }
 
-    fn held_due_at(&self, fact: &Fact, entry: &Entry) -> Option<SystemTime> {
+    fn held_due_at(fact: &Fact, entry: &Entry, checkout_watched: bool) -> Option<SystemTime> {
         entry.answer.as_ref()?;
         match fact {
             Fact::Deadline(at) => {
@@ -625,16 +611,9 @@ impl Cache {
                 }
                 Some(SystemTime::UNIX_EPOCH + Duration::from_secs((*at).max(0) as u64))
             }
-            Fact::Git(checkout, _) | Fact::CheckoutFiles(checkout)
-                if cfg!(target_os = "macos")
-                    && self.use_fs_watcher
-                    && self.is_checkout_watched(checkout) =>
-            {
-                if !entry.dirty {
-                    return None;
-                }
-                Some(entry.checked + fact.interval())
-            }
+            Fact::Git(..) | Fact::CheckoutFiles(..) if checkout_watched => entry
+                .hinted_due
+                .or_else(|| entry.dirty.then(|| entry.checked + fact.interval())),
             Fact::Turn(..) | Fact::RawConversations => {
                 let regular = entry.checked + fact.interval();
                 Some(match entry.hinted_due {
@@ -691,20 +670,29 @@ impl Cache {
         let mut earliest_future: Option<SystemTime> = None;
         let mut due_now = Vec::new();
         for slot in held_slots {
+            let checkout_watched = slot
+                .fact
+                .checkout_root()
+                .is_some_and(|checkout| self.is_checkout_watched(checkout));
             let Ok(entry) = slot.entry.try_lock() else {
                 continue;
             };
-            let Some(due_at) = self.held_due_at(&slot.fact, &entry) else {
+            let Some(due_at) = Self::held_due_at(&slot.fact, &entry, checkout_watched) else {
                 continue;
             };
             if due_at <= now {
-                due_now.push((slot.clone(), entry.checked, entry.stat.clone()));
+                due_now.push((
+                    slot.clone(),
+                    entry.checked,
+                    entry.stat.clone(),
+                    checkout_watched,
+                ));
             } else {
                 min_time(&mut earliest_future, due_at);
             }
         }
 
-        for (slot, checked, prior_stat) in due_now {
+        for (slot, checked, prior_stat, checkout_watched) in due_now {
             if !slot.is_held() {
                 continue;
             }
@@ -714,7 +702,7 @@ impl Cache {
                 if entry.checked == checked {
                     entry.checked = now;
                 }
-                if let Some(next) = self.held_due_at(&slot.fact, &entry) {
+                if let Some(next) = Self::held_due_at(&slot.fact, &entry, checkout_watched) {
                     min_time(&mut earliest_future, next);
                 }
                 continue;
@@ -737,7 +725,7 @@ impl Cache {
                 } else {
                     false
                 };
-                let next = self.held_due_at(&slot.fact, &entry);
+                let next = Self::held_due_at(&slot.fact, &entry, checkout_watched);
                 (changed, next)
             };
             if changed {
@@ -757,134 +745,98 @@ impl Cache {
         }
     }
 
-    /// A transcript at `path` changed: read its turn again after [`TURN_HINTED`].
-    /// `created` also looks again for raw conversations; `None` means events
-    /// were lost and every transcript is due.
-    pub(crate) fn hint_transcript(&self, path: Option<&Path>, created: bool) {
+    fn held_slots(&self, matches: impl Fn(&Fact) -> bool) -> Vec<SharedSlot> {
+        self.entries
+            .lock()
+            .expect("observation cache")
+            .values()
+            .filter(|slot| slot.is_held() && matches(&slot.fact))
+            .cloned()
+            .collect()
+    }
+
+    /// `None` means events were lost and every transcript is due.
+    pub(crate) fn hint_transcripts(&self, paths: Option<&HashSet<PathBuf>>, created: bool) {
         let now = SystemTime::now();
         let target = now + TURN_HINTED;
-        let mut any = false;
-        let entries = self.entries.lock().expect("observation cache");
-        for (fact, slot) in entries.iter() {
-            if !slot.is_held() {
-                continue;
-            }
-            let hinted = match fact {
-                Fact::Turn(_, watched) => path.is_none_or(|path| watched.path() == path),
-                Fact::RawConversations => created || path.is_none(),
-                _ => false,
-            };
-            if hinted {
-                let mut entry = slot.entry.lock().expect("observed fact");
-                let due = (entry.checked + TURN_HINTED).max(target);
-                min_time(&mut entry.hinted_due, due);
-                any = true;
-            }
+        let slots = self.held_slots(|fact| match fact {
+            Fact::Turn(_, watched) => paths.is_none_or(|paths| paths.contains(watched.path())),
+            Fact::RawConversations => created || paths.is_none(),
+            _ => false,
+        });
+        for slot in &slots {
+            let mut entry = slot.entry.lock().expect("observed fact");
+            let due = (entry.checked + TURN_HINTED).max(target);
+            min_time(&mut entry.hinted_due, due);
         }
-        drop(entries);
-        if any {
+        if !slots.is_empty() {
             self.notify_refresh();
         }
     }
 
-    /// Mark held `Git` and `CheckoutFiles` facts under `checkout` (or all
-    /// checkouts when `None`) dirty after a filesystem event.
-    #[cfg(target_os = "macos")]
-    fn mark_checkout_dirty(&self, checkout: Option<&Path>) {
-        let mut any = false;
-        let entries = self.entries.lock().expect("observation cache");
-        for (fact, slot) in entries.iter() {
-            if !slot.is_held() {
-                continue;
-            }
-            let matches = match (fact.checkout_root(), checkout) {
-                (Some(root), Some(target)) => root == target,
-                (Some(_), None) => true,
-                _ => false,
-            };
-            if matches {
-                let mut entry = slot.entry.lock().expect("observed fact");
-                entry.dirty = true;
-                any = true;
+    fn mark_checkouts_dirty(&self, checkouts: &HashSet<PathBuf>, immediate: bool) {
+        if checkouts.is_empty() {
+            return;
+        }
+        let slots = self.held_slots(|fact| {
+            fact.checkout_root()
+                .is_some_and(|root| checkouts.contains(root))
+        });
+        let now = SystemTime::now();
+        for slot in &slots {
+            let mut entry = slot.entry.lock().expect("observed fact");
+            entry.dirty = true;
+            if immediate {
+                min_time(&mut entry.hinted_due, now);
             }
         }
-        drop(entries);
-        if any {
+        if !slots.is_empty() {
             self.notify_refresh();
         }
     }
 
-    fn fs_watcher(&self) -> Option<&Mutex<FsWatcher>> {
+    fn fs_watcher(self: &Arc<Self>) -> Option<&FsWatcher> {
         self.fs_watcher
-            .get_or_init(|| FsWatcher::new().ok().map(Mutex::new))
+            .get_or_init(|| FsWatcher::new(Arc::downgrade(self)).ok())
             .as_ref()
     }
 
-    #[cfg(target_os = "macos")]
     fn is_checkout_watched(&self, checkout: &Path) -> bool {
-        let Some(watcher) = self.fs_watcher.get().and_then(Option::as_ref) else {
-            return false;
-        };
-        watcher
-            .lock()
-            .expect("fs watcher")
-            .is_checkout_watched(checkout)
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn is_checkout_watched(&self, _checkout: &Path) -> bool {
-        false
-    }
-
-    #[cfg(target_os = "macos")]
-    fn acquire_checkout_watch(self: &Arc<Self>, checkout: &Path) {
-        if let Some(watcher) = self.fs_watcher() {
-            watcher
-                .lock()
-                .expect("fs watcher")
-                .acquire_checkout(checkout, Arc::downgrade(self));
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    fn release_checkout_watch(&self, checkout: &Path) {
-        if let Some(watcher) = self.fs_watcher.get().and_then(Option::as_ref) {
-            watcher
-                .lock()
-                .expect("fs watcher")
-                .release_checkout(checkout);
-        }
+        self.use_fs_watcher
+            && self
+                .fs_watcher
+                .get()
+                .and_then(Option::as_ref)
+                .is_some_and(|watcher| {
+                    watcher
+                        .routes
+                        .lock()
+                        .expect("fs routes")
+                        .watches
+                        .get(&WatchKey::Checkout(checkout.to_path_buf()))
+                        .is_some_and(|watch| watch.state == WatchState::Installed)
+                })
     }
 
     /// Watch all existing harness transcript roots through this cache's single
     /// shared filesystem watcher until the returned guard drops.
     pub(crate) fn watch_transcripts(self: &Arc<Self>) -> TranscriptWatchGuard {
-        let mut ids = Vec::new();
-        if let Some(watcher) = self.fs_watcher() {
-            let mut guard = watcher.lock().expect("fs watcher");
-            for kind in loopflow_harness::HarnessKind::ALL {
+        let watches = loopflow_harness::HarnessKind::ALL
+            .iter()
+            .filter_map(|kind| {
                 let harness = kind.harness();
                 let home = harness.transcript_home();
                 let root = harness.transcript_root(&home).0;
                 let store = harness.transcript_watch_store(&home);
-                if !root.is_dir() {
-                    continue;
-                }
-                match guard.add_transcript_root(&root, store, Arc::downgrade(self)) {
-                    Ok(id) => {
-                        loopflow_harness::transcript::register_watched_root(root);
-                        ids.push(id);
-                    }
-                    Err(error) => {
-                        tracing::warn!(root = %root.display(), %error, "Could not watch transcripts");
-                    }
-                }
-            }
-        }
-        TranscriptWatchGuard {
-            cache: Arc::downgrade(self),
-            ids,
-        }
+                root.is_dir()
+                    .then(|| Watch::new(WatchPaths::root(&root), Sink::Transcripts { store }))
+            })
+            .collect::<Vec<_>>();
+        let watch = (!watches.is_empty())
+            .then(|| self.fs_watcher())
+            .flatten()
+            .map(|watcher| watcher.register(self, watches));
+        TranscriptWatchGuard { _watch: watch }
     }
 
     /// Run one refresh of held facts due now.
@@ -898,12 +850,10 @@ impl Cache {
     pub(crate) fn refresh_all(&self) {
         let now = SystemTime::now();
         let past = now - Duration::from_secs(61);
-        for slot in self.entries.lock().unwrap().values() {
-            if slot.is_held() {
-                let mut entry = slot.entry.lock().unwrap();
-                entry.checked = past;
-                entry.dirty = true;
-            }
+        for slot in self.held_slots(|_| true) {
+            let mut entry = slot.entry.lock().unwrap();
+            entry.checked = past;
+            entry.dirty = true;
         }
         self.refresh_due_at(now);
     }
@@ -964,34 +914,28 @@ impl Cache {
         let mut collected = HashMap::new();
         dependencies.collect_slots(&mut collected);
         let mut slots = Vec::with_capacity(collected.len());
-        #[cfg(target_os = "macos")]
         let mut checkout_set = HashSet::new();
         for (fact, slot) in collected {
             slot.holders.fetch_add(1, Ordering::AcqRel);
             if let Some(ref w) = watcher {
                 slot.add_watcher(w.clone());
             }
-            #[cfg(target_os = "macos")]
-            if self.use_fs_watcher {
+            if cfg!(target_os = "macos") && self.use_fs_watcher {
                 if let Some(root) = fact.checkout_root() {
                     checkout_set.insert(root.to_path_buf());
                 }
             }
-            let _ = fact;
             slots.push(slot);
         }
-        #[cfg(target_os = "macos")]
-        let checkouts: Vec<PathBuf> = checkout_set.into_iter().collect();
-        #[cfg(target_os = "macos")]
-        for checkout in &checkouts {
-            self.acquire_checkout_watch(checkout);
-        }
+        let checkouts = if checkout_set.is_empty() {
+            None
+        } else {
+            self.fs_watcher()
+                .map(|watcher| watcher.acquire_checkouts(self, checkout_set))
+        };
         dependencies.0.lock().expect("observed dependencies").hold = Some(Hold {
-            #[cfg(target_os = "macos")]
-            cache: Arc::downgrade(self),
             slots,
-            #[cfg(target_os = "macos")]
-            checkouts,
+            _checkouts: checkouts,
         });
         self.notify_refresh();
         (result, dependencies)
@@ -1108,123 +1052,223 @@ fn trim_idle_checkouts(entries: &mut HashMap<Fact, SharedSlot>) {
 // Shared process-wide filesystem watcher
 // ---------------------------------------------------------------------------
 
-/// Guard that unregisters transcript roots from the shared watcher on drop.
+/// Keeps the provider transcript watches registered for the life of the reader.
 #[derive(Debug)]
 pub struct TranscriptWatchGuard {
-    cache: Weak<Cache>,
-    ids: Vec<u64>,
+    _watch: Option<FsWatchGuard>,
 }
 
-impl Drop for TranscriptWatchGuard {
+#[derive(Debug)]
+pub(crate) struct FsWatchGuard {
+    cache: Weak<Cache>,
+    keys: Vec<WatchKey>,
+}
+
+impl Drop for FsWatchGuard {
     fn drop(&mut self) {
-        if self.ids.is_empty() {
+        if self.keys.is_empty() {
             return;
         }
         if let Some(cache) = self.cache.upgrade() {
             if let Some(watcher) = cache.fs_watcher.get().and_then(Option::as_ref) {
-                let mut guard = watcher.lock().expect("fs watcher");
-                for id in &self.ids {
-                    guard.remove_transcript_root(*id);
-                }
+                watcher.unregister(&self.keys);
             }
         }
     }
 }
 
-/// Guard that unregisters a `TaskFilesWatch` listener from the shared watcher on drop.
-#[derive(Debug)]
-pub(crate) struct CheckoutWatchGuard {
-    cache: Weak<Cache>,
-    id: u64,
-}
-
-impl Drop for CheckoutWatchGuard {
-    fn drop(&mut self) {
-        if let Some(cache) = self.cache.upgrade() {
-            if let Some(watcher) = cache.fs_watcher.get().and_then(Option::as_ref) {
-                watcher
-                    .lock()
-                    .expect("fs watcher")
-                    .remove_path_listener(self.id);
-            }
-        }
-    }
-}
-
-/// Subscribe a `TaskFilesWatch` callback to the process's single shared
-/// filesystem watcher for `checkout` (and its Git metadata directory when
-/// outside `checkout`).
+/// Subscribe a Task files callback to the shared watcher for `checkout` and
+/// its Git metadata directory. Backend failures arrive through `changed`.
 pub(crate) fn watch_checkout_paths(
     checkout: &Path,
     changed: impl FnMut(notify::Result<Vec<String>>) + Send + 'static,
-) -> anyhow::Result<CheckoutWatchGuard> {
+) -> anyhow::Result<FsWatchGuard> {
+    let paths = WatchPaths::checkout(checkout)?;
     let cache = Cache::shared();
     let watcher = cache
         .fs_watcher()
         .ok_or_else(|| anyhow::anyhow!("shared filesystem watcher could not start"))?;
-    let id = watcher
-        .lock()
-        .expect("fs watcher")
-        .add_path_listener(checkout, Box::new(changed))?;
-    Ok(CheckoutWatchGuard {
-        cache: Arc::downgrade(&cache),
-        id,
-    })
+    Ok(watcher.register(
+        &cache,
+        [Watch::new(
+            paths,
+            Sink::Paths(Arc::new(Mutex::new(changed))),
+        )],
+    ))
 }
 
-struct FsWatcher {
-    watcher: notify::RecommendedWatcher,
-    watched_paths: HashMap<PathBuf, usize>,
-    routes: Arc<Mutex<FsWatchRoutes>>,
-    next_id: u64,
+const FS_EVENT_QUEUE_CAPACITY: usize = 4096;
+
+#[derive(Default, Debug)]
+struct FsEventQueue {
+    state: Mutex<FsEventQueueState>,
+    ready: Condvar,
 }
 
-impl std::fmt::Debug for FsWatcher {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("FsWatcher")
-            .field("watched_paths", &self.watched_paths.len())
-            .finish_non_exhaustive()
+#[derive(Default, Debug)]
+struct FsEventQueueState {
+    events: Vec<notify::Result<notify::Event>>,
+    overflowed: bool,
+    wanted_changed: bool,
+    closed: bool,
+}
+
+impl FsEventQueue {
+    fn push(&self, event: notify::Result<notify::Event>) {
+        if event.as_ref().is_ok_and(|event| event.kind.is_access()) {
+            return;
+        }
+        let mut state = self.state.lock().expect("fs event queue");
+        if state.closed || state.overflowed {
+            return;
+        }
+        if state.events.len() == FS_EVENT_QUEUE_CAPACITY {
+            state.events.clear();
+            state.overflowed = true;
+        } else {
+            state.events.push(event);
+        }
+        self.ready.notify_one();
+    }
+
+    fn wanted_changed(&self) {
+        self.state.lock().expect("fs event queue").wanted_changed = true;
+        self.ready.notify_one();
+    }
+
+    fn wait(&self) -> Option<FsEventQueueState> {
+        let mut state = self
+            .ready
+            .wait_while(self.state.lock().expect("fs event queue"), |state| {
+                !state.closed
+                    && !state.wanted_changed
+                    && !state.overflowed
+                    && state.events.is_empty()
+            })
+            .expect("fs event queue");
+        (!state.closed).then(|| std::mem::take(&mut *state))
     }
 }
 
-#[derive(Default)]
+#[derive(Debug)]
+struct FsWatcher {
+    queue: Arc<FsEventQueue>,
+    routes: Arc<Mutex<FsWatchRoutes>>,
+    // Accessed only in Drop. The mutex keeps Cache unwind-safe for its callers.
+    worker: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+#[derive(Default, Debug)]
 struct FsWatchRoutes {
-    transcripts: Vec<TranscriptRoute>,
-    #[cfg(target_os = "macos")]
-    checkouts: HashMap<PathBuf, CheckoutRoute>,
-    path_listeners: Vec<PathListener>,
+    watches: HashMap<WatchKey, Watch>,
+    next_id: u64,
 }
 
-struct TranscriptRoute {
-    id: u64,
-    watched_path: PathBuf,
-    roots: [PathBuf; 2],
-    store: Option<PathBuf>,
-    cache: Weak<Cache>,
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum WatchKey {
+    Checkout(PathBuf),
+    Registration(u64),
 }
 
-#[cfg(target_os = "macos")]
-struct CheckoutRoute {
-    refcount: usize,
-    watched_paths: Vec<PathBuf>,
-    prefixes: Vec<PathBuf>,
-    cache: Weak<Cache>,
+#[derive(Debug)]
+struct Watch {
+    paths: WatchPaths,
+    sink: Sink,
+    state: WatchState,
 }
 
-struct PathListener {
-    id: u64,
-    watched_paths: Vec<PathBuf>,
-    checkout: [PathBuf; 2],
-    metadata: [PathBuf; 2],
-    callback: Box<dyn FnMut(notify::Result<Vec<String>>) + Send>,
+#[derive(Debug, PartialEq, Eq)]
+enum WatchState {
+    Pending,
+    Installed,
+    Failed,
 }
 
-impl PathListener {
+type PathCallback = Arc<Mutex<dyn FnMut(notify::Result<Vec<String>>) + Send>>;
+
+enum Sink {
+    Checkout { holders: usize },
+    Transcripts { store: Option<PathBuf> },
+    Paths(PathCallback),
+}
+
+impl std::fmt::Debug for Sink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Checkout { .. } => "Checkout",
+            Self::Transcripts { .. } => "Transcripts",
+            Self::Paths(_) => "Paths",
+        })
+    }
+}
+
+impl Watch {
+    fn new(paths: WatchPaths, sink: Sink) -> Self {
+        Self {
+            paths,
+            sink,
+            state: WatchState::Pending,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct WatchPath {
+    original: PathBuf,
+    resolved: PathBuf,
+}
+
+impl WatchPath {
+    fn new(path: &Path) -> Self {
+        Self {
+            original: path.to_path_buf(),
+            resolved: path.canonicalize().unwrap_or_else(|_| path.to_path_buf()),
+        }
+    }
+
+    fn relative<'a>(&self, path: &'a Path) -> Option<&'a Path> {
+        path.strip_prefix(&self.resolved)
+            .or_else(|_| path.strip_prefix(&self.original))
+            .ok()
+    }
+}
+
+#[derive(Debug)]
+struct WatchPaths {
+    root: WatchPath,
+    metadata: Option<WatchPath>,
+}
+
+impl WatchPaths {
+    fn root(root: &Path) -> Self {
+        Self {
+            root: WatchPath::new(root),
+            metadata: None,
+        }
+    }
+
+    fn checkout(checkout: &Path) -> anyhow::Result<Self> {
+        let metadata = scope(None, || crate::git::absolute_git_dir(checkout))?;
+        Ok(Self {
+            root: WatchPath::new(checkout),
+            metadata: Some(WatchPath::new(&metadata)),
+        })
+    }
+
+    fn roots(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.root.resolved).chain(
+            self.metadata
+                .as_ref()
+                .map(|metadata| &metadata.resolved)
+                .filter(|path| !path.starts_with(&self.root.resolved)),
+        )
+    }
+
     fn relative(&self, path: &Path) -> Option<String> {
         if let Some(inside) = self
             .metadata
-            .iter()
-            .find_map(|root| path.strip_prefix(root).ok())
+            .as_ref()
+            .and_then(|metadata| metadata.relative(path))
         {
             return Some(
                 Path::new(".git")
@@ -1233,340 +1277,425 @@ impl PathListener {
                     .into_owned(),
             );
         }
-        let inside = self
-            .checkout
-            .iter()
-            .find_map(|root| path.strip_prefix(root).ok())?;
-        Some(inside.to_string_lossy().into_owned())
+        self.root
+            .relative(path)
+            .map(|inside| inside.to_string_lossy().into_owned())
+    }
+
+    fn matches(&self, path: &Path) -> bool {
+        self.root.relative(path).is_some()
+            || self
+                .metadata
+                .as_ref()
+                .is_some_and(|metadata| metadata.relative(path).is_some())
     }
 }
 
 impl FsWatcher {
-    fn new() -> notify::Result<Self> {
-        let routes = Arc::new(Mutex::new(FsWatchRoutes::default()));
-        let dispatch_routes = routes.clone();
-        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            dispatch_fs_event(&dispatch_routes, event);
-        })?;
-        Ok(Self {
-            watcher,
-            watched_paths: HashMap::new(),
-            routes,
-            next_id: 1,
+    fn new(cache: Weak<Cache>) -> io::Result<Self> {
+        Self::start(cache, |queue| {
+            notify::recommended_watcher(move |event| queue.push(event))
         })
     }
 
-    fn watch_path(&mut self, path: &Path) -> notify::Result<()> {
-        let entry = self.watched_paths.entry(path.to_path_buf()).or_insert(0);
-        if *entry == 0 {
-            if let Err(error) = self.watcher.watch(path, RecursiveMode::Recursive) {
-                self.watched_paths.remove(path);
-                return Err(error);
-            }
-        }
-        *entry += 1;
-        Ok(())
-    }
-
-    fn unwatch_path(&mut self, path: &Path) {
-        let Some(count) = self.watched_paths.get_mut(path) else {
-            return;
-        };
-        if *count <= 1 {
-            self.watched_paths.remove(path);
-            let _ = self.watcher.unwatch(path);
-        } else {
-            *count -= 1;
-        }
-    }
-
-    fn add_transcript_root(
-        &mut self,
-        root: &Path,
-        store: Option<PathBuf>,
+    fn start<W: Watcher>(
         cache: Weak<Cache>,
-    ) -> notify::Result<u64> {
-        self.watch_path(root)?;
-        let id = self.next_id;
-        self.next_id += 1;
-        let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-        self.routes
-            .lock()
-            .expect("fs routes")
-            .transcripts
-            .push(TranscriptRoute {
-                id,
-                watched_path: root.to_path_buf(),
-                roots: [root.to_path_buf(), canonical],
-                store,
-                cache,
-            });
-        Ok(id)
-    }
-
-    fn remove_transcript_root(&mut self, id: u64) {
-        let removed = {
-            let mut routes = self.routes.lock().expect("fs routes");
-            routes
-                .transcripts
-                .iter()
-                .position(|r| r.id == id)
-                .map(|idx| routes.transcripts.remove(idx).watched_path)
-        };
-        if let Some(path) = removed {
-            self.unwatch_path(&path);
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    fn is_checkout_watched(&self, checkout: &Path) -> bool {
-        self.routes
-            .lock()
-            .expect("fs routes")
-            .checkouts
-            .contains_key(checkout)
-    }
-
-    #[cfg(target_os = "macos")]
-    fn acquire_checkout(&mut self, checkout: &Path, cache: Weak<Cache>) {
-        {
-            let mut routes = self.routes.lock().expect("fs routes");
-            if let Some(existing) = routes.checkouts.get_mut(checkout) {
-                existing.refcount += 1;
-                return;
-            }
-        }
-        if !checkout.is_dir() {
-            return;
-        }
-        let mut watched_paths = Vec::new();
-        let mut prefixes = vec![checkout.to_path_buf()];
-        if let Ok(canonical) = checkout.canonicalize() {
-            if canonical != checkout {
-                prefixes.push(canonical);
-            }
-        }
-        if self.watch_path(checkout).is_err() {
-            return;
-        }
-        watched_paths.push(checkout.to_path_buf());
-        if let Ok(metadata) = crate::git::absolute_git_dir(checkout) {
-            if !metadata.starts_with(checkout)
-                && metadata.is_dir()
-                && self.watch_path(&metadata).is_ok()
-            {
-                watched_paths.push(metadata.clone());
-                if let Ok(canonical) = metadata.canonicalize() {
-                    if canonical != metadata {
-                        prefixes.push(canonical);
+        backend: impl FnOnce(Arc<FsEventQueue>) -> notify::Result<W> + Send + 'static,
+    ) -> io::Result<Self> {
+        let queue = Arc::new(FsEventQueue::default());
+        let routes = Arc::new(Mutex::new(FsWatchRoutes::default()));
+        let worker_queue = queue.clone();
+        let worker_routes = routes.clone();
+        let worker = std::thread::Builder::new()
+            .name("observe-fs".into())
+            .spawn(move || {
+                let mut backend = backend(worker_queue.clone());
+                let mut installed = HashSet::new();
+                while let Some(batch) = worker_queue.wait() {
+                    route_fs_events(&worker_routes, &cache, batch.events, batch.overflowed);
+                    if batch.wanted_changed {
+                        reconcile_watches(&worker_routes, &cache, &mut backend, &mut installed);
                     }
                 }
-                prefixes.push(metadata);
-            }
-        }
-        self.routes.lock().expect("fs routes").checkouts.insert(
-            checkout.to_path_buf(),
-            CheckoutRoute {
-                refcount: 1,
-                watched_paths,
-                prefixes,
-                cache,
-            },
-        );
+            })?;
+        Ok(Self {
+            queue,
+            routes,
+            worker: Mutex::new(Some(worker)),
+        })
     }
 
-    #[cfg(target_os = "macos")]
-    fn release_checkout(&mut self, checkout: &Path) {
-        let to_unwatch = {
+    fn register(
+        &self,
+        cache: &Arc<Cache>,
+        watches: impl IntoIterator<Item = Watch>,
+    ) -> FsWatchGuard {
+        let keys = {
             let mut routes = self.routes.lock().expect("fs routes");
-            match routes.checkouts.get_mut(checkout) {
-                Some(entry) if entry.refcount > 1 => {
-                    entry.refcount -= 1;
-                    None
-                }
-                Some(_) => routes
-                    .checkouts
-                    .remove(checkout)
-                    .map(|entry| entry.watched_paths),
-                None => None,
-            }
+            watches
+                .into_iter()
+                .map(|watch| {
+                    let key = routes.next_id;
+                    routes.next_id += 1;
+                    routes.watches.insert(WatchKey::Registration(key), watch);
+                    WatchKey::Registration(key)
+                })
+                .collect::<Vec<_>>()
         };
-        if let Some(paths) = to_unwatch {
-            for path in paths {
-                self.unwatch_path(&path);
-            }
+        if !keys.is_empty() {
+            self.queue.wanted_changed();
+        }
+        FsWatchGuard {
+            cache: Arc::downgrade(cache),
+            keys,
         }
     }
 
-    fn add_path_listener(
-        &mut self,
-        checkout: &Path,
-        callback: Box<dyn FnMut(notify::Result<Vec<String>>) + Send>,
-    ) -> anyhow::Result<u64> {
-        let metadata = crate::git::absolute_git_dir(checkout)?;
-        let checkout_roots = [checkout.to_path_buf(), checkout.canonicalize()?];
-        let metadata_roots = [metadata.clone(), metadata.canonicalize()?];
-        self.watch_path(checkout)?;
-        let mut watched_paths = vec![checkout.to_path_buf()];
-        if !metadata.starts_with(checkout) {
-            if let Err(error) = self.watch_path(&metadata) {
-                self.unwatch_path(checkout);
-                return Err(error.into());
+    fn acquire_checkouts(&self, cache: &Arc<Cache>, checkouts: HashSet<PathBuf>) -> FsWatchGuard {
+        let mut keys = Vec::new();
+        let missing = {
+            let mut routes = self.routes.lock().expect("fs routes");
+            let mut missing = Vec::new();
+            for checkout in checkouts {
+                let key = WatchKey::Checkout(checkout);
+                if let Some(Watch {
+                    sink: Sink::Checkout { holders },
+                    ..
+                }) = routes.watches.get_mut(&key)
+                {
+                    *holders += 1;
+                    keys.push(key);
+                } else {
+                    missing.push(key);
+                }
             }
-            watched_paths.push(metadata);
+            missing
+        };
+        let prepared: Vec<_> = missing
+            .into_iter()
+            .filter_map(|key| {
+                let WatchKey::Checkout(checkout) = &key else {
+                    unreachable!("checkout watch key");
+                };
+                let paths = WatchPaths::checkout(checkout).ok()?;
+                Some((key, paths))
+            })
+            .collect();
+        if !prepared.is_empty() {
+            let mut routes = self.routes.lock().expect("fs routes");
+            for (key, paths) in prepared {
+                let watch = routes
+                    .watches
+                    .entry(key.clone())
+                    .or_insert_with(|| Watch::new(paths, Sink::Checkout { holders: 0 }));
+                if let Sink::Checkout { holders } = &mut watch.sink {
+                    *holders += 1;
+                }
+                keys.push(key);
+            }
+            drop(routes);
+            self.queue.wanted_changed();
         }
-        let id = self.next_id;
-        self.next_id += 1;
-        self.routes
-            .lock()
-            .expect("fs routes")
-            .path_listeners
-            .push(PathListener {
-                id,
-                watched_paths,
-                checkout: checkout_roots,
-                metadata: metadata_roots,
-                callback,
-            });
-        Ok(id)
+        FsWatchGuard {
+            cache: Arc::downgrade(cache),
+            keys,
+        }
     }
 
-    fn remove_path_listener(&mut self, id: u64) {
+    fn unregister(&self, keys: &[WatchKey]) {
         let removed = {
             let mut routes = self.routes.lock().expect("fs routes");
-            routes
-                .path_listeners
-                .iter()
-                .position(|l| l.id == id)
-                .map(|idx| routes.path_listeners.remove(idx).watched_paths)
+            let mut removed = Vec::new();
+            for key in keys {
+                if let Some(Watch {
+                    sink: Sink::Checkout { holders },
+                    ..
+                }) = routes.watches.get_mut(key)
+                {
+                    *holders -= 1;
+                    if *holders > 0 {
+                        continue;
+                    }
+                }
+                removed.extend(routes.watches.remove(key));
+            }
+            removed
         };
-        if let Some(paths) = removed {
-            for path in paths {
-                self.unwatch_path(&path);
+        if !removed.is_empty() {
+            self.queue.wanted_changed();
+        }
+    }
+}
+
+impl Drop for FsWatcher {
+    fn drop(&mut self) {
+        self.queue.state.lock().expect("fs event queue").closed = true;
+        self.queue.ready.notify_one();
+        if let Some(worker) = self.worker.get_mut().expect("worker handle").take() {
+            // A worker upgrading the cache's Weak reference may drop the last Arc.
+            if worker.thread().id() != std::thread::current().id() {
+                let _ = worker.join();
             }
         }
     }
 }
 
-fn dispatch_fs_event(routes: &Mutex<FsWatchRoutes>, event: notify::Result<notify::Event>) {
-    enum TranscriptAction {
-        Rescan(Weak<Cache>),
-        Paths {
-            cache: Weak<Cache>,
-            store: Option<PathBuf>,
-            created: bool,
-            paths: Vec<PathBuf>,
-        },
+fn reconcile_watches<W: Watcher>(
+    routes: &Mutex<FsWatchRoutes>,
+    cache: &Weak<Cache>,
+    backend: &mut notify::Result<W>,
+    installed: &mut HashSet<PathBuf>,
+) {
+    let wanted: HashSet<_> = routes
+        .lock()
+        .expect("fs routes")
+        .watches
+        .values()
+        .flat_map(|watch| watch.paths.roots().cloned())
+        .collect();
+    if wanted == *installed {
+        // A registration may share roots that already have a watch.
+        finish_watches(routes, cache, installed, &HashMap::new(), false);
+        return;
     }
-    #[cfg(target_os = "macos")]
-    let mut dirty_checkouts: Vec<(Weak<Cache>, Option<PathBuf>)> = Vec::new();
-    let mut transcript_actions: Vec<TranscriptAction> = Vec::new();
 
+    let mut failures = HashMap::new();
+    let restarted = match backend {
+        Ok(backend) => {
+            let mut paths = backend.paths_mut();
+            for path in installed.difference(&wanted) {
+                if let Err(error) = paths.remove(path) {
+                    tracing::debug!(root = %path.display(), %error, "Could not remove filesystem watch");
+                }
+            }
+            installed.retain(|path| wanted.contains(path));
+            for path in &wanted {
+                if installed.contains(path) {
+                    continue;
+                }
+                // notify's FSEvents implementation assumes UTF-8 path strings.
+                let result = if W::kind() == notify::WatcherKind::Fsevent && path.to_str().is_none()
+                {
+                    Err(notify::Error::generic("FSEvents requires a UTF-8 path"))
+                } else {
+                    paths.add(path, RecursiveMode::Recursive)
+                };
+                match result {
+                    Ok(()) => {
+                        installed.insert(path.clone());
+                    }
+                    Err(error) => {
+                        failures.insert(path.clone(), error.to_string());
+                    }
+                }
+            }
+            // FSEvents stops the stream when paths_mut opens, including when add fails.
+            if let Err(error) = paths.commit() {
+                for path in installed.drain() {
+                    failures.insert(path, error.to_string());
+                }
+            }
+            W::kind() == notify::WatcherKind::Fsevent
+        }
+        Err(error) => {
+            failures.extend(wanted.into_iter().map(|path| (path, error.to_string())));
+            false
+        }
+    };
+    finish_watches(routes, cache, installed, &failures, restarted);
+}
+
+fn finish_watches(
+    routes: &Mutex<FsWatchRoutes>,
+    cache: &Weak<Cache>,
+    installed: &HashSet<PathBuf>,
+    failures: &HashMap<PathBuf, String>,
+    restarted: bool,
+) {
+    let mut routed = RoutedEvents::default();
+    let mut transcript_roots = Vec::new();
+    let mut errors = Vec::new();
     {
         let mut routes = routes.lock().expect("fs routes");
-        let mut queue_rescan = |routes: &FsWatchRoutes| {
-            for tr in &routes.transcripts {
-                transcript_actions.push(TranscriptAction::Rescan(tr.cache.clone()));
-            }
-            #[cfg(target_os = "macos")]
+        for (key, watch) in &mut routes.watches {
+            let was_installed = watch.state == WatchState::Installed;
+            if watch.paths.roots().all(|path| installed.contains(path)) {
+                watch.state = WatchState::Installed;
+                if !was_installed && matches!(watch.sink, Sink::Transcripts { .. }) {
+                    transcript_roots.push(watch.paths.root.original.clone());
+                }
+                if restarted || !was_installed {
+                    routed.rescan(key, &watch.sink, None);
+                }
+            } else if let Some((path, error)) = watch
+                .paths
+                .roots()
+                .find_map(|path| failures.get(path).map(|error| (path, error)))
             {
-                let mut seen_caches = HashSet::new();
-                for route in routes.checkouts.values() {
-                    if seen_caches.insert(route.cache.as_ptr() as usize) {
-                        dirty_checkouts.push((route.cache.clone(), None));
+                if watch.state != WatchState::Failed {
+                    errors.push((path.clone(), error.clone()));
+                    if let Sink::Paths(callback) = &watch.sink {
+                        routed
+                            .paths
+                            .push((callback.clone(), Err(notify::Error::generic(error))));
                     }
                 }
+                watch.state = WatchState::Failed;
+                if was_installed {
+                    routed.dirty_checkout(key);
+                }
+            } else {
+                watch.state = WatchState::Pending;
             }
-        };
-        match event {
-            Ok(ref ev) if ev.kind.is_access() => return,
-            Ok(ref ev) if ev.need_rescan() => {
-                for listener in &mut routes.path_listeners {
-                    (listener.callback)(Ok(vec![String::new()]));
-                }
-                queue_rescan(&routes);
+        }
+    }
+    for (path, error) in errors {
+        tracing::warn!(root = %path.display(), %error, "Could not install filesystem watch");
+    }
+    for root in transcript_roots {
+        loopflow_harness::transcript::register_watched_root(root);
+    }
+    routed.deliver(cache, true);
+}
+
+#[derive(Default)]
+struct RoutedEvents {
+    paths: Vec<(PathCallback, notify::Result<Vec<String>>)>,
+    checkout: HashSet<PathBuf>,
+    rescan_transcripts: bool,
+    transcripts: Vec<TranscriptEvent>,
+}
+
+struct TranscriptEvent {
+    paths: Vec<PathBuf>,
+    store: Option<PathBuf>,
+    created: bool,
+}
+
+impl RoutedEvents {
+    fn rescan(&mut self, key: &WatchKey, sink: &Sink, error: Option<&str>) {
+        match sink {
+            Sink::Paths(callback) => {
+                let result = error.map_or_else(
+                    || Ok(vec![String::new()]),
+                    |message| Err(notify::Error::generic(message)),
+                );
+                self.paths.push((callback.clone(), result));
             }
-            Err(err) => {
-                let message = err.to_string();
-                for listener in &mut routes.path_listeners {
-                    (listener.callback)(Err(notify::Error::generic(&message)));
-                }
-                queue_rescan(&routes);
-            }
-            Ok(ev) => {
-                for listener in &mut routes.path_listeners {
-                    let paths: Vec<_> = ev
-                        .paths
-                        .iter()
-                        .filter_map(|path| listener.relative(path))
-                        .collect();
-                    if !paths.is_empty() {
-                        (listener.callback)(Ok(paths));
-                    }
-                }
-                for tr in &routes.transcripts {
-                    let matched: Vec<PathBuf> = ev
-                        .paths
-                        .iter()
-                        .filter(|path| tr.roots.iter().any(|root| path.starts_with(root)))
-                        .cloned()
-                        .collect();
-                    if !matched.is_empty() {
-                        transcript_actions.push(TranscriptAction::Paths {
-                            cache: tr.cache.clone(),
-                            store: tr.store.clone(),
-                            created: ev.kind.is_create() && tr.store.is_none(),
-                            paths: matched,
-                        });
-                    }
-                }
-                #[cfg(target_os = "macos")]
-                for (checkout, route) in &routes.checkouts {
-                    if ev
-                        .paths
-                        .iter()
-                        .any(|path| route.prefixes.iter().any(|prefix| path.starts_with(prefix)))
-                    {
-                        dirty_checkouts.push((route.cache.clone(), Some(checkout.clone())));
-                    }
-                }
-            }
+            Sink::Transcripts { .. } => self.rescan_transcripts = true,
+            Sink::Checkout { .. } => self.dirty_checkout(key),
         }
     }
 
-    for action in transcript_actions {
-        match action {
-            TranscriptAction::Rescan(cache) => {
-                loopflow_harness::transcript::invalidate_misses(None);
-                if let Some(cache) = cache.upgrade() {
-                    cache.hint_transcript(None, true);
-                }
-            }
-            TranscriptAction::Paths {
-                cache,
-                store,
-                created,
-                paths,
-            } => {
-                if created {
-                    for path in &paths {
-                        loopflow_harness::transcript::invalidate_misses(Some(path));
-                    }
-                }
-                if let Some(cache) = cache.upgrade() {
-                    for path in crate::transcript::watch::transcripts(&paths, store.as_deref()) {
-                        cache.hint_transcript(Some(&path), created);
-                    }
-                }
-            }
+    fn dirty_checkout(&mut self, key: &WatchKey) {
+        if let WatchKey::Checkout(checkout) = key {
+            self.checkout.insert(checkout.clone());
         }
     }
-    #[cfg(target_os = "macos")]
-    for (cache, checkout) in dirty_checkouts {
+
+    fn deliver(self, cache: &Weak<Cache>, immediate: bool) {
         if let Some(cache) = cache.upgrade() {
-            cache.mark_checkout_dirty(checkout.as_deref());
+            if self.rescan_transcripts {
+                loopflow_harness::transcript::invalidate_misses(None);
+                cache.hint_transcripts(None, true);
+            } else if !self.transcripts.is_empty() {
+                let mut created = false;
+                let mut hinted = HashSet::new();
+                let mut creates = HashSet::new();
+                for event in self.transcripts {
+                    if event.created {
+                        creates.extend(event.paths.iter().cloned());
+                    }
+                    let paths =
+                        crate::transcript::watch::transcripts(&event.paths, event.store.as_deref());
+                    created |= event.created && !paths.is_empty();
+                    hinted.extend(paths);
+                }
+                for path in creates {
+                    loopflow_harness::transcript::invalidate_misses(Some(&path));
+                }
+                if !hinted.is_empty() {
+                    cache.hint_transcripts(Some(&hinted), created);
+                }
+            }
+            cache.mark_checkouts_dirty(&self.checkout, immediate);
+        }
+        for (callback, result) in self.paths {
+            (callback.lock().expect("file watch callback"))(result);
         }
     }
+}
+
+fn route_fs_events(
+    routes: &Mutex<FsWatchRoutes>,
+    cache: &Weak<Cache>,
+    events: Vec<notify::Result<notify::Event>>,
+    overflowed: bool,
+) {
+    if events.is_empty() && !overflowed {
+        return;
+    }
+    let error = events
+        .iter()
+        .find_map(|event| event.as_ref().err())
+        .map(ToString::to_string);
+    let rescan =
+        overflowed || error.is_some() || events.iter().flatten().any(notify::Event::need_rescan);
+    let mut routed = RoutedEvents::default();
+    {
+        let routes = routes.lock().expect("fs routes");
+        for (key, watch) in &routes.watches {
+            if rescan {
+                routed.rescan(key, &watch.sink, error.as_deref());
+                continue;
+            }
+            let events = events.iter().flatten();
+            match &watch.sink {
+                Sink::Paths(callback) => {
+                    let paths: Vec<_> = events
+                        .flat_map(|event| &event.paths)
+                        .filter_map(|path| watch.paths.relative(path))
+                        .collect();
+                    if !paths.is_empty() {
+                        routed.paths.push((callback.clone(), Ok(paths)));
+                    }
+                }
+                Sink::Transcripts { store } => {
+                    let mut changed = HashSet::new();
+                    let mut created = HashSet::new();
+                    for event in events {
+                        let paths = event
+                            .paths
+                            .iter()
+                            .filter(|path| watch.paths.root.relative(path).is_some());
+                        if event.kind.is_create() && store.is_none() {
+                            created.extend(paths.cloned());
+                        } else {
+                            changed.extend(paths.cloned());
+                        }
+                    }
+                    for (paths, created) in [(changed, false), (created, true)] {
+                        if !paths.is_empty() {
+                            routed.transcripts.push(TranscriptEvent {
+                                paths: paths.into_iter().collect(),
+                                store: store.clone(),
+                                created,
+                            });
+                        }
+                    }
+                }
+                Sink::Checkout { .. } => {
+                    if events
+                        .flat_map(|event| &event.paths)
+                        .any(|path| watch.paths.matches(path))
+                    {
+                        routed.dirty_checkout(key);
+                    }
+                }
+            }
+        }
+    }
+    routed.deliver(cache, false);
 }
 
 #[derive(Clone)]
@@ -2498,68 +2627,7 @@ mod tests {
         let fresh = cache.read_once(status);
         assert!(String::from_utf8_lossy(&fresh).contains("unheld.txt"));
     }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn held_git_fact_reruns_after_checkout_write_and_not_before() {
-        use std::time::{Duration, Instant, SystemTime};
-        let repo = loopflow_test_support::TestRepo::new();
-        let cache = Cache::with_fs_watcher();
-        let status = || git(repo.path(), &["status", "--porcelain"]).unwrap().stdout;
-        let (first, dependencies) = cache.capture(status);
-        assert!(first.is_empty());
-        assert_eq!(cache.held_facts(), 1);
-        let checked_before = cache
-            .entries
-            .lock()
-            .unwrap()
-            .values()
-            .next()
-            .unwrap()
-            .entry
-            .lock()
-            .unwrap()
-            .checked;
-
-        // Nothing written under the checkout: advancing the clock past the 3 s
-        // throttle must NOT re-run git.
-        let next = cache.refresh_due_at(SystemTime::now() + Duration::from_secs(10));
-        let checked_after = cache
-            .entries
-            .lock()
-            .unwrap()
-            .values()
-            .next()
-            .unwrap()
-            .entry
-            .lock()
-            .unwrap()
-            .checked;
-        assert_eq!(
-            checked_after, checked_before,
-            "quiet held Git checkout must not re-run git"
-        );
-        assert!(
-            next.is_none(),
-            "quiet held Git checkout parks refresh thread: {next:?}"
-        );
-        assert!(!dependencies.changed());
-
-        // Write a file under the checkout; FSEvents marks the checkout dirty.
-        std::fs::write(repo.path().join("edited.txt"), "hello").unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline {
-            cache.refresh_due_at(SystemTime::now() + Duration::from_secs(4));
-            if dependencies.changed() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        assert!(
-            dependencies.changed(),
-            "held Git fact must refresh after a write under its checkout"
-        );
-        let updated = cache.capture(status).0;
-        assert!(String::from_utf8_lossy(&updated).contains("edited.txt"));
-    }
 }
+
+#[cfg(test)]
+mod fs_tests;

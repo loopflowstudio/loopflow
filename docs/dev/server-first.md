@@ -96,8 +96,13 @@ subscription reading it shares the one reading. Pi's root is
 it hints every OpenCode reading: FSEvents reports no write to OpenCode's store
 while OpenCode holds it open, but OpenCode writes worktree snapshots under
 `snapshot/` as each step starts and finishes (seen 2026-11-11, OpenCode
-2.2.1). Raw
-conversations are `claude`, `codex`, `pi` or `opencode` processes with no
+2.2.1).
+
+Work subscriptions queue filesystem watch changes on a separate thread. On
+macOS, changing the watch set restarts FSEvents, so the server refreshes watched
+checkouts once to pick up writes made during the restart.
+
+Raw conversations are `claude`, `codex`, `pi` or `opencode` processes with no
 `lf` or provider ancestor (`transcript/raw.rs`); Pi runs as `node`, its
 arguments its CLI script until it retitles itself `pi`. A Claude process is
 paired with the conversation its `sessions/<pid>.json` in Claude's home

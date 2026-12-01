@@ -14,7 +14,7 @@ uv run python scripts/test_network.py cargo test --offline -p loopflow-execution
 
 Expected: exit 0, including:
 - Backend-double tests: registering and releasing a checkout watch, `is_checkout_watched`, and an unrelated `Cache::read` / `derived` all return while the double's `watch` is blocked forever and a matching `Fact::Git` slot is locked; the checkout keeps 3s polling until installed; after install it and every other watched checkout refresh once and park.
-- `TaskFilesWatch` (`Sink::Paths`) delivery with `watches` unlocked, transcript hint + miss invalidation, overflow collapsing to one full rescan, install failure reaching the listener as `Err` on its next `reading()`, and one reconcile commit for a burst of registrations.
+- `TaskFilesWatch` (`Sink::Paths`) delivery with `watches` unlocked, transcript hint + miss invalidation, overflow collapsing to one full rescan, an unpreparable root refused by `watch_checkout_paths` at open, an install failure after preparation reaching the listener as `Err` on its next `reading()`, and one reconcile commit for a burst of registrations.
 - Native FSEvents: `held_git_fact_reruns_after_checkout_write_and_not_before` (delivery after a write, `next.is_none()` once settled) and a new test: watch A, park, add and remove B in a loop while writing A once; A refreshes.
 
 2. `uv run pytest python/tests/test_macos_inputs.py` — `rust/loopflow-execution/src/observe.rs` routes to `macos-process-test`.
@@ -103,7 +103,7 @@ The OS backend is called only by `observe-fs` with no lock held.
 
 - **Install on `observe-fs`, not on the caller** (concept review f1). Passed over: the earlier plan's `backend` mutex taken by each caller, because a hang inside `notify` would again block every Task open behind it, and it needed a six-row lock table plus prepare/recheck/rollback in four functions.
 - **Restarting commit re-reads every watched checkout once, immediately** (review question 1, option a: "Look at each of them once, within 3 seconds"). Scheduled `now` rather than `checked + 3s` so settling stays inside `server_idle.py`'s 2s warmup. Passed over: (b) leave others stale until their next write. Cost: one `git` run per other open checkout per Task open/close burst; measured in Pass 2. Option (c), resume-from-event-ID, is deferred below.
-- **`watch_checkout_paths` reports an install failure on the next `reading()`, not synchronously** (review question 2, option a). Passed over: (b) let that caller wait for install, which reintroduces a caller waiting on `notify`.
+- **`watch_checkout_paths` refuses a root it cannot canonicalise (or, on macOS, a non-UTF-8 one) at open; only an OS-side install failure arrives on the next `reading()`** (review f2 at `ef72251844`). Passed over: letting that caller wait for install, which reintroduces a caller waiting on `notify`; fixing Desktop's retry reset instead.
 - **Queue capacity `4096`**. Passed over: 64–256, which risk spurious full rescans during `git checkout` or build bursts.
 - **Dedicated lazily spawned `observe-fs` thread**. Passed over: routing on `observe-refresh`, which would stall Task files and transcript hints behind slow `git`/`gh`.
 
@@ -119,7 +119,7 @@ No wire types, DTOs, migrations, CLI flags or Swift sources change.
 ## Absent and error states
 
 - **Worker spawn fails**: `Cache.fs_watcher` caches `None`; checkouts poll every 3s; `watch_checkout_paths` returns an error; `watch_transcripts` returns an empty guard. **Native backend startup fails**: the worker reports it through the install error path.
-- **Root cannot be watched**: its `Watch` stays uninstalled; checkout polls; a Task files listener gets `Err`.
+- **Root cannot be watched**: refused while preparing on the caller (Pass 4): a Task files open returns `Err` before any frame; a checkout is not registered and polls. A root deleted between preparation and `add` leaves its `Watch` `Failed`; a Task files listener gets `Err` on its next `reading()`.
 - **`notify` hangs**: `observe-fs` stops; new watches never install and poll; reads and subscriptions keep answering. Already-parked checkouts stop hearing events — the one loss. A stall shows as the queue never draining.
 - **Queue overflow**: one full rescan, then per-path delivery resumes.
 - **Backend `Err` event**: to `Sink::Paths` callbacks, full rescan for transcripts and checkouts, as today.
@@ -149,16 +149,30 @@ Kept: `Fact::Git` / `Fact::CheckoutFiles` 3s edit throttle and quiet parking on 
 - Pass 2 landed in `9ce40f28d` (macOS CI) and `030323312d` (measurements). `observe::` runs in the network sandbox on macOS 15 and 26; all 38 routing tests, formatting, Ruff and actionlint passed. On macOS 26.7.4, two `server_idle.py target/debug/lf --seconds 12` runs recorded zero quiet spawns and store opens, and `quiet` reached 20 threads against the strict `< 20` limit in both (17–19 before the branch). A Git Trace2 probe opened and canceled one `task.get` subscription with 1, 4 and 8 other Task subscriptions open: one `git status --porcelain` per other checkout on open and again on close; quiet baselines ran none. Results under `target/loo-1136-*`; built with `LOOPFLOW_MIGRATION_ORDER="$PWD/target/loo-1136-migration-order.txt"` for base `10f43f1432`.
 - Pass 3 named the watch set `FsWatches` and raised the strict `quiet` and `file_edits` thread limits to `< 21` for `observe-fs`. All 24 `observe::` tests and 38 macOS routing tests passed. Both recorded benchmark runs passed all five phases when checked against the updated budgets. Include the extra `observe-fs` thread in the PR description.
 
-### Concept review of the built watcher (`2206fd8f00`)
+### Concept review at `ef72251844` (`scratch/concept-review.html`, commit `7f6707de0c`)
 
-- **f1 Every open/close re-reads every other checkout** (one FSEvents stream for all roots). Separate outcome; deferred below.
-- **f2 Idle benchmark fails its thread budget.** Addressed in Pass 3.
-- **f3 `Installed` stays true when events stop** (`observe-fs` stuck or panicked, or `notify` swallowed a stream-start failure). Dropped: none observed. Outcome sentence corrected above to say parked checkouts go quiet if `notify` hangs. A fix, if one is needed later: a slow re-read of parked checkouts, or marking every watch uninstalled when `observe-fs` exits.
-- **f4 A failed root is retried, with a restart, on every unrelated registration** (wanted never equals installed). Dropped: failing roots are rare; disappears with f1's per-root streams.
-- **f5 Name the watch set for what it holds.** Addressed in Pass 3.
-- Noted, not acted on: bursts coalesce only while `observe-fs` is busy (no debounce), so a live Desktop reconnect may commit several times; the burst test holds the backend.
+Earlier findings settled: `FsWatches` naming and the `< 21` thread limit are built; f3 (`Installed` stays true when events stop) and f4 (failed root retried on every registration) stay dropped as recorded in the Pass 3 realign — f4 mostly disappears with Pass 4.
+
+- **f1 One stream for every root.** Unchanged; deferred below. Task not filed yet.
+- **f2 An unwatchable Task files root retries every second.** Read from code, not run. The first frame goes out before `observe-fs` tries the install; the `Err` ends the subscription after it; Desktop resets its retry pause on any frame, so it resubscribes every second, and each attempt registers and releases a root (two commits, two re-reads of every open checkout). Before the branch the failure came at open and the pause grew to 30s. In scope: Pass 4.
+- **f3 Checkout holding is counted twice** (`FactSlot.holders` and `Sink::Checkout { holders }`). Deferred into f1's Task, which rewrites the reconciler.
+- **f4 Watch liveness.** Same as the earlier f3; dropped.
+- **Thread limit 21** checked against recorded runs by arithmetic, not rerun (review question 2). Pass 4 reruns the benchmark once.
+
+### Pass 4 (next): refuse unwatchable roots at open
+
+Recommended by review f2 and taken headless; marked for review. Passed over: fixing the retry reset in Desktop (two clients, the restarts remain) and making the caller wait for install (a caller waits on `notify` again).
+
+- `WatchPath::new` returns the `canonicalize` error instead of falling back to the raw path, and on macOS refuses a non-UTF-8 resolved path (the check moves out of `reconcile_watches`). `WatchPaths::root` / `checkout` propagate it.
+- `watch_checkout_paths` returns that error, so a Task files open fails before any frame, as before the branch, with no OS call on the caller. A checkout whose roots cannot be prepared is not registered and keeps the 3s poll; transcripts skip the root.
+- What reaches `observe-fs` as a failure is only a root deleted between preparation and `add`; keep `WatchState::Failed` and its `Err` delivery for that race (collapsing it is optional cleanup, not required).
+- Test: `watch_checkout_paths` on a checkout whose Git dir resolves but whose root cannot be canonicalised (or a missing path) returns `Err` without registering a watch, and `observe-fs` commits nothing.
+- Rerun `scripts/benchmarks/server_idle.py target/debug/lf --seconds 12` once and record the thread counts against the `< 21` limits.
+- Update the `watch_checkout_paths` doc comment and `scratch/questions.md` question 3.
+
+Teaches: whether any remaining `Err`-after-first-frame path exists outside the deletion race.
 
 ## Deferred findings
 
-- **A watch change touches only its own checkout** (review f1, question 1a recommended: file a Task). Measured cost today: one `git status` per other open checkout and a full rescan of each open Task files page on every Task open and close. Takes a direct FSEvents binding on macOS in place of `notify`, one stream per root on one dispatch queue; `Watch`, `Sink`, the queue and `observe-fs` stay, `restarted` and the re-read-all branch go, and stream-start failures become visible (removes f3's swallowed-failure case and f4). First measurement: macOS per-process stream limits at busy-Machine counts. About this Task's size. Passed over: resuming the one stream from its last event ID, which still restarts every root.
+- **A watch change touches only its own checkout** (review f1, question 1a recommended: file a Task; not filed yet). Also takes review f3 at `ef72251844`: derive wanted checkouts from held `FactSlot`s grouped by `checkout_root()`, dropping `acquire_checkouts`, `Sink::Checkout { holders }` and `Hold._checkouts`, and moving `git rev-parse --absolute-git-dir` onto `observe-fs`. Measured cost today: one `git status` per other open checkout and a full rescan of each open Task files page on every Task open and close. Takes a direct FSEvents binding on macOS in place of `notify`, one stream per root on one dispatch queue; `Watch`, `Sink`, the queue and `observe-fs` stay, `restarted` and the re-read-all branch go, and stream-start failures become visible (removes f3's swallowed-failure case and f4). First measurement: macOS per-process stream limits at busy-Machine counts. About this Task's size. Passed over: resuming the one stream from its last event ID, which still restarts every root.
 - `notify` 8.2.0 discards stream-start failures inside `FsEventPathsMut::commit`. A reported per-root failure falls back to polling. A failure `notify` suppresses can leave already parked checkouts without events.

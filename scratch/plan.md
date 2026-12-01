@@ -41,6 +41,14 @@ records the findings that led to Pass 3.
 
 No implementation work. Every part the plan promised is built; findings 2-4 dropped (retry only on a local hello, the held value is the whole `machine.self` record, one extra peer reader). Finding 1 / Q1 a: the two LOO-1138 notes below were posted to LOO-1138's thread on 2026-12-01 so landing can clear scratch.
 
+## Browser WebSocket QA (`f81db046b5`, 2026-12-01)
+
+A private server with a seeded Work store and FIFO `config.yaml` welcomed 72
+loopback WebSocket clients with `machine: null`. Each disconnected abruptly.
+Unix status returned zero clients, and a silent WebSocket closed within the
+seven-second test window. After the FIFO was released, a browser welcome
+carried the Machine ID.
+
 ## Deferred findings
 
 - Stall visibility and load shedding: LOO-1138 (review finding 6). Its thread carries both notes from this branch: a stall now reads as "connected, nothing answers", and `lf server mobile --off` plus every later `--status` hang during a stall because `manage` awaits `save_disabled` on the shared pool (`rust/loopflow/src/server/remote.rs:105`).

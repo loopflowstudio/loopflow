@@ -39,3 +39,8 @@
   message's ending in the log and Claude's bar within a minute, worded
   `unknown at <step>`. Passed over: leave the log at the last step (settle
   message only); the word `stopped`, which claims how the run ended.
+- A conversation opened after a Graph run ended shows nothing of that run
+  (pass 6); Desktop and `lf task status` keep the ending. Passed over: the
+  ending line only; replaying the whole run as before.
+- A killed run's end line carries no duration (`unknown at gate`): its real
+  end time is unknown until recovery writes `ended_at` (deferred).

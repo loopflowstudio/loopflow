@@ -104,3 +104,10 @@ Receipt follow-up:
 27. The QA probe runs an interactive Graph from the Task checkout with the
     Task Graph stopped. Managed Task Graph steps use the headless Worker
     launch kind even under `lf -i task run`.
+
+Concept review of pass 7 (taken headless):
+
+28. Following a receipt up: took (a) titles only in the text receipt; docs say
+    the ID is in `--json` `delivery.sessions[].session` and `lf session list`.
+    Alternative: print a short ID after each title.
+29. Ship after the docs fix: took (a).

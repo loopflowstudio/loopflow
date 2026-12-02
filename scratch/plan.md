@@ -214,6 +214,17 @@ found a launch-window issue.
    interactive step appears before the forecast, and display text escapes
    embedded line breaks and terminal controls.
 
+Concept review of pass 7 (b14e7d8fd9) traced one steer through every
+moment of a run (between steps, starting, headless, interactive, batch, early
+end, launcher death, waiting, done, direct); every receipt matches `scopes()`.
+"No code finding needs another pass." Its one finding, `docs/sessions.md`
+showing an ID for a direct steer and following up with an ID the text receipt
+no longer prints, was fixed in realign: the example shows the quoted title and
+the prose says the ID is in `delivery.sessions[].session` and `lf session
+list`. **Made for review** (question 28): titles only in the text receipt.
+Passed over: a short ID after each title (one copy-paste to `lf session
+steers`, a third longer sentence on every steer).
+
 ## Receipt follow-up verification
 
 PR #2071's first QA matched the running-worker and stopped-Graph receipts
@@ -250,6 +261,12 @@ after `ANALYZE`. The documented-command suite and full CI remain for delivery.
   `scopes()` for every harness, with a test per `HarnessKind`. Filed as
   LOO-1210 under the runtime steer-delivery work (LOO-1156). The receipt
   follows the shared recipient rule when that work changes it.
+
+- **`lf session steers` says "the next time it runs" for a starting
+  worker** while the receipt says "when it starts" (review finding 2).
+  `starting_step` is filled only by `steer_recipients`. Both are true; making
+  them one means reading the step's launcher per recipient in
+  `session_steer_waiter` too. Not worth a Task for a seconds-long window.
 
 ## Operational note
 

@@ -211,7 +211,7 @@ $ lf steer LOO-12 "use the existing retry helper"
 Saved 0199a2f1 · Task conversation "LOO-12 retry helper" is set to wake
 
 $ lf steer session_b129… "hold the 0.3.0 tag until tests pass"
-Saved 0199a304 · session_b129… is set to wake in its terminal
+Saved 0199a304 · "0.3.0 release" is set to wake in its terminal
 
 $ lf steer LOO-15 "check the empty-list case too"
 Saved 0199a318 · Task conversation "LOO-15 empty lists" will read it when you submit your draft
@@ -231,7 +231,9 @@ Session. A Task's run and its conversation are always named, the run first. Othe
 Sessions are named when there are at most two in all, or only one other;
 past that they are counted, such as `3 Sessions: 1 received it, 2 set to wake`. Pass `--json` to read the same
 receipt in `delivery.sentence` and every Session's line in
-`delivery.sessions`. `lf session steers <session>` explains what's holding
+`delivery.sessions`, where `delivery.sessions[].session` holds each reader's
+ID; `lf session list` shows IDs beside titles too. `lf session steers <session>`
+takes that ID and explains what's holding
 up pending steers. With `--json`, the explanation is in `waiting`, which is
 `null` when the Session has no pending steers. A steer the Session is
 picking up still counts as pending until delivery is recorded.

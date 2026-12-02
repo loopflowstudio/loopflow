@@ -818,9 +818,11 @@ Across Machines, memory travels over `refs/loopflow/plan/<machine id>` on
 `origin` and any configured [hub](#seconds-not-a-minute-a-hub)—on **both**
 trackerless and Linear/Asana-connected repositories—without touching `main`,
 your working tree, or your tracker. On a Linear- or Asana-connected repository,
-only memory entries and their Wave/Task bindings travel on that Git ref (Tasks,
+only memory entries and Wave registrations travel on that Git ref (Tasks,
 Projects, and comments stay in the tracker; a connected repository with no
-memory writes no plan ref).
+memory writes no plan ref). A Wave keeps one ID across Machines; when two
+Machines registered the same Wave separately, its notes wait as a pending match
+until someone confirms the pair once.
 
 - **Immediate visibility and sync:** saves push in the background (up to five
   seconds on the CLI). On a fresh clone, the first `lf memory list` or

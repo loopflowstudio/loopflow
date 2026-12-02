@@ -44,8 +44,8 @@ When `lf` applies a new SQLite schema migration, the new row in `schema_migratio
   - Delete `ledger_has_reader_floor` (`:1026-1032`).
   - Tests (`:3637-3692`): delete `every_new_migration_repeats_the_ledgers_newest_reader_floor` and `a_ledger_with_no_recorded_floor_stays_without_one`.
     - *Choice made for review:* replace them with one focused test (`new_migrations_leave_reader_floor_null`) that seeds historical non-null `reader_floor` values, applies a new migration, and asserts the new row's `reader_floor` is `NULL` while historical rows stay untouched (keeping `reader_floors` inline or local to that test). Passed over deleting all `reader_floor` assertions entirely so the removal of carry-forward stays verified.
-- **`rust/loopflow-storage/src/MIGRATIONS.md` (`:194-197`)**
-  - Replace the two-sentence paragraph (which documents the carry-forward write and `Task f5981e`) with:
+- **`rust/loopflow-storage/src/MIGRATIONS.md` (`:194`)** *(written on branch)*
+  - Replaced the two-sentence paragraph (which documented the carry-forward write and `Task f5981e`) with:
     `` `schema_migrations.reader_floor` is shipped history this build never reads or writes. ``
 - **`.lf/wave/infrastructure/MEMORY.md` (`:697-698`)**
   - Remove/update the stale present-tense sentence `Released builds still read reader_floor, so new rows carry the newest one (f5981e removes).` so Wave memory matches reality.
@@ -106,11 +106,15 @@ Once the date/`stable` gate clears:
    ```
    Expected: exits 0.
 
+### Docs written
+
+- `rust/loopflow-storage/src/MIGRATIONS.md` (updated line 194; no user-facing CLI/README/guide docs mention `reader_floor`)
+
 ### Passes
 
 One pass, after the release-window block is lifted:
 
-1. Delete `carry_reader_floor`, `ledger_has_reader_floor`, and the call in `insert_applied_migration`; replace the two carry-forward tests with `new_migrations_leave_reader_floor_null`; update `MIGRATIONS.md` and `.lf/wave/infrastructure/MEMORY.md`; run the acceptance checks above.
+1. Delete `carry_reader_floor`, `ledger_has_reader_floor`, and the call in `insert_applied_migration`; replace the two carry-forward tests with `new_migrations_leave_reader_floor_null`; update `.lf/wave/infrastructure/MEMORY.md` (`rust/loopflow-storage/src/MIGRATIONS.md` is already updated on this branch); run the acceptance checks above.
 
 ### Done when
 

@@ -191,10 +191,7 @@ the newer columns. Runtime SQL names its columns — `check_migrations.py` rejec
 positional `INSERT ... VALUES` and `SELECT *` outside tests — and JSON persisted
 in the store tolerates fields it does not know.
 
-`schema_migrations.reader_floor` is shipped history this build never reads. Each
-new row repeats the ledger's newest floor, because builds released before its
-deletion check every row past their own head and refuse one with none; Task
-f5981e removes the write 30 days after that release.
+`schema_migrations.reader_floor` is shipped history this build never reads or writes.
 
 ## What the check enforces
 

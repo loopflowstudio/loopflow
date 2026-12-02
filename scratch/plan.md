@@ -36,12 +36,9 @@ Machine (folded from LOO-1074).
 - `cochange.py` identifies a landing by first-parent history and counts it when
   the diff touches Rust under the selected path. This includes Manabot's merge
   commits and direct landings without a PR number in the title.
-- **Linux: one rental, cold arm observed; reflink arm best effort.** Passed
-  over: acquiring a second real-kernel box for btrfs/XFS. Rentals are
-  containers on overlay storage; the brief asks for a check on a rented
-  Machine, not both filesystems. Try a loopback btrfs on the rental; if the
-  container refuses, write "reflink arm not run: no Linux Machine in use has
-  one" in the PR. Recorded as question 1 in `scratch/questions.md`.
+- Use one rented Linux Machine. Check whether its filesystem supports
+  reflinks, then try loopback btrfs if needed. Recorded as question 1 in
+  `scratch/questions.md`.
 - **Single `seed` dict on `status --json`**, and the redundant `"target"` key
   stays in the `.loopflow-seed` file: Manabot's `bench_card_rebuild.py`
   (MTG-587 branch) reads `managym/target/.loopflow-seed` directly and
@@ -54,18 +51,24 @@ Pass 1 complete in `60a0d78d`, `3056a82c`, `5f7ea4ba` and `a4ff14ea`. Five focus
 
 ### Pass 2 — Linux check (LOO-1074)
 
-Rent one Machine (`lf machine ondemand rent modal --hours 1 --max-usd 1`;
-see `.lf/qa/rented-machines.md`), probe `df -T` and
-`cp -a --reflink=always`, run install → build `lf` in source checkout →
-sibling worktree → `status` → `cargo build -v -p loopflow --bin lf`. Capture
-both build streams, check the exit status, and count `Compiling` lines in the
-log. Expect on overlay/ext4 `seed     none`, no leftover
-`target/` or `debug.seeding`, clean cold build. Fix only what is seen; two
-suspects from reading `scripts/build_cache.py:501-511`: `ps` missing on
-minimal images (crashes `status` when a daemon runs) and unresolved
-`wrapper` vs `/proc/<pid>/exe` under a symlinked `$HOME`. End the rental with
-`lf machine end <name>`. If the rental stalls, Pass 1 ships without it and
-the Linux check becomes its own Task.
+On 2026-12-02, Modal Linux x86_64 built `5e9ce5bf3` with Cargo 1.100.0.
+`df -T` reported filesystem `none`, type `overlay`, mount `/` for both
+worktrees. `cp -a --reflink=always` failed with `Operation not supported`.
+The Linux reflink case remains unverified because the sandbox's
+`no new privileges` flag blocked the sudo required to mount loopback btrfs.
+
+- `build_cache.py install` exited 0, installed sccache 0.19.0 at pin
+  `ca81ec2a`, and copied the branch's exact hook script.
+- `git worktree add --detach` left `target/` and `target/debug.seeding`
+  absent. Both status commands exited 0. Text showed `seed     none` and
+  JSON showed `"seed": null`.
+- `cargo build -v -p loopflow --bin lf` exited 0 in both worktrees. The
+  combined stdout and stderr logs contained 254 `Compiling` lines each.
+  Cargo took 2m 26s in the source and 1m 11s in the sibling. Afterward
+  sibling status still showed `seed     none`, with 2 of 2 roots loaded,
+  256 Rust cache hits, and 1 miss.
+- `lf machine end modal-1` returned the rental at 20:25:46 UTC. Its final
+  cost ceiling estimate was $0.113692.
 
 ## Deferred findings
 

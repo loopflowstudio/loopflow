@@ -36,9 +36,10 @@ Machine (folded from LOO-1074).
 - `cochange.py` identifies a landing by first-parent history and counts it when
   the diff touches Rust under the selected path. This includes Manabot's merge
   commits and direct landings without a PR number in the title.
-- Use one rented Linux Machine. Check whether its filesystem supports
-  reflinks, then try loopback btrfs if needed. Recorded as question 1 in
-  `scratch/questions.md`.
+- One rented Linux Machine; the Linux check closes at "cold start observed,
+  reflink not run" rather than finding a btrfs box (question 1 in
+  `scratch/questions.md`; the alternative is a second Linux rental with a
+  copy-on-write volume).
 - **Single `seed` dict on `status --json`**, and the redundant `"target"` key
   stays in the `.loopflow-seed` file: Manabot's `bench_card_rebuild.py`
   (MTG-587 branch) reads `managym/target/.loopflow-seed` directly and
@@ -70,7 +71,31 @@ The Linux reflink case remains unverified because the sandbox's
 - `lf machine end modal-1` returned the rental at 20:25:46 UTC. Its final
   cost ceiling estimate was $0.113692.
 
+## Review targets
+
+Pass 3 — co-change naming (concept review at `6f8435856c`, finding 3):
+
+- `cochange.py` output says `rust_landings` and `landings`, not `rust_prs`
+  and `prs`; `scripts/benchmarks/crate-rebuild/README.md` and
+  `python/tests/test_crate_test_loop.py` use the new keys. No Manabot script
+  reads them.
+
+Settled from the same review: finding 2 (Linux warm start comes from sccache,
+not the seed) is closed in `scripts/testing.md` by a sentence under "New
+worktrees start warm"; the reflink arm stays as cold-fallback code and the
+Linux check closes at "cold start observed, reflink not run" (question 1).
+
 ## Deferred findings
+
+- `lf wt prune --builds` does not see nested Cargo targets
+  (`rust/loopflow-execution/src/git/build_cleanup.rs` `ROOTS` lists the
+  literal root `target`). After this branch every new Manabot worktree gets a
+  `managym/target` that pruning never offers (10 of 95 Manabot worktrees on
+  this Machine, 5.6 GiB measured for one). Review recommends its own Task:
+  `prune_builds` finds Cargo targets the way the seeder does (tracked
+  `Cargo.lock` → sibling `target`, root when none) and keeps the fixed list
+  for non-Cargo directories. Rust in shipped `lf` with a release behind it.
+  Porting the seeder into `lf` was passed over as much larger.
 
 - Sparse-checkout guard in `_seed_target` (`target.parent` missing → 
   `FileNotFoundError`). Neither repository sets `core.sparseCheckout`; the

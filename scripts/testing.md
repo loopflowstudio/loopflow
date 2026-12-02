@@ -375,6 +375,8 @@ siblings whose build records are as new as any tracked file in the checkout.
 Otherwise Cargo could treat a sibling's workspace code as fresh. Each worktree
 builds its own top-level binaries and keeps its own incremental state. If no
 source qualifies or the filesystem lacks copy-on-write clones, Cargo builds cold.
+Linux rentals so far (overlay) and CI's ext4 have no such clones: `status`
+shows `seed     none` and sccache carries the first build.
 
 In the [measured builds](benchmarks/crate-rebuild/results/loo-922.html), Cargo
 reused registry crates, build scripts and proc macros. Two seeded builds compiled

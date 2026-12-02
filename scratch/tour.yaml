@@ -1,4 +1,4 @@
-at: 917b801facca01ad3b993fd9159df9df393e53cc
+at: ffdbeb2ab6026502464103cf823d03060d4df8ad
 first:
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
@@ -13,7 +13,11 @@ first:
   - path: rust/loopflow-storage/src/sqlite/repositories.rs
     why: Share repository eligibility across polling and Memory reads
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs
-    why: Share the attempt window across CLI and server processes
+    why: Bound the shared exchange before first reads and launches
+  - path: rust/loopflow/src/bin/lf.rs
+    why: Check the carrier before binding a direct Session
+  - path: rust/loopflow-execution/src/ops/human_session.rs
+    why: Check the executing checkout before opening a fresh thread
   - path: rust/loopflow-execution/src/ops/plan_git.rs
     why: Fetch missed peer edits during the next save
   - path: rust/loopflow/src/lf/commands/memory.rs
@@ -23,13 +27,13 @@ first:
   - path: swift/LoopflowMac/Views/WorkMemoryView.swift
     why: Curate notes and see repository delivery gaps
   - path: rust/loopflow-execution/src/context_block.rs
-    why: Load current goals and fit notices into hooks
+    why: Read local context and report carrier gaps
   - path: rust/loopflow-execution/src/session_record.rs
     why: Retain emitted hook bytes and entry provenance
   - path: rust/loopflow/tests/context_block_tests.rs
-    why: Replay the stale warning and catch-up on save
+    why: Verify failure, partial import and catch-up notices
   - path: rust/loopflow/tests/context_launch_tests.rs
-    why: Replay compaction across Wave rename and name reuse
+    why: Verify first-launch discovery, offline launch and refreshed Wave context
   - path: rust/loopflow/tests/work/local_planning.rs
     why: Discover first notes and converge competing offline changes
   - path: rust/loopflow/src/server/service.rs

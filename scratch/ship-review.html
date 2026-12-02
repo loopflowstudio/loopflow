@@ -849,275 +849,234 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>LOO-1183 Task steer receipts</h1>
 
-<p>When you steer a Task with a worker running, the receipt names the worker and the Task conversation. On LOO-1145, the step received the steer within seconds, but the installed CLI named only the Task conversation. The operator copied the direction into the plan by hand. <a href="https://github.com/loopflowstudio/loopflow/pull/2071">PR #2071</a></p>
+<p>On LOO-1145 the running step read the steer within seconds. The installed CLI named only the Task conversation, so the operator copied the direction into the plan by hand. The receipt now puts the run first and names it by title. <a href="https://github.com/loopflowstudio/loopflow/pull/2071">PR #2071</a></p>
 
 <h2>What was built</h2>
 
-<p>QA ran the branch CLI against an isolated Machine and a stand-in Claude. The excerpts below use the receipt IDs and titles from that run.</p>
+<p>The isolated CLI walkthrough used a private Machine and a stand-in Claude. This excerpt is from the running step check, with the saved ID shortened.</p>
 
 <pre>$ lf steer c5055a "keep the retry budget at 3"
 Saved cd11640a-… · running implement step "c5055a implement" will read it after a tool call or on its next turn · Task conversation "c5055a Retry budget stays at three" will read it after a tool call or on its next turn</pre>
 
+<p>The first ship review sent the work back for three fixes. The follow-up held Claude at <code>--version</code> with the Session already recorded. The receipt named that worker once and put its ID first in JSON. A separate interactive Graph in the Task checkout showed the live step before the pending worker forecast. A renamed Session with embedded controls and quotes rendered on one line in text and JSON. These excerpts are from the rerun after the process check was shared. <a href="qa.html">QA transcripts</a></p>
+
 <table>
-<thead><tr><th>Task state</th><th>Receipt excerpt</th></tr></thead>
+<thead><tr><th>Moment</th><th>Receipt excerpt</th></tr></thead>
 <tbody>
-<tr><td>Worker, conversation, and two chats</td><td><code>running implement step "…" … · Task conversation "…" … · 2 other Sessions: 2 will read it after a tool call or on their next turn</code></td></tr>
-<tr><td>Graph interrupted</td><td><code>the live Graph's next step reads it when c5055a runs</code></td></tr>
-<tr><td>Waiting at an interactive step</td><td><code>the qa Graph's next step reads it when 3fda54 runs</code></td></tr>
-<tr><td>Paused</td><td><code>the live Graph's next step reads it when c5055a is unpaused and runs</code></td></tr>
-<tr><td>Between steps, before a Session exists</td><td><code>the code Graph's next step reads it when it starts</code> (focused test)</td></tr>
-<tr><td>Unstarted, no Graph row</td><td><code>nothing reads it until c5055a runs</code></td></tr>
-<tr><td>Abandoned, no readers</td><td><code>2df04f is finished</code></td></tr>
+<tr><td>Worker starting</td><td><code>starting implement step "fabfa3 implement" will read it when it starts</code></td></tr>
+<tr><td>Interactive step live, future worker still due a copy</td><td><code>running implement step "fabfa3 implement" will read it … · the live Graph's next step reads it when it starts · Task conversation "…" …</code></td></tr>
+<tr><td>Graph stopped</td><td><code>the live Graph's next step reads it when fabfa3 runs</code></td></tr>
+<tr><td>Task paused</td><td><code>the live Graph's next step reads it when fabfa3 is unpaused and runs</code></td></tr>
+<tr><td>Worker, conversation and two other chats</td><td><code>running implement step "fabfa3 implement" will read it … · Task conversation "…" will read it … · 2 other Sessions: 2 will read it after a tool call or on their next turn</code></td></tr>
 </tbody>
 </table>
 
-<p>The real PostToolUse hook returned the steers QA sent while the Graph was stopped and the steer whose receipt named the running step. QA also read the JSON receipt and exercised a paused Task with the server stopped. The healthy between-steps window and a live batch outside a Graph have focused test coverage. The walkthrough reached neither live. <a href="qa.html">QA transcripts</a></p>
+<p>The original run's PostToolUse hook returned steers saved while its Graph was stopped and a steer whose receipt named the running step. The rerun reported zero pending after the hook. Its transcript omits the last steer ID. The gap before a Session exists and live batches outside a Graph have focused test coverage. Live walkthroughs did not reach those two cases.</p>
 
-<p><strong>How to try it</strong> Run <code>lf steer LOO-12 "keep the retry budget at 3"</code> against a disposable Task with a Graph step in progress.</p>
+<p><strong>How to try it</strong> In a disposable Task checkout with a Graph step in progress, run <code>lf steer "$(lf task status --json | jq -er .task.identifier)" "keep the retry budget at 3"</code>.</p>
 
 <h2>How it works</h2>
 
-<h3>Storage reads the same rule that delivers the steer</h3>
+<p>Storage follows the current Graph step through its capture to the worker's Session. During startup the stored launcher identity provides the liveness check. The candidate must also pass the steer applicability query or already have a delivery record.</p>
 
-<p>Once a worker reads a shared steer, a later worker starts past it. An interactive reader leaves the worker its own copy. The applicability query and the forecast query share the same SQL predicate.</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:505-517</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -505,17 +506,13 @@ fn scopes(filter: &amp;str) -&gt; String {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="505" data-line="506"><td class="lf-ln lf-ln-old">505</td><td class="lf-ln lf-ln-new">506</td><td class="lf-sign"> </td><td>        AND NOT EXISTS(SELECT 1 FROM steers newer WHERE newer.source=p.source AND newer.seq&gt;p.seq)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="506" data-line="507"><td class="lf-ln lf-ln-old">506</td><td class="lf-ln lf-ln-new">507</td><td class="lf-sign"> </td><td>        -- A Task update (`update:&lt;writer Session or -&gt;:&lt;key&gt;`) is for the</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="507" data-line="508"><td class="lf-ln lf-ln-old">507</td><td class="lf-ln lf-ln-new">508</td><td class="lf-sign"> </td><td>        -- Task&#39;s interactive conversations, never the Session that caused it.</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="508"><td class="lf-ln lf-ln-old">508</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        AND (p.source NOT LIKE &#39;update:%&#39; AND p.source NOT LIKE &#39;notice:%&#39;</td></tr>
-<tr class="lf-add lf-code-row" data-line="509"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">509</td><td class="lf-sign">+</td><td>        AND ({SHARED_SOURCE}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="509" data-line="510"><td class="lf-ln lf-ln-old">509</td><td class="lf-ln lf-ln-new">510</td><td class="lf-sign"> </td><td>         OR ((SELECT interactive FROM agent_sessions WHERE id=?1)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="510" data-line="511"><td class="lf-ln lf-ln-old">510</td><td class="lf-ln lf-ln-new">511</td><td class="lf-sign"> </td><td>             AND p.source NOT LIKE &#39;update:&#39;||?1||&#39;:%&#39;))</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="511"><td class="lf-ln lf-ln-old">511</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        -- A shared steer saved before this Session started and already read</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="512"><td class="lf-ln lf-ln-old">512</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        -- by another Session of its kind was read there; a later Session</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="513"><td class="lf-ln lf-ln-old">513</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        -- starts past it. A Task conversation&#39;s reading leaves the next</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="514"><td class="lf-ln lf-ln-old">514</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        -- worker its own copy, and a worker&#39;s leaves the conversation one.</td></tr>
-<tr class="lf-add lf-code-row" data-line="512"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">512</td><td class="lf-sign">+</td><td>        -- A steer saved before this Session started and already read by</td></tr>
-<tr class="lf-add lf-code-row" data-line="513"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">513</td><td class="lf-sign">+</td><td>        -- another Session of its kind was read there (`read_by_kind!`).</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="515" data-line="514"><td class="lf-ln lf-ln-old">515</td><td class="lf-ln lf-ln-new">514</td><td class="lf-sign"> </td><td>        AND (p.session_id=?1 OR p.created_at&gt;=(SELECT created_at FROM agent_sessions WHERE id=?1)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="516"><td class="lf-ln lf-ln-old">516</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>         OR NOT EXISTS(SELECT 1 FROM steer_delivered d JOIN agent_sessions o ON o.id=d.session_id</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="517"><td class="lf-ln lf-ln-old">517</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            WHERE d.steer_id=p.id AND d.session_id!=?1 AND d.delivered_at IS NOT NULL</td></tr>
-<tr class="lf-add lf-code-row" data-line="515"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">515</td><td class="lf-sign">+</td><td>         OR NOT {READ_BY_ITS_KIND})</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Applicability checks whether another Session of this reader's kind has read the steer.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="519" data-line="516"><td class="lf-ln lf-ln-old">519</td><td class="lf-ln lf-ln-new">516</td><td class="lf-sign"> </td><td>        )&quot;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="520" data-line="517"><td class="lf-ln lf-ln-old">520</td><td class="lf-ln lf-ln-new">517</td><td class="lf-sign"> </td><td>        super::task_work::counts_for_task(&quot;s&quot;))</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:743-774</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -678,46 +740,70 @@ impl SqliteStore {</td></tr>
+<tr class="lf-add lf-code-row" data-line="743"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">743</td><td class="lf-sign">+</td><td>    pub fn steer_recipients(&amp;self, steer: &amp;SteerId) -&gt; StoreResult&lt;SteerRecipients&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="685" data-line="744"><td class="lf-ln lf-ln-old">685</td><td class="lf-ln lf-ln-new">744</td><td class="lf-sign"> </td><td>        let mut conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="686" data-line="745"><td class="lf-ln lf-ln-old">686</td><td class="lf-ln lf-ln-new">745</td><td class="lf-sign"> </td><td>        let read = conn.savepoint()?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="746"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">746</td><td class="lf-sign">+</td><td>        // A step&#39;s capture can be saved before its AgentProcess is attached.</td></tr>
+<tr class="lf-add lf-code-row" data-line="747"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">747</td><td class="lf-sign">+</td><td>        // Read the latest step and its Session through their indexed owners.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="687" data-line="748"><td class="lf-ln lf-ln-old">687</td><td class="lf-ln lf-ln-new">748</td><td class="lf-sign"> </td><td>        let sessions = read.prepare_cached(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="688" data-line="749"><td class="lf-ln lf-ln-old">688</td><td class="lf-ln lf-ln-new">749</td><td class="lf-sign"> </td><td>            &quot;WITH saved AS MATERIALIZED (</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="689" data-line="750"><td class="lf-ln lf-ln-old">689</td><td class="lf-ln lf-ln-new">750</td><td class="lf-sign"> </td><td>                 SELECT session_id, task_id FROM steers WHERE id=?1</td></tr>
+<tr class="lf-add lf-code-row" data-line="751"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">751</td><td class="lf-sign">+</td><td>             ), starting_workers AS MATERIALIZED (</td></tr>
+<tr class="lf-add lf-code-row" data-line="752"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">752</td><td class="lf-sign">+</td><td>                 SELECT s.id,gs.pid,gs.os_started_at</td></tr>
+<tr class="lf-add lf-code-row" data-line="753"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">753</td><td class="lf-sign">+</td><td>                 FROM saved p</td></tr>
+<tr class="lf-add lf-code-row" data-line="754"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">754</td><td class="lf-sign">+</td><td>                 CROSS JOIN graph_processes g INDEXED BY graph_processes_unended ON g.task_id=p.task_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="755"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">755</td><td class="lf-sign">+</td><td>                 CROSS JOIN graph_process_steps gs ON gs.seq=(</td></tr>
+<tr class="lf-add lf-code-row" data-line="756"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">756</td><td class="lf-sign">+</td><td>                     SELECT MAX(seq) FROM graph_process_steps WHERE graph_lf_process_id=g.lf_process_id)</td></tr>
+<tr class="lf-add lf-code-row" data-line="757"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">757</td><td class="lf-sign">+</td><td>                 CROSS JOIN session_events c ON c.lf_process_id=gs.lf_process_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="758"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">758</td><td class="lf-sign">+</td><td>                 CROSS JOIN agent_sessions s ON s.id=c.session_id AND s.current_capture=c.seq</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The capture must still be current for this Session.</td></tr>
+<tr class="lf-add lf-code-row" data-line="759"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">759</td><td class="lf-sign">+</td><td>                 WHERE g.ended_at IS NULL AND gs.ended_at IS NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="760"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">760</td><td class="lf-sign">+</td><td>                   AND gs.pid IS NOT NULL AND gs.os_started_at IS NOT NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="761"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">761</td><td class="lf-sign">+</td><td>                   AND s.interactive=0 AND s.completed_at IS NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="762"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">762</td><td class="lf-sign">+</td><td>                   AND s.agent_pid IS NULL AND s.agent_ended_at IS NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="763"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">763</td><td class="lf-sign">+</td><td>             ), candidates(id) AS (</td></tr>
+<tr class="lf-add lf-code-row" data-line="764"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">764</td><td class="lf-sign">+</td><td>                 SELECT s.id FROM saved p JOIN agent_sessions s INDEXED BY agent_sessions_unended_agent</td></tr>
+<tr class="lf-add lf-code-row" data-line="765"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">765</td><td class="lf-sign">+</td><td>                   ON p.session_id IS NULL AND s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="766"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">766</td><td class="lf-sign">+</td><td>                 UNION SELECT COALESCE(p.session_id,t.session_id) FROM saved p</td></tr>
+<tr class="lf-add lf-code-row" data-line="767"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">767</td><td class="lf-sign">+</td><td>                   LEFT JOIN task_primary_sessions t ON p.task_id=t.task_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="768"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">768</td><td class="lf-sign">+</td><td>                 UNION SELECT session_id FROM steer_delivered WHERE steer_id=?1</td></tr>
+<tr class="lf-add lf-code-row" data-line="769"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">769</td><td class="lf-sign">+</td><td>                 UNION SELECT id FROM starting_workers</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The candidate list includes a worker whose provider has yet to attach.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="690" data-line="770"><td class="lf-ln lf-ln-old">690</td><td class="lf-ln lf-ln-new">770</td><td class="lf-sign"> </td><td>             )</td></tr>
+<tr class="lf-add lf-code-row" data-line="771"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">771</td><td class="lf-sign">+</td><td>             SELECT candidate.id,w.pid,w.os_started_at FROM candidates candidate</td></tr>
+<tr class="lf-add lf-code-row" data-line="772"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">772</td><td class="lf-sign">+</td><td>             LEFT JOIN starting_workers w ON w.id=candidate.id</td></tr>
+<tr class="lf-add lf-code-row" data-line="773"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">773</td><td class="lf-sign">+</td><td>             WHERE candidate.id IS NOT NULL ORDER BY candidate.id&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="697" data-line="774"><td class="lf-ln lf-ln-old">697</td><td class="lf-ln lf-ln-new">774</td><td class="lf-sign"> </td><td>        )?</td></tr>
 </tbody></table></div></div>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:753-776</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -703,7 +750,30 @@ impl SqliteStore {</td></tr>
-<tr class="lf-add lf-code-row" data-line="753"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">753</td><td class="lf-sign">+</td><td>        // A Task steer no worker has read waits for the Task&#39;s next worker,</td></tr>
-<tr class="lf-add lf-code-row" data-line="754"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">754</td><td class="lf-sign">+</td><td>        // by the copy rule `scopes` applies, unless its Graph has ended.</td></tr>
-<tr class="lf-add lf-code-row" data-line="755"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">755</td><td class="lf-sign">+</td><td>        let task = read</td></tr>
-<tr class="lf-add lf-code-row" data-line="756"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">756</td><td class="lf-sign">+</td><td>            .prepare_cached(&amp;format!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="757"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">757</td><td class="lf-sign">+</td><td>                &quot;SELECT p.task_id, CASE WHEN {SHARED_SOURCE} AND g.step!=&#39;end&#39;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">An unfinished Graph can supply a forecast for a shared steer while the workers' copy remains unread.</td></tr>
-<tr class="lf-add lf-code-row" data-line="758"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">758</td><td class="lf-sign">+</td><td>                   AND NOT {READ_BY_A_WORKER}</td></tr>
-<tr class="lf-add lf-code-row" data-line="759"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">759</td><td class="lf-sign">+</td><td>                   THEN json_extract(g.graph,&#39;$.name&#39;) END</td></tr>
-<tr class="lf-add lf-code-row" data-line="760"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">760</td><td class="lf-sign">+</td><td>                 FROM steers p LEFT JOIN task_graphs g ON g.task_id=p.task_id</td></tr>
-<tr class="lf-add lf-code-row" data-line="761"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">761</td><td class="lf-sign">+</td><td>                 WHERE p.id=?1 AND p.task_id IS NOT NULL&quot;</td></tr>
-<tr class="lf-add lf-code-row" data-line="762"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">762</td><td class="lf-sign">+</td><td>            ))?</td></tr>
-<tr class="lf-add lf-code-row" data-line="763"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">763</td><td class="lf-sign">+</td><td>            .query_row([steer], |row| {</td></tr>
-<tr class="lf-add lf-code-row" data-line="764"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">764</td><td class="lf-sign">+</td><td>                Ok((TaskId::from_raw(row.get::&lt;_, String&gt;(0)?), row.get(1)?))</td></tr>
-<tr class="lf-add lf-code-row" data-line="765"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">765</td><td class="lf-sign">+</td><td>            })</td></tr>
-<tr class="lf-add lf-code-row" data-line="766"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">766</td><td class="lf-sign">+</td><td>            .optional()?</td></tr>
-<tr class="lf-add lf-code-row" data-line="767"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">767</td><td class="lf-sign">+</td><td>            .map(|(id, next_graph)| {</td></tr>
-<tr class="lf-add lf-code-row" data-line="768"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">768</td><td class="lf-sign">+</td><td>                Ok::&lt;_, StoreError&gt;(SteerTask {</td></tr>
-<tr class="lf-add lf-code-row" data-line="769"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">769</td><td class="lf-sign">+</td><td>                    identifier: super::children::short_task_id(&amp;read, &amp;id)?</td></tr>
-<tr class="lf-add lf-code-row" data-line="770"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">770</td><td class="lf-sign">+</td><td>                        .ok_or(StoreError::NotFound)?,</td></tr>
-<tr class="lf-add lf-code-row" data-line="771"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">771</td><td class="lf-sign">+</td><td>                    state: super::durable::task_state_in(&amp;read, &amp;id)?,</td></tr>
-<tr class="lf-add lf-code-row" data-line="772"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">772</td><td class="lf-sign">+</td><td>                    next_graph,</td></tr>
-<tr class="lf-add lf-code-row" data-line="773"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">773</td><td class="lf-sign">+</td><td>                })</td></tr>
-<tr class="lf-add lf-code-row" data-line="774"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">774</td><td class="lf-sign">+</td><td>            })</td></tr>
-<tr class="lf-add lf-code-row" data-line="775"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">775</td><td class="lf-sign">+</td><td>            .transpose()?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="776"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">776</td><td class="lf-sign">+</td><td>        Ok(SteerRecipients { readers, task })</td></tr>
+<p>The Task forecast uses the same copy rule as delivery. An interactive reader leaves the next worker a copy. Once a worker stamps delivery, a later worker starts past that steer.</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:570-590</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -553,46 +552,109 @@ fn unread() -&gt; String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="570"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">570</td><td class="lf-sign">+</td><td>macro_rules! read_by_kind {</td></tr>
+<tr class="lf-add lf-code-row" data-line="571"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">571</td><td class="lf-sign">+</td><td>    ($kind:literal $(, $and:literal)?) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="572"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">572</td><td class="lf-sign">+</td><td>        concat!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="573"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">573</td><td class="lf-sign">+</td><td>            &quot;EXISTS(SELECT 1 FROM steer_delivered d JOIN agent_sessions o ON o.id=d.session_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="574"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">574</td><td class="lf-sign">+</td><td>            WHERE d.steer_id=p.id AND d.delivered_at IS NOT NULL AND o.interactive=&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="575"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">575</td><td class="lf-sign">+</td><td>            $kind,</td></tr>
+<tr class="lf-add lf-code-row" data-line="576"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">576</td><td class="lf-sign">+</td><td>            $(&quot; AND &quot;, $and,)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="577"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">577</td><td class="lf-sign">+</td><td>            &quot;)&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="578"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">578</td><td class="lf-sign">+</td><td>        )</td></tr>
+<tr class="lf-add lf-code-row" data-line="579"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">579</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="580"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">580</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="581"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">581</td><td class="lf-sign">+</td><td>/// The steer is shared: not a Task update or notice, which only the Task&#39;s</td></tr>
+<tr class="lf-add lf-code-row" data-line="582"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">582</td><td class="lf-sign">+</td><td>/// interactive conversations read.</td></tr>
+<tr class="lf-add lf-code-row" data-line="583"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">583</td><td class="lf-sign">+</td><td>const SHARED_SOURCE: &amp;str = &quot;(p.source NOT LIKE &#39;update:%&#39; AND p.source NOT LIKE &#39;notice:%&#39;)&quot;;</td></tr>
+<tr class="lf-add lf-code-row" data-line="584"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">584</td><td class="lf-sign">+</td><td>/// Another Session of `?1`&#39;s kind has read the steer.</td></tr>
+<tr class="lf-add lf-code-row" data-line="585"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">585</td><td class="lf-sign">+</td><td>const READ_BY_ITS_KIND: &amp;str = read_by_kind!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="586"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">586</td><td class="lf-sign">+</td><td>    &quot;(SELECT interactive FROM agent_sessions WHERE id=?1)&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="587"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">587</td><td class="lf-sign">+</td><td>    &quot;d.session_id!=?1&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="588"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">588</td><td class="lf-sign">+</td><td>);</td></tr>
+<tr class="lf-add lf-code-row" data-line="589"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">589</td><td class="lf-sign">+</td><td>/// A worker has read the steer, so the Task&#39;s next worker starts past it.</td></tr>
+<tr class="lf-add lf-code-row" data-line="590"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">590</td><td class="lf-sign">+</td><td>const READ_BY_A_WORKER: &amp;str = read_by_kind!(&quot;0&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="570" data-line="597"><td class="lf-ln lf-ln-old">570</td><td class="lf-ln lf-ln-new">597</td><td class="lf-sign"> </td><td>    LEFT JOIN steer_delivered d ON d.session_id=?1 AND d.steer_id=a.id&quot;;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="571" data-line="598"><td class="lf-ln lf-ln-old">571</td><td class="lf-ln lf-ln-new">598</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="572"><td class="lf-ln lf-ln-old">572</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn finished_batch() -&gt; String {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="573" data-line="600"><td class="lf-ln lf-ln-old">573</td><td class="lf-ln lf-ln-new">600</td><td class="lf-sign"> </td><td>    format!(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="574"><td class="lf-ln lf-ln-old">574</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        &quot;(s.interactive=0 AND (s.completed_at IS NOT NULL OR s.agent_ended_at IS NOT NULL)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="575"><td class="lf-ln lf-ln-old">575</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>           AND {} IS NULL)&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="576"><td class="lf-ln lf-ln-old">576</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        super::sessions::SESSION_GRAPH</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="577" data-line="606"><td class="lf-ln lf-ln-old">577</td><td class="lf-ln lf-ln-new">606</td><td class="lf-sign"> </td><td>    )</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="578" data-line="607"><td class="lf-ln lf-ln-old">578</td><td class="lf-ln lf-ln-new">607</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="579" data-line="608"><td class="lf-ln lf-ln-old">579</td><td class="lf-ln lf-ln-new">608</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="580" data-line="609"><td class="lf-ln lf-ln-old">580</td><td class="lf-ln lf-ln-new">609</td><td class="lf-sign"> </td><td>fn read_recipient(row: &amp;rusqlite::Row&lt;&#39;_&gt;) -&gt; rusqlite::Result&lt;SteerRecipient&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="581" data-line="612"><td class="lf-ln lf-ln-old">581</td><td class="lf-ln lf-ln-new">612</td><td class="lf-sign"> </td><td>    Ok(SteerRecipient {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="582"><td class="lf-ln lf-ln-old">582</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        session: row.get(0)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="583"><td class="lf-ln lf-ln-old">583</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        interactive: row.get(1)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="584"><td class="lf-ln lf-ln-old">584</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        identity: row.get::&lt;_, Option&lt;u32&gt;&gt;(2)?.zip(row.get(3)?),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="585"><td class="lf-ln lf-ln-old">585</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        start_failure: row.get(4)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="586"><td class="lf-ln lf-ln-old">586</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        chat: row.get(5)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="587"><td class="lf-ln lf-ln-old">587</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        idle: row.get(6)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="588"><td class="lf-ln lf-ln-old">588</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        named: row.get(7)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="589"><td class="lf-ln lf-ln-old">589</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        claimed: row.get(8)?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="590"><td class="lf-ln lf-ln-old">590</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        delivered: row.get(9)?,</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:634-655</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -553,46 +552,109 @@ fn unread() -&gt; String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="634"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">634</td><td class="lf-sign">+</td><td>/// A Task&#39;s next worker gets its own copy until a worker reads the steer.</td></tr>
+<tr class="lf-add lf-code-row" data-line="635"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">635</td><td class="lf-sign">+</td><td>fn steer_task(conn: &amp;Connection, steer: &amp;SteerId) -&gt; StoreResult&lt;Option&lt;SteerTask&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="636"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">636</td><td class="lf-sign">+</td><td>    let forecast = conn</td></tr>
+<tr class="lf-add lf-code-row" data-line="637"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">637</td><td class="lf-sign">+</td><td>        .prepare_cached(&amp;format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="638"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">638</td><td class="lf-sign">+</td><td>            &quot;SELECT p.task_id, CASE WHEN {SHARED_SOURCE} AND g.step!=&#39;end&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="639"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">639</td><td class="lf-sign">+</td><td>               AND NOT {READ_BY_A_WORKER}</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The Graph supplies a forecast while its next worker still has a copy to read.</td></tr>
+<tr class="lf-add lf-code-row" data-line="640"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">640</td><td class="lf-sign">+</td><td>               THEN json_extract(g.graph,&#39;$.name&#39;) END</td></tr>
+<tr class="lf-add lf-code-row" data-line="641"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">641</td><td class="lf-sign">+</td><td>             FROM steers p LEFT JOIN task_graphs g ON g.task_id=p.task_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="642"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">642</td><td class="lf-sign">+</td><td>             WHERE p.id=?1 AND p.task_id IS NOT NULL&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="643"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">643</td><td class="lf-sign">+</td><td>        ))?</td></tr>
+<tr class="lf-add lf-code-row" data-line="644"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">644</td><td class="lf-sign">+</td><td>        .query_row([steer], |row| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="645"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">645</td><td class="lf-sign">+</td><td>            Ok((TaskId::from_raw(row.get::&lt;_, String&gt;(0)?), row.get(1)?))</td></tr>
+<tr class="lf-add lf-code-row" data-line="646"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">646</td><td class="lf-sign">+</td><td>        })</td></tr>
+<tr class="lf-add lf-code-row" data-line="647"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">647</td><td class="lf-sign">+</td><td>        .optional()?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="648"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">648</td><td class="lf-sign">+</td><td>    let Some((id, next_graph)) = forecast else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="649"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">649</td><td class="lf-sign">+</td><td>        return Ok(None);</td></tr>
+<tr class="lf-add lf-code-row" data-line="650"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">650</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="651"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">651</td><td class="lf-sign">+</td><td>    Ok(Some(SteerTask {</td></tr>
+<tr class="lf-add lf-code-row" data-line="652"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">652</td><td class="lf-sign">+</td><td>        identifier: super::children::short_task_id(conn, &amp;id)?.ok_or(StoreError::NotFound)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="653"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">653</td><td class="lf-sign">+</td><td>        state: super::durable::task_state_in(conn, &amp;id)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="654"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">654</td><td class="lf-sign">+</td><td>        next_graph,</td></tr>
+<tr class="lf-add lf-code-row" data-line="655"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">655</td><td class="lf-sign">+</td><td>    }))</td></tr>
 </tbody></table></div></div>
 
-<h3>Execution names Sessions and composes the receipt</h3>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:275-346</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -218,6 +272,79 @@ impl SteerDeliveryContext&lt;&#39;_&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="275"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">275</td><td class="lf-sign">+</td><td>/// What a reader is to the steer&#39;s work, as its receipt names it.</td></tr>
-<tr class="lf-add lf-code-row" data-line="276"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">276</td><td class="lf-sign">+</td><td>#[derive(Debug, Clone, Copy)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="277"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">277</td><td class="lf-sign">+</td><td>enum Role&lt;&#39;a&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="278"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">278</td><td class="lf-sign">+</td><td>    /// A live Graph step, or a live headless batch: the run.</td></tr>
-<tr class="lf-add lf-code-row" data-line="279"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">279</td><td class="lf-sign">+</td><td>    Running {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">A live Graph step or headless batch is a running reader. That role supplies the label, sort rank and eligibility for counting.</td></tr>
-<tr class="lf-add lf-code-row" data-line="280"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">280</td><td class="lf-sign">+</td><td>        skill: Option&lt;&amp;&#39;a str&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="281"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">281</td><td class="lf-sign">+</td><td>        step: bool,</td></tr>
-<tr class="lf-add lf-code-row" data-line="282"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">282</td><td class="lf-sign">+</td><td>        headless: bool,</td></tr>
-<tr class="lf-add lf-code-row" data-line="283"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">283</td><td class="lf-sign">+</td><td>    },</td></tr>
-<tr class="lf-add lf-code-row" data-line="284"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">284</td><td class="lf-sign">+</td><td>    /// A Graph step whose agent has ended.</td></tr>
-<tr class="lf-add lf-code-row" data-line="285"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">285</td><td class="lf-sign">+</td><td>    Step(Option&lt;&amp;&#39;a str&gt;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="286"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">286</td><td class="lf-sign">+</td><td>    TaskConversation,</td></tr>
-<tr class="lf-add lf-code-row" data-line="287"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">287</td><td class="lf-sign">+</td><td>    Other,</td></tr>
-<tr class="lf-add lf-code-row" data-line="288"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">288</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="289"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">289</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="290"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">290</td><td class="lf-sign">+</td><td>impl&lt;&#39;a&gt; Role&lt;&#39;a&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="291"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">291</td><td class="lf-sign">+</td><td>    fn of(reader: &amp;&#39;a SteerRecipient) -&gt; Self {</td></tr>
-<tr class="lf-add lf-code-row" data-line="292"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">292</td><td class="lf-sign">+</td><td>        let skill = reader.skill.as_deref();</td></tr>
-<tr class="lf-add lf-code-row" data-line="293"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">293</td><td class="lf-sign">+</td><td>        let headless = !reader.interactive;</td></tr>
-<tr class="lf-add lf-code-row" data-line="294"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">294</td><td class="lf-sign">+</td><td>        if steer::is_live(reader.identity) &amp;&amp; (reader.graph_step || headless) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="295"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">295</td><td class="lf-sign">+</td><td>            Self::Running {</td></tr>
-<tr class="lf-add lf-code-row" data-line="296"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">296</td><td class="lf-sign">+</td><td>                skill,</td></tr>
-<tr class="lf-add lf-code-row" data-line="297"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">297</td><td class="lf-sign">+</td><td>                step: reader.graph_step,</td></tr>
-<tr class="lf-add lf-code-row" data-line="298"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">298</td><td class="lf-sign">+</td><td>                headless,</td></tr>
-<tr class="lf-add lf-code-row" data-line="299"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">299</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="300"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">300</td><td class="lf-sign">+</td><td>        } else if reader.graph_step {</td></tr>
-<tr class="lf-add lf-code-row" data-line="301"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">301</td><td class="lf-sign">+</td><td>            Self::Step(skill)</td></tr>
-<tr class="lf-add lf-code-row" data-line="302"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">302</td><td class="lf-sign">+</td><td>        } else if reader.task_conversation {</td></tr>
-<tr class="lf-add lf-code-row" data-line="303"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">303</td><td class="lf-sign">+</td><td>            Self::TaskConversation</td></tr>
-<tr class="lf-add lf-code-row" data-line="304"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">304</td><td class="lf-sign">+</td><td>        } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="305"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">305</td><td class="lf-sign">+</td><td>            Self::Other</td></tr>
-<tr class="lf-add lf-code-row" data-line="306"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">306</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="307"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">307</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="308"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">308</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="309"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">309</td><td class="lf-sign">+</td><td>    /// A live headless reader takes the workers&#39; copy, so the Graph&#39;s next</td></tr>
-<tr class="lf-add lf-code-row" data-line="310"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">310</td><td class="lf-sign">+</td><td>    /// step starts past the steer.</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">A live interactive step still leaves a later worker its own copy.</td></tr>
-<tr class="lf-add lf-code-row" data-line="311"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">311</td><td class="lf-sign">+</td><td>    fn takes_workers_copy(self) -&gt; bool {</td></tr>
-<tr class="lf-add lf-code-row" data-line="312"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">312</td><td class="lf-sign">+</td><td>        matches!(self, Self::Running { headless: true, .. })</td></tr>
-<tr class="lf-add lf-code-row" data-line="313"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">313</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="314"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">314</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="315"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">315</td><td class="lf-sign">+</td><td>    fn rank(self) -&gt; u8 {</td></tr>
-<tr class="lf-add lf-code-row" data-line="316"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">316</td><td class="lf-sign">+</td><td>        match self {</td></tr>
-<tr class="lf-add lf-code-row" data-line="317"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">317</td><td class="lf-sign">+</td><td>            Self::Running { .. } =&gt; 0,</td></tr>
-<tr class="lf-add lf-code-row" data-line="318"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">318</td><td class="lf-sign">+</td><td>            Self::TaskConversation =&gt; 1,</td></tr>
-<tr class="lf-add lf-code-row" data-line="319"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">319</td><td class="lf-sign">+</td><td>            Self::Step(_) | Self::Other =&gt; 2,</td></tr>
-<tr class="lf-add lf-code-row" data-line="320"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">320</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="321"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">321</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="322"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">322</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="323"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">323</td><td class="lf-sign">+</td><td>    /// The reader&#39;s role and its title, or its ID when the title is empty.</td></tr>
-<tr class="lf-add lf-code-row" data-line="324"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">324</td><td class="lf-sign">+</td><td>    fn label(self, reader: &amp;SteerRecipient) -&gt; String {</td></tr>
-<tr class="lf-add lf-code-row" data-line="325"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">325</td><td class="lf-sign">+</td><td>        let name = if reader.title.is_empty() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="326"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">326</td><td class="lf-sign">+</td><td>            reader.session.to_string()</td></tr>
-<tr class="lf-add lf-code-row" data-line="327"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">327</td><td class="lf-sign">+</td><td>        } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="328"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">328</td><td class="lf-sign">+</td><td>            format!(&quot;\&quot;{}\&quot;&quot;, reader.title)</td></tr>
-<tr class="lf-add lf-code-row" data-line="329"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">329</td><td class="lf-sign">+</td><td>        };</td></tr>
-<tr class="lf-add lf-code-row" data-line="330"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">330</td><td class="lf-sign">+</td><td>        let kind = |skill: Option&lt;&amp;str&gt;, noun: &amp;str| match skill {</td></tr>
-<tr class="lf-add lf-code-row" data-line="331"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">331</td><td class="lf-sign">+</td><td>            Some(skill) =&gt; format!(&quot;{skill} {noun}&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="332"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">332</td><td class="lf-sign">+</td><td>            None =&gt; noun.to_owned(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="333"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">333</td><td class="lf-sign">+</td><td>        };</td></tr>
-<tr class="lf-add lf-code-row" data-line="334"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">334</td><td class="lf-sign">+</td><td>        match self {</td></tr>
-<tr class="lf-add lf-code-row" data-line="335"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">335</td><td class="lf-sign">+</td><td>            Self::Running { skill, step, .. } =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="336"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">336</td><td class="lf-sign">+</td><td>                format!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="337"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">337</td><td class="lf-sign">+</td><td>                    &quot;running {} {name}&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="338"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">338</td><td class="lf-sign">+</td><td>                    kind(skill, if step { &quot;step&quot; } else { &quot;batch&quot; })</td></tr>
-<tr class="lf-add lf-code-row" data-line="339"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">339</td><td class="lf-sign">+</td><td>                )</td></tr>
-<tr class="lf-add lf-code-row" data-line="340"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">340</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="341"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">341</td><td class="lf-sign">+</td><td>            Self::Step(skill) =&gt; format!(&quot;{} {name}&quot;, kind(skill, &quot;step&quot;)),</td></tr>
-<tr class="lf-add lf-code-row" data-line="342"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">342</td><td class="lf-sign">+</td><td>            Self::TaskConversation =&gt; format!(&quot;Task conversation {name}&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="343"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">343</td><td class="lf-sign">+</td><td>            Self::Other =&gt; name,</td></tr>
-<tr class="lf-add lf-code-row" data-line="344"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="345"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="346"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -279,3 +406,251 @@ impl Delivery&lt;&#39;_&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="279" data-line="406"><td class="lf-ln lf-ln-old">279</td><td class="lf-ln lf-ln-new">406</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="280" data-line="407"><td class="lf-ln lf-ln-old">280</td><td class="lf-ln lf-ln-new">407</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="281" data-line="408"><td class="lf-ln lf-ln-old">281</td><td class="lf-ln lf-ln-new">408</td><td class="lf-sign"> </td><td>}</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:91-108</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -83,42 +88,91 @@ impl SteerDelivery {</td></tr>
-<tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>/// Who reads a Task steer that nothing running reads, by the Task&#39;s state.</td></tr>
-<tr class="lf-add lf-code-row" data-line="92"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign">+</td><td>/// `None` when the readers already say it.</td></tr>
-<tr class="lf-add lf-code-row" data-line="93"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign">+</td><td>fn next_reader(task: &amp;SteerTask, no_readers: bool) -&gt; Option&lt;String&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="94"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign">+</td><td>    let issue = &amp;task.identifier;</td></tr>
-<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign">+</td><td>    if task.state.is_terminal() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="96"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign">+</td><td>        return no_readers.then(|| format!(&quot;{issue} is finished&quot;));</td></tr>
-<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign">+</td><td>    let Some(graph) = &amp;task.next_graph else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign">+</td><td>        return no_readers.then(|| format!(&quot;nothing reads it until {issue} runs&quot;));</td></tr>
-<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign">+</td><td>    let when = match task.state {</td></tr>
-<tr class="lf-add lf-code-row" data-line="102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign">+</td><td>        TaskState::Moving =&gt; &quot;when it starts&quot;.to_owned(),</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The Task state supplies the timing. A moving Graph can start its next step on its own.</td></tr>
-<tr class="lf-add lf-code-row" data-line="103"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign">+</td><td>        TaskState::Paused =&gt; format!(&quot;when {issue} is unpaused and runs&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign">+</td><td>        _ =&gt; format!(&quot;when {issue} runs&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign">+</td><td>    Some(format!(&quot;the {graph} Graph&#39;s next step reads it {when}&quot;))</td></tr>
-<tr class="lf-add lf-code-row" data-line="107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="91" data-line="119"><td class="lf-ln lf-ln-old">91</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>    ) -&gt; loopflow_storage::StoreResult&lt;SteerReaders&gt; {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="92"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let readers = store.steer_recipients(steer)?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="93" data-line="146"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>        let mut counts = BTreeMap::new();</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="94"><td class="lf-ln lf-ln-old">94</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let mut sessions = Vec::with_capacity(readers.len());</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="95"><td class="lf-ln lf-ln-old">95</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        for reader in readers {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="96"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let state = self.state(store, &amp;reader)?;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="97"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            *counts.entry(state.summary()).or_insert(0) += 1;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="98" data-line="155"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>            sessions.push(SessionDelivery {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="99"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                sentence: format!(&quot;{} {}&quot;, reader.session, state.sentence()),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="100"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                session: reader.session,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="101" data-line="158"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>            });</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="102" data-line="159"><td class="lf-ln lf-ln-old">102</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="103"><td class="lf-ln lf-ln-old">103</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let summary = match sessions.len() {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="104"><td class="lf-ln lf-ln-old">104</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            0 =&gt; None,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="105"><td class="lf-ln lf-ln-old">105</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            1 | 2 =&gt; Some(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="106"><td class="lf-ln lf-ln-old">106</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                sessions</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="107"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .iter()</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="108"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .map(|reader| reader.sentence.as_str())</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:120-158</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -83,42 +88,91 @@ impl SteerDelivery {</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:120-161</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -83,42 +85,96 @@ impl SteerDelivery {</td></tr>
 <tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>        let SteerRecipients { readers, task } = store.steer_recipients(steer)?;</td></tr>
 <tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>        let mut read = Vec::with_capacity(readers.len());</td></tr>
 <tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>        for reader in &amp;readers {</td></tr>
-<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>            let role = Role::of(reader);</td></tr>
-<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>            let state = self.state(store, reader)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>            read.push((role, state, reader));</td></tr>
-<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>        // Stable: within a rank, the store&#39;s Session order stands.</td></tr>
-<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>        read.sort_by_key(|(role, ..)| role.rank());</td></tr>
-<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>        let total = read.len();</td></tr>
-<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>        let others = read</td></tr>
-<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>            .iter()</td></tr>
-<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>            .filter(|(role, ..)| matches!(role, Role::Other))</td></tr>
-<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>            .count();</td></tr>
-<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>        let count_others = total &gt; 2 &amp;&amp; others &gt; 1;</td></tr>
-<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>        // An interactive reader, even a running step, leaves the next step</td></tr>
-<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>        // its own copy.</td></tr>
-<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>        let worker_running = read.iter().any(|(role, ..)| role.takes_workers_copy());</td></tr>
-<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>        let mut clauses: Vec&lt;String&gt; = match &amp;task {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The published implementation puts the forecast ahead of any named readers. QA exposed a duplicate during startup, and the interactive-step test shows where this conflicts with the documented run-first order.</td></tr>
-<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>            Some(task) if !worker_running =&gt; next_reader(task, total == 0),</td></tr>
-<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>            Some(_) =&gt; None,</td></tr>
-<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>            None =&gt; (total == 0)</td></tr>
-<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>                .then(|| &quot;the next matching Session will read it when it runs&quot;.to_owned()),</td></tr>
-<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>        .into_iter()</td></tr>
-<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>        .collect();</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="93" data-line="146"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>        let mut counts = BTreeMap::new();</td></tr>
-<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>        let mut sessions = Vec::with_capacity(total);</td></tr>
-<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>        for (role, state, reader) in read {</td></tr>
-<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>            let sentence = format!(&quot;{} {}&quot;, role.label(reader), state.sentence());</td></tr>
-<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>            if count_others &amp;&amp; matches!(role, Role::Other) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>                *counts.entry(state.summary()).or_insert(0) += 1;</td></tr>
-<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>            } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>                clauses.push(sentence.clone());</td></tr>
-<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="98" data-line="155"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>            sessions.push(SessionDelivery {</td></tr>
-<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>                sentence,</td></tr>
-<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>                session: reader.session.clone(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="101" data-line="158"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>            });</td></tr>
+<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>            let process = ReaderProcess::observe(reader);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">One process observation supplies both the role and delivery timing.</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>            let role = process.role(reader);</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>            let state = self.state(store, reader, process)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>            read.push((role, state, reader));</td></tr>
+<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>        // Stable: within a rank, the store&#39;s Session order stands.</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>        read.sort_by_key(|(role, ..)| role.rank());</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>        let total = read.len();</td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>        let others = read</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>            .iter()</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>            .filter(|(role, ..)| matches!(role, Role::Other))</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>            .count();</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>        let count_others = total &gt; 2 &amp;&amp; others &gt; 1;</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>        // An interactive reader, even a running step, leaves the next step</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>        // its own copy.</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>        let runs = read.partition_point(|(role, ..)| role.is_run());</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>        let worker_named = read[..runs]</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>            .iter()</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>            .any(|(_, _, reader)| !reader.interactive);</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>        let mut clauses = Vec::new();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="93" data-line="143"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign"> </td><td>        let mut counts = BTreeMap::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>        let mut sessions = Vec::with_capacity(total);</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>        for (role, state, reader) in read {</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>            let sentence = format!(&quot;{} {}&quot;, role.label(reader), state.sentence());</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>            if count_others &amp;&amp; matches!(role, Role::Other) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>                *counts.entry(state.summary()).or_insert(0) += 1;</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>            } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>                clauses.push(sentence.clone());</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="98" data-line="152"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>            sessions.push(SessionDelivery {</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>                sentence,</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>                session: reader.session.clone(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="101" data-line="155"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>            });</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="102" data-line="156"><td class="lf-ln lf-ln-old">102</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td>        }</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="120"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        };</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="121"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Ok(SteerReaders { sessions, summary })</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="122" data-line="176"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="177"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="124" data-line="178"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>    /// Read a page and explain the pending input even when it is off this page.</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -154,7 +208,7 @@ impl SteerDeliveryContext&lt;&#39;_&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="208"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">208</td><td class="lf-sign"> </td><td>                .into_iter()</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="209"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">209</td><td class="lf-sign"> </td><td>                .next()</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="210"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">210</td><td class="lf-sign"> </td><td>            {</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>        if !worker_named {</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>            if let Some(next) = next_reader(task.as_ref(), total == 0) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>                clauses.insert(runs, next);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The forecast follows any run readers. A named starting or running worker already represents the worker's copy.</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="122" data-line="178"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="179"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="124" data-line="180"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign"> </td><td>    /// Read a page and explain the pending input even when it is off this page.</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -132,7 +188,11 @@ impl SteerDeliveryContext&lt;&#39;_&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="132" data-line="188"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign"> </td><td>        let mut page = store.session_steers(session.as_str(), after, limit)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="133" data-line="189"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign"> </td><td>        if page.pending &gt; 0 {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="134" data-line="190"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign"> </td><td>            let reader = store.session_steer_waiter(session.as_str())?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            page.waiting = Some(self.state(store, &amp;reader)?.sentence().into_owned());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="136" data-line="196"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="137" data-line="197"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>        Ok(page)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="138" data-line="198"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -141,6 +201,7 @@ impl SteerDeliveryContext&lt;&#39;_&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="201"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign"> </td><td>        self,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="202"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign"> </td><td>        store: &amp;SqliteStore,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="203"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">203</td><td class="lf-sign"> </td><td>        reader: &amp;&#39;a SteerRecipient,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="205"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign"> </td><td>    ) -&gt; loopflow_storage::StoreResult&lt;Delivery&lt;&#39;a&gt;&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="206"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign"> </td><td>        if reader.delivered {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="207"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign"> </td><td>            return Ok(Delivery::Delivered);</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -148,13 +209,16 @@ impl SteerDeliveryContext&lt;&#39;_&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="148" data-line="209"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new">209</td><td class="lf-sign"> </td><td>        if reader.claimed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="210"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">210</td><td class="lf-sign"> </td><td>            return Ok(Delivery::Claimed);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="211"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">211</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="151" data-line="215"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new">215</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="152" data-line="216"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new">216</td><td class="lf-sign"> </td><td>        if reader.interactive &amp;&amp; reader.idle {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="153" data-line="217"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new">217</td><td class="lf-sign"> </td><td>            if let Some(idle) = steer::idle_conversations(store, Some(reader.session.as_str()))?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="218"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">218</td><td class="lf-sign"> </td><td>                .into_iter()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="219"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign"> </td><td>                .next()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="220"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign"> </td><td>            {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="157"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let delivery = self.idle_delivery(&amp;idle, reader.named);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="212"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">212</td><td class="lf-sign"> </td><td>                return Ok(match delivery {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="222"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">222</td><td class="lf-sign"> </td><td>                return Ok(match delivery {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="223"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">223</td><td class="lf-sign"> </td><td>                    Delivery::Wake | Delivery::ChatWake | Delivery::NeedsReopen =&gt; reader</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="224"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">224</td><td class="lf-sign"> </td><td>                        .start_failure</td></tr>
 </tbody></table></div></div>
 
 <h2>Key data structures and APIs</h2>
 
 <div class="lf-codeblock" data-path="rust/loopflow-storage/src/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/steer.rs:107-150</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -107,11 +107,44 @@ pub struct SteerRecipient {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -107,11 +107,46 @@ pub struct SteerRecipient {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="107" data-line="107"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign"> </td><td>    pub idle: bool,</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="108" data-line="108"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign"> </td><td>    pub chat: bool,</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="109" data-line="109"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign"> </td><td>    pub start_failure: Option&lt;String&gt;,</td></tr>
@@ -1134,42 +1093,43 @@ Saved cd11640a-… · running implement step "c5055a implement" will read it aft
 <tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>    pub skill: Option&lt;String&gt;,</td></tr>
 <tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>    /// The Session runs a step of a Graph.</td></tr>
 <tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>    pub graph_step: bool,</td></tr>
-<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>    pub title: String,</td></tr>
-<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>impl SteerRecipient {</td></tr>
-<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>    /// The steer names this Session: the server starts it for the steer.</td></tr>
-<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>    pub fn named(&amp;self) -&gt; bool {</td></tr>
-<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>        self.addressed || self.task_conversation</td></tr>
-<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>/// Who can read a newly saved steer.</td></tr>
-<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>#[derive(Debug)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>pub struct SteerRecipients {</td></tr>
-<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>    pub readers: Vec&lt;SteerRecipient&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>    /// The Task a Task steer was saved to, as the steer finds it.</td></tr>
-<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>    pub task: Option&lt;SteerTask&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>/// The Task of a saved Task steer, read with its readers.</td></tr>
-<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>#[derive(Debug)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>pub struct SteerTask {</td></tr>
-<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>    pub identifier: String,</td></tr>
-<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>    pub state: crate::execution::TaskState,</td></tr>
-<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>    /// The Graph whose next step takes the steer: the Task&#39;s Graph has not</td></tr>
-<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>    /// ended and no worker has read it yet.</td></tr>
-<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>    pub next_graph: Option&lt;String&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="115" data-line="148"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="116" data-line="149"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="117" data-line="150"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>/// A steer the server read that names `session`, an interactive Session</td></tr>
+<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>    /// The current worker step&#39;s launcher, while its provider is starting.</td></tr>
+<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>    pub starting_step: Option&lt;(u32, i64)&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>    pub title: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>impl SteerRecipient {</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>    /// The steer names this Session: the server starts it for the steer.</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>    pub fn named(&amp;self) -&gt; bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>        self.addressed || self.task_conversation</td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>/// Who can read a newly saved steer.</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>#[derive(Debug)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>pub struct SteerRecipients {</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>    pub readers: Vec&lt;SteerRecipient&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>    /// The Task a Task steer was saved to, as the steer finds it.</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>    pub task: Option&lt;SteerTask&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>/// The Task of a saved Task steer, read with its readers.</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>#[derive(Debug)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>pub struct SteerTask {</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>    pub identifier: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>    pub state: crate::execution::TaskState,</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>    /// The Graph whose next step takes the steer: the Task&#39;s Graph has not</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>    /// ended and no worker has read it yet.</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>    pub next_graph: Option&lt;String&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="115" data-line="150"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="116" data-line="151"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="117" data-line="152"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>/// A steer the server read that names `session`, an interactive Session</td></tr>
 </tbody></table></div></div>
 
 <ul>
-<li><code>SqliteStore::steer_recipients</code> returns <code>SteerRecipients</code>. It reads the eligible Sessions and optional <code>SteerTask</code> in one savepoint. <code>SteerTask</code> carries the Task identifier, state and optional next Graph name.</li>
-<li><code>SteerRecipient</code> carries the title, skill and Graph membership. <code>addressed</code> and <code>task_conversation</code> distinguish a directly targeted Session from the primary of the targeted Task. <code>named()</code> combines both for wake decisions.</li>
-<li><code>SteerDeliveryContext::read</code> builds the summary. <code>SteerDelivery::saved</code> adds the saved steer ID and handles an unavailable reading.</li>
-<li>Text output prints <code>delivery.sentence</code>. JSON also lists each known Session ID and its sentence in <code>delivery.sessions</code>. A future step without a Session appears only in the summary. The receipt schema and storage tables retain their existing shape.</li>
+<li><code>SqliteStore::steer_recipients</code> returns <code>SteerRecipients</code> with the eligible readers and optional <code>SteerTask</code> in one savepoint. <code>SteerTask</code> carries the Task identifier, state and optional Graph forecast. <code>SteerRecipient</code> carries the Session's title, skill, Graph membership and process identities.</li>
+<li><code>SteerRecipient::named()</code> combines direct addressing and Task-primary membership for wake decisions. <code>SteerDeliveryContext::read</code> builds the display, and <code>SteerDelivery::saved</code> adds the steer ID.</li>
+<li><code>SteerReceipt.delivery.sentence</code> supplies the text. <code>delivery.sessions</code> carries each actual reader's ID and sentence in run-first order, including readers counted in the summary. A future step enters that array when it has an eligible Session. The receipt uses the existing JSON fields and storage tables.</li>
 </ul>
 
 <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/session.rs:95-106</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
@@ -1190,65 +1150,43 @@ Saved cd11640a-… · running implement step "c5055a implement" will read it aft
 <h2>Trade-offs and invariants</h2>
 
 <ul>
-<li>The six build passes moved from titles and ordering to state-aware forecasts, then shared the copy predicate and gave batches the same visibility as live Graph steps. The final concept review's two documentation edits are in the PR. <a href="concept-review.html">Concept review</a></li>
-<li>The run and Task conversation stay visible on a busy Task. The summary counts ordinary readers only when there are at least three Sessions in all and at least two ordinary readers. JSON retains a line per Session.</li>
-<li>Titles make the result recognizable. An empty title falls back to the Session ID. A stopped or paused Task names the Graph when it has a pending worker copy. The review chose these wordings headless.</li>
-<li>The receipt reflects the answering Machine's view shortly after the save. A reader can start or end before the next read. Clients that match receipt text or depend on Session order see different values.</li>
-<li>Reader titles can come from people or agents and now flow into plaintext terminal output. Run <code>lf security-review</code> before delivery and check that these labels render as single-line terminal text.</li>
-<li>The branch history includes Wave renames and the addition of foundations. The checkout base and PR head have identical <code>.lf/wave/</code> trees. GitHub lists no Wave files in #2071.</li>
+<li>The plain receipt uses titles, with the Session ID as a fallback for an empty title. Direct steers use the name alone. To check delivery later, get the ID from <code>delivery.sessions[].session</code> or <code>lf session list --headless</code> for a running worker, then use <code>lf session steers &lt;id&gt;</code>. The updated docs spell out this extra lookup. <a href="concept-review.html">Concept review before the docs fix</a></li>
+<li>A live or starting run and the Task conversation each get their own clause. The summary groups ordinary readers by delivery state when there are at least three readers and at least two are ordinary. A forecast is the answering Machine's reading at save time. A worker that exits before claiming delivery can leave the next worker a copy.</li>
+<li>Session titles can carry terminal controls. <code>Role::label</code> quotes and escapes titles before the owner Machine's sentence reaches plaintext or JSON output. Run <code>lf security-review</code> before delivery. The focused terminal-output review and QA already exercised stored controls and Unicode line separators. <a href="security-review.md">Security review notes</a></li>
 </ul>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:344-367</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -218,11 +282,98 @@ impl SteerDeliveryContext&lt;&#39;_&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="344"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign">+</td><td>    /// The reader&#39;s role and its title, or its ID when the title is empty.</td></tr>
+<tr class="lf-add lf-code-row" data-line="345"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign">+</td><td>    fn label(self, reader: &amp;SteerRecipient) -&gt; String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="346"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign">+</td><td>        let name = if reader.title.is_empty() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="347"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign">+</td><td>            reader.session.as_str().escape_debug().to_string()</td></tr>
+<tr class="lf-add lf-code-row" data-line="348"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign">+</td><td>        } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="349"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign">+</td><td>            // String debug formatting quotes the title and escapes controls</td></tr>
+<tr class="lf-add lf-code-row" data-line="350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign">+</td><td>            // and embedded line breaks for both text and JSON receipts.</td></tr>
+<tr class="lf-add lf-code-row" data-line="351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign">+</td><td>            format!(&quot;{:?}&quot;, reader.title)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Both output formats receive the same escaped display name.</td></tr>
+<tr class="lf-add lf-code-row" data-line="352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="353"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign">+</td><td>        if reader.addressed {</td></tr>
+<tr class="lf-add lf-code-row" data-line="354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign">+</td><td>            return name;</td></tr>
+<tr class="lf-add lf-code-row" data-line="355"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="356"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">356</td><td class="lf-sign">+</td><td>        let (status, kind) = match self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="357"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">357</td><td class="lf-sign">+</td><td>            Self::RunningStep =&gt; (&quot;running &quot;, &quot;step&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="358"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">358</td><td class="lf-sign">+</td><td>            Self::RunningBatch =&gt; (&quot;running &quot;, &quot;batch&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="359"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">359</td><td class="lf-sign">+</td><td>            Self::StartingStep =&gt; (&quot;starting &quot;, &quot;step&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="360"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">360</td><td class="lf-sign">+</td><td>            Self::Step =&gt; (&quot;&quot;, &quot;step&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="361"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">361</td><td class="lf-sign">+</td><td>            Self::TaskConversation =&gt; return format!(&quot;Task conversation {name}&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="362"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">362</td><td class="lf-sign">+</td><td>            Self::Other =&gt; return name,</td></tr>
+<tr class="lf-add lf-code-row" data-line="363"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">363</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="364"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">364</td><td class="lf-sign">+</td><td>        match &amp;reader.skill {</td></tr>
+<tr class="lf-add lf-code-row" data-line="365"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">365</td><td class="lf-sign">+</td><td>            Some(skill) =&gt; format!(&quot;{status}{} {kind} {name}&quot;, skill.escape_debug()),</td></tr>
+<tr class="lf-add lf-code-row" data-line="366"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">366</td><td class="lf-sign">+</td><td>            None =&gt; format!(&quot;{status}{kind} {name}&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="367"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">367</td><td class="lf-sign">+</td><td>        }</td></tr>
+</tbody></table></div></div>
 
 <h2>Findings</h2>
 
-<p>Headless disposition is one build pass for the receipt gaps below. The confirmed delivery behavior stays in scope for #2071. The sender echo changes delivery and is tracked separately.</p>
-
-<div class="lf-decision" data-decision-id="starting-step">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">A starting worker appears twice in the receipt</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p>QA held a launch at <code>claude --version</code>. The receipt said <code>the live Graph's next step reads it when it starts · Task conversation "…" will read it … · implement step "c5055a implement" will read it the next time it runs</code>. QA identified both outer clauses as the same worker. The build pass should show one forecast for the current starting worker and retain its real Session ID in JSON. Keep the generic forecast for the window before its Session exists.</p>
-</div>
-  <div data-choice="starting-step" data-label="A starting worker appears twice in the receipt">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="run-order">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">The forecast precedes a live interactive step</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p>The focused test for a running interactive step expects the forecast before <code>running debug step "…"</code>. The Task brief and docs put the run first. Keep both readers and put the live step first in the sentence, matching the JSON order.</p>
-</div>
-  <div data-choice="run-order" data-label="The forecast precedes a live interactive step">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="terminal-label">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Receipt titles are printed as terminal text</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p>The label interpolates the stored title directly. Check handling of control characters and line breaks during the receipt pass, using a focused assertion that the title stays on one line. Review the terminal output path before delivery.</p>
-</div>
-  <div data-choice="terminal-label" data-label="Receipt titles are printed as terminal text">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
+<p>Advance to delivery. The preceding pass closed startup duplication, interactive-step ordering and title escaping. The republished PR includes the follow-up instructions for finding a worker ID. The Wave renames are in the base tree and the earlier PR-body note about them is gone.</p>
 
 <div class="lf-decision" data-decision-id="sender-echo">
   <div class="lf-decision-head">
@@ -1256,7 +1194,7 @@ Saved cd11640a-… · running implement step "c5055a implement" will read it aft
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p>The LOO-1145 conversation stamped delivery of its own steer a second after saving it. Fixing that requires sending-Session identity and a recipient change across harnesses. Filed under the runtime delivery work in <a href="https://linear.app/loopflow/issue/LOO-1210/keep-task-steers-from-echoing-into-the-sending-session">LOO-1210</a>.</p>
+<p>Already filed. Excluding the sender requires sending-Session identity and a change to delivery across harnesses. <a href="https://linear.app/loopflow/issue/LOO-1210/keep-task-steers-from-echoing-into-the-sending-session">LOO-1210</a></p>
 </div>
   <div data-choice="sender-echo" data-label="A Session receives its own Task steer">
     <button type="button" data-value="Fix here">Fix here</button>
@@ -1268,13 +1206,13 @@ Saved cd11640a-… · running implement step "c5055a implement" will read it aft
 
 <div class="lf-decision" data-decision-id="wake-fixture">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The slow held wake test failed during fixture setup</span>
+    <span class="lf-decision-title">The slow held wake fixture failed once</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p>The failure appeared once during the build and passed in focused and module reruns. The exact panic text is missing. The setup investigation is tracked in <a href="https://linear.app/loopflow/issue/LOO-1212/make-the-slow-held-wake-test-deterministic">LOO-1212</a>. The separate interrupted-paste teardown timeout is tracked in <a href="https://linear.app/loopflow/issue/LOO-1028/make-held-terminal-paste-teardown-test-wait-for-the-recorded-exit">LOO-1028</a>.</p>
+<p>Already filed. The failure was during held-terminal setup and the exact panic text is missing. Focused and module reruns passed. The interrupted-paste teardown timeout has its own existing Task. <a href="https://linear.app/loopflow/issue/LOO-1212/make-the-slow-held-wake-test-deterministic">LOO-1212</a> · <a href="https://linear.app/loopflow/issue/LOO-1028/make-held-terminal-paste-teardown-test-wait-for-the-recorded-exit">LOO-1028</a></p>
 </div>
-  <div data-choice="wake-fixture" data-label="The slow held wake test failed during fixture setup">
+  <div data-choice="wake-fixture" data-label="The slow held wake fixture failed once">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1282,15 +1220,15 @@ Saved cd11640a-… · running implement step "c5055a implement" will read it aft
 </div>
 
 
-<div class="lf-decision" data-decision-id="direct-session">
+<div class="lf-decision" data-decision-id="starting-waiter">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">A direct steer uses the Task conversation&#39;s title alone</span>
+    <span class="lf-decision-title">The follow-up command is less specific during startup</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p>QA targeted the primary by Session ID and got <code>"c5055a Retry budget stays at three" will read it …</code>. The command addresses a single Session, and its name identifies the target. Adding its Task role would require a separate lookup for direct steers.</p>
+<p>For the few seconds while a worker starts, <code>lf session steers</code> says “the next time it runs.” The receipt says “when it starts.” Showing the same wording would require the follow-up read to look up the step's launcher too.</p>
 </div>
-  <div data-choice="direct-session" data-label="A direct steer uses the Task conversation&#39;s title alone">
+  <div data-choice="starting-waiter" data-label="The follow-up command is less specific during startup">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1300,13 +1238,13 @@ Saved cd11640a-… · running implement step "c5055a implement" will read it aft
 
 <div class="lf-decision" data-decision-id="optional-summary">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Older servers can return an empty summary</span>
+    <span class="lf-decision-title">An older server can return an empty summary</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p>Keep <code>SteerReaders.summary</code> optional while an older server can return <code>None</code>. The receipt then reports <code>delivery status is unavailable</code> after the save succeeds.</p>
+<p>Keep <code>SteerReaders.summary</code> optional for mixed versions. The CLI reports <code>delivery status is unavailable</code> after saving when the server returns no summary.</p>
 </div>
-  <div data-choice="optional-summary" data-label="Older servers can return an empty summary">
+  <div data-choice="optional-summary" data-label="An older server can return an empty summary">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1316,13 +1254,29 @@ Saved cd11640a-… · running implement step "c5055a implement" will read it aft
 
 <div class="lf-decision" data-decision-id="recipient-scan">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The recipient read checks each candidate Session</span>
+    <span class="lf-decision-title">The receipt checks each candidate Session</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p>The per-steer candidate scan predates this change. Storage's focused query-plan check covered the new indexed Graph read. Revisit the scan if a measured workload shows a cost.</p>
+<p>The per-steer candidate scan predates this change. The follow-up plan records indexed lookups for the additional Graph step and capture reads on a synthetic store with 10,000 Tasks. Revisit the general scan if a workload shows a cost.</p>
 </div>
-  <div data-choice="recipient-scan" data-label="The recipient read checks each candidate Session">
+  <div data-choice="recipient-scan" data-label="The receipt checks each candidate Session">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="non-utf8-argv">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">A raw non-UTF-8 argument panics at CLI startup</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p>QA observed this while deliberately constructing an invalid title argument. The CLI entry point reads <code>std::env::args()</code> before the command parser, so the failure predates the receipt. The run showed one artificial input and established no ordinary workflow affected by it. A valid Unicode control reached the rename command and the receipt escaped it.</p>
+</div>
+  <div data-choice="non-utf8-argv" data-label="A raw non-UTF-8 argument panics at CLI startup">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1332,21 +1286,21 @@ Saved cd11640a-… · running implement step "c5055a implement" will read it aft
 
 <h2>Questions</h2>
 
-<p>The build pass uses the named worker when the current launch can be identified. The following wording choices remain open for review.</p>
+<p>These choices remain yours to revisit. For this delivery, the headless pass kept the titles-only receipt and the current direct-steer label.</p>
 
-<div data-choice="q1" data-label="1. Starting step wording">
-<p>1. When a worker has a Session and is still starting, which line should you see?</p>
-<button data-value="a">a. implement step "LOO-12 implement" will read it when it starts (chosen headless)</button>
-<button data-value="b">b. the code Graph's next step reads it when it starts</button>
+<div data-choice="q1" data-label="1. Looking up delivery later">
+<p>1. After seeing a title in the receipt, how should you find out whether the worker read it?</p>
+<button data-value="a">a. Keep the short receipt. Look up the ID when needed.</button>
+<button data-value="b">b. Include a short Session ID after the title.</button>
 </div>
 
-<div data-choice="q2" data-label="2. Direct Session steer labeling">
-<p>2. When you steer the Task conversation by Session ID, how should the receipt name it?</p>
-<button data-value="a">a. Use its title (current behavior)</button>
-<button data-value="b">b. Add the Task conversation label</button>
+<div data-choice="q2" data-label="2. Naming a directly addressed Session">
+<p>2. When you steer a Task conversation by its Session ID, what name should the receipt use?</p>
+<button data-value="a">a. Show the title alone.</button>
+<button data-value="b">b. Add the Task conversation label.</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1183"},"directory":"/Users/jack/src/loopflow.loo-1183-task-steer-receipt","base":"1621a0ac9e086ad88b14b31ad850552e56f74401","head":"52924e4c7b","path":"scratch/ship-review.html","build_id":"c37970a09d861f53","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1183"},"directory":"/Users/jack/src/loopflow.loo-1183-task-steer-receipt","base":"2ec916b4ccf25b24d26bfc1af0827977d79fa010","head":"6e4b76004a","path":"scratch/ship-review.html","build_id":"1f59c9c098ac615f","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

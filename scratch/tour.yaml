@@ -1,32 +1,30 @@
-at: 6b511ba03d77ab955ce6ff4a8e333c2225502a7d
+at: 6e4b76004a4d2070da5fc6256eda79dd6d0ebd87
 first:
   - path: docs/work.md
-    why: Receipt examples by Task state
+    why: Receipt examples through a Task run
   - path: docs/sessions.md
-    why: Follow a receipt to an individual Session
+    why: Find the Session ID and check delivery
   - path: rust/loopflow-storage/src/steer.rs
     why: Session and Task facts in a receipt
-  - path: rust/loopflow-execution/src/engine/steer.rs
-    why: One process reading determines labels and timing
   - path: rust/loopflow-storage/src/sqlite/steers.rs
-    why: Shared reader columns, eligible workers, and Task forecast
+    why: Eligible readers, starting workers, and the Graph forecast
+  - path: rust/loopflow-execution/src/engine/steer.rs
+    why: One process observation decides role and timing
   - path: rust/loopflow-execution/src/engine/task.rs
-    why: Task and Session commands share the summary
+    why: Task and Session steers use the same receipt
   - path: rust/loopflow-execution/src/engine/session.rs
-  - path: rust/loopflow-storage/src/test_fixture.rs
-    why: Capture a Session from a recorded Graph step
   - path: rust/loopflow-storage/src/sqlite/steers_tests.rs
-    why: Delivery eligibility and query-plan coverage
+    why: Worker delivery consumes the next worker's copy
+  - path: rust/loopflow-storage/src/query_plans.rs
+    why: Receipt lookup coverage for growing stores
   - path: rust/loopflow/src/server/wake.rs
-    why: Receipt wording at the wake boundary
+    why: Receipt assertions beside the server wake tests
   - path: .lf/qa/steers.md
-    why: Repeat startup, interactive and hook checks
-  - path: scratch/security-review.md
-    why: Trace title escaping through the receipt
+    why: Repeat startup, interactive, and hook checks
 hide:
   - path: scratch/concept-review.html
-    why: Compiled concept-review source
+    why: Generated from the review source
   - path: scratch/qa.html
-    why: Compiled QA source
+    why: Generated from the QA source
   - path: scratch/ship-review.html
-    why: Compiled ship-review source
+    why: Generated from the ship-review source

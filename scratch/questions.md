@@ -121,3 +121,12 @@ Republish:
 
 31. Keep the existing scratch review pages available to the next Graph step.
     Delivery clears added scratch files.
+
+Headless ship-review pass 2:
+
+32. Keep the role and title in the text receipt and the ID in JSON. Use
+    the title alone for direct Session steers. The docs explain how to find
+    the worker ID, and both choices remain on the review page.
+33. Drop the pre-existing non-UTF-8 argv panic from this pass. QA hit it
+    while deliberately building a control-laden title and found no ordinary
+    workflow affected. The valid Unicode input tested the receipt escaping.

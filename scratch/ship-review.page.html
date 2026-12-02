@@ -1,58 +1,50 @@
 <h1>LOO-1183 Task steer receipts</h1>
 
-<p>When you steer a Task with a worker running, the receipt names the worker and the Task conversation. On LOO-1145, the step received the steer within seconds, but the installed CLI named only the Task conversation. The operator copied the direction into the plan by hand. <a href="https://github.com/loopflowstudio/loopflow/pull/2071">PR #2071</a></p>
+<p>On LOO-1145 the running step read the steer within seconds. The installed CLI named only the Task conversation, so the operator copied the direction into the plan by hand. The receipt now puts the run first and names it by title. <a href="https://github.com/loopflowstudio/loopflow/pull/2071">PR #2071</a></p>
 
 <h2>What was built</h2>
 
-<p>QA ran the branch CLI against an isolated Machine and a stand-in Claude. The excerpts below use the receipt IDs and titles from that run.</p>
+<p>The isolated CLI walkthrough used a private Machine and a stand-in Claude. This excerpt is from the running step check, with the saved ID shortened.</p>
 
 <pre>$ lf steer c5055a "keep the retry budget at 3"
 Saved cd11640a-… · running implement step "c5055a implement" will read it after a tool call or on its next turn · Task conversation "c5055a Retry budget stays at three" will read it after a tool call or on its next turn</pre>
 
+<p>The first ship review sent the work back for three fixes. The follow-up held Claude at <code>--version</code> with the Session already recorded. The receipt named that worker once and put its ID first in JSON. A separate interactive Graph in the Task checkout showed the live step before the pending worker forecast. A renamed Session with embedded controls and quotes rendered on one line in text and JSON. These excerpts are from the rerun after the process check was shared. <a href="qa.html">QA transcripts</a></p>
+
 <table>
-<thead><tr><th>Task state</th><th>Receipt excerpt</th></tr></thead>
+<thead><tr><th>Moment</th><th>Receipt excerpt</th></tr></thead>
 <tbody>
-<tr><td>Worker, conversation, and two chats</td><td><code>running implement step "…" … · Task conversation "…" … · 2 other Sessions: 2 will read it after a tool call or on their next turn</code></td></tr>
-<tr><td>Graph interrupted</td><td><code>the live Graph's next step reads it when c5055a runs</code></td></tr>
-<tr><td>Waiting at an interactive step</td><td><code>the qa Graph's next step reads it when 3fda54 runs</code></td></tr>
-<tr><td>Paused</td><td><code>the live Graph's next step reads it when c5055a is unpaused and runs</code></td></tr>
-<tr><td>Between steps, before a Session exists</td><td><code>the code Graph's next step reads it when it starts</code> (focused test)</td></tr>
-<tr><td>Unstarted, no Graph row</td><td><code>nothing reads it until c5055a runs</code></td></tr>
-<tr><td>Abandoned, no readers</td><td><code>2df04f is finished</code></td></tr>
+<tr><td>Worker starting</td><td><code>starting implement step "fabfa3 implement" will read it when it starts</code></td></tr>
+<tr><td>Interactive step live, future worker still due a copy</td><td><code>running implement step "fabfa3 implement" will read it … · the live Graph's next step reads it when it starts · Task conversation "…" …</code></td></tr>
+<tr><td>Graph stopped</td><td><code>the live Graph's next step reads it when fabfa3 runs</code></td></tr>
+<tr><td>Task paused</td><td><code>the live Graph's next step reads it when fabfa3 is unpaused and runs</code></td></tr>
+<tr><td>Worker, conversation and two other chats</td><td><code>running implement step "fabfa3 implement" will read it … · Task conversation "…" will read it … · 2 other Sessions: 2 will read it after a tool call or on their next turn</code></td></tr>
 </tbody>
 </table>
 
-<p>The real PostToolUse hook returned the steers QA sent while the Graph was stopped and the steer whose receipt named the running step. QA also read the JSON receipt and exercised a paused Task with the server stopped. The healthy between-steps window and a live batch outside a Graph have focused test coverage. The walkthrough reached neither live. <a href="qa.html">QA transcripts</a></p>
+<p>The original run's PostToolUse hook returned steers saved while its Graph was stopped and a steer whose receipt named the running step. The rerun reported zero pending after the hook. Its transcript omits the last steer ID. The gap before a Session exists and live batches outside a Graph have focused test coverage. Live walkthroughs did not reach those two cases.</p>
 
-<p><strong>How to try it</strong> Run <code>lf steer LOO-12 "keep the retry budget at 3"</code> against a disposable Task with a Graph step in progress.</p>
+<p><strong>How to try it</strong> In a disposable Task checkout with a Graph step in progress, run <code>lf steer "$(lf task status --json | jq -er .task.identifier)" "keep the retry budget at 3"</code>.</p>
 
 <h2>How it works</h2>
 
-<h3>Storage reads the same rule that delivers the steer</h3>
+<p>Storage follows the current Graph step through its capture to the worker's Session. During startup the stored launcher identity provides the liveness check. The candidate must also pass the steer applicability query or already have a delivery record.</p>
 
-<p>Once a worker reads a shared steer, a later worker starts past it. An interactive reader leaves the worker its own copy. The applicability query and the forecast query share the same SQL predicate.</p>
-
-<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="505-517">
-<lf-note line="515">Applicability checks whether another Session of this reader's kind has read the steer.</lf-note>
+<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="743-774">
+<lf-note line="758">The capture must still be current for this Session.</lf-note>
+<lf-note line="769">The candidate list includes a worker whose provider has yet to attach.</lf-note>
 </lf-diff>
 
-<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="753-776">
-<lf-note line="757">An unfinished Graph can supply a forecast for a shared steer while the workers' copy remains unread.</lf-note>
+<p>The Task forecast uses the same copy rule as delivery. An interactive reader leaves the next worker a copy. Once a worker stamps delivery, a later worker starts past that steer.</p>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="570-590"></lf-diff>
+<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="634-655">
+<lf-note line="639">The Graph supplies a forecast while its next worker still has a copy to read.</lf-note>
 </lf-diff>
 
-<h3>Execution names Sessions and composes the receipt</h3>
-
-<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="275-346">
-<lf-note line="279">A live Graph step or headless batch is a running reader. That role supplies the label, sort rank and eligibility for counting.</lf-note>
-<lf-note line="310">A live interactive step still leaves a later worker its own copy.</lf-note>
-</lf-diff>
-
-<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="91-108">
-<lf-note line="102">The Task state supplies the timing. A moving Graph can start its next step on its own.</lf-note>
-</lf-diff>
-
-<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="120-158">
-<lf-note line="138">The published implementation puts the forecast ahead of any named readers. QA exposed a duplicate during startup, and the interactive-step test shows where this conflicts with the documented run-first order.</lf-note>
+<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="120-161">
+<lf-note line="123">One process observation supplies both the role and delivery timing.</lf-note>
+<lf-note line="159">The forecast follows any run readers. A named starting or running worker already represents the worker's copy.</lf-note>
 </lf-diff>
 
 <h2>Key data structures and APIs</h2>
@@ -60,10 +52,9 @@ Saved cd11640a-… · running implement step "c5055a implement" will read it aft
 <lf-diff path="rust/loopflow-storage/src/steer.rs" lines="107-150"></lf-diff>
 
 <ul>
-<li><code>SqliteStore::steer_recipients</code> returns <code>SteerRecipients</code>. It reads the eligible Sessions and optional <code>SteerTask</code> in one savepoint. <code>SteerTask</code> carries the Task identifier, state and optional next Graph name.</li>
-<li><code>SteerRecipient</code> carries the title, skill and Graph membership. <code>addressed</code> and <code>task_conversation</code> distinguish a directly targeted Session from the primary of the targeted Task. <code>named()</code> combines both for wake decisions.</li>
-<li><code>SteerDeliveryContext::read</code> builds the summary. <code>SteerDelivery::saved</code> adds the saved steer ID and handles an unavailable reading.</li>
-<li>Text output prints <code>delivery.sentence</code>. JSON also lists each known Session ID and its sentence in <code>delivery.sessions</code>. A future step without a Session appears only in the summary. The receipt schema and storage tables retain their existing shape.</li>
+<li><code>SqliteStore::steer_recipients</code> returns <code>SteerRecipients</code> with the eligible readers and optional <code>SteerTask</code> in one savepoint. <code>SteerTask</code> carries the Task identifier, state and optional Graph forecast. <code>SteerRecipient</code> carries the Session's title, skill, Graph membership and process identities.</li>
+<li><code>SteerRecipient::named()</code> combines direct addressing and Task-primary membership for wake decisions. <code>SteerDeliveryContext::read</code> builds the display, and <code>SteerDelivery::saved</code> adds the steer ID.</li>
+<li><code>SteerReceipt.delivery.sentence</code> supplies the text. <code>delivery.sessions</code> carries each actual reader's ID and sentence in run-first order, including readers counted in the summary. A future step enters that array when it has an eligible Session. The receipt uses the existing JSON fields and storage tables.</li>
 </ul>
 
 <lf-file path="rust/loopflow/src/lf/commands/session.rs" lines="95-106"></lf-file>
@@ -71,62 +62,55 @@ Saved cd11640a-… · running implement step "c5055a implement" will read it aft
 <h2>Trade-offs and invariants</h2>
 
 <ul>
-<li>The six build passes moved from titles and ordering to state-aware forecasts, then shared the copy predicate and gave batches the same visibility as live Graph steps. The final concept review's two documentation edits are in the PR. <a href="concept-review.html">Concept review</a></li>
-<li>The run and Task conversation stay visible on a busy Task. The summary counts ordinary readers only when there are at least three Sessions in all and at least two ordinary readers. JSON retains a line per Session.</li>
-<li>Titles make the result recognizable. An empty title falls back to the Session ID. A stopped or paused Task names the Graph when it has a pending worker copy. The review chose these wordings headless.</li>
-<li>The receipt reflects the answering Machine's view shortly after the save. A reader can start or end before the next read. Clients that match receipt text or depend on Session order see different values.</li>
-<li>Reader titles can come from people or agents and now flow into plaintext terminal output. Run <code>lf security-review</code> before delivery and check that these labels render as single-line terminal text.</li>
-<li>The branch history includes Wave renames and the addition of foundations. The checkout base and PR head have identical <code>.lf/wave/</code> trees. GitHub lists no Wave files in #2071.</li>
+<li>The plain receipt uses titles, with the Session ID as a fallback for an empty title. Direct steers use the name alone. To check delivery later, get the ID from <code>delivery.sessions[].session</code> or <code>lf session list --headless</code> for a running worker, then use <code>lf session steers &lt;id&gt;</code>. The updated docs spell out this extra lookup. <a href="concept-review.html">Concept review before the docs fix</a></li>
+<li>A live or starting run and the Task conversation each get their own clause. The summary groups ordinary readers by delivery state when there are at least three readers and at least two are ordinary. A forecast is the answering Machine's reading at save time. A worker that exits before claiming delivery can leave the next worker a copy.</li>
+<li>Session titles can carry terminal controls. <code>Role::label</code> quotes and escapes titles before the owner Machine's sentence reaches plaintext or JSON output. Run <code>lf security-review</code> before delivery. The focused terminal-output review and QA already exercised stored controls and Unicode line separators. <a href="security-review.md">Security review notes</a></li>
 </ul>
+
+<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="344-367">
+<lf-note line="351">Both output formats receive the same escaped display name.</lf-note>
+</lf-diff>
 
 <h2>Findings</h2>
 
-<p>Headless disposition is one build pass for the receipt gaps below. The confirmed delivery behavior stays in scope for #2071. The sender echo changes delivery and is tracked separately.</p>
-
-<lf-component name="decision" id="starting-step" title="A starting worker appears twice in the receipt" recommendation="Fix here">
-<p>QA held a launch at <code>claude --version</code>. The receipt said <code>the live Graph's next step reads it when it starts · Task conversation "…" will read it … · implement step "c5055a implement" will read it the next time it runs</code>. QA identified both outer clauses as the same worker. The build pass should show one forecast for the current starting worker and retain its real Session ID in JSON. Keep the generic forecast for the window before its Session exists.</p>
-</lf-component>
-
-<lf-component name="decision" id="run-order" title="The forecast precedes a live interactive step" recommendation="Fix here">
-<p>The focused test for a running interactive step expects the forecast before <code>running debug step "…"</code>. The Task brief and docs put the run first. Keep both readers and put the live step first in the sentence, matching the JSON order.</p>
-</lf-component>
-
-<lf-component name="decision" id="terminal-label" title="Receipt titles are printed as terminal text" recommendation="Fix here">
-<p>The label interpolates the stored title directly. Check handling of control characters and line breaks during the receipt pass, using a focused assertion that the title stays on one line. Review the terminal output path before delivery.</p>
-</lf-component>
+<p>Advance to delivery. The preceding pass closed startup duplication, interactive-step ordering and title escaping. The republished PR includes the follow-up instructions for finding a worker ID. The Wave renames are in the base tree and the earlier PR-body note about them is gone.</p>
 
 <lf-component name="decision" id="sender-echo" title="A Session receives its own Task steer" recommendation="File Task">
-<p>The LOO-1145 conversation stamped delivery of its own steer a second after saving it. Fixing that requires sending-Session identity and a recipient change across harnesses. Filed under the runtime delivery work in <a href="https://linear.app/loopflow/issue/LOO-1210/keep-task-steers-from-echoing-into-the-sending-session">LOO-1210</a>.</p>
+<p>Already filed. Excluding the sender requires sending-Session identity and a change to delivery across harnesses. <a href="https://linear.app/loopflow/issue/LOO-1210/keep-task-steers-from-echoing-into-the-sending-session">LOO-1210</a></p>
 </lf-component>
 
-<lf-component name="decision" id="wake-fixture" title="The slow held wake test failed during fixture setup" recommendation="File Task">
-<p>The failure appeared once during the build and passed in focused and module reruns. The exact panic text is missing. The setup investigation is tracked in <a href="https://linear.app/loopflow/issue/LOO-1212/make-the-slow-held-wake-test-deterministic">LOO-1212</a>. The separate interrupted-paste teardown timeout is tracked in <a href="https://linear.app/loopflow/issue/LOO-1028/make-held-terminal-paste-teardown-test-wait-for-the-recorded-exit">LOO-1028</a>.</p>
+<lf-component name="decision" id="wake-fixture" title="The slow held wake fixture failed once" recommendation="File Task">
+<p>Already filed. The failure was during held-terminal setup and the exact panic text is missing. Focused and module reruns passed. The interrupted-paste teardown timeout has its own existing Task. <a href="https://linear.app/loopflow/issue/LOO-1212/make-the-slow-held-wake-test-deterministic">LOO-1212</a> · <a href="https://linear.app/loopflow/issue/LOO-1028/make-held-terminal-paste-teardown-test-wait-for-the-recorded-exit">LOO-1028</a></p>
 </lf-component>
 
-<lf-component name="decision" id="direct-session" title="A direct steer uses the Task conversation's title alone" recommendation="Drop">
-<p>QA targeted the primary by Session ID and got <code>"c5055a Retry budget stays at three" will read it …</code>. The command addresses a single Session, and its name identifies the target. Adding its Task role would require a separate lookup for direct steers.</p>
+<lf-component name="decision" id="starting-waiter" title="The follow-up command is less specific during startup" recommendation="Drop">
+<p>For the few seconds while a worker starts, <code>lf session steers</code> says “the next time it runs.” The receipt says “when it starts.” Showing the same wording would require the follow-up read to look up the step's launcher too.</p>
 </lf-component>
 
-<lf-component name="decision" id="optional-summary" title="Older servers can return an empty summary" recommendation="Drop">
-<p>Keep <code>SteerReaders.summary</code> optional while an older server can return <code>None</code>. The receipt then reports <code>delivery status is unavailable</code> after the save succeeds.</p>
+<lf-component name="decision" id="optional-summary" title="An older server can return an empty summary" recommendation="Drop">
+<p>Keep <code>SteerReaders.summary</code> optional for mixed versions. The CLI reports <code>delivery status is unavailable</code> after saving when the server returns no summary.</p>
 </lf-component>
 
-<lf-component name="decision" id="recipient-scan" title="The recipient read checks each candidate Session" recommendation="Drop">
-<p>The per-steer candidate scan predates this change. Storage's focused query-plan check covered the new indexed Graph read. Revisit the scan if a measured workload shows a cost.</p>
+<lf-component name="decision" id="recipient-scan" title="The receipt checks each candidate Session" recommendation="Drop">
+<p>The per-steer candidate scan predates this change. The follow-up plan records indexed lookups for the additional Graph step and capture reads on a synthetic store with 10,000 Tasks. Revisit the general scan if a workload shows a cost.</p>
+</lf-component>
+
+<lf-component name="decision" id="non-utf8-argv" title="A raw non-UTF-8 argument panics at CLI startup" recommendation="Drop">
+<p>QA observed this while deliberately constructing an invalid title argument. The CLI entry point reads <code>std::env::args()</code> before the command parser, so the failure predates the receipt. The run showed one artificial input and established no ordinary workflow affected by it. A valid Unicode control reached the rename command and the receipt escaped it.</p>
 </lf-component>
 
 <h2>Questions</h2>
 
-<p>The build pass uses the named worker when the current launch can be identified. The following wording choices remain open for review.</p>
+<p>These choices remain yours to revisit. For this delivery, the headless pass kept the titles-only receipt and the current direct-steer label.</p>
 
-<div data-choice="q1" data-label="1. Starting step wording">
-<p>1. When a worker has a Session and is still starting, which line should you see?</p>
-<button data-value="a">a. implement step "LOO-12 implement" will read it when it starts (chosen headless)</button>
-<button data-value="b">b. the code Graph's next step reads it when it starts</button>
+<div data-choice="q1" data-label="1. Looking up delivery later">
+<p>1. After seeing a title in the receipt, how should you find out whether the worker read it?</p>
+<button data-value="a">a. Keep the short receipt. Look up the ID when needed.</button>
+<button data-value="b">b. Include a short Session ID after the title.</button>
 </div>
 
-<div data-choice="q2" data-label="2. Direct Session steer labeling">
-<p>2. When you steer the Task conversation by Session ID, how should the receipt name it?</p>
-<button data-value="a">a. Use its title (current behavior)</button>
-<button data-value="b">b. Add the Task conversation label</button>
+<div data-choice="q2" data-label="2. Naming a directly addressed Session">
+<p>2. When you steer a Task conversation by its Session ID, what name should the receipt use?</p>
+<button data-value="a">a. Show the title alone.</button>
+<button data-value="b">b. Add the Task conversation label.</button>
 </div>

@@ -1,9 +1,9 @@
-at: a4b9484b9e9847878f941c6950346e68de3a26cc
+at: 69da30f012d327ed543ca0acc82e7d26a924f339
 first:
   - path: scratch/plan.md
-    why: A late registration can reclaim a retired Wave address
+    why: Wave identity settled before placement; Pass 1 rebuilt on it
   - path: scratch/questions.md
-    why: Receipt and confirmation choices for the next pass
+    why: The one irreversible choice and the recommended sub-choices
   - path: docs/work.md
     why: Memory inheritance, cross-Machine sync, and Wave removal
 hide: []

@@ -26,6 +26,20 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 13 `403ba8f421` keeps served and stdio Memory watches polling until the last one closes, bounds each automatic Git turn, and joins the hub's incoming check at launch.
 
+## Next: pass 14, hub retries on the Machine clock
+
+Pass 13 delivered what it planned (live watches, bounded Git turns, hub join at launch). The pass 13 concept review found one in-scope gap: a hub change refused or unsent while Memory is open gets no automatic retry once the panel closes, unless a local Task claim or another command triggers an exchange. Git already retries from its cursor lag on the maintenance tick (`server/maintenance.rs` → `plan_git::exchange_unowned`, selecting through `active_plan_repository_paths`, which looks past the Git cursor even after the last note retires). The hub has no counterpart.
+
+Decision for ship-review: a saved hub change retries on the maintenance tick with Memory closed (review option 1a). Passed over 1b (retry only when Memory reopens or `lf memory sync` runs): it leaves a retired note in the other Machine's future Sessions until someone returns to the checkout.
+
+Build:
+- Select repositories with a configured hub destination and changes past its scoped `sent_seq`, or no cursor yet for that destination (a server stopped during the first send). Repositories with nothing queued stay idle, so historical checkouts make no hub traffic.
+- On the existing maintenance tick, run the bounded hub exchange for each (`plan_hub::exchange_to` under the carrier lock), rechecking destination and cursor under the lock. Reuse the hub's publication backoff so a refusing hub doesn't stall other repositories or incoming checks.
+- Acknowledgement advances the cursor and drops the repository from the next selection; a lost reply resends and applies idempotently. Clearing the destination stops its checks and keeps the note.
+- Test: retire the last note in a hub-only checkout while the hub refuses, drop every watch, restore the hub, advance the maintenance tick, and assert the receiver's active list loses the note with no Memory open or sync on the sender. Check the selector with `EXPLAIN QUERY PLAN` at 10,000 Tasks.
+
+Teaches: whether the saved queue alone keeps both carriers converging, which is the last automatic path the review names.
+
 ## Ship review
 
 - Pass 13 delivered the first published note to an already-open served watch at the next minute check. The stdio replay took 58 seconds from publication. Both began with empty follower clones. A held Git transport timed out and the same maintenance pass checked the second repository. The first recovered after its retry window. A held hub read yielded a pending launch on timeout and delivered its note to a waiting launch while its own publication was still held. Native Desktop and the physical mini remain for review.

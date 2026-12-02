@@ -1,7 +1,7 @@
 # infrastructure wave memory
 
 Pre-curation detail for the Session continuity and upgrade sections below:
-`eda48a4e80f033e821ea08756e865214cec06f42:.lf/wave/infrastructure/MEMORY.md`,
+`eda48a4e80f033e821ea08756e865214cec06f42:.lf/wave/runtime/MEMORY.md`,
 under the same headings.
 
 ## Unpublished checkout preservation (LOO-666, 2026-10-27)
@@ -72,7 +72,7 @@ steers use shared callback receipts; queued or emitted is not model incorporatio
 
 Real-Pi/local-model probes and Task/Flow fixtures prove behavior, not
 authenticated execution or visuals; direct Pi account access passed separately and
-grants no product restriction. Probe list: `acd37dde71:.lf/wave/infrastructure/MEMORY.md`,
+grants no product restriction. Probe list: `acd37dde71:.lf/wave/runtime/MEMORY.md`,
 this heading. Remaining gate/demo boundaries stay in the Task plan.
 
 ## Opening work conversations (LOO-499 → LOO-618, 2026-10-28)
@@ -85,7 +85,7 @@ entries remain. On 2026-10-29 he narrowed it:
 resume takes only Sessions (a Run's id points to `lf resume --task`), and a Task is
 assigned or not (`task claim/unassign`, no deferred state). Scope still comes from physical checkout or an explicit target, never
 recency; preparation launches no provider. LOO-499 history:
-`acd37dde71:.lf/wave/infrastructure/MEMORY.md`, its heading.
+`acd37dde71:.lf/wave/runtime/MEMORY.md`, its heading.
 
 ## Idle owners end (LOO-709/e46a80, reconciled 2026-11-05)
 
@@ -167,7 +167,7 @@ replaying thin-viewer argv would reattach to an ended owner. Fixtures prove
 terminal restoration, exact argv and successor exit/error propagation, not
 installed rollover, live Claude, Desktop, measured SSH reconnect or the 1 MB
 bound outside fixtures. LOO-705 detection/retry acceptance stays separate.
-Earlier land ordering: `272f1271df:.lf/wave/infrastructure/MEMORY.md`, this heading.
+Earlier land ordering: `272f1271df:.lf/wave/runtime/MEMORY.md`, this heading.
 
 ## Waited landing (LOO-503, 2026-10-17)
 
@@ -195,7 +195,7 @@ stay out of scope. Merged #1595 (`e204ce6072`) scopes parent output to announced
 private Process logs; transport keeps native descriptors, OpenCode its stderr log.
 Installed repair and macOS pending-request startup remain unproved.
 
-LOO-516's relay evidence left with the relay: `acd37dde71:.lf/wave/infrastructure/MEMORY.md`, this heading.
+LOO-516's relay evidence left with the relay: `acd37dde71:.lf/wave/runtime/MEMORY.md`, this heading.
 Task 430c74 (Jack Heart, 2026-11-05): lf is a session manager beside the harness,
 never in its byte path. Codex 0.166.0 app-server fans every notification and
 approval to every subscriber, so a side observer records while the TUI talks to
@@ -237,7 +237,7 @@ name/authored ID through composition/export; captures preserve omitted/empty doc
 Session/resume `-a` selects that conversation; Graph selection reaches its steps.
 Same-provider fallback refresh without cross-provider import remains an assumption.
 Earlier inheritance proof and unresolved lock cause:
-`d6d7057d97:.lf/wave/infrastructure/MEMORY.md`, Global agent override.
+`d6d7057d97:.lf/wave/runtime/MEMORY.md`, Global agent override.
 
 Jack Heart resolved clone scope November 3: private preferences, including account
 order, belong to independent clones; linked worktrees share root
@@ -250,7 +250,7 @@ nothing. Reads need no checkout registration.
 Git misses ignored configuration; observation must include absent paths and worker
 reads. One typed edit destination owns path/source/scope/prefix across interfaces.
 Earlier observation and destination-repair proofs:
-`579b48dcfa:.lf/wave/infrastructure/MEMORY.md`, this heading. Mounted Desktop
+`579b48dcfa:.lf/wave/runtime/MEMORY.md`, this heading. Mounted Desktop
 remains unproved.
 
 Config-only forwarding left executor skill metadata able to override an origin
@@ -298,7 +298,7 @@ and export acceptance remain unproved. Jack selected unambiguous Task prefixes
 (4+ hex) retaining full identity/receipts/placement, without installation authority.
 Peer/installed acceptance and full CI remain unproved in this evidence. Exact
 October decisions, superseded mechanics, fixture counts and linked archives:
-`04bdec77e312a4bd0166a027113fb4a952732b9e:.lf/wave/infrastructure/MEMORY.md`,
+`04bdec77e312a4bd0166a027113fb4a952732b9e:.lf/wave/runtime/MEMORY.md`,
 this heading.
 
 ## On-demand Linear acquisition (lf-6f396c0, 2026-10-11)
@@ -342,7 +342,7 @@ start. The October 11 hook repair (PR #1530) bounds observation and ownership
 reads separately and never retries failed early observation at exit. Installed
 concurrent-Flow acceptance, embedded Codex/exec naming and the Kata lock holder
 (`d4991d61`) remain unproved. Evidence and detail:
-`a5000ef889:.lf/wave/infrastructure/MEMORY.md`, this heading.
+`a5000ef889:.lf/wave/runtime/MEMORY.md`, this heading.
 
 ## Program Status direction (LOO-398/415/720, reconciled 2026-11-03)
 
@@ -353,7 +353,7 @@ writer owns steps and conversations; parent mutexes cannot serialize independent
 writers. Keep reports out of JSON/log output. LOO-384 retains non-reporters;
 LOO-402 owns broader presentation. Viewer absence is not provider death.
 Earlier emission assignment and partial-PTY-write evidence:
-`272f1271df:.lf/wave/infrastructure/MEMORY.md`, this heading.
+`272f1271df:.lf/wave/runtime/MEMORY.md`, this heading.
 
 Jack Heart added Desktop to LOO-720's Rex acceptance on November 3. Native
 launch left `lf/<process>` Working; root idle/done cannot replace another id.
@@ -398,7 +398,7 @@ A Machine is one OS user/data directory; Home/provider paths, cron, selection ke
 and released JSON retain their bytes. LOO-401 owns the command map, with no aliases;
 GUI-browser capture remains prohibited and independent Desktop snapshots remain.
 Gate/lock relocation is unproved. Superseded command/rename details:
-`888509b3ff71f1afbeea3bf951bf1bd588bc11eb:.lf/wave/infrastructure/MEMORY.md`,
+`888509b3ff71f1afbeea3bf951bf1bd588bc11eb:.lf/wave/runtime/MEMORY.md`,
 this heading, and `06e88761d:wave/infrastructure/MEMORY.md`.
 
 Jack rejected stable cross-version APIs, negotiation and old-peer support. Existing
@@ -478,7 +478,7 @@ provider death, and unknown descendants grant no signaling. Stand-ins prove
 A → B → A rejection, not configured relay or installed acceptance.
 
 LOO-415 supersedes the stop/resume design. Jack Heart's October 10 decisions,
-#1524 approval and source proofs: `72dbe0344f:.lf/wave/infrastructure/MEMORY.md`,
+#1524 approval and source proofs: `72dbe0344f:.lf/wave/runtime/MEMORY.md`,
 this heading. Explicit recovery retains exact stop, native history and uncertainty;
 deleted replay/relay writers stay deleted.
 
@@ -499,7 +499,7 @@ nor execution authority.
 
 Jack's October 17 disposable-Home Claude walkthrough kept provider PID and
 AgentProcess. Installed-store/Desktop, SSH, owner-crash/startup and twelve-Session
-acceptance remain unproved; detail: `28dc141671:.lf/wave/infrastructure/MEMORY.md`,
+acceptance remain unproved; detail: `28dc141671:.lf/wave/runtime/MEMORY.md`,
 this heading. Reattachment retains hooks. LOO-502 later removed automatic restart
 and selected stable entries.
 
@@ -535,7 +535,7 @@ cancelled mixed batches retain unaffected direction. Reserved capabilities are n
 installed ones; explicit diagnostics do not drive workspace refreshes. Saved
 steers now trigger planning revisions. Historical fixture counts, branch cuts and
 the shared-dispatch counterexample remain at
-`28dc1416712c59203ac89d0d4128eb0e7f79b085:.lf/wave/infrastructure/MEMORY.md`,
+`28dc1416712c59203ac89d0d4128eb0e7f79b085:.lf/wave/runtime/MEMORY.md`,
 this heading. These prove neither configured model acceptance nor OpenCode 2
 compatibility. Current semantics: `docs/architecture-reference.md`, Durable
 communication.
@@ -557,12 +557,12 @@ requested; after #1519 merged he asked for it to land (`dc87102b`). LfProcess
 identity is `id`, references `<role>_lf_process_id`; AgentProcess references
 `agent_process_id`. The attached lf and Flow process retain distinct roles;
 FlowRunner executes ordinary command steps. `processes` holds both kinds.
-Cutover/proof detail: `72dbe0344f:.lf/wave/infrastructure/MEMORY.md`, this heading.
+Cutover/proof detail: `72dbe0344f:.lf/wave/runtime/MEMORY.md`, this heading.
 Five Python gate cases await CI; installation remains unproved.
 
 ## Terminal conversation recovery (curated 2026-10-18)
 
-LOO-409/lf-8fed729: `28dc141671:.lf/wave/infrastructure/MEMORY.md`, this heading.
+LOO-409/lf-8fed729: `28dc141671:.lf/wave/runtime/MEMORY.md`, this heading.
 LOO-499 supersedes ensure/replace.
 LOO-512: fenced captured-input receipts and drained startup replies prevent replay.
 Candidate, 0.14.5 and 0.14.6 PTY faults preserve exact drafts/history, proving no
@@ -618,7 +618,7 @@ LOO-326 completed October 6 after v0.13.5. Session closure and missing receipts
 grant no control or cleanup authority; pruning requires exact death and a matching
 persisted outcome. Current Git ancestry owns PR comparison; preserve every commit.
 Stack forks own squash-parent sync, and refreshing them during publication can
-restore files main deleted. History: `bc83f965bd:.lf/wave/infrastructure/MEMORY.md`, this heading.
+restore files main deleted. History: `bc83f965bd:.lf/wave/runtime/MEMORY.md`, this heading.
 
 ## Scheduled release accounting (LOO-285, curated 2026-11-04)
 
@@ -636,7 +636,7 @@ opportunities had unknown timezone provenance and zero executions. September 24'
 handoff and two automatic settlements remain unproved. LOO-357/#1441 removed only
 the UI-host prerequisite. Jack's demo waiver/landing authorization and fuller
 evidence:
-`c65d1643a0b93afb165df91f6227d48f6e9e583c:.lf/wave/infrastructure/MEMORY.md`,
+`c65d1643a0b93afb165df91f6227d48f6e9e583c:.lf/wave/runtime/MEMORY.md`,
 this heading.
 
 ## Operator acceptance and account direction (2026-10-04)
@@ -668,7 +668,7 @@ That gate stopped at disk reserve after static checks. Public CLI/crash recovery
 configured Intelligence repair and installed acceptance remain unproved; headless
 app/view checks remain required, mounted judgment optional. Full decisions and
 contrary evidence:
-`39f57361dd597044c0939d0f3ca1aa67d223ea6a:.lf/wave/infrastructure/MEMORY.md`,
+`39f57361dd597044c0939d0f3ca1aa67d223ea6a:.lf/wave/runtime/MEMORY.md`,
 this heading.
 
 ## Migrations get ids at merge (LOO-656, 2026-10-28)
@@ -769,7 +769,7 @@ remain unproved. Candidate/run IDs and repairs:
 ## Planning and launch preservation (curated 2026-10-13)
 
 Earlier evidence:
-`9e8ed2abcc703e78e07d5c0ea94fe94516643172:.lf/wave/infrastructure/MEMORY.md`,
+`9e8ed2abcc703e78e07d5c0ea94fe94516643172:.lf/wave/runtime/MEMORY.md`,
 this heading. Current contracts supersede archived routing/provider authority.
 
 Presence, freshness and eligibility differ. Omission is not deletion; acquisition
@@ -847,7 +847,7 @@ Jack Heart selected one SQLite owner per object, direct Processes and compiled
 Flows. Current architecture supersedes historical Exec/FlowSession, conversion
 owners and S5 binding. Exact September decisions, migration counterexamples,
 draft inventory and linked proofs remain at
-`d476a8cfb6b7553bda4a52829fb854f128636dcb:.lf/wave/infrastructure/MEMORY.md`,
+`d476a8cfb6b7553bda4a52829fb854f128636dcb:.lf/wave/runtime/MEMORY.md`,
 this heading; LOO-298's checklist: `ab901f1f1:scratch/remaining-work.md`.
 
 Preserve Work/links, accounts, native IDs, reviews, captures and resumable Sessions.
@@ -879,7 +879,7 @@ LOO-291/300's performance limits are historical (targets retired October 7);
 ## Continuation, delivery and authority lessons (curated 2026-11-03)
 
 September history:
-`39f57361dd597044c0939d0f3ca1aa67d223ea6a:.lf/wave/infrastructure/MEMORY.md`,
+`39f57361dd597044c0939d0f3ca1aa67d223ea6a:.lf/wave/runtime/MEMORY.md`,
 this heading and its archives.
 
 - Saved definitions preserve alternatives and interactive boundaries. Claims fence
@@ -909,7 +909,7 @@ UI observation schedules no work.
 
 Jack Heart closed LOO-292 on machine evidence and approved #1529 landing.
 Dated authorization, cadence/app and ECR evidence:
-`c65d1643a0b93afb165df91f6227d48f6e9e583c:.lf/wave/infrastructure/MEMORY.md`,
+`c65d1643a0b93afb165df91f6227d48f6e9e583c:.lf/wave/runtime/MEMORY.md`,
 this heading. Cached disposable proofs establish no hosted recovery; persistent
 throttling is infrastructure failure. Release memory owns download/entry lessons.
 
@@ -970,14 +970,14 @@ and installer-triggered restart are deleted. LOO-705 owns viewer return.
 Reattachment cannot update pre-fix environments; same-Session resume after exit
 can. Inspect old Flow receipts/effects before choosing remaining work; display
 graphs cannot reconstruct cursors or authorize replay. Disposable exit-42 retry
-proof and limits: `38dd8abd09:.lf/wave/infrastructure/MEMORY.md`, this heading;
+proof and limits: `38dd8abd09:.lf/wave/runtime/MEMORY.md`, this heading;
 design: `4ca3bbe3d7b30b8a4bb05d466ad55f5eeb368201:scratch/loo-502.md`.
 MTG-117's unknown exit is not proven upgrade-caused.
 
 ## Moving onto the installed lf (LOO-705/724, reconciled 2026-11-04)
 
 Jack Heart selected one rollover mechanism; durable-state replacement remains a
-headless choice. Successors never replay; EOF stays unknown. Earlier decisions: `cedb7b52b6:.lf/wave/infrastructure/MEMORY.md`,
+headless choice. Successors never replay; EOF stays unknown. Earlier decisions: `cedb7b52b6:.lf/wave/runtime/MEMORY.md`,
 this heading.
 
 Jack Heart requires affected Sessions to complete turns and sustain input with
@@ -1089,14 +1089,14 @@ was selected. Earlier detail: `7fdbe0aea6:wave/infrastructure/MEMORY.md`, this h
 
 Installed worker recovery is under Shipped history. Project configuration and
 review direction (LOO-366/367) and Review replacement (LOO-377/373):
-`77cf6113f7:.lf/wave/infrastructure/MEMORY.md`, those headings.
+`77cf6113f7:.lf/wave/runtime/MEMORY.md`, those headings.
 Prompt reduction boundary (LOO-287's open proof; Intelligence owns assembly) and
 follow-ups, incl. Jack Heart's unresolved July 6 “up/down 5ths” referent:
 `7b28ab1ca:wave/infrastructure/MEMORY.md`, those headings.
 Review replacement (LOO-377, #1429):
-`3b07e13404:.lf/wave/infrastructure/MEMORY.md`, that heading.
+`3b07e13404:.lf/wave/runtime/MEMORY.md`, that heading.
 Test maintenance reduction (lf-6d3ff35, #1545; savings unproved):
-`72dbe0344f:.lf/wave/infrastructure/MEMORY.md`.
+`72dbe0344f:.lf/wave/runtime/MEMORY.md`.
 
 ## Direct invocation and large inputs (curated 2026-11-03)
 
@@ -1127,7 +1127,7 @@ availability probes, never spawn error handling.
 
 Fixture benchmarks prove no live compliance or speedup; hosted CI, delivery and
 installation remain unproved. LOO-428/429/420 history:
-`39f57361dd597044c0939d0f3ca1aa67d223ea6a:.lf/wave/infrastructure/MEMORY.md`,
+`39f57361dd597044c0939d0f3ca1aa67d223ea6a:.lf/wave/runtime/MEMORY.md`,
 this heading and its archives. cmux/pointer judgment stays with demo/review.
 
 ## macOS CI evidence (lf-ddf2d53, 2026-10-13)
@@ -1136,11 +1136,11 @@ Jack Heart authorized CI delivery. lf-12be237 retains ten consecutive typical-co
 PRs under five minutes and queue/push-to-merged proof.
 
 Miss overlap is implemented; hits use Xcode. Trials and rejected alternatives:
-`72dbe0344f:.lf/wave/infrastructure/MEMORY.md`.
+`72dbe0344f:.lf/wave/runtime/MEMORY.md`.
 
 Toolchain/SDK/deployment and source/target must match; signature removal alone
 leaves Mach-O padding. No paid runners, test removal, cache relaxation or retries.
-Build counts and open proofs: `bc83f965bd:.lf/wave/infrastructure/MEMORY.md`, this heading.
+Build counts and open proofs: `bc83f965bd:.lf/wave/runtime/MEMORY.md`, this heading.
 
 ## Agent startup profiling (LOO-436, 2026-10-08)
 
@@ -1148,5 +1148,5 @@ Jack Heart requested landing #1505 October 8; cold-cache verification on
 dedicated macOS stays open. Readiness requires raw-mode echo of unsubmitted
 text; Codex reconnect needs an untimed seed turn; fresh Homes are not cold OS
 caches; copied databases keep absolute provider-home paths. Measurements,
-rejected patches and limits: `3b07e13404:.lf/wave/infrastructure/MEMORY.md`,
+rejected patches and limits: `3b07e13404:.lf/wave/runtime/MEMORY.md`,
 this heading.

@@ -5,7 +5,7 @@ steps:
         - cmd: sync
         - implement         # decides: another planned pass, or ready for review
     - concept-review        # read-only: writes scratch/concept-review.html
-    - realign               # iterate if implementation work remains
+    - realign               # iterate until "Done when" holds and review targets pass
 - compress
 - qa
 - pr-publish

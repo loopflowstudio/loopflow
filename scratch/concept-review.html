@@ -848,148 +848,209 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <body>
 <main class="lf-page">
 <h1>LOO-1145 · Work Memory</h1>
-<p>This review follows a saved decision from its Wave to the Mac mini, through an outage, and into Session context. It compares <code>26f13f4647</code> with the Task base <code>84790ee6d7</code>. At the base, Wave memory lived beside <code>GOAL.md</code> and reached other checkouts with Git commits. The branch makes a note an independently editable record that travels with its Work.</p>
+<p>This review follows a billing decision from a saved note to the Mac mini and into Session context. It compares <code>74a0a1bdf6</code> with the Task base <code>84790ee6d7</code>. At the base, Wave notes lived in a Markdown file and traveled with code commits. The branch gives each note its own identity and owner, and shares it through the repository’s plan.</p>
 <blockquote>“dont worry about old data” and “we just have this machine and my mac mini and the mini can just follow us” (Jack, 2026-12-01).</blockquote>
-<p><strong>The largest mismatch is in context inspection.</strong> On the mini, Memory and Session launch can follow a registered Wave by ID. <code>lf context --wave</code> treats the same ID as a checkout address, silently substitutes repository memory, and omits a known incoming failure. A successful preview can therefore describe the wrong scope or give stale notes without saying so.</p>
+<p><strong>The largest mismatch is opening a Task’s context before starting it.</strong> The mini already has the Task and its notes. Memory can read them, and the hook can assemble them from a repository checkout. Yet <code>lf context --task</code> asks the mini to create a Task checkout before showing even the saved notes.</p>
 
 <h2>Do the concepts line up?</h2>
 <table>
-  <thead><tr><th scope="col">What you work with</th><th scope="col">What lf uses</th><th scope="col">Match</th></tr></thead>
+  <thead><tr><th scope="col">What you do</th><th scope="col">What lf uses</th><th scope="col">Match</th></tr></thead>
   <tbody>
-    <tr><th scope="row">A decision with a stable ID and editable text</th><td><code>MemoryId</code>, a <code>work_memories</code> row and stamped <code>MemoryText</code>.</td><td><strong>Yes.</strong> Offline additions keep both IDs. Competing edits settle on a whole title and body. Source travels with the note.</td></tr>
-    <tr><th scope="row">The Work a note belongs to and who inherits it</th><td><code>MemoryOwner</code>, <code>WorkAncestry</code>, Wave registrations and Task issue links.</td><td><strong>Yes.</strong> A renamed Wave retains its ID. The mini can match a Task note through its issue link. A note that arrives early becomes visible under its Work when the owner arrives.</td></tr>
-    <tr><th scope="row">Promote something that still matters or retire it</th><td>Stamped ownership and retirement fields. A retired Wave records its surviving destination.</td><td><strong>Yes.</strong> Promotion keeps the note and its source. Finishing a Task leaves its notes attached. Removing a Wave moves active notes to surviving Work. A late text edit leaves a retired note retired.</td></tr>
-    <tr><th scope="row">Save here and see the note from another worktree</th><td>One SQLite transaction records the note and its plan change. CLI and Desktop use the same mutations.</td><td><strong>Yes.</strong> The saved note is available immediately on this Machine. Desktop attempts sharing in the background. CLI save waits within a bounded budget.</td></tr>
-    <tr><th scope="row">Share the plan the mini follows</th><td>A <code>CarrierDestination</code> identifies where the carrier’s cursor and outcome apply. Git uses per-Machine plan refs on the effective <code>origin</code> fetch URL. The hub is a configured Machine.</td><td><strong>Yes.</strong> A successful send means the carrier took the change. The mini applies it during its own exchange. A separate Git code push URL has no effect on the plan destination.</td></tr>
-    <tr><th scope="row">Pause sharing or change the address</th><td>Git and hub recheck the destination and scope under their transport locks before admitting the exchange.</td><td><strong>Yes.</strong> Pass 18 closed the previous review’s race. Waiting changes stay in SQLite when the address is removed. A later exchange uses the replacement’s cursor. A copy already sent can remain in Git history or on the mini.</td></tr>
-    <tr><th scope="row">Keep reading while sharing recovers</th><td><code>MemoryWatch</code>, revisions in SQLite, and independent incoming outcomes and publication retries in <code>PlanCarrier</code>.</td><td><strong>Yes.</strong> A watch checks for new notes while open. A refused send still allows receives. The Machine can retry a queued retirement after Memory closes.</td></tr>
-    <tr><th scope="row">Open a Session with the current local notes</th><td><code>ContextDelivery</code> and <code>work_context</code> read bound IDs, active notes and incoming status. Launch has a bounded incoming check.</td><td><strong>Yes.</strong> Session startup can proceed once incoming records are applied. The hook reports incomplete or stale context and makes larger note sets available through the manifest.</td></tr>
-    <tr><th scope="row">Inspect what the selected Work can provide now</th><td><code>lf context</code> builds a budget report through <code>GatherSpec</code> and <code>memory::for_context</code>, which resolves a Wave address and returns only its notes.</td><td><strong>No.</strong> The same Wave has two selectors with different results. The report can keep the requested label while returning repository notes. It drops the incoming status and the reason an owner could be unavailable.</td></tr>
-    <tr><th scope="row">Reopen the context an earlier Session received</th><td>Content-addressed hook receipts store emitted blocks and note revisions. The usage report reads the assembled launch assets.</td><td><strong>No.</strong> Session history has no link from each context delivery to its receipt.</td></tr>
+    <tr><th scope="row">Save or revise one decision</th><td><code>MemoryId</code>, a SQLite <code>work_memories</code> row, and stamped <code>MemoryText</code>.</td><td><strong>Yes.</strong> Independent additions stay distinct. Competing edits settle on a whole title and body. The original source stays attached.</td></tr>
+    <tr><th scope="row">Find the note on its Work and descendants</th><td><code>MemoryOwner</code> and <code>WorkAncestry</code>, with Wave registrations and Task issue links.</td><td><strong>Yes.</strong> The follower can adopt the Wave’s ID or match a Task through its tracker issue. A note arriving ahead of its owner becomes visible when the owner arrives. A renamed Wave keeps its notes.</td></tr>
+    <tr><th scope="row">Promote a decision or stop carrying it into new turns</th><td>Stamped owner and retirement fields, plus the surviving destination of a removed Wave.</td><td><strong>Yes.</strong> Promotion keeps the ID. Finishing a Task leaves its notes attached. Retiring a note removes it from future context after sync. Copies can remain on peers, in Git history, and in earlier Session receipts.</td></tr>
+    <tr><th scope="row">Save while offline, then see the same change on the mini</th><td>One transaction saves the note and its plan change. Git plan refs and the configured hub carry the stamped record.</td><td><strong>Yes.</strong> CLI and Desktop use the same writes. A sibling worktree reads the saved change immediately. The mini applies it on its own exchange.</td></tr>
+    <tr><th scope="row">Keep reading while sharing recovers</th><td><code>MemoryWatch</code> and destination-specific incoming outcomes and publication retries in <code>PlanCarrier</code>.</td><td><strong>Yes.</strong> A refused send can wait while incoming changes still arrive. A queued retirement can retry after Memory closes. A queued exchange rechecks its destination under the lock.</td></tr>
+    <tr><th scope="row">Open a Session with the notes available here</th><td><code>ContextDelivery</code> reads bound IDs through <code>work_context</code>. Startup can wait for a bounded incoming check. The hook includes notes inline or points to the manifest.</td><td><strong>Yes.</strong> An outgoing failure can stay in Memory while the Session starts. An incoming failure is visible alongside the local notes.</td></tr>
+    <tr><th scope="row">Inspect a Wave’s current context</th><td><code>ContextScope::for_wave</code> and the shared snapshot provide notes, goal paths, and saved incoming notices.</td><td><strong>No.</strong> A name and ID within the checkout now agree. An ID from another repository still produces a successful report of the current repository’s notes. Memory rejects that same selector.</td></tr>
+    <tr><th scope="row">Inspect a Task’s current context before taking it up</th><td><code>lf context --task</code> calls <code>resolve_work_selection</code>, which constructs a launch <code>WorkBinding</code> before reading the snapshot.</td><td><strong>No.</strong> The Task already exists, but the binder requires a checkout for ready work. The report fails before reading its notes or sharing notices.</td></tr>
+    <tr><th scope="row">See what an earlier Session received</th><td>The capture keeps content-addressed hook receipts. <code>lf session usage --context</code> reads launch assets.</td><td><strong>No.</strong> The Session history cannot identify which receipt belongs to each context delivery.</td></tr>
   </tbody>
 </table>
 
-<h2>Inspecting the same Wave</h2>
-<p>Save a billing decision here, then inspect billing on the mini. Its name and ID should lead to the same local note set. If Git is offline, the preview can still show the cached notes and say when the last incoming check failed. An authored Wave that has yet to be registered can still show its checked-out goal and inherited repository notes with that scope stated.</p>
+<h2>Read a Task where it already exists</h2>
+<p>On the mini, inspect the billing Task directly from the repository. Show its saved notes and ancestors, the Wave goals in the available checkout, and any known incoming gap. If the Task already has a local checkout, keep reading files there. Otherwise identify the repository checkout used for files. The Task still supplies the note scope.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h3>Built · The report reinterprets the selector</h3>
-    <p>The command carries a Wave string to the document collector. The memory lookup treats it as an address and uses repository scope on a miss. The store already returns a reading with sharing status, but this path constructs an empty plan and takes only the notes.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/context.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/context.rs:75-95</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -70,6 +77,7 @@ pub fn run(json: bool, wave: Option&lt;&amp;str&gt;, task: Option&lt;&amp;str&gt;) -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="70" data-line="77"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign"> </td><td>    let docs = gather_documents(&amp;GatherSpec {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="71" data-line="78"><td class="lf-ln lf-ln-old">71</td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign"> </td><td>        repo_root: repo.clone(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="72" data-line="79"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign"> </td><td>        wave: wave.clone(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="80"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign">+</td><td>        task: task.clone(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="73" data-line="81"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign"> </td><td>        ..Default::default()</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="74" data-line="82"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign"> </td><td>    })?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="75" data-line="83"><td class="lf-ln lf-ln-old">75</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td>    let report = ContextReport {</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -77,6 +85,14 @@ pub fn run(json: bool, wave: Option&lt;&amp;str&gt;, task: Option&lt;&amp;str&gt;) -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="77" data-line="85"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign"> </td><td>        wave,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="78" data-line="86"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign"> </td><td>        task,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="79" data-line="87"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign"> </td><td>        context: measure_context(&amp;docs, budgets),</td></tr>
-<tr class="lf-add lf-code-row" data-line="88"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign">+</td><td>        memory: docs</td></tr>
-<tr class="lf-add lf-code-row" data-line="89"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign">+</td><td>            .into_iter()</td></tr>
-<tr class="lf-add lf-code-row" data-line="90"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign">+</td><td>            .filter(|doc| doc.source == loopflow_execution::prompt::DocumentSource::WorkMemory)</td></tr>
-<tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>            .map(|doc| MemoryContext {</td></tr>
-<tr class="lf-add lf-code-row" data-line="92"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign">+</td><td>                id: doc.path,</td></tr>
-<tr class="lf-add lf-code-row" data-line="93"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign">+</td><td>                text: doc.content,</td></tr>
-<tr class="lf-add lf-code-row" data-line="94"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign">+</td><td>            })</td></tr>
-<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign">+</td><td>            .collect(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="80" data-line="96"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign"> </td><td>    };</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="81" data-line="97"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign"> </td><td>    if json {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="98"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign"> </td><td>        println!(&quot;{}&quot;, serde_json::to_string_pretty(&amp;report)?);</td></tr>
+    <h3>Built · Context asks for a launch binding</h3>
+    <p>The command uses the binding for its Work ID and directory. The binding also reads the Task’s Project and PR, renders launch text, and asks where to execute. The ready Task’s missing checkout ends inspection here.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/context.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/context.rs:51-73</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -24,74 +29,133 @@ struct ContextReport {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="29" data-line="51"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign"> </td><td>pub fn run(json: bool, wave: Option&lt;&amp;str&gt;, task: Option&lt;&amp;str&gt;) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="52"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td>    let mut repo =</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="53"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td>        loopflow_execution::repo::require_repo_root(&amp;std::env::current_dir()?, &quot;lf context&quot;)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign">+</td><td>    let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>    let scope = loopflow_execution::runtime::block_on(async {</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td>        if task.is_some() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>            let store = store</td></tr>
+<tr class="lf-add lf-code-row" data-line="58"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign">+</td><td>                .as_ref()</td></tr>
+<tr class="lf-add lf-code-row" data-line="59"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign">+</td><td>                .ok_or_else(|| anyhow!(&quot;Task usage unavailable: no local registry&quot;))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="60"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign">+</td><td>            let binding = loopflow_execution::ops::resolve_work_selection(</td></tr>
+<tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td>                store,</td></tr>
+<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td>                &amp;repo,</td></tr>
+<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>                WorkSelection { task, wave: None },</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>            )</td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>            .await?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>            repo = binding.cwd;</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>            return Ok::&lt;_, anyhow::Error&gt;(scope_for_binding(binding.work));</td></tr>
+<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>        if let Some(wave) = wave {</td></tr>
+<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>            return Ok(Some(</td></tr>
+<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>                ContextScope::for_wave(store.as_deref(), &amp;repo, wave).await?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>            ));</td></tr>
+<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="51" data-line="81"><td class="lf-ln lf-ln-old">51</td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="52" data-line="89"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign"> </td><td>    })?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="53"><td class="lf-ln lf-ln-old">53</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if let Some(binding) = &amp;binding {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="54"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        repo = binding.cwd.clone();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="55"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="56"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let wave = wave</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="57"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .map(str::to_owned)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="58"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .or_else(|| {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="59"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            binding</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="60"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .as_ref()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="61"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .and_then(|binding| binding.wave_name.clone())</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="62"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        })</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="63"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .or_else(loopflow_execution::work::wave::context::resolve_ambient_wave_name);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="64"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let task = binding.as_ref().and_then(|binding| match &amp;binding.work {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="65"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        loopflow_model::durable::WorkRef::Task(id) =&gt; Some(id.to_string()),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="66" data-line="92"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td>        _ =&gt; None,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="67"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    });</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="68"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let budgets = ContextBudgets::load(&amp;repo, wave.as_deref())?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="69"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    // Size targets concern authored memory, not a prospective launch.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="70"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let docs = gather_documents(&amp;GatherSpec {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="71"><td class="lf-ln lf-ln-old">71</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        repo_root: repo.clone(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="72"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        wave: wave.clone(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="73"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ..Default::default()</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/memory.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/memory.rs:56-76</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>    let repo = crate::repository::discover(cwd)?.to_string();</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    let owner = if let Some(id) = task</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        .map(|task| resolve_task_id(&amp;store.sqlite, task, Some(&amp;repo)))</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>        .transpose()?</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        .flatten()</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>        MemoryOwner::Task(id)</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>    } else if let Some(wave) = wave {</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        let locator = crate::work::wave::discover(cwd, wave)?;</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        store</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>            .sqlite</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            .get_wave_at(&amp;locator)?</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>            .map(|wave| MemoryOwner::Wave(wave.id().clone()))</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>            .unwrap_or(MemoryOwner::Repository)</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>    } else {</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>        MemoryOwner::Repository</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    Ok(store</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        .sqlite</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>        .list_memory(&amp;repo, &amp;owner, false, false, &amp;Default::default())?</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        .notes)</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs:692-703</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="692"><td class="lf-ln lf-ln-single">692</td><td>/// Where a Task&#39;s conversations work: its checkout, or the repository&#39;s main</td></tr>
+<tr class="lf-code-row" data-line="693"><td class="lf-ln lf-ln-single">693</td><td>/// checkout once the Task is closed and that checkout is retired.</td></tr>
+<tr class="lf-code-row" data-line="694"><td class="lf-ln lf-ln-single">694</td><td>pub(crate) async fn task_directory(store: &amp;Store, task: &amp;Task) -&gt; OpsResult&lt;PathBuf&gt; {</td></tr>
+<tr class="lf-code-row" data-line="695"><td class="lf-ln lf-ln-single">695</td><td>    if task.worktree.as_ref().is_some_and(|path| path.is_dir())</td></tr>
+<tr class="lf-code-row" data-line="696"><td class="lf-ln lf-ln-single">696</td><td>        || task_work_status(store, task).await? == WorkStatus::Ready</td></tr>
+<tr class="lf-code-row" data-line="697"><td class="lf-ln lf-ln-single">697</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="698"><td class="lf-ln lf-ln-single">698</td><td>        return Ok(task.worktree()?.clone());</td></tr>
+<tr class="lf-code-row" data-line="699"><td class="lf-ln lf-ln-single">699</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="700"><td class="lf-ln lf-ln-single">700</td><td>    Ok(crate::git::worktrees::main_repo_root(</td></tr>
+<tr class="lf-code-row" data-line="701"><td class="lf-ln lf-ln-single">701</td><td>        &amp;repository_for_task(store, task)?,</td></tr>
+<tr class="lf-code-row" data-line="702"><td class="lf-ln lf-ln-single">702</td><td>    )?)</td></tr>
+<tr class="lf-code-row" data-line="703"><td class="lf-ln lf-ln-single">703</td><td>}</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h3>Proposed · Resolve Work once and read its local context</h3>
-    <p>Use the existing Wave resolver for name or ID, then pass the resolved <code>MemoryOwner</code> to the same snapshot used by the hook. The snapshot already has the active inherited notes, current Wave addresses, missing-Work indication and incoming status. Use the current addresses to locate authored files and carry the incoming notices into the report. Keep the authored-only Wave case explicit. An unknown selector with no authored Wave should say that the Wave could not be found.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/run.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/run.rs:299-307</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>pub(super) async fn resolve_wave(store: &amp;SharedStore, repo: &amp;Path, value: &amp;str) -&gt; OpsResult&lt;Wave&gt; {</td></tr>
-<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>    let wave = if let Ok(id) = WaveId::parse(value) {</td></tr>
-<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>        store.get_wave(&amp;id).await.map_err(run_error)?</td></tr>
-<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>    } else {</td></tr>
-<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>        let locator = crate::work::wave::discover(repo, value).map_err(run_error)?;</td></tr>
-<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>        store.get_wave_at(&amp;locator).await.map_err(run_error)?</td></tr>
-<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>    wave.ok_or_else(|| run_error(format!(&quot;Wave {value:?} is not registered&quot;)))</td></tr>
-<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>}</td></tr>
+    <h3>Proposed · Select the Task and pick a source for files</h3>
+    <p>Use the existing planning selector to get the Task ID and repository. Use its available local Task checkout or a checkout of that same repository. Pass the durable owner and file source to the existing snapshot and document reader. The report already has a checkout path and notices. This needs no new stored state or exchange.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/run.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/run.rs:113-145</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>/// Planning identity is readable before a Task has a checkout, PR, or Graph.</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>/// Launch binding adds those requirements only after selecting the same records.</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>#[derive(Debug)]</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>pub(crate) struct SelectedWork {</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    pub source: crate::session::WorkSource,</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>    pub wave: Option&lt;Wave&gt;,</td></tr>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>    pub task: Option&lt;Task&gt;,</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td></td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>pub(crate) async fn select_work(</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>    store: &amp;SharedStore,</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>    cwd: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>    selection: WorkSelection&lt;&#39;_&gt;,</td></tr>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>) -&gt; OpsResult&lt;Option&lt;SelectedWork&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>    for (kind, value) in [(&quot;task&quot;, selection.task), (&quot;wave&quot;, selection.wave)] {</td></tr>
+<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>        if value.is_some_and(|value| value.trim().is_empty()) {</td></tr>
+<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>            return Err(run_error(format!(&quot;{kind} selector cannot be empty&quot;)));</td></tr>
+<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>    let selected_wave = match selection.wave {</td></tr>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>        Some(value) =&gt; Some(resolve_wave(store, cwd, value.trim()).await?),</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        None =&gt; None,</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>    let (task, source) = if let Some(value) = selection.task {</td></tr>
+<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>        let id = crate::store::children::resolve_task_id(&amp;store.sqlite, value.trim(), None)</td></tr>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>            .map_err(run_error)?</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>            .ok_or_else(|| run_error(format!(&quot;Task {value:?} is not registered&quot;)))?;</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        let task = store</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            .get_task(&amp;id)</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            .await</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>            .map_err(run_error)?</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>            .ok_or_else(|| run_error(format!(&quot;Task {id} is not registered&quot;)))?;</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>        (Some(task), crate::session::WorkSource::Declared)</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_memories.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_memories.rs:252-270</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,722 @@</td></tr>
-<tr class="lf-add lf-code-row" data-line="252"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">252</td><td class="lf-sign">+</td><td>        let selected = owner.as_ref().unwrap_or(selected);</td></tr>
-<tr class="lf-add lf-code-row" data-line="253"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">253</td><td class="lf-sign">+</td><td>        let ancestry = WorkAncestry::new(&amp;snapshot, repo);</td></tr>
-<tr class="lf-add lf-code-row" data-line="254"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">254</td><td class="lf-sign">+</td><td>        let work_missing = ancestry.resolve(selected)?.is_none();</td></tr>
-<tr class="lf-add lf-code-row" data-line="255"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">255</td><td class="lf-sign">+</td><td>        let chain = ancestry.ancestors(selected)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="256"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">256</td><td class="lf-sign">+</td><td>        let mut waves = Vec::new();</td></tr>
-<tr class="lf-add lf-code-row" data-line="257"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">257</td><td class="lf-sign">+</td><td>        for owner in &amp;chain {</td></tr>
-<tr class="lf-add lf-code-row" data-line="258"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">258</td><td class="lf-sign">+</td><td>            if let MemoryOwner::Wave(id) = owner {</td></tr>
-<tr class="lf-add lf-code-row" data-line="259"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">259</td><td class="lf-sign">+</td><td>                if let Some(address) = ancestry.wave_address(id)? {</td></tr>
-<tr class="lf-add lf-code-row" data-line="260"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">260</td><td class="lf-sign">+</td><td>                    waves.push((id.clone(), address));</td></tr>
-<tr class="lf-add lf-code-row" data-line="261"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">261</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-add lf-code-row" data-line="262"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">262</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="263"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">263</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="264"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">264</td><td class="lf-sign">+</td><td>        let notes = read_memory(&amp;snapshot, repo, &amp;ancestry, chain, MemoryFilter::default())?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="265"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">265</td><td class="lf-sign">+</td><td>        let incoming = plan.read(&amp;snapshot, repo)?.incoming;</td></tr>
-<tr class="lf-add lf-code-row" data-line="266"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">266</td><td class="lf-sign">+</td><td>        Ok(WorkContext {</td></tr>
-<tr class="lf-add lf-code-row" data-line="267"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">267</td><td class="lf-sign">+</td><td>            notes,</td></tr>
-<tr class="lf-add lf-code-row" data-line="268"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">268</td><td class="lf-sign">+</td><td>            owner: selected.clone(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="269"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">269</td><td class="lf-sign">+</td><td>            waves,</td></tr>
-<tr class="lf-add lf-code-row" data-line="270"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">270</td><td class="lf-sign">+</td><td>            work_missing,</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/prompt/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/prompt/mod.rs:441-461</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -390,6 +388,104 @@ pub fn gather_documents(spec: &amp;GatherSpec) -&gt; Result&lt;Vec&lt;Document&gt;, CoreError&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="441"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">441</td><td class="lf-sign">+</td><td>/// Inspect the local snapshot for the selected Work without starting an exchange.</td></tr>
+<tr class="lf-add lf-code-row" data-line="442"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">442</td><td class="lf-sign">+</td><td>pub fn gather_work_memory(</td></tr>
+<tr class="lf-add lf-code-row" data-line="443"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">443</td><td class="lf-sign">+</td><td>    checkout: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="444"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">444</td><td class="lf-sign">+</td><td>    store: Option&lt;&amp;Store&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="445"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">445</td><td class="lf-sign">+</td><td>    scope: Option&lt;&amp;ContextScope&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="446"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">446</td><td class="lf-sign">+</td><td>) -&gt; anyhow::Result&lt;WorkMemoryContext&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="447"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">447</td><td class="lf-sign">+</td><td>    let work = read_work(store, checkout, None, scope, None)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="448"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">448</td><td class="lf-sign">+</td><td>    let mut notices = Vec::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="449"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">449</td><td class="lf-sign">+</td><td>    let (mut documents, wave) = gather_work_documents(checkout, scope, Some(&amp;work), &amp;mut notices)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="450"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">450</td><td class="lf-sign">+</td><td>    documents.extend(work.notes.entries.iter().map(memory_document));</td></tr>
+<tr class="lf-add lf-code-row" data-line="451"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">451</td><td class="lf-sign">+</td><td>    Ok(WorkMemoryContext {</td></tr>
+<tr class="lf-add lf-code-row" data-line="452"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">452</td><td class="lf-sign">+</td><td>        wave,</td></tr>
+<tr class="lf-add lf-code-row" data-line="453"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">453</td><td class="lf-sign">+</td><td>        owner: if work.work_missing {</td></tr>
+<tr class="lf-add lf-code-row" data-line="454"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">454</td><td class="lf-sign">+</td><td>            MemoryOwner::Repository</td></tr>
+<tr class="lf-add lf-code-row" data-line="455"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">455</td><td class="lf-sign">+</td><td>        } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="456"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">456</td><td class="lf-sign">+</td><td>            work.owner</td></tr>
+<tr class="lf-add lf-code-row" data-line="457"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">457</td><td class="lf-sign">+</td><td>        },</td></tr>
+<tr class="lf-add lf-code-row" data-line="458"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">458</td><td class="lf-sign">+</td><td>        documents,</td></tr>
+<tr class="lf-add lf-code-row" data-line="459"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">459</td><td class="lf-sign">+</td><td>        notices,</td></tr>
+<tr class="lf-add lf-code-row" data-line="460"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">460</td><td class="lf-sign">+</td><td>        incoming_notices: work.incoming.notices().collect(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="461"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">461</td><td class="lf-sign">+</td><td>    })</td></tr>
 </tbody></table></div></div>
   
   </div>
 </div>
 
 
-<h2>Save, lose the connection, recover</h2>
-<p>I used the branch CLI with two private clones, a bare Git remote and separate Machine homes. The Wave was registered on the sender. Both its decision and an inherited repository note traveled through the plan refs.</p>
+<h2>First sync, outage, and recovery</h2>
+<p>Two private clones used a local bare Git remote and separate Machine homes. One replay ran the public CLI. A second supplied the Task ID and repository checkout directly to the real provider hook in a fixture, with no provider process. The hook exercised the snapshot proposed for inspection.</p>
 <table>
-  <thead><tr><th scope="col">Interaction</th><th scope="col">Observed</th><th scope="col">What the proposal must do</th></tr></thead>
+  <thead><tr><th scope="col">What happened on the mini</th><th scope="col">What the branch returned</th><th scope="col">What inspection should show</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Open billing in the fresh follower</th><td>Memory list by ID showed both notes. Context by name showed both. Context by ID showed only the inherited note.</td><td>Name and ID select the same Wave and inherited notes. A missing goal file in a lagging checkout leaves the registered decision available.</td></tr>
-    <tr><th scope="row">Take Git offline, retire the decision here, and check on the mini</th><td>The retirement saved here under the same ID. The mini still showed the prior active note. Memory reported a failed incoming check. The context report returned the same cached text and supplied no status.</td><td>Keep the cached decision visible until the retirement arrives and show the incoming failure alongside it. The Session already has that behavior.</td></tr>
-    <tr><th scope="row">Restore Git and sync both Machines</th><td>The mini’s active list dropped the decision. Its retired list retained the same ID. The incoming notice cleared.</td><td>Context drops the retired decision from its active notes and clears the notice from the same reading. The inherited repository note stays.</td></tr>
-    <tr><th scope="row">Inspect a Wave with an authored goal only</th><td>The branch supports authored-only context at Session launch. A selector with neither a registered nor an authored Wave also returned repository notes in the CLI replay.</td><td>Distinguish the two cases. Label inherited repository notes when there is an authored Wave. Report an unknown Wave when there is no Work and no goal at that address.</td></tr>
+    <tr><th scope="row">Sync finds a ready Task and its note</th><td>Memory returned <code>ROUNDING_V1</code> and the repository note. The context report exited with “has no checkout; place it with <code>lf checkout</code>.” The hook fixture included the Task, Wave, and repository notes and the Wave goal.</td><td>The Task’s notes and inherited notes, with the repository checkout identified as the source for files.</td></tr>
+    <tr><th scope="row">Git goes offline</th><td>Memory and the hook kept the cached note and reported the failed incoming check. Context still exited before printing a report.</td><td>The same cached reading and the saved incoming warning. Inspection can return immediately throughout the outage.</td></tr>
+    <tr><th scope="row">Git returns and the edited note arrives</th><td>Memory and the hook showed the revised note and cleared the warning. Context still required a checkout. Once the replay ran <code>lf checkout</code>, context showed the updated note.</td><td>The update and cleared warning without placing the Task. If a Task checkout does exist, keep using its files.</td></tr>
   </tbody>
 </table>
+<p>Always using the current directory would break a Task with different goal files in its own checkout, and could pair a Task with files from another repository. Use the chosen Task’s repository to constrain the file source. If a goal is absent from that checkout, keep the notes and report the missing goal. For an explicit Wave ID from a different repository, report the mismatch. A resumed Session with missing bound Work can still use the existing repository-memory fallback and its notice.</p>
 
 <h2>Findings</h2>
 
-<h3>1. This work · Give context inspection the same Work identity as Memory and launch</h3>
-<p>Replace the prospective memory lookup that re-resolves Task and Wave strings with a read for the selected Work. Reuse the local snapshot for identity, scope and known incoming status. Keep the preview’s local read fast and retain the existing authored-only case. A second ID parser in the preview would fix the first replay and leave scope selection and outage reporting duplicated.</p>
+<h3>1. This work · Read selected Work before resolving execution</h3>
+<p>Keep the committed Wave name/ID parity, authored-only behavior, and immediate local read. Remove the launch-binding requirement from Task inspection and validate an explicit Wave ID against the checkout’s repository before gathering context. Creating a checkout to open the report adds local execution state. A second command for inspecting unstarted Tasks would duplicate selection and inherit the same snapshot anyway.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/run.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/run.rs:299-317</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>pub(super) async fn resolve_wave(store: &amp;SharedStore, repo: &amp;Path, value: &amp;str) -&gt; OpsResult&lt;Wave&gt; {</td></tr>
+<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>    find_wave(store, repo, value)</td></tr>
+<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>        .await?</td></tr>
+<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>        .ok_or_else(|| run_error(format!(&quot;Wave {value:?} is not registered&quot;)))</td></tr>
+<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td></td></tr>
+<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>pub(crate) async fn find_wave(</td></tr>
+<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>    store: &amp;crate::store::Store,</td></tr>
+<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>    value: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>) -&gt; OpsResult&lt;Option&lt;Wave&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>    let wave = if let Ok(id) = WaveId::parse(value) {</td></tr>
+<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>        store.get_wave(&amp;id).await.map_err(run_error)?</td></tr>
+<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>    } else {</td></tr>
+<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>        let locator = crate::work::wave::discover(repo, value).map_err(run_error)?;</td></tr>
+<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>        store.get_wave_at(&amp;locator).await.map_err(run_error)?</td></tr>
+<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>    Ok(wave)</td></tr>
+<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>}</td></tr>
+</tbody></table></div></div>
 
-<h3>2. Separate outcome · Attribute an earlier Session’s context from its receipts</h3>
-<p>Link each recorded start, compaction or refresh to its hook receipt. Repeated content can share the receipt while the occurrences remain distinct. The historical view can then show the original revision and distinguish inline notes from notes made available by reference. A recorded read can establish that a reference was opened. This belongs with Session history and context accounting.</p>
+<h3>2. Separate outcome · Connect Session history to delivered context</h3>
+<p>Record a receipt link at each delivered start, compaction, or refresh. Identical blocks can share receipt content while their delivery occurrences remain distinct. A historical reading can then show the original revision and distinguish text delivered inline from text offered by reference. A recorded read can establish that a reference was opened. This belongs with Session history and context accounting.</p>
 <div class="lf-codeblock" data-path="rust/loopflow-execution/src/session_record.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/session_record.rs:620-638</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -604,6 +604,41 @@ pub(crate) fn capture_dir(key: &amp;str) -&gt; StoreResult&lt;PathBuf&gt; {</td></tr>
 <tr class="lf-add lf-code-row" data-line="620"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">620</td><td class="lf-sign">+</td><td>    let bytes = serde_json::to_vec_pretty(&amp;serde_json::json!({</td></tr>
@@ -1028,17 +1089,17 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>}</td></tr>
 </tbody></table></div></div>
 
-<p>The desktop and physical Mac mini checks remain for ship review. The private-clone replay used the existing branch binary. Pass 18’s locked-destination replays are recorded in the plan.</p>
+<p>These replays used the branch CLI. Desktop and the physical Mac mini remain for ship review.</p>
 
 <h2>Open question</h2>
-<div data-choice="q1" data-label="1. Does context inspection check for new notes before showing them?">
-  <p>1. You check billing’s context on the mini. A note may have arrived since its last exchange. Should context inspection return immediately or wait briefly for shared notes?</p>
-  <button data-value="1a">1a · Show saved notes and known sharing status immediately (recommended)</button>
-  <button data-value="1b">1b · Give it the same bounded check as a new Session</button>
+<div data-choice="q1" data-label="1. What should a Task’s context show before it has a checkout?">
+  <p>1. You’re on the mini and opening a Task you haven’t started there. Should its context show the saved notes and the Wave goals available in the repository checkout, or should it wait for a Task checkout?</p>
+  <button data-value="1a">1a · Show notes and available goals now (recommended)</button>
+  <button data-value="1b">1b · Require a Task checkout</button>
 </div>
-<p>With 1a, the preview stays a local inspection and reports a known gap. With 1b, the preview may pick up a newer remote note and can take up to the launch’s five-second incoming budget. Either choice can use the same Work identity and local reading.</p>
+<p>With 1a, you can review the Task from the mini and see where the files came from. With 1b, the context command stays tied to a Task checkout and Memory remains the way to read the notes before placing it.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1145"},"directory":"/Users/jack/src/loopflow.loo-1145-store-work-memory","base":"84790ee6d7","head":"26f13f4647","path":"scratch/concept-review.html","build_id":"055ccc36787deb9f","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1145"},"directory":"/Users/jack/src/loopflow.loo-1145-store-work-memory","base":"84790ee6d7","head":"74a0a1bdf6","path":"scratch/concept-review.html","build_id":"0674a33eaac59ab9","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

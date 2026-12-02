@@ -394,7 +394,8 @@ laptop$ lf machine hub mini        # this Machine exchanges its plan with mini
 
 Without a tracker, Waves, Projects, Tasks, comments, ordering, and
 [work memory](#memory) created or edited on either Machine appear on the
-other through the hub:
+other through the hub. In a fresh clone, create the Wave before filing a Task
+in it:
 
 ```text
 laptop$ lf wave create billing
@@ -443,7 +444,8 @@ exchange. If a hub is configured and the local server is stopped, check
 shared fields:
 
 - When two Machines edit the same field or memory note offline, both converge
-  to the hub's arrival order—never wall clocks.
+  to the hub's arrival order. If the hub saves a field but the reply is lost,
+  a retry can put the same value back on top of an intervening edit.
 - When two Machines edit different fields of the same record offline (for
   example, the title on your laptop and the description on the hub), both edits
   survive.

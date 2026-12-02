@@ -60,7 +60,7 @@ lf task unpause LOO-12 --run                   # lift pause and continue from th
 lf task unassign LOO-12                        # release ownership; stops CI repair
 ```
 
-`lf steer` says who will read it, the run (a Graph step or batch) first:
+`lf steer` names the running Graph step or batch first.
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
@@ -79,9 +79,8 @@ Saved 0199a2f4 · the code Graph's next step reads it when it starts · Task con
 A running interactive step appears first, followed by the forecast for the
 next worker and the Task conversation.
 
-When nothing runs the Graph (it waits at an interactive step or stopped), the
-step starts when you run the Task; a paused Task says `when LOO-12 is unpaused
-and runs`:
+If the Graph has stopped or is waiting at an interactive step, run the Task
+to start the next step. A paused Task says `when LOO-12 is unpaused and runs`.
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
@@ -98,12 +97,11 @@ that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer
 (the steer is in the store of the Machine running the Task), `shared` (it is
 in Linear, Asana or the plan carrier, waiting for that Machine to sync) or
 `here` (only this Machine has it so far); `delivery.runs_on` names the Machine
-the Task runs on, or `null`. The CLI prints `delivery.sentence`. It always names the run (a Graph step or batch)
-and the Task conversation; other Sessions are named when there are at most two in
-all or only one other, else counted (`2 other Sessions: 1 received it, 1 set to wake`).
-`delivery.sessions` contains every Session the answering Machine can see,
-the run first, each with its own labeled `sentence`. A future step that has
-no Session appears only in `delivery.sentence`.
+the Task runs on, or `null`. The CLI prints `delivery.sentence`. On a busy
+Task it names the run and Task conversation and can group other Sessions by
+delivery state. Each reader still has its own ID and sentence in
+`delivery.sessions`, the run first. A future step appears only in the summary
+until it has a Session.
 Read the thread with `lf task status LOO-12 --json`.
 
 `lf task claim LOO-12` takes ownership without starting a run; `lf task run`

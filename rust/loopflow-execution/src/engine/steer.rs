@@ -65,20 +65,17 @@ pub enum SteerDeliveryContext<'a> {
 impl SteerDelivery {
     pub fn saved(steer: &SteerId, readers: anyhow::Result<SteerReaders>) -> Self {
         // Saving succeeded. A failed reading cannot turn it into a refused write.
-        let (sessions, next) = match readers {
-            Ok(SteerReaders {
-                sessions,
-                summary: Some(summary),
-            }) => (sessions, summary),
-            // `read` always summarizes; a server from before it did may not.
-            Ok(SteerReaders { sessions, .. }) => {
-                (sessions, "delivery status is unavailable".to_owned())
-            }
+        let (sessions, summary) = match readers {
+            Ok(readers) => (readers.sessions, readers.summary),
             Err(error) => {
                 tracing::warn!(%steer, %error, "saved steer delivery unread");
-                (Vec::new(), "delivery status is unavailable".to_owned())
+                (Vec::new(), None)
             }
         };
+        // Older servers can return the Sessions without a summary.
+        let next = summary
+            .as_deref()
+            .unwrap_or("delivery status is unavailable");
         Self {
             reached: SteerReached::Owner,
             runs_on: None,
@@ -88,9 +85,12 @@ impl SteerDelivery {
     }
 }
 
-/// Who reads a Task steer that nothing running reads, by the Task's state.
-/// `None` when the readers already say it.
-fn next_reader(task: &SteerTask, no_readers: bool) -> Option<String> {
+/// The next reader when no current worker takes the steer.
+fn next_reader(task: Option<&SteerTask>, no_readers: bool) -> Option<String> {
+    let Some(task) = task else {
+        return no_readers
+            .then(|| "the next matching Session will read it when it runs".to_owned());
+    };
     let issue = task.identifier.escape_debug();
     if task.state.is_terminal() {
         return no_readers.then(|| format!("{issue} is finished"));
@@ -120,8 +120,9 @@ impl SteerDeliveryContext<'_> {
         let SteerRecipients { readers, task } = store.steer_recipients(steer)?;
         let mut read = Vec::with_capacity(readers.len());
         for reader in &readers {
-            let role = Role::of(reader);
-            let state = self.state(store, reader, matches!(role, Role::StartingStep(_)))?;
+            let process = ReaderProcess::observe(reader);
+            let role = process.role(reader);
+            let state = self.state(store, reader, process)?;
             read.push((role, state, reader));
         }
         // Stable: within a rank, the store's Session order stands.
@@ -134,20 +135,14 @@ impl SteerDeliveryContext<'_> {
         let count_others = total > 2 && others > 1;
         // An interactive reader, even a running step, leaves the next step
         // its own copy.
-        let worker_named = read.iter().any(|(role, ..)| role.takes_workers_copy());
-        let mut next = match &task {
-            Some(task) if !worker_named => next_reader(task, total == 0),
-            Some(_) => None,
-            None => (total == 0)
-                .then(|| "the next matching Session will read it when it runs".to_owned()),
-        };
+        let runs = read.partition_point(|(role, ..)| role.is_run());
+        let worker_named = read[..runs]
+            .iter()
+            .any(|(_, _, reader)| !reader.interactive);
         let mut clauses = Vec::new();
         let mut counts = BTreeMap::new();
         let mut sessions = Vec::with_capacity(total);
         for (role, state, reader) in read {
-            if !role.is_run() {
-                clauses.extend(next.take());
-            }
             let sentence = format!("{} {}", role.label(reader), state.sentence());
             if count_others && matches!(role, Role::Other) {
                 *counts.entry(state.summary()).or_insert(0) += 1;
@@ -159,7 +154,11 @@ impl SteerDeliveryContext<'_> {
                 session: reader.session.clone(),
             });
         }
-        clauses.extend(next);
+        if !worker_named {
+            if let Some(next) = next_reader(task.as_ref(), total == 0) {
+                clauses.insert(runs, next);
+            }
+        }
         if count_others {
             let counted = counts
                 .into_iter()
@@ -189,7 +188,11 @@ impl SteerDeliveryContext<'_> {
         let mut page = store.session_steers(session.as_str(), after, limit)?;
         if page.pending > 0 {
             let reader = store.session_steer_waiter(session.as_str())?;
-            page.waiting = Some(self.state(store, &reader, false)?.sentence().into_owned());
+            page.waiting = Some(
+                self.state(store, &reader, ReaderProcess::observe(&reader))?
+                    .sentence()
+                    .into_owned(),
+            );
         }
         Ok(page)
     }
@@ -198,7 +201,7 @@ impl SteerDeliveryContext<'_> {
         self,
         store: &SqliteStore,
         reader: &'a SteerRecipient,
-        starting: bool,
+        process: ReaderProcess,
     ) -> loopflow_storage::StoreResult<Delivery<'a>> {
         if reader.delivered {
             return Ok(Delivery::Delivered);
@@ -206,7 +209,7 @@ impl SteerDeliveryContext<'_> {
         if reader.claimed {
             return Ok(Delivery::Claimed);
         }
-        if starting {
+        if process == ReaderProcess::Starting {
             return Ok(Delivery::Starting);
         }
 
@@ -226,7 +229,7 @@ impl SteerDeliveryContext<'_> {
             }
         }
 
-        Ok(if steer::is_live(reader.identity) {
+        Ok(if process == ReaderProcess::Running {
             if reader.interactive && reader.idle {
                 if reader.chat && !reader.named() {
                     Delivery::NextChatTurn
@@ -279,61 +282,62 @@ impl SteerDeliveryContext<'_> {
     }
 }
 
-/// What a reader is to the steer's work, as its receipt names it.
-#[derive(Debug, Clone, Copy)]
-enum Role<'a> {
-    /// A live Graph step, or a live headless batch: the run.
-    Running {
-        skill: Option<&'a str>,
-        step: bool,
-        headless: bool,
-    },
-    /// The current worker step, before its provider starts.
-    StartingStep(Option<&'a str>),
-    /// A Graph step with no live agent or starting worker.
-    Step(Option<&'a str>),
+/// Both the label and delivery timing use the same process observation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReaderProcess {
+    Running,
+    Starting,
+    Inactive,
+}
+
+impl ReaderProcess {
+    fn observe(reader: &SteerRecipient) -> Self {
+        if steer::is_live(reader.identity) {
+            Self::Running
+        } else if steer::is_live(reader.starting_step) {
+            Self::Starting
+        } else {
+            Self::Inactive
+        }
+    }
+
+    fn role(self, reader: &SteerRecipient) -> Role {
+        match self {
+            Self::Running if reader.graph_step => Role::RunningStep,
+            Self::Running if !reader.interactive => Role::RunningBatch,
+            Self::Starting => Role::StartingStep,
+            _ if reader.graph_step => Role::Step,
+            _ if reader.task_conversation => Role::TaskConversation,
+            _ => Role::Other,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    RunningStep,
+    RunningBatch,
+    StartingStep,
+    Step,
     TaskConversation,
     Other,
 }
 
-impl<'a> Role<'a> {
-    fn of(reader: &'a SteerRecipient) -> Self {
-        let skill = reader.skill.as_deref();
-        let headless = !reader.interactive;
-        if steer::is_live(reader.identity) && (reader.graph_step || headless) {
-            Self::Running {
-                skill,
-                step: reader.graph_step,
-                headless,
-            }
-        } else if steer::is_live(reader.starting_step) {
-            Self::StartingStep(skill)
-        } else if reader.graph_step {
-            Self::Step(skill)
-        } else if reader.task_conversation {
-            Self::TaskConversation
-        } else {
-            Self::Other
-        }
-    }
-
-    /// This worker accounts for the next delivery to a headless reader.
-    fn takes_workers_copy(self) -> bool {
+impl Role {
+    fn is_run(self) -> bool {
         matches!(
             self,
-            Self::StartingStep(_) | Self::Running { headless: true, .. }
+            Self::RunningStep | Self::RunningBatch | Self::StartingStep
         )
     }
 
-    fn is_run(self) -> bool {
-        matches!(self, Self::Running { .. } | Self::StartingStep(_))
-    }
-
     fn rank(self) -> u8 {
-        match self {
-            Self::Running { .. } | Self::StartingStep(_) => 0,
-            Self::TaskConversation => 1,
-            Self::Step(_) | Self::Other => 2,
+        if self.is_run() {
+            0
+        } else if self == Self::TaskConversation {
+            1
+        } else {
+            2
         }
     }
 
@@ -349,21 +353,17 @@ impl<'a> Role<'a> {
         if reader.addressed {
             return name;
         }
-        let kind = |skill: Option<&str>, noun: &str| match skill {
-            Some(skill) => format!("{} {noun}", skill.escape_debug()),
-            None => noun.to_owned(),
+        let (status, kind) = match self {
+            Self::RunningStep => ("running ", "step"),
+            Self::RunningBatch => ("running ", "batch"),
+            Self::StartingStep => ("starting ", "step"),
+            Self::Step => ("", "step"),
+            Self::TaskConversation => return format!("Task conversation {name}"),
+            Self::Other => return name,
         };
-        match self {
-            Self::Running { skill, step, .. } => {
-                format!(
-                    "running {} {name}",
-                    kind(skill, if step { "step" } else { "batch" })
-                )
-            }
-            Self::StartingStep(skill) => format!("starting {} {name}", kind(skill, "step")),
-            Self::Step(skill) => format!("{} {name}", kind(skill, "step")),
-            Self::TaskConversation => format!("Task conversation {name}"),
-            Self::Other => name,
+        match &reader.skill {
+            Some(skill) => format!("{status}{} {kind} {name}", skill.escape_debug()),
+            None => format!("{status}{kind} {name}"),
         }
     }
 }
@@ -520,10 +520,10 @@ mod tests {
                 [],
             )
             .unwrap();
-        let (sessions, text) = summary(&store);
+        let (sessions, run_and_conversation) = summary(&store);
         assert_eq!(sessions, ["worker", "primary"]);
         assert_eq!(
-            text,
+            run_and_conversation,
             "running implement step \"T-1 implement\" will read it after a tool call or on its next turn \
              · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
         );
@@ -533,17 +533,11 @@ mod tests {
         }
         let (sessions, text) = summary(&store);
         assert_eq!(sessions[..2], ["worker", "primary"]);
-        assert!(
-            text.starts_with("running implement step \"T-1 implement\""),
-            "{text}"
-        );
-        assert!(
-            text.contains(" · Task conversation \"T-1 memory store\""),
-            "{text}"
-        );
-        assert!(
-            text.ends_with(" · 2 other Sessions: 2 will read it the next time they run"),
-            "{text}"
+        assert_eq!(
+            text,
+            format!(
+                "{run_and_conversation} · 2 other Sessions: 2 will read it the next time they run"
+            )
         );
 
         store
@@ -624,8 +618,8 @@ mod tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations)
-                 SELECT lf_process_id,?1,1,'[]' FROM graph_processes",
+                "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations,started_at)
+                 SELECT lf_process_id,?1,1,'[]',2 FROM graph_processes",
                 [loopflow_model::id::LfProcessId::new()],
             )
             .unwrap();

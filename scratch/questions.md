@@ -111,3 +111,8 @@ Concept review of pass 7 (taken headless):
     the ID is in `--json` `delivery.sessions[].session` and `lf session list`.
     Alternative: print a short ID after each title.
 29. Ship after the docs fix: took (a).
+
+Compress:
+
+30. If the provider exits during a receipt read, use the same process
+    observation for its role and delivery timing.

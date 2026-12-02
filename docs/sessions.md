@@ -221,22 +221,21 @@ $ lf session steers session_21fe…
 0199a318 pending
 ```
 
-`lf steer` reports how Sessions are getting the steer. Each reader is named
-by its role and title: `running implement step "LOO-12 implement"`,
-`starting implement step "LOO-12 implement"` while a worker starts its provider,
-`running implement batch "LOO-12 implement"` for a batch working on the
-Task (`running batch "…"` without a skill), `Task conversation "LOO-12 retry
-helper"`, or the bare title (or ID) for a directly addressed or unlabeled
-Session. A Task's run and its conversation are always named, the run first. Other
-Sessions are named when there are at most two in all, or only one other;
-past that they are counted, such as `3 Sessions: 1 received it, 2 set to wake`. Pass `--json` to read the same
-receipt in `delivery.sentence` and every Session's line in
-`delivery.sessions`, where `delivery.sessions[].session` holds each reader's
-ID; `lf session list` shows IDs beside titles too. `lf session steers <session>`
-takes that ID and explains what's holding
-up pending steers. With `--json`, the explanation is in `waiting`, which is
-`null` when the Session has no pending steers. A steer the Session is
-picking up still counts as pending until delivery is recorded.
+`lf steer` names each reader by title, falling back to its Session ID when the
+title is empty. A direct steer shows just that name. Task
+receipts name the run first. A batch appears as `running implement batch`
+when its skill is `implement`, or `running batch` when it has no skill.
+[Task steer examples](work.md#steer-work-in-flight)
+
+With three or more readers, the receipt groups ordinary Sessions by delivery
+state when at least two can be grouped, for example `2 other Sessions: 1
+received it, 1 set to wake`. The run and Task conversation always appear by name.
+
+Pass `--json` for the same text in `delivery.sentence` and each reader's ID
+in `delivery.sessions[].session`. You can also find
+the ID beside its title in `lf session list`. Use that ID with `lf session
+steers` to see what's holding up pending steers. Its JSON field `waiting` is
+`null` when none are pending. A steer stays pending until delivery is recorded.
 
 - **Running Sessions** receive steers after a tool call or when they next
   take a turn. Antigravity shows the steer inline in the conversation.

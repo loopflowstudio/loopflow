@@ -2,8 +2,10 @@
 use std::path::Path;
 
 use loopflow_model::durable::TaskId;
+use loopflow_model::id::SteerId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
+use super::sessions::SESSION_GRAPH;
 use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
@@ -536,22 +538,17 @@ fn unread() -> String {
 /// is the Task's primary conversation. The server starts a stopped Session
 /// for these, and its start takes its unread steers when one exists.
 fn naming() -> String {
-    format!("{} AND {NAMES_SESSION}", unread())
+    format!("{} AND {}", unread(), names_session())
 }
 
-/// The steer is Session `?1`'s own.
-macro_rules! addresses_session {
-    () => {
-        "p.session_id=?1"
-    };
+const ADDRESSES_SESSION: &str = "p.session_id=?1";
+const TASK_CONVERSATION: &str = "(p.source NOT LIKE 'update:%'
+    AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))";
+
+fn names_session() -> String {
+    format!("({ADDRESSES_SESSION} OR {TASK_CONVERSATION})")
 }
-/// Session `?1` is the primary conversation of the steer's Task.
-macro_rules! task_conversation {
-    () => {
-        "(p.source NOT LIKE 'update:%'
-    AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))"
-    };
-}
+
 /// A Session whose `interactive` is `$kind` has read the steer. A later
 /// Session of that kind starts past it (`scopes`): a Task conversation's
 /// reading leaves the next worker its own copy, and a worker's leaves the
@@ -577,52 +574,71 @@ const READ_BY_ITS_KIND: &str = read_by_kind!(
 );
 /// A worker has read the steer, so the Task's next worker starts past it.
 const READ_BY_A_WORKER: &str = read_by_kind!("0");
-const ADDRESSES_SESSION: &str = addresses_session!();
-const TASK_CONVERSATION: &str = task_conversation!();
-const NAMES_SESSION: &str = concat!("(", addresses_session!(), " OR ", task_conversation!(), ")");
 const NEW_TO_WATCHER: &str = "p.seq>(SELECT seq FROM steer_wake_reading WHERE id=1)";
 
 const IDLE_ACTIVITY: &str = "act.yielded=1 AND (s.provider IS NOT 'agy' OR act.open_tools=0)";
-const READER_COLUMNS: &str = "s.id,s.interactive,
-    CASE WHEN s.agent_ended_at IS NULL THEN s.agent_pid END,s.agent_os_started_at,
-    s.start_failure,s.held_terminal_id IS NULL,s.title";
 const READER_ACTIVITY: &str = "LEFT JOIN session_activity act
     ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id";
 const PENDING_RECEIPTS: &str = "FROM applicable a
     LEFT JOIN steer_delivered d ON d.session_id=?1 AND d.steer_id=a.id";
 
-/// Session `s`'s skill, and whether it runs a Graph step.
-fn skill_and_graph_step() -> String {
-    format!("s.skill, {} IS NOT NULL", super::sessions::SESSION_GRAPH)
-}
-
-fn finished_batch() -> String {
+fn reader_columns() -> String {
     format!(
-        "(s.interactive=0 AND (s.completed_at IS NOT NULL OR s.agent_ended_at IS NOT NULL)
-           AND {} IS NULL)",
-        super::sessions::SESSION_GRAPH
+        "s.id,s.interactive,
+        CASE WHEN s.agent_ended_at IS NULL THEN s.agent_pid END AS pid,s.agent_os_started_at,
+        s.start_failure,s.held_terminal_id IS NULL AS chat,s.title,s.skill,
+        COALESCE({IDLE_ACTIVITY},0) AS idle,{SESSION_GRAPH} IS NOT NULL AS graph_step,
+        (s.completed_at IS NOT NULL OR s.agent_ended_at IS NOT NULL) AS ended"
     )
 }
 
 fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
+    let interactive = row.get("interactive")?;
+    let graph_step = row.get("graph_step")?;
     Ok(SteerRecipient {
-        session: row.get(0)?,
-        interactive: row.get(1)?,
-        identity: row.get::<_, Option<u32>>(2)?.zip(row.get(3)?),
-        start_failure: row.get(4)?,
-        chat: row.get(5)?,
-        title: row.get(6)?,
-        idle: row.get(7)?,
-        addressed: row.get(8)?,
-        task_conversation: row.get(9)?,
-        claimed: row.get(10)?,
-        delivered: row.get(11)?,
-        finished_batch: row.get(12)?,
-        queued_start: row.get(13)?,
-        skill: row.get(14)?,
-        graph_step: row.get(15)?,
+        session: row.get("id")?,
+        interactive,
+        identity: row
+            .get::<_, Option<u32>>("pid")?
+            .zip(row.get("agent_os_started_at")?),
+        start_failure: row.get("start_failure")?,
+        chat: row.get("chat")?,
+        title: row.get("title")?,
+        skill: row.get("skill")?,
+        idle: row.get("idle")?,
+        graph_step,
+        finished_batch: !interactive && !graph_step && row.get("ended")?,
+        addressed: row.get("addressed")?,
+        task_conversation: row.get("task_conversation")?,
+        claimed: row.get("claimed")?,
+        delivered: row.get("delivered")?,
+        queued_start: row.get("queued_start")?,
         starting_step: None,
     })
+}
+
+/// A Task's next worker gets its own copy until a worker reads the steer.
+fn steer_task(conn: &Connection, steer: &SteerId) -> StoreResult<Option<SteerTask>> {
+    let forecast = conn
+        .prepare_cached(&format!(
+            "SELECT p.task_id, CASE WHEN {SHARED_SOURCE} AND g.step!='end'
+               AND NOT {READ_BY_A_WORKER}
+               THEN json_extract(g.graph,'$.name') END
+             FROM steers p LEFT JOIN task_graphs g ON g.task_id=p.task_id
+             WHERE p.id=?1 AND p.task_id IS NOT NULL"
+        ))?
+        .query_row([steer], |row| {
+            Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get(1)?))
+        })
+        .optional()?;
+    let Some((id, next_graph)) = forecast else {
+        return Ok(None);
+    };
+    Ok(Some(SteerTask {
+        identifier: super::children::short_task_id(conn, &id)?.ok_or(StoreError::NotFound)?,
+        state: super::durable::task_state_in(conn, &id)?,
+        next_graph,
+    }))
 }
 
 impl SqliteStore {
@@ -710,10 +726,7 @@ impl SqliteStore {
 
     /// Readers of this steer among unfinished agents, plus the Session it
     /// names and any Session that already has a delivery record for it.
-    pub fn steer_recipients(
-        &self,
-        steer: &loopflow_model::id::SteerId,
-    ) -> StoreResult<SteerRecipients> {
+    pub fn steer_recipients(&self, steer: &SteerId) -> StoreResult<SteerRecipients> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let read = conn.savepoint()?;
         // A step's capture can be saved before its AgentProcess is attached.
@@ -752,17 +765,18 @@ impl SqliteStore {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut recipient = read.prepare_cached(&format!(
-            "{} SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), COALESCE({ADDRESSES_SESSION},0),
-                COALESCE({TASK_CONVERSATION},0),
-                COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0), d.delivered_at IS NOT NULL, {},
-                COALESCE({NAMES_SESSION} AND {NEW_TO_WATCHER},0), {}
+            "{} SELECT {columns}, COALESCE({ADDRESSES_SESSION},0) AS addressed,
+                COALESCE({TASK_CONVERSATION},0) AS task_conversation,
+                COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0) AS claimed,
+                d.delivered_at IS NOT NULL AS delivered,
+                COALESCE({named} AND {NEW_TO_WATCHER},0) AS queued_start
              FROM agent_sessions s JOIN steers p ON p.id=?2
              {READER_ACTIVITY}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
              WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
             scopes("p.id=?2 AND"),
-            finished_batch(),
-            skill_and_graph_step()
+            columns = reader_columns(),
+            named = names_session()
         ))?;
         let mut readers = Vec::new();
         for (session, starting_step) in sessions {
@@ -774,29 +788,7 @@ impl SqliteStore {
                 readers.push(reader);
             }
         }
-        // A Task steer no worker has read waits for the Task's next worker,
-        // by the copy rule `scopes` applies, unless its Graph has ended.
-        let task = read
-            .prepare_cached(&format!(
-                "SELECT p.task_id, CASE WHEN {SHARED_SOURCE} AND g.step!='end'
-                   AND NOT {READ_BY_A_WORKER}
-                   THEN json_extract(g.graph,'$.name') END
-                 FROM steers p LEFT JOIN task_graphs g ON g.task_id=p.task_id
-                 WHERE p.id=?1 AND p.task_id IS NOT NULL"
-            ))?
-            .query_row([steer], |row| {
-                Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get(1)?))
-            })
-            .optional()?
-            .map(|(id, next_graph)| {
-                Ok::<_, StoreError>(SteerTask {
-                    identifier: super::children::short_task_id(&read, &id)?
-                        .ok_or(StoreError::NotFound)?,
-                    state: super::durable::task_state_in(&read, &id)?,
-                    next_graph,
-                })
-            })
-            .transpose()?;
+        let task = steer_task(&read, steer)?;
         Ok(SteerRecipients { readers, task })
     }
 
@@ -808,15 +800,14 @@ impl SqliteStore {
                 SELECT COALESCE(MAX({ADDRESSES_SESSION}),0) AS addressed,
                        COALESCE(MAX({TASK_CONVERSATION}),0) AS task_conversation,
                        COALESCE(MAX(d.claimed_at>unixepoch()-{CLAIM_SECS}),0) AS claimed,
-                       COALESCE(MAX({NAMES_SESSION} AND {NEW_TO_WATCHER}),0) AS queued_start
+                       COALESCE(MAX({named} AND {NEW_TO_WATCHER}),0) AS queued_start
                 {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id WHERE d.delivered_at IS NULL
              )
-             SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), waiting.addressed,
-                    waiting.task_conversation, waiting.claimed, 0, {}, waiting.queued_start, {}
+             SELECT {columns}, waiting.*, 0 AS delivered
              FROM agent_sessions s {READER_ACTIVITY} CROSS JOIN waiting WHERE s.id=?1",
             scopes(""),
-            finished_batch(),
-            skill_and_graph_step()
+            named = names_session(),
+            columns = reader_columns()
         ))?;
         Ok(stmt.query_row([session], read_recipient)?)
     }
@@ -879,11 +870,7 @@ impl SqliteStore {
         })
     }
 
-    pub fn session_steer_source(
-        &self,
-        session: &str,
-        id: &loopflow_model::id::SteerId,
-    ) -> StoreResult<Steer> {
+    pub fn session_steer_source(&self, session: &str, id: &SteerId) -> StoreResult<Steer> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.query_row(
             &format!(
@@ -1005,7 +992,7 @@ impl SqliteStore {
     pub fn release_launch_steers(
         &self,
         session: &str,
-        steers: &[loopflow_model::id::SteerId],
+        steers: &[SteerId],
         claimed_at: i64,
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -1186,11 +1173,7 @@ impl SqliteStore {
     }
 
     /// The caller printed these claimed steers: the Session has read them.
-    pub fn deliver_session_steers(
-        &self,
-        session: &str,
-        steers: &[loopflow_model::id::SteerId],
-    ) -> StoreResult<()> {
+    pub fn deliver_session_steers(&self, session: &str, steers: &[SteerId]) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for steer in steers {

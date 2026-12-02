@@ -1,17 +1,20 @@
-at: 7f9023f951672f229eb49000dfc138de0c68320a
+at: 6b511ba03d77ab955ce6ff4a8e333c2225502a7d
 first:
   - path: docs/work.md
     why: Receipt examples by Task state
   - path: docs/sessions.md
+    why: Follow a receipt to an individual Session
   - path: rust/loopflow-storage/src/steer.rs
-    why: Reader and Task facts returned by storage
-  - path: rust/loopflow-storage/src/sqlite/steers.rs
-    why: Shared copy rule and current step lookup
+    why: Session and Task facts in a receipt
   - path: rust/loopflow-execution/src/engine/steer.rs
-    why: Reader ordering, labels, and timing
+    why: One process reading determines labels and timing
+  - path: rust/loopflow-storage/src/sqlite/steers.rs
+    why: Shared reader columns, eligible workers, and Task forecast
   - path: rust/loopflow-execution/src/engine/task.rs
     why: Task and Session commands share the summary
   - path: rust/loopflow-execution/src/engine/session.rs
+  - path: rust/loopflow-storage/src/test_fixture.rs
+    why: Capture a Session from a recorded Graph step
   - path: rust/loopflow-storage/src/sqlite/steers_tests.rs
     why: Delivery eligibility and query-plan coverage
   - path: rust/loopflow/src/server/wake.rs

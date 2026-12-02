@@ -187,9 +187,23 @@ Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
    labels/order/summary, tests.
 2. Done (0ed2de1cc1): state-aware clause with one owner, Graph wording,
    macro rename, docs.
-3. Done: copy rule stated once (`shared_source!`, `read_by_kind!` in
-   `steers.rs`, used by `scopes()` and `next_graph`); `unread` →
-   `next_reader`. No assertion changed.
+3. Done (90fc1a5ce9): copy rule stated once (`shared_source!`,
+   `read_by_kind!` in `steers.rs`, used by `scopes()` and `next_graph`);
+   `unread` → `next_reader`. No assertion changed.
+4. Next: only a live *worker* step suppresses the next-step clause.
+   Concept review of pass 3, finding 1: `step_running` in
+   `SteerDeliveryContext::read` (`rust/loopflow-execution/src/engine/steer.rs:135`)
+   matches any `Role::RunningStep`, but `read_by_kind!("0")` leaves the next
+   headless step its own copy when an interactive step reads it. So a steer
+   during an interactive step (5whys, debug…) omits "the code Graph's next
+   step reads it when it starts". Store on this Machine: 4 interactive Graph
+   step Sessions vs 6,736 headless in 14 days; it under-promises, never
+   misleads. Fix: add `&& !reader.interactive` to `step_running`. Test in
+   `engine::steer::tests::`: live interactive Graph step + current Graph →
+   summary starts `the code Graph's next step reads it when it starts` and
+   still names `running … step`. Made for review (question 13): name both.
+   Passed over: moving the prediction into SQL (needs execution's liveness
+   check, `steer::is_live`); leaving it.
 
 ## Deferred findings
 
@@ -208,7 +222,7 @@ Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
   delivery of its own steer 1 s after saving. Would take: carrying the sending
   Session on the `steers` row (it has `author` only) and excluding it in
   `scopes()` for every harness, with a test per `HarnessKind`. Proposed Task:
-  "A Session's own Task steer is not delivered back to it". Third review to
+  "A Session's own Task steer is not delivered back to it". Fourth review to
   raise it (Q2 recommends filing); headless runs leave it for ship-review to
   file or drop. Once pass 3 lands, the receipt's prediction follows a
   `scopes()` change for free.

@@ -44,3 +44,11 @@ Concept review of pass 2 (taken headless):
     the storage test.
 12. Sender reads its own Task steer: review recommends filing a Task; left in
     plan.md Deferred findings for ship-review, not filed headless.
+
+Concept review of pass 3 (taken headless):
+
+13. Interactive Graph step running: took (a) name both it and "the code
+    Graph's next step reads it when it starts" (pass 4). Alternative: name
+    only the person's step.
+14. Sender reads its own Task steer: still recommended "File Task"; left in
+    plan.md Deferred findings for ship-review.

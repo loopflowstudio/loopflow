@@ -51,8 +51,7 @@ ALTER TABLE plan_carriers ADD COLUMN inbound_checked_at INTEGER;
 ALTER TABLE plan_carriers ADD COLUMN inbound_error TEXT;
 ALTER TABLE plan_carriers ADD COLUMN inbound_attempted_at INTEGER;
 DELETE FROM plan_refs;
-UPDATE plan_carriers SET seen_seq=NULL, sent_seq=0;
-UPDATE plan_carriers SET error=NULL, failing_since=NULL WHERE carrier='git';
+UPDATE plan_carriers SET seen_seq=NULL, sent_seq=0, error=NULL, failing_since=NULL;
 
 CREATE TRIGGER store_revision_plan_changes_insert AFTER INSERT ON plan_changes
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;

@@ -2171,11 +2171,12 @@ async fn request(
     if let Some(directory) = planned {
         if read_memory {
             loopflow_execution::ops::plan_carriers::after_memory_read(&directory);
+        } else if send_memory {
+            if matches!(message, ServerMessage::Response { .. }) {
+                loopflow_execution::ops::plan_carriers::after_memory_save(directory);
+            }
         } else {
-            loopflow_execution::ops::plan_carriers::after_command(
-                directory,
-                send_memory && matches!(message, ServerMessage::Response { .. }),
-            );
+            loopflow_execution::ops::plan_carriers::after_command(directory);
         }
     }
     // A closed connection drops the answer; the effect stands.
@@ -5120,6 +5121,7 @@ mod tests {
         with_empty_home(async {
             use crate::lf::commands::memory::{ListArgs, Target};
             use loopflow_execution::ops::plan_git;
+            use loopflow_storage::sqlite::plan_carriers::Carrier;
 
             let store = home_store();
             let repo = loopflow_test_support::TestRepo::new();
@@ -5129,9 +5131,16 @@ mod tests {
             // A failed automatic check is still inside its retry window.
             std::fs::rename(repo.bare_path(), repo.bare_path().with_extension("away")).unwrap();
             let attempted = time::OffsetDateTime::now_utc().unix_timestamp();
-            store.begin_git_check(path, Some(attempted)).unwrap();
             store
-                .settle_git_check(path, Some("remote unavailable"), attempted * 1_000)
+                .begin_incoming_check(path, Carrier::Git, Some(attempted))
+                .unwrap();
+            store
+                .settle_incoming_check(
+                    path,
+                    Carrier::Git,
+                    Some("remote unavailable"),
+                    attempted * 1_000,
+                )
                 .unwrap();
 
             let mut client = Client::connect();
@@ -5182,6 +5191,141 @@ mod tests {
     }
 
     #[test]
+    fn a_served_memory_save_skips_a_healthy_fetch_and_recovers_held_transports() {
+        with_empty_home(async {
+            use crate::lf::commands::memory::Target;
+            use crate::lf::commands::write::Write;
+            use loopflow_execution::ops::plan_git;
+            use loopflow_storage::sqlite::plan_carriers::{Carrier, CurrentPlan};
+            use std::fs;
+            use std::os::unix::fs::PermissionsExt;
+            use std::process::Command;
+
+            let origin = loopflow_test_support::TestRepo::new();
+            let writer = home_store();
+            let directory = origin.path().canonicalize().unwrap();
+            let repo = directory.to_str().unwrap();
+            let lab = tempfile::tempdir().unwrap();
+            let clone = lab.path().join("follower");
+            let output = Command::new("git")
+                .args(["clone", "-q"])
+                .arg(origin.bare_path())
+                .arg(&clone)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let clone = clone.canonicalize().unwrap();
+            let follower =
+                loopflow_execution::store::opening::open_ephemeral(&lab.path().join("follower.db"))
+                    .unwrap();
+            plan_git::exchange(&writer, repo, None).unwrap();
+            plan_git::exchange(&follower, clone.to_str().unwrap(), None).unwrap();
+
+            for transport in ["upload-pack", "receive-pack"] {
+                let gate = lab.path().join(transport);
+                fs::write(
+                    &gate,
+                    r#"#!/bin/sh
+touch "$0.entered"
+while [ ! -f "$0.release" ]; do
+    [ -f "$0" ] || exit 1
+    sleep 0.02
+done
+exec git "${0##*/}" "$@"
+"#,
+                )
+                .unwrap();
+                fs::set_permissions(&gate, fs::Permissions::from_mode(0o755)).unwrap();
+                let output = Command::new("git")
+                    .current_dir(&directory)
+                    .args([
+                        "config",
+                        &format!("remote.origin.{}", transport.replace('-', "")),
+                    ])
+                    .arg(&gate)
+                    .output()
+                    .unwrap();
+                assert!(output.status.success(), "{output:?}");
+            }
+            let carrier = || writer.plan_carrier(repo, Carrier::Git).unwrap().unwrap();
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let add = |body: &str| Write::MemoryAdd {
+                directory: directory.clone(),
+                target: Target::Repository,
+                title: None,
+                body: body.into(),
+            };
+            let first = write_memory(&mut client, "first", add("Saved while push is held")).await;
+            tokio::time::timeout(Duration::from_secs(15), async {
+                while carrier().publication_error.is_none() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the served push should settle at its deadline");
+            assert!(lab.path().join("receive-pack.entered").exists());
+            assert!(!lab.path().join("upload-pack.entered").exists());
+            let held = carrier();
+            assert!(held.inbound_error.is_none());
+            assert_eq!(
+                writer
+                    .plan_unsent(repo, held.sent_seq, held.scope, 0)
+                    .unwrap()
+                    .count,
+                1
+            );
+            fs::write(lab.path().join("receive-pack.release"), "").unwrap();
+
+            request(
+                &mut client,
+                "plans",
+                Read::PlanList {
+                    directory: directory.clone(),
+                    wave: None,
+                    task: None,
+                    all: true,
+                },
+            )
+            .await;
+            tokio::time::timeout(Duration::from_secs(15), async {
+                while carrier().inbound_checked_at.is_some() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                while !lab.path().join("upload-pack.entered").exists() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the automatic exchange should start its fetch");
+            let second =
+                write_memory(&mut client, "second", add("Saved while fetch is held")).await;
+            tokio::time::timeout(Duration::from_secs(15), async {
+                while carrier().inbound_error.is_none() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the automatic fetch should settle at its deadline");
+            fs::write(lab.path().join("upload-pack.release"), "").unwrap();
+
+            plan_git::exchange(&writer, repo, None).unwrap();
+            plan_git::exchange(&follower, clone.to_str().unwrap(), None).unwrap();
+            for (id, body) in [
+                (first, "Saved while push is held"),
+                (second, "Saved while fetch is held"),
+            ] {
+                let entry = follower
+                    .show_memory(clone.to_str().unwrap(), &id, &CurrentPlan::default())
+                    .unwrap()
+                    .notes
+                    .unwrap();
+                assert_eq!(entry.body, body);
+            }
+        });
+    }
+
+    #[test]
     fn a_memory_watch_follows_served_edits_promotions_and_retirement() {
         with_empty_home(async {
             use crate::lf::commands::memory::{ListArgs, Target};
@@ -5220,13 +5364,16 @@ mod tests {
                 },
             )
             .await;
-            let added = reading(&mut watch, "notes").await;
+            let added = confirmed(&mut watch, "notes", 1).await;
             let entry = &added["body"]["entries"][0];
             assert_eq!(entry["id"], id);
             assert_eq!(entry["relation"], "local");
             assert_eq!(entry["body"], "Keep the receipt.");
             assert_eq!(added["body"]["owners"][task.id.as_str()], task.identifier);
-            assert_eq!(request(&mut writes, "list", query).await, added["body"]);
+            assert_eq!(
+                request(&mut writes, "list", query).await["entries"],
+                added["body"]["entries"]
+            );
 
             assert_eq!(
                 write_memory(
@@ -5242,7 +5389,7 @@ mod tests {
                 .await,
                 id
             );
-            let edited = reading(&mut watch, "notes").await;
+            let edited = confirmed(&mut watch, "notes", 2).await;
             assert_eq!(edited["body"]["entries"][0]["title"], "Receipt");
             assert_eq!(
                 edited["body"]["entries"][0]["body"],
@@ -5262,7 +5409,7 @@ mod tests {
                 .await,
                 id
             );
-            let promoted = reading(&mut watch, "notes").await;
+            let promoted = confirmed(&mut watch, "notes", 3).await;
             assert_eq!(promoted["body"]["entries"][0]["id"], id);
             assert_eq!(promoted["body"]["entries"][0]["relation"], "inherited");
             assert_eq!(
@@ -5282,7 +5429,7 @@ mod tests {
                 .await,
                 id
             );
-            let retired = reading(&mut watch, "notes").await;
+            let retired = confirmed(&mut watch, "notes", 4).await;
             assert_eq!(retired["body"]["entries"], serde_json::json!([]));
         });
     }

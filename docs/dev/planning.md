@@ -40,9 +40,9 @@ lf checkout <id>
 
 Wave and Task planning use one local SQLite owner with optional
 repository-wide Linear synchronization. Creation without a Wave makes a standalone repository Task.
-Wave goals, memory and other Markdown live only in `.lf/wave/<name>/` in the
-checkout. Edit them like any other file; context and summaries read them directly.
-Ancestor context uses the same checkout.
+Wave goals and other authored Markdown live in `.lf/wave/<name>/` in the
+checkout. Context and summaries read those files directly. Work memory lives in
+`work_memories` and travels with the shared plan.
 Sync writes only changed fields; plan-only sends nothing. A missing default-branch
 ref or GOAL.md blocks mutation instead of clearing the tracker summary.
 Creation preserves authored IDs and bytes and writes missing GOAL.md
@@ -216,8 +216,9 @@ conflict state between Loopflow Machines and no Machine owns the plan.
   the peer, how far into `plan_changes` the carrier has taken (`sent_seq`),
   whether this Machine has read that peer (`seen_seq`: the hub's watermark read
   to, or `0` for Git once a fetch was read, since Git keeps per-Machine tips in
-  `plan_refs`), the last error, and how many records its last read brought that
-  this Machine could not write, with why (`not_taken`, `not_taken_reason`). A
+  `plan_refs`), the incoming check and publication errors, and how many records
+  its last read brought that this Machine could not write, with why
+  (`not_taken`, `not_taken_reason`). A
   carrier's unsent records are those past its `sent_seq`. Sending one twice
   changes nothing, so there is no per-field queue and no sent-but-unconfirmed
   phase.
@@ -249,36 +250,34 @@ taken, with its Project and Tasks, and the rest applies. The import returns
 those records. Git then leaves that ref's tip out of `plan_refs`, the hub
 carrier keeps its `seen_seq`, and a hub answers `plan.apply` with their count
 so the sender keeps its `sent_seq`: each carrier brings them again at every
-exchange until they can be written. `plan_carriers.not_taken` holds their
-count and `not_taken_reason` why the first was not (`wave design from mini
-…`), set and cleared by a read; the exchange fails with both
-(`3 not taken: wave design from mini …`), so `lf task sync` exits 1, and the
-carrier's own `error` stays empty when transport succeeds. Each
+exchange until they can be written. `plan_carriers.not_taken` holds the
+incoming count and `not_taken_reason` explains why the first was refused.
+An explicit exchange reports that gap (`3 not taken: wave design from mini
+…`) or a publication failure, including records refused by the hub. Each
 clone keeps its own repository id and records the id every fetched ref names
 as a locator of its checkout (`locate_repository`), so a hub or a move that
 names the repository by another Machine's id finds it and no saved Task
 changes repository. A repository with no remote writes no ref. A gone Machine's ref can be deleted once any Machine has fetched it.
 
-**Hub.** A Machine whose `hub:` setting names another sends the records past
-`sent_seq` in `plan.apply` and reads `plan.changes { repository, since }` page
-by page; order does not matter, and the first exchange sends the whole plan
-once. The hub applies the same rule as everyone and reaches the repository
-through its own clone. The carrier is `ssh <hub> lf server connect`
+**Hub.** A Machine whose `hub:` setting names another reads
+`plan.changes { repository, since }` page by page, then sends the records
+past `sent_seq` in `plan.apply`. The hub applies the stamped records through
+its own clone. The carrier is `ssh <hub> lf server connect`
 (`ops/plan_hub.rs`). Clearing the hub deletes its carrier rows and loses
 nothing.
 
-**When they run.** `plan_carriers::send` follows a CLI save. The hub sends and
-reads. Git pushes this Machine's ref as last fetched. After a failed exchange
-or while Git holds something not taken, the save fetches and applies peer
-records too. Both carriers share a five-second deadline. A push that fails,
-runs out of time or is refused (the remote's copy of the ref is ahead of the
-one fetched) leaves its records unsent. `sync` reads and sends by each carrier: `lf task sync`,
-`lf wave status --sync`, before a claim, before `lf wave create` or
-`lf task create --wave` makes a Wave (five seconds at most, so a Wave of that
-name made elsewhere is joined, not made twice), on a Task lookup that misses,
-and after each command the server answers, one exchange per repository at a time
-and at most one every five seconds after the last. While this Machine owns open
-Tasks, the server and running Graph steps share one background attempt per
+**When they run.** CLI saves and served memory saves use
+`plan_carriers::send`. The served write returns the saved ID while sharing
+continues. Git pushes this Machine's ref as last fetched. A save catches up
+when the carrier needs an incoming check, including after a failed Git push.
+Both carriers share a five-second deadline. Publication that fails, runs out
+of time or is refused leaves the records unsent. `sync` reads and sends by
+each carrier for `lf task sync` and `lf wave status --sync`. An automatic
+exchange can also run before a claim or Wave creation, on a Task lookup that
+misses, or after a served command. The server debounces these after-command
+exchanges per repository and gives each carrier five seconds for its lock and
+transport. While this Machine owns open Tasks, the server and running Graph
+steps share one background attempt per
 repository every 30 s. The hub and Git run concurrently, each with a five-second
 deadline. The server fetches Git refs every minute for repositories with active
 Work or unsent Git records and no local claims. When the periodic selector
@@ -288,13 +287,13 @@ existing store, CLI and served reads share Git's `inbound_attempted_at` in
 scheduling and status. Git fingerprints its selected remote name and
 effective fetch and push URLs. A changed peer or scope resets the row
 under the transport lock. The lock spans the attempt through publication.
-Before publishing, Git records `inbound_checked_at` and `inbound_error` after applying incoming
-records and accounting for what could not be read or applied. A Session
-launch joins that check within its five-second budget, then selects Work
-from the local store while the same Git turn can continue publishing.
+Both carriers record `inbound_checked_at` and `inbound_error` after applying
+incoming records and accounting for what they could read and apply. A Session
+launch joins the incoming checks within its five-second budget, then selects
+Work from the local store while publication can continue.
 The provider hook reports a pending, failed or partial incoming check.
-Memory and explicit sync report push failures, and the Git carrier advances
-`sent_seq` when publication succeeds.
+Memory and explicit sync report publication failures. Each carrier advances
+`sent_seq` as it takes the outgoing records.
 Before a non-subscribing plan-reading CLI command (`lf task list`,
 `lf repo tracker`, `lf plan list`, `lf plan board`, `lf wave list`,
 `lf wave show`, `lf wave status`, `lf wave plan`) opens the store,
@@ -314,9 +313,8 @@ error, so a hub that is still off does not hold back a Git remote that came
 back. `lf task status <id>`, `lf task detail <id>` and `lf task show <id>` ask
 the plan when the Task is not in the store. A served read answers from the
 store and exchanges separately. Memory subscriptions start an exchange on
-open and get the resulting changes from the store. Task creation reads
-nothing first: the send after its save takes in what changed at the hub. A
-provider exit reads the hub only. Every exchange a command waits on without
+open and get the resulting changes from the store. A provider exit reads the
+hub only. Every exchange a command waits on without
 asking for it (a save, a claim, a first read, a read of the hub) is stopped at
 five seconds: Git is killed and the hub's answer is waited for until then, and
 the next exchange carries the rest. `lf task sync` waits as long as the

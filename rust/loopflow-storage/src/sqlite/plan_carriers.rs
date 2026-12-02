@@ -90,7 +90,7 @@ impl CurrentPlan<'_> {
         for (destination, slot) in [(self.git, &mut reading.git), (self.hub, &mut reading.hub)] {
             if let Some(destination) = destination {
                 let held = destination.read(conn, repo)?;
-                reading.incoming.observe(destination.carrier, held.as_ref());
+                reading.incoming.observe(held.as_ref());
                 *slot = held;
             }
         }
@@ -117,13 +117,13 @@ pub struct PlanCarrier {
     /// read to, or `0` for Git once a fetch was read (Git keeps per-Machine
     /// tips in `plan_refs`); `None` before the first read.
     pub seen_seq: Option<i64>,
-    /// Unix milliseconds when the last inbound Git check settled, including a failure.
+    /// Unix milliseconds when the last incoming check settled, including a failure.
     pub inbound_checked_at: Option<i64>,
     /// Unix seconds when the last automatic Git check started.
     pub inbound_attempted_at: Option<i64>,
     pub inbound_error: Option<String>,
-    /// Git publication or the hub exchange.
-    pub exchange_error: Option<String>,
+    /// The last outgoing publication failure.
+    pub publication_error: Option<String>,
     /// When the carrier stopped working, while it still doesn't.
     pub failing_since: Option<i64>,
     /// What its last read brought that could not be written here; `None`
@@ -133,7 +133,7 @@ pub struct PlanCarrier {
 
 impl PlanCarrier {
     pub fn error(&self) -> Option<&str> {
-        self.exchange_error
+        self.publication_error
             .as_deref()
             .or(self.inbound_error.as_deref())
     }
@@ -154,23 +154,14 @@ pub struct IncomingPlan {
 }
 
 impl IncomingPlan {
-    fn observe(&mut self, carrier: Carrier, held: Option<&PlanCarrier>) {
+    fn observe(&mut self, held: Option<&PlanCarrier>) {
         let Some(held) = held else {
             self.unchecked = true;
             return;
         };
         self.incomplete |= held.not_taken.is_some();
-        match carrier {
-            Carrier::Git => {
-                self.failed |= held.inbound_error.is_some();
-                self.unchecked |= held.inbound_checked_at.is_none();
-            }
-            Carrier::Hub => {
-                self.failed |= held.exchange_error.is_some();
-                self.unchecked |=
-                    !held.has_read() && held.exchange_error.is_none() && held.not_taken.is_none();
-            }
-        }
+        self.failed |= held.inbound_error.is_some();
+        self.unchecked |= held.inbound_checked_at.is_none();
     }
 
     pub fn notices(&self) -> impl Iterator<Item = &'static str> {
@@ -305,7 +296,7 @@ fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Op
                 inbound_checked_at: row.get(8)?,
                 inbound_error: row.get(9)?,
                 inbound_attempted_at: row.get(10)?,
-                exchange_error: row.get(3)?,
+                publication_error: row.get(3)?,
                 failing_since: row.get(4)?,
                 not_taken: row
                     .get::<_, Option<i64>>(5)?
@@ -518,8 +509,8 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// The hub exchange or Git publication worked (`None`) or did not, and why.
-    pub fn record_carrier_exchange(
+    /// Record whether the carrier took the outgoing records.
+    pub fn record_publication(
         &self,
         repo: &str,
         carrier: Carrier,
@@ -536,28 +527,39 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// Under the Git turn lock, invalidate the last check before reading the remote.
-    pub fn begin_git_check(&self, repo: &str, attempted_at: Option<i64>) -> StoreResult<()> {
+    /// Under the carrier's turn lock, invalidate the last incoming check.
+    pub fn begin_incoming_check(
+        &self,
+        repo: &str,
+        carrier: Carrier,
+        attempted_at: Option<i64>,
+    ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
             "UPDATE plan_carriers SET inbound_checked_at=NULL,
-                inbound_attempted_at=COALESCE(?2,inbound_attempted_at)
-             WHERE repo=?1 AND carrier='git' AND
-                (inbound_checked_at IS NOT NULL OR ?2 IS NOT NULL)",
-            params![repo, attempted_at],
+                inbound_attempted_at=COALESCE(?3,inbound_attempted_at)
+             WHERE repo=?1 AND carrier=?2 AND
+                (inbound_checked_at IS NOT NULL OR ?3 IS NOT NULL)",
+            params![repo, carrier.as_str(), attempted_at],
         )?;
         Ok(())
     }
 
     /// Record the incoming outcome before publishing anything from this turn.
-    pub fn settle_git_check(&self, repo: &str, error: Option<&str>, at: i64) -> StoreResult<()> {
+    pub fn settle_incoming_check(
+        &self,
+        repo: &str,
+        carrier: Carrier,
+        error: Option<&str>,
+        at: i64,
+    ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE plan_carriers SET inbound_checked_at=?2,inbound_error=?3,
-                failing_since=CASE WHEN ?3 IS NOT NULL OR error IS NOT NULL
-                                   THEN COALESCE(failing_since,?4) END
-             WHERE repo=?1 AND carrier='git'",
-            params![repo, at, error, now_unix()],
+            "UPDATE plan_carriers SET inbound_checked_at=?3,inbound_error=?4,
+                failing_since=CASE WHEN ?4 IS NOT NULL OR error IS NOT NULL
+                                   THEN COALESCE(failing_since,?5) END
+             WHERE repo=?1 AND carrier=?2",
+            params![repo, carrier.as_str(), at, error, now_unix()],
         )?;
         Ok(())
     }

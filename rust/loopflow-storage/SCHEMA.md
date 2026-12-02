@@ -69,7 +69,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Shared plan
 
-- `plan_carriers`: repo, carrier, peer, sent_seq, seen_seq, error, failing_since, not_taken, not_taken_reason, scope, inbound_checked_at, inbound_error, inbound_attempted_at. Git records publication in `error` and its incoming check in `inbound_error`. The hub sends before reading and records the exchange in `error`.
+- `plan_carriers`: repo, carrier, peer, sent_seq, seen_seq, error, failing_since, not_taken, not_taken_reason, scope, inbound_checked_at, inbound_error, inbound_attempted_at. Both carriers record publication in `error` and incoming check failures in `inbound_error`.
 - `plan_changes`: seq, repo, owner_table, owner_id
 - `plan_refs`: repo, machine_id, tip
 - `plan_stamps`: owner_id, field, at, machine_id

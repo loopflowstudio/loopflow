@@ -45,6 +45,9 @@ Work and credentials stay in place.
 
 The service reads and sends the shared plan after commands that name a
 directory. The plan includes Work memory even when a tracker carries Tasks.
+Served memory writes commit locally and run the CLI's bounded save exchange
+in the background. Other automatic exchanges have a five-second budget per
+carrier.
 For repositories with open local claims, the service and running Graph steps
 share a hub and Git exchange every 30 s. The service fetches Git plan refs
 every 60 s for repositories with active Work or unsent Git records and no local

@@ -21,7 +21,7 @@ use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
 use sha2::{Digest, Sha256};
 
-use super::plan_carriers::{SessionCheck, UNOWNED_POLL_INTERVAL};
+use super::plan_carriers::{unix_millis, SessionCheck, UNOWNED_POLL_INTERVAL};
 
 /// This Machine's ref, here and on the remote.
 const OWN: &str = "refs/loopflow/plan/";
@@ -147,7 +147,7 @@ impl Retry<'_> {
             repo,
             destination,
             self.now,
-            held.exchange_error.is_some(),
+            held.publication_error.is_some(),
         )
     }
 }
@@ -498,15 +498,10 @@ fn poll_with(
             if turn.incoming_is_backed_off() {
                 return Ok(());
             }
-            store.begin_git_check(repo, Some(now_secs))?;
+            store.begin_incoming_check(repo, Carrier::Git, Some(now_secs))?;
             run_exchange(turn)
         },
     )
-}
-
-pub(super) fn unix_millis(time: SystemTime) -> i64 {
-    time.duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
 /// Fetch every Machine's plan ref, take in what changed in the others', then
@@ -588,7 +583,7 @@ pub(super) fn exchange_seen(
         session,
         None,
         |turn| {
-            store.begin_git_check(repo, None)?;
+            store.begin_incoming_check(repo, Carrier::Git, None)?;
             turn.exchange_from(|| Ok(seen))
         },
     )
@@ -640,7 +635,7 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
                 )
             })();
             let error = super::plan_carriers::carrier_error(result.as_ref().err());
-            store.record_carrier_exchange(repo, Carrier::Git, error.as_deref())?;
+            store.record_publication(repo, Carrier::Git, error.as_deref())?;
             result
         },
     )
@@ -722,7 +717,8 @@ impl GitTurn<'_> {
     }
 
     fn exchange(&self) -> Result<()> {
-        self.store.begin_git_check(self.repo, None)?;
+        self.store
+            .begin_incoming_check(self.repo, Carrier::Git, None)?;
         self.fetch_and_exchange()
     }
 
@@ -744,8 +740,9 @@ impl GitTurn<'_> {
             Ok((_, _, gap)) => gap.as_ref(),
             Err(error) => Some(error),
         });
-        self.store.settle_git_check(
+        self.store.settle_incoming_check(
             self.repo,
+            Carrier::Git,
             incoming_error.as_deref(),
             unix_millis(SystemTime::now()),
         )?;
@@ -770,7 +767,7 @@ impl GitTurn<'_> {
             );
             let error = super::plan_carriers::carrier_error(result.as_ref().err());
             self.store
-                .record_carrier_exchange(self.repo, Carrier::Git, error.as_deref())?;
+                .record_publication(self.repo, Carrier::Git, error.as_deref())?;
             self.record_retry(|backoffs| &backoffs.publication, error.as_deref());
             result?;
         }

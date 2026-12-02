@@ -2,9 +2,10 @@
 //! exchanged with live. It carries stamped records and decides nothing; this
 //! is which Machine it is, one exchange with it, and its answers.
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
+use tokio::sync::oneshot;
 
 use crate::machine::client::Connection;
 use crate::machine::wire::{PlanApplied, PlanChanges, Secrets, Selection, Sender, ServerOperation};
@@ -14,6 +15,8 @@ use loopflow_storage::sqlite::plan_carriers::{
 };
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
+
+use super::plan_carriers::{carrier_error, lock, unix_millis, UNOWNED_POLL_INTERVAL};
 
 /// About half a control message, so one request or answer never needs a
 /// ticketed connection.
@@ -85,23 +88,30 @@ pub async fn sync(store: &crate::store::Store, repo: &str) -> Result<()> {
 }
 
 /// Why an exchange runs, which is how long it may take.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub(super) enum Why {
     /// Someone asked for the plan: as long as the hub takes.
     Asked,
     /// A read nobody asked for, over by then.
-    Read(Instant),
-    /// After a save, over by then. A repository with nothing unsent that has
-    /// read the hub before asks it nothing.
+    Read {
+        until: Instant,
+        settled: Option<oneshot::Sender<()>>,
+    },
+    /// After a save, catch up if needed and publish within the deadline.
     Save(Instant),
 }
 
-/// Send this Machine's hub, when it has one, the records of `repo` it has not
-/// taken, then take in what changed there. Either order gives the same plan.
-/// One with an end waits for an exchange already running and for the hub's
-/// answers only until then. The outcome is recorded for `lf repo tracker`.
-/// What the hub gave and this Machine could not write is the error, and the
-/// next exchange reads the hub from the same place.
+impl Why {
+    pub(super) fn read(until: Instant) -> Self {
+        Self::Read {
+            until,
+            settled: None,
+        }
+    }
+}
+
+/// Read the hub before publication and record the two outcomes separately.
+/// A save can publish immediately after a healthy incoming check.
 pub(super) fn exchange(store: &SqliteStore, repo: &str, why: Why) -> Result<()> {
     let Some(destination) = destination(store, super::plan_carriers::resolved_scope(repo)?)? else {
         return Ok(());
@@ -152,50 +162,126 @@ where
     };
     let until = match why {
         Why::Asked => None,
-        Why::Read(until) | Why::Save(until) => Some(until),
+        Why::Read { until, .. } | Why::Save(until) => Some(until),
     };
-    let _turn = super::plan_carriers::lock(store, "plan-hub", &repository, until, || Ok(false))?;
+    let reading_context = matches!(
+        why,
+        Why::Read {
+            settled: Some(_),
+            ..
+        }
+    );
+    let Some(_turn) = lock(store, "plan-hub", &repository, until, || {
+        if !reading_context {
+            return Ok(false);
+        }
+        let checked_at = store
+            .current_carrier(repo, &destination.state)?
+            .and_then(|held| held.inbound_checked_at);
+        let recent = unix_millis(SystemTime::now()) - UNOWNED_POLL_INTERVAL.as_millis() as i64;
+        Ok(checked_at.is_some_and(|at| at >= recent))
+    })?
+    else {
+        return Ok(());
+    };
     if only_new && store.current_carrier(repo, &destination.state)?.is_some() {
         return Ok(());
     }
     let held = store.select_destination(repo, &destination.state)?;
-    if matches!(why, Why::Save(_))
-        && held.has_read()
-        && store.plan_unsent(repo, held.sent_seq, held.scope, 0)?.count == 0
-    {
+    let read = !matches!(why, Why::Save(_))
+        || held.inbound_checked_at.is_none()
+        || held.inbound_error.is_some()
+        || held.not_taken.is_some();
+    if !read && store.plan_unsent(repo, held.sent_seq, held.scope, 0)?.count == 0 {
         return Ok(());
     }
-    let result = (|| {
-        let mut call = connect(&destination.machine, &repository, until)?;
-        send(store, &mut call, repo, &repository, &held)?;
-        let mut since = held.seen_seq;
-        let mut records = Vec::new();
-        loop {
-            let page: PlanChanges = request(
-                &mut call,
-                ServerOperation::PlanChanges {
-                    repository: repository.clone(),
-                    since,
-                },
-            )?;
-            records.extend(page.records);
-            since = Some(page.seq);
-            if !page.more {
-                break;
-            }
+    if read {
+        store.begin_incoming_check(repo, Carrier::Hub, None)?;
+    }
+    let connection = connect(&destination.machine, &repository, until);
+    let (mut call, incoming) = match connection {
+        Ok(mut call) => {
+            let incoming = if read {
+                receive(store, &mut call, repo, &repository, &held)
+            } else {
+                Ok(())
+            };
+            (Some(call), incoming)
         }
-        let skipped = store.apply_scoped_plan_records(
+        Err(error) => (None, Err(error)),
+    };
+    if read {
+        let error = carrier_error(incoming.as_ref().err());
+        store.settle_incoming_check(
             repo,
-            &records,
-            Some((Carrier::Hub, since.unwrap_or(0))),
-            &crate::store::ownership::machine_names(store)?,
-            held.scope,
+            Carrier::Hub,
+            error.as_deref(),
+            unix_millis(SystemTime::now()),
         )?;
-        NotTaken::of(&skipped).map_or(Ok(()), |not_taken| Err(not_taken.into()))
-    })();
-    let error = super::plan_carriers::carrier_error(result.as_ref().err());
-    store.record_carrier_exchange(repo, Carrier::Hub, error.as_deref())?;
-    result
+    }
+    let incoming_only = matches!(why, Why::Read { .. });
+    if let Why::Read {
+        settled: Some(settled),
+        ..
+    } = why
+    {
+        let _ = settled.send(());
+    }
+    let Some(call) = call.as_mut() else {
+        if !read {
+            let error = carrier_error(incoming.as_ref().err());
+            store.record_publication(repo, Carrier::Hub, error.as_deref())?;
+        }
+        return incoming;
+    };
+    // Applying incoming records may advance the sent watermark when caught up.
+    let held = store
+        .current_carrier(repo, &destination.state)?
+        .context("hub carrier disappeared")?;
+    let publication = send(store, call, repo, &repository, &held);
+    let error = carrier_error(publication.as_ref().err());
+    store.record_publication(repo, Carrier::Hub, error.as_deref())?;
+    if incoming_only {
+        if let Some(error) = error {
+            tracing::debug!(%repo, %error, "hub publication pending");
+        }
+        incoming
+    } else {
+        publication.and(incoming)
+    }
+}
+
+fn receive(
+    store: &SqliteStore,
+    call: &mut impl FnMut(ServerOperation) -> Result<serde_json::Value>,
+    repo: &str,
+    repository: &RepositoryId,
+    held: &PlanCarrier,
+) -> Result<()> {
+    let mut since = held.seen_seq;
+    let mut records = Vec::new();
+    let seq = loop {
+        let page: PlanChanges = request(
+            call,
+            ServerOperation::PlanChanges {
+                repository: repository.clone(),
+                since,
+            },
+        )?;
+        records.extend(page.records);
+        if !page.more {
+            break page.seq;
+        }
+        since = Some(page.seq);
+    };
+    let skipped = store.apply_scoped_plan_records(
+        repo,
+        &records,
+        Some((Carrier::Hub, seq)),
+        &crate::store::ownership::machine_names(store)?,
+        held.scope,
+    )?;
+    NotTaken::of(&skipped).map_or(Ok(()), |not_taken| Err(not_taken.into()))
 }
 
 fn open(
@@ -240,7 +326,7 @@ fn send(
     held: &PlanCarrier,
 ) -> Result<()> {
     let mut sent_seq = held.sent_seq;
-    let mut taken = true;
+    let mut refused = 0;
     loop {
         let page = store.scoped_plan_records_since(repo, sent_seq, BUDGET, held.scope)?;
         if !page.records.is_empty() {
@@ -251,13 +337,14 @@ fn send(
                     records: page.records,
                 },
             )?;
-            taken &= applied.not_taken == 0;
+            refused += applied.not_taken;
         }
-        if taken {
+        if refused == 0 {
             store.plan_sent(repo, Carrier::Hub, page.seq)?;
         }
         sent_seq = page.seq;
         if !page.more {
+            ensure!(refused == 0, "the hub did not take {refused} plan records");
             return Ok(());
         }
     }
@@ -316,12 +403,13 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::{apply_here, changes_here, exchange_with, set_hub, HubDestination, Why};
-    use crate::machine::wire::ServerOperation;
-    use crate::ops::plan_carriers::first_read_with;
+    use crate::machine::wire::{PlanApplied, ServerOperation};
+    use crate::ops::plan_carriers::{destinations, first_read_with};
     use anyhow::Result;
-    use loopflow_model::durable::RepositoryId;
-    use loopflow_storage::sqlite::plan_carriers::{Carrier, PlanCarrier};
+    use loopflow_model::durable::{MemoryOwner, RepositoryId};
+    use loopflow_storage::sqlite::plan_carriers::{Carrier, CurrentPlan, PlanCarrier};
     use loopflow_storage::sqlite::SqliteStore;
+    use loopflow_storage::work::edit::MemoryText;
     use loopflow_storage::work::task::NewTask;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -454,7 +542,7 @@ mod tests {
             store,
             repo,
             destination,
-            Why::Read(until),
+            Why::read(until),
             false,
             |_, _, _| {
                 Ok(|operation| match operation {
@@ -486,7 +574,7 @@ mod tests {
             store,
             repo,
             destination,
-            Why::Read(until),
+            Why::read(until),
             false,
             |_, _, _| {
                 Err::<fn(ServerOperation) -> Result<serde_json::Value>, _>(anyhow::anyhow!(
@@ -542,6 +630,111 @@ mod tests {
         // A second read skips the hub.
         assert!(!run(1_001).await.unwrap());
         assert_eq!(hub_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_hub_that_refuses_publication_still_delivers_memory() {
+        let (fixture, repository) = HubFixture::hub_only();
+        let store = &fixture.clone_store;
+        let repo = &fixture.clone_repo;
+        let hub = &fixture.hub_store;
+        let hub_repo = hub.repository_path(&repository).unwrap().unwrap();
+        let note = |store: &SqliteStore, repo: &str, body: &str| {
+            store
+                .add_memory(
+                    repo,
+                    &MemoryOwner::Repository,
+                    MemoryText {
+                        title: None,
+                        body: body.into(),
+                    },
+                    "test",
+                )
+                .unwrap()
+        };
+        let from_hub = note(hub, &hub_repo, "Shared direction");
+        let from_clone = note(store, repo, "Local direction");
+        let destinations = destinations(repo, Some(store));
+        let destination = destinations.hub.as_ref().unwrap().as_ref().unwrap();
+        let exchange = |why, refuse| {
+            exchange_with(store, repo, destination, why, false, |_, _, _| {
+                Ok(|operation| match operation {
+                    ServerOperation::PlanChanges { repository, since } => Ok(serde_json::to_value(
+                        changes_here(hub, &repository, since)?,
+                    )?),
+                    ServerOperation::PlanApply {
+                        repository,
+                        records,
+                    } => {
+                        let applied = if refuse {
+                            PlanApplied {
+                                not_taken: records.len(),
+                            }
+                        } else {
+                            apply_here(hub, &repository, &records)?
+                        };
+                        Ok(serde_json::to_value(applied)?)
+                    }
+                    other => panic!("unexpected hub op: {other:?}"),
+                })
+            })
+        };
+        let read = |id: &str| {
+            store
+                .show_memory(repo, id, &destinations.current())
+                .unwrap()
+        };
+        let error = exchange(Why::Asked, true).unwrap_err();
+        assert!(error.to_string().contains("hub did not take"), "{error}");
+        let received = read(from_hub.as_str());
+        assert_eq!(received.notes.unwrap().body, "Shared direction");
+        assert_eq!(received.plan.incoming.notices().count(), 0);
+        let held = received.plan.hub.unwrap();
+        assert!(held.publication_error.is_some());
+        assert_eq!(held.sent_seq, 0);
+
+        // A reader can use the settled incoming check while another turn
+        // holds the hub lock to publish.
+        let publishing = super::lock(store, "plan-hub", &repository, None, || Ok(false)).unwrap();
+        let (settled, _) = tokio::sync::oneshot::channel();
+        exchange(
+            Why::Read {
+                until: Instant::now() + Duration::from_secs(5),
+                settled: Some(settled),
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(read(from_hub.as_str()).plan.incoming.notices().count(), 0);
+        drop(publishing);
+
+        let later = note(hub, &hub_repo, "Updated direction");
+        exchange(Why::read(Instant::now() + Duration::from_secs(5)), true).unwrap();
+        assert_eq!(
+            read(later.as_str()).notes.unwrap().body,
+            "Updated direction"
+        );
+        assert!(read(later.as_str())
+            .plan
+            .hub
+            .unwrap()
+            .publication_error
+            .is_some());
+
+        exchange(Why::Asked, false).unwrap();
+        let held = read(from_clone.as_str()).plan.hub.unwrap();
+        assert!(held.error().is_none());
+        assert_eq!(
+            store
+                .plan_unsent(repo, held.sent_seq, held.scope, 0)
+                .unwrap()
+                .count,
+            0
+        );
+        let delivered = hub
+            .show_memory(&hub_repo, from_clone.as_str(), &CurrentPlan::default())
+            .unwrap();
+        assert_eq!(delivered.notes.unwrap().body, "Local direction");
     }
 
     #[tokio::test]
@@ -648,7 +841,10 @@ mod tests {
         assert_eq!(git_calls.load(Ordering::SeqCst), 1);
         assert_eq!(hub_calls.load(Ordering::SeqCst), 1);
         assert!(fixture.carrier(Carrier::Git).unwrap().has_read());
-        assert!(fixture.carrier(Carrier::Hub).unwrap().error().is_some());
+        let hub = fixture.carrier(Carrier::Hub).unwrap();
+        assert_eq!(hub.inbound_error.as_deref(), Some("hub unreachable"));
+        assert!(hub.inbound_checked_at.is_some());
+        assert!(hub.publication_error.is_none());
         assert_eq!(
             fixture
                 .clone_store

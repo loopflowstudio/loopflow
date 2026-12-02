@@ -832,18 +832,19 @@ The tracker carries Projects, Tasks and comments. The Machine that creates a
 Wave publishes its ID and address, and the follower uses that same ID.
 Renaming the Wave keeps its memory attached.
 
-- **Immediate visibility and sync.** Saves push in the background or wait up
-  to five seconds on the CLI. `lf memory list`, `lf memory show`, and
+- **Immediate visibility and sync.** Desktop saves locally and runs the
+  five-second sharing attempt in the background. CLI saves wait up to five
+  seconds for the same attempt. `lf memory list`, `lf memory show`, and
   `lf memory search` can discover the first note in an empty clone, even if
   the clone has already synced. These reads wait up to five seconds for the
   exchange and share the minute poll's attempt window. A new Session checks
   for shared notes before selecting Work and passes any new notes to the first
   turn. It can reuse a recent check or wait up to five seconds for incoming
-  records. The Session opens once Git has applied the incoming records it can,
-  while any outgoing push continues. If the incoming check fails, is still
-  running at the deadline, or leaves records waiting to be applied, the first
-  turn reports that alongside the notes available locally. Desktop Memory
-  updates as the exchange finishes. Run `lf memory sync` to exchange now,
+  records. The Session opens once the incoming checks have applied the records
+  they can, while any outgoing publication continues. If an incoming check
+  fails, is still running at the deadline, or leaves records waiting to be
+  applied, the first turn reports that alongside the notes available locally.
+  Desktop Memory updates as the exchange finishes. Run `lf memory sync` to exchange now,
   bypassing the automatic retry timers.
   `lf task sync` and `lf wave sync` exchange memory alongside tracker changes.
 - **Concurrent edits:** two Machines adding entries at the same time create
@@ -859,13 +860,11 @@ Renaming the Wave keeps its memory attached.
   the same name, gets its own check and reports `checking` until it answers.
   Removing a remote clears its notices from Memory and the context delivered to Sessions. After a failed Git exchange, the next
   save fetches and applies peer notes as well as pushing local changes.
-  Memory and `lf memory sync` report push failures. Incoming Git checks keep
-  their usual cadence while a rejected push waits to retry. Memory and provider
+  Memory and `lf memory sync` report publication failures. Incoming checks
+  continue while a rejected publication waits to retry. Memory and provider
   hooks show when an incoming check failed, has yet to finish, or left records
   waiting to be applied. List, search and show include these notices in
   `incoming_notices` with `--json`, including an empty search or missing entry.
-  The hub sends before reading, so a failed hub
-  exchange can leave incoming notes unchecked.
 - **Entries arriving before their Work:** if another Machine writes memory for a
   Wave or Task your local store does not have yet, the entry stays stored and
   the Memory panel, `lf memory list`, and provider hooks report how many

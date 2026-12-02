@@ -314,6 +314,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 &store.sqlite,
                 selected.as_ref().map(|machine| &machine.id),
             )?;
+            loopflow_execution::ops::plan_hub::wake();
             match selected {
                 Some(hub) => println!("This Machine exchanges its plan with {}.", hub.name()),
                 None => println!("No hub."),

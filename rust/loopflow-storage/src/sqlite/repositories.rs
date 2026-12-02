@@ -1,6 +1,6 @@
 //! Selected planning identity, separate from a machine's local repository path.
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{RepositoryId, RepositoryIdentity, TaskId};
@@ -346,30 +346,18 @@ impl SqliteStore {
         Ok(paths)
     }
 
-    /// Repositories on this Machine that have at least one unfinished Task or
-    /// non-retired Wave, for the periodic Git plan exchange.
-    pub fn active_plan_repository_paths(&self) -> StoreResult<Vec<PathBuf>> {
+    /// Bound repositories and whether they have any unsent fields. A bound
+    /// checkout also polls while empty so it can receive its first Work.
+    pub fn plan_sync_repositories(&self) -> StoreResult<BTreeMap<String, bool>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT DISTINCT r.repo FROM repository_plans r
-             WHERE EXISTS (
-                 SELECT 1 FROM tasks t
-                 WHERE t.repository_id=r.id
-                   AND t.abandoned_at IS NULL
-                   AND t.planning_state IS NOT 'completed'
-                   AND t.planning_deleted_at IS NULL
-             )
-             UNION
-             SELECT DISTINCT w.repo FROM waves w
-             WHERE w.retired_at IS NULL
-               AND EXISTS (SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1)
-             UNION SELECT r.repo FROM repository_plans r WHERE r.selected=1 AND EXISTS(
-                 SELECT 1 FROM work_memories m WHERE m.repo=r.repo AND m.retired_at IS NULL)",
+            "SELECT r.repo, EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=r.repo)
+             FROM repository_plans r WHERE r.selected=1",
         )?;
-        let paths = query
-            .query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(paths)
+        let repos = query
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(repos)
     }
 
     pub fn repository_path(&self, id: &RepositoryId) -> StoreResult<Option<String>> {

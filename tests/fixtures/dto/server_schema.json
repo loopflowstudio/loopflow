@@ -10338,6 +10338,37 @@
         },
         {
           "additionalProperties": false,
+          "description": "Exchange the repository plan now. Null wakes the worker after hub setup.\nSame-user local socket only. Answers {}.",
+          "examples": [
+            {
+              "directory": "/Users/test/code/loopflow",
+              "kind": "plan.sync"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "plan.sync",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory"
+          ],
+          "type": "object",
+          "x-result": {
+            "additionalProperties": false,
+            "type": "object"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "Apply changed fields in the hub’s order.",
           "properties": {
             "kind": {

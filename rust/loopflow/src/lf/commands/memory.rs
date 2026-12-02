@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
-use loopflow_execution::ops::{memory, plan_carriers, planning_sync};
+use loopflow_execution::ops::{memory, planning_sync};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::SharedStore;
 use loopflow_model::durable::{MemoryId, RepositoryId, WorkRef};
@@ -158,7 +158,6 @@ async fn list(
 pub(crate) fn read_list(directory: &Path, args: ListArgs) -> Result<MemoryReading> {
     let repo = loopflow_execution::repository::discover(directory)?.to_string();
     loopflow_execution::runtime::block_on(async {
-        plan_carriers::before_first_read(directory).await;
         let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
         list(store, directory, &repo, args).await
     })
@@ -170,9 +169,6 @@ pub(crate) fn subscribe_list(
     transport: Transport,
 ) -> Result<Option<Subscription>> {
     let repo = loopflow_execution::repository::discover(&directory)?.to_string();
-    if matches!(transport, Transport::Stdio) {
-        loopflow_execution::runtime::block_on(plan_carriers::before_first_read(&directory));
-    }
     read_stream::start(
         Watch::Planning,
         args,
@@ -252,10 +248,6 @@ async fn save(
 }
 
 pub(crate) fn write(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
-    change_memory(directory, change, false)
-}
-
-fn change_memory(directory: &Path, change: Change<'_>, send: bool) -> Result<MemorySaved> {
     let repo = loopflow_execution::repository::discover(directory)?.to_string();
     loopflow_execution::runtime::block_on(async {
         let store = match change.id() {
@@ -264,15 +256,7 @@ fn change_memory(directory: &Path, change: Change<'_>, send: bool) -> Result<Mem
                 .with_context(|| format!("No memory entry {id} in this repository"))?,
             None => planning_sync::planning_store().await?,
         };
-        let store = Arc::new(store);
-        let saved = save(&store, directory, &repo, change).await?;
-        if send {
-            if let Err(error) = plan_carriers::send(&store, &repo).await {
-                tracing::warn!(%error, "memory exchange pending after save");
-                eprintln!("Saved locally. Memory sync is pending. See `lf repo tracker`.");
-            }
-        }
-        Ok(saved)
+        save(&Arc::new(store), directory, &repo, change).await
     })
 }
 
@@ -370,8 +354,6 @@ pub enum MemoryCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Exchange memory with the repository's Git remote and configured hub.
-    Sync,
 }
 
 impl MemoryCommand {
@@ -448,7 +430,6 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
             let target = target.target();
             return loopflow_execution::runtime::block_on(async {
                 let repo = loopflow_execution::repository::discover(directory)?.to_string();
-                plan_carriers::before_first_read(directory).await;
                 let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
                 let registered = match store.as_ref() {
                     Some(store) => store.sqlite.repository_id(&repo)?,
@@ -478,22 +459,12 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
         }
         MemoryCommand::Show { id, json } => {
             let repo = loopflow_execution::repository::discover(directory)?.to_string();
-            loopflow_execution::runtime::block_on(plan_carriers::before_first_read(directory));
             let store = loopflow_execution::store::read_existing_registry()?
                 .with_context(|| format!("No memory entry {id} in this repository"))?;
             return print_entry(&store.sqlite.show_memory(&repo, id)?, *json);
         }
-        MemoryCommand::Sync => {
-            let repo = loopflow_execution::repository::discover(directory)?.to_string();
-            loopflow_execution::runtime::block_on(async {
-                let store = planning_sync::planning_store().await?;
-                plan_carriers::sync(&store, &repo).await
-            })?;
-            println!("Memory sync finished. See `lf repo tracker` for carrier status.");
-            return Ok(());
-        }
     };
-    let saved = change_memory(directory, change, true)?;
+    let saved = write(directory, change)?;
     if *json {
         println!("{}", serde_json::to_string(&saved)?);
     } else {

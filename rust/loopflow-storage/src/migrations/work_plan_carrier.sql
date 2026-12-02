@@ -29,8 +29,32 @@ BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; EN
 -- against the hub once before sending again.
 UPDATE plan_carriers SET seen_seq=NULL,not_taken=NULL,not_taken_reason=NULL
 WHERE carrier='hub';
-ALTER TABLE plan_carriers ADD COLUMN bootstrapped INTEGER NOT NULL DEFAULT 0;
-DROP TRIGGER store_revision_plan_carriers_update;
+-- Keep the legacy column until contract. Give it a default so new hub
+-- rows no longer need a sent cursor.
+CREATE TABLE plan_carriers_with_bootstrap (
+    repo TEXT NOT NULL,
+    carrier TEXT NOT NULL CHECK(carrier IN ('git','hub')),
+    peer TEXT NOT NULL,
+    sent_seq INTEGER NOT NULL DEFAULT 0,
+    seen_seq INTEGER,
+    error TEXT,
+    failing_since INTEGER,
+    not_taken INTEGER,
+    not_taken_reason TEXT,
+    scope TEXT NOT NULL DEFAULT 'full' CHECK(scope IN ('full','loopflow_only')),
+    bootstrapped INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(repo,carrier)
+) WITHOUT ROWID;
+INSERT INTO plan_carriers_with_bootstrap
+SELECT repo,carrier,peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope,0
+FROM plan_carriers;
+DROP TABLE plan_carriers;
+ALTER TABLE plan_carriers_with_bootstrap RENAME TO plan_carriers;
+
+CREATE TRIGGER store_revision_plan_carriers_insert AFTER INSERT ON plan_carriers
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_plan_carriers_delete AFTER DELETE ON plan_carriers
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 CREATE TRIGGER store_revision_plan_carriers_update AFTER UPDATE ON plan_carriers
 WHEN NEW.repo IS NOT OLD.repo OR NEW.carrier IS NOT OLD.carrier OR
     NEW.peer IS NOT OLD.peer OR NEW.sent_seq IS NOT OLD.sent_seq OR
@@ -61,3 +85,5 @@ BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; EN
 
 -- leaving: plan_refs LOO-1187
 -- leaving: plan_stamps LOO-1187
+-- The carrier='git' rows leave with plan_refs at contract.
+-- leaving: plan_carriers.sent_seq LOO-1187

@@ -339,6 +339,14 @@ pub enum ServerOperation {
         after: i64,
         limit: usize,
     },
+    /// Exchange the repository plan now. Null wakes the worker after hub setup.
+    /// Same-user local socket only. Answers {}.
+    #[serde(rename = "plan.sync")]
+    #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
+    PlanSync {
+        #[serde(deserialize_with = "Option::deserialize")]
+        directory: Option<std::path::PathBuf>,
+    },
     /// Apply changed fields in the hub’s order.
     #[serde(rename = "plan.apply")]
     #[schemars(extend("x-result" = generator.subschema_for::<PlanApplyResponse>()))]

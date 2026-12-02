@@ -69,7 +69,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Shared plan
 
-- `plan_carriers`: repo, carrier, peer, sent_seq, seen_seq, error, failing_since, not_taken, not_taken_reason, scope, bootstrapped
+- `plan_carriers`: repo, carrier, peer, ~~sent_seq~~ (leaving → LOO-1187, work_plan_carrier), seen_seq, error, failing_since, not_taken, not_taken_reason, scope, bootstrapped. Rows with `carrier='git'` leave with `plan_refs` (LOO-1187, work_plan_carrier).
 - `plan_changes`: seq, repo, owner_table, owner_id
 - `plan_refs` — **leaving → LOO-1187, work_plan_carrier**: repo, machine_id, tip
 - `plan_stamps` — **leaving → LOO-1187, work_plan_carrier**: owner_id, field, at, machine_id

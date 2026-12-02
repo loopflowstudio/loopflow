@@ -45,14 +45,6 @@ pub(crate) fn status_repository(directory: &Path) -> Result<std::path::PathBuf> 
     )
 }
 
-/// One exchange by each carrier the repository has.
-pub(super) fn refresh(repo: &Path) -> Result<()> {
-    loopflow_execution::runtime::block_on(async {
-        let store = loopflow_execution::ops::planning_sync::planning_store().await?;
-        loopflow_execution::ops::plan_carriers::sync(&store, &repo.to_string_lossy()).await
-    })
-}
-
 async fn open_store() -> Result<Store> {
     loopflow_execution::store::open_existing_store()
         .await
@@ -66,9 +58,6 @@ async fn open_store() -> Result<Store> {
 }
 
 async fn run_async(repo: &Path, cmd: Option<&RepoTrackerCommand>, status_json: bool) -> Result<()> {
-    if cmd.is_none() {
-        loopflow_execution::ops::plan_carriers::before_first_read(repo).await;
-    }
     let store = open_store().await?;
     let repo_key = repo.to_string_lossy();
     match cmd {

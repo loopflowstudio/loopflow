@@ -76,13 +76,6 @@ pub struct PlanCarrier {
     pub not_taken: Option<NotTaken>,
 }
 
-impl PlanCarrier {
-    /// Whether this Machine has read this carrier's peer at least once.
-    pub fn has_read(&self) -> bool {
-        self.bootstrapped
-    }
-}
-
 /// What a carrier's read brought that this Machine could not write. As an
 /// error it is the exchange's, never the carrier's own: the carrier worked.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -316,8 +309,8 @@ impl SqliteStore {
         scope: CarrierScope,
     ) -> StoreResult<PlanCarrier> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        if let Some(held) = carrier_in(&conn, repo)?
-            .filter(|held| held.peer == peer && held.scope == scope && held.bootstrapped)
+        if let Some(held) =
+            carrier_in(&conn, repo)?.filter(|held| held.peer == peer && held.scope == scope)
         {
             return Ok(held);
         }
@@ -328,7 +321,7 @@ impl SqliteStore {
             .is_none_or(|held| held.peer != peer || held.scope != scope)
         {
             tx.execute(
-                "INSERT INTO plan_carriers(repo,carrier,peer,sent_seq,scope) VALUES(?1,'hub',?2,0,?3)
+                "INSERT INTO plan_carriers(repo,carrier,peer,scope) VALUES(?1,'hub',?2,?3)
                  ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,
                    bootstrapped=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL",
                 params![repo, peer, scope.as_str()],

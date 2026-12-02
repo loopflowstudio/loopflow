@@ -2179,18 +2179,18 @@ pub enum TaskCommand {
         selection: crate::lf::Selection,
     },
 
-    /// Exchange a Task with its tracker now: look for what was sent, resend what it lacks
+    /// Exchange the repository plan with its hub, or sync a selected Task with its tracker
     #[command(after_help = "A lost line is a value the tracker kept over yours. \
 --keep-theirs closes every one the Task has; --use-mine saves yours again and sends them. \
 `lf repo tracker answer <id>` answers one.")]
     #[command(group(clap::ArgGroup::new("answer").args(["keep_theirs", "use_mine"])))]
     Sync {
-        issue: String,
+        issue: Option<String>,
         /// Keep the tracker's value for each lost line
-        #[arg(long)]
+        #[arg(long, requires = "issue")]
         keep_theirs: bool,
         /// Save each lost value again, which sends it
-        #[arg(long)]
+        #[arg(long, requires = "issue")]
         use_mine: bool,
     },
     /// Ensure tracked Task Work and its worktree without launching a Graph
@@ -2581,14 +2581,14 @@ impl TaskCommand {
             | Self::Status { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Run { issue, .. }
-            | Self::Checkout { issue, .. } => issue.as_deref(),
+            | Self::Checkout { issue, .. }
+            | Self::Sync { issue, .. } => issue.as_deref(),
             Self::Auto { cmd } => cmd.issue().as_deref(),
             Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }
             | Self::Unassign { issue, .. }
-            | Self::Sync { issue, .. }
             | Self::Move { issue, .. }
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }
@@ -2619,14 +2619,14 @@ impl TaskCommand {
             | Self::Status { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Run { issue, .. }
-            | Self::Checkout { issue, .. } => issue.as_mut(),
+            | Self::Checkout { issue, .. }
+            | Self::Sync { issue, .. } => issue.as_mut(),
             Self::Auto { cmd } => cmd.issue_mut().as_mut(),
             Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }
             | Self::Unassign { issue, .. }
-            | Self::Sync { issue, .. }
             | Self::Move { issue, .. }
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }

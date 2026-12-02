@@ -305,28 +305,25 @@ pub(crate) async fn check_owned_work(
             .into_iter()
             .collect::<BTreeSet<_>>()
     } else {
-        super::plan_carriers::owned_repositories(&store.sqlite).map_err(message)?
+        let machine = store.sqlite.saved_local_machine().map_err(message)?;
+        store
+            .sqlite
+            .held_planning_scope(&machine.id)
+            .map_err(message)?
+            .repositories
+            .into_values()
+            .map(|(_, repo)| repo)
+            .collect()
     };
     let next_check = stream::iter(repositories)
         .map(|repo| async move {
             let window = fresh_for(&repo).max(OWNER_CHECK_INTERVAL.as_secs() as i64);
-            let tracker = async {
-                if !super::tracker::connected(&repo) {
-                    return Ok(None);
-                }
-                check_repository_bounded(store, &repo, window).await;
-                super::tracker::delta_scope(Path::new(&repo))
-                    .and_then(|scope| store.sqlite.last_scope_attempt(&scope).map_err(message))
-            };
-            let (tracker, carrier) = tokio::join!(
-                tracker,
-                super::plan_carriers::poll_owned(store, &repo, window)
-            );
-            let next = match (tracker, carrier.map_err(message)) {
-                (Ok(tracker), Ok(carrier)) => Ok(tracker.into_iter().chain(carrier).min()),
-                (Ok(Some(at)), _) | (_, Ok(Some(at))) => Ok(Some(at)),
-                (Err(error), _) | (_, Err(error)) => Err(error),
-            };
+            if !super::tracker::connected(&repo) {
+                return next_inventory;
+            }
+            check_repository_bounded(store, &repo, window).await;
+            let next = super::tracker::delta_scope(Path::new(&repo))
+                .and_then(|scope| store.sqlite.last_scope_attempt(&scope).map_err(message));
             // Wake when the shared attempt expires, even if another reader made it.
             match next {
                 Ok(Some(at)) => OffsetDateTime::from_unix_timestamp(at.saturating_add(window))

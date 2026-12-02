@@ -187,6 +187,14 @@ pub(super) fn run_with_io(
         None if cli.repo.is_some() => None,
         None => loopflow_execution::machine::task::current_repository(directory)?,
     };
+    // An explicit launch on the hub can need a Task this Machine just saved.
+    if launching && cli.machine.is_some() && source.is_some() {
+        if let Some(repository) = &repository {
+            if let Err(error) = sync_for_hub_launch(repository, &target) {
+                tracing::debug!(%error, "hub launch uses its retained plan");
+            }
+        }
+    }
     // The checkout's server shares one inventory across a peer picker's keystrokes.
     if let (Some((read, true)), Some(repository), false) = (search, &repository, preview) {
         use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
@@ -500,6 +508,22 @@ pub(crate) fn localize_remote_sessions(
     if let Some(records) = records.as_array_mut() {
         for record in records {
             localize_remote_session(record, machine, Some(route))?;
+        }
+    }
+    Ok(())
+}
+
+fn sync_for_hub_launch(
+    repository: &loopflow_model::durable::RepositoryId,
+    target: &Machine,
+) -> anyhow::Result<()> {
+    use loopflow_execution::ops::plan_hub;
+    let Some(store) = loopflow_execution::store::read_existing_registry()? else {
+        return Ok(());
+    };
+    if plan_hub::hub(&store.sqlite)?.is_some_and(|hub| hub.id == target.id) {
+        if let Some(path) = store.sqlite.repository_path(repository)? {
+            plan_hub::sync(&store.sqlite, std::path::Path::new(&path))?;
         }
     }
     Ok(())

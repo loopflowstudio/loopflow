@@ -976,10 +976,11 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 (_, true) => Some(LostAnswer::UseMine),
                 _ => None,
             };
-            println!(
-                "{}",
-                loopflow_execution::ops::task::task_sync(repo, issue, answer)?
-            );
+            let status = match issue {
+                Some(issue) => loopflow_execution::ops::task::task_sync(repo, issue, answer)?,
+                None => loopflow_execution::ops::task::sync_plan(repo)?,
+            };
+            println!("{status}");
             Ok(())
         }
         TaskCommand::List {

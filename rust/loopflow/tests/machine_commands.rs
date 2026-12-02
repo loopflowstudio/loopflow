@@ -1774,9 +1774,10 @@ fn hub_ssh(fixture: &Machines, flags: &Path) {
         &fixture.root.path().join("bin/ssh"),
         &format!(
             r#"#!/usr/bin/python3
-import os, subprocess, sys, threading
+import json, os, subprocess, sys, threading
 flags, remote = {flags:?}, {remote:?}
-if os.path.exists(os.path.join(flags, "down")):
+open(os.path.join(flags, "dialed"), "a").close()
+if any(os.path.exists(os.path.join(flags, flag)) for flag in ("down", "drop-apply.lost")):
     sys.stderr.write("ssh: connect to host mini port 22: Operation timed out\n")
     sys.exit(255)
 child = subprocess.Popen(["bash", "-c", sys.argv[-1]], cwd=remote,
@@ -1789,6 +1790,9 @@ def up():
         line = sys.stdin.buffer.readline()
         if not line:
             break
+        message = json.loads(line)
+        if message.get("operation", {{}}).get("kind") in ("plan.apply", "plan.changes"):
+            assert message.get("sender") is None, "plan exchange sent a launch profile"
         for operation, flag in drops.items():
             if operation in line and os.path.exists(os.path.join(flags, flag)):
                 dropping.append(os.path.join(flags, flag))
@@ -1801,7 +1805,11 @@ while True:
     if not line:
         break
     if dropping:
-        os.remove(dropping[0])
+        flag = dropping[0]
+        if flag.endswith("drop-apply"):
+            os.rename(flag, flag + ".lost")
+        else:
+            os.remove(flag)
         child.kill()
         os._exit(255)
     sys.stdout.buffer.write(line)
@@ -1922,8 +1930,46 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         &fixture.root.path().join("remote/store"),
     );
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
+    fs::write(flags.join("down"), "").unwrap();
+    for sync in [["task", "sync"], ["wave", "sync"]] {
+        let stopped = laptop(&sync);
+        assert!(!stopped.status.success());
+        assert!(
+            String::from_utf8_lossy(&stopped.stderr).contains("Loopflow server is not running"),
+            "{}",
+            String::from_utf8_lossy(&stopped.stderr)
+        );
+    }
+    ok(&["memory", "list"]);
+    ok(&["wave", "list"]);
+    ok(&["wave", "create", "local-only-at-first"]);
+    let local_only: Value = serde_json::from_str(&ok(&[
+        "task",
+        "create",
+        "made before the server started",
+        "--json",
+    ]))
+    .unwrap();
+    ok(&[
+        "task",
+        "claim",
+        local_only["task"]["identifier"].as_str().unwrap(),
+    ]);
+    assert!(
+        !flags.join("dialed").exists(),
+        "a CLI opened SSH to the hub"
+    );
+    fs::remove_file(flags.join("down")).unwrap();
+    let _spoke = loopflow_test_support::MachineServer::start_with_path(
+        env!("CARGO_BIN_EXE_lf"),
+        &fixture.root.path().join("local"),
+        &format!(
+            "{}:/usr/bin:/bin",
+            fixture.root.path().join("bin").display()
+        ),
+    );
     let hub_line = |status: &str| status[status.find("Hub ").expect(status)..].to_owned();
-    ok(&["task", "sync", &identifier]);
+    ok(&["wave", "sync", "billing"]);
     assert_eq!(title(&plan.remote).as_deref(), Some("hub smoke"));
     assert_eq!(hub_line(&ok(&["repo", "tracker"])).trim(), "Hub mini.");
     let memory_text = |store: &loopflow_execution::store::sqlite::SqliteStore, path: &Path| {
@@ -1951,11 +1997,11 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         .unwrap();
     fs::write(flags.join("down"), "").unwrap();
     ok(&["task", "update", &identifier, "--title", "two"]);
+    assert!(!laptop(&["task", "sync", &identifier]).status.success());
     let offline = hub_line(&ok(&["repo", "tracker"]));
     assert!(offline.starts_with("Hub mini, failing since "), "{offline}");
     assert!(offline.contains(", 1 unsent.\n"), "{offline}");
     assert!(offline.contains(&format!("  {identifier}\n")), "{offline}");
-    assert!(!laptop(&["task", "sync", &identifier]).status.success());
     assert_eq!(title(&plan.remote).as_deref(), Some("one"));
     ok(&["memory", "edit", memory, "Sum after rounding"]);
     ok(&["task", "create", "made offline"]);
@@ -1967,21 +2013,54 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         "{offline}"
     );
 
-    // mini answers again, but its answer to the send is lost after it wrote it.
-    fs::remove_file(flags.join("down")).unwrap();
+    // The worker retries when mini answers again. Mini writes the page, but
+    // the relay drops the reply and holds reconnects until we read the write.
     fs::write(flags.join("drop-apply"), "").unwrap();
-    assert!(!laptop(&["task", "sync", &identifier]).status.success());
+    fs::remove_file(flags.join("down")).unwrap();
+    let lost = flags.join("drop-apply.lost");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while !lost.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the worker did not retry the plan"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     assert_eq!(title(&plan.remote).as_deref(), Some("two"));
     let written = plan
         .remote
         .plan_records_since(remote_path, 0, usize::MAX)
         .unwrap()
         .seq;
-    // The records go again and change nothing more on mini.
-    assert_eq!(
-        ok(&["task", "sync", &identifier]).trim(),
-        format!("{identifier}: nothing unsent")
-    );
+    fs::remove_file(lost).unwrap();
+
+    // The worker drains the unsent fields; the replay changes nothing on mini.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let local_path = plan.local_path.to_str().unwrap();
+    while plan
+        .local
+        .plan_unsent(
+            local_path,
+            loopflow_storage::sqlite::plan_carriers::CarrierScope::Full,
+            0,
+        )
+        .unwrap()
+        .count
+        != 0
+        || plan
+            .local
+            .plan_carrier(local_path)
+            .unwrap()
+            .unwrap()
+            .error
+            .is_some()
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "server did not drain the plan"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     assert_eq!(
         plan.remote
             .plan_records_since(remote_path, 0, usize::MAX)
@@ -2019,6 +2098,11 @@ fn of_two_claims_made_apart_the_first_holds_on_both_machines() {
         &root.join("remote/store"),
     );
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
+    let _spoke = loopflow_test_support::MachineServer::start_with_path(
+        env!("CARGO_BIN_EXE_lf"),
+        &root.join("local"),
+        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
+    );
     let task = plan.task();
     let grace = |args: &[&str]| {
         let output = fixture
@@ -3733,7 +3817,14 @@ fn task_move_to_a_mini_without_the_repository_takes_it_in_from_planning() {
     let lf = env!("CARGO_BIN_EXE_lf");
     let local_home = fixture.root.path().join("local");
     let remote_home = fixture.root.path().join("remote/store");
-    let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
+    let _laptop = loopflow_test_support::MachineServer::start_with_path(
+        lf,
+        &local_home,
+        &format!(
+            "{}:/usr/bin:/bin",
+            fixture.root.path().join("bin").display()
+        ),
+    );
     let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
     let _ended = EndRecorded(vec![local_home.clone(), remote_home.clone()]);
     let (repo, task, identifier) = hub_plan_task(&fixture);
@@ -3791,7 +3882,14 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
     let lf = env!("CARGO_BIN_EXE_lf");
     let local_home = fixture.root.path().join("local");
     let remote_home = fixture.root.path().join("remote/store");
-    let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
+    let _laptop = loopflow_test_support::MachineServer::start_with_path(
+        lf,
+        &local_home,
+        &format!(
+            "{}:/usr/bin:/bin",
+            fixture.root.path().join("bin").display()
+        ),
+    );
     let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
     let _ended = EndRecorded(vec![local_home.clone(), remote_home.clone()]);
     let (repo, task, identifier) = hub_plan_task(&fixture);

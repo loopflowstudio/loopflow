@@ -1241,16 +1241,6 @@ macro_rules! directory_of {
 }
 
 impl Write {
-    pub(crate) fn changes_memory(&self) -> bool {
-        matches!(
-            self,
-            Self::MemoryAdd { .. }
-                | Self::MemoryEdit { .. }
-                | Self::MemoryPromote { .. }
-                | Self::MemoryRetire { .. }
-        )
-    }
-
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
         self.run_with(SteerDeliveryContext::Offline, Remote::request)
     }

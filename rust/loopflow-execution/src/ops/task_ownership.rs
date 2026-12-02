@@ -50,11 +50,9 @@ pub fn change(repo: &Path, issue: &str, change: OwnershipChange) -> OpsResult<Ta
         let repository = super::task::repository_for_task(&store, &task)?;
         match &change {
             OwnershipChange::Claim => {
-                super::plan_carriers::before_claim(&store, &repository, &task.id).await;
                 crate::store::ownership::claim_task(&store.sqlite, &task.id).map_err(message)?;
             }
             OwnershipChange::Move(target) => {
-                super::plan_carriers::before_claim(&store, &repository, &task.id).await;
                 let target = resolve_machine(&store.sqlite, target)?;
                 crate::store::ownership::move_claim(&store.sqlite, &task.id, &target)
                     .map_err(message)?;

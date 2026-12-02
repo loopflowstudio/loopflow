@@ -22,26 +22,16 @@ fn message(error: impl std::fmt::Display) -> OpsError {
     OpsError::Message(error.to_string())
 }
 
-/// Saved Tasks need no network before a read or local save. On a cache miss,
-/// read the hub and the remote once, without allocating execution.
-pub async fn find_task(
+/// Resolve a Task from the retained plan.
+pub fn find_task(
     store: &Store,
     repo: &str,
     selector: &str,
 ) -> OpsResult<Option<loopflow_storage::work::task::Task>> {
-    let read = || {
-        crate::store::children::resolve_task_id(&store.sqlite, selector, Some(repo))?
-            .map(|id| store.sqlite.task(&id))
-            .transpose()
-            .map(Option::flatten)
-    };
-    if let Some(task) = read().map_err(message)? {
-        return Ok(Some(task));
-    }
-    if let Err(error) = super::plan_carriers::sync(store, repo).await {
-        tracing::warn!(error = %format!("{error:#}"), "plan read pending; resolving retained Task");
-    }
-    read().map_err(message)
+    crate::store::children::resolve_task_id(&store.sqlite, selector, Some(repo))
+        .and_then(|id| id.map(|id| store.sqlite.task(&id)).transpose())
+        .map(Option::flatten)
+        .map_err(message)
 }
 
 /// A short command saves first, then makes one exchange attempt with the owner
@@ -81,25 +71,17 @@ where
 }
 
 pub(crate) async fn sync_saved(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
-    let attempt = async {
-        let tracked = if super::tracker::connected(repo) {
-            super::tracker::drain::drain_repository(
-                store,
-                repo,
-                saved.map_or(Scope::All, Scope::First),
-                super::tracker::drain::Bound::PASS,
-            )
-            .await
-            .map(drop)
-        } else {
-            Ok(())
-        };
-        super::plan_carriers::send(store, repo)
-            .await
-            .map_err(|error| message(format!("{error:#}")))
-            .and(tracked)
-    };
-    if let Err(error) = attempt.await {
+    if !super::tracker::connected(repo) {
+        return;
+    }
+    if let Err(error) = super::tracker::drain::drain_repository(
+        store,
+        repo,
+        saved.map_or(Scope::All, Scope::First),
+        super::tracker::drain::Bound::PASS,
+    )
+    .await
+    {
         tracing::debug!(%error, "planning synchronization pending after local save");
         crate::journal::request::diagnostic(format_args!(
             "Saved locally; planning synchronization pending. See `lf repo tracker`."
@@ -162,9 +144,7 @@ pub(crate) fn check_directory(directory: &Path) -> OpsResult<()> {
         if super::tracker::connected(&repo) {
             super::tracker_events::sync_repository(&store, &repo).await;
         }
-        super::plan_carriers::read(&store, &repo)
-            .await
-            .map_err(message)
+        Ok(())
     })
 }
 

@@ -422,16 +422,17 @@ teammate who can SSH to the same Machine can name it as their hub too.
 `lf machine hub --clear` stops syncing with it and keeps local state intact;
 `lf machine list` marks the hub.
 
-**Local commands never wait on the hub.** Every CLI command, hook, and agent
-launch reads and writes this Machine's local SQLite store directly and returns
-immediately, even when the hub is stopped or unreachable (and without requiring
-the local server to be running). Only the local Machine server talks to the
-hub: it wakes within milliseconds of a local change to push, pulls from the hub
-periodically (~15 seconds) while the hub is reachable, and backs off up to 60
-seconds on errors. Run `lf task sync` to ask the local server to exchange now
-(if no hub and no tracker are configured, it succeeds as a local no-op; if a
-hub is configured and the local server is stopped, it tells you to check
-`lf server status` or `lf install server`).
+**Local work continues while the hub is offline.** Local plan reads, saves,
+hooks, and agent launches use this Machine's SQLite store. They can use the
+plan while the hub is stopped. The Machine server wakes on local planning
+changes, pulls from the hub about every 15 seconds, and backs off up to 60
+seconds on errors.
+
+Run `lf task sync` to ask the local server to exchange now. On a repository
+without a tracker, `lf wave sync` also exchanges with the hub before showing
+the Wave's status. With neither a tracker nor a hub, there is nothing to
+exchange. If a hub is configured and the local server is stopped, check
+`lf server status` or run `lf install server`.
 
 **Hub-ordered edits and first exchange.** The hub is the single sequencer for
 shared fields:

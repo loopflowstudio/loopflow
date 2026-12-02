@@ -637,8 +637,7 @@ pub async fn arriving_task(
     if let Some(saved) = store.get_task(task).await? {
         return Ok(saved);
     }
-    let found =
-        crate::ops::planning_sync::find_task(store, &main.to_string_lossy(), identifier).await?;
+    let found = crate::ops::planning_sync::find_task(store, &main.to_string_lossy(), identifier)?;
     let arriving = match found {
         Some(task) => task,
         None => {

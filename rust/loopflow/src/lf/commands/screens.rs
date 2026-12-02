@@ -206,8 +206,7 @@ pub(crate) fn registered_task(
                 &writable,
                 &main.to_string_lossy(),
                 issue,
-            )
-            .await?;
+            )?;
             Ok::<_, anyhow::Error>((Arc::new(writable), found))
         })?;
         if let Some(task) = found {

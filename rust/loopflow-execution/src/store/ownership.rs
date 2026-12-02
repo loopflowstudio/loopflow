@@ -15,7 +15,7 @@ fn invalid(error: impl std::fmt::Display) -> StoreError {
     StoreError::InvalidData(error.to_string())
 }
 
-pub(crate) fn machine_names(store: &SqliteStore) -> StoreResult<HashMap<MachineId, String>> {
+pub fn machine_names(store: &SqliteStore) -> StoreResult<HashMap<MachineId, String>> {
     Ok(
         crate::config::placement::global_settings_at(&store.home_dir()?)
             .map_err(invalid)?

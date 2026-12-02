@@ -131,6 +131,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Carrier for Messages<S> {
 #[derive(Clone)]
 pub(super) struct LocalAuthority {
     pub(super) remote: mpsc::Sender<Control>,
+    plan: Option<super::plan_sync::Handle>,
     pub(super) loopback: Result<Arc<super::loopback::Handle>, String>,
 }
 
@@ -382,6 +383,13 @@ pub(super) async fn run() -> Result<()> {
     super::recovery::start(terminals.clone());
     let local_authority = LocalAuthority {
         remote: remote_control,
+        plan: match super::plan_sync::start() {
+            Ok(worker) => Some(worker),
+            Err(error) => {
+                tracing::warn!(%error, "plan synchronization worker did not start");
+                None
+            }
+        },
         loopback: loopback_handle,
     };
     let server = Server::new(instance.clone(), executable_sha256, terminals);
@@ -838,6 +846,15 @@ impl Start {
             )
         )
     }
+    fn names_a_plan(&self) -> bool {
+        matches!(
+            self,
+            Self::Request(
+                Operation::Server(ServerOperation::PlanApply(_) | ServerOperation::PlanChanges(_)),
+                ..,
+            )
+        )
+    }
 }
 
 /// Where a connection's operations run.
@@ -849,6 +866,8 @@ enum Origin {
     /// Another Machine's `lf`: every operation runs here and is never sent
     /// on, in this Machine's checkout of the sender's repository.
     Machine(Box<Sender>),
+    /// A peer's plan operation contains its repository and needs no launch profile.
+    PlanCarrier,
 }
 
 /// Run a peer's read in this Machine's checkout of the sender's repository.
@@ -1007,6 +1026,7 @@ pub(super) async fn session<C: Carrier>(
         }
         let origin = match (listed.machine, sender) {
             (true, Some(sender)) => Some(Origin::Machine(Box::new(sender))),
+            (true, None) if start.names_a_plan() => Some(Origin::PlanCarrier),
             // A held terminal is named by its Session; it needs no repository.
             (true, None) if start.names_a_terminal() => None,
             (true, None) => {
@@ -1343,6 +1363,7 @@ pub(super) async fn session<C: Carrier>(
                 let peer = match origin.expect("only terminal requests run without an origin") {
                     Origin::Machine(sender) => Some(sender.repository),
                     Origin::Local(_) => None,
+                    Origin::PlanCarrier => unreachable!("a plan carrier sends only requests"),
                 };
                 let scope = serde_json::to_vec(&(instance.as_ref(), &peer, &query, &select))?;
                 let (member, delivery) = match subscriptions.join(&id, query, select, peer) {
@@ -1597,6 +1618,7 @@ async fn task_shell(
     let placed = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
         use loopflow_execution::machine::task::{remote_task, task_on};
         Ok(match placing {
+            Origin::PlanCarrier => unreachable!("a plan carrier does not name a shell"),
             Origin::Machine(sender) => (
                 crate::lf::commands::work_route::peer_task_id(&sender.repository, &issue)?,
                 None,
@@ -2118,12 +2140,6 @@ async fn request(
     #[cfg(test)]
     let completion = tests::take_request_completion(&id);
     let write = operation.is_write();
-    let send_memory = matches!(&operation, Operation::Write(change) if change.changes_memory());
-    let mut operation = operation;
-    // A command run here is followed by one exchange by each plan carrier.
-    let planned = matches!(origin, Origin::Local(_))
-        .then(|| operation.directory())
-        .flatten();
     let started = Instant::now();
     let trace_id = loopflow_model::id::TraceId::default();
     let answer = match operation {
@@ -2162,12 +2178,6 @@ async fn request(
             ServerMessage::written_error(Some(id.clone()), refusal, answer.revisions)
         }
     };
-    if let Some(directory) = planned {
-        loopflow_execution::ops::plan_carriers::after_command(
-            directory,
-            send_memory && matches!(message, ServerMessage::Response { .. }),
-        );
-    }
     // A closed connection drops the answer; the effect stands.
     if let Err(failure) = outgoing.deliver(message, reservation).await {
         let _ = deliver(
@@ -2245,6 +2255,9 @@ async fn operate(
                                 peers.save(machine, sender, write, request_id)
                             })?,
                         Origin::Machine(sender) => change.run_here(&sender, steering)?,
+                        Origin::PlanCarrier => {
+                            unreachable!("a plan carrier does not send command writes")
+                        }
                     })?)
                 },
             )
@@ -2329,6 +2342,9 @@ async fn served(
                 let query = match &origin {
                     Origin::Local(_) => query,
                     Origin::Machine(sender) => place_peer_read(query, &sender.repository)?,
+                    Origin::PlanCarrier => {
+                        unreachable!("a plan carrier does not send command reads")
+                    }
                 };
                 measured_result(measured, || {
                     loopflow_execution::journal::request::isolate(|| {
@@ -2337,7 +2353,7 @@ async fn served(
                                 &|| requester.strong_count() == 0,
                                 |machine, sender, read| peers.query(machine, sender, read),
                             ),
-                            Origin::Machine(_) => {
+                            Origin::Machine(_) | Origin::PlanCarrier => {
                                 query.read_here_until(&|| requester.strong_count() == 0)
                             }
                         })
@@ -2384,19 +2400,35 @@ async fn served(
             })
             .await
         }
+        Operation::Server(ServerOperation::PlanSync { directory }) => {
+            let Some(authority) = local_authority.filter(|_| matches!(origin, Origin::Local(_)))
+            else {
+                return Err(Error::new(
+                    ErrorCode::Invalid,
+                    "Request plan sync on the Machine itself",
+                ));
+            };
+            let plan = authority.plan.ok_or_else(|| {
+                unavailable(anyhow::anyhow!(
+                    "plan synchronization worker is unavailable"
+                ))
+            })?;
+            plan.sync(directory).await.map_err(unavailable)?;
+            Ok(serde_json::json!({}))
+        }
         Operation::Server(ServerOperation::PlanApply(request)) => {
             with_machine_store(reservation, move |store| {
-                Ok(serde_json::to_value(
-                    loopflow_execution::ops::plan_hub::apply_here(store, &request)?,
-                )?)
+                Ok(serde_json::to_value(super::plan_sync::apply_here(
+                    store, &request,
+                )?)?)
             })
             .await
         }
         Operation::Server(ServerOperation::PlanChanges(request)) => {
             with_machine_store(reservation, move |store| {
-                Ok(serde_json::to_value(
-                    loopflow_execution::ops::plan_hub::changes_here(store, &request)?,
-                )?)
+                Ok(serde_json::to_value(super::plan_sync::changes_here(
+                    store, &request,
+                )?)?)
             })
             .await
         }
@@ -2889,6 +2921,7 @@ mod tests {
             Server::fixture(),
             super::LocalAuthority {
                 remote: remote_control,
+                plan: None,
                 loopback: Ok(loopback_handle),
             },
             Arc::new(tokio::sync::Notify::new()),

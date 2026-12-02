@@ -670,6 +670,23 @@ mod tests {
     fn hub_changes_and_unsent_fields_are_read_by_index() {
         let (_home, store, _task) = crate::test_fixture::store_with_task();
         let conn = store.conn.lock().unwrap();
+        let mut query = conn
+            .prepare(
+                "EXPLAIN QUERY PLAN
+             SELECT r.repo, EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=r.repo)
+             FROM repository_plans r WHERE r.selected=1",
+            )
+            .unwrap();
+        let plan: Vec<String> = query
+            .query_map([], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|step| step.contains("SEARCH u USING PRIMARY KEY (repo=?)")),
+            "{plan:?}"
+        );
         for (sql, index) in [
             (
                 "SELECT field FROM plan_unsent WHERE repo='r' AND owner_table='tasks' AND owner_id='t'",

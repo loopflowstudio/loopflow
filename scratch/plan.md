@@ -28,8 +28,8 @@ sees, per harness:
 // loopflow-execution/src/harness/mod.rs, beside today's idle_reach
 /// What a person sees of the Task's steps in this conversation.
 enum StepDisplay {
-    Log(Reach),       // each line kept in the transcript
-    Latest(PathBuf),  // the newest line, live
+    Log(PathBuf),     // each line kept in the transcript (extension socket)
+    Latest,           // the newest line, live ($LF_HOME/steps/<agent>)
     None,             // Desktop and `lf task status` only
 }
 trait Launcher { fn step_display(&self, endpoints: &Endpoints) -> StepDisplay; }
@@ -63,7 +63,7 @@ struct StepLine { key: String /* run/step/phase */, text: String }
 |---|---|---|---|---|
 | Pi 1.6.0 | `Log` | extension `pi.appendEntry("loopflow-step", data)` + `registerEntryRenderer` ("durable TUI-only content that should not be sent to the LLM", `docs/extensions.md:1629`); `post` message on the existing wake socket beside today's `sendMessage` path in `context_pi.mjs` | no | documented; build |
 | Claude 2.1.334 | `Latest` | per-launch `statusLine {type: command, refreshInterval: 10}` in `--settings` (`harness/context.rs::claude_args`); command prints the person's own status line, then the step file | no | documented; build |
-| OpenCode 2.0.32 | `Log` if probe passes, else `None` | server plugin `session.synthetic({..., resume:false})`; `context_opencode.js` dedups keys like Pi; step ends only | yes, next turn | **probe**: does the TUI render synthetic text? |
+| OpenCode 2.0.32 | `None` (settled pass 2) | server plugin `session.synthetic({..., resume:false})`; `context_opencode.js` dedups keys like Pi; step ends only | yes, next turn | **probe**: does the TUI render synthetic text? |
 | Codex 0.172.0 | `None` | `thread/inject_items` exists, but Codex has no in-client extension to drop held keys (a `Log` would need the cursor back) and items reach the model | — | decided for review |
 | Antigravity 1.5.21 | `None` | holder owns the PTY; writing into agy's TUI corrupts it | — | settled |
 
@@ -132,18 +132,16 @@ run with a Claude conversation open: its status bar ticks through
    Real Pi 1.6.0 probe: an `appendEntry` + `registerEntryRenderer` line from a
    `pi-tui` import draws in the live TUI with no turn. Line wording settled:
    `<ID> · <graph> (<run id>) · <step[ · pass N]> started` / `… <outcome> · <dur>`.
-2. **Claude gauge + OpenCode probe.** Server writes the step file;
-   `statusLine` in `claude_args` with the chained person's command.
-   Probe OpenCode's TUI with a fixed synthetic post on an idle session
-   (token usage unchanged?) and settle its row to `Log` or `None`.
-3. **Docs match the build.** Written ahead (2026-12-02):
-   `docs/sessions.md` (Graph steps bullet), `rust/loopflow-execution/src/harness/README.md`
-   § Step lines, `rust/loopflow/src/server/README.md` § Waking an idle
-   conversation, `.lf/qa/native-conversations.md` § Step lines over a looping
-   run. They list OpenCode as `None` and name Claude's file `step-line` in the
-   capture directory; if the OpenCode probe passes, move it to the Pi row in
-   the harness table and the user bullet. Fix the line wording in all three
-   once pass 1 settles it.
+2. **Claude gauge + OpenCode probe** — built (commit "Show the newest Graph
+   step in a Claude work session's status line"). `StepDisplay::Latest` (no
+   path); step file `$LF_HOME/steps/<agent>` via `LF_STEP_LINE`; OpenCode
+   settled `None` (synthetic is user-role model input). Also fixed pass 1's
+   `pi-tui` import that broke the node-run Pi fixtures. Live checks left for
+   QA: Claude 2.1.334 draws the two-row status line; the inline Pi renderer.
+3. **Docs match the build** — done with pass 2: harness README (Claude
+   `Latest`, step file, why OpenCode is `None`), server README (file removed on
+   close); `docs/sessions.md` and `.lf/qa/native-conversations.md` already
+   matched. `documented_commands::` left to CI.
 
 ## Exclusions
 

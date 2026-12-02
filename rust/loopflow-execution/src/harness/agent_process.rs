@@ -190,6 +190,10 @@ fn context_environment(
         loopflow_storage::steer_markers::seen_marker(&home, &capability.agent_process_id),
     );
     command.env(
+        crate::steer::STEP_LINE_ENV,
+        loopflow_storage::steer_markers::step_line(&home, &capability.agent_process_id),
+    );
+    command.env(
         crate::steer::STEER_SESSION_ENV,
         loopflow_storage::steer_markers::session_marker(&home, session),
     );

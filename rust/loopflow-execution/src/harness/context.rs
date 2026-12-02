@@ -24,9 +24,54 @@ pub(crate) fn claude_args(context: &ContextDelivery, kind: LaunchKind) -> Result
         // prompts holds such a message for review unless it accepts peers.
         settings["crossSessionInbound"] = json!("accept");
     }
+    if kind == LaunchKind::WorkSession {
+        settings["statusLine"] = step_status_line(&context.repo);
+    }
     let bytes = serde_json::to_vec(&settings)?;
     let path = save_hook(&context.home, "claude", "json", &bytes)?;
     Ok(vec!["--settings".into(), path.display().to_string()])
+}
+
+/// A work session's status line: the person's own, unchanged, then the Task's
+/// newest step line from the file the Machine server keeps for this provider
+/// process. A missing file adds nothing; Claude reruns it every 10 s.
+fn step_status_line(repo: &Path) -> Value {
+    let own = person_status_line(repo);
+    let step = format!(
+        "f=\"${}\"; [ -s \"$f\" ] && cat \"$f\"; true",
+        crate::steer::STEP_LINE_ENV
+    );
+    // Trailing newlines go so the step line starts the next row, never a blank one.
+    let command = match own.as_ref().and_then(|own| own["command"].as_str()) {
+        Some(command) => {
+            format!("o=$(\n{command}\n); [ -n \"$o\" ] && printf '%s\\n' \"$o\"; {step}")
+        }
+        None => step,
+    };
+    let mut line = json!({"type": "command", "command": command, "refreshInterval": 10});
+    if let Some(padding) = own.as_ref().and_then(|own| own.get("padding")) {
+        line["padding"] = padding.clone();
+    }
+    line
+}
+
+/// The `statusLine` Claude would run here without lf: local project settings
+/// over shared project settings over the person's own.
+fn person_status_line(repo: &Path) -> Option<Value> {
+    let user = crate::transcript::native_home(crate::provider_auth::Provider::Claude);
+    [
+        repo.join(".claude/settings.local.json"),
+        repo.join(".claude/settings.json"),
+        user.join("settings.json"),
+    ]
+    .iter()
+    .find_map(|path| {
+        let settings: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        settings
+            .get("statusLine")
+            .filter(|line| line["type"] == "command")
+            .cloned()
+    })
 }
 
 /// The app-server's session-flags `hooks`: a wrapper's declarations, then lf's,
@@ -279,6 +324,61 @@ mod tests {
         let restored: ContextDelivery =
             serde_json::from_slice(&std::fs::read(&saved[0]).unwrap()).unwrap();
         assert_eq!(restored, contexts[0]);
+    }
+
+    /// A work session's status line prints the person's own line, then the
+    /// Task's newest step line; a chat keeps the person's status line alone.
+    #[test]
+    fn a_claude_work_session_shows_the_step_line_under_the_persons_status_line() {
+        let _lock = loopflow_test_support::env_lock().lock().unwrap();
+        let _env =
+            crate::test_ambient::EnvGuard::clear(&["LF_HOME", "LF_BIN", "CLAUDE_CONFIG_DIR"]);
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("LF_HOME", home.path());
+        std::env::set_var("LF_BIN", std::env::current_exe().unwrap());
+        let claude = home.path().join("claude");
+        std::fs::create_dir(&claude).unwrap();
+        std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
+        std::fs::write(
+            claude.join("settings.json"),
+            r#"{"statusLine":{"type":"command","command":"read -r input; printf 'mine %s\\n\\n' \"$input\"","padding":1}}"#,
+        )
+        .unwrap();
+        let context = ContextDelivery {
+            identity: None,
+            repository: None,
+            repo: home.path().to_owned(),
+            home: home.path().to_owned(),
+            wave: None,
+            skill_file: None,
+            submitted_docs: None,
+            references: Vec::new(),
+        };
+        let settings = |kind: LaunchKind| -> serde_json::Value {
+            let args = super::claude_args(&context, kind).unwrap();
+            serde_json::from_slice(&std::fs::read(&args[1]).unwrap()).unwrap()
+        };
+        assert!(settings(LaunchKind::Chat).get("statusLine").is_none());
+        let line = settings(LaunchKind::WorkSession)["statusLine"].clone();
+        assert_eq!(line["padding"], 1);
+        assert_eq!(line["refreshInterval"], 10);
+        let step = home.path().join("step");
+        let show = || {
+            let mut child = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(line["command"].as_str().unwrap())
+                .env("LF_STEP_LINE", &step)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            use std::io::Write;
+            child.stdin.take().unwrap().write_all(b"{}\n").unwrap();
+            String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+        };
+        assert_eq!(show(), "mine {}\n", "no run yet: the person's line alone");
+        std::fs::write(&step, "LOO-7 · build (lfp_1) · implement started").unwrap();
+        assert_eq!(show(), "mine {}\nLOO-7 · build (lfp_1) · implement started");
     }
 
     #[test]
@@ -720,6 +820,7 @@ const fire = async (name, event) => {{
 const pi = {{
   on: (name, handler) => {{ (handlers[name] ??= []).push(handler); }},
   getSettings: () => ({{}}), getAllTools: () => [], getActiveTools: () => [],
+  registerEntryRenderer: () => {{}},
   sendMessage: (message, options) => {{ steers.push([message.content, options]); }},
 }};
 const ctx = {{ cwd: '/', sessionManager: {{ getSessionFile: () => '/pi/session.jsonl' }},

@@ -9,8 +9,22 @@
 - Claude gets a live status line (chained after the person's own
   `statusLine`) reading a step file the server writes. Alternative passed
   over: no status line, steps only in Desktop and the settle update.
-- Docs name Claude's step file `step-line` in the conversation's capture
-  directory and list OpenCode as `None` until its TUI probe passes.
+- Claude's step file is `$LF_HOME/steps/<agent process>` (`LF_STEP_LINE`
+  in the provider's env), not the capture directory the plan named: the
+  server knows the agent process, not the capture key. Removed when the
+  conversation leaves the open list; a server restart can leave a dead
+  conversation's file behind.
+- The person's `statusLine` is read once at launch (local project → project →
+  user settings) and embedded in lf's; editing it mid-conversation shows after
+  the next launch. Passed over: an `lf` subcommand rereading settings every
+  10 s.
+- OpenCode settled `None` from its 2.0.32 bundle: the TUI draws a
+  `session.synthetic` only with a `description`, and each one reaches the model
+  as a user-role message next turn. Passed over: `Log` with step ends only (the
+  plan's "if the probe passes" option); no live TUI run was made.
+- Pi's step renderer is an inline `{render, invalidate}` component, not
+  `pi-tui`'s `Text`: the import failed every node-run Pi fixture. The pass-1
+  real-Pi draw used `Text`; the inline one is unprobed in a live Pi.
 - `StepDisplay::Log` carries the socket path rather than a `Reach`: only an
   extension socket takes posts, so the server has no unsupported branch.
 - Step lines carry the full run id (docs abbreviate it as `lfp_3f…`).

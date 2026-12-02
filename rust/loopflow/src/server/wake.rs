@@ -10,8 +10,9 @@
 //! A conversation the server cannot reach hears it at its next boundary.
 //!
 //! Step lines are no wake: on the same readings the watcher sends each open
-//! work session whose harness logs them the current run's lines, busy or
-//! idle, and claims, records and starts nothing.
+//! work session whose harness logs them the current run's lines, and writes
+//! the newest line to the step file of each whose harness shows it live,
+//! busy or idle, and claims, records and starts nothing.
 //!
 //! A steer naming a stopped interactive Session starts it, once per steer,
 //! in a held terminal as `session.continue` does; the resumed conversation
@@ -27,6 +28,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::{anyhow, Context, Result};
 use serde_json::json;
 
+use loopflow_execution::harness::StepDisplay;
 use loopflow_execution::steer::{self, IdleConversation, Inbox, Reach};
 use loopflow_execution::transport::registry::{CycleReadiness, Registry};
 use loopflow_model::id::LfSessionId;
@@ -106,50 +108,86 @@ impl Watcher {
     }
 }
 
-/// Send each step log the current run's lines when its Task's steps moved
-/// since it was last sent them. A new server, or a newly opened conversation,
-/// sends the whole run once; the receiver drops the lines it holds. A
-/// conversation that does not take them hears the next step change.
+/// Show each step conversation the current run's lines when its Task's steps
+/// moved since it was last shown them. A new server, or a newly opened
+/// conversation, sends the whole run once; a log drops the lines it holds. A
+/// conversation that does not take them hears the next step change. A closed
+/// conversation's step file goes.
 fn post_steps(
     store: &SqliteStore,
     posted: &mut HashMap<loopflow_model::id::AgentProcessId, (i64, i64, i64)>,
 ) {
-    let logs = match steer::step_logs(store) {
-        Ok(logs) => logs,
+    let conversations = match steer::step_conversations(store) {
+        Ok(conversations) => conversations,
         Err(error) => {
-            tracing::warn!(%error, "step logs unread");
+            tracing::warn!(%error, "step conversations unread");
             return;
         }
     };
+    let home = loopflow_execution::store::lf_home_dir();
     posted.retain(|agent, _| {
-        logs.iter()
-            .any(|log| &log.adapter.agent_process_id == agent)
+        let open = conversations
+            .iter()
+            .any(|conversation| &conversation.adapter.agent_process_id == agent);
+        if !open {
+            let _ = std::fs::remove_file(loopflow_storage::steer_markers::step_line(&home, agent));
+        }
+        open
     });
-    for log in logs {
-        let counts = match store.task_step_count(&log.task) {
+    for conversation in conversations {
+        let counts = match store.task_step_count(&conversation.task) {
             Ok(counts) => counts,
             Err(error) => {
-                tracing::warn!(task = %log.task, %error, "Task steps unread");
+                tracing::warn!(task = %conversation.task, %error, "Task steps unread");
                 continue;
             }
         };
-        if posted.insert(log.adapter.agent_process_id.clone(), counts) == Some(counts) {
+        let agent = &conversation.adapter.agent_process_id;
+        if posted.insert(agent.clone(), counts) == Some(counts) {
             continue;
         }
-        if let Err(error) = post(store, &log) {
-            tracing::warn!(session = %log.adapter.session, error = %format!("{error:#}"), "step lines not shown; the next step change sends them");
+        if let Err(error) = show_steps(store, &home, &conversation) {
+            tracing::warn!(session = %conversation.adapter.session, error = %format!("{error:#}"), "step lines not shown; the next step change sends them");
         }
     }
 }
 
-/// One JSON line naming the conversation and the current run's lines.
-fn post(store: &SqliteStore, log: &steer::StepLog) -> Result<()> {
-    let lines = loopflow_execution::harness::step_lines::current_run(store, &log.task)?;
-    if lines.is_empty() {
+fn show_steps(
+    store: &SqliteStore,
+    home: &Path,
+    conversation: &steer::StepConversation,
+) -> Result<()> {
+    let lines = loopflow_execution::harness::step_lines::current_run(store, &conversation.task)?;
+    let Some(newest) = lines.last() else {
         return Ok(());
+    };
+    match &conversation.display {
+        StepDisplay::Log(socket) => post(socket, &conversation.thread, &lines),
+        StepDisplay::Latest => {
+            let path = loopflow_storage::steer_markers::step_line(
+                home,
+                &conversation.adapter.agent_process_id,
+            );
+            let directory = path.parent().expect("a step file has a directory");
+            std::fs::create_dir_all(directory)?;
+            // Renamed into place, so the status line never reads half a line.
+            let file = tempfile::NamedTempFile::new_in(directory)?;
+            std::fs::write(file.path(), &newest.text)?;
+            file.persist(&path)?;
+            Ok(())
+        }
+        StepDisplay::None => Ok(()),
     }
-    let mut socket = open_socket(&log.socket)?;
-    socket.write_all(format!("{}\n", json!({"thread":log.thread,"steps":lines})).as_bytes())?;
+}
+
+/// One JSON line naming the conversation and the current run's lines.
+fn post(
+    socket: &Path,
+    thread: &str,
+    lines: &[loopflow_execution::harness::step_lines::StepLine],
+) -> Result<()> {
+    let mut socket = open_socket(socket)?;
+    socket.write_all(format!("{}\n", json!({"thread":thread,"steps":lines})).as_bytes())?;
     socket.shutdown(std::net::Shutdown::Write)?;
     let mut answer = String::new();
     socket
@@ -1694,6 +1732,74 @@ mod tests {
         assert!(messages
             .recv_timeout(std::time::Duration::from_millis(200))
             .is_err());
+    }
+
+    /// A Claude work session's step file holds the run's newest line as the
+    /// Graph moves, claims no steer, and goes when the conversation closes.
+    #[test]
+    fn a_claude_work_session_keeps_the_newest_step_line_in_its_step_file() {
+        use loopflow_storage::graph_process::RunOwner;
+
+        let fixture = fixture("steps-claude");
+        let _home = pin_lf_home(fixture.home.path());
+        let store = &fixture.store;
+        let session = &fixture.adapter.session;
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/wake')",
+                [fixture.task.as_str()],
+            )
+            .unwrap();
+        // Its first turn ended; it stays open for the run.
+        let (_inbox, _) = fixture.idle_claude();
+        let file = loopflow_storage::steer_markers::step_line(
+            fixture.home.path(),
+            &fixture.adapter.agent_process_id,
+        );
+        let run = store.test_graph(
+            "feature",
+            "/wake",
+            &[("implement", Some("succeeded")), ("gate", None)],
+            None,
+        );
+        let identifier = store.task(&fixture.task).unwrap().unwrap().identifier;
+        let prefix = format!("{identifier} · feature ({run})");
+        let mut watcher = Watcher::default();
+        watcher.read(store, None);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("{prefix} · gate started")
+        );
+
+        let (_, graphs) = store.task_progress_records(&fixture.task).unwrap();
+        let gate = graphs.last().unwrap().steps[1].run.id.clone();
+        store
+            .finish_run(RunOwner::GraphStep, &gate, 20, Some(0), None)
+            .unwrap();
+        watcher.read(store, None);
+        assert!(std::fs::read_to_string(&file)
+            .unwrap()
+            .starts_with(&format!("{prefix} · gate succeeded · ")));
+        assert!(
+            !store.has_undelivered_steers(session).unwrap(),
+            "mid-run quiet"
+        );
+
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET agent_ended_at=unixepoch() WHERE id=?1",
+                [session],
+            )
+            .unwrap();
+        watcher.last_wake_pass = None;
+        watcher.read(store, None);
+        assert!(!file.exists(), "a closed conversation's step file goes");
     }
 
     /// A Task observation leaves a reachable chat idle until its next prompt.

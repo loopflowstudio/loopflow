@@ -307,7 +307,7 @@ context. Each launcher says what a person sees of them,
 | Harness | `StepDisplay` | What appears |
 |---|---|---|
 | Pi | `Log(socket)` | a `loopflow-step` entry in the transcript (`appendEntry`, drawn by its entry renderer, never sent to the model) |
-| Claude | `Latest(path)` | the newest line in the status bar, after the person's own `statusLine` command |
+| Claude | `Latest` | the newest line in a work session's status bar, after the person's own `statusLine` command |
 | Codex, OpenCode, Antigravity | `None` | Desktop and `lf task status` only |
 
 A `StepLine` is `{key, text}`, with `key` = run/step/phase and `text` from the
@@ -317,10 +317,18 @@ step counts move the server sends the current run's lines to every `Log`
 conversation on its extension's wake socket; the
 receiver drops keys it already holds, so a restart or a reopened conversation
 replays the run without duplicates and no cursor is stored. For `Latest` the
-server writes the newest line to `step-line` in the conversation's capture
-directory; Claude's per-launch status line command reads that file and never
-opens the store. A missing file prints only the person's line. Chats get no
-step lines. `HarnessKind::ALL` is tested so a new harness must choose.
+server writes the newest line to the provider process's step file
+(`steer_markers::step_line`, `$LF_HOME/steps/<agent process>`, named to the
+provider as `LF_STEP_LINE`) and removes it when the conversation closes.
+Claude's per-launch `statusLine` (`context::claude_args`) runs the person's
+own status line command (local project, project, then user settings, read at
+launch) and then prints the file; it never opens the store, and a missing file
+prints only the person's line. Chats get no step lines. `HarnessKind::ALL` is
+tested so a new harness must choose.
+
+OpenCode stays `None`: its TUI draws a `session.synthetic` message only when
+it carries a description, and every one reaches the model as a user message on
+the next turn (2.0.32), so a log there would be model input.
 
 `Reach`, `Endpoints` and `Launcher::reach` name where a conversation can be
 sent to, busy or idle; the wake path filters for idle itself.

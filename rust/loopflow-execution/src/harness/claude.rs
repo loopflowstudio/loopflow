@@ -1303,7 +1303,8 @@ impl super::Launcher for loopflow_harness::Claude {
     }
 
     fn step_display(&self, _endpoints: &Endpoints) -> super::StepDisplay {
-        super::StepDisplay::None
+        // A work session's `statusLine` (`context::claude_args`) prints it.
+        super::StepDisplay::Latest
     }
 
     fn capabilities(&self) -> super::Capabilities {

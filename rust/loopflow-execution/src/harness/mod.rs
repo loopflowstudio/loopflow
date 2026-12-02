@@ -466,6 +466,10 @@ pub enum StepDisplay {
     /// Each line kept in the transcript and never sent to the model: the
     /// socket its extension takes `post` messages on.
     Log(std::path::PathBuf),
+    /// The newest line, live: the server keeps it in the provider process's
+    /// [`loopflow_storage::steer_markers::step_line`] file, which the
+    /// provider reads itself.
+    Latest,
     None,
 }
 

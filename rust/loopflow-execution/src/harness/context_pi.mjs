@@ -1,5 +1,4 @@
 import { createBashToolDefinition, createLocalBashOperations } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, constants, mkdirSync, mkdtempSync, openSync, rmSync } from "node:fs";
@@ -100,8 +99,13 @@ export default function (pi) {
       if (!held.has(step.key)) pi.appendEntry("loopflow-step", step);
     }
   }) : null;
-  pi.registerEntryRenderer("loopflow-step",
-    (entry, _options, theme) => new Text(theme.fg("dim", entry.data?.text ?? ""), 1, 0));
+  // One dim row cut to the width, drawn without importing Pi's TUI package,
+  // which an extension loaded outside Pi cannot resolve.
+  pi.registerEntryRenderer("loopflow-step", (entry, _options, theme) => ({
+    render: (width) =>
+      [` ${theme.fg("dim", (entry.data?.text ?? "").slice(0, Math.max(0, width - 2)))}`],
+    invalidate() {},
+  }));
   const server = spec.turns && delivery ? machineServer(delivery, log, wake) : undefined;
   // The block comes from checkout files, rendered without the launch's
   // capability; the Session's news is read apart from it.

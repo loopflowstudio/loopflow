@@ -8,6 +8,8 @@ pub const PROVIDER_CONTEXT_ENV: &str = "LF_PROVIDER_CONTEXT";
 pub const BARE_STEER_ENV: &str = "LF_BARE_STEER";
 /// The provider process's seen marker; see [`loopflow_storage::steer_markers::latest_marker`].
 pub const STEER_SEEN_ENV: &str = "LF_STEER_SEEN";
+/// The provider process's step line file; see [`loopflow_storage::steer_markers::step_line`].
+pub const STEP_LINE_ENV: &str = "LF_STEP_LINE";
 
 /// The Session's own marker and, when it belongs to exactly one Task, that
 /// Task's; see [`loopflow_storage::steer_markers::latest_marker`].
@@ -275,22 +277,22 @@ pub fn idle_conversations(
         .collect())
 }
 
-/// An open work session that keeps step lines in its transcript, busy or idle.
+/// An open work session that shows its Task's step lines, busy or idle.
 #[derive(Debug, Clone)]
-pub struct StepLog {
+pub struct StepConversation {
     pub adapter: SteerAdapter,
     pub thread: String,
     pub task: loopflow_model::durable::TaskId,
-    /// The socket its extension takes `post` messages on.
-    pub socket: std::path::PathBuf,
+    /// `Log` or `Latest`, never `None`.
+    pub display: crate::harness::StepDisplay,
 }
 
-/// Every live work session whose harness logs step lines, with its Task.
+/// Every live work session whose harness shows step lines, with its Task.
 /// Chats get none, as they hear Task updates only at their next prompt.
-pub fn step_logs(
+pub fn step_conversations(
     store: &loopflow_storage::sqlite::SqliteStore,
-) -> crate::store::StoreResult<Vec<StepLog>> {
-    let mut logs = Vec::new();
+) -> crate::store::StoreResult<Vec<StepConversation>> {
+    let mut conversations = Vec::new();
     for candidate in store.open_conversation_candidates()? {
         let Some(kind) = candidate
             .provider
@@ -299,11 +301,10 @@ pub fn step_logs(
         else {
             continue;
         };
-        let crate::harness::StepDisplay::Log(socket) =
-            crate::harness::launcher(kind).step_display(&candidate.endpoints)
-        else {
+        let display = crate::harness::launcher(kind).step_display(&candidate.endpoints);
+        if display == crate::harness::StepDisplay::None {
             continue;
-        };
+        }
         let (Some(thread), Some(_)) = (candidate.thread, &candidate.endpoints.held_terminal) else {
             continue;
         };
@@ -311,15 +312,15 @@ pub fn step_logs(
             continue;
         };
         if is_live(candidate.identity) {
-            logs.push(StepLog {
+            conversations.push(StepConversation {
                 adapter: candidate.adapter,
                 thread,
                 task,
-                socket,
+                display,
             });
         }
     }
-    Ok(logs)
+    Ok(conversations)
 }
 
 /// The stopped Sessions the steers saved since the server last read name,

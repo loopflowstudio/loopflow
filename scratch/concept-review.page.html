@@ -1,84 +1,77 @@
 <h1>LOO-1145 · Work memory</h1>
-<p>Does a note stay with the Work it was written for when a Session refreshes, a Wave changes name, or the Mac mini catches up? The review follows the full change from <code>582f3586f</code> to <code>4574830f6d</code>, from saving a note to the bytes an agent can read.</p>
-<p>The SQLite store, Git and hub exchange, CLI, provider hook receipts, and Desktop panel are committed. The four implementation passes are <code>069105f7ad</code>, <code>1269630c50</code>, <code>09385f8c15</code>, and <code>dd7f9bb124</code>. The recommendations below are proposed.</p>
+<p>Does a note stay with the right Work, and can you tell what the mini has received? This review follows a note from save through Git or hub exchange, Desktop Memory, and the provider hook. It covers the whole branch from the checkout base <code>84790ee6d7</code> to <code>3b1d9b0e00</code>.</p>
 <blockquote>“dont worry about old data” and “we just have this machine and my mac mini and the mini can just follow us” (Jack, 2026-12-01).</blockquote>
+<p>SQLite memory, shared Wave registration, the CLI, hook receipts, and Desktop Memory are committed. The latest pass follows Work IDs through rename and name reuse, shows known memory gaps in the Session and Memory, and retries a failed send of the last retirement. The changes proposed below are still open.</p>
 
 <h2>Do the concepts line up?</h2>
 <table>
   <thead><tr><th scope="col">What you work with</th><th scope="col">What lf uses</th><th scope="col">Match</th></tr></thead>
   <tbody>
-    <tr><th scope="row">A note you can save, edit, or refer to</th><td><code>MemoryId</code> and a <code>work_memories</code> row. <code>MemoryText</code> is one stamped title and body. <code>memory.add</code> and <code>memory.edit</code> on the Machine call the same store mutations as the CLI.</td><td><strong>Yes.</strong> An edit keeps the note’s ID and recorded source. Concurrent edits choose one complete text revision.</td></tr>
-    <tr><th scope="row">Who should inherit a note</th><td><code>MemoryOwner</code> points to the repository, a Wave, or a Task. <code>WorkAncestry</code> derives inheritance from the selected Work. Promote stamps ownership and keeps the note ID.</td><td><strong>Yes.</strong> Moving a note up makes it available to more descendants. A carried Task issue link lets the mini resolve the original owner to its local Task.</td></tr>
-    <tr><th scope="row">The same Wave on the mini or after a rename</th><td><code>WaveId</code> travels with its address and, on removal, its destination. The registry resolves names to live Waves. Memory holds the ID and derives where active notes from a removed Wave appear.</td><td><strong>Yes.</strong> The mini can adopt the sender’s registration. A new Wave at the old address gets its own ID and notes.</td></tr>
-    <tr><th scope="row">The Work a running agent is on</th><td><code>WorkBinding</code> and <code>LfSession</code> know the IDs. <code>ContextDelivery</code> rereads Wave memory by the saved slug and Task memory by a displayed issue identifier. Wave documents are gathered from the saved slug.</td><td><strong>No.</strong> A refresh can silently switch the goal and notes to a different Wave. A Task’s notes and its Wave documents can come from different selections.</td></tr>
-    <tr><th scope="row">A note you’ve retired</th><td><code>retired_at</code> is stamped independently of text. Active reads and prompts omit the note. <code>lf memory show</code> can still read it.</td><td><strong>Yes.</strong> A late edit can change the stored text while leaving the note retired.</td></tr>
-    <tr><th scope="row">A saved change the mini will pick up</th><td><code>plan_changes</code> and carrier cursors retain unsent work. Saves and explicit sync run the carrier. Periodic Git exchange selects repositories with live Work or active notes.</td><td><strong>No.</strong> Retiring the last note can remove its repository from periodic retry with a change still unsent.</td></tr>
-    <tr><th scope="row">An empty list, or a list with notes still missing</th><td><code>MemoryList</code> counts unresolved owners for curation. <code>MemoryReading</code> adds repository carrier status. The hook keeps entries alone and renders a read failure as a null memory section.</td><td><strong>No.</strong> The Desktop panel, terminal list, and agent have different ways to tell how complete the reading is.</td></tr>
-    <tr><th scope="row">What an earlier agent was given</th><td>A hook receipt keeps the exact emitted block, the entry revisions, and whether their bodies were inline or linked through the manifest.</td><td><strong>Yes.</strong> An edit leaves the old receipt intact. A manifest link shows what was available to read. Whether the agent opened it comes from tool activity.</td></tr>
+    <tr><th scope="row">A note you can edit or refer to</th><td><code>MemoryId</code>, one <code>work_memories</code> row, and a stamped <code>MemoryText</code>. The CLI and Desktop’s Machine operations share the store writes.</td><td><strong>Yes.</strong> An edit keeps the note ID and source. Competing edits converge on one complete title and body.</td></tr>
+    <tr><th scope="row">Where a note belongs and who inherits it</th><td><code>MemoryOwner</code> names a Task, Wave, or repository. <code>WorkAncestry</code> follows Task and Wave parents. A carried issue link resolves the same Task on a tracker-connected follower.</td><td><strong>Yes.</strong> Promote keeps the note and source and changes who inherits it. A note whose Work is still arriving stays stored.</td></tr>
+    <tr><th scope="row">The same Wave after a rename or on the mini</th><td>The plan carries the <code>WaveId</code>, its address, and any removal destination. <code>ContextDelivery</code> and the managed Session supply the Work ID. <code>work_context</code> reads its ancestry, notes, and current Wave addresses together.</td><td><strong>Yes.</strong> Reusing the name gives the new Wave its own notes. The existing Session follows the original Wave. If the checkout lacks the renamed goal, the Session still gets the notes and shows the missing goal.</td></tr>
+    <tr><th scope="row">A note you’ve retired</th><td><code>retired_at</code> is stamped independently of text. <code>plan_changes</code> and the Git cursor track the unsent retirement even after the last active note disappears.</td><td><strong>Yes.</strong> A late edit leaves a retired note retired. It stays readable by ID, and the mini drops it from active reads after exchange.</td></tr>
+    <tr><th scope="row">A note saved here and waiting to send</th><td>The SQLite mutation commits locally. Git and hub keep their own send cursors. <code>lf memory list</code> and Desktop show outstanding records.</td><td><strong>Yes.</strong> A local save survives a failed send. Zero unsent describes outgoing changes on this Machine.</td></tr>
+    <tr><th scope="row">Whether the mini has caught up after a failed exchange</th><td><code>PlanCarrier</code> has one failure record for both a push and a full exchange. The hook turns a recorded failure into a stale-note notice. Desktop reads the same carrier error for its notice.</td><td><strong>No.</strong> A successful send can clear the failure before the mini has fetched the missed edits.</td></tr>
+    <tr><th scope="row">The first note arriving in an empty repository</th><td>The periodic Git selector uses active Work, local active notes, or unsent records. The CLI’s first-read path stops once a carrier has read the plan.</td><td><strong>No.</strong> A previously read empty clone can stay outside the Git poll and keep returning an empty list until a full exchange runs.</td></tr>
+    <tr><th scope="row">What an earlier Session received</th><td>A hook receipt records the emitted text and exact entry revisions. A manifest holds complete notes when the hook refers to them. Receipts are keyed by content.</td><td><strong>Yes</strong> for a particular emission. <strong>No</strong> for a history of deliveries. Identical emissions can share a receipt, and the context usage command has no boundary-to-receipt lookup.</td></tr>
   </tbody>
 </table>
 
-<h2>A running Session can pick up a different Wave’s memory</h2>
-<p>Open a Session on <code>billing</code>, where you saved a rounding rule. Rename that Wave to <code>payments</code>. The Session should pick up the same Wave’s current notes when it compacts. A later <code>billing</code> gets its own notes. An explicit move of the Session can change the Work it follows.</p>
+<h2>A successful push can hide a stale copy</h2>
+<p>Keep showing the mini’s saved notes after a failed exchange. If the mini saves a new note when it reconnects, keep the stale notice until a full exchange has fetched and applied the missing changes. The agent can keep working with local context while Git catches up.</p>
 <lf-component name="before-after">
   <slot name="before">
-    <h3>Built · Refresh by the launch name</h3>
-    <p>A local hook replay used the same Wave delivery file at start and compaction. At start it emitted the original note and <code>billing</code> goal. After the rename it emitted only the repository note. After creating a new <code>billing</code> it emitted the replacement note and goal. Listing <code>payments</code> still found the original note under the original ID.</p>
-    <lf-diff path="rust/loopflow-execution/src/context_block.rs" lines="205-212">
-      <lf-note line="212">The saved Wave name selects live notes again at each refresh.</lf-note>
-    </lf-diff>
-    <lf-file path="rust/loopflow-execution/src/ops/memory.rs" lines="56-73"></lf-file>
+    <h3>Built · A push clears the exchange failure</h3>
+    <p>The mini starts a Session with the old rounding note and a stale notice. After it pushes a local note, the next Session still gets the old rounding note and the notice is gone. Both surfaces take their cue from the error that the send cleared.</p>
+    <lf-file path="rust/loopflow-execution/src/ops/plan_git.rs" lines="398-424"></lf-file>
+    <lf-file path="rust/loopflow-execution/src/ops/plan_git.rs" lines="438-449"></lf-file>
   </slot>
   <slot name="after">
-    <h3>Proposed · Refresh the Session’s Work</h3>
-    <p>Carry the Task or Wave ID already selected when the launch binds its Work. When the managed Session refreshes that binding, read its current IDs. A bare launch holds the IDs it selected. Resolve the current Wave address from the same Work when gathering goals. Keep the issue identifier and Wave name for display.</p>
-    <lf-file path="rust/loopflow-execution/src/ops/run.rs" lines="246-254"></lf-file>
-    <lf-file path="rust/loopflow-storage/src/session.rs" lines="125-136"></lf-file>
+    <h3>Proposed · A full exchange clears the stale notice</h3>
+    <p>Reuse the full Git exchange on the next save after a recorded failure, within the existing save deadline. It fetches peer changes, applies them, and sends local changes. Keep the note saved locally if that attempt fails. The next exchange can retry.</p>
+    <p>The Session and Memory can keep using the existing recorded failure. The hook stays a local read, and the outgoing count still measures records waiting to send.</p>
+    <lf-diff path="rust/loopflow-execution/src/context_block.rs" lines="274-290">
+      <lf-note line="285">The hook already shows the existing carrier failure while delivering the saved notes.</lf-note>
+    </lf-diff>
   </slot>
 </lf-component>
-<p>At the hook, derive the Task and Wave chain from the bound IDs in one local reading. Use the chain for memory and the same Waves’ current addresses for authored files. If the carried rename reaches the mini before its code checkout has the renamed goal, the same-ID notes are still available. Treat the missing authored goal as unavailable until the checkout catches up. An authored file at the old name can now belong to a different Wave.</p>
-<p>Freezing the initial notes would also avoid picking up the replacement Wave. It would keep sending superseded text after an edit or retirement. Refreshing only the saved name when rename runs would leave bare launches and a mini receiving the rename over Git dependent on a local lifecycle callback.</p>
 
-<h3>Normal use, failure, and recovery</h3>
-<p>The replays used a build of <code>4574830f6d</code>, isolated Machine stores, a local Git remote, and the provider callback command.</p>
+<h3>Save, disconnect, reconnect</h3>
+<p>The replay used the branch’s <code>lf</code>, two isolated Machine stores and Git clones, and the real provider hook command. Moving the local remote away made exchange fail. No live Desktop panel or physical mini was part of this replay.</p>
 <table>
-  <thead><tr><th scope="col">Interaction</th><th scope="col">What the design must do</th></tr></thead>
+  <thead><tr><th scope="col">Interaction</th><th scope="col">Observed</th><th scope="col">What the design should do</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Save once and open the same Wave elsewhere</th><td>A sibling worktree reads the saved row immediately. A fresh follower and its child Task read the same ID and source after exchange. The branch’s connected-clone fixture exercises this path.</td></tr>
-    <tr><th scope="row">Rename, compact, and reuse the name</th><td>The existing Session sees edited notes from <code>payments</code> even after a new <code>billing</code> appears. A new Session opened on <code>billing</code> sees the new Wave. Earlier receipts keep the revisions actually emitted. The local hook replay above reproduced the failure in the current implementation.</td></tr>
-    <tr><th scope="row">Remove the Wave or move a Task on purpose</th><td>Use the surviving parent or repository for memory when a Wave has a saved removal destination. A rebound Task follows its current ancestry. A missing registration is a distinct state from a known removal. A Wave created with the same name has its own scope in either case.</td></tr>
-    <tr><th scope="row">Retire the last note offline</th><td>Local reads drop it immediately. After reconnect, periodic exchange should still pick up the pending retirement. The mini’s next exchange should drop it from active reads and retain it in history. In a two-clone replay, explicit sync on the sender and then the follower recovered the note’s retirement.</td></tr>
+    <tr><th scope="row">Open the mini after receiving the rounding note</th><td>The hook emitted <code>ROUNDING_V1</code> with no stale notice.</td><td>Keep the ordinary save fast. A sibling worktree reads the local write immediately, and a follower reads the same note after exchange.</td></tr>
+    <tr><th scope="row">Open a Session after the mini’s exchange fails</th><td>The hook emitted <code>ROUNDING_V1</code> and the stale notice.</td><td>Keep the saved text and surface the known gap. The hook also retains repository context when the store itself cannot be read.</td></tr>
+    <tr><th scope="row">Reconnect, edit the rounding note on the sender, and save a different note on the mini</th><td>The mini listed zero unsent and no Git error. Its hook still emitted <code>ROUNDING_V1</code>, now without the notice.</td><td>Count the mini’s local note as sent when its push succeeds. Clear the stale notice after the incoming edit is applied. If Git times out or fails again, keep the last usable notes and the notice.</td></tr>
+    <tr><th scope="row">Run <code>lf memory sync</code> on the mini</th><td>The hook emitted <code>ROUNDING_V2</code> with no stale notice.</td><td>Use this same recovery path after a failed exchange. Earlier hook receipts retain the revisions the earlier Session received.</td></tr>
   </tbody>
 </table>
+<p>The branch’s rename test also compacts after the old address has been reused, then removes the renamed goal from the checkout. The original Wave’s notes survive both changes. The periodic Git test retires the final note while offline and checks that both clones drop it after the scheduler retries.</p>
 
 <h2>Findings</h2>
-<h3>1. This work · Use the Work ID throughout context delivery</h3>
-<p>Replace name-based hook selection with the existing launch and Session binding, and use one resolved Wave for memory and authored context. Add a start-to-compaction check for rename and name reuse alongside the existing hook checks. A store failure should leave the turn usable with the available repository context and a missing-Work indication. Recovery reuses the bound ID when the store answers again.</p>
+<h3>1. This work · Recover the missed read before clearing the notice</h3>
+<p>The Git send path already switches to a full exchange when the last read brought records it could not apply. Extend the same recovery path to a recorded exchange failure. Check both an offline write and a successful push with a peer edit waiting. A broader redesign could keep incoming and outgoing failures separately, but this case can use the existing exchange state and deadline.</p>
+<lf-file path="swift/LoopflowMac/Views/WorkMemoryView.swift" lines="142-159"></lf-file>
 
-<h3>2. This work · Keep unsent retirement eligible for exchange</h3>
-<p>In the local Git replay, retiring the only note in a repository with no open Tasks or Waves left one unsent record and zero active notes. The production maintenance query excluded that repository. Once the remote came back, the follower could fetch and still saw the note until the sender ran <code>lf memory sync</code>. Use the existing carrier cursor and <code>plan_changes</code> to include repositories with eligible unsent work even after the last note or Wave retires. Test the existing periodic exchange path against a reachable local remote after one failed send.</p>
-<lf-diff path="rust/loopflow-storage/src/sqlite/repositories.rs" lines="364-368">
-  <lf-note line="368">The last retirement changes the stored plan and removes the repository from this branch of the retry selector.</lf-note>
-</lf-diff>
-<p>Polling every repository with any historical note would keep querying dormant repositories indefinitely. A retry queue just for memory would duplicate delivery state already recorded by the plan carrier.</p>
+<h3>2. This work · Let a previously empty follower discover its first note</h3>
+<p>In the same isolated replay, the mini first synced the empty repository successfully. The sender then published its first repository note. The mini’s next <code>lf memory list</code> still returned no notes and no carrier error, and the periodic selector omitted the repository. An explicit sync found the note. An active Wave or an existing local note would have kept that repository in the scheduler.</p>
+<p>While a repository is in use, let a Memory read trigger the existing bounded exchange when the periodic path would skip it. Share the existing throttle and keep the provider hook local. Polling every historical checkout would also discover the note, with recurring work for repositories nobody is using. Test an empty clone that has already synced and then receives its first repository note, without a manual sync after publication.</p>
+<lf-diff path="rust/loopflow-storage/src/sqlite/repositories.rs" lines="350-375"></lf-diff>
+<lf-file path="rust/loopflow-execution/src/ops/plan_carriers.rs" lines="354-370"></lf-file>
 
-<h3>3. This work · Say when the available notes may be incomplete</h3>
-<p>The CLI’s JSON list carries Git and hub status. Its text list prints unresolved owners and omits carrier status. Desktop shows both, and a read-only hook discards the unresolved counts. In the hook replay, an empty store produced an empty memory array. An unreadable database produced null and the emitted hook text gave no indication of the failure. Give each reader the same meanings for “available here”, “known notes waiting for Work”, and “memory unavailable”. Show repository-wide gaps as repository-wide. Keep the hook local and use facts the Machine already has. A carrier clearing its unsent count means it accepted the change for transport. It cannot tell whether the mini has applied it.</p>
-<p>Doing a network exchange inside the provider hook would make a store or carrier outage part of the turn. The available notes and a short indication of the known gap let the Session continue. Checking the current repository plan can stay with the existing sync commands.</p>
-<lf-file path="rust/loopflow-execution/src/prompt/mod.rs" lines="404-415"></lf-file>
-<lf-file path="swift/LoopflowMac/Views/WorkMemoryView.swift" lines="142-156"></lf-file>
-
-<h3>Separate outcome · Read delivered memory from Session history</h3>
-<p>The receipt is the right input for a later <code>lf session usage --context</code> reading. Decide which recorded boundary the command describes and link it to its receipt. Identical blocks currently share a receipt even if emitted at multiple boundaries. Distinguish inline text, referenced text, and a recorded file read. Counting the newest version in <code>lf memory show</code> would give an earlier launch credit for later edits.</p>
-<lf-file path="rust/loopflow-execution/src/session_record.rs" lines="607-629"></lf-file>
+<h3>3. Separate outcome · Read delivered memory from Session history</h3>
+<p>Link each recorded context boundary to its receipt so <code>lf session usage --context</code> can describe a launch or a later refresh. The report should distinguish text supplied inline, notes referenced in the manifest, and any recorded file read. Using current <code>lf memory show</code> text would assign later edits to earlier turns.</p>
+<lf-diff path="rust/loopflow-execution/src/session_record.rs" lines="607-629"></lf-diff>
 
 <h3>Publication choice</h3>
-<p>Keep the existing Git plan ref as the publication path for the mini. Once note text reaches a remote or peer, earlier revisions can survive there. Retirement stops future prompt inclusion after exchange. It cannot recall an earlier revision from Git history, a peer, or the emitted Session receipt.</p>
+<p>The mini follows the existing Git plan ref. After publication, earlier revisions can remain in Git history, on a peer, or in a Session receipt. Retirement stops future inclusion after exchange. It cannot recall those copies.</p>
 
 <h2>Open question</h2>
-<div data-choice="q1" data-label="1. Show a known memory gap during a Session">
-  <p>1. You open a Session on the mini while it’s offline. It has a saved copy of the notes and knows the last exchange failed. Where should that gap show up?</p>
-  <button data-value="1a">1a · In the Session and Memory (recommended)</button>
-  <button data-value="1b">1b · In Memory and the receipt</button>
+<div data-choice="q1" data-label="1. Catch up when saving after a failed exchange">
+  <p>1. The mini reconnects after failing to sync. You save a note and immediately open a Session. How soon should it try to pick up the edits it missed?</p>
+  <button data-value="1a">1a · Try to catch up during the save (recommended)</button>
+  <button data-value="1b">1b · Leave catch-up to the next sync</button>
 </div>
-<p><strong>1a</strong> gives the agent the saved notes with a short notice that they may be stale, so it can account for that when it acts. <strong>1b</strong> keeps the prompt focused on the saved text and leaves the gap visible when you inspect Memory or the launch receipt.</p>
+<p><strong>1a</strong> uses the save’s existing exchange time limit so the next Session can get the edits sooner. <strong>1b</strong> keeps the save on the usual push path and leaves the notice visible until the scheduled or manual sync reads the edits. Both keep the local note if Git is unavailable.</p>

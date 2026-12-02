@@ -1,4 +1,4 @@
-at: 8ccdfb455b0b11f07303b63e301ef2dd3ee821aa
+at: 2a8782df059eb73e0a406ebd72a8bfd507bfb1cf
 first:
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
@@ -15,9 +15,9 @@ first:
   - path: rust/loopflow-storage/src/sqlite/repositories.rs
     why: Share repository eligibility across polling and Memory reads
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs
-    why: Bound the shared exchange before first reads and launches
+    why: Release Session startup when its incoming check settles
   - path: rust/loopflow-execution/src/ops/plan_git.rs
-    why: Share the Git turn and recover missed edits
+    why: Apply incoming notes before the same turn publishes
   - path: rust/loopflow/src/bin/lf.rs
     why: Check the carrier before binding a direct Session
   - path: rust/loopflow-execution/src/ops/human_session.rs
@@ -35,7 +35,7 @@ first:
   - path: rust/loopflow/tests/context_block_tests.rs
     why: Verify failure, partial import and catch-up notices
   - path: rust/loopflow/tests/context_launch_tests.rs
-    why: Check shared fetches, launch notices and refreshed Wave context
+    why: Replay shared fetches and refused or held pushes
   - path: rust/loopflow/tests/work/local_planning.rs
     why: Discover first notes and converge competing offline changes
   - path: rust/loopflow/src/server/service.rs

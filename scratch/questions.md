@@ -18,7 +18,7 @@
 - An authored-only Wave keeps its checkout address for that launch. Registered Work refreshes from its bound IDs.
 - Catch-up after a failed exchange: the next save runs a full exchange within the save deadline (review option 1a). Passed over 1b (leave it to the next sync). Reversible; marked for ship-review.
 - A Memory read of a repository the periodic selector skips triggers the bounded exchange, sharing its throttle. Passed over polling every historical checkout.
-- Memory reads and the minute poll share `plan-unowned:<repo>`. The owner poll keeps `plan:<repo>` so a new claim can trigger its first poll immediately. Git keeps its process-local exponential backoff. With no store yet, the first read creates one only when Git carries a plan.
+- Memory reads and the minute poll share the current Git carrier row’s `inbound_attempted_at`. The owner poll keeps `plan:<repo>` so a new claim can trigger its first poll immediately. Git keeps its process-local exponential backoff. With no store yet, the first read creates one only when Git carries a plan.
 - A Session launch in a checkout the minute poll skips runs the bounded Memory exchange first, waiting up to five seconds (review option 1a). Passed over 1b (start immediately, check in background). Reversible; marked for ship-review.
 - Memory and a Session opening together: the Session waits on the in-flight check within the five-second budget (review option 1a). Passed over 1b (start immediately with a pending notice). Reversible; marked for ship-review.
 - A Session in a checkout covered by the periodic poll reuses a settled Git check from the last minute. An empty manual sync in an unpolled checkout still leaves its first automatic Memory check due.
@@ -30,3 +30,4 @@
 - CLI and served Memory reads use the bounded minute poll even when the repository has active Work. A failed incoming Git check keeps its existing exponential retry. A failed publication has its own retry.
 - Memory after switching to another Git remote, before its first check: show sharing status as being checked (review option 1a). Passed over 1b (full local queue as waiting until the remote answers). Reversible; marked for ship-review.
 - Search and show carry list's incoming status from the same local read.
+- A missing ID prints the incoming notices with `lf memory show --json` and keeps the CLI’s unsuccessful exit status.

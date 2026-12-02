@@ -41,3 +41,5 @@
 - The hub had no publication timer. Use Git's exponential delay for automatic hub sends, with separate retry state so incoming checks can still run.
 - Browsing other screens (Graph picker) does not request an automatic Git check; Memory, Session launch, the owned poll and the clock do (review option 1a). Passed over 1b (Graph picker also requests the next check). Reversible; marked for ship-review.
 - A Git checkout with no carrier row yet counts its cursor as zero for maintenance, matching the hub.
+- Replacing the Git remote of a finished, closed checkout: copy the plan on the next eligible background check (review option 1a). Passed over 1b (wait for a visible action). Reversible; marked for ship-review.
+- Git retry state lives on the destination's carrier row, replacing process-local backoff, so every process shares one schedule.

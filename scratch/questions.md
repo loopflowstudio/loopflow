@@ -60,3 +60,11 @@ Concept review of pass 4 (taken headless):
     Alternative: only a Graph step suppresses it.
 16. Sender reads its own Task steer: fifth review recommending "File Task";
     left in plan.md Deferred findings for ship-review.
+
+Concept review of pass 5 (taken headless):
+
+17. Live batch on a busy Task: took (a) name it first, never counted, as
+    `running implement batch "…"` (pass 6). Alternatives: bare title first
+    and uncounted; leave it.
+18. Sender reads its own Task steer: sixth review recommending "File Task";
+    left in plan.md Deferred findings for ship-review.

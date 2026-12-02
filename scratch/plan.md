@@ -75,14 +75,15 @@ carries what the store already knows about each reader's place in the Task:
 
 **Next step.** For a Task steer, `steer_recipients` (inside its savepoint)
 also answers one question about the Task: its `task_graphs` row's `graph`
-when the Task is not done, no recipient is a live Graph step, and no worker
+when the Task is not done and no worker
 (`interactive=0`) has a `steer_delivered` row for this steer. That is exactly
 when `scopes()` leaves the next worker its own copy
 (`rust/loopflow-storage/src/sqlite/steers.rs:511-518`). Returned beside the
 readers (`SteerRecipients { readers, next_step: Option<String> }` or
 equivalent); one indexed read on `task_id`. Execution renders it first in the summary and adds no `SessionDelivery` for it
-(no Session ID exists; Desktop would show a row it can't open). As built in
-pass 1 it ignores Task state; pass 2 below corrects that.
+(no Session ID exists; Desktop would show a row it can't open). Execution
+drops the clause while any live headless reader (Graph step or batch) exists
+(pass 5); state picks the wording (pass 2).
 
 **Ordering.** In `SteerDeliveryContext::read`
 (`rust/loopflow-execution/src/engine/steer.rs:87-122`), stable sort: running
@@ -94,7 +95,8 @@ the SQL's ID order.
 
 | Reader | Label |
 |---|---|
-| Graph step, agent live | `running {skill} step {name}` |
+| Graph step, agent live, headless or not | `running {skill} step {name}` |
+| live headless reader outside a Graph (batch) | `running {skill} batch {name}`; `running batch {name}` with no skill (pass 6) |
 | Graph step, agent ended | `{skill} step {name}` |
 | Task conversation | `Task conversation {name}` |
 | anything else | `{name}` (today's text when untitled) |
@@ -194,7 +196,35 @@ Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
    clause; test `an_interactive_running_step_still_names_the_graphs_next_step`.
 5. Done (0ba95a4a28): any live headless member (Graph step or batch) suppresses the
    next-step clause; test `a_live_batch_outside_the_graph_takes_the_next_steps_copy`.
-   Passed over labeling non-Graph workers; the title already names them.
+6. Next: "the run" gets one predicate. Pass-5 review (finding 1, Q1 took
+   (a)): `worker_running` asks "live headless reader" while `Role` asks
+   "live Graph step", so a live batch is `Role::Other` — ranked after the
+   Task conversation and counted away on a 3+ reader steer (`Task
+   conversation "…" · 2 other Sessions: …`). The store saw 9 of 49
+   batch-read steers in 30 days with 3+ readers; in 8 the batch was the
+   only run. Work:
+   - Storage: `SteerRecipient` carries the Session's `skill:
+     Option<String>` (`s.skill`) for every reader and `graph_step: bool`
+     (`SESSION_GRAPH` not null) in place of `graph_step: Option<String>`.
+     1,581 of 8,664 headless Sessions in 14 days have no skill.
+   - Execution: `Role::of` asks liveness + headless first: a live headless
+     reader is `Role::Running { skill, step }`, rank 0, never counted,
+     labeled `running {skill} step "…"` / `running {skill} batch "…"` /
+     `running batch "…"`. A live interactive Graph step keeps
+     `running {skill} step` and rank 0 too, but does not suppress the
+     clause; keep the existing test
+     `an_interactive_running_step_still_names_the_graphs_next_step`.
+     `worker_running` derives from the role (running and headless).
+   - Doc comment `engine/steer.rs:91` "no running step reads" → "nothing
+     running reads" (review finding 3).
+   - Tests: extend `a_live_batch_outside_the_graph_takes_the_next_steps_copy`
+     to assert the batch is first and labeled `running implement batch`;
+     add batch + Task conversation + two chats asserting the batch is named,
+     not counted. Break it in your head: drop batches from the running role
+     and both fail.
+   - Docs: `docs/sessions.md` reader label table gains the batch label.
+   Teaches: whether the role is the only owner of "the run" (no second
+   predicate left in `read`).
 
 ## Deferred findings
 
@@ -213,7 +243,7 @@ Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
   delivery of its own steer 1 s after saving. Would take: carrying the sending
   Session on the `steers` row (it has `author` only) and excluding it in
   `scopes()` for every harness, with a test per `HarnessKind`. Proposed Task:
-  "A Session's own Task steer is not delivered back to it". Fifth review to
+  "A Session's own Task steer is not delivered back to it". Sixth review to
   raise it (Q2 recommends filing); headless runs leave it for ship-review to
   file or drop. Once pass 3 lands, the receipt's prediction follows a
   `scopes()` change for free.

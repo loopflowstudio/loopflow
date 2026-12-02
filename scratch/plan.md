@@ -175,6 +175,20 @@ run with a Claude conversation open: its status bar ticks through
    on the old guess with the bar stuck on `gate started`. Review question 1
    taken as (a), for review.
 
+Concept review at pass 7 (`scratch/concept-review.html`): every walked
+interaction holds; no in-scope code change queued. What remains is one
+split, deferred below: the end line reads liveness (a dead `lf graph` has
+ended, `unknown at gate`) while the skip reads the written `ended_at` (it
+has not), so a conversation opened after a killed run gets that whole run.
+**Open for a person (review question 1):** is (a) — a morning Pi transcript
+gains the killed run's full log; Claude's bar reads `unknown at gate` until
+the next run — acceptable until recovery writes the end? Passed over: (b)
+absorb that recovery work here; (c) a Pi-only "ending line only" rule the
+recovery fix would delete.
+
+Left for QA (not runnable headless): Claude 2.1.334 drawing the two-row
+status line; Pi drawing the inline `{render, invalidate}` renderer.
+
 ## Exclusions
 
 Desktop's Task views (already show live steps); conductor notices for
@@ -200,6 +214,10 @@ kind.
   candidates, read twice per pass. One `OpenConversation { …, idle, display }`
   read once. Takes: reshaping `idle_conversations`, `is_idle_reachable` and
   the wake tests #2037 settled.
+- **`StepConversation.display` never `None`** (review f3, nit): its doc
+  says "Log or Latest, never None" and `show_steps` keeps a `None => Ok(())`
+  arm. A second enum without `None` makes it unspellable for one more type;
+  folds into the recovery fix above if that lands.
 - **Claude's status line from `LaunchKind`, not `step_display`** (review f4):
   kept; joining them threads endpoints into settings for nothing visible.
 

@@ -16,7 +16,21 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 - Pass 7 `ffdbeb2ab6` runs the bounded exchange before new Sessions in unpolled checkouts, with the same cooldown as Memory. The first context includes new Wave and repository notes, and reports failed or partial exchanges.
 - Pass 8 `8ccdfb455b`: the Git turn owns the retry stamp and inbound settlement. Session launch shares the five-second budget with a running check and reports pending, failed, or partial context from local state.
 
+## Next: pass 9, settle the incoming check before publishing
+
+Concept review finding 1 (`03f0a90185`): `inbound_checked_at` and the launch wait settle only after the push, so a refused push after a successful import yields "Local notes may be stale" with both notes in the block, and a held push keeps the launch waiting after the notes are in SQLite.
+
+- In the shared Git turn (`rust/loopflow-execution/src/ops/plan_git.rs`, `plan_carriers.rs`, storage `sqlite/plan_carriers.rs`), record the inbound result once fetched records are applied or reported missing, then publish in the same turn. No second Git worker.
+- A launch waiting on the turn (`context_block.rs`, `harness/context.rs`) reads that inbound result; the stale/pending/partial notice comes from inbound only. Push failure and the outgoing cursor stay visible in Memory and `lf memory sync`.
+- Keep the five-second deadline, the catch-up on the next save, and the failed/partial inbound notices (a successful push must not clear them). Hub failures before reading still leave inbound unchecked.
+- Tests in `rust/loopflow/tests/context_launch_tests.rs`: refused push after a successful import (first hook block has both notes, no stale notice; Memory shows the unsent edit and push error), held push (launch starts once import is applied), and the existing failed/partial read cases.
+- Update `docs/work.md` and `docs/dev/planning.md` where they describe the check as the whole exchange.
+
+Teaches whether the inbound/outbound split fits the one retry stamp, or the stamp needs an inbound twin.
+
 ## Ship review
+
+- Review starting a Session once incoming notes are applied while the mini's own push continues (option 1a in the pass 9 concept review). Passed over 1b (wait for sending too within five seconds): the agent gets the same notes either way, and 1b only buys the push more time.
 
 - Review the five-second launch check (option 1a). A gated `lf memory list` fetch delivered the note to the first Session, and failed and interrupted fetches produced the stale notice. A longer `lf memory sync` produced the pending notice, then the next Session saw the note. Each overlap used one fetch. Pass 8 passed 25 focused Rust checks and the architecture check. SQLite used point lookups for carrier and retry state, with a median of 24.7 ms for 10,000 pairs of in-memory reads.
 - The pass 7 replay across two follower clones covered shared Wave and repository notes, an unavailable remote, a suppressed retry, and a fresh Machine. A 25-second stalled Git helper returned local context and the stale notice in 7.92 seconds including CLI and provider startup.

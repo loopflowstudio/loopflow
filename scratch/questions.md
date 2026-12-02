@@ -24,3 +24,4 @@
 - A Session in a checkout covered by the periodic poll reuses a settled Git check from the last minute. An empty manual sync in an unpolled checkout still leaves its first automatic Memory check due.
 - An interrupted Git check keeps its retry window and yields the stale notice. Git and hub keep separate retry stamps.
 - Fresh-store Git discovery probes the remote before creating the registry. The shared Git turn applies once the Machine has a store.
+- A Session waiting on the Git turn starts once incoming records are applied; the push continues and its failure shows in Memory, not as a stale-notes warning (review option 1a). Passed over 1b (wait for the push within five seconds). Reversible; marked for ship-review.

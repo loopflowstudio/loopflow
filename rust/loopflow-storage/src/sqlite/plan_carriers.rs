@@ -1,7 +1,4 @@
-//! How Work travels between Machines. Each Machine records which record
-//! changed last (`plan_changes`). A carrier (a hub, a Git remote) sends the
-//! stamped records past its cursor (`plan_carriers.sent_seq`) and hands
-//! arriving ones to the one import, where the newest stamp wins.
+//! The hub’s sequence, the spoke’s unsent fields and transactional import.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -9,29 +6,33 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use super::planning_write;
 use super::SqliteStore;
 use crate::rows::now_unix;
-use crate::work::edit::{StampedRecord, WorkEdit};
+use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MachineId, TaskId};
-use loopflow_model::plan::WorkValue;
+use loopflow_model::durable::{MachineId, TaskId, WorkRef};
+use loopflow_model::plan::{NotTakenRecord, PlanRecord, PlanRecordKind, WorkValue};
+use PlanRecordKind::{Comment, Memory, Project, Task, Wave};
 
 /// The person's names for their Machines, which an ownership steer shows.
 pub type MachineNames = HashMap<MachineId, String>;
 
-/// A way a repository's plan travels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Carrier {
-    /// This Machine's ref on the repository's remote.
-    Git,
-    /// The Machine `lf machine hub` names.
-    Hub,
+pub(crate) fn table(kind: PlanRecordKind) -> &'static str {
+    match kind {
+        Wave => "waves",
+        Project => "projects",
+        Task => "tasks",
+        Comment => "task_comments",
+        Memory => "work_memories",
+    }
 }
 
-impl Carrier {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Git => "git",
-            Self::Hub => "hub",
-        }
+pub(crate) fn kind(table: &str) -> PlanRecordKind {
+    match table {
+        "waves" => Wave,
+        "projects" => Project,
+        "tasks" => Task,
+        "task_comments" => Comment,
+        "work_memories" => Memory,
+        _ => unreachable!("Work tables are exhaustive"),
     }
 }
 
@@ -61,14 +62,11 @@ impl CarrierScope {
 /// Where one carrier stands for one repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanCarrier {
-    /// The remote's name, or the hub's Machine id.
+    /// The hub’s Machine id.
     pub peer: String,
     pub scope: CarrierScope,
-    /// How far into this Machine's `plan_changes` the carrier has taken.
-    pub sent_seq: i64,
-    /// Whether this Machine has read the peer: the hub's own change watermark
-    /// read to, or `0` for Git once a fetch was read (Git keeps per-Machine
-    /// tips in `plan_refs`); `None` before the first read.
+    pub bootstrapped: bool,
+    /// The last hub sequence imported in full.
     pub seen_seq: Option<i64>,
     pub error: Option<String>,
     /// When the carrier stopped working, while it still doesn't.
@@ -81,16 +79,8 @@ pub struct PlanCarrier {
 impl PlanCarrier {
     /// Whether this Machine has read this carrier's peer at least once.
     pub fn has_read(&self) -> bool {
-        self.seen_seq.is_some()
+        self.bootstrapped
     }
-}
-
-/// A record a carrier brought that this Machine could not write.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Skipped {
-    pub id: String,
-    /// Why, and what to do about it when something can be done.
-    pub reason: String,
 }
 
 /// What a carrier's read brought that this Machine could not write. As an
@@ -106,12 +96,12 @@ pub struct NotTaken {
 }
 
 impl NotTaken {
-    /// `None` when nothing was skipped. A record two refs brought counts once.
-    pub fn of(skipped: &[Skipped]) -> Option<Self> {
+    /// A record refused in both directions counts once.
+    pub fn of(skipped: &[NotTakenRecord]) -> Option<Self> {
         let first = skipped.first()?;
         let records = skipped
             .iter()
-            .map(|record| record.id.as_str())
+            .map(|record| (table(record.kind), record.id.as_str()))
             .collect::<BTreeSet<_>>();
         Some(Self {
             count: records.len(),
@@ -120,18 +110,12 @@ impl NotTaken {
     }
 }
 
-fn set_not_taken(
-    conn: &Connection,
-    repo: &str,
-    carrier: Carrier,
-    skipped: &[Skipped],
-) -> StoreResult<()> {
+fn set_not_taken(conn: &Connection, repo: &str, skipped: &[NotTakenRecord]) -> StoreResult<()> {
     let not_taken = NotTaken::of(skipped);
     conn.execute(
-        "UPDATE plan_carriers SET not_taken=?3,not_taken_reason=?4 WHERE repo=?1 AND carrier=?2",
+        "UPDATE plan_carriers SET not_taken=?2,not_taken_reason=?3 WHERE repo=?1 AND carrier='hub'",
         params![
             repo,
-            carrier.as_str(),
             not_taken.as_ref().map(|not_taken| not_taken.count as i64),
             not_taken.map(|not_taken| not_taken.reason),
         ],
@@ -139,10 +123,10 @@ fn set_not_taken(
     Ok(())
 }
 
-/// Records changed after a cursor, each whole and stamped.
+/// Whole records changed after a hub cursor.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlanPage {
-    pub records: Vec<StampedRecord>,
+    pub records: Vec<PlanRecord>,
     /// The cursor after this page.
     pub seq: i64,
     /// More changed records follow `seq`.
@@ -153,7 +137,7 @@ pub struct PlanPage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unsent {
     pub count: usize,
-    /// The first of them in change order, as (table, id).
+    /// Some of the pending records, as (table, id).
     pub first: Vec<(String, String)>,
 }
 
@@ -173,9 +157,15 @@ pub(super) fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResul
         .optional()?)
 }
 
-/// `table`/`id` is now the record of its repository that changed last, by a
-/// save here or an arriving stamp that won.
-pub(crate) fn changed(conn: &Connection, table: &str, id: &str) -> StoreResult<()> {
+/// Advance the local sequence and remember what a local save owes the hub.
+pub(crate) fn changed(
+    conn: &Connection,
+    table: &str,
+    id: &str,
+    fields: &[&WorkValue],
+    origin: planning_write::WriteOrigin,
+    created: bool,
+) -> StoreResult<()> {
     let Some(repo) = owner_repo(conn, table, id)? else {
         return Ok(());
     };
@@ -183,16 +173,30 @@ pub(crate) fn changed(conn: &Connection, table: &str, id: &str) -> StoreResult<(
         "INSERT OR REPLACE INTO plan_changes(repo,owner_table,owner_id) VALUES(?1,?2,?3)",
     )?
     .execute(params![repo, table, id])?;
+    if origin == planning_write::WriteOrigin::Local {
+        let mut insert = conn.prepare_cached(
+            "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+             SELECT ?1,?2,?3,?4 WHERE EXISTS(
+                 SELECT 1 FROM plan_carriers WHERE repo=?1 AND carrier='hub' AND bootstrapped=1
+             )",
+        )?;
+        if created {
+            insert.execute(params![repo, table, id, ""])?;
+        } else {
+            for field in fields {
+                insert.execute(params![repo, table, id, field.field()])?;
+            }
+        }
+    }
     Ok(())
 }
 
-fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Option<PlanCarrier>> {
+fn carrier_in(conn: &Connection, repo: &str) -> StoreResult<Option<PlanCarrier>> {
     Ok(conn
         .query_row(
-            "SELECT peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope
-             FROM plan_carriers
-             WHERE repo=?1 AND carrier=?2",
-            params![repo, carrier.as_str()],
+            "SELECT peer,bootstrapped,seen_seq,error,failing_since,not_taken,not_taken_reason,scope
+             FROM plan_carriers WHERE repo=?1 AND carrier='hub'",
+            [repo],
             |row| {
                 Ok(PlanCarrier {
                     peer: row.get(0)?,
@@ -200,7 +204,7 @@ fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Op
                         "loopflow_only" => CarrierScope::LoopflowOnly,
                         _ => CarrierScope::Full,
                     },
-                    sent_seq: row.get(1)?,
+                    bootstrapped: row.get(1)?,
                     seen_seq: row.get(2)?,
                     error: row.get(3)?,
                     failing_since: row.get(4)?,
@@ -214,23 +218,6 @@ fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Op
             },
         )
         .optional()?)
-}
-
-fn unsent_count(
-    conn: &Connection,
-    repo: &str,
-    sent_seq: i64,
-    scope: CarrierScope,
-) -> StoreResult<usize> {
-    Ok(conn
-        .prepare_cached(
-            "SELECT COUNT(*) FROM plan_changes INDEXED BY plan_changes_scope WHERE repo=?1 AND seq>?2
-                         AND owner_table IN (SELECT value FROM json_each(?3))",
-        )?
-        .query_row(
-            params![repo, sent_seq, serde_json::to_string(scope.tables())?],
-            |row| row.get::<_, i64>(0),
-        )? as usize)
 }
 
 /// What a record cannot be written without: a comment's Task, a Task's
@@ -260,210 +247,236 @@ fn needs(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<(String, S
 /// so a page can be applied on its own. Returns the bytes added.
 fn push_record(
     conn: &Connection,
-    page: &mut Vec<StampedRecord>,
+    page: &mut Vec<PlanRecord>,
     held: &mut BTreeSet<(String, String)>,
     table: &str,
     id: &str,
+    unsent_repo: Option<&str>,
 ) -> StoreResult<usize> {
     if !held.insert((table.to_owned(), id.to_owned())) {
         return Ok(0);
     }
+    let pending = unsent_repo
+        .map(|repo| pending_fields(conn, repo, table, id))
+        .transpose()?;
+    if pending.as_ref().is_some_and(BTreeSet::is_empty) {
+        return Ok(0);
+    }
+    let mut fields = match planning_write::read(conn, table, id) {
+        Ok(fields) => fields,
+        Err(StoreError::NotFound) => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    if let Some(pending) = pending.filter(|pending| !pending.contains("")) {
+        fields.retain(|field| pending.contains(field.field()));
+    }
     let mut bytes = 0;
     for (table, id) in needs(conn, table, id)? {
-        bytes += push_record(conn, page, held, &table, &id)?;
+        bytes += push_record(conn, page, held, &table, &id, unsent_repo)?;
     }
-    // A record removed since its change has nothing to send.
-    let record = match planning_write::stamped(conn, table, id) {
-        Err(StoreError::NotFound) => return Ok(bytes),
-        record => record?,
+    let record = PlanRecord {
+        kind: kind(table),
+        id: id.to_owned(),
+        fields,
     };
-    bytes += serde_json::to_vec(&record)?.len();
+    bytes += serde_json::to_vec(&record)?.len() + 1;
     page.push(record);
     Ok(bytes)
 }
 
-impl SqliteStore {
-    // ---- A carrier's cursor ----
+fn pending_fields(
+    conn: &Connection,
+    repo: &str,
+    table: &str,
+    id: &str,
+) -> StoreResult<BTreeSet<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT field FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3",
+    )?;
+    let rows = stmt.query_map(params![repo, table, id], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
 
-    pub fn plan_carrier(&self, repo: &str, carrier: Carrier) -> StoreResult<Option<PlanCarrier>> {
-        carrier_in(
-            &self.conn.lock().expect("store mutex poisoned"),
-            repo,
-            carrier,
-        )
+pub type PendingCursor = (String, String);
+
+impl SqliteStore {
+    pub fn plan_carrier(&self, repo: &str) -> StoreResult<Option<PlanCarrier>> {
+        carrier_in(&self.conn.lock().expect("store mutex poisoned"), repo)
     }
 
-    /// Carry `repo`'s plan to `peer` from now on. A peer new to this
-    /// repository is sent the whole plan and read from its start.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn select_carrier(
-        &self,
-        repo: &str,
-        carrier: Carrier,
-        peer: &str,
-    ) -> StoreResult<PlanCarrier> {
-        self.select_scoped_carrier(repo, carrier, peer, CarrierScope::Full)
+    pub fn select_carrier(&self, repo: &str, peer: &str) -> StoreResult<PlanCarrier> {
+        self.select_scoped_carrier(repo, peer, CarrierScope::Full)
     }
 
     pub fn select_scoped_carrier(
         &self,
         repo: &str,
-        carrier: Carrier,
         peer: &str,
         scope: CarrierScope,
     ) -> StoreResult<PlanCarrier> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        if let Some(held) = carrier_in(&conn, repo, carrier)?
-            .filter(|held| held.peer == peer && held.scope == scope)
+        if let Some(held) = carrier_in(&conn, repo)?
+            .filter(|held| held.peer == peer && held.scope == scope && held.bootstrapped)
         {
             return Ok(held);
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute(
-            "INSERT INTO plan_carriers(repo,carrier,peer,sent_seq,scope) VALUES(?1,?2,?3,0,?4)
-             ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,
-                sent_seq=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL",
-            params![repo, carrier.as_str(), peer, scope.as_str()],
-        )?;
-        if carrier == Carrier::Git {
-            tx.execute("DELETE FROM plan_refs WHERE repo=?1", [repo])?;
+        let selected = carrier_in(&tx, repo)?;
+        if selected
+            .as_ref()
+            .is_none_or(|held| held.peer != peer || held.scope != scope)
+        {
+            tx.execute(
+                "INSERT INTO plan_carriers(repo,carrier,peer,sent_seq,scope) VALUES(?1,'hub',?2,0,?3)
+                 ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,
+                   bootstrapped=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL",
+                params![repo, peer, scope.as_str()],
+            )?;
         }
-        let held = carrier_in(&tx, repo, carrier)?.ok_or(StoreError::NotFound)?;
+        let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
         tx.commit()?;
         Ok(held)
     }
 
-    /// Stop carrying every repository's plan by `carrier`. The plan stays.
-    pub fn forget_carrier(&self, carrier: Carrier) -> StoreResult<()> {
+    pub fn forget_carrier(&self) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "DELETE FROM plan_carriers WHERE carrier=?1",
-            [carrier.as_str()],
-        )?;
+        conn.execute("DELETE FROM plan_carriers WHERE carrier='hub'", [])?;
         Ok(())
     }
 
-    /// What `carrier` has yet to take of `repo`, naming at most `limit`.
+    /// What the hub has yet to take, naming at most `limit` records.
     pub fn plan_unsent(
         &self,
         repo: &str,
-        carrier: Carrier,
         scope: CarrierScope,
         limit: usize,
     ) -> StoreResult<Unsent> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let sent_seq = carrier_in(&snapshot, repo, carrier)?
-            .filter(|held| held.scope == scope)
-            .map_or(0, |held| held.sent_seq);
-        let mut query = snapshot.prepare_cached(
-            "SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1 AND seq>?2
-             AND owner_table IN (SELECT value FROM json_each(?4)) ORDER BY seq LIMIT ?3",
-        )?;
+        let pending = if carrier_in(&snapshot, repo)?
+            .is_some_and(|held| held.scope == scope && held.bootstrapped)
+        {
+            "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo=?1
+             AND owner_table IN (SELECT value FROM json_each(?2))"
+        } else {
+            "SELECT owner_table,owner_id FROM plan_changes INDEXED BY plan_changes_scope WHERE repo=?1
+             AND owner_table IN (SELECT value FROM json_each(?2))"
+        };
+        let tables = serde_json::to_string(scope.tables())?;
+        let count = snapshot
+            .prepare_cached(&format!("SELECT COUNT(*) FROM ({pending})"))?
+            .query_row(params![repo, tables], |row| row.get::<_, i64>(0))?
+            as usize;
+        let mut query = snapshot.prepare_cached(&format!("{pending} LIMIT ?3"))?;
         let first = query
-            .query_map(
-                params![
-                    repo,
-                    sent_seq,
-                    limit as i64,
-                    serde_json::to_string(scope.tables())?
-                ],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?
+            .query_map(params![repo, tables, limit as i64], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
             .collect::<Result<_, _>>()?;
-        Ok(Unsent {
-            count: unsent_count(&snapshot, repo, sent_seq, scope)?,
-            first,
-        })
+        Ok(Unsent { count, first })
     }
 
-    /// `carrier`'s peer holds every record of `repo` through `seq`.
-    pub fn plan_sent(&self, repo: &str, carrier: Carrier, seq: i64) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "UPDATE plan_carriers SET sent_seq=MAX(sent_seq,?3) WHERE repo=?1 AND carrier=?2",
-            params![repo, carrier.as_str(), seq],
+    pub fn pending_plan_records(
+        &self,
+        repo: &str,
+        after: Option<&PendingCursor>,
+        budget: usize,
+        scope: CarrierScope,
+    ) -> StoreResult<(Vec<PlanRecord>, Option<PendingCursor>)> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let mut query = snapshot.prepare_cached(
+            "SELECT DISTINCT owner_table,owner_id FROM plan_unsent
+             WHERE repo=?1 AND (owner_table,owner_id)>(?2,?3)
+             AND owner_table IN (SELECT value FROM json_each(?4)) ORDER BY owner_table,owner_id",
         )?;
+        let (table, id) = after.map_or(("", ""), |(table, id)| (table.as_str(), id.as_str()));
+        let mut rows = query.query(params![
+            repo,
+            table,
+            id,
+            serde_json::to_string(scope.tables())?
+        ])?;
+        let mut page = Vec::new();
+        let mut held = BTreeSet::new();
+        let mut bytes = 0;
+        let mut cursor = None;
+        while let Some(row) = rows.next()? {
+            if bytes >= budget {
+                return Ok((page, cursor));
+            }
+            let (table, id): PendingCursor = (row.get(0)?, row.get(1)?);
+            bytes += push_record(&snapshot, &mut page, &mut held, &table, &id, Some(repo))?;
+            cursor = Some((table, id));
+        }
+        Ok((page, None))
+    }
+
+    pub fn acknowledge_plan_records(
+        &self,
+        repo: &str,
+        records: &[PlanRecord],
+        skipped: &[NotTakenRecord],
+    ) -> StoreResult<()> {
+        let skipped: BTreeSet<_> = skipped
+            .iter()
+            .map(|r| (table(r.kind), r.id.as_str()))
+            .collect();
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        {
+            let mut clear = tx.prepare_cached(
+                "DELETE FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3 AND field=?4",
+            )?;
+            for record in records {
+                let table = table(record.kind);
+                if skipped.contains(&(table, record.id.as_str())) {
+                    continue;
+                }
+                let current = match planning_write::read(&tx, table, &record.id) {
+                    Ok(fields) => fields,
+                    Err(StoreError::NotFound) => Vec::new(),
+                    Err(error) => return Err(error),
+                };
+                clear.execute(params![repo, table, record.id, ""])?;
+                for field in &record.fields {
+                    if current.contains(field) {
+                        clear.execute(params![repo, table, record.id, field.field()])?;
+                    }
+                }
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
-    /// `carrier` has fetched and read `repo`'s plan at least once. Only
-    /// writes when `seen_seq` is still `NULL`, so repeated exchanges do not
-    /// advance the row's revision.
-    pub fn plan_read(&self, repo: &str, carrier: Carrier) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "UPDATE plan_carriers SET seen_seq=0
-             WHERE repo=?1 AND carrier=?2 AND seen_seq IS NULL",
-            params![repo, carrier.as_str()],
-        )?;
-        Ok(())
-    }
-
-    /// The carrier worked (`None`) or did not, and why.
+    /// Record the result of an exchange for `lf repo tracker`.
     pub fn record_carrier_exchange(
         &self,
         repo: &str,
-        carrier: Carrier,
         error: Option<&str>,
+        skipped: &[NotTakenRecord],
     ) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        match error {
-            None => conn.execute(
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(error) = error {
+            tx.execute(
+                "UPDATE plan_carriers SET error=?2,failing_since=COALESCE(failing_since,?3)
+                 WHERE repo=?1 AND carrier='hub'",
+                params![repo, error, now_unix()],
+            )?;
+        } else {
+            tx.execute(
                 "UPDATE plan_carriers SET error=NULL,failing_since=NULL
-                 WHERE repo=?1 AND carrier=?2",
-                params![repo, carrier.as_str()],
-            )?,
-            Some(error) => conn.execute(
-                "UPDATE plan_carriers SET error=?3,failing_since=COALESCE(failing_since,?4)
-                 WHERE repo=?1 AND carrier=?2",
-                params![repo, carrier.as_str(), error, now_unix()],
-            )?,
-        };
+                 WHERE repo=?1 AND carrier='hub'",
+                [repo],
+            )?;
+            set_not_taken(&tx, repo, skipped)?;
+        }
+        tx.commit()?;
         Ok(())
     }
-
-    // ---- Other Machines' plan refs ----
-
-    /// The commit of each other Machine's plan ref this store last took in.
-    pub fn plan_ref_tips(&self, repo: &str) -> StoreResult<HashMap<String, String>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query =
-            conn.prepare_cached("SELECT machine_id,tip FROM plan_refs WHERE repo=?1")?;
-        let tips = query
-            .query_map([repo], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<Result<_, _>>()?;
-        Ok(tips)
-    }
-
-    /// What Git's read of the other Machines' refs could not write here;
-    /// nothing, when it took them all.
-    pub fn record_not_taken(
-        &self,
-        repo: &str,
-        carrier: Carrier,
-        skipped: &[Skipped],
-    ) -> StoreResult<()> {
-        set_not_taken(
-            &self.conn.lock().expect("store mutex poisoned"),
-            repo,
-            carrier,
-            skipped,
-        )
-    }
-
-    /// Every record of `machine`'s plan ref at `tip` has been taken in.
-    pub fn record_plan_ref(&self, repo: &str, machine: &str, tip: &str) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "INSERT INTO plan_refs(repo,machine_id,tip) VALUES(?1,?2,?3)
-             ON CONFLICT(repo,machine_id) DO UPDATE SET tip=excluded.tip",
-            params![repo, machine, tip],
-        )?;
-        Ok(())
-    }
-
-    // ---- Records out and in ----
 
     /// The records of `repo` changed after `since`, in change order, each
     /// behind the records it needs, until about `budget` bytes.
@@ -505,107 +518,198 @@ impl SqliteStore {
             }
             let (seq, table, id): (i64, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
             page.seq = seq;
-            bytes += push_record(&snapshot, &mut page.records, &mut held, &table, &id)?;
+            bytes += push_record(&snapshot, &mut page.records, &mut held, &table, &id, None)?;
         }
         Ok(page)
     }
 
-    /// Take in records another Machine holds, in one transaction: the newest
-    /// stamp of each field wins. `from` names the carrier that read them from
-    /// its peer and the peer's watermark they reach; records that peer just
-    /// gave are not sent back to it unless something else here is unsent.
-    ///
-    /// Returns the records that could not be written here. With any, the
-    /// carrier in `from` keeps the watermark it held, so its next read brings
-    /// them again, and its `not_taken` says so; a read that takes everything
-    /// clears it.
     #[cfg(any(test, feature = "test-support"))]
     pub fn apply_plan_records(
         &self,
         repo: &str,
-        records: &[StampedRecord],
-        from: Option<(Carrier, i64)>,
+        records: &[PlanRecord],
+        from: Option<i64>,
         names: &MachineNames,
-    ) -> StoreResult<Vec<Skipped>> {
+    ) -> StoreResult<Vec<NotTakenRecord>> {
         self.apply_scoped_plan_records(repo, records, from, names, CarrierScope::Full)
     }
 
+    /// The hub orders incoming edits. A spoke keeps its unsent fields while
+    /// importing, except on the first read, when the hub’s whole copy stands.
     pub fn apply_scoped_plan_records(
         &self,
         repo: &str,
-        records: &[StampedRecord],
-        from: Option<(Carrier, i64)>,
+        records: &[PlanRecord],
+        from: Option<i64>,
         names: &MachineNames,
         scope: CarrierScope,
-    ) -> StoreResult<Vec<Skipped>> {
-        let eligible: Vec<_> = records
+    ) -> StoreResult<Vec<NotTakenRecord>> {
+        let (records, outside_scope): (Vec<_>, Vec<_>) = records
             .iter()
-            .filter(|record| scope.tables().contains(&record.table.as_str()))
             .cloned()
-            .collect();
-        let mut skipped = Vec::new();
-        for record in records {
-            if !planning_write::WORK_TABLES.contains(&record.table.as_str()) {
-                skipped.push(Skipped {
-                    id: record.id.clone(),
-                    reason: format!("unknown plan table {}", record.table),
-                });
-            }
-        }
-        let records = eligible.as_slice();
+            .partition(|record| scope.tables().contains(&table(record.kind)));
+        let outside_scope = outside_scope.into_iter().map(|record| NotTakenRecord {
+            kind: record.kind,
+            id: record.id,
+            reason: "this repository’s tracker owns that record".into(),
+        });
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let caught_up = match from {
-            Some((carrier, _)) => {
-                let held = carrier_in(&tx, repo, carrier)?.ok_or(StoreError::NotFound)?;
-                unsent_count(&tx, repo, held.sent_seq, scope)? == 0
+        let bootstrap = from.is_some()
+            && !carrier_in(&tx, repo)?
+                .ok_or(StoreError::NotFound)?
+                .bootstrapped;
+        if bootstrap {
+            tx.execute("DELETE FROM plan_unsent WHERE repo=?1", [repo])?;
+            tx.execute(
+                "INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
+                 SELECT repo,owner_table,owner_id,'' FROM plan_changes WHERE repo=?1
+                 AND owner_table IN (SELECT value FROM json_each(?2))",
+                params![repo, serde_json::to_string(scope.tables())?],
+            )?;
+        }
+        let arriving = new_comments(&tx, &records)?;
+        let (written, mut skipped) =
+            apply_each(&mut tx, repo, &records, from.is_some() && !bootstrap)?;
+        if from.is_none() {
+            skipped.extend(outside_scope);
+        }
+        if bootstrap {
+            let refused: BTreeSet<_> = skipped
+                .iter()
+                .map(|r| (table(r.kind), r.id.as_str()))
+                .collect();
+            let mut clear = tx.prepare_cached(
+                "DELETE FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3",
+            )?;
+            for record in &records {
+                let table = table(record.kind);
+                if !refused.contains(&(table, record.id.as_str())) {
+                    clear.execute(params![repo, table, record.id])?;
+                }
             }
-            None => false,
-        };
-        let arriving = new_comments(&tx, records)?;
-        let (written, refused) = apply_each(&mut tx, repo, records, names)?;
-        skipped.extend(refused);
+        }
         if scope == CarrierScope::Full {
             comments_arrived(&tx, &written, &arriving, names)?;
         }
-        if let Some((carrier, seen_seq)) = from {
-            if skipped.is_empty() {
-                tx.execute(
-                    "UPDATE plan_carriers SET seen_seq=?3 WHERE repo=?1 AND carrier=?2",
-                    params![repo, carrier.as_str(), seen_seq],
-                )?;
-            }
-            set_not_taken(&tx, repo, carrier, &skipped)?;
-            if caught_up {
-                tx.execute(
-                    "UPDATE plan_carriers SET sent_seq=
-                        (SELECT COALESCE(MAX(seq),0) FROM plan_changes WHERE repo=?1)
-                     WHERE repo=?1 AND carrier=?2 AND sent_seq<
-                        (SELECT COALESCE(MAX(seq),0) FROM plan_changes WHERE repo=?1)",
-                    params![repo, carrier.as_str()],
-                )?;
-            }
+        if let Some(seen_seq) = from {
+            tx.execute(
+                "UPDATE plan_carriers SET bootstrapped=1,seen_seq=CASE WHEN ?3 THEN ?2 ELSE seen_seq END
+                 WHERE repo=?1 AND carrier='hub'",
+                params![repo,seen_seq,skipped.is_empty()],
+            )?;
         }
         tx.commit()?;
         Ok(skipped)
     }
 }
 
+fn owner_belongs_elsewhere(
+    conn: &Connection,
+    repo: &str,
+    table: &str,
+    id: &str,
+) -> StoreResult<bool> {
+    Ok(owner_repo(conn, table, id)?.is_some_and(|held| held != repo))
+}
+
+fn validate_reference(conn: &Connection, repo: &str, field: &WorkValue) -> StoreResult<()> {
+    use WorkValue::*;
+    let (table, id) = match field {
+        WaveParent(Some(id)) | ProjectWave(id) => ("waves", id.as_str()),
+        TaskProject(Some(id)) => ("projects", id.as_str()),
+        TaskParent(Some(id)) | CommentTask(id) => ("tasks", id.as_str()),
+        MemoryOwner(WorkRef::Wave(id)) => ("waves", id.as_str()),
+        MemoryOwner(WorkRef::Project(id)) => ("projects", id.as_str()),
+        MemoryOwner(WorkRef::Task(id)) => ("tasks", id.as_str()),
+        MemoryOwner(WorkRef::Repository(id)) => ("repository_plans", id.as_str()),
+        _ => return Ok(()),
+    };
+    let elsewhere = if table == "repository_plans" {
+        !conn
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM repository_plans WHERE repo=?1 AND id=?2)",
+            )?
+            .query_row(params![repo, id], |row| row.get::<_, bool>(0))?
+    } else {
+        owner_belongs_elsewhere(conn, repo, table, id)?
+    };
+    if elsewhere {
+        return Err(StoreError::InvalidData(
+            "Work belongs to another repository".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn apply_records(
+    conn: &Connection,
+    repo: &str,
+    records: &[PlanRecord],
+    keep_unsent: bool,
+) -> StoreResult<Vec<WorkEdit>> {
+    let mut edits = Vec::new();
+    for record in records {
+        let table = table(record.kind);
+        if record.fields.is_empty() {
+            return Err(StoreError::InvalidData("empty plan record".into()));
+        }
+        let canonical = WorkEdit {
+            target: record.id.clone(),
+            change: record.fields[0].clone(),
+        }
+        .canonicalized()?;
+        if owner_belongs_elsewhere(conn, repo, table, &canonical.target)? {
+            return Err(StoreError::InvalidData(
+                "Work belongs to another repository".into(),
+            ));
+        }
+        let pending = if keep_unsent {
+            pending_fields(conn, repo, table, &canonical.target)?
+        } else {
+            BTreeSet::new()
+        };
+        let mut fields = BTreeSet::new();
+        for field in &record.fields {
+            if planning_write::table(field) != table || !fields.insert(field.field()) {
+                return Err(StoreError::InvalidData(
+                    "invalid or repeated plan field for record".into(),
+                ));
+            }
+            let mut edit = WorkEdit {
+                target: canonical.target.clone(),
+                change: field.clone(),
+            }
+            .canonicalized()?;
+            crate::work::edit::validate(&edit.change)?;
+            validate_reference(conn, repo, &edit.change)?;
+            if matches!(edit.change, WorkValue::MemoryOwner(WorkRef::Repository(_))) {
+                let owner = super::repositories::repository_id_in(conn, repo)?
+                    .ok_or(StoreError::NotFound)?;
+                edit.change = WorkValue::MemoryOwner(WorkRef::Repository(owner));
+            }
+            if !pending.contains("") && !pending.contains(field.field()) {
+                edits.push(edit);
+            }
+        }
+    }
+    planning_write::create(conn, repo, &edits, planning_write::WriteOrigin::Hub)?;
+    Ok(edits)
+}
+
 /// Why `record` could not be written here. A Wave whose name an active Wave
-/// here holds names the Machine it came from and the command that lets both
-/// arrive; anything else gives the store's reason.
+/// here holds includes the command that lets both arrive.
 fn why_not_taken(
     conn: &Connection,
     repo: &str,
-    record: &StampedRecord,
+    record: &PlanRecord,
     error: &StoreError,
-    names: &MachineNames,
 ) -> StoreResult<String> {
-    let named = record.fields.iter().find_map(|field| match &field.value {
-        WorkValue::WaveName(name) => Some((name, &field.machine)),
+    let named = record.fields.iter().find_map(|field| match field {
+        WorkValue::WaveName(name) => Some(name),
         _ => None,
     });
-    if let Some((name, machine)) = named {
+    if let Some(name) = named {
         let held: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM waves
              WHERE repo=?1 AND name=?2 AND id<>?3 AND retired_at IS NULL)",
@@ -613,25 +717,15 @@ fn why_not_taken(
             |row| row.get(0),
         )?;
         if held {
-            let from = names
-                .iter()
-                .find(|(id, _)| id.as_str() == machine)
-                .map_or(machine, |(_, name)| name);
             return Ok(format!(
-                "wave {name} from {from} has the name of a Wave here; \
+                "wave {name} has the name of a Wave here; \
                  `lf wave rename {name} <new name>` on either Machine lets both arrive"
             ));
         }
     }
-    let kind = match record.table.as_str() {
-        "waves" => "wave",
-        "projects" => "project",
-        "tasks" => "task",
-        _ => "comment",
-    };
     Ok(format!(
-        "{kind} {} could not be written here: {error}",
-        record.id
+        "{:?} {} could not be written here: {error}",
+        record.kind, record.id
     ))
 }
 
@@ -639,10 +733,10 @@ fn why_not_taken(
 /// name another Wave already holds, a comment whose Task is missing), take
 /// them a record at a time, parents first, skip and log what fails, so the
 /// rest of the plan still arrives. Apply a Wave with its incoming Project records.
-fn waves_before_children(records: &[StampedRecord]) -> Vec<&StampedRecord> {
+fn waves_before_children(records: &[PlanRecord]) -> Vec<&PlanRecord> {
     let waves: BTreeMap<_, _> = records
         .iter()
-        .filter(|record| record.table == "waves")
+        .filter(|record| record.kind == Wave)
         .map(|record| (record.id.as_str(), record))
         .collect();
     let mut seen = BTreeSet::new();
@@ -652,7 +746,7 @@ fn waves_before_children(records: &[StampedRecord]) -> Vec<&StampedRecord> {
         let mut ancestors = Vec::new();
         while let Some(record) = current.filter(|record| seen.insert(record.id.as_str())) {
             ancestors.push(record);
-            current = record.fields.iter().find_map(|field| match &field.value {
+            current = record.fields.iter().find_map(|field| match field {
                 WorkValue::WaveParent(Some(parent)) => waves.get(parent.as_str()).copied(),
                 _ => None,
             });
@@ -665,34 +759,34 @@ fn waves_before_children(records: &[StampedRecord]) -> Vec<&StampedRecord> {
 fn apply_each(
     tx: &mut rusqlite::Transaction<'_>,
     repo: &str,
-    records: &[StampedRecord],
-    names: &MachineNames,
-) -> StoreResult<(Vec<WorkEdit>, Vec<Skipped>)> {
+    records: &[PlanRecord],
+    keep_unsent: bool,
+) -> StoreResult<(Vec<WorkEdit>, Vec<NotTakenRecord>)> {
     let together = tx.savepoint()?;
-    if let Ok(written) = planning_write::apply(&together, repo, records) {
+    if let Ok(written) = apply_records(&together, repo, records, keep_unsent) {
         together.commit()?;
         return Ok((written, Vec::new()));
     }
     drop(together);
-    let wave_of = |record: &StampedRecord| {
-        record.fields.iter().find_map(|field| match &field.value {
+    let wave_of = |record: &PlanRecord| {
+        record.fields.iter().find_map(|field| match field {
             WorkValue::ProjectWave(wave) => Some(wave.clone()),
             _ => None,
         })
     };
     let arriving_waves = records
         .iter()
-        .filter(|record| record.table == "waves")
+        .filter(|record| record.kind == Wave)
         .map(|record| record.id.as_str())
         .collect::<BTreeSet<_>>();
-    let mut units = Vec::<Vec<StampedRecord>>::new();
+    let mut units = Vec::<Vec<PlanRecord>>::new();
     for table in planning_write::WORK_TABLES {
         let ordered = if table == "waves" {
             waves_before_children(records)
         } else {
             records
                 .iter()
-                .filter(|record| record.table == table)
+                .filter(|record| record.kind == kind(table))
                 .collect()
         };
         for record in ordered {
@@ -700,7 +794,7 @@ fn apply_each(
                 "waves" => units.push(
                     std::iter::once(record)
                         .chain(records.iter().filter(|project| {
-                            project.table == "projects"
+                            project.kind == Project
                                 && wave_of(project).as_deref() == Some(record.id.as_str())
                         }))
                         .cloned()
@@ -716,7 +810,7 @@ fn apply_each(
     let (mut written, mut skipped) = (Vec::new(), Vec::new());
     for unit in units {
         let one = tx.savepoint()?;
-        match planning_write::apply(&one, repo, &unit) {
+        match apply_records(&one, repo, &unit, keep_unsent) {
             Ok(edits) => {
                 one.commit()?;
                 written.extend(edits);
@@ -724,8 +818,9 @@ fn apply_each(
             Err(error) => {
                 drop(one);
                 tracing::warn!(id = %unit[0].id, %error, "skipped a plan record that cannot be written here");
-                let reason = why_not_taken(tx, repo, &unit[0], &error, names)?;
-                skipped.extend(unit.into_iter().map(|record| Skipped {
+                let reason = why_not_taken(tx, repo, &unit[0], &error)?;
+                skipped.extend(unit.into_iter().map(|record| NotTakenRecord {
+                    kind: record.kind,
                     id: record.id,
                     reason: reason.clone(),
                 }));
@@ -736,14 +831,12 @@ fn apply_each(
 }
 
 /// The comments in `records` this Machine does not have yet.
-fn new_comments(conn: &Connection, records: &[StampedRecord]) -> StoreResult<BTreeSet<String>> {
+fn new_comments(conn: &Connection, records: &[PlanRecord]) -> StoreResult<BTreeSet<String>> {
     let mut exists =
         conn.prepare_cached("SELECT EXISTS(SELECT 1 FROM task_comments WHERE id=?1)")?;
     let mut new = BTreeSet::new();
     for record in records {
-        if record.table == "task_comments"
-            && !exists.query_row([&record.id], |row| row.get::<_, bool>(0))?
-        {
+        if record.kind == Comment && !exists.query_row([&record.id], |row| row.get::<_, bool>(0))? {
             new.insert(record.id.clone());
         }
     }
@@ -803,8 +896,8 @@ fn comments_arrived(
 
 #[cfg(test)]
 mod tests {
-    use super::Carrier;
-    use crate::sqlite::planning_write::{self, CLOCK_MS};
+    use crate::sqlite::planning_write;
+    use crate::sqlite::task_ownership::CLOCK_MS;
     use crate::sqlite::SqliteStore;
     use crate::work::edit::WorkEdit;
     use crate::work::task::{NewTask, TaskUpdate};
@@ -832,7 +925,7 @@ mod tests {
 
     fn unsent(store: &SqliteStore) -> usize {
         store
-            .plan_unsent(REPO, Carrier::Hub, super::CarrierScope::Full, 0)
+            .plan_unsent(REPO, super::CarrierScope::Full, 0)
             .unwrap()
             .count
     }
@@ -1030,7 +1123,7 @@ mod tests {
     }
 
     #[test]
-    fn the_later_edit_wins_on_both_machines_whichever_arrives_first() {
+    fn the_edit_reaching_the_hub_last_wins_on_both_machines() {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         at(1_000);
@@ -1043,8 +1136,8 @@ mod tests {
         at(3_000);
         retitle(&hub, &task, "later");
         exchange(&laptop, &hub);
-        assert_eq!(title(&laptop, &task), "later");
-        assert_eq!(title(&hub, &task), "later");
+        assert_eq!(title(&laptop, &task), "offline");
+        assert_eq!(title(&hub, &task), "offline");
 
         // The laptop's edit is later, and the hub already holds its own.
         at(4_000);
@@ -1092,28 +1185,147 @@ mod tests {
     }
 
     #[test]
-    fn an_arrival_that_changes_nothing_ends_the_exchange() {
+    fn a_lost_acknowledgement_leaves_a_retry_that_does_not_advance_the_hub() {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let (_, task) = task(&laptop, "once");
         exchange(&laptop, &hub);
-        exchange(&laptop, &hub);
-        let (revisions, cursor) = (
-            hub.revisions().unwrap(),
-            hub.plan_records_since(REPO, 0, usize::MAX).unwrap().seq,
-        );
-        // A reply lost after the hub wrote it: the record goes again.
-        let again = laptop.plan_records_since(REPO, 0, usize::MAX).unwrap();
-        assert!(again
-            .records
-            .iter()
-            .any(|record| record.id == task.as_str()));
-        hub.apply_plan_records(REPO, &again.records, None, &Default::default())
+        retitle(&laptop, &task, "send twice");
+        let (sent, _) = laptop
+            .pending_plan_records(REPO, None, usize::MAX, super::CarrierScope::Full)
             .unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            sent[0].fields,
+            [WorkValue::TaskTitle(Some("send twice".into()))]
+        );
+        let apply = || {
+            assert!(hub
+                .apply_plan_records(REPO, &sent, None, &Default::default())
+                .unwrap()
+                .is_empty());
+        };
+        apply();
+        assert_eq!(unsent(&laptop), 1);
+        let revisions = hub.revisions().unwrap();
+        let cursor = hub.plan_records_since(REPO, 0, usize::MAX).unwrap().seq;
+        apply();
         assert_eq!(hub.revisions().unwrap(), revisions);
-        let after = hub.plan_records_since(REPO, cursor, usize::MAX).unwrap();
-        assert!(after.records.is_empty());
+        assert!(hub
+            .plan_records_since(REPO, cursor, usize::MAX)
+            .unwrap()
+            .records
+            .is_empty());
+        laptop.acknowledge_plan_records(REPO, &sent, &[]).unwrap();
         assert_eq!(unsent(&laptop), 0);
+    }
+
+    #[test]
+    fn the_hub_keeps_disjoint_edits_and_acknowledges_only_the_value_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (_, task) = task(&laptop, "initial");
+        exchange(&laptop, &hub);
+        let revision = hub.task(&task).unwrap().unwrap().revision;
+        hub.edit_task(
+            &task,
+            revision,
+            &TaskUpdate {
+                description: Some("from the hub".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        retitle(&laptop, &task, "in flight");
+        let (sent, _) = laptop
+            .pending_plan_records(REPO, None, usize::MAX, super::CarrierScope::Full)
+            .unwrap();
+        assert!(hub
+            .apply_plan_records(REPO, &sent, None, &Default::default())
+            .unwrap()
+            .is_empty());
+        retitle(&laptop, &task, "edited again");
+        laptop.acknowledge_plan_records(REPO, &sent, &[]).unwrap();
+        assert_eq!(unsent(&laptop), 1);
+        let seen = laptop
+            .plan_carrier(REPO)
+            .unwrap()
+            .unwrap()
+            .seen_seq
+            .unwrap();
+        let page = hub.plan_records_since(REPO, seen, usize::MAX).unwrap();
+        laptop
+            .apply_plan_records(REPO, &page.records, Some(page.seq), &Default::default())
+            .unwrap();
+        assert_eq!(title(&laptop, &task), "edited again");
+        exchange(&laptop, &hub);
+        for store in [&laptop, &hub] {
+            let held = store.task(&task).unwrap().unwrap();
+            assert_eq!(held.title, "edited again");
+            assert_eq!(held.description, "from the hub");
+        }
+        assert_eq!(unsent(&laptop), 0);
+    }
+
+    #[test]
+    fn repository_memory_accepts_a_local_locator_and_rejects_foreign_owners() {
+        use loopflow_model::durable::{MemoryId, RepositoryId, WorkRef};
+        use loopflow_model::plan::{PlanRecord, PlanRecordKind};
+        let dir = tempfile::tempdir().unwrap();
+        let store = machine(&dir, "hub");
+        let alternate = RepositoryId::new();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO repository_plans(repo,id,selected) VALUES(?1,?2,0)",
+                rusqlite::params![REPO, alternate.as_str()],
+            )
+            .unwrap();
+        let foreign = crate::test_fixture::repository(&store, "/foreign");
+        let foreign_wave = Wave::new(WaveId::new(), "foreign".into(), "/foreign".into());
+        crate::test_fixture::wave(&store, &foreign_wave);
+        let record = |owner| PlanRecord {
+            kind: PlanRecordKind::Memory,
+            id: MemoryId::new().to_string(),
+            fields: vec![
+                WorkValue::MemoryOwner(owner),
+                WorkValue::MemoryText("A note".into()),
+                WorkValue::MemorySource("cli".into()),
+                WorkValue::MemoryCreatedAt(123),
+            ],
+        };
+        for owner in [
+            WorkRef::Repository(foreign),
+            WorkRef::Wave(foreign_wave.id().clone()),
+        ] {
+            let rejected = store
+                .apply_plan_records(REPO, &[record(owner)], None, &Default::default())
+                .unwrap();
+            assert_eq!(rejected.len(), 1);
+            assert!(
+                rejected[0].reason.contains("another repository"),
+                "{rejected:?}"
+            );
+        }
+        let record = record(WorkRef::Repository(alternate));
+        assert!(store
+            .apply_plan_records(REPO, &[record.clone()], None, &Default::default())
+            .unwrap()
+            .is_empty());
+        let page = store.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        let saved = page.records.iter().find(|r| r.id == record.id).unwrap();
+        assert!(saved
+            .fields
+            .contains(&WorkValue::MemoryOwner(WorkRef::Repository(
+                store.repository_id(REPO).unwrap().unwrap()
+            ))));
+        let rev = store.revisions().unwrap();
+        store
+            .apply_plan_records(REPO, &[record], None, &Default::default())
+            .unwrap();
+        assert_eq!(store.revisions().unwrap(), rev);
     }
 
     #[test]
@@ -1161,7 +1373,7 @@ mod tests {
             })
             .unwrap();
         let not_taken = |store: &SqliteStore| {
-            let held = store.plan_carrier(REPO, Carrier::Hub).unwrap().unwrap();
+            let held = store.plan_carrier(REPO).unwrap().unwrap();
             (held.not_taken, held.seen_seq)
         };
         exchange(&laptop, &hub);
@@ -1172,9 +1384,9 @@ mod tests {
         // hub is read from the same place next time.
         let (held, seen) = not_taken(&laptop);
         let held = held.unwrap();
-        assert_eq!(held.count, 3);
+        assert_eq!(held.count, 6);
         assert!(
-            held.reason.starts_with("wave plan from ")
+            held.reason.starts_with("wave plan ")
                 && held.reason.contains("`lf wave rename plan <new name>`"),
             "{held}"
         );
@@ -1194,47 +1406,5 @@ mod tests {
         assert!(seen.is_some());
         // The hub took the laptop's Wave with its new name.
         assert_eq!(title(&hub, &mine), "in the laptop's plan");
-    }
-
-    #[test]
-    fn a_record_travels_as_json_and_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let laptop = machine(&dir, "laptop");
-        at(1_000);
-        task(&laptop, "wire");
-        let page = laptop.plan_records_since(REPO, 0, usize::MAX).unwrap();
-        let wire = serde_json::to_string(&page.records).unwrap();
-        assert!(
-            wire.contains(r#"{"field":"task_title","value":"wire","at":10"#),
-            "{wire}"
-        );
-        let back: Vec<crate::work::edit::StampedRecord> = serde_json::from_str(&wire).unwrap();
-        assert_eq!(back, page.records);
-    }
-
-    #[test]
-    fn plan_read_marks_seen_seq_once_and_resets_when_the_peer_changes() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = machine(&dir, "laptop");
-        let initial = store.select_carrier(REPO, Carrier::Git, "origin").unwrap();
-        assert!(!initial.has_read());
-        assert_eq!(initial.seen_seq, None);
-
-        store.plan_read(REPO, Carrier::Git).unwrap();
-        let marked = store.plan_carrier(REPO, Carrier::Git).unwrap().unwrap();
-        assert!(marked.has_read());
-        assert_eq!(marked.seen_seq, Some(0));
-
-        // A second mark on an already-read carrier is a no-op and advances no revision.
-        let revisions = store.revisions().unwrap();
-        store.plan_read(REPO, Carrier::Git).unwrap();
-        assert_eq!(store.revisions().unwrap(), revisions);
-
-        // Switching the peer resets the read mark so the new peer is read once.
-        let switched = store
-            .select_carrier(REPO, Carrier::Git, "upstream")
-            .unwrap();
-        assert!(!switched.has_read());
-        assert_eq!(switched.seen_seq, None);
     }
 }

@@ -142,9 +142,6 @@ struct WorkMemoryView: View {
             if let error = value.planError {
                 FailureLine("Memory delivery status did not load.", machine: error)
             }
-            if let git = value.plan?.git, needsAttention(git.standing) {
-                carrierStatus(git.standing, name: "Git \(git.remote)")
-            }
             if let hub = value.plan?.hub, needsAttention(hub.standing) {
                 carrierStatus(hub.standing, name: "Hub \(hub.machine)")
             }
@@ -163,14 +160,13 @@ struct WorkMemoryView: View {
     }
 
     private func sharing(_ plan: PlanCarriers?) -> String {
-        let destinations = [plan?.git.map { "Git \($0.remote)" }, plan?.hub.map { "hub \($0.machine)" }].compactMap { $0 }
+        if let hub = plan?.hub {
+            return "Notes travel through hub \(hub.machine) and enter descendant agents’ prompts."
+        }
         if plan == nil {
-            return "Notes travel through the repository’s Git remote and hub when configured, and enter descendant agents’ prompts."
+            return "Notes travel through the configured hub and enter descendant agents’ prompts."
         }
-        if destinations.isEmpty {
-            return "Notes stay on this Machine and enter descendant agents’ prompts."
-        }
-        return "Notes travel through \(destinations.joined(separator: " and ")) and enter descendant agents’ prompts."
+        return "Notes stay on this Machine and enter descendant agents’ prompts."
     }
 
     private func editor(_ editing: Binding<Draft>, plan: PlanCarriers?) -> some View {

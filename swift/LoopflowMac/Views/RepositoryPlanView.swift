@@ -1,8 +1,7 @@
 import Loopflow
 import SwiftUI
 
-/// How the repository's plan travels, as `lf repo tracker` prints it: a line
-/// for Git and one for the hub, each with the records it has yet to take.
+/// The repository's tracker and its hub's pending records.
 struct RepositoryPlanView: View {
     let reading: Reading<RepositoryPlan>
 
@@ -13,9 +12,7 @@ struct RepositoryPlanView: View {
             if let plan = reading.value {
                 Text(plan.line)
                 if plan.tracker != nil, let carriers = plan.plan { Text(carriers.line) }
-                if let git = plan.plan?.git { standing(git.standing) }
                 if let hub = plan.plan?.hub {
-                    Text(hub.line)
                     standing(hub.standing)
                 }
             } else if reading.isLoading {

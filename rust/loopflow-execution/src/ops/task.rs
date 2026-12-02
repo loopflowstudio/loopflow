@@ -3282,8 +3282,8 @@ pub fn prepare_conversation_beside(task: &Task) {
 
 /// `lf task sync`: exchange the Task with its tracker now. Linear and Asana
 /// look for every sent action and resend what the tracker lacks; without a
-/// tracker, the repository's plan is exchanged with its hub and its remote, so
-/// a Task another Machine made is found there. An `answer` first
+/// tracker, the repository's plan is exchanged with its hub so a Task another
+/// Machine made can be found there. An `answer` first
 /// settles every value the Task lost; `lf repo tracker answer` settles one.
 pub fn task_sync(repo: &Path, issue: &str, answer: Option<LostAnswer>) -> OpsResult<String> {
     block_on_task(async {
@@ -3377,35 +3377,22 @@ async fn synced(store: &Store, task: &loopflow_storage::work::task::TaskId) -> O
     })
 }
 
-/// What `lf task sync` prints without a tracker: what each carrier has yet
-/// to take of the repository's plan.
+/// What the hub has yet to take of the repository’s plan.
 fn carriers_synced(store: &Store, repo: &str, task: &Task) -> OpsResult<String> {
-    use loopflow_storage::sqlite::plan_carriers::Carrier;
-    let mut unsent = Vec::new();
-    for carrier in [Carrier::Git, Carrier::Hub] {
-        let Some(held) = store
-            .sqlite
-            .plan_carrier(repo, carrier)
-            .map_err(task_error)?
-        else {
-            continue;
-        };
-        let count = store
-            .sqlite
-            .plan_unsent(repo, carrier, held.scope, 0)
-            .map_err(task_error)?
-            .count;
-        if count > 0 {
-            unsent.push(match carrier {
-                Carrier::Git => format!("Git {}, {count} unsent", held.peer),
-                Carrier::Hub => format!("hub, {count} unsent"),
-            });
+    let count = match store.sqlite.plan_carrier(repo).map_err(task_error)? {
+        Some(held) => {
+            store
+                .sqlite
+                .plan_unsent(repo, held.scope, 0)
+                .map_err(task_error)?
+                .count
         }
-    }
-    Ok(if unsent.is_empty() {
+        None => 0,
+    };
+    Ok(if count == 0 {
         format!("{}: nothing unsent", task.identifier)
     } else {
-        format!("{}: {}", task.identifier, unsent.join("; "))
+        format!("{}: hub, {count} unsent", task.identifier)
     })
 }
 

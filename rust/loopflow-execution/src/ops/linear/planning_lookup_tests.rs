@@ -1387,38 +1387,3 @@ async fn refresh_reads_ownership_without_reconstructing_tracker_content() {
         })
         .await;
 }
-
-#[tokio::test]
-async fn missing_task_with_an_unavailable_git_carrier_does_not_query_linear() {
-    let _lock = crate::journal::test_env_lock();
-    let _restore = PlanningEnvironment::isolate();
-    let fixture = Fixture::new().await;
-    std::env::set_var("LF_HOME", fixture.directory.path());
-    let (repo, _) = fixture.planning_repo().await;
-    std::fs::remove_file(repo.join(".lf/config.yaml")).unwrap();
-    crate::git::git_stdout(
-        &repo,
-        &["remote", "set-url", "origin", "./missing-fixture.git"],
-    )
-    .unwrap();
-    LINEAR_TEST_CONTEXT
-        .scope(fixture.context("http://127.0.0.1:1"), async {
-            let error = crate::ops::task::resolve_saved_task(&repo, None, "FIX-404")
-                .await
-                .err()
-                .unwrap();
-            assert_eq!(error.to_string(), "Task \"FIX-404\" not found");
-            let carrier = fixture
-                .store
-                .sqlite
-                .plan_carrier(
-                    repo.to_str().unwrap(),
-                    loopflow_storage::sqlite::plan_carriers::Carrier::Git,
-                )
-                .unwrap()
-                .unwrap();
-            assert!(carrier.error.is_some());
-            assert!(fixture.store.list_tasks(None).await.unwrap().is_empty());
-        })
-        .await;
-}

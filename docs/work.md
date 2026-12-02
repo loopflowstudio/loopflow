@@ -469,13 +469,13 @@ They drain automatically from the Machine server once the hub answers again.
   repository backs off.
 - **Wave name collision:** `lf wave create` saves locally without reading the
   hub first. If two Machines created a Wave with the same name before syncing,
-  the hub skips the colliding Wave (and its Project and Tasks) and
-  `lf repo tracker` shows what is waiting:
+  each Machine skips the other’s colliding Wave and dependent records.
+  `lf repo tracker` counts the records waiting in both directions:
 
   ```text
   $ lf repo tracker
-  Hub mini, 3 not taken.
-    wave design from mini has the name of a Wave here; `lf wave rename design <new name>` on either Machine lets both arrive
+  Hub mini, 6 not taken.
+    wave design has the name of a Wave here; `lf wave rename design <new name>` on either Machine lets both arrive
   ```
 
   ```bash

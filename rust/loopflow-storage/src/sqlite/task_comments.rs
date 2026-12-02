@@ -269,8 +269,11 @@ impl SqliteStore {
                 "SELECT tracker FROM tracker_actions
              WHERE task_id=?1 AND subject=?2 AND kind='comment' AND phase='confirmed'
              UNION ALL
-             SELECT c.carrier FROM plan_changes p JOIN plan_carriers c ON c.repo=p.repo
-             WHERE p.owner_table='task_comments' AND p.owner_id=?2 AND c.sent_seq>=p.seq
+             SELECT 'hub' FROM plan_changes p JOIN plan_carriers c ON c.repo=p.repo
+             WHERE p.owner_table='task_comments' AND p.owner_id=?2
+               AND c.carrier='hub' AND c.scope='full' AND c.bootstrapped=1
+               AND NOT EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=p.repo
+                     AND u.owner_table=p.owner_table AND u.owner_id=p.owner_id)
              LIMIT 1",
                 params![task.as_str(), comment],
                 |row| row.get(0),

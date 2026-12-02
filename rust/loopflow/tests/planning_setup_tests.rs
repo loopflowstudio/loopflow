@@ -49,7 +49,6 @@ fn initialize(home: &Path) {
 #[test]
 fn without_a_tracker_the_plan_is_on_this_machine() {
     let repo = TestRepo::new();
-    loopflow_execution::git::git_stdout(repo.path(), &["remote", "remove", "origin"]).unwrap();
     let home = tempfile::tempdir().unwrap();
     initialize(home.path());
     // `provider: git` is the released shape; it reads as no tracker.
@@ -66,7 +65,7 @@ fn without_a_tracker_the_plan_is_on_this_machine() {
         assert_eq!(status["tracker"], Value::Null, "{config:?}");
         assert_eq!(
             status["plan"],
-            serde_json::json!({ "git": null, "hub": null }),
+            serde_json::json!({ "hub": null }),
             "{config:?}"
         );
         assert_eq!(
@@ -90,7 +89,7 @@ fn a_linear_repository_reports_its_tracker_and_memory_carrier() {
     let status: Value =
         serde_json::from_str(&run(repo.path(), home.path(), &["status", "--json"])).unwrap();
     assert_eq!(status["tracker"], "linear");
-    assert_eq!(status["plan"]["git"]["remote"], "origin");
+    assert_eq!(status["plan"], serde_json::json!({ "hub": null }));
     for retired in ["connect", "use", "select", "associate", "key", "journal"] {
         assert!(!invoke(repo.path(), home.path(), &[retired])
             .status

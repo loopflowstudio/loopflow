@@ -2384,21 +2384,18 @@ async fn served(
             })
             .await
         }
-        Operation::Server(ServerOperation::PlanApply {
-            repository,
-            records,
-        }) => {
+        Operation::Server(ServerOperation::PlanApply(request)) => {
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(
-                    loopflow_execution::ops::plan_hub::apply_here(store, &repository, &records)?,
+                    loopflow_execution::ops::plan_hub::apply_here(store, &request)?,
                 )?)
             })
             .await
         }
-        Operation::Server(ServerOperation::PlanChanges { repository, since }) => {
+        Operation::Server(ServerOperation::PlanChanges(request)) => {
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(
-                    loopflow_execution::ops::plan_hub::changes_here(store, &repository, since)?,
+                    loopflow_execution::ops::plan_hub::changes_here(store, &request)?,
                 )?)
             })
             .await

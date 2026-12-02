@@ -670,16 +670,27 @@ pub(super) fn claim_in(
     .map(Some)
 }
 
-/// The order an entry written here carries to every Machine: this Machine's
-/// plan clock, and after every entry it holds for the Task, whatever their
-/// writers' clocks said.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static CLOCK_MS: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+fn wall_clock_ms() -> i64 {
+    #[cfg(test)]
+    if let Some(at) = CLOCK_MS.with(std::cell::Cell::get) {
+        return at;
+    }
+    (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
+}
+
+/// Claims use the wall clock and sort after every entry known for the Task.
 fn next_order_in(conn: &Connection, task: &TaskId) -> StoreResult<i64> {
     let latest: i64 = conn.query_row(
         "SELECT COALESCE(max(ordered_at)+1,0) FROM task_ownership WHERE task_id=?1",
         [task.as_str()],
         |row| row.get(0),
     )?;
-    Ok(super::planning_write::next_at(conn)?.max(latest))
+    Ok(wall_clock_ms().max(latest))
 }
 
 /// The tracker's order for an entry its comment carries: the comment's time.

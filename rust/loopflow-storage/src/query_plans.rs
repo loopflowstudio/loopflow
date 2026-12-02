@@ -627,7 +627,7 @@ mod tests {
     }
 
     #[test]
-    fn local_planning_writes_take_the_clock_by_index() {
+    fn local_planning_writes_read_the_task_by_index() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repo = store.home_dir().unwrap();
@@ -667,13 +667,17 @@ mod tests {
     }
 
     #[test]
-    fn stamps_and_unsent_records_are_read_by_index() {
+    fn hub_changes_and_unsent_fields_are_read_by_index() {
         let (_home, store, _task) = crate::test_fixture::store_with_task();
         let conn = store.conn.lock().unwrap();
         for (sql, index) in [
-            ("SELECT COALESCE(MAX(at),0) FROM plan_stamps", "plan_stamps_at"),
             (
-                "SELECT field,at,machine_id FROM plan_stamps WHERE owner_id='t'",
+                "SELECT field FROM plan_unsent WHERE repo='r' AND owner_table='tasks' AND owner_id='t'",
+                "PRIMARY KEY",
+            ),
+            (
+                "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo='r'
+                   AND (owner_table,owner_id)>('tasks','t') ORDER BY owner_table,owner_id",
                 "PRIMARY KEY",
             ),
             (

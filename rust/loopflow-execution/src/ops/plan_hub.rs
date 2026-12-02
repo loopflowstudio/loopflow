@@ -1,17 +1,20 @@
-//! The hub: one reachable Machine that a plan without Linear or Asana is
-//! exchanged with live. It carries stamped records and decides nothing; this
-//! is which Machine it is, one exchange with it, and its answers.
+//! The hub’s versioned plan operations and the spoke’s exchange over SSH.
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{anyhow, Context, Result};
 
+use crate::engine::{Error, ErrorCode};
 use crate::machine::client::Connection;
-use crate::machine::wire::{PlanApplied, PlanChanges, Secrets, Selection, Sender, ServerOperation};
+use crate::machine::wire::{Secrets, Selection, Sender, ServerOperation};
 use loopflow_model::durable::{Machine, RepositoryId};
-use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken, PlanCarrier};
+use loopflow_model::plan::{
+    NotTakenRecord, PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
+    PLAN_PROTOCOL_VERSION,
+};
+use loopflow_storage::sqlite::plan_carriers::{NotTaken, PlanCarrier};
 use loopflow_storage::sqlite::SqliteStore;
-use loopflow_storage::work::edit::StampedRecord;
 
 /// About half a control message, so one request or answer never needs a
 /// ticketed connection.
@@ -33,7 +36,7 @@ pub fn hub(store: &SqliteStore) -> Result<Option<Machine>> {
 }
 
 /// `lf machine hub <machine>` and `--clear` (`None`). The plan stays on this
-/// Machine either way; a new hub is sent all of it once.
+/// Machine either way.
 pub fn set_hub(
     store: &SqliteStore,
     hub: Option<&loopflow_model::durable::MachineId>,
@@ -44,7 +47,7 @@ pub fn set_hub(
         hub.map(|id| id.as_str().into()),
     )?;
     if hub.is_none() {
-        store.forget_carrier(Carrier::Hub)?;
+        store.forget_carrier()?;
     }
     Ok(())
 }
@@ -70,32 +73,88 @@ pub(super) enum Why {
     Save(Instant),
 }
 
-/// Send this Machine's hub, when it has one, the records of `repo` it has not
-/// taken, then take in what changed there. Either order gives the same plan.
-/// One with an end waits for an exchange already running and for the hub's
-/// answers only until then. The outcome is recorded for `lf repo tracker`.
-/// What the hub gave and this Machine could not write is the error, and the
-/// next exchange reads the hub from the same place.
+/// A transport for the plan protocol. The exchange owns the local cursor and outbox.
+pub trait PlanCarrierClient {
+    fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse>;
+    fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse>;
+}
+
+#[derive(Debug)]
+pub struct SshPlanCarrier {
+    connection: Connection,
+    until: Option<Instant>,
+}
+
+impl PlanCarrierClient for SshPlanCarrier {
+    fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse> {
+        self.request(ServerOperation::PlanApply(request))
+    }
+
+    fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse> {
+        self.request(ServerOperation::PlanChanges(request))
+    }
+}
+
+impl SshPlanCarrier {
+    pub fn open(
+        store: &SqliteStore,
+        repo: &str,
+        hub: &Machine,
+        repository: &RepositoryId,
+        until: Option<Instant>,
+    ) -> Result<Self> {
+        let connection = open(store, repo, hub, repository, until)?;
+        if connection.welcome().server_revision < 12 {
+            return Err(Error::new(
+                ErrorCode::Incompatible,
+                "the hub predates the versioned plan protocol; upgrade the hub",
+            )
+            .into());
+        }
+        Ok(Self { connection, until })
+    }
+
+    fn request<T: serde::de::DeserializeOwned>(&mut self, operation: ServerOperation) -> Result<T> {
+        let answer = self.connection.request_until(operation, self.until)?.result;
+        let version = serde_json::from_value(answer["protocol_version"].clone()).map_err(|_| {
+            Error::new(
+                ErrorCode::Incompatible,
+                "the hub did not answer with a plan protocol version; upgrade the hub",
+            )
+        })?;
+        require_version(version, PLAN_PROTOCOL_VERSION)?;
+        Ok(serde_json::from_value(answer)?)
+    }
+}
+
+fn require_version(hub: u32, client: u32) -> Result<()> {
+    if hub == client {
+        return Ok(());
+    }
+    let upgrade = if hub < client {
+        "upgrade the hub"
+    } else {
+        "upgrade this Machine"
+    };
+    Err(Error::new(
+        ErrorCode::Incompatible,
+        format!("hub speaks plan protocol v{hub}, client speaks v{client}; {upgrade}",),
+    )
+    .into())
+}
+
 pub(super) fn exchange(store: &SqliteStore, repo: &str, why: Why) -> Result<()> {
     exchange_with(store, repo, why, |hub, repository, until| {
-        let mut connection = open(store, repo, hub, repository, until)?;
-        Ok(move |operation| {
-            connection
-                .request_until(operation, until)
-                .map(|answer| answer.result)
-        })
+        SshPlanCarrier::open(store, repo, hub, repository, until)
     })
 }
 
-fn exchange_with<F>(
+fn exchange_with<C: PlanCarrierClient>(
     store: &SqliteStore,
     repo: &str,
     why: Why,
-    connect: impl FnOnce(&Machine, &RepositoryId, Option<Instant>) -> Result<F>,
-) -> Result<()>
-where
-    F: FnMut(ServerOperation) -> Result<serde_json::Value>,
-{
+    connect: impl FnOnce(&Machine, &RepositoryId, Option<Instant>) -> Result<C>,
+) -> Result<()> {
     let Some(hub) = hub(store)? else {
         return Ok(());
     };
@@ -107,49 +166,78 @@ where
         Why::Read(until) | Why::Save(until) => Some(until),
     };
     let _turn = super::plan_carriers::lock(store, "plan-hub", &repository, until)?;
-    let held = store.select_scoped_carrier(
-        repo,
-        Carrier::Hub,
-        hub.id.as_str(),
-        super::plan_carriers::scope(repo),
-    )?;
+    let held =
+        store.select_scoped_carrier(repo, hub.id.as_str(), super::plan_carriers::scope(repo))?;
     if matches!(why, Why::Save(_))
         && held.has_read()
-        && store.plan_unsent(repo, Carrier::Hub, held.scope, 0)?.count == 0
+        && store.plan_unsent(repo, held.scope, 0)?.count == 0
     {
         return Ok(());
     }
     let result = (|| {
-        let mut call = connect(&hub, &repository, until)?;
-        send(store, &mut call, repo, &repository, &held)?;
-        let mut since = held.seen_seq;
-        let mut records = Vec::new();
-        loop {
-            let page: PlanChanges = request(
-                &mut call,
-                ServerOperation::PlanChanges {
-                    repository: repository.clone(),
-                    since,
-                },
-            )?;
-            records.extend(page.records);
-            since = Some(page.seq);
-            if !page.more {
-                break;
+        let mut client = connect(&hub, &repository, until)?;
+        if !held.bootstrapped {
+            // Establish the hub’s copy before offering any local records.
+            pull(store, &mut client, repo, &repository, &held)?;
+        }
+        let mut skipped = send(store, &mut client, repo, &repository, &held)?;
+        let held = store
+            .plan_carrier(repo)?
+            .ok_or_else(|| anyhow!("the hub changed during the exchange"))?;
+        skipped.extend(pull(store, &mut client, repo, &repository, &held)?);
+        Ok::<_, anyhow::Error>(skipped)
+    })();
+    match result {
+        Ok(skipped) => {
+            store.record_carrier_exchange(repo, None, &skipped)?;
+            NotTaken::of(&skipped).map_or(Ok(()), |not_taken| Err(not_taken.into()))
+        }
+        Err(error) => {
+            store.record_carrier_exchange(repo, Some(&format!("{error:#}")), &[])?;
+            Err(error)
+        }
+    }
+}
+
+fn pull(
+    store: &SqliteStore,
+    client: &mut impl PlanCarrierClient,
+    repo: &str,
+    repository: &RepositoryId,
+    held: &PlanCarrier,
+) -> Result<Vec<NotTakenRecord>> {
+    let mut since = held.seen_seq;
+    let mut records = Vec::new();
+    let mut positions = HashMap::new();
+    let seq = loop {
+        let page = client.changes(PlanChangesRequest {
+            protocol_version: PLAN_PROTOCOL_VERSION,
+            repository: repository.clone(),
+            since,
+        })?;
+        require_version(page.protocol_version, PLAN_PROTOCOL_VERSION)?;
+        for record in page.records {
+            let position = positions
+                .entry((record.kind, record.id.clone()))
+                .or_insert(records.len());
+            if *position == records.len() {
+                records.push(record);
+            } else {
+                records[*position] = record;
             }
         }
-        let skipped = store.apply_scoped_plan_records(
-            repo,
-            &records,
-            Some((Carrier::Hub, since.unwrap_or(0))),
-            &crate::store::ownership::machine_names(store)?,
-            held.scope,
-        )?;
-        NotTaken::of(&skipped).map_or(Ok(()), |not_taken| Err(not_taken.into()))
-    })();
-    let error = super::plan_carriers::carrier_error(&result);
-    store.record_carrier_exchange(repo, Carrier::Hub, error.as_deref())?;
-    result
+        since = Some(page.seq);
+        if !page.more {
+            break page.seq;
+        }
+    };
+    Ok(store.apply_scoped_plan_records(
+        repo,
+        &records,
+        Some(seq),
+        &crate::store::ownership::machine_names(store)?,
+        held.scope,
+    )?)
 }
 
 fn open(
@@ -174,84 +262,67 @@ fn open(
     Connection::open_on(hub, sender, until)
 }
 
-fn request<T: serde::de::DeserializeOwned>(
-    call: &mut impl FnMut(ServerOperation) -> Result<serde_json::Value>,
-    operation: ServerOperation,
-) -> Result<T> {
-    Ok(serde_json::from_value(call(operation)?)?)
-}
-
-/// Every record changed here past `sent_seq`, a page a request. The cursor
-/// moves once the hub has answered a page; a page whose answer is lost goes
-/// again, and the hub taking the same records twice changes nothing. From
-/// the first page the hub could not write whole, the cursor stays: the later
-/// pages still go, and all of them go again at the next exchange.
 fn send(
     store: &SqliteStore,
-    call: &mut impl FnMut(ServerOperation) -> Result<serde_json::Value>,
+    client: &mut impl PlanCarrierClient,
     repo: &str,
     repository: &RepositoryId,
     held: &PlanCarrier,
-) -> Result<()> {
-    let mut sent_seq = held.sent_seq;
-    let mut taken = true;
+) -> Result<Vec<NotTakenRecord>> {
+    let mut cursor = None;
+    let mut skipped = Vec::new();
     loop {
-        let page = store.scoped_plan_records_since(repo, sent_seq, BUDGET, held.scope)?;
-        if !page.records.is_empty() {
-            let applied: PlanApplied = request(
-                call,
-                ServerOperation::PlanApply {
-                    repository: repository.clone(),
-                    records: page.records,
-                },
-            )?;
-            taken &= applied.not_taken == 0;
+        let (records, next) =
+            store.pending_plan_records(repo, cursor.as_ref(), BUDGET, held.scope)?;
+        if !records.is_empty() {
+            let applied = client.apply(PlanApplyRequest {
+                protocol_version: PLAN_PROTOCOL_VERSION,
+                repository: repository.clone(),
+                records: records.clone(),
+            })?;
+            require_version(applied.protocol_version, PLAN_PROTOCOL_VERSION)?;
+            store.acknowledge_plan_records(repo, &records, &applied.not_taken)?;
+            skipped.extend(applied.not_taken);
         }
-        if taken {
-            store.plan_sent(repo, Carrier::Hub, page.seq)?;
-        }
-        sent_seq = page.seq;
-        if !page.more {
-            return Ok(());
+        cursor = next;
+        if cursor.is_none() {
+            return Ok(skipped);
         }
     }
 }
 
-// ---- The hub's side ----
-
 /// `plan.apply`: take in another Machine's records here.
-pub fn apply_here(
-    store: &SqliteStore,
-    repository: &RepositoryId,
-    records: &[StampedRecord],
-) -> Result<PlanApplied> {
-    let repo = checkout(store, repository)?;
-    let skipped = store.apply_scoped_plan_records(
+pub fn apply_here(store: &SqliteStore, request: &PlanApplyRequest) -> Result<PlanApplyResponse> {
+    require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
+    let repo = checkout(store, &request.repository)?;
+    let not_taken = store.apply_scoped_plan_records(
         &repo,
-        records,
+        &request.records,
         None,
         &crate::store::ownership::machine_names(store)?,
         super::plan_carriers::scope(&repo),
     )?;
-    Ok(PlanApplied {
-        not_taken: skipped.len(),
+    Ok(PlanApplyResponse {
+        protocol_version: PLAN_PROTOCOL_VERSION,
+        not_taken,
     })
 }
 
-/// `plan.changes`: what changed here after `since`.
+/// `plan.changes`: what changed here after the spoke's cursor.
 pub fn changes_here(
     store: &SqliteStore,
-    repository: &RepositoryId,
-    since: Option<i64>,
-) -> Result<PlanChanges> {
-    let repo = checkout(store, repository)?;
+    request: &PlanChangesRequest,
+) -> Result<PlanChangesResponse> {
+    require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
+    let repo = checkout(store, &request.repository)?;
     let page = store.scoped_plan_records_since(
         &repo,
-        since.unwrap_or(0),
+        request.since.unwrap_or(0),
         BUDGET,
         super::plan_carriers::scope(&repo),
     )?;
-    Ok(PlanChanges {
+    Ok(PlanChangesResponse {
+        protocol_version: PLAN_PROTOCOL_VERSION,
         records: page.records,
         seq: page.seq,
         more: page.more,
@@ -269,18 +340,18 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_here, changes_here, exchange_with, set_hub, Why};
-    use crate::machine::wire::ServerOperation;
-    use crate::ops::plan_carriers::first_read_with;
+    use super::{
+        apply_here, changes_here, exchange_with, require_version, set_hub, PlanCarrierClient, Why,
+    };
     use anyhow::Result;
     use loopflow_model::durable::RepositoryId;
-    use loopflow_storage::sqlite::plan_carriers::{Carrier, PlanCarrier};
+    use loopflow_model::plan::{
+        PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
+        PLAN_PROTOCOL_VERSION,
+    };
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::work::task::NewTask;
     use std::path::Path;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::sync::Arc;
-    use std::time::{Duration, Instant};
 
     fn git(dir: &Path, args: &[&str]) {
         let output = std::process::Command::new("git")
@@ -302,7 +373,6 @@ mod tests {
 
     struct HubFixture {
         _root: tempfile::TempDir,
-        _origin: Option<loopflow_test_support::TestRepo>,
         hub_store: SqliteStore,
         clone_store: SqliteStore,
         clone_repo: String,
@@ -357,7 +427,6 @@ mod tests {
             (
                 Self {
                     _root: root,
-                    _origin: None,
                     hub_store,
                     clone_store,
                     clone_repo,
@@ -365,268 +434,80 @@ mod tests {
                 hub_repo_id,
             )
         }
+    }
 
-        fn git_and_hub() -> Self {
-            let root = tempfile::tempdir().unwrap();
-            let origin = loopflow_test_support::TestRepo::new();
-            let clone_dir = root.path().join("clone");
-            git(
-                root.path(),
-                &[
-                    "clone",
-                    "-q",
-                    origin.bare_path().to_str().unwrap(),
-                    clone_dir.to_str().unwrap(),
-                ],
-            );
-            let clone_repo = canonical_path(&clone_dir);
-            let (hub_store, clone_store) = Self::open_stores(root.path());
-            Self {
-                _root: root,
-                _origin: Some(origin),
-                hub_store,
-                clone_store,
-                clone_repo,
-            }
+    struct TestHub<'a>(&'a SqliteStore);
+
+    impl PlanCarrierClient for TestHub<'_> {
+        fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse> {
+            apply_here(self.0, &request)
         }
 
-        fn carrier(&self, carrier: Carrier) -> Option<PlanCarrier> {
-            self.clone_store
-                .plan_carrier(&self.clone_repo, carrier)
-                .unwrap()
+        fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse> {
+            changes_here(self.0, &request)
         }
     }
 
-    fn exchange_in_memory(
-        hub_store: &SqliteStore,
-        store: &SqliteStore,
-        repo: &str,
-        until: Instant,
-    ) -> Result<()> {
-        exchange_with(store, repo, Why::Read(until), |_, _, _| {
-            Ok(|operation| match operation {
-                ServerOperation::PlanApply {
+    #[test]
+    fn the_first_exchange_reads_the_hub() {
+        let (fixture, _) = HubFixture::hub_only();
+        exchange_with(
+            &fixture.clone_store,
+            &fixture.clone_repo,
+            Why::Asked,
+            |_, _, _| Ok(TestHub(&fixture.hub_store)),
+        )
+        .unwrap();
+        let page = fixture
+            .clone_store
+            .plan_records_since(&fixture.clone_repo, 0, usize::MAX)
+            .unwrap();
+        assert!(page.records.iter().any(|record| record.fields.contains(
+            &loopflow_model::plan::WorkValue::TaskTitle(Some("from hub".into()))
+        )));
+    }
+
+    #[test]
+    fn mismatch_names_the_machine_to_upgrade_before_looking_up_the_repository() {
+        let (fixture, _) = HubFixture::hub_only();
+        for (client, action) in [
+            (PLAN_PROTOCOL_VERSION + 1, "upgrade the hub"),
+            (PLAN_PROTOCOL_VERSION - 1, "upgrade this Machine"),
+        ] {
+            let repository = RepositoryId::new();
+            let apply = apply_here(
+                &fixture.hub_store,
+                &PlanApplyRequest {
+                    protocol_version: client,
+                    repository: repository.clone(),
+                    records: vec![],
+                },
+            )
+            .unwrap_err();
+            let changes = changes_here(
+                &fixture.hub_store,
+                &PlanChangesRequest {
+                    protocol_version: client,
                     repository,
-                    records,
-                } => Ok(serde_json::to_value(apply_here(
-                    hub_store,
-                    &repository,
-                    &records,
-                )?)?),
-                ServerOperation::PlanChanges { repository, since } => Ok(serde_json::to_value(
-                    changes_here(hub_store, &repository, since)?,
-                )?),
-                other => panic!("unexpected hub op: {other:?}"),
-            })
-        })
-    }
-
-    fn exchange_failing(
-        store: &SqliteStore,
-        repo: &str,
-        until: Instant,
-        message: &str,
-    ) -> Result<()> {
-        exchange_with(store, repo, Why::Read(until), |_, _, _| {
-            Err::<fn(ServerOperation) -> Result<serde_json::Value>, _>(anyhow::anyhow!("{message}"))
-        })
-    }
-
-    #[tokio::test]
-    async fn a_hub_only_clone_reads_the_hub_on_its_first_list() {
-        let (fixture, hub_repo_id) = HubFixture::hub_only();
-        let hub_calls = Arc::new(AtomicUsize::new(0));
-        let run = |now: i64| {
-            let fixture = &fixture;
-            let hub_calls = Arc::clone(&hub_calls);
-            let until = Instant::now() + Duration::from_secs(60);
-            async move {
-                first_read_with(
-                    &fixture.clone_store,
-                    &fixture.clone_repo,
-                    until,
-                    now,
-                    |_, _, _| async { panic!("hub-only clone must not run Git") },
-                    |store, repo, until| {
-                        hub_calls.fetch_add(1, Ordering::SeqCst);
-                        let res = exchange_in_memory(&fixture.hub_store, store, repo, until);
-                        async move { res }
-                    },
-                )
-                .await
+                    since: None,
+                },
+            )
+            .unwrap_err();
+            for error in [apply, changes] {
+                assert_eq!(
+                    error.downcast_ref::<crate::engine::Error>().unwrap().code,
+                    crate::engine::ErrorCode::Incompatible
+                );
+                assert!(error.to_string().contains(action), "{error}");
             }
-        };
-
-        assert!(run(1_000).await.unwrap());
-        assert_eq!(hub_calls.load(Ordering::SeqCst), 1);
-        let listed: Vec<String> = fixture
-            .clone_store
-            .open_tasks_matching(&hub_repo_id, "", None, None)
-            .unwrap()
-            .into_iter()
-            .map(|task| task.title)
-            .collect();
-        assert_eq!(listed, ["from hub"]);
-        assert!(fixture.carrier(Carrier::Hub).unwrap().has_read());
-
-        // A second read skips the hub.
-        assert!(!run(1_001).await.unwrap());
-        assert_eq!(hub_calls.load(Ordering::SeqCst), 1);
-    }
-
-    #[tokio::test]
-    async fn git_and_hub_fresh_clone_reads_git_once_and_skips_hub_on_second_read() {
-        let fixture = HubFixture::git_and_hub();
-        let git_calls = Arc::new(AtomicUsize::new(0));
-        let hub_calls = Arc::new(AtomicUsize::new(0));
-        let run = |now: i64| {
-            let fixture = &fixture;
-            let git_calls = Arc::clone(&git_calls);
-            let hub_calls = Arc::clone(&hub_calls);
-            let until = Instant::now() + Duration::from_secs(60);
-            async move {
-                first_read_with(
-                    &fixture.clone_store,
-                    &fixture.clone_repo,
-                    until,
-                    now,
-                    |store, repo, until| {
-                        git_calls.fetch_add(1, Ordering::SeqCst);
-                        let res = super::super::plan_git::exchange(store, repo, Some(until));
-                        async move { res }
-                    },
-                    |store, repo, until| {
-                        hub_calls.fetch_add(1, Ordering::SeqCst);
-                        let res = exchange_failing(
-                            store,
-                            repo,
-                            until,
-                            "hub does not know this repository id",
-                        );
-                        async move { res }
-                    },
-                )
-                .await
-            }
-        };
-
-        // Read #1: no repository id yet, so only Git runs, minting a local id and marking Git read.
-        assert!(run(1_000).await.unwrap());
-        assert_eq!(git_calls.load(Ordering::SeqCst), 1);
-        assert_eq!(hub_calls.load(Ordering::SeqCst), 0);
-        assert!(fixture
-            .clone_store
-            .repository_id(&fixture.clone_repo)
-            .unwrap()
-            .is_some());
-        assert!(fixture.carrier(Carrier::Git).unwrap().has_read());
-
-        // Read #2: Git already marked the clone read, so neither carrier runs and no hub error is recorded.
-        assert!(!run(1_001).await.unwrap());
-        assert_eq!(git_calls.load(Ordering::SeqCst), 1);
-        assert_eq!(hub_calls.load(Ordering::SeqCst), 0);
-        assert!(fixture.carrier(Carrier::Hub).is_none());
-    }
-
-    #[tokio::test]
-    async fn bound_clone_with_unreachable_hub_marks_via_git_and_skips_second_read() {
-        let fixture = HubFixture::git_and_hub();
-        crate::repository::location::ensure_repository(&fixture.clone_store, &fixture.clone_repo)
-            .unwrap();
-        let git_calls = Arc::new(AtomicUsize::new(0));
-        let hub_calls = Arc::new(AtomicUsize::new(0));
-        let run = |now: i64| {
-            let fixture = &fixture;
-            let git_calls = Arc::clone(&git_calls);
-            let hub_calls = Arc::clone(&hub_calls);
-            let until = Instant::now() + Duration::from_secs(60);
-            async move {
-                first_read_with(
-                    &fixture.clone_store,
-                    &fixture.clone_repo,
-                    until,
-                    now,
-                    |store, repo, until| {
-                        git_calls.fetch_add(1, Ordering::SeqCst);
-                        let res = super::super::plan_git::exchange(store, repo, Some(until));
-                        async move { res }
-                    },
-                    |store, repo, until| {
-                        hub_calls.fetch_add(1, Ordering::SeqCst);
-                        let res = exchange_failing(store, repo, until, "hub unreachable");
-                        async move { res }
-                    },
-                )
-                .await
-            }
-        };
-
-        // Read #1: both carriers run; Git succeeds and marks the clone read while the hub fails.
-        assert!(run(1_000).await.unwrap());
-        assert_eq!(git_calls.load(Ordering::SeqCst), 1);
-        assert_eq!(hub_calls.load(Ordering::SeqCst), 1);
-        assert!(fixture.carrier(Carrier::Git).unwrap().has_read());
-        assert!(fixture.carrier(Carrier::Hub).unwrap().error.is_some());
-        assert_eq!(
-            fixture
-                .clone_store
-                .last_scope_attempt(&format!("plan-first-read:{}", fixture.clone_repo))
-                .unwrap(),
-            None
-        );
-
-        // Read #2 (immediately and after the 60 s window): neither carrier runs again.
-        assert!(!run(1_001).await.unwrap());
-        assert!(!run(1_061).await.unwrap());
-        assert_eq!(git_calls.load(Ordering::SeqCst), 1);
-        assert_eq!(hub_calls.load(Ordering::SeqCst), 1);
-    }
-
-    #[tokio::test]
-    async fn an_offline_hub_does_not_hold_back_a_git_remote_that_came_back() {
-        let fixture = HubFixture::git_and_hub();
-        crate::repository::location::ensure_repository(&fixture.clone_store, &fixture.clone_repo)
-            .unwrap();
-        let git_online = Arc::new(AtomicBool::new(false));
-        let git_calls = Arc::new(AtomicUsize::new(0));
-        let run = |now: i64| {
-            let fixture = &fixture;
-            let git_online = Arc::clone(&git_online);
-            let git_calls = Arc::clone(&git_calls);
-            let until = Instant::now() + Duration::from_secs(60);
-            async move {
-                first_read_with(
-                    &fixture.clone_store,
-                    &fixture.clone_repo,
-                    until,
-                    now,
-                    |store, repo, until| {
-                        git_calls.fetch_add(1, Ordering::SeqCst);
-                        let res = if git_online.load(Ordering::SeqCst) {
-                            super::super::plan_git::exchange(store, repo, Some(until))
-                        } else {
-                            Err(anyhow::anyhow!("network is down"))
-                        };
-                        async move { res }
-                    },
-                    |store, repo, until| {
-                        let res = exchange_failing(store, repo, until, "hub unreachable");
-                        async move { res }
-                    },
-                )
-                .await
-            }
-        };
-
-        // Offline: both fail, the cooldown starts, and the hub keeps its error.
-        assert!(run(1_000).await.is_err());
-        assert!(fixture.carrier(Carrier::Hub).unwrap().error.is_some());
-
-        // Git is back with no error of its own; 25 s later the hub's error does
-        // not keep it waiting out the minute.
-        git_online.store(true, Ordering::SeqCst);
-        assert!(run(1_025).await.unwrap());
-        assert_eq!(git_calls.load(Ordering::SeqCst), 2);
-        assert!(fixture.carrier(Carrier::Git).unwrap().has_read());
+            assert!(require_version(client, PLAN_PROTOCOL_VERSION)
+                .unwrap_err()
+                .to_string()
+                .contains(if client > PLAN_PROTOCOL_VERSION {
+                    "upgrade this Machine"
+                } else {
+                    "upgrade the hub"
+                }));
+        }
     }
 }

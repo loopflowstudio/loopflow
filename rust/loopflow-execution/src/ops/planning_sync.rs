@@ -162,7 +162,6 @@ pub(crate) fn check_directory(directory: &Path) -> OpsResult<()> {
         if super::tracker::connected(&repo) {
             super::tracker_events::sync_repository(&store, &repo).await;
         }
-        // A provider exit refreshes the hub without fetching Git.
         super::plan_carriers::read(&store, &repo)
             .await
             .map_err(message)

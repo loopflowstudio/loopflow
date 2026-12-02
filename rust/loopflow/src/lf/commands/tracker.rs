@@ -132,19 +132,8 @@ pub(crate) struct TrackerStatus {
 /// How Loopflow's records reach other Machines.
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct PlanCarriers {
-    /// The repository's remote; `null` without one.
-    git: Option<GitCarrier>,
     /// The Machine `lf machine hub` names; `null` without one.
     hub: Option<HubCarrier>,
-}
-
-/// Git's line: `Plan: Git origin, failing since Nov 18 14:02, 3 unsent.`
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct GitCarrier {
-    /// The remote's name.
-    remote: String,
-    #[serde(flatten)]
-    standing: CarrierStanding,
 }
 
 /// The hub's line: `Hub mini, failing since Nov 18 14:02, 2 unsent.`
@@ -161,7 +150,7 @@ pub(crate) struct HubCarrier {
 pub(crate) struct CarrierStanding {
     /// How many records changed here the carrier has not taken.
     unsent: usize,
-    /// The first of them in change order: a Task's identifier, `wave <name>`,
+    /// The first of them: a Task's identifier, `wave <name>`,
     /// `project <name>` or `comment <id>`.
     records: Vec<String>,
     /// Why the last exchange failed, while it still fails.
@@ -179,7 +168,7 @@ pub(crate) struct NotTaken {
     /// How many records.
     count: usize,
     /// Why the first was not, and what to do about it when something can be
-    /// done: `wave design from mini has the name of a Wave here; …`.
+    /// done: `wave design has the name of a Wave here; …`.
     reason: String,
 }
 
@@ -243,14 +232,13 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
 }
 
 pub(crate) fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
-    use loopflow_execution::store::sqlite::plan_carriers::Carrier;
     let scope = loopflow_execution::ops::plan_carriers::scope(repo);
-    let standing = |carrier| -> Result<CarrierStanding> {
+    let standing = || -> Result<CarrierStanding> {
         let held = store
             .sqlite
-            .plan_carrier(repo, carrier)?
+            .plan_carrier(repo)?
             .filter(|held| held.scope == scope);
-        let unsent = store.sqlite.plan_unsent(repo, carrier, scope, NAMED)?;
+        let unsent = store.sqlite.plan_unsent(repo, scope, NAMED)?;
         let failing_since = held.as_ref().and_then(|held| held.failing_since);
         let not_taken = held
             .as_ref()
@@ -272,19 +260,11 @@ pub(crate) fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
         })
     };
     Ok(PlanCarriers {
-        git: loopflow_execution::ops::plan_git::remote(Path::new(repo))
-            .map(|remote| {
-                Ok::<_, anyhow::Error>(GitCarrier {
-                    remote,
-                    standing: standing(Carrier::Git)?,
-                })
-            })
-            .transpose()?,
         hub: loopflow_execution::ops::plan_hub::hub(&store.sqlite)?
             .map(|hub| {
                 Ok::<_, anyhow::Error>(HubCarrier {
                     machine: hub.name().to_owned(),
-                    standing: standing(Carrier::Hub)?,
+                    standing: standing()?,
                 })
             })
             .transpose()?,
@@ -322,17 +302,11 @@ async fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
     Ok(())
 }
 
-/// One line per carrier, `Plan: Git origin.` and `Hub mini.`, each with its
-/// unsent records by name, why it did not take them, and what it brought
-/// that could not be written here; `Plan: this Machine.` for a repository
-/// with no remote.
 fn print_plan(plan: &PlanCarriers) {
-    match &plan.git {
-        Some(git) => print_carrier(format!("Plan: Git {}", git.remote), &git.standing),
-        None => println!("Plan: this Machine."),
-    }
     if let Some(hub) = &plan.hub {
         print_carrier(format!("Hub {}", hub.machine), &hub.standing);
+    } else {
+        println!("Plan: this Machine.");
     }
 }
 

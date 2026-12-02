@@ -67,7 +67,7 @@ struct DesktopHeadlessTests {
         let roadmap = String(decoding: try Data(contentsOf: fixtures.appendingPathComponent("roadmap_snapshot.json")), as: UTF8.self)
         let model = WorkModel(query: RegistryQuery { args, cwd in
             if args == ["repo", "tracker", "--json"], cwd == "/src/loopflow" {
-                return #"{"tracker":"linear","plan":{"git":{"remote":"origin","unsent":1,"records":["memory mem_1234"],"error":null,"failing_since":null,"not_taken":null},"hub":{"machine":"mini","unsent":0,"records":[],"error":null,"failing_since":null,"not_taken":null}},"actions":[]}"#
+                return #"{"tracker":"linear","plan":{"hub":{"machine":"mini","unsent":1,"records":["memory mem_1234"],"error":null,"failing_since":null,"not_taken":null}},"actions":[]}"#
             }
             if args.first == "roadmap" { return roadmap }
             if args.first == "wave" { return "[]" }
@@ -79,8 +79,7 @@ struct DesktopHeadlessTests {
         let view = RoadmapView(model: model, onOpenWave: { _ in }, onOpenTask: { _, _ in })
         let planView = try view.inspect().find(RepositoryPlanView.self)
         #expect(try planView.find(text: "Tracker: linear.").string() == "Tracker: linear.")
-        #expect(try planView.find(text: "Plan: Git origin, 1 unsent.").string() == "Plan: Git origin, 1 unsent.")
-        #expect(try planView.find(text: "Hub mini.").string() == "Hub mini.")
+        #expect(try planView.find(text: "Hub mini, 1 unsent.").string() == "Hub mini, 1 unsent.")
         #expect(try planView.find(text: "memory mem_1234").string() == "memory mem_1234")
     }
 

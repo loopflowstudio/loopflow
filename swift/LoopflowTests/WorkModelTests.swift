@@ -534,8 +534,8 @@ struct WorkModelStreamTests {
         defer { keeping.cancel() }
         try await feed.opened(1)
         let scope = try await feed.request(1)
-        let onHub = #"{"tracker":null,"plan":{"git":null,"hub":{"machine":"mini","unsent":1,"records":["3e1c9a07"],"error":null,"failing_since":null,"not_taken":null}},"actions":[]}"#
-        let here = #"{"tracker":null,"plan":{"git":null,"hub":null},"actions":[]}"#
+        let onHub = #"{"tracker":null,"plan":{"hub":{"machine":"mini","unsent":1,"records":["3e1c9a07"],"error":null,"failing_since":null,"not_taken":null}},"actions":[]}"#
+        let here = #"{"tracker":null,"plan":{"hub":null},"actions":[]}"#
         func planFrame(_ sequence: Int, _ answers: Int, repo: String, body: String) throws -> WorkFrame {
             try fixture.frame("plan_home", sequence: sequence, answers: answers,
                               scope: WorkScope(repo: repo, headless: false, task: nil, activity: nil, taskListWave: nil),
@@ -1079,7 +1079,7 @@ private struct WorkTestFixture {
         let query = RegistryQuery { args, _ in
             switch args.first {
             case "plan" where args.dropFirst().first == "list": return roadmapJSON
-            case "repo" where args.dropFirst().first == "tracker": return #"{"tracker":null,"plan":{"git":null,"hub":null},"actions":[]}"#
+            case "repo" where args.dropFirst().first == "tracker": return #"{"tracker":null,"plan":{"hub":null},"actions":[]}"#
             case "desktop" where args.dropFirst().prefix(2) == ["view", "show"]:
                 return String(decoding: try JSONEncoder().encode(fixtureViewPlan(
                     owner: .init(repository: "repo", kind: .repository, id: "repo"), members: [])), as: UTF8.self)
@@ -1167,7 +1167,7 @@ private struct WorkTestFixture {
     /// A reading of where the plan travels: a frame that confirms and changes no Work.
     func unrelatedFrame(sequence: Int) throws -> WorkFrame {
         try frame("plan_home", sequence: sequence, answers: nil,
-                  body: #"{"actions":[],"plan":{"git":null,"hub":null},"tracker":null}"#)
+                  body: #"{"actions":[],"plan":{"hub":null},"tracker":null}"#)
     }
 
     func sessionEntries(sourceFile: String = #filePath) throws -> (json: String, ids: [String]) {

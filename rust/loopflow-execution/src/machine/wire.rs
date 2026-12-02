@@ -6,12 +6,15 @@
 use super::schema::Untyped;
 use crate::engine::{Error, ErrorCode};
 use crate::read_stream::SubscriptionFrame;
+use loopflow_model::plan::{
+    PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
+};
 pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The newest revision this build speaks.
-pub const REVISION: u32 = 11;
+pub const REVISION: u32 = 12;
 /// Revision 10 requires Task and Machine selectors on Session attach and continue.
 pub const MIN_REVISION: u32 = 10;
 /// The largest message a control connection carries, so a reading never waits
@@ -336,27 +339,14 @@ pub enum ServerOperation {
         after: i64,
         limit: usize,
     },
-    /// The hub's side of a plan exchange: take in another Machine's stamped
-    /// records of `repository`'s plan, in one transaction. Each field is
-    /// written only when its stamp is newer than the one held here, so
-    /// repeating it changes nothing.
+    /// Apply changed fields in the hub’s order.
     #[serde(rename = "plan.apply")]
-    #[schemars(extend("x-result" = generator.subschema_for::<PlanApplied>()))]
-    PlanApply {
-        repository: loopflow_model::durable::RepositoryId,
-        #[schemars(with = "Vec<Untyped>")]
-        records: Vec<loopflow_storage::work::edit::StampedRecord>,
-    },
-    /// Each Wave, Project, Task and comment of `repository`'s plan here that
-    /// changed after the watermark `since`, whole, every field with its stamp;
-    /// null reads the whole plan.
+    #[schemars(extend("x-result" = generator.subschema_for::<PlanApplyResponse>()))]
+    PlanApply(PlanApplyRequest),
+    /// Read complete hub records changed since a cursor. Null reads from the start.
     #[serde(rename = "plan.changes")]
-    #[schemars(extend("x-result" = generator.subschema_for::<PlanChanges>()))]
-    PlanChanges {
-        repository: loopflow_model::durable::RepositoryId,
-        #[serde(deserialize_with = "Option::deserialize")]
-        since: Option<i64>,
-    },
+    #[schemars(extend("x-result" = generator.subschema_for::<PlanChangesResponse>()))]
+    PlanChanges(PlanChangesRequest),
     /// Live runtime counters for the serving process: OS threads, cumulative
     /// SQLite opens, spawned subprocesses, and held observation facts.
     #[serde(rename = "server.diagnostics")]
@@ -383,28 +373,6 @@ pub struct ServerDiagnostics {
 #[serde(deny_unknown_fields)]
 pub struct PageUrl {
     pub url: String,
-}
-
-/// What `plan.apply` answers.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PlanApplied {
-    /// How many of the records could not be written here (a Wave whose name
-    /// a Wave here holds, and what hangs from it). The sender keeps them
-    /// unsent and sends them again.
-    pub not_taken: usize,
-}
-
-/// What `plan.changes` answers.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PlanChanges {
-    #[schemars(with = "Vec<Untyped>")]
-    pub records: Vec<loopflow_storage::work::edit::StampedRecord>,
-    /// The watermark to read from next.
-    pub seq: i64,
-    /// More changes follow `seq`; read again from it.
-    pub more: bool,
 }
 
 /// What a hook says at a turn or tool boundary.

@@ -1814,66 +1814,6 @@ sys.exit(child.wait())
     );
 }
 
-/// Another person's Machine: its own home, identity, store and clone of a
-/// bare remote. It shares the fixture's stand-in `ssh`.
-struct Home {
-    dir: std::path::PathBuf,
-    bin: std::path::PathBuf,
-}
-
-impl Home {
-    fn cloned(fixture: &Machines, name: &str, email: &str, person: &str, bare: &Path) -> Self {
-        let dir = fixture.root.path().join(name);
-        support::seed_store(&dir);
-        fs::write(
-            dir.join(".gitconfig"),
-            format!("[user]\n\temail = {email}\n\tname = {person}\n"),
-        )
-        .unwrap();
-        git(
-            fixture.root.path(),
-            &[
-                "clone",
-                "-q",
-                bare.to_str().unwrap(),
-                dir.join("checkout").to_str().unwrap(),
-            ],
-        );
-        Self {
-            dir,
-            bin: fixture.root.path().join("bin"),
-        }
-    }
-
-    fn checkout(&self) -> std::path::PathBuf {
-        self.dir.join("checkout")
-    }
-
-    fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_lf"))
-            .env_clear()
-            .env("HOME", &self.dir)
-            .env("LF_HOME", &self.dir)
-            .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-            .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
-            .current_dir(self.checkout())
-            .stdin(Stdio::null())
-            .args(args)
-            .output()
-            .unwrap()
-    }
-
-    fn ok(&self, args: &[&str]) -> String {
-        let output = self.run(args);
-        assert_success(&output);
-        String::from_utf8(output.stdout).unwrap()
-    }
-
-    fn store(&self) -> loopflow_execution::store::sqlite::SqliteStore {
-        loopflow_execution::store::open_sqlite(&self.dir.join("loopflow.db")).unwrap()
-    }
-}
-
 /// The only copy of the new comment is on the hub. The owner has no Git
 /// remote and nobody reads its plan or runs a Graph after its server starts.
 #[test]
@@ -1923,9 +1863,8 @@ fn the_owner_server_picks_up_a_steer_from_its_hub() {
     );
 }
 
-/// LOO-938's acceptance over the real carriers: three homes clone one bare
-/// remote and meet through its plan refs; the laptop then names mini its hub
-/// and reaches it with `ssh mini lf server connect`.
+/// The hub carries Work over the Machine server connection, including edits
+/// made during an outage and requests whose answers get lost.
 #[test]
 fn the_later_change_shows_on_both_machines_through_the_hub() {
     let fixture = preview_machines();
@@ -1946,60 +1885,57 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         String::from_utf8(output.stdout).unwrap()
     };
     let bare = plan._repos[0].bare_path();
-    let third = Home::cloned(&fixture, "third", "teammate@test.com", "Ada", bare);
-    let teammate = |args: &[&str]| third.ok(args);
-    let teammate_store = || third.store();
     let remote_path = plan.remote_path.to_str().unwrap();
 
-    // No hub is named: the remote carries the plan.
-    let created: Value =
-        serde_json::from_str(&ok(&["task", "create", "git smoke", "--json"])).unwrap();
+    ok(&["wave", "create", "billing"]);
+    let created: Value = serde_json::from_str(&ok(&[
+        "task",
+        "create",
+        "--wave",
+        "billing",
+        "hub smoke",
+        "--json",
+    ]))
+    .unwrap();
     let task = loopflow_execution::durable::TaskId::parse(created["task"]["id"].as_str().unwrap())
         .unwrap();
     let identifier = created["task"]["identifier"].as_str().unwrap().to_owned();
     let title = |store: &loopflow_execution::store::sqlite::SqliteStore| {
         store.task(&task).unwrap().map(|task| task.title)
     };
-    // The save itself pushed it, with no server and nothing asked.
-    let pushed = git(bare, &["for-each-ref", "refs/loopflow/plan"]);
-    assert_eq!(pushed.lines().count(), 1, "{pushed}");
-    assert_eq!(ok(&["repo", "tracker"]).trim(), "Plan: Git origin.");
-    assert_eq!(
-        ok(&["task", "sync", &identifier]).trim(),
-        format!("{identifier}: nothing unsent")
-    );
-    assert_eq!(ok(&["repo", "tracker"]).trim(), "Plan: Git origin.");
-    // The teammate never heard of the laptop: the Task is in the remote.
-    teammate(&["task", "sync", &identifier]);
-    assert_eq!(title(&teammate_store()).as_deref(), Some("git smoke"));
-    let listed = teammate(&["task", "list"]);
-    assert!(listed.contains("git smoke"), "{listed}");
-    // mini's server fetches once a minute. Each clone keeps its repository id
-    // and answers to the others', which is how the hub finds its checkout.
-    loopflow_execution::ops::plan_git::exchange(&plan.remote, remote_path, None).unwrap();
-    assert_eq!(title(&plan.remote).as_deref(), Some("git smoke"));
-    ok(&["task", "sync", &identifier]);
-    let laptop_id = plan
-        .local
-        .repository_id(plan.local_path.to_str().unwrap())
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        plan.remote.repository_path(&laptop_id).unwrap().as_deref(),
-        Some(remote_path)
-    );
+    let memory: Value = serde_json::from_str(&ok(&[
+        "memory",
+        "add",
+        "--wave",
+        "billing",
+        "Round line items",
+        "--json",
+    ]))
+    .unwrap();
+    let memory = memory["id"].as_str().unwrap();
+    assert!(title(&plan.remote).is_none());
+    assert_eq!(ok(&["repo", "tracker"]).trim(), "Plan: this Machine.");
+    assert!(git(bare, &["for-each-ref", "refs/loopflow/plan"]).is_empty());
 
-    // With a hub, a save is on mini when the command returns.
     let _mini = loopflow_test_support::MachineServer::start(
         env!("CARGO_BIN_EXE_lf"),
         &fixture.root.path().join("remote/store"),
     );
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
     let hub_line = |status: &str| status[status.find("Hub ").expect(status)..].to_owned();
-    ok(&["task", "update", &identifier, "--title", "hub smoke"]);
+    ok(&["task", "sync", &identifier]);
     assert_eq!(title(&plan.remote).as_deref(), Some("hub smoke"));
-    ok(&["wave", "create", "billing"]);
     assert_eq!(hub_line(&ok(&["repo", "tracker"])).trim(), "Hub mini.");
+    let memory_text = |store: &loopflow_execution::store::sqlite::SqliteStore, path: &Path| {
+        store
+            .show_memory(path.to_str().unwrap(), memory)
+            .unwrap()
+            .body
+    };
+    assert_eq!(
+        memory_text(&plan.remote, &plan.remote_path),
+        "Round line items"
+    );
 
     // mini changes the title, then stops answering; the laptop changes it later.
     let revision = plan.remote.task(&task).unwrap().unwrap().revision;
@@ -2019,14 +1955,12 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     assert!(offline.starts_with("Hub mini, failing since "), "{offline}");
     assert!(offline.contains(", 1 unsent.\n"), "{offline}");
     assert!(offline.contains(&format!("  {identifier}\n")), "{offline}");
-    // The hub is off and Git still carries the change to the teammate.
     assert!(!laptop(&["task", "sync", &identifier]).status.success());
-    teammate(&["task", "sync", &identifier]);
-    assert_eq!(title(&teammate_store()).as_deref(), Some("two"));
-    // A Task made offline is one more record, and the reason is said once.
+    assert_eq!(title(&plan.remote).as_deref(), Some("one"));
+    ok(&["memory", "edit", memory, "Sum after rounding"]);
     ok(&["task", "create", "made offline"]);
     let offline = hub_line(&ok(&["repo", "tracker"]));
-    assert!(offline.contains(", 2 unsent.\n"), "{offline}");
+    assert!(offline.contains(", 3 unsent.\n"), "{offline}");
     assert_eq!(
         offline.matches("Operation timed out").count(),
         1,
@@ -2057,34 +1991,12 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     );
     assert_eq!(title(&plan.local).as_deref(), Some("two"));
     assert_eq!(title(&plan.remote).as_deref(), Some("two"));
+    assert_eq!(ok(&["repo", "tracker"]).trim(), "Hub mini.");
     assert_eq!(
-        ok(&["repo", "tracker"]).trim(),
-        "Plan: Git origin.\nHub mini."
+        memory_text(&plan.remote, &plan.remote_path),
+        "Sum after rounding"
     );
-
-    // The teammate may fetch but not push, and names mini their hub: their
-    // change reaches the remote in the laptop's ref, which holds its whole plan.
-    git(
-        &third.checkout(),
-        &["remote", "set-url", "--push", "origin", "/refused/plan.git"],
-    );
-    teammate(&["machine", "add", "mini"]);
-    teammate(&["machine", "hub", "mini"]);
-    teammate(&["task", "update", &identifier, "--title", "three"]);
-    assert_eq!(title(&plan.remote).as_deref(), Some("three"));
-    assert!(!third.run(&["task", "sync", &identifier]).status.success());
-    let refused = teammate(&["repo", "tracker"]);
-    assert!(
-        refused.starts_with("Plan: Git origin, failing since "),
-        "{refused}"
-    );
-    assert!(refused.contains(" unsent.\n"), "{refused}");
-    assert!(refused.contains(&format!("  {identifier}\n")), "{refused}");
-    ok(&["task", "sync", &identifier]);
-    // A fourth home has no hub and never met the teammate.
-    let fourth = Home::cloned(&fixture, "fourth", "fourth@test.com", "Grace", bare);
-    fourth.ok(&["task", "sync", &identifier]);
-    assert_eq!(title(&fourth.store()).as_deref(), Some("three"));
+    assert!(git(bare, &["for-each-ref", "refs/loopflow/plan"]).is_empty());
 }
 
 /// Two people claim one Task before either Machine has seen the other's
@@ -2092,63 +2004,66 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
 #[test]
 fn of_two_claims_made_apart_the_first_holds_on_both_machines() {
     use loopflow_execution::work::task::TaskEventKind;
-    let fixture = Machines::new();
-    let repo = loopflow_test_support::TestRepo::new();
-    let ada = Home::cloned(&fixture, "ada", "ada@test.com", "Ada", repo.bare_path());
-    let grace = Home::cloned(
-        &fixture,
-        "grace",
-        "grace@test.com",
-        "Grace",
-        repo.bare_path(),
-    );
-    let created: Value =
-        serde_json::from_str(&ada.ok(&["task", "create", "claimed twice", "--json"])).unwrap();
-    let task = loopflow_execution::durable::TaskId::parse(created["task"]["id"].as_str().unwrap())
-        .unwrap();
-    let identifier = created["task"]["identifier"].as_str().unwrap().to_owned();
-    ada.ok(&["task", "sync", &identifier]);
-    grace.ok(&["task", "sync", &identifier]);
-
-    // Ada's claim goes to the remote with the save. Grace claims while her
-    // remote does not answer, so she has not seen it.
-    ada.ok(&["task", "claim", &identifier]);
-    let origin = repo.bare_path().to_str().unwrap();
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    git(&plan.remote_path, &["config", "user.email", "ada@test.com"]);
     git(
-        &grace.checkout(),
-        &["remote", "set-url", "origin", "/unreachable/plan.git"],
+        &plan.local_path,
+        &["config", "user.email", "grace@test.com"],
     );
-    grace.ok(&["task", "claim", &identifier]);
-    git(&grace.checkout(), &["remote", "set-url", "origin", origin]);
-    let owner = |home: &Home| {
-        loopflow_execution::store::ownership::task_ownership(&home.store(), &task)
+    let flags = fixture.root.path().join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let root = fixture.root.path();
+    let _hub = loopflow_test_support::MachineServer::start(
+        env!("CARGO_BIN_EXE_lf"),
+        &root.join("remote/store"),
+    );
+    assert_success(&fixture.run(&["machine", "hub", "mini"]));
+    let task = plan.task();
+    let grace = |args: &[&str]| {
+        let output = fixture
+            .command(args)
+            .current_dir(&plan.local_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_success(&output);
+    };
+    let identifier = plan.remote.task(&task).unwrap().unwrap().identifier;
+    grace(&["task", "sync", &identifier]);
+
+    loopflow_execution::store::ownership::claim_task(&plan.remote, &task)
+        .unwrap()
+        .unwrap();
+    fs::write(flags.join("down"), "").unwrap();
+    grace(&["task", "claim", &identifier]);
+    fs::remove_file(flags.join("down")).unwrap();
+    let owner = |store: &loopflow_execution::store::sqlite::SqliteStore| {
+        loopflow_execution::store::ownership::task_ownership(store, &task)
             .unwrap()
             .owner
             .and_then(|owner| owner.person_key)
     };
-    assert_eq!(owner(&grace).as_deref(), Some("grace@test.com"));
+    assert_eq!(owner(&plan.local).as_deref(), Some("grace@test.com"));
 
-    ada.ok(&["task", "sync", &identifier]);
-    grace.ok(&["task", "sync", &identifier]);
-    ada.ok(&["task", "sync", &identifier]);
-    assert_eq!(owner(&ada).as_deref(), Some("ada@test.com"));
-    assert_eq!(owner(&grace).as_deref(), Some("ada@test.com"));
-    let interrupted = |home: &Home| {
-        home.store()
+    grace(&["task", "sync", &identifier]);
+    assert_eq!(owner(&plan.remote).as_deref(), Some("ada@test.com"));
+    assert_eq!(owner(&plan.local).as_deref(), Some("ada@test.com"));
+    let interrupted = |store: &loopflow_execution::store::sqlite::SqliteStore| {
+        store
             .task_events_after(&task, 0)
             .unwrap()
             .iter()
             .any(|event| matches!(event.kind, TaskEventKind::Interrupt))
     };
-    assert!(interrupted(&grace));
-    assert!(!interrupted(&ada));
+    assert!(interrupted(&plan.local));
+    assert!(!interrupted(&plan.remote));
 
     // Grace has seen Ada's claim now: claiming again takes the Task over.
-    grace.ok(&["task", "claim", &identifier]);
-    grace.ok(&["task", "sync", &identifier]);
-    ada.ok(&["task", "sync", &identifier]);
-    assert_eq!(owner(&grace).as_deref(), Some("grace@test.com"));
-    let superseded = loopflow_execution::store::ownership::task_ownership(&ada.store(), &task)
+    grace(&["task", "claim", &identifier]);
+    grace(&["task", "sync", &identifier]);
+    assert_eq!(owner(&plan.local).as_deref(), Some("grace@test.com"));
+    let superseded = loopflow_execution::store::ownership::task_ownership(&plan.remote, &task)
         .unwrap()
         .superseded_by
         .and_then(|owner| owner.person_key);
@@ -6751,6 +6666,7 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
     let fixture = preview_machines();
     let (plan, task) = task_on_mini(&fixture);
     let owner = plan.remote.saved_local_machine().unwrap().id;
+    assert_success(&fixture.run(&["machine", "hub", "mini"]));
     let (_server, socket) = served(&fixture);
     let flags = fixture.root.path().join("flags");
     hub_ssh(&fixture, &flags);
@@ -6764,7 +6680,7 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
         }))
         .unwrap()
         .result;
-    assert_eq!(receipt["delivery"]["reached"], "shared", "{receipt}");
+    assert_eq!(receipt["delivery"]["reached"], "here", "{receipt}");
     assert_eq!(receipt["delivery"]["runs_on"]["id"], owner.as_str());
     assert!(
         receipt["delivery"]["sentence"]
@@ -6784,16 +6700,12 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
     let receipt = steer("Sent by a sibling");
-    assert_eq!(receipt["delivery"]["reached"], "shared", "{receipt}");
+    assert_eq!(receipt["delivery"]["reached"], "here", "{receipt}");
     assert_eq!(receipt["delivery"]["runs_on"]["id"], owner.as_str());
     assert!(receipt["delivery"]["sentence"]
         .as_str()
         .unwrap()
         .contains("not registered here"));
-    git(
-        &plan.local_path,
-        &["remote", "set-url", "origin", "/absent/steer.git"],
-    );
     let receipt = steer("Keep for later");
     assert_eq!(receipt["delivery"]["reached"], "here", "{receipt}");
     assert!(plan

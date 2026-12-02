@@ -142,7 +142,7 @@ impl SqliteStore {
             "work_memories",
             "plan_changes",
             "plan_carriers",
-            "plan_refs",
+            "plan_unsent",
         ] {
             tx.execute(
                 &format!("UPDATE {table} SET repo=?2 WHERE repo=?1"),

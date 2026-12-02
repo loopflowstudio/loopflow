@@ -21,10 +21,9 @@ other implementation and proof gaps.
 | plan | the shared Waves, Projects and Tasks | |
 | Project | the group containing all of a Wave's Tasks, with a name, summary and status | |
 | tracker | where the plan is mirrored: Linear or Asana; `tracker:` in `.lf/config.yaml`, shown by `lf repo tracker` | bridge, planning provider; provider means the agent's provider |
-| stamp | `(at, machine id)` on one planning field; the newest stamp is the plan | a revision, a clock comparison with a tracker |
-| carrier | what moves stamped records between Machines: Git plan refs, a hub | a tracker; a carrier decides nothing |
-| hub | a Machine others exchange stamped records with over the server connection; `lf machine hub` | the plan's home, a tracker |
-| unsent | a record changed here that a carrier has not taken yet; counted per carrier | open, queued |
+| carrier | the transport for versioned plan operations | |
+| hub | the Machine that assigns plan order, selected by `lf machine hub` | |
+| unsent | local fields waiting for the hub, counted by record | |
 | action | one outgoing change for Linear or Asana in `tracker_actions`, never for a carrier: queued or sent (open), then confirmed, conflicted (lost, until answered) or retired. Prose near Desktop says "tracker action": Desktop's actions are buttons | effect, receipt, delivery, export |
 | event | one incoming change from a tracker | observation, acceptance, acquisition |
 | sync | moving the plan in either direction | |
@@ -90,10 +89,9 @@ from `.lf/config.yaml`; `linear/` and `asana/` own tracker requests, responses a
 incoming events. The store never builds tracker input, and no `Linear*` type leaves
 `linear/`: trackers fail with `tracker::TrackerError`.
 `ops/planning_sync.rs` owns save delivery, store access and Wave locks;
-`ops/plan_hub.rs` owns the exchange with a hub, `ops/plan_git.rs` the one with
-a remote, and `ops/plan_carriers.rs` when the two run together. Ordinary Task
-lookup and comments belong to `ops/task.rs`. A lookup miss without a tracker
-exchanges once by each carrier; it cannot fall through to Linear.
+`ops/plan_hub.rs` owns the hub exchange and `ops/plan_carriers.rs` schedules it.
+Ordinary Task lookup and comments belong to `ops/task.rs`. A lookup miss
+without a tracker can exchange with the hub.
 Unmapped local Projects remain local during Linear refresh until their export links them.
 
 `loopflow_model::comment::TaskComment` owns shared discussion. `TaskComments` joins
@@ -183,136 +181,30 @@ overrides the personal setting as one value; the released `provider: git` reads
 as neither. Linear-connected Machines acquire and deliver independently through
 their own actions; an outage buffers changes locally.
 
-### Without a tracker: stamps and carriers
+### Shared plan through a hub
 
-```text
-laptop$ lf task edit 3e1c9a --title one      # stamped (1763474520113, laptop)
-mini$   lf task edit 3e1c9a --title two      # stamped (1763474529870, mini)
-# after any exchange, in any order, by any carrier: "two" on both
-```
+The local SQLite store holds the plan. The hub orders fields as they arrive
+over SSH and exposes changes through a sequence. [Work on the wire](wire.md)
+defines the two requests and their version.
 
-Without a tracker, each Machine's store holds the whole plan and one stamp per
-field (`plan_stamps`). The plan a Machine shows is, for each field, the value
-with the newest stamp it has received. Nothing else decides: there is no
-conflict state between Loopflow Machines and no Machine owns the plan.
+- `plan_changes` gives each record its latest local sequence. Writing an
+  identical value leaves the sequence in place.
+- `plan_unsent` keeps the fields changed locally. Creation queues the whole
+  record. Applying a hub reply clears an acknowledged field only when the
+  current value still matches what was sent.
+- `plan_carriers` keeps the hub’s cursor, exchange error and refused records
+  for each repository. The first exchange establishes the hub’s copy of shared
+  records and offers the records it lacks. The spoke protects pending fields
+  on later reads.
 
-- **Stamp.** `(at, machine id)`, compared in that order. `at` is
-  `max(wall clock in ms, highest at this Machine has written or seen + 1)`, so
-  an edit made after seeing yours beats yours whatever either clock says, and
-  edits that never saw each other resolve by when they were made. A save stamps
-  every field it changes inside its own transaction. A field with no stamp row
-  reads as `(0, this Machine)`: any save beats it.
-- **Record.** A record's id, its table and every field it has, each with
-  `{value, at, machine}`. `plan.apply`, `plan.changes` and a file in a plan ref
-  carry exactly this, from one serializer.
-- **One way in.** `planning_write` takes stamped records from elsewhere through
-  one function: each field is written (`WriteOrigin::Import`) only when its
-  stamp is newer than the one held, and the clock moves past the highest seen.
-  Applying a record twice, late or from two carriers gives the same plan.
-- **`plan_changes`** is the local order in which records changed. A local save
-  bumps its record; so does an arriving value that wins. An arrival that
-  changes nothing bumps nothing, which is what ends an exchange.
-- **`plan_carriers`** holds one row per repository and carrier (`git`, `hub`):
-  the peer, how far into `plan_changes` the carrier has taken (`sent_seq`),
-  whether this Machine has read that peer (`seen_seq`: the hub's watermark read
-  to, or `0` for Git once a fetch was read, since Git keeps per-Machine tips in
-  `plan_refs`), the last error, and how many records its last read brought that
-  this Machine could not write, with why (`not_taken`, `not_taken_reason`). A
-  carrier's unsent records are those past its `sent_seq`. Sending one twice
-  changes nothing, so there is no per-field queue and no sent-but-unconfirmed
-  phase.
+A Wave name collision leaves its dependent Projects and Tasks pending.
+The exchange still takes unrelated records. `lf repo tracker` describes refusals
+and outages. `lf config repo --bind <id>` pairs clones for the hub exchange.
 
-Comments, ownership entries and created records only append. Deletion is a
-field. Arriving comments carry ownership entries into the Task's log and steer
-the Task with a person's direction comment, as a local comment would, whichever
-carrier brought them. A claim is first-wins: an ownership entry names the
-entry in effect when it was written and carries its order from its writer's
-plan clock, and a claim whose writer had not seen the claim holding the Task
-loses to it ([ownership](machines.md)). The losing Machine stops its run and
-keeps the work. `lf task claim` and `lf task run` on an
-unowned Task exchange first, briefly, and go ahead if that fails.
-
-**Git.** `refs/loopflow/plan/<machine id>` on the repository's remote holds that
-Machine's whole plan, whoever wrote each field: one canonical-JSON file per
-record (`tasks/<2 hex>/<id>.json`, `waves/<id>.json`, `projects/<id>.json`,
-`comments/<2 hex>/<id>.json`) and `repository`, the repository id. Only the
-owning Machine pushes its ref, so a push is a fast-forward and is never forced.
-One exchange fetches `refs/loopflow/plan/*` into `refs/loopflow/plan-seen/*`,
-reads the files that changed in each other Machine's ref since the tip in
-`plan_refs`, applies them through the one way in, then commits the records
-past `sent_seq` onto its own ref and pushes. It uses no index and no worktree,
-and runs outside any SQLite transaction. A file that does not parse, or a
-field this build does not know, is skipped and logged; the rest applies. A
-record, from either carrier, that cannot be written here, such as a Wave
-whose name another active Wave of the repository already holds, is not
-taken, with its Project and Tasks, and the rest applies. The import returns
-those records. Git then leaves that ref's tip out of `plan_refs`, the hub
-carrier keeps its `seen_seq`, and a hub answers `plan.apply` with their count
-so the sender keeps its `sent_seq`: each carrier brings them again at every
-exchange until they can be written. `plan_carriers.not_taken` holds their
-count and `not_taken_reason` why the first was not (`wave design from mini
-…`), set and cleared by a read; the exchange fails with both
-(`3 not taken: wave design from mini …`), so `lf task sync` exits 1, and the
-carrier's own `error` stays empty. Each
-clone keeps its own repository id and records the id every fetched ref names
-as a locator of its checkout (`locate_repository`), so a hub or a move that
-names the repository by another Machine's id finds it and no saved Task
-changes repository. A repository with no remote writes no ref. A gone Machine's ref can be deleted once any Machine has fetched it.
-
-**Hub.** A Machine whose `hub:` setting names another sends the records past
-`sent_seq` in `plan.apply` and reads `plan.changes { repository, since }` page
-by page; order does not matter, and the first exchange sends the whole plan
-once. The hub applies the same rule as everyone and reaches the repository
-through its own clone. The carrier is `ssh <hub> lf server connect`
-(`ops/plan_hub.rs`). Clearing the hub deletes its carrier rows and loses
-nothing.
-
-**When they run.** `plan_carriers::send` follows every
-save, from the CLI or the server: the hub sends and reads, and Git pushes this
-Machine's ref as last fetched, with no fetch, both within five seconds. While
-Git holds something not taken the save fetches and reads as well, since the save
-may be the rename that lets it arrive. A push that fails, runs out of time or is
-refused (the remote's copy of the ref is ahead of the one fetched) leaves its
-records unsent. `sync` reads and sends by each carrier: `lf task sync`,
-`lf wave status --sync`, before a claim, before `lf wave create` or
-`lf task create --wave` makes a Wave (five seconds at most, so a Wave of that
-name made elsewhere is joined, not made twice), on a Task lookup that misses,
-and after each command the server answers, one exchange per repository at a time
-and at most one every five seconds after the last. While this Machine owns open
-Tasks, the server and running Graph steps share one background attempt per
-repository every 30 s. The hub and Git run concurrently, each with a five-second
-deadline. The server fetches Git refs every minute for repositories with an open
-Task or a non-retired Wave and no local claims; empty clones stay quiet.
-Before a non-subscribing plan-reading CLI command (`lf task list`,
-`lf repo tracker`, `lf plan list`, `lf plan board`, `lf wave list`,
-`lf wave show`, `lf wave status`, `lf wave plan`) opens the store,
-`before_first_read` checks whether this clone has read from either current
-carrier (on a Machine with no store yet, it fetches the Git remote's plan refs
-first and creates the store only when the remote carries a plan; otherwise it
-checks whether the Git remote's row or, when a hub is set and the clone has a
-repository id, the hub's row has `seen_seq` set). Once either has read, later
-reads skip it. Otherwise it runs the eligible carriers together, each up to
-five seconds. A clone that already saved locally still reads on its first list
-because `plan_git::send` pushes without fetching and leaves `seen_seq` NULL;
-any full exchange marks it once every ref reads cleanly. If every carrier that
-ran fails or times out, the clone stays unread and `plan-first-read:<repo>` in
-`planning_scope_checks` skips retries for 60 s so offline reads do not stall
-every time; the wait applies only while every eligible carrier's row records an
-error, so a hub that is still off does not hold back a Git remote that came
-back. `lf task status <id>`, `lf task detail <id>` and `lf task show <id>` ask
-the plan when the Task is not in the store. A served request for an unread clone answers from the store once
-and exchanges after its reply; subscriptions (both served and `--subscribe`)
-read the store alone and do not trigger an exchange. Task creation reads
-nothing first: the send after its save takes in what changed at the hub. A
-provider exit reads the hub only. Every exchange a command waits on without
-asking for it (a save, a claim, a first read, a read of the hub) is stopped at
-five seconds: Git is killed and the hub's answer is waited for until then, and
-the next exchange carries the rest. `lf task sync` waits as long as the
-carriers take.
-
-A change costs one small commit per Machine on the remote; sized for about ten
-Machines per repository. Tracker repositories use none of this:
-`tracker_actions` below, per Machine.
+Arriving comments carry ownership entries and can steer the Task. Claims use
+their own first-wins ordering by claim time and the claim the writer had seen.
+The losing Machine stops its run and keeps the work. [Task ownership](machines.md)
+describes the handoff.
 
 ### One outbound queue
 

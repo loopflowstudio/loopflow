@@ -14,7 +14,7 @@ public struct RepositoryPlan: Decodable, Sendable, Equatable {
     }
 
     /// The line `lf repo tracker` starts with: `Tracker: linear.`,
-    /// `Plan: Git origin.` or `Plan: this Machine.`
+    /// `Hub mini.` or `Plan: this Machine.`
     public var line: String {
         if let tracker { return "Tracker: \(tracker.rawValue)." }
         return plan?.line ?? "Plan: this Machine."
@@ -23,35 +23,18 @@ public struct RepositoryPlan: Decodable, Sendable, Equatable {
 
 /// How Loopflow's records reach other Machines.
 public struct PlanCarriers: Decodable, Sendable, Equatable {
-    /// The repository's remote; nil without one.
-    public let git: GitCarrier?
     /// The Machine `lf machine hub` names; nil without one.
     public let hub: HubCarrier?
 
-    enum CodingKeys: String, CodingKey { case git, hub }
+    enum CodingKeys: String, CodingKey { case hub }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        git = try values.decode(GitCarrier?.self, forKey: .git)
         hub = try values.decode(HubCarrier?.self, forKey: .hub)
     }
 
     public var line: String {
-        guard let git else { return "Plan: this Machine." }
-        return git.standing.line("Plan: Git \(git.remote)")
-    }
-}
-
-/// Git's line: `Plan: Git origin, failing since 14:02, 3 unsent.`
-public struct GitCarrier: Decodable, Sendable, Equatable {
-    public let remote: String
-    public let standing: CarrierStanding
-
-    enum CodingKeys: String, CodingKey { case remote }
-
-    public init(from decoder: Decoder) throws {
-        remote = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .remote)
-        standing = try CarrierStanding(from: decoder)
+        hub?.line ?? "Plan: this Machine."
     }
 }
 

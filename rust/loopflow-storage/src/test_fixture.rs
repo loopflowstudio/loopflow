@@ -68,59 +68,56 @@ pub fn repository(store: &SqliteStore, path: &str) -> RepositoryId {
 }
 
 /// Register saved Wave facts without authored configuration or discovery.
-/// One exchange as a hub carries it: `local` sends what its hub has not
-/// taken, then takes in what changed there.
+/// One exchange over the same outbox and cursor the SSH carrier uses.
 pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_repo: &str) {
-    use crate::sqlite::plan_carriers::Carrier;
-    let held = local
-        .select_carrier(local_repo, Carrier::Hub, "hub")
-        .unwrap();
-    let page = local
-        .plan_records_since(local_repo, held.sent_seq, usize::MAX)
-        .unwrap();
-    // What the hub could not write stays unsent and goes again.
-    if hub
-        .apply_plan_records(hub_repo, &page.records, None, &Default::default())
-        .unwrap()
-        .is_empty()
-    {
-        local.plan_sent(local_repo, Carrier::Hub, page.seq).unwrap();
+    use crate::sqlite::plan_carriers::CarrierScope;
+    let held = local.select_carrier(local_repo, "hub").unwrap();
+    let pull = |since: Option<i64>| {
+        let page = hub
+            .plan_records_since(hub_repo, since.unwrap_or(0), usize::MAX)
+            .unwrap();
+        local
+            .apply_plan_records(
+                local_repo,
+                &page.records,
+                Some(page.seq),
+                &Default::default(),
+            )
+            .unwrap()
+    };
+    if !held.bootstrapped {
+        pull(held.seen_seq);
     }
-    let page = hub
-        .plan_records_since(hub_repo, held.seen_seq.unwrap_or(0), usize::MAX)
+    let (records, _) = local
+        .pending_plan_records(local_repo, None, usize::MAX, CarrierScope::Full)
+        .unwrap();
+    let mut skipped = hub
+        .apply_plan_records(hub_repo, &records, None, &Default::default())
         .unwrap();
     local
-        .apply_plan_records(
-            local_repo,
-            &page.records,
-            Some((Carrier::Hub, page.seq)),
-            &Default::default(),
-        )
+        .acknowledge_plan_records(local_repo, &records, &skipped)
+        .unwrap();
+    let seen = local.plan_carrier(local_repo).unwrap().unwrap().seen_seq;
+    skipped.extend(pull(seen));
+    local
+        .record_carrier_exchange(local_repo, None, &skipped)
         .unwrap();
 }
 
-/// Take `edits` in as another Machine's values, newer than anything here.
+/// Take `edits` in as arriving hub writes.
 pub fn arrive(
     store: &SqliteStore,
     repo: &str,
     edits: &[crate::work::edit::WorkEdit],
 ) -> StoreResult<()> {
-    use crate::sqlite::planning_write;
-    use crate::work::edit::{StampedRecord, StampedValue};
-    let at = planning_write::next_at(&store.conn.lock().unwrap())?;
-    let records: Vec<StampedRecord> = planning_write::grouped(edits)
+    use crate::sqlite::{plan_carriers, planning_write};
+    use loopflow_model::plan::PlanRecord;
+    let records: Vec<_> = planning_write::grouped(edits)
         .into_iter()
-        .map(|((table, id), edits)| StampedRecord {
-            table: table.to_owned(),
+        .map(|((table, id), edits)| PlanRecord {
+            kind: plan_carriers::kind(table),
             id: id.to_owned(),
-            fields: edits
-                .into_iter()
-                .map(|edit| StampedValue {
-                    value: edit.change,
-                    at,
-                    machine: "home_elsewhere".into(),
-                })
-                .collect(),
+            fields: edits.into_iter().map(|edit| edit.change).collect(),
         })
         .collect();
     store

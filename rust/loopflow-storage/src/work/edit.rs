@@ -46,31 +46,6 @@ impl WorkEdit {
     }
 }
 
-/// One field of a record, with when and where its value was written. The
-/// newest stamp is the field's value on every Machine: `at` first, then the
-/// Machine's id.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct StampedValue {
-    #[serde(flatten)]
-    pub value: WorkValue,
-    /// Milliseconds, never behind a stamp its writer had seen.
-    pub at: i64,
-    pub machine: String,
-}
-
-/// A Wave, Project, Task or comment as it travels between Machines: every
-/// field it has, each with its stamp. A hub exchange and a plan ref carry
-/// exactly this. A field this build does not know, from a Machine on another
-/// build, is skipped and logged; the rest of the record still reads.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct StampedRecord {
-    /// `waves`, `projects`, `tasks` or `task_comments`.
-    pub table: String,
-    pub id: String,
-    #[serde(deserialize_with = "known_fields")]
-    pub fields: Vec<StampedValue>,
-}
-
 fn known_fields<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -107,34 +82,4 @@ pub(crate) fn validate(value: &WorkValue) -> StoreResult<()> {
         _ => {}
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::StampedRecord;
-    use loopflow_model::plan::WorkValue;
-
-    #[test]
-    fn malformed_known_fields_fail_the_record() {
-        let record = serde_json::json!({"table":"waves","id":"w","fields":[
-            {"field":"wave_name","value":false,"at":3,"machine":"home_a"}
-        ]});
-        assert!(serde_json::from_value::<StampedRecord>(record).is_err());
-    }
-
-    #[test]
-    fn a_record_from_another_build_reads_without_the_fields_this_build_dropped() {
-        let record: StampedRecord = serde_json::from_str(
-            r#"{"table":"waves","id":"w","fields":[
-                {"field":"wave_name","value":"billing","at":3,"machine":"home_a"},
-                {"field":"wave_project","value":"proj_1","at":4,"machine":"home_a"}]}"#,
-        )
-        .unwrap();
-        assert_eq!(record.fields.len(), 1);
-        assert_eq!(
-            record.fields[0].value,
-            WorkValue::WaveName("billing".into())
-        );
-        assert_eq!(record.fields[0].at, 3);
-    }
 }

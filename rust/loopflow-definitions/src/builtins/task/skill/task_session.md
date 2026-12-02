@@ -33,8 +33,7 @@ sends the change back to `build` or on to delivery.
 **Write direction down.** Keep the working plan in the Task's brief or
 `scratch/`. Read `lf memory list --task <ID>` and save decisions and observations
 that still matter after the Task with `lf memory add --task <ID> <text>`.
-If the lesson applies more broadly, use `lf memory promote` with the note ID
-and the receiving Work (`--to-task`, `--to-wave`, or `--to-repository`).
+Use `lf memory promote <id>` when that lesson applies to the parent work.
 An idea that is other work becomes its own Task: `lf help capture-tasks`.
 
 ## Between turns

@@ -67,8 +67,7 @@ struct WorkMemoryView: View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             HStack {
                 Text("Memory").font(Typography.lede)
-                Text(reading.value.map { $0.ownerName($0.owner) } ?? name)
-                    .font(Typography.meta).foregroundStyle(palette.textSecondary).lineLimit(1)
+                Text(name).font(Typography.meta).foregroundStyle(palette.textSecondary).lineLimit(1)
                 Spacer()
                 if draft == nil {
                     Button("Add note", systemImage: "plus") { draft = Draft() }
@@ -151,29 +150,18 @@ struct WorkMemoryView: View {
             if let hub = value.plan?.hub, needsAttention(hub.standing) {
                 carrierStatus(hub.standing, name: "Hub \(hub.machine)")
             }
-            ForEach(value.incomingNotices, id: \.self) { notice in
-                Text(notice)
-            }
-            if value.unresolved > 0 {
-                DisclosureGroup("Notes waiting for Work across this repository: \(value.unresolved)") {
-                    ForEach(value.waitingFor, id: \.self) { Text($0).textSelection(.enabled) }
-                }
-            }
         }
         .font(Typography.meta)
         .foregroundStyle(palette.textSecondary)
     }
 
     private func needsAttention(_ standing: CarrierStanding) -> Bool {
-        (standing.unsent.map { $0 > 0 } ?? true) || standing.error != nil || standing.notTaken != nil
+        standing.unsent > 0 || standing.error != nil || standing.notTaken != nil
     }
 
     private func carrierStatus(_ standing: CarrierStanding, name: String) -> some View {
-        let status = standing.unsent == nil
-            ? "Checking where shared notes travel."
-            : "Changes are saved on this Machine and waiting to sync."
-        return Text(standing.line(name))
-            .help(standing.error ?? standing.notTaken?.reason ?? status)
+        Text(standing.line(name))
+            .help(standing.error ?? standing.notTaken?.reason ?? "Changes are saved on this Machine and waiting to sync.")
     }
 
     private func sharing(_ plan: PlanCarriers?) -> String {
@@ -230,18 +218,17 @@ struct WorkMemoryView: View {
         }
         LazyVStack(alignment: .leading, spacing: Spacing.md) {
             ForEach(entries) { entry in
-                let owner = value.ownerName(entry.owner)
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     HStack {
-                        Text("\(entry.relation == .local ? "Local" : "Inherited") · \(owner)")
+                        Text("\(entry.relation == .local ? "Local" : "Inherited") · \(value.ownerName(entry))")
                             .font(Typography.meta)
                             .foregroundStyle(palette.textSecondary)
                         Spacer()
                         Menu("Actions") {
                             Button("Edit") { draft = Draft(entry) }
-                            if let destination = entry.promoteTo {
-                                Button("Promote to \(value.ownerName(destination))") {
-                                    write(.memoryPromote(directory: directory, id: entry.id, destination: destination),
+                            if entry.owner != .repository {
+                                Button("Promote to parent") {
+                                    write(.memoryPromote(directory: directory, id: entry.id, destination: nil),
                                           id: entry.id, verb: "promoted")
                                 }
                             }
@@ -254,7 +241,7 @@ struct WorkMemoryView: View {
                         .fixedSize()
                         .disabled(!canWrite || saving || draft != nil ||
                                   pending.memoryChange(id: entry.id, readAt: reading.readAt) != nil)
-                        .accessibilityLabel("Actions for \(entry.title ?? owner + " note")")
+                        .accessibilityLabel("Actions for \(entry.title ?? value.ownerName(entry) + " note")")
                     }
                     if let title = entry.title, !title.isEmpty { Text(title).font(Typography.textStrong).textSelection(.enabled) }
                     Text(entry.body).font(Typography.text).textSelection(.enabled)

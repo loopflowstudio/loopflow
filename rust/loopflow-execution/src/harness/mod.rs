@@ -503,12 +503,11 @@ pub trait Launcher: Harness {
         delivery: &crate::context_block::ContextDelivery,
         moment: crate::context_block::ContextMoment,
         steers: &str,
-        session: Option<&str>,
     ) -> Result<(serde_json::Value, Option<ContextBlock>)> {
         use crate::context_block::ContextMoment;
         let block = match moment {
             ContextMoment::Start | ContextMoment::Compact => {
-                Some(delivery.block_for_session(moment, steers, session)?)
+                Some(delivery.block_with_prefix(moment, steers)?)
             }
             _ => None,
         };

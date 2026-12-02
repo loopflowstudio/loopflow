@@ -347,51 +347,30 @@ impl SqliteStore {
         Ok(paths)
     }
 
-    const ACTIVE_PLANS: &str = "SELECT r.repo FROM repository_plans r
+    /// Repositories on this Machine that have at least one unfinished Task or
+    /// non-retired Wave, for the periodic Git plan exchange.
+    pub fn active_plan_repository_paths(&self) -> StoreResult<Vec<PathBuf>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT DISTINCT r.repo FROM repository_plans r
              WHERE EXISTS (
-                 SELECT 1 FROM tasks t INDEXED BY idx_tasks_repository
+                 SELECT 1 FROM tasks t
                  WHERE t.repository_id=r.id
                    AND t.abandoned_at IS NULL
                    AND t.planning_state IS NOT 'completed'
                    AND t.planning_deleted_at IS NULL
              )
-             UNION ALL
-             SELECT w.repo FROM waves w
+             UNION
+             SELECT DISTINCT w.repo FROM waves w
              WHERE w.retired_at IS NULL
                AND EXISTS (SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1)
-             UNION ALL SELECT r.repo FROM repository_plans r WHERE r.selected=1 AND EXISTS(
-                 SELECT 1 FROM work_memories m WHERE m.repo=r.repo AND m.retired_at IS NULL)";
-
-    /// Checkouts with active Work or records a new Git destination could take.
-    /// The caller resolves the destination before comparing its scoped cursor.
-    pub fn plan_poll_candidates(&self) -> StoreResult<Vec<(PathBuf, bool)>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(&format!(
-            "SELECT repo, MAX(active) FROM (
-                 SELECT repo, 1 AS active FROM ({})
-                 UNION ALL SELECT r.repo, 0 FROM repository_plans r
-                 WHERE r.selected=1 AND EXISTS(
-                     SELECT 1 FROM plan_changes p INDEXED BY plan_changes_repo
-                     WHERE p.repo=r.repo AND p.seq>0)
-             ) GROUP BY repo",
-            Self::ACTIVE_PLANS
-        ))?;
+             UNION SELECT r.repo FROM repository_plans r WHERE r.selected=1 AND EXISTS(
+                 SELECT 1 FROM work_memories m WHERE m.repo=r.repo AND m.retired_at IS NULL)",
+        )?;
         let paths = query
-            .query_map([], |row| {
-                Ok((PathBuf::from(row.get::<_, String>(0)?), row.get(1)?))
-            })?
+            .query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(paths)
-    }
-
-    /// Whether the checkout has active Work that requests a periodic incoming check.
-    pub fn has_active_plan(&self, repo: &str) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(&format!(
-            "SELECT EXISTS(SELECT 1 FROM ({}) WHERE repo=?1)",
-            Self::ACTIVE_PLANS
-        ))?;
-        Ok(query.query_row([repo], |row| row.get(0))?)
     }
 
     pub fn repository_path(&self, id: &RepositoryId) -> StoreResult<Option<String>> {

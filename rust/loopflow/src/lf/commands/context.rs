@@ -7,21 +7,16 @@ pub use loopflow_execution::ops::human_session::{
 
 use std::io::Read;
 use std::os::fd::AsRawFd;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use serde::Serialize;
 
-use loopflow_execution::context_block::ContextScope;
-use loopflow_execution::ops::{context::select_context_scope, WorkSelection};
 use loopflow_execution::prompt::context_budget::{
     measure_context, ContextBudgetReport, ContextBudgets,
 };
-use loopflow_execution::prompt::{gather_work_memory, memory_owner_label, DocumentSource};
+use loopflow_execution::prompt::{gather_documents, GatherSpec};
 use loopflow_execution::store::RecordingGap;
-use loopflow_model::durable::MemoryOwner;
-use loopflow_model::id::LfSessionId;
 
 #[derive(Debug, Serialize)]
 struct ContextReport {
@@ -29,11 +24,7 @@ struct ContextReport {
     wave: Option<String>,
     task: Option<String>,
     context: ContextBudgetReport,
-    memory_scope: MemoryOwner,
     memory: Vec<MemoryContext>,
-    wave_goals: Vec<WaveGoal>,
-    incoming_notices: Vec<&'static str>,
-    notices: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -42,83 +33,77 @@ struct MemoryContext {
     text: String,
 }
 
-#[derive(Debug, Serialize)]
-struct WaveGoal {
-    path: String,
-    text: String,
-}
-
-pub fn run(
-    json: bool,
-    wave: Option<&str>,
-    task: Option<&str>,
-    caller: Option<&LfSessionId>,
-) -> Result<()> {
-    let repo =
+pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
+    let mut repo =
         loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf context")?;
-    let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
-    let (repo, scope) = loopflow_execution::runtime::block_on(select_context_scope(
-        store.as_ref(),
-        repo,
-        WorkSelection { task, wave },
-        caller,
-    ))?;
-    let task = match &scope {
-        Some(ContextScope::Work(MemoryOwner::Task(id))) => Some(id.to_string()),
-        _ => None,
-    };
-    let work = gather_work_memory(&repo, store.as_deref(), scope.as_ref())?;
-    let budgets = ContextBudgets::load(&repo, work.wave.as_deref())?;
-    let context = measure_context(&work.documents, budgets);
-    let mut memory = Vec::new();
-    let mut wave_goals = Vec::new();
-    for doc in work.documents {
-        match doc.source {
-            DocumentSource::WorkMemory => memory.push(MemoryContext {
-                id: doc.path,
-                text: doc.content,
-            }),
-            DocumentSource::Wave if doc.path.ends_with("/GOAL.md") => {
-                wave_goals.push(WaveGoal {
-                    path: doc.path,
-                    text: doc.content,
-                });
-            }
-            _ => {}
+    let binding = loopflow_execution::runtime::block_on(async {
+        let Some(store) = loopflow_execution::store::open_existing_store().await? else {
+            anyhow::ensure!(task.is_none(), "Task usage unavailable: no local registry");
+            return Ok::<_, anyhow::Error>(None);
+        };
+        let store = std::sync::Arc::new(store);
+        if let Some(task) = task {
+            Ok(Some(
+                loopflow_execution::ops::resolve_work_binding(
+                    &store,
+                    &repo,
+                    &format!("task:{task}"),
+                )
+                .await?,
+            ))
+        } else if wave.is_none() {
+            Ok(loopflow_execution::ops::resolve_execution_binding(&store, &repo).await?)
+        } else {
+            Ok(None)
         }
+    })?;
+    if let Some(binding) = &binding {
+        repo = binding.cwd.clone();
     }
+    let wave = wave
+        .map(str::to_owned)
+        .or_else(|| {
+            binding
+                .as_ref()
+                .and_then(|binding| binding.wave_name.clone())
+        })
+        .or_else(loopflow_execution::work::wave::context::resolve_ambient_wave_name);
+    let task = binding.as_ref().and_then(|binding| match &binding.work {
+        loopflow_model::durable::WorkRef::Task(id) => Some(id.to_string()),
+        _ => None,
+    });
+    let budgets = ContextBudgets::load(&repo, wave.as_deref())?;
+    // Size targets concern authored memory, not a prospective launch.
+    let docs = gather_documents(&GatherSpec {
+        repo_root: repo.clone(),
+        wave: wave.clone(),
+        task: task.clone(),
+        ..Default::default()
+    })?;
     let report = ContextReport {
         checkout: repo,
-        wave: work.wave,
+        wave,
         task,
-        context,
-        memory_scope: work.owner,
-        memory,
-        wave_goals,
-        incoming_notices: work.incoming_notices,
-        notices: work.notices,
+        context: measure_context(&docs, budgets),
+        memory: docs
+            .into_iter()
+            .filter(|doc| doc.source == loopflow_execution::prompt::DocumentSource::WorkMemory)
+            .map(|doc| MemoryContext {
+                id: doc.path,
+                text: doc.content,
+            })
+            .collect(),
     };
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
         println!(
-            "Checkout: {}\nWave: {}\nTask: {}\nMemory scope: {}\n{}",
+            "Checkout: {}\nWave: {}\nTask: {}\n{}",
             report.checkout.display(),
             report.wave.as_deref().unwrap_or("none"),
             report.task.as_deref().unwrap_or("none"),
-            memory_owner_label(&report.memory_scope),
             report.context.render()
         );
-        for notice in report
-            .incoming_notices
-            .into_iter()
-            .chain(report.notices.iter().map(String::as_str))
-        {
-            println!("{notice}");
-        }
-        for goal in report.wave_goals {
-            println!("\n{}\n{}", goal.path, goal.text.trim_end());
-        }
     }
     Ok(())
 }
@@ -381,8 +366,7 @@ pub fn emit_block(
         return Ok(());
     }
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
-    let session = reporting.as_ref().map(|adapter| adapter.session.as_str());
-    let (output, block) = harness.hook_reply(event, &delivery, moment, &prefix, session)?;
+    let (output, block) = harness.hook_reply(event, &delivery, moment, &prefix)?;
     write_output(format!("{output}\n").as_bytes())?;
     // Printed first: a hook that dies between the two leaves a claim that
     // lapses, and a steer that arrives twice beats one that never arrives.
@@ -725,10 +709,9 @@ mod tests {
                 repository: None,
                 repo: repo.path().to_owned(),
                 home: home.path().to_owned(),
-                scope: None,
+                wave: None,
                 skill_file: Some(skill),
                 submitted_docs: None,
-                launch_exchange_notice: None,
                 references: Vec::new(),
             };
             context
@@ -772,8 +755,7 @@ mod tests {
         assert!(load_delivery(None, &serde_json::json!({"session_id":"unbound"})).is_err());
         assert!(load_delivery(None, &serde_json::json!({})).is_err());
         // Resume refreshes only the chosen native conversation's binding.
-        contexts[0].scope =
-            Some(loopflow_execution::context_block::ContextScope::AuthoredWave("resumed".into()));
+        contexts[0].wave = Some("resumed".into());
         contexts[0].bind_codex_session("thread-0").unwrap();
         for index in [0, 1] {
             let restored = load_delivery(
@@ -843,10 +825,9 @@ mod tests {
             repository: None,
             repo: home.path().to_owned(),
             home: home.path().to_owned(),
-            scope: None,
+            wave: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let start = serde_json::json!({"session_id":"native","hook_event_name":"SessionStart","source":"resume"});
@@ -905,10 +886,9 @@ mod tests {
             repository: None,
             repo: home.path().to_owned(),
             home: home.path().to_owned(),
-            scope: None,
+            wave: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let start = serde_json::json!({"session_id":"native","hook_event_name":"SessionStart"});

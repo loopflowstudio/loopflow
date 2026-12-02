@@ -1417,7 +1417,7 @@ async fn missing_task_with_an_unavailable_git_carrier_does_not_query_linear() {
                 )
                 .unwrap()
                 .unwrap();
-            assert!(carrier.error().is_some());
+            assert!(carrier.error.is_some());
             assert!(fixture.store.list_tasks(None).await.unwrap().is_empty());
         })
         .await;

@@ -440,11 +440,10 @@ impl super::Launcher for loopflow_harness::Antigravity {
         delivery: &crate::context_block::ContextDelivery,
         moment: ContextMoment,
         steers: &str,
-        session: Option<&str>,
     ) -> Result<(Value, Option<crate::context_block::ContextBlock>)> {
         let mut steps = Vec::new();
         let block = matches!(moment, ContextMoment::Start | ContextMoment::Compact)
-            .then(|| delivery.block_for_session(moment, "", session))
+            .then(|| delivery.block(moment))
             .transpose()?;
         if let Some(block) = &block {
             steps.push(serde_json::json!({"systemMessage": {"systemMessage": block.text}}));
@@ -1087,10 +1086,9 @@ mod tests {
             repository: None,
             repo: home.to_owned(),
             home: home.to_owned(),
-            scope: None,
+            wave: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let script = home.join("hook.sh");

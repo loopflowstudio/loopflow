@@ -2,27 +2,9 @@ use std::path::Path;
 
 use anyhow::Result;
 use loopflow_model::durable::MemoryOwner;
-use loopflow_model::id::LfSessionId;
+use loopflow_storage::sqlite::work_memories::MemoryList;
 
-use crate::store::{children::resolve_task_id, SharedStore, Store};
-
-/// The calling Session's memory owner when the command runs in its checkout.
-pub fn session_owner(
-    store: &Store,
-    cwd: &Path,
-    caller: Option<&LfSessionId>,
-) -> Result<Option<MemoryOwner>> {
-    let Some(session) = caller else {
-        return Ok(None);
-    };
-    let Some((session_cwd, owner)) = store.sqlite.session_work(session.as_str())? else {
-        return Ok(None);
-    };
-    // Compare worktree roots, since commands can run below the launch directory.
-    let same_checkout = crate::git::worktree_root(&session_cwd)
-        .is_ok_and(|root| crate::git::worktree_root(cwd).is_ok_and(|checkout| checkout == root));
-    Ok(same_checkout.then_some(owner))
-}
+use crate::store::{children::resolve_task_id, SharedStore};
 
 pub async fn select_owner(
     store: &SharedStore,
@@ -30,7 +12,6 @@ pub async fn select_owner(
     repo: &str,
     task: Option<&str>,
     wave: Option<&str>,
-    caller: Option<&LfSessionId>,
 ) -> Result<MemoryOwner> {
     if let Some(task) = task {
         let id = resolve_task_id(&store.sqlite, task, Some(repo))?
@@ -40,9 +21,6 @@ pub async fn select_owner(
     if let Some(wave) = wave {
         let wave = super::run::resolve_wave(store, cwd, wave.trim()).await?;
         return Ok(MemoryOwner::Wave(wave.id().clone()));
-    }
-    if let Some(owner) = session_owner(store, cwd, caller)? {
-        return Ok(owner);
     }
     if let Some(selected) = super::run::select_execution_work(store, cwd).await? {
         if let Some(task) = selected.task {
@@ -62,7 +40,35 @@ pub async fn select_owner(
 }
 
 pub fn source() -> String {
-    crate::journal::caller_session_id()
+    std::env::var(crate::steer::STEER_SESSION_ENV)
         .map(|session| format!("session:{session}"))
-        .unwrap_or_else(|| "cli".into())
+        .unwrap_or_else(|_| "cli".into())
+}
+
+/// Read using a launch's saved identity, without opening a store for writing.
+pub fn for_context(cwd: &Path, task: Option<&str>, wave: Option<&str>) -> Result<MemoryList> {
+    let Some(store) = crate::store::read_existing_registry()? else {
+        return Ok(MemoryList::empty());
+    };
+    let Some(_) = crate::repo::discover_repo_root(cwd)? else {
+        return Ok(MemoryList::empty());
+    };
+    let repo = crate::repository::discover(cwd)?.to_string();
+    let owner = if let Some(id) = task
+        .map(|task| resolve_task_id(&store.sqlite, task, Some(&repo)))
+        .transpose()?
+        .flatten()
+    {
+        MemoryOwner::Task(id)
+    } else if let Some(wave) = wave {
+        let locator = crate::work::wave::discover(cwd, wave)?;
+        store
+            .sqlite
+            .get_wave_at(&locator)?
+            .map(|wave| MemoryOwner::Wave(wave.id().clone()))
+            .unwrap_or(MemoryOwner::Repository)
+    } else {
+        MemoryOwner::Repository
+    };
+    Ok(store.sqlite.context_memory(&repo, &owner)?)
 }

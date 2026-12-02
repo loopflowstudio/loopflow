@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use super::desktop::TileEdit;
-use super::memory::{self, Change as MemoryChange, PromotionDestination, Target as MemoryTarget};
+use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryTarget};
 use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -16,7 +16,6 @@ use loopflow_execution::engine::steer::{
 };
 use loopflow_execution::engine::task;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
-use loopflow_storage::sqlite::work_memories::MemorySaved;
 use loopflow_storage::work::edit::MemoryText;
 
 /// Moving a Task changes its Wave membership or its Machine ownership.
@@ -159,15 +158,16 @@ writes! {
         text: MemoryText { title: title.clone(), body: body.clone() },
     })?,
 
-    /// `lf memory promote`: move a note to the named ancestor.
+    /// `lf memory promote`: move a note up to its parent Work or a named ancestor.
     #[serde(rename = "memory.promote")]
     MemoryPromote {
         directory: PathBuf,
         id: String,
-        destination: PromotionDestination,
+        #[serde(deserialize_with = "Option::deserialize")]
+        destination: Option<MemoryTarget>,
     } => MemorySaved;
     { id, destination, .. } => memory::write(directory, MemoryChange::Promote {
-        id, destination,
+        id, destination: destination.as_ref(),
     })?,
 
     /// `lf memory retire`: stop including a note in default reads and launches.

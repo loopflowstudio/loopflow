@@ -2851,13 +2851,10 @@
           "type": "string"
         },
         "unsent": {
-          "description": "How many records changed here the destination has not taken.\nNull until the current destination has been checked.",
+          "description": "How many records changed here the carrier has not taken.",
           "format": "uint",
           "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
+          "type": "integer"
         }
       },
       "required": [
@@ -3717,13 +3714,10 @@
           "type": "array"
         },
         "unsent": {
-          "description": "How many records changed here the destination has not taken.\nNull until the current destination has been checked.",
+          "description": "How many records changed here the carrier has not taken.",
           "format": "uint",
           "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
+          "type": "integer"
         }
       },
       "required": [
@@ -4622,15 +4616,9 @@
     "MemoryReading": {
       "properties": {
         "entries": {
+          "description": "Notes whose Wave or Task has not reached this Machine stay out until it does.",
           "items": {
             "$ref": "#/$defs/MemoryEntry"
-          },
-          "type": "array"
-        },
-        "incoming_notices": {
-          "description": "Notices about the repository's incoming plan checks.",
-          "items": {
-            "type": "string"
           },
           "type": "array"
         },
@@ -4658,25 +4646,11 @@
             "string",
             "null"
           ]
-        },
-        "unresolved": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "waiting_for": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
         }
       },
       "required": [
         "entries",
-        "unresolved",
-        "waiting_for",
         "owners",
-        "incoming_notices",
         "plan",
         "plan_error"
       ],
@@ -7683,14 +7657,13 @@
                 "updated_at": 1794000000
               }
             ],
-            "incoming_notices": [],
             "owners": {
               "task_11111111111111111111111111111111": "LOO-1"
             },
             "plan": {
               "git": {
-                "error": "failed to push",
-                "failing_since": 1794000000,
+                "error": null,
+                "failing_since": null,
                 "not_taken": null,
                 "records": [
                   "memory mem_11111111111111111111111111111111"
@@ -7700,69 +7673,7 @@
               },
               "hub": null
             },
-            "plan_error": null,
-            "unresolved": 1,
-            "waiting_for": [
-              "Wave 1b848d18-1ee5-4ba1-928a-7683f148c976 awaits registration"
-            ]
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf memory search`: search notes with the repository's incoming status.",
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "memory.search",
-              "type": "string"
-            },
-            "retired": {
-              "type": "boolean"
-            },
-            "target": {
-              "$ref": "#/$defs/Target"
-            },
-            "text": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "target",
-            "text",
-            "retired"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/SearchReading"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf memory show`: read a note by ID with the repository's incoming status.",
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "memory.show",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "id"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/ShowReading"
+            "plan_error": null
           }
         },
         {
@@ -9004,40 +8915,6 @@
           "type": "object"
         }
       ]
-    },
-    "SearchReading": {
-      "properties": {
-        "entries": {
-          "items": {
-            "$ref": "#/$defs/MemoryEntry"
-          },
-          "type": "array"
-        },
-        "incoming_notices": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "unresolved": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "waiting_for": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "entries",
-        "unresolved",
-        "waiting_for",
-        "incoming_notices"
-      ],
-      "type": "object"
     },
     "Secrets": {
       "additionalProperties": {
@@ -11858,56 +11735,6 @@
       ],
       "type": "object"
     },
-    "ShowReading": {
-      "properties": {
-        "body": {
-          "type": "string"
-        },
-        "created_at": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "id": {
-          "type": "string"
-        },
-        "incoming_notices": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "owner": {
-          "$ref": "#/$defs/MemoryOwner"
-        },
-        "relation": {
-          "$ref": "#/$defs/MemoryRelation"
-        },
-        "retired_at": {
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "source": {
-          "type": "string"
-        },
-        "title": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "updated_at": {
-          "format": "int64",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "incoming_notices"
-      ],
-      "type": "object"
-    },
     "Skipped": {
       "properties": {
         "id": {
@@ -12850,7 +12677,7 @@
       "type": "object"
     },
     "Target": {
-      "description": "Which Work owns or inherits the note. Ambient scope uses the calling Session in its checkout.",
+      "description": "Which Work owns or inherits the note. Ambient scope follows the checkout.",
       "oneOf": [
         {
           "additionalProperties": false,

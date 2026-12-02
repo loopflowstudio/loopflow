@@ -12,7 +12,6 @@ pub(crate) struct WorkAncestry<'a> {
 }
 
 struct WaveRegistration {
-    name: String,
     retired: bool,
     destination: Option<WaveId>,
     parent: Option<WaveId>,
@@ -27,7 +26,7 @@ impl<'a> WorkAncestry<'a> {
         Ok(self
             .conn
             .prepare_cached(
-                "SELECT retired_at IS NOT NULL,retired_into,parent_wave_id,name
+                "SELECT retired_at IS NOT NULL,retired_into,parent_wave_id
              FROM waves WHERE id=?1 AND repo=?2",
             )?
             .query_row(params![id, self.repo], |row| {
@@ -35,28 +34,9 @@ impl<'a> WorkAncestry<'a> {
                     retired: row.get(0)?,
                     destination: row.get(1)?,
                     parent: row.get(2)?,
-                    name: row.get(3)?,
                 })
             })
             .optional()?)
-    }
-
-    pub(crate) fn wave_address(&self, id: &WaveId) -> StoreResult<Option<String>> {
-        let mut parts = Vec::new();
-        let mut seen = HashSet::new();
-        let mut current = id.clone();
-        while seen.insert(current.clone()) {
-            let Some(wave) = self.wave(&current)? else {
-                return Ok(None);
-            };
-            parts.push(wave.name);
-            let Some(parent) = wave.parent else {
-                parts.reverse();
-                return Ok(Some(parts.join("/")));
-            };
-            current = parent;
-        }
-        Ok(None)
     }
 
     pub(crate) fn resolve(&self, owner: &MemoryOwner) -> StoreResult<Option<MemoryOwner>> {
@@ -117,50 +97,29 @@ impl<'a> WorkAncestry<'a> {
         let mut current = self.resolve(selected)?;
         let mut selected_wave = None;
         while let Some(owner) = current.filter(|owner| seen.insert(owner.clone())) {
-            current = self.next(&owner, &mut selected_wave)?;
+            current = match &owner {
+                MemoryOwner::Task(id) => {
+                    let (parent, wave) = self.task(id)?.unwrap_or((None, None));
+                    selected_wave = selected_wave.or(wave);
+                    parent
+                        .map(MemoryOwner::Task)
+                        .or_else(|| selected_wave.take().map(MemoryOwner::Wave))
+                }
+                MemoryOwner::Wave(id) => self
+                    .wave(id)?
+                    .and_then(|wave| wave.parent)
+                    .map(MemoryOwner::Wave),
+                MemoryOwner::Repository => None,
+            }
+            .map(|owner| self.resolve(&owner))
+            .transpose()?
+            .flatten();
             chain.push(owner);
         }
         if !seen.contains(&MemoryOwner::Repository) {
             chain.push(MemoryOwner::Repository);
         }
         Ok(chain)
-    }
-
-    pub(crate) fn parent(&self, owner: &MemoryOwner) -> StoreResult<Option<MemoryOwner>> {
-        if *owner == MemoryOwner::Repository {
-            return Ok(None);
-        }
-        let parent = self
-            .next(owner, &mut None)?
-            .filter(|parent| parent != owner);
-        Ok(Some(parent.unwrap_or(MemoryOwner::Repository)))
-    }
-
-    fn next(
-        &self,
-        owner: &MemoryOwner,
-        selected_wave: &mut Option<WaveId>,
-    ) -> StoreResult<Option<MemoryOwner>> {
-        let next = match owner {
-            MemoryOwner::Task(id) => {
-                let (parent, wave) = self.task(id)?.unwrap_or((None, None));
-                if selected_wave.is_none() {
-                    *selected_wave = wave;
-                }
-                parent
-                    .map(MemoryOwner::Task)
-                    .or_else(|| selected_wave.take().map(MemoryOwner::Wave))
-            }
-            MemoryOwner::Wave(id) => self
-                .wave(id)?
-                .and_then(|wave| wave.parent)
-                .map(MemoryOwner::Wave),
-            MemoryOwner::Repository => None,
-        };
-        match next {
-            Some(next) => self.resolve(&next),
-            None => Ok(None),
-        }
     }
 
     pub(crate) fn source_owners(&self, owner: &MemoryOwner) -> StoreResult<Vec<MemoryOwner>> {
@@ -205,13 +164,5 @@ impl<'a> WorkAncestry<'a> {
             }
         }
         Ok(result)
-    }
-
-    pub(crate) fn unresolved_reason(owner: &MemoryOwner) -> String {
-        match owner {
-            MemoryOwner::Wave(id) => format!("Wave {id} awaits registration"),
-            MemoryOwner::Task(id) => format!("Task {id} awaits its issue link or local issue"),
-            MemoryOwner::Repository => String::new(),
-        }
     }
 }

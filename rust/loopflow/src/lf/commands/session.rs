@@ -992,9 +992,6 @@ async fn reopen(
     fork: bool,
     json: bool,
 ) -> anyhow::Result<Opening> {
-    if !connection.prepare {
-        discover_session_work(directory, target).await;
-    }
     let id = select(store, directory, target, request_id, !connection.prepare).await?;
     loopflow_execution::ops::human_session::open(
         store,
@@ -1107,9 +1104,6 @@ async fn restarted(
     request_id: Option<&str>,
     agent: Option<&str>,
 ) -> anyhow::Result<Opening> {
-    if launch {
-        discover_session_work(directory, target).await;
-    }
     let selected =
         loopflow_execution::ops::human_session::select_connection(store, directory, target, true)
             .await?;
@@ -1138,18 +1132,6 @@ async fn restarted(
     loopflow_execution::ops::human_session::surface(store, &next)
         .await
         .map(Opening::Done)
-}
-
-async fn discover_session_work(
-    directory: &Path,
-    target: loopflow_execution::ops::human_session::SessionTarget<'_>,
-) {
-    use loopflow_execution::ops::human_session::SessionTarget;
-    if matches!(target, SessionTarget::Wave(_) | SessionTarget::Task(_)) {
-        // An explicit selector can refer to Work this checkout has yet to receive.
-        // The selected Session checks its own checkout when its provider starts.
-        loopflow_execution::ops::plan_carriers::before_session_launch(directory).await;
-    }
 }
 
 /// Finish a successful Session connection after its thin relay has returned.

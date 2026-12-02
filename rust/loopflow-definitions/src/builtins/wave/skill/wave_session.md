@@ -36,8 +36,7 @@ Read `lf memory list --wave <wave>` for local and inherited entries, then
 immediate children. Save direction, decisions and observations that change
 future work with `lf memory add --wave <wave> <text>`. Edit a changed note
 with `lf memory edit <id> <text>`, retire a superseded note with
-`lf memory retire <id>`, and move a child note up with
-`lf memory promote <id> --to-wave <wave>`.
+`lf memory retire <id>`, and move a child note up with `lf memory promote <id>`.
 Working plans stay in `scratch/`. Use `lf context --wave <wave>` to check size.
 
 `.lf/wave/` is read-only unless the running Graph maintains it or the conversation

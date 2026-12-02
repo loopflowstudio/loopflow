@@ -135,9 +135,6 @@ pub fn resume_session_with_env(
         config.agent,
     );
     if provider_session.is_some() {
-        if let Some(delivery) = &mut config.conversation_context {
-            delivery.launch_exchange_notice = None;
-        }
         let capabilities = harness.capabilities();
         config.task_prompt = match kind {
             // Only the app-server knows whether the thread already had its first turn.

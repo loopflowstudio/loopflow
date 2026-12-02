@@ -245,12 +245,9 @@ mod tests {
                 repository: None,
                 repo: repo.path().to_owned(),
                 home: home.path().to_owned(),
-                scope: Some(crate::context_block::ContextScope::AuthoredWave(format!(
-                    "wave-{index}"
-                ))),
+                wave: Some(format!("wave-{index}")),
                 skill_file: Some(repo.path().join("saved-skill.md")),
                 submitted_docs: None,
-                launch_exchange_notice: None,
                 references: vec![repo.path().join("task-reference.md")],
             })
             .collect();
@@ -298,10 +295,9 @@ mod tests {
             repository: None,
             repo: home.path().to_owned(),
             home: home.path().to_owned(),
-            scope: None,
+            wave: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let settings = |kind: LaunchKind| -> serde_json::Value {
@@ -348,10 +344,9 @@ mod tests {
             repository: None,
             repo: home.path().to_owned(),
             home: home.path().to_owned(),
-            scope: None,
+            wave: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let host = serde_json::json!({
@@ -533,10 +528,9 @@ const wake = (path, thread, text) => new Promise((resolve, reject) => {
             repository: None,
             repo: repo.path().to_owned(),
             home: repo.path().join("machine"),
-            scope: None,
+            wave: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let mut config = serde_json::json!({"model":"opencode/gemini-4-carbon"});
@@ -944,10 +938,9 @@ await fire('session_shutdown', {{}});
             repository: None,
             repo: repo.path().to_owned(),
             home: repo.path().join("machine"),
-            scope: None,
+            wave: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let original = serde_json::json!({

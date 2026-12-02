@@ -159,9 +159,8 @@ pub(crate) struct HubCarrier {
 /// What a carrier has yet to take, and why when it cannot.
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct CarrierStanding {
-    /// How many records changed here the destination has not taken.
-    /// Null until the current destination has been checked.
-    unsent: Option<usize>,
+    /// How many records changed here the carrier has not taken.
+    unsent: usize,
     /// The first of them in change order: a Task's identifier, `wave <name>`,
     /// `project <name>` or `comment <id>`.
     records: Vec<String>,
@@ -232,12 +231,9 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
             actions: Vec::new(),
         });
     };
-    let destinations =
-        loopflow_execution::ops::plan_carriers::destinations(repo, Some(&store.sqlite));
-    let reading = store.sqlite.current_plan(repo, &destinations.current())?;
     Ok(TrackerStatus {
         tracker: tracker.map(|tracker| tracker.as_str().to_owned()),
-        plan: Some(plan_carriers(store, repo, &destinations, &reading)?),
+        plan: Some(plan_carriers(store, repo)?),
         actions: if tracker.is_some() {
             store.sqlite.repository_tracker_actions(repo)?
         } else {
@@ -246,67 +242,49 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     })
 }
 
-pub(crate) fn plan_carriers(
-    store: &Store,
-    repo: &str,
-    destinations: &loopflow_execution::ops::plan_carriers::Destinations,
-    reading: &loopflow_storage::sqlite::plan_carriers::PlanReading,
-) -> Result<PlanCarriers> {
-    use loopflow_storage::sqlite::plan_carriers::PlanCarrier;
-    let standing = |held: Option<&PlanCarrier>| -> Result<CarrierStanding> {
-        let Some(held) = held
-            .filter(|held| held.has_read() || held.error().is_some() || held.not_taken.is_some())
-        else {
-            return Ok(CarrierStanding {
-                unsent: None,
-                records: Vec::new(),
-                error: None,
-                failing_since: None,
-                not_taken: None,
-            });
-        };
-        let unsent = store
+pub(crate) fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
+    use loopflow_execution::store::sqlite::plan_carriers::Carrier;
+    let scope = loopflow_execution::ops::plan_carriers::scope(repo);
+    let standing = |carrier| -> Result<CarrierStanding> {
+        let held = store
             .sqlite
-            .plan_unsent(repo, held.sent_seq, held.scope, NAMED)?;
-        let records = unsent
-            .first
-            .iter()
-            .map(|(table, id)| record_name(store, table, id))
-            .collect::<Result<_>>()?;
-        let error = held.error().map(str::to_owned);
-        Ok(CarrierStanding {
-            unsent: Some(unsent.count),
-            records,
-            error,
-            failing_since: held.failing_since(),
-            not_taken: held.not_taken.as_ref().map(|not_taken| NotTaken {
+            .plan_carrier(repo, carrier)?
+            .filter(|held| held.scope == scope);
+        let unsent = store.sqlite.plan_unsent(repo, carrier, scope, NAMED)?;
+        let failing_since = held.as_ref().and_then(|held| held.failing_since);
+        let not_taken = held
+            .as_ref()
+            .and_then(|held| held.not_taken.clone())
+            .map(|not_taken| NotTaken {
                 count: not_taken.count,
-                reason: not_taken.reason.clone(),
-            }),
+                reason: not_taken.reason,
+            });
+        Ok(CarrierStanding {
+            unsent: unsent.count,
+            records: unsent
+                .first
+                .iter()
+                .map(|(table, id)| record_name(store, table, id))
+                .collect::<Result<_>>()?,
+            error: failing_since.and(held.and_then(|held| held.error)),
+            failing_since,
+            not_taken,
         })
     };
     Ok(PlanCarriers {
-        git: destinations
-            .git
-            .as_ref()
-            .map_err(|error| anyhow::anyhow!("{error:#}"))?
-            .as_ref()
-            .map(|git| {
+        git: loopflow_execution::ops::plan_git::remote(Path::new(repo))
+            .map(|remote| {
                 Ok::<_, anyhow::Error>(GitCarrier {
-                    remote: git.remote.to_owned(),
-                    standing: standing(reading.git.as_ref())?,
+                    remote,
+                    standing: standing(Carrier::Git)?,
                 })
             })
             .transpose()?,
-        hub: destinations
-            .hub
-            .as_ref()
-            .map_err(|error| anyhow::anyhow!("{error:#}"))?
-            .as_ref()
+        hub: loopflow_execution::ops::plan_hub::hub(&store.sqlite)?
             .map(|hub| {
                 Ok::<_, anyhow::Error>(HubCarrier {
-                    machine: hub.machine.name(),
-                    standing: standing(reading.hub.as_ref())?,
+                    machine: hub.name().to_owned(),
+                    standing: standing(Carrier::Hub)?,
                 })
             })
             .transpose()?,
@@ -348,7 +326,7 @@ async fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
 /// unsent records by name, why it did not take them, and what it brought
 /// that could not be written here; `Plan: this Machine.` for a repository
 /// with no remote.
-pub(super) fn print_plan(plan: &PlanCarriers) {
+fn print_plan(plan: &PlanCarriers) {
     match &plan.git {
         Some(git) => print_carrier(format!("Plan: Git {}", git.remote), &git.standing),
         None => println!("Plan: this Machine."),
@@ -365,10 +343,8 @@ fn print_carrier(mut line: String, standing: &CarrierStanding) {
             loopflow_execution::output::format_time(since)
         ));
     }
-    match standing.unsent {
-        None => line.push_str(", checking"),
-        Some(0) => {}
-        Some(unsent) => line.push_str(&format!(", {unsent} unsent")),
+    if standing.unsent > 0 {
+        line.push_str(&format!(", {} unsent", standing.unsent));
     }
     if let Some(not_taken) = &standing.not_taken {
         line.push_str(&format!(", {} not taken", not_taken.count));
@@ -377,12 +353,8 @@ fn print_carrier(mut line: String, standing: &CarrierStanding) {
     for record in &standing.records {
         println!("  {record}");
     }
-    if let Some(more) = standing
-        .unsent
-        .and_then(|unsent| unsent.checked_sub(standing.records.len()))
-        .filter(|more| *more > 0)
-    {
-        println!("  and {more} more");
+    if standing.unsent > standing.records.len() {
+        println!("  and {} more", standing.unsent - standing.records.len());
     }
     if let Some(error) = &standing.error {
         println!("  {error}");

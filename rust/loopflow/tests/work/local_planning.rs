@@ -3170,121 +3170,6 @@ fn fresh_clone_task_detail_and_show_find_remote_task() {
 }
 
 #[test]
-fn memory_reads_discover_the_first_note_after_an_empty_sync() {
-    let origin = TestRepo::new();
-    let lab = tempfile::tempdir().unwrap();
-    let primary_home = tempfile::tempdir().unwrap();
-    let readers = ["list", "show", "search"].map(|name| {
-        let clone = clone_origin(&origin, &lab.path().join(name));
-        let home = tempfile::tempdir().unwrap();
-        lf(&clone, home.path(), &["memory", "sync"]);
-        (clone, home)
-    });
-
-    let (clone, home) = &readers[0];
-    let list = || lf(clone, home.path(), &["memory", "list", "--json"]);
-    let away = origin.bare_path().with_extension("away");
-    std::fs::rename(origin.bare_path(), &away).unwrap();
-    let offline = list();
-    assert_eq!(offline["entries"], serde_json::json!([]));
-    assert!(offline["plan"]["git"]["error"].is_string(), "{offline}");
-    let search = || {
-        lf(
-            clone,
-            home.path(),
-            &["memory", "search", "carried", "--json"],
-        )
-    };
-    let empty = search();
-    assert_eq!(empty["entries"], serde_json::json!([]));
-    assert_eq!(empty["incoming_notices"], offline["incoming_notices"]);
-    std::fs::rename(away, origin.bare_path()).unwrap();
-
-    let saved = lf(
-        origin.path(),
-        primary_home.path(),
-        &["memory", "add", "First carried note", "--json"],
-    );
-    let id = saved["id"].as_str().unwrap();
-    let recent = list();
-    assert_eq!(recent["entries"], serde_json::json!([]));
-    assert!(recent["plan"]["git"]["error"].is_string(), "{recent}");
-    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    assert_eq!(
-        db.execute(
-            "UPDATE plan_carriers SET inbound_attempted_at=inbound_attempted_at-120
-             WHERE repo=?1 AND carrier='git'",
-            [clone.to_str().unwrap()],
-        )
-        .unwrap(),
-        1
-    );
-    let recovered = list();
-    assert_eq!(recovered["entries"][0]["id"], id, "{recovered}");
-    assert!(recovered["plan"]["git"]["error"].is_null(), "{recovered}");
-    let found = search();
-    assert_eq!(found["entries"][0]["id"], id);
-    assert_eq!(found["incoming_notices"], serde_json::json!([]));
-
-    let (clone, home) = &readers[1];
-    let shown = lf(clone, home.path(), &["memory", "show", id, "--json"]);
-    assert_eq!(shown["body"], "First carried note");
-    let (clone, home) = &readers[2];
-    let matched = lf(
-        clone,
-        home.path(),
-        &["memory", "search", "carried", "--json"],
-    );
-    assert_eq!(matched["entries"][0]["id"], id);
-}
-
-#[test]
-fn a_cli_read_shares_the_git_retry_scheduled_by_another_process() {
-    let origin = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    let command = |args: &[&str]| lf(origin.path(), home.path(), args);
-    command(&["memory", "add", "Already shared", "--json"]);
-
-    let hook = origin.bare_path().join("hooks/pre-receive");
-    let log = hook.with_file_name("plan-pushes");
-    std::fs::write(
-        &hook,
-        r#"#!/bin/sh
-echo push >> "$(dirname "$0")/plan-pushes"
-[ -f "$(dirname "$0")/accept" ]
-"#,
-    )
-    .unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-    command(&["memory", "add", "Saved while the remote refused", "--json"]);
-    let pushes = || std::fs::read_to_string(&log).unwrap();
-    assert_eq!(pushes(), "push\n");
-
-    let list = || command(&["memory", "list", "--json"]);
-    let reading = list();
-    assert_eq!(reading["plan"]["git"]["unsent"], 1, "{reading}");
-    assert!(reading["plan"]["git"]["error"].is_string(), "{reading}");
-    assert_eq!(reading["incoming_notices"], serde_json::json!([]));
-    assert_eq!(pushes(), "push\n");
-
-    std::fs::write(hook.with_file_name("accept"), "").unwrap();
-    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    assert_eq!(
-        db.execute(
-            "UPDATE plan_carriers SET publication_attempted_at=publication_attempted_at-120,
-                inbound_attempted_at=inbound_attempted_at-60 WHERE carrier='git'",
-            [],
-        )
-        .unwrap(),
-        1
-    );
-    let recovered = list();
-    assert_eq!(recovered["plan"]["git"]["unsent"], 0, "{recovered}");
-    assert!(recovered["plan"]["git"]["error"].is_null(), "{recovered}");
-    assert_eq!(pushes(), "push\npush\n");
-}
-
-#[test]
 fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
     let primary = TestRepo::new();
     let lab = tempfile::tempdir().unwrap();
@@ -3368,7 +3253,6 @@ fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
         &["memory", "list", "--wave", "flow", "--json"],
     );
     assert_eq!(notes, sibling_notes);
-    assert_eq!(notes["unresolved"], 0);
     assert_eq!(notes["entries"][0]["id"], saved["id"]);
     assert_eq!(notes["entries"][0]["owner"]["owner_id"], wave_id);
     assert_eq!(notes["entries"][0]["source"], "cli");
@@ -3522,7 +3406,7 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
     for clone in [primary.path(), &follower] {
         git(
             clone,
-            &["remote", "set-url", "origin", offline.to_str().unwrap()],
+            &["config", "remote.origin.pushurl", offline.to_str().unwrap()],
         );
     }
     let first_note = main(&["memory", "add", "--repository", shared_note, "--json"]);
@@ -3546,11 +3430,7 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
         "Sum after rounding",
         "--json",
     ]);
-    let promote = ["memory", "promote", note, "--to-wave", "billing", "--json"];
-    mini(&promote);
-    let retried = mini(&promote);
-    assert_eq!(retried["id"], note);
-    assert_eq!(retried["owner"]["owner_kind"], "wave");
+    mini(&["memory", "promote", note, "--to-wave", "billing", "--json"]);
     main(&["memory", "retire", retiring, "--json"]);
     mini(&["memory", "edit", retiring, "Revised old rule", "--json"]);
     let pending = main(&["repo", "tracker", "--json"]);
@@ -3564,15 +3444,7 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
         .contains(&serde_json::json!(format!("memory {note}"))));
 
     for clone in [primary.path(), &follower] {
-        git(
-            clone,
-            &[
-                "remote",
-                "set-url",
-                "origin",
-                primary.bare_path().to_str().unwrap(),
-            ],
-        );
+        git(clone, &["config", "--unset", "remote.origin.pushurl"]);
     }
     main(&["memory", "sync"]);
     mini(&["wave", "sync", "billing"]);
@@ -3582,15 +3454,8 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
         .unwrap();
     assert!(!task_sync.status.success());
     assert!(String::from_utf8_lossy(&task_sync.stderr).contains("remains pending"));
-    let entry = |mut shown: Value| {
-        assert_eq!(
-            shown.as_object_mut().unwrap().remove("incoming_notices"),
-            Some(serde_json::json!([]))
-        );
-        shown
-    };
-    let first = entry(main(&["memory", "show", note, "--json"]));
-    assert_eq!(entry(mini(&["memory", "show", note, "--json"])), first);
+    let first = main(&["memory", "show", note, "--json"]);
+    assert_eq!(mini(&["memory", "show", note, "--json"]), first);
     assert!(
         first["title"] == "Minor units" && first["body"] == "Round line items"
             || first["title"] == "Whole cents" && first["body"] == "Sum after rounding",
@@ -3598,18 +3463,9 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
     );
     assert_eq!(first["source"], "cli");
     let promoted = main(&["memory", "list", "--wave", "billing", "--local", "--json"]);
-    let mut row = promoted["entries"][0].clone();
-    assert_eq!(
-        row.as_object_mut().unwrap().remove("promote_to"),
-        Some(serde_json::json!({"owner_kind": "repository"}))
-    );
-    assert_eq!(row, first);
-    assert_eq!(promoted["owner"], first["owner"]);
-    let retired = entry(main(&["memory", "show", retiring, "--json"]));
-    assert_eq!(
-        entry(mini(&["memory", "show", retiring, "--json"])),
-        retired
-    );
+    assert_eq!(promoted["entries"][0], first);
+    let retired = main(&["memory", "show", retiring, "--json"]);
+    assert_eq!(mini(&["memory", "show", retiring, "--json"]), retired);
     assert_eq!(retired["body"], "Revised old rule");
     assert!(retired["retired_at"].is_number());
     assert_eq!(
@@ -3646,13 +3502,7 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
     .unwrap();
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("is retired"));
-    let bare = command(primary.path(), &primary_home, &["memory", "promote", note])
-        .output()
-        .unwrap();
-    assert_eq!(bare.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&bare.stderr).contains("--to-wave"));
-    let moved = main(&["memory", "promote", note, "--to-repository", "--json"]);
-    assert_eq!(main(&promote), moved);
+    main(&["memory", "promote", note, "--json"]);
     let repository = main(&["memory", "show", note, "--json"]);
     assert_eq!(repository["owner"]["owner_kind"], "repository");
     assert_eq!(repository["id"], first["id"]);

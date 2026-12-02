@@ -1,75 +1,13 @@
 //! Read identity without preparing Work, claiming a client, or inferring remote
 //! absence. The read timestamp is not planning freshness or execution admission.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use loopflow_model::durable::{MemoryOwner, TaskId};
-use loopflow_model::id::LfSessionId;
+use loopflow_model::durable::TaskId;
 use serde::{Deserialize, Serialize};
 
-use crate::context_block::ContextScope;
 use crate::store::SharedStore;
-use crate::work::wave::context::{resolve_managed_wave, WAVE_ID_ENV};
 
 use super::run::{select_execution_work, select_work, WorkSelection};
-
-/// Select Work and the checkout that supplies its authored context.
-pub async fn select_context_scope(
-    store: Option<&SharedStore>,
-    mut checkout: PathBuf,
-    selection: WorkSelection<'_>,
-    caller: Option<&LfSessionId>,
-) -> anyhow::Result<(PathBuf, Option<ContextScope>)> {
-    if let Some(selector) = selection.task {
-        let store =
-            store.ok_or_else(|| anyhow::anyhow!("Task usage unavailable: no local registry"))?;
-        let repository = crate::repository::discover(&checkout)?;
-        let id = crate::store::children::resolve_task_id(
-            &store.sqlite,
-            selector.trim(),
-            Some(&repository.to_string()),
-        )?
-        .ok_or_else(|| anyhow::anyhow!("Task {selector:?} is not registered in this repository"))?;
-        if let Some(root) = store
-            .task_checkout(&id)
-            .await?
-            .and_then(|placed| placed.worktree.canonicalize().ok())
-        {
-            if crate::git::worktree_root(&root).is_ok_and(|worktree| worktree == root)
-                && crate::repository::discover(&root).is_ok_and(|repo| repo == repository)
-            {
-                checkout = root;
-            }
-        }
-        return Ok((checkout, Some(ContextScope::Work(MemoryOwner::Task(id)))));
-    }
-    if let Some(wave) = selection.wave {
-        let scope = ContextScope::for_wave(store.map(AsRef::as_ref), &checkout, wave).await?;
-        return Ok((checkout, Some(scope)));
-    }
-    if let Some(store) = store {
-        if let Some(owner) = super::memory::session_owner(store, &checkout, caller)? {
-            return Ok((checkout, Some(ContextScope::Work(owner))));
-        }
-        if let Some(selected) = select_execution_work(store, &checkout).await? {
-            let owner = MemoryOwner::for_work(
-                selected.task.map(|task| task.id),
-                selected.wave.map(|wave| wave.id().clone()),
-            );
-            return Ok((checkout, Some(ContextScope::Work(owner))));
-        }
-    }
-    let ambient = std::env::var(WAVE_ID_ENV).ok();
-    let scope = resolve_managed_wave(
-        store.map(AsRef::as_ref),
-        Some(&checkout),
-        None,
-        ambient.as_deref(),
-    )
-    .await
-    .ok()
-    .map(|wave| ContextScope::Work(MemoryOwner::Wave(wave.id().clone())));
-    Ok((checkout, scope))
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]

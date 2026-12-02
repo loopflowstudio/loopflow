@@ -73,7 +73,7 @@ public struct HubCarrier: Decodable, Sendable, Equatable {
 /// What a carrier has yet to take, and why when it cannot.
 public struct CarrierStanding: Decodable, Sendable, Equatable {
     /// How many records changed here the carrier has not taken.
-    public let unsent: Int?
+    public let unsent: Int
     /// The first of them in change order, by name.
     public let records: [String]
     public let error: String?
@@ -98,7 +98,7 @@ public struct CarrierStanding: Decodable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        unsent = try values.decode(Int?.self, forKey: .unsent)
+        unsent = try values.decode(Int.self, forKey: .unsent)
         records = try values.decode([String].self, forKey: .records)
         error = try values.decode(String?.self, forKey: .error)
         failingSince = try values.decode(Int?.self, forKey: .failingSince)
@@ -112,11 +112,7 @@ public struct CarrierStanding: Decodable, Sendable, Equatable {
         if let failingSince {
             line += ", failing since \(Date(timeIntervalSince1970: TimeInterval(failingSince)).formatted(date: .omitted, time: .shortened))"
         }
-        if let unsent {
-            if unsent > 0 { line += ", \(unsent) unsent" }
-        } else {
-            line += ", checking"
-        }
+        if unsent > 0 { line += ", \(unsent) unsent" }
         if let notTaken { line += ", \(notTaken.count) not taken" }
         return line + "."
     }

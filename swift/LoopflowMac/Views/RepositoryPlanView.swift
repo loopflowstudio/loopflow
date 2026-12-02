@@ -34,8 +34,8 @@ struct RepositoryPlanView: View {
     @ViewBuilder
     private func standing(_ standing: CarrierStanding) -> some View {
         ForEach(standing.records, id: \.self) { Text($0) }
-        if let unsent = standing.unsent, unsent > standing.records.count {
-            Text("and \(unsent - standing.records.count) more")
+        if standing.unsent > standing.records.count {
+            Text("and \(standing.unsent - standing.records.count) more")
         }
         if let error = standing.error { FailureLine("Not sent.", machine: error) }
         if let notTaken = standing.notTaken { Text(notTaken.reason) }

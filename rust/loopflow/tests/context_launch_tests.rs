@@ -7,8 +7,7 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
 
 use loopflow_test_support::TestRepo;
 use rusqlite::OptionalExtension;
@@ -501,427 +500,6 @@ fn codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_rep
 }
 
 #[test]
-fn first_session_context_discovers_shared_memory_or_reports_the_local_copy() {
-    let origin = TestRepo::new();
-    origin.create_file("MEMORY.md", "AUTHORED_REPOSITORY_CONTEXT");
-    origin.stage_all();
-    origin.commit("Add authored repository context");
-    origin.push();
-
-    let primary = tempfile::tempdir().unwrap();
-    let followers = ["online", "offline"].map(|label| {
-        let home = tempfile::tempdir().unwrap();
-        let clone = home.path().join(label);
-        let output = Command::new("git")
-            .args(["clone", "-q"])
-            .arg(origin.bare_path())
-            .arg(&clone)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        let clone = clone.canonicalize().unwrap();
-        let machine = home.path().join("machine");
-        let server =
-            loopflow_test_support::MachineServer::start(env!("CARGO_BIN_EXE_lf"), &machine);
-        let output = claude_command(home.path())
-            .current_dir(&clone)
-            .args(["memory", "sync"])
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        let store = loopflow_execution::store::open_sqlite(&machine.join("loopflow.db")).unwrap();
-        assert!(!store.has_active_plan(clone.to_str().unwrap()).unwrap());
-        (home, clone, server)
-    });
-
-    let publish = |args: &[&str]| {
-        let output = claude_command(primary.path())
-            .current_dir(origin.path())
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{args:?}: {output:?}");
-    };
-    publish(&["wave", "add", "billing"]);
-    publish(&["memory", "add", "--repository", "FIRST_SHARED_REPO_NOTE"]);
-    publish(&[
-        "memory",
-        "add",
-        "--wave",
-        "billing",
-        "FIRST_SHARED_WAVE_NOTE",
-    ]);
-
-    let [(online_home, online, _online_server), (offline_home, offline, _offline_server)] =
-        followers;
-    let stale = "Local notes may be stale.";
-    let context = start_memory_context(online_home.path(), &online, &["--wave", "billing"]);
-    assert!(context.contains("FIRST_SHARED_REPO_NOTE"), "{context}");
-    assert!(context.contains("FIRST_SHARED_WAVE_NOTE"), "{context}");
-    assert!(!context.contains(stale), "{context}");
-
-    let away = origin.bare_path().with_extension("away");
-    fs::rename(origin.bare_path(), &away).unwrap();
-    let fresh_home = tempfile::tempdir().unwrap();
-    let local_start = |home| {
-        let context = start_memory_context(home, &offline, &[]);
-        assert!(context.contains("AUTHORED_REPOSITORY_CONTEXT"), "{context}");
-        assert!(context.contains(stale), "{context}");
-        assert!(!context.contains("FIRST_SHARED_REPO_NOTE"), "{context}");
-    };
-    local_start(offline_home.path());
-    assert!(!fresh_home.path().join("machine/loopflow.db").exists());
-    local_start(fresh_home.path());
-    fs::rename(away, origin.bare_path()).unwrap();
-    // A recent failed attempt leaves the local copy in use even after Git returns.
-    local_start(offline_home.path());
-}
-
-fn memory_session(home: &Path, clone: &Path, options: &[&str]) -> Command {
-    let mut command = claude_launch(
-        home,
-        r#"
-if [ "$1" = --version ]; then echo '2.1.318 (Claude Code)'; exit 0; fi
-printf '%s\n' '{"hook_event_name":"SessionStart","source":"startup"}' |
-    "$LF_BIN" __context-block --delivery "$LF_CONTEXT_DELIVERY" --moment start > "$HOME/start-context" || exit $?
-cat >/dev/null
-"#,
-    );
-    command
-        .current_dir(clone)
-        .args(["-i", "-a", "claude"])
-        .args(options)
-        .args([":", "What should I know about this repository?"]);
-    command
-}
-
-fn memory_context(home: &Path) -> String {
-    let reply: serde_json::Value =
-        serde_json::from_slice(&fs::read(home.join("start-context")).unwrap()).unwrap();
-    reply["hookSpecificOutput"]["additionalContext"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-fn start_memory_context(home: &Path, clone: &Path, options: &[&str]) -> String {
-    succeed(&mut memory_session(home, clone, options));
-    memory_context(home)
-}
-
-#[derive(Clone, Copy)]
-enum MemoryCheck {
-    Succeeds,
-    OutlastsLaunch,
-    Fails,
-    Interrupted,
-}
-
-#[test]
-fn first_session_context_joins_the_memory_fetch() {
-    assert_memory_fetch_overlap(MemoryCheck::Succeeds);
-}
-
-#[test]
-fn first_session_context_reports_a_memory_fetch_still_running() {
-    assert_memory_fetch_overlap(MemoryCheck::OutlastsLaunch);
-}
-
-#[test]
-fn first_session_context_reports_a_failed_memory_fetch() {
-    assert_memory_fetch_overlap(MemoryCheck::Fails);
-}
-
-#[test]
-fn first_session_context_reports_an_interrupted_memory_fetch() {
-    assert_memory_fetch_overlap(MemoryCheck::Interrupted);
-}
-
-fn assert_memory_fetch_overlap(check: MemoryCheck) {
-    const NOTE: &str = "NOTE_FROM_THE_MEMORY_FETCH";
-    const PENDING: &str = "a check for shared notes is still running";
-    const STALE: &str = "Local notes may be stale.";
-    let origin = TestRepo::new();
-    let primary = tempfile::tempdir().unwrap();
-    let home = tempfile::tempdir().unwrap();
-    let clone = home.path().join("clone");
-    succeed(
-        Command::new("git")
-            .args(["clone", "-q"])
-            .arg(origin.bare_path())
-            .arg(&clone),
-    );
-    let server = loopflow_test_support::MachineServer::start(
-        env!("CARGO_BIN_EXE_lf"),
-        &home.path().join("machine"),
-    );
-    let follower = || {
-        let mut command = claude_command(home.path());
-        command.current_dir(&clone);
-        command
-    };
-    succeed(follower().args(["memory", "sync"]));
-    fs::write(clone.join("MEMORY.md"), "LOCAL_AUTHORED_NOTE").unwrap();
-    succeed(
-        claude_command(primary.path())
-            .current_dir(origin.path())
-            .args(["memory", "add", "--repository", NOTE]),
-    );
-
-    // Use a real Git upload-pack once released. The gate also exits when its
-    // fixture is removed, so an assertion cannot strand a transport helper.
-    let gate = tempfile::tempdir().unwrap();
-    let upload_pack = gate.path().join("upload-pack");
-    fs::write(
-        &upload_pack,
-        r#"#!/bin/sh
-service=$1
-shift
-if [ "$service" = receive-pack ]; then
-    exec git "$service" "$@"
-fi
-gate=$(dirname "$0")
-echo fetch >> "$gate/fetches"
-while [ ! -f "$gate/release" ]; do
-    [ -d "$gate" ] || exit 1
-    sleep 0.02
-done
-[ ! -f "$gate/fail" ] || exit 1
-exec git "$service" "$@"
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&upload_pack, fs::Permissions::from_mode(0o755)).unwrap();
-    succeed(Command::new("git").current_dir(&clone).args([
-        "config",
-        "protocol.ext.allow",
-        "always",
-    ]));
-    let escape = |path: &Path| path.to_str().unwrap().replace('%', "%%").replace(' ', "% ");
-    let endpoint = format!(
-        "ext::{} %s {}",
-        escape(&upload_pack),
-        escape(origin.bare_path())
-    );
-    succeed(
-        Command::new("git")
-            .current_dir(&clone)
-            .args(["remote", "set-url", "origin", &endpoint]),
-    );
-
-    let outlasts = matches!(check, MemoryCheck::OutlastsLaunch);
-    // Automatic reads are bounded too. An explicit Memory sync can keep its
-    // fetch running after the later Session exhausts its own budget.
-    let mut memory = follower()
-        .args(["memory", if outlasts { "sync" } else { "list" }])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let fetches = gate.path().join("fetches");
-    wait_for(&|| fetches.exists(), "Memory's fetch");
-    let log = home.path().join("launch.log");
-    let session = memory_session(home.path(), &clone, &[])
-        .env("RUST_LOG", "loopflow_execution::ops::plan_carriers=debug")
-        .stdout(Stdio::null())
-        .stderr(fs::File::create(&log).unwrap())
-        .spawn()
-        .unwrap();
-    wait_for(
-        &|| {
-            fs::read_to_string(&log)
-                .unwrap()
-                .contains("waiting for the current plan check")
-        },
-        "the Session to join Memory's check",
-    );
-    let release = || fs::write(gate.path().join("release"), "").unwrap();
-    let interrupted = matches!(check, MemoryCheck::Interrupted);
-    let stale = matches!(check, MemoryCheck::Fails | MemoryCheck::Interrupted);
-    if stale {
-        fs::write(gate.path().join("fail"), "").unwrap();
-    }
-    if interrupted {
-        memory.kill().unwrap();
-    }
-    if !outlasts {
-        release();
-    }
-    assert!(
-        session.wait_with_output().unwrap().status.success(),
-        "{}",
-        fs::read_to_string(&log).unwrap()
-    );
-    let context = memory_context(home.path());
-    assert!(context.contains("LOCAL_AUTHORED_NOTE"), "{context}");
-    assert_eq!(
-        context.contains(NOTE),
-        matches!(check, MemoryCheck::Succeeds),
-        "{context}"
-    );
-    assert_eq!(context.contains(PENDING), outlasts, "{context}");
-    assert_eq!(context.contains(STALE), stale, "{context}");
-    release();
-    let memory = memory.wait_with_output().unwrap();
-    assert_eq!(memory.status.success(), !interrupted, "{memory:?}");
-    if outlasts {
-        let context = start_memory_context(home.path(), &clone, &[]);
-        assert!(context.contains(NOTE), "{context}");
-        assert!(
-            !context.contains(PENDING) && !context.contains(STALE),
-            "{context}"
-        );
-    }
-    assert_eq!(fs::read_to_string(fetches).unwrap(), "fetch\n");
-    drop(server);
-}
-
-fn wait_for(condition: &dyn Fn() -> bool, description: &str) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !condition() {
-        assert!(Instant::now() < deadline, "waiting for {description}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-#[test]
-fn first_session_context_includes_imported_memory_when_git_refuses_the_push() {
-    assert_memory_push_after_import(false);
-}
-
-#[test]
-fn first_session_context_starts_while_the_importing_turn_is_still_pushing() {
-    assert_memory_push_after_import(true);
-}
-
-fn assert_memory_push_after_import(hold_push: bool) {
-    const INCOMING: &str = "NOTE_FROM_THE_SENDER";
-    const LOCAL: &str = "NOTE_SAVED_ON_THE_FOLLOWER";
-    let origin = TestRepo::new();
-    let primary = tempfile::tempdir().unwrap();
-    succeed(
-        claude_command(primary.path())
-            .current_dir(origin.path())
-            .args(["memory", "add", "--repository", INCOMING]),
-    );
-    let home = tempfile::tempdir().unwrap();
-    let clone = home.path().join("clone");
-    succeed(
-        Command::new("git")
-            .args(["clone", "-q"])
-            .arg(origin.bare_path())
-            .arg(&clone),
-    );
-    let _server = loopflow_test_support::MachineServer::start(
-        env!("CARGO_BIN_EXE_lf"),
-        &home.path().join("machine"),
-    );
-    let follower = || {
-        let mut command = claude_command(home.path());
-        command.current_dir(&clone);
-        command
-    };
-    let git = || {
-        let mut command = Command::new("git");
-        command.current_dir(&clone);
-        command
-    };
-
-    // Leave a local note unsent before restoring the reachable destination.
-    succeed(
-        git()
-            .args(["remote", "set-url", "origin"])
-            .arg(home.path().join("offline.git")),
-    );
-    succeed(follower().args(["memory", "add", "--repository", LOCAL]));
-    succeed(
-        git()
-            .args(["remote", "set-url", "origin"])
-            .arg(origin.bare_path()),
-    );
-
-    let hooks = origin.bare_path().join("hooks");
-    let hook = hooks.join("pre-receive");
-    fs::write(
-        &hook,
-        r#"#!/bin/sh
-gate=$(dirname "$0")
-touch "$gate/push-started"
-[ -f "$gate/hold-push" ] || exit 1
-while [ ! -f "$gate/release-push" ]; do
-    [ -d "$gate" ] || exit 1
-    sleep 0.02
-done
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
-    let sync = hold_push.then(|| {
-        fs::write(hooks.join("hold-push"), "").unwrap();
-        let sync = follower()
-            .args(["memory", "sync"])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        wait_for(&|| hooks.join("push-started").exists(), "the outgoing push");
-        sync
-    });
-
-    let context = start_memory_context(home.path(), &clone, &[]);
-    assert!(context.contains(INCOMING), "{context}");
-    assert!(context.contains(LOCAL), "{context}");
-    assert!(!context.contains("Local notes may be stale."), "{context}");
-    assert!(
-        !context.contains("a check for shared notes is still running"),
-        "{context}"
-    );
-
-    assert!(
-        hooks.join("push-started").exists(),
-        "the importing turn started publication"
-    );
-    if let Some(mut sync) = sync {
-        assert!(sync.try_wait().unwrap().is_none(), "the push is still held");
-        fs::write(hooks.join("release-push"), "").unwrap();
-        let output = sync.wait_with_output().unwrap();
-        assert!(output.status.success(), "{output:?}");
-    } else {
-        let output = follower().args(["memory", "sync"]).output().unwrap();
-        assert!(
-            !output.status.success()
-                && String::from_utf8_lossy(&output.stderr).contains("failed to push"),
-            "{output:?}"
-        );
-    }
-
-    let list = succeed(follower().args(["memory", "list", "--json"]));
-    let list: serde_json::Value = serde_json::from_str(&list).unwrap();
-    assert_eq!(list["incoming_notices"], serde_json::json!([]), "{list}");
-    let git = &list["plan"]["git"];
-    if hold_push {
-        assert_eq!(git["unsent"], 0, "{git}");
-        assert!(git["error"].is_null(), "{git}");
-    } else {
-        assert_eq!(git["unsent"], 2, "{git}");
-        assert!(
-            git["error"].as_str().unwrap().contains("failed to push"),
-            "{git}"
-        );
-        let text = succeed(follower().args(["memory", "list"]));
-        assert!(text.contains("failed to push"), "{text}");
-        assert!(!text.contains("Local notes may be stale."), "{text}");
-
-        fs::remove_file(hook).unwrap();
-        succeed(follower().args(["memory", "sync"]));
-        let list = succeed(follower().args(["memory", "list", "--json"]));
-        let list: serde_json::Value = serde_json::from_str(&list).unwrap();
-        assert_eq!(list["plan"]["git"]["unsent"], 0, "{list}");
-        assert!(list["plan"]["git"]["error"].is_null(), "{list}");
-    }
-}
-
-#[test]
 fn terminal_context_refreshes_and_records_inline_and_referenced_memory() {
     let repo = TestRepo::new();
     repo.create_file(
@@ -929,9 +507,6 @@ fn terminal_context_refreshes_and_records_inline_and_referenced_memory() {
         "diff: false\ndiff_files: false\npaste: false\n",
     );
     repo.create_file(".lf/skills/probe.md", "Saved active skill.");
-    repo.create_file(".lf/wave/fixture/GOAL.md", "ORIGINAL_WAVE_GOAL");
-    repo.stage_all();
-    repo.commit("Add the Wave goal");
     let large = "UNCHANGED_LARGE_FILE".repeat(12_000);
     repo.create_file("scratch/large.md", &large);
     repo.create_file("scratch/small.md", "CURRENT_SCRATCH");
@@ -954,19 +529,14 @@ fn terminal_context_refreshes_and_records_inline_and_referenced_memory() {
         ),
     )
     .unwrap();
-    let local_lf = || {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
-        command
+    let memory = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_lf"))
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", home.path())
             .env("LF_HOME", home.path().join("machine"))
             .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-            .current_dir(repo.path());
-        command
-    };
-    let memory = |args: &[&str]| {
-        let output = local_lf()
+            .current_dir(repo.path())
             .args(["memory"])
             .args(args)
             .arg("--json")
@@ -1076,17 +646,17 @@ exit 23
             .unwrap();
     let identity = format!("This Session: {}\n", adapter.session);
     assert!(!instructions.contains(&adapter.session));
-    let invoke = |moment: &str, managed: bool| {
+    let invoke = |moment: &str| {
         let callback = callbacks
             .iter()
             .find(|callback| callback.ends_with(&format!(" {moment}")))
             .unwrap();
-        let mut command = Command::new("/bin/sh");
-        command
+        let mut child = Command::new("/bin/sh")
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", home.path())
             .env("LF_HOME", home.path().join("machine"))
+            .env("LF_PROVIDER_CONTEXT", &capability)
             .env("LF_CAPTURE_KEY", &capture_key)
             .env(
                 "LF_CONTEXT_DELIVERY",
@@ -1096,11 +666,9 @@ exit 23
             .args(["-c", callback])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped());
-        if managed {
-            command.env("LF_PROVIDER_CONTEXT", &capability);
-        }
-        let mut child = command.spawn().unwrap();
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
         child
             .stdin
             .take()
@@ -1121,11 +689,10 @@ exit 23
             .unwrap()
             .to_string()
     };
-    let first = invoke("start", true);
+    let first = invoke("start");
     assert!(first.starts_with(&identity), "{first}");
     assert!(first.contains("CURRENT_SCRATCH"));
     assert!(first.contains("CURRENT_WAVE_MEMORY"));
-    assert!(first.contains("ORIGINAL_WAVE_GOAL"));
     assert!(first.contains("Keep inherited direction"));
     assert!(!first.contains("Saved active skill.\n"));
     assert!(first.contains("UNCHANGED_LARGE_FILE"));
@@ -1150,7 +717,7 @@ exit 23
     assert!(overflow.len() < 10_000);
     memory(&["edit", note_id, &overflow]);
     let edited = memory(&["show", note_id]);
-    let compact = invoke("compact", true);
+    let compact = invoke("compact");
     assert!(compact.starts_with(&identity), "{compact}");
     assert!(compact.contains("Read work memory in the complete context listing."));
     assert!(!compact.contains("&#36;native"));
@@ -1188,45 +755,6 @@ exit 23
         .query_row("SELECT count(*) FROM agent_sessions", [], |row| row.get(0))
         .unwrap();
     assert_eq!(sessions, 1);
-
-    let renamed = local_lf()
-        .args(["wave", "rename", "fixture", "payments"])
-        .output()
-        .unwrap();
-    assert!(
-        renamed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&renamed.stderr)
-    );
-    memory(&["edit", note_id, "RENAMED_WAVE_MEMORY"]);
-    let compact = invoke("compact", false);
-    assert!(compact.contains("RENAMED_WAVE_MEMORY"), "{compact}");
-    assert!(compact.contains(".lf/wave/payments/GOAL.md"), "{compact}");
-    assert!(compact.contains("ORIGINAL_WAVE_GOAL"), "{compact}");
-
-    loopflow_execution::work::wave::bootstrap::ensure_wave(
-        &store,
-        &repo.path().canonicalize().unwrap().to_string_lossy(),
-        "fixture",
-    )
-    .unwrap();
-    repo.create_file(".lf/wave/fixture/GOAL.md", "REPLACEMENT_WAVE_GOAL");
-    memory(&["add", "--wave", "fixture", "REPLACEMENT_WAVE_MEMORY"]);
-    for managed in [false, true] {
-        let compact = invoke("compact", managed);
-        assert!(compact.contains("RENAMED_WAVE_MEMORY"), "{compact}");
-        assert!(compact.contains("ORIGINAL_WAVE_GOAL"), "{compact}");
-        assert!(!compact.contains("REPLACEMENT_WAVE"), "{compact}");
-    }
-    fs::remove_file(repo.path().join(".lf/wave/payments/GOAL.md")).unwrap();
-    let compact = invoke("compact", true);
-    assert!(
-        compact.contains("Wave goal unavailable in this checkout: .lf/wave/payments/GOAL.md"),
-        "{compact}"
-    );
-    assert!(compact.contains("RENAMED_WAVE_MEMORY"), "{compact}");
-    assert!(!compact.contains("REPLACEMENT_WAVE"), "{compact}");
-    assert!(compact.len() <= 10_000);
 }
 
 fn hook_context_receipts(capture: &Path) -> Vec<serde_json::Value> {

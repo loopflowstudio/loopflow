@@ -3,12 +3,12 @@
 //! stamped records past its cursor (`plan_carriers.sent_seq`) and hands
 //! arriving ones to the one import, where the newest stamp wins.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::planning_write;
 use super::SqliteStore;
+use crate::rows::now_unix;
 use crate::work::edit::{StampedRecord, WorkEdit, WorkValue};
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MachineId, TaskId};
@@ -49,7 +49,7 @@ impl CarrierScope {
         }
     }
 
-    pub(super) fn tables(self) -> &'static [&'static str] {
+    fn tables(self) -> &'static [&'static str] {
         match self {
             Self::Full => &planning_write::WORK_TABLES,
             Self::LoopflowOnly => &["waves", "work_memories", "task_issue_links"],
@@ -57,58 +57,10 @@ impl CarrierScope {
     }
 }
 
-/// The peer and set of records to which a carrier's saved state belongs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CarrierDestination {
-    pub carrier: Carrier,
-    pub peer: String,
-    pub scope: CarrierScope,
-}
-
-impl CarrierDestination {
-    pub fn matches(&self, held: &PlanCarrier) -> bool {
-        held.peer == self.peer && held.scope == self.scope
-    }
-
-    fn read(&self, conn: &Connection, repo: &str) -> StoreResult<Option<PlanCarrier>> {
-        Ok(carrier_in(conn, repo, self.carrier)?.filter(|held| self.matches(held)))
-    }
-}
-
-/// Current configuration resolved outside the store, for one snapshot.
-#[derive(Debug, Default)]
-pub struct CurrentPlan<'a> {
-    pub git: Option<&'a CarrierDestination>,
-    pub hub: Option<&'a CarrierDestination>,
-    pub unavailable: bool,
-}
-
-impl CurrentPlan<'_> {
-    pub(super) fn read(&self, conn: &Connection, repo: &str) -> StoreResult<PlanReading> {
-        let mut reading = PlanReading::default();
-        reading.incoming.unavailable = self.unavailable;
-        for (destination, slot) in [(self.git, &mut reading.git), (self.hub, &mut reading.hub)] {
-            if let Some(destination) = destination {
-                let held = destination.read(conn, repo)?;
-                reading.incoming.observe(held.as_ref());
-                *slot = held;
-            }
-        }
-        Ok(reading)
-    }
-}
-
-/// Saved state matching the current destinations in one local snapshot.
-#[derive(Debug, Default)]
-pub struct PlanReading {
-    pub git: Option<PlanCarrier>,
-    pub hub: Option<PlanCarrier>,
-    pub incoming: IncomingPlan,
-}
 /// Where one carrier stands for one repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanCarrier {
-    /// The Git destination fingerprint or the hub's Machine ID.
+    /// The remote's name, or the hub's Machine id.
     pub peer: String,
     pub scope: CarrierScope,
     /// How far into this Machine's `plan_changes` the carrier has taken.
@@ -117,71 +69,18 @@ pub struct PlanCarrier {
     /// read to, or `0` for Git once a fetch was read (Git keeps per-Machine
     /// tips in `plan_refs`); `None` before the first read.
     pub seen_seq: Option<i64>,
-    /// Unix milliseconds when the last incoming check settled, including a failure.
-    pub inbound_checked_at: Option<i64>,
-    /// Unix seconds when the last automatic or failed check started.
-    pub inbound_attempted_at: Option<i64>,
-    pub inbound_error: Option<String>,
-    pub inbound_failures: u32,
-    inbound_failing_since: Option<i64>,
-    /// The last outgoing publication failure.
-    pub publication_error: Option<String>,
-    pub publication_attempted_at: Option<i64>,
-    pub publication_failures: u32,
-    publication_failing_since: Option<i64>,
+    pub error: Option<String>,
+    /// When the carrier stopped working, while it still doesn't.
+    pub failing_since: Option<i64>,
     /// What its last read brought that could not be written here; `None`
     /// when it took everything.
     pub not_taken: Option<NotTaken>,
 }
 
 impl PlanCarrier {
-    pub fn error(&self) -> Option<&str> {
-        self.publication_error
-            .as_deref()
-            .or(self.inbound_error.as_deref())
-    }
-
-    /// When the earliest unresolved failure started.
-    pub fn failing_since(&self) -> Option<i64> {
-        self.inbound_failing_since
-            .into_iter()
-            .chain(self.publication_failing_since)
-            .min()
-    }
-
     /// Whether this Machine has read this carrier's peer at least once.
     pub fn has_read(&self) -> bool {
         self.seen_seq.is_some()
-    }
-}
-
-/// What the repository's recorded incoming checks say about its local notes.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct IncomingPlan {
-    pub failed: bool,
-    pub incomplete: bool,
-    pub unchecked: bool,
-    pub unavailable: bool,
-}
-
-impl IncomingPlan {
-    fn observe(&mut self, held: Option<&PlanCarrier>) {
-        let Some(held) = held else {
-            self.unchecked = true;
-            return;
-        };
-        self.incomplete |= held.not_taken.is_some();
-        self.failed |= held.inbound_error.is_some();
-        self.unchecked |= held.inbound_checked_at.is_none();
-    }
-
-    pub fn notices(&self) -> impl Iterator<Item = &'static str> {
-        [
-            self.unavailable.then_some("Repository-wide: incoming plan status is unavailable."),
-            self.failed.then_some("Repository-wide: the last incoming plan check failed. Local notes may be stale."),
-            self.unchecked.then_some("Repository-wide: an incoming plan check has yet to finish. Local notes may be stale."),
-            self.incomplete.then_some("Some shared plan records are waiting to be applied on this Machine. Local notes may be incomplete."),
-        ].into_iter().flatten()
     }
 }
 
@@ -289,40 +188,31 @@ pub(crate) fn changed(conn: &Connection, table: &str, id: &str) -> StoreResult<(
 
 fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Option<PlanCarrier>> {
     Ok(conn
-        .prepare_cached(
-            "SELECT peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope,
-                    inbound_checked_at,inbound_error,inbound_attempted_at,
-                    inbound_failing_since,inbound_failures,publication_attempted_at,publication_failures
+        .query_row(
+            "SELECT peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope
              FROM plan_carriers
              WHERE repo=?1 AND carrier=?2",
-        )?
-        .query_row(params![repo, carrier.as_str()], |row| {
-            Ok(PlanCarrier {
-                peer: row.get(0)?,
-                scope: match row.get::<_, String>(7)?.as_str() {
-                    "loopflow_only" => CarrierScope::LoopflowOnly,
-                    _ => CarrierScope::Full,
-                },
-                sent_seq: row.get(1)?,
-                seen_seq: row.get(2)?,
-                inbound_checked_at: row.get(8)?,
-                inbound_error: row.get(9)?,
-                inbound_attempted_at: row.get(10)?,
-                inbound_failing_since: row.get(11)?,
-                inbound_failures: row.get(12)?,
-                publication_error: row.get(3)?,
-                publication_failing_since: row.get(4)?,
-                publication_attempted_at: row.get(13)?,
-                publication_failures: row.get(14)?,
-                not_taken: row
-                    .get::<_, Option<i64>>(5)?
-                    .zip(row.get(6)?)
-                    .map(|(count, reason)| NotTaken {
-                        count: count as usize,
-                        reason,
-                    }),
-            })
-        })
+            params![repo, carrier.as_str()],
+            |row| {
+                Ok(PlanCarrier {
+                    peer: row.get(0)?,
+                    scope: match row.get::<_, String>(7)?.as_str() {
+                        "loopflow_only" => CarrierScope::LoopflowOnly,
+                        _ => CarrierScope::Full,
+                    },
+                    sent_seq: row.get(1)?,
+                    seen_seq: row.get(2)?,
+                    error: row.get(3)?,
+                    failing_since: row.get(4)?,
+                    not_taken: row.get::<_, Option<i64>>(5)?.zip(row.get(6)?).map(
+                        |(count, reason)| NotTaken {
+                            count: count as usize,
+                            reason,
+                        },
+                    ),
+                })
+            },
+        )
         .optional()?)
 }
 
@@ -395,45 +285,6 @@ fn push_record(
 impl SqliteStore {
     // ---- A carrier's cursor ----
 
-    /// Checkouts that may owe this hub records. A full-plan cursor covers
-    /// every scope. A tracker-scoped cursor can hide records now in scope,
-    /// so the checkout resolves its exact eligibility before an exchange.
-    pub fn hub_repository_candidates(&self, hub: &MachineId) -> StoreResult<Vec<PathBuf>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(
-            "SELECT r.repo FROM repository_plans r
-             LEFT JOIN plan_carriers c ON c.repo=r.repo AND c.carrier='hub' AND c.peer=?1
-             WHERE r.selected=1 AND EXISTS(
-                 SELECT 1 FROM plan_changes p
-                 WHERE p.repo=r.repo AND p.seq>CASE c.scope WHEN 'full' THEN c.sent_seq ELSE 0 END
-             )",
-        )?;
-        let paths = query
-            .query_map([hub.as_str()], |row| {
-                row.get::<_, String>(0).map(PathBuf::from)
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(paths)
-    }
-
-    /// Whether any record in this scope still needs to travel.
-    pub fn has_unsent_plan(
-        &self,
-        repo: &str,
-        sent_seq: i64,
-        scope: CarrierScope,
-    ) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM plan_changes INDEXED BY plan_changes_scope
-                 WHERE repo=?1 AND seq>?2 AND owner_table IN (SELECT value FROM json_each(?3)))",
-        )?;
-        Ok(query.query_row(
-            params![repo, sent_seq, serde_json::to_string(scope.tables())?],
-            |row| row.get(0),
-        )?)
-    }
-
     pub fn plan_carrier(&self, repo: &str, carrier: Carrier) -> StoreResult<Option<PlanCarrier>> {
         carrier_in(
             &self.conn.lock().expect("store mutex poisoned"),
@@ -442,22 +293,8 @@ impl SqliteStore {
         )
     }
 
-    pub fn current_carrier(
-        &self,
-        repo: &str,
-        destination: &CarrierDestination,
-    ) -> StoreResult<Option<PlanCarrier>> {
-        destination.read(&self.conn.lock().expect("store mutex poisoned"), repo)
-    }
-
-    pub fn current_plan(&self, repo: &str, plan: &CurrentPlan<'_>) -> StoreResult<PlanReading> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let snapshot = conn.savepoint()?;
-        plan.read(&snapshot, repo)
-    }
-
-    /// Carry `repo`'s plan to this destination from now on. A changed
-    /// destination is sent the whole plan and read from its start.
+    /// Carry `repo`'s plan to `peer` from now on. A peer new to this
+    /// repository is sent the whole plan and read from its start.
     #[cfg(any(test, feature = "test-support"))]
     pub fn select_carrier(
         &self,
@@ -465,44 +302,33 @@ impl SqliteStore {
         carrier: Carrier,
         peer: &str,
     ) -> StoreResult<PlanCarrier> {
-        self.select_destination(
-            repo,
-            &CarrierDestination {
-                carrier,
-                peer: peer.into(),
-                scope: CarrierScope::Full,
-            },
-        )
+        self.select_scoped_carrier(repo, carrier, peer, CarrierScope::Full)
     }
 
-    pub fn select_destination(
+    pub fn select_scoped_carrier(
         &self,
         repo: &str,
-        destination: &CarrierDestination,
+        carrier: Carrier,
+        peer: &str,
+        scope: CarrierScope,
     ) -> StoreResult<PlanCarrier> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        if let Some(held) = destination.read(&conn, repo)? {
+        if let Some(held) = carrier_in(&conn, repo, carrier)?
+            .filter(|held| held.peer == peer && held.scope == scope)
+        {
             return Ok(held);
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
             "INSERT INTO plan_carriers(repo,carrier,peer,sent_seq,scope) VALUES(?1,?2,?3,0,?4)
              ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,
-                sent_seq=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,
-                not_taken_reason=NULL,inbound_checked_at=NULL,inbound_error=NULL,
-                inbound_attempted_at=NULL,inbound_failing_since=NULL,inbound_failures=0,
-                publication_attempted_at=NULL,publication_failures=0",
-            params![
-                repo,
-                destination.carrier.as_str(),
-                destination.peer,
-                destination.scope.as_str()
-            ],
+                sent_seq=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL",
+            params![repo, carrier.as_str(), peer, scope.as_str()],
         )?;
-        if destination.carrier == Carrier::Git {
+        if carrier == Carrier::Git {
             tx.execute("DELETE FROM plan_refs WHERE repo=?1", [repo])?;
         }
-        let held = destination.read(&tx, repo)?.ok_or(StoreError::NotFound)?;
+        let held = carrier_in(&tx, repo, carrier)?.ok_or(StoreError::NotFound)?;
         tx.commit()?;
         Ok(held)
     }
@@ -517,16 +343,19 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// What the peer has yet to take past its saved cursor, naming at most `limit`.
+    /// What `carrier` has yet to take of `repo`, naming at most `limit`.
     pub fn plan_unsent(
         &self,
         repo: &str,
-        sent_seq: i64,
+        carrier: Carrier,
         scope: CarrierScope,
         limit: usize,
     ) -> StoreResult<Unsent> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
+        let sent_seq = carrier_in(&snapshot, repo, carrier)?
+            .filter(|held| held.scope == scope)
+            .map_or(0, |held| held.sent_seq);
         let mut query = snapshot.prepare_cached(
             "SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1 AND seq>?2
              AND owner_table IN (SELECT value FROM json_each(?4)) ORDER BY seq LIMIT ?3",
@@ -571,61 +400,26 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// Record whether the carrier took the outgoing records.
-    pub fn record_publication(
+    /// The carrier worked (`None`) or did not, and why.
+    pub fn record_carrier_exchange(
         &self,
         repo: &str,
         carrier: Carrier,
         error: Option<&str>,
-        attempted_at: i64,
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.prepare_cached(
-            "UPDATE plan_carriers SET error=?3,
-                failing_since=CASE WHEN ?3 IS NOT NULL THEN COALESCE(failing_since,?4) END,
-                publication_attempted_at=?4,
-                publication_failures=CASE WHEN ?3 IS NULL THEN 0 ELSE publication_failures+1 END
-             WHERE repo=?1 AND carrier=?2",
-        )?
-        .execute(params![repo, carrier.as_str(), error, attempted_at])?;
-        Ok(())
-    }
-
-    /// Under the carrier's turn lock, invalidate the last incoming check.
-    pub fn begin_incoming_check(
-        &self,
-        repo: &str,
-        carrier: Carrier,
-        attempted_at: Option<i64>,
-    ) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "UPDATE plan_carriers SET inbound_checked_at=NULL,
-                inbound_attempted_at=COALESCE(?3,inbound_attempted_at)
-             WHERE repo=?1 AND carrier=?2 AND
-                (inbound_checked_at IS NOT NULL OR ?3 IS NOT NULL)",
-            params![repo, carrier.as_str(), attempted_at],
-        )?;
-        Ok(())
-    }
-
-    /// Record the incoming outcome before publishing anything from this turn.
-    pub fn settle_incoming_check(
-        &self,
-        repo: &str,
-        carrier: Carrier,
-        error: Option<&str>,
-        checked_at: i64,
-        attempted_at: i64,
-    ) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.prepare_cached(
-            "UPDATE plan_carriers SET inbound_checked_at=?3,inbound_error=?4,
-                inbound_attempted_at=CASE WHEN ?4 IS NOT NULL THEN ?5 ELSE inbound_attempted_at END,
-                inbound_failing_since=CASE WHEN ?4 IS NOT NULL THEN COALESCE(inbound_failing_since,?5) END,
-                inbound_failures=CASE WHEN ?4 IS NULL THEN 0 ELSE inbound_failures+1 END
-             WHERE repo=?1 AND carrier=?2",
-        )?.execute(params![repo, carrier.as_str(), checked_at, error, attempted_at])?;
+        match error {
+            None => conn.execute(
+                "UPDATE plan_carriers SET error=NULL,failing_since=NULL
+                 WHERE repo=?1 AND carrier=?2",
+                params![repo, carrier.as_str()],
+            )?,
+            Some(error) => conn.execute(
+                "UPDATE plan_carriers SET error=?3,failing_since=COALESCE(failing_since,?4)
+                 WHERE repo=?1 AND carrier=?2",
+                params![repo, carrier.as_str(), error, now_unix()],
+            )?,
+        };
         Ok(())
     }
 
@@ -1037,15 +831,7 @@ mod tests {
 
     fn unsent(store: &SqliteStore) -> usize {
         store
-            .plan_unsent(
-                REPO,
-                store
-                    .plan_carrier(REPO, Carrier::Hub)
-                    .unwrap()
-                    .map_or(0, |held| held.sent_seq),
-                super::CarrierScope::Full,
-                0,
-            )
+            .plan_unsent(REPO, Carrier::Hub, super::CarrierScope::Full, 0)
             .unwrap()
             .count
     }

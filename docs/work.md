@@ -405,15 +405,15 @@ travel: checkouts, Sessions, Graphs and processes stay on the Machine that ran
 them. Claims follow your Git `user.email`.
 
 Every command saves on this Machine first, so nothing waits on the network.
-Each Machine pushes its plan to a ref of its own on `origin`
+Each Machine pushes its plan to a ref of its own on the remote
 (`refs/loopflow/plan/<machine id>`) as part of the save, for five seconds at
 most. Its server fetches the others’ refs about every 30 seconds while it owns
 open Tasks in the repository, and once a minute while the repository has open
 Tasks or Waves here. A running Graph step
 keeps checking its repository if the server exits. `lf task sync <issue>` does
 both now. The refs stay out of
-`git branch`, `git status` and a plain clone. A repository without `origin`
-or a hub reads `Plan: this Machine.` and sends nothing.
+`git branch`, `git status` and a plain clone. A repository with no remote reads
+`Plan: this Machine.` and sends nothing.
 
 When two Machines change the same field, the later change wins on every
 Machine. Nothing is marked lost and nothing asks you to choose; the earlier
@@ -490,7 +490,7 @@ too. A hub running a different `lf` says which side to update and how
 (`ssh -- 'mini' 'lf install'`). `lf machine hub --clear` stops using it and
 loses nothing; `lf machine list` marks the hub.
 
-A repository without `origin` can still use a hub. With no ref to tell its
+A repository with no remote can still use a hub. With no ref to tell its
 clones they are the same repository, say so once: `lf config repo` prints the
 repository id on the first Machine and `lf config repo --bind <id>` sets it in
 each other clone, the hub's included. The first plan read after binding pulls
@@ -760,11 +760,9 @@ lf memory list --task LOO-14
 
 ```text
 $ lf memory list --task LOO-14
-Memory for LOO-14
 mem_9a1c4f02  local      LOO-14      —                 Stripe webhook retries use the same idempotency key for 24h.
 mem_4d8b10e7  inherited  billing     Invoice rounding  Round line items to minor units before summing taxes.
 mem_2f0e6b11  inherited  repository  Test isolation    Run payment fixtures against the local mock port.
-Plan: Git origin.
 ```
 
 Read, search, update, promote, or retire entries using their full `mem_…` ID or
@@ -772,9 +770,9 @@ any unique prefix:
 
 ```bash
 lf memory show mem_4d8b                     # full text, owner, source, and timestamps
-lf memory search "idempotency"             # search note titles and bodies
+lf memory search "idempotency"             # search titles and bodies across the repository
 lf memory edit mem_4d8b --title "Tax rounding" "Round each line item before summing taxes."
-lf memory promote mem_9a1c --to-wave billing # Task -> Wave billing (keeps ID and original source)
+lf memory promote mem_9a1c                  # Task -> Wave billing (keeps ID and original source)
 lf memory promote mem_9a1c --to-repository  # jump straight to an ancestor scope
 lf memory retire mem_9a1c                   # stop including in default reads and launches
 lf memory list --wave billing --local       # only entries owned directly by billing
@@ -789,43 +787,31 @@ pass `--title ""` to clear it. Editing and promotion require active entries.
 
 ### Scopes and inheritance
 
-Use `--task <ID>`, `--wave <name>`, or `--repository` to set the scope.
-Inside a recorded Session's checkout, `lf memory add` and `lf memory list`
-default to the Session's current Work. For example, after you bind a Session on
-`main` to a Task, an unqualified save belongs to the Task. In a bare terminal
-or another checkout, the commands use the checkout's Work or the repository.
+`lf memory` picks its target in order: `--task <ID>`, `--wave <name>`,
+`--repository`, the current checkout or Session owner, then the repository.
 
 Memory inherits up the chain:
 **Task → parent Tasks → Wave → parent Waves → repository**.
 `lf memory list` shows both local and inherited active entries, each labelled
 with its owning Work (`--local` shows only the selected node). At startup and
 after compaction, agents receive active memory along the same chain. When the
-Wave address changes, later refreshes follow its ID to the new goal and the
-same notes, even if the old name is reused. When the notes outgrow the hook's
-10,000-byte limit, the hook points to the context
+notes outgrow the hook's 10,000-byte limit, the hook points to the context
 manifest, which holds the full text and source for each entry
 ([Context budgets and assembly](config.md#context-budgets-and-assembly)).
 
-Search reads the same local and inherited entries as list when you use a scope
-flag or run it in the calling Session's checkout. Otherwise it searches across
-the repository. Use `--retired` to include retired matches. Show looks up the
-note by ID in the repository and reports its owner.
+With a scope flag, search reads the same local and inherited entries as
+`lf memory list`. Use `--retired` to include retired matches.
 
 Completing a Task leaves its memory on that Task until you promote what lasts.
-Name the receiving ancestor with `--to-task`, `--to-wave`, or
-`--to-repository`. Promotion keeps the `mem_…` ID and original source.
-Repeating a promotion after the note reaches the destination or moves farther
-up reports its current owner without another edit. A destination on a different
-branch of the Work hierarchy returns an error.
+`lf memory promote <id>` moves an entry one step up the chain (or directly to an
+ancestor with `--to-task`, `--to-wave`, or `--to-repository`), keeping its
+`mem_…` ID and original source. Promoting at repository scope or to a
+non-ancestor returns an error.
 
 Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
 the same notes. Use `lf memory list --subscribe --json` to watch that list from
-a terminal or another client. While the list stays open, it checks Git and any
-configured hub each minute, even in an empty clone. The text and JSON lists show
-the selected Work and the repository's carrier status. The JSON reading includes
-owner names by ID and each active note's promotion destination, when it has one.
-JSON save replies include the note ID and its effective owner.
-[Loopflow Desktop](surfaces.md#loopflow-desktop)
+a terminal or another client. The JSON reading includes owner names by ID and
+the repository's carrier status. [Loopflow Desktop](surfaces.md#loopflow-desktop)
 
 ### How memory travels
 
@@ -834,65 +820,30 @@ immediately in sibling worktrees on the same Machine with no commit and no
 network.
 
 Across Machines, memory travels over `refs/loopflow/plan/<machine id>` on
-`origin` and any configured [hub](#seconds-not-a-minute-a-hub) in both
-trackerless and Linear/Asana-connected repositories. Sharing leaves `main`,
-your working tree, and your tracker alone. Git reads and writes plan refs
-using `origin`'s fetch URL, even when code has a separate push URL.
-Removing `origin` pauses Git sharing while local saves and hub sharing continue.
-On a Linear- or Asana-connected repository,
+`origin` and any configured [hub](#seconds-not-a-minute-a-hub)—on **both**
+trackerless and Linear/Asana-connected repositories—without touching `main`,
+your working tree, or your tracker. On a Linear- or Asana-connected repository,
 the plan ref carries memory entries, Wave registrations and Task issue links.
 The tracker carries Projects, Tasks and comments. The Machine that creates a
 Wave publishes its ID and address, and the follower uses that same ID.
 Renaming the Wave keeps its memory attached.
 
-- **Immediate visibility and sync.** Desktop saves locally and runs the
-  five-second sharing attempt in the background. CLI saves wait up to five
-  seconds for the same attempt. `lf memory list`, `lf memory show`, and
-  `lf memory search` can discover the first note in an empty clone, even if
-  the clone has already synced. These reads wait up to five seconds for the
-  exchange and share the minute poll's attempt window. A new Session checks
-  for shared notes before selecting Work and passes any new notes to the first
-  turn. It can reuse a recent check or wait up to five seconds for incoming
-  records. The Session opens once the incoming checks have applied the records
-  they can, while any outgoing publication continues. If an incoming check
-  fails, is still running at the deadline, or leaves records waiting to be
-  applied, the first turn reports that alongside the notes available locally.
-  Desktop Memory updates as the exchange finishes. Run `lf memory sync` to exchange now,
-  bypassing the automatic retry timers.
-  `lf task sync` and `lf wave sync` exchange memory alongside tracker changes.
+- **Immediate visibility and sync:** saves push in the background (up to five
+  seconds on the CLI). On a fresh clone, the first `lf memory list` or
+  `lf memory search` reads the remote before answering (up to five seconds).
+  Run `lf memory sync` to exchange now. `lf task sync` and
+  `lf wave sync` exchange memory alongside tracker changes.
 - **Concurrent edits:** two Machines adding entries at the same time create
   distinct rows with no merge conflict. Concurrent edits converge on one whole
   `(title, body)` revision so one edit's title never mixes with another's body.
   An edit arriving after a retirement still leaves the entry retired.
-- **Offline writes.** Adding, editing, promoting, or retiring offline saves
-  locally and queues until the remote or hub answers again. The Machine
-  retries queued Git and hub changes after Memory closes, even after the last
-  note retires or before the checkout has made its first send. Opening other
-  screens leaves queued Git changes on their retry schedule.
-  If you remove or change `origin` or the hub while a send is waiting to start,
-  the notes stay local for the next exchange with the configured destination.
-  A transfer already underway finishes with the destination it started with.
-  Check `lf memory list` for unsent records and carrier errors. An unsent count
-  of zero means the carrier took all local changes for transport. A follower
-  applies them on its own exchange. A new fetch URL for `origin` gets the
-  plan on the next eligible background check and reports `checking` until it
-  answers. Removing `origin` clears its notices from Memory and Session
-  context. After a failed Git exchange, the next save fetches and applies
-  peer notes as well as pushing local changes.
-  Memory and `lf memory sync` report publication failures. Incoming checks
-  continue while a rejected publication waits to retry. The CLI and server
-  share the Git retry and hub publication schedules, including after a restart.
-  Memory, provider hooks and `lf context` show when an incoming check failed,
-  has yet to finish, or left records waiting to be applied. Context inspection
-  reads the saved status immediately. List, search, show and context include
-  these notices in `incoming_notices` with `--json`, including an empty search
-  or missing entry.
+- **Offline writes:** adding, editing, promoting, or retiring offline saves
+  locally and queues until the remote or hub answers again. Check
+  `lf repo tracker` for unsent entries and errors.
 - **Entries arriving before their Work:** if another Machine writes memory for a
   Wave or Task your local store does not have yet, the entry stays stored and
-  the Memory panel, `lf memory list`, and provider hooks report how many
-  notes in the repository are waiting for their Work. Once that Wave or Task
-  arrives, the entry surfaces under it automatically.
-- **Where entries go:** memory travels through the repository's `origin` and
+  surfaces under that Work once it arrives.
+- **Where entries go:** memory travels through the repository's Git remote and
   configured hub and enters descendant agents' prompts. Earlier revisions can
   remain in Git ref history and on peer Machines; retiring an entry stops future
   inclusion without erasing history. Never write secrets into memory.

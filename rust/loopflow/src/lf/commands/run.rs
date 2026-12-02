@@ -158,7 +158,7 @@ pub fn resume(
         false,
     )?;
     let prepared = built.agent_config;
-    let mut conversation_context = match (
+    let conversation_context = match (
         resolved.conversation_context.take(),
         prepared.conversation_context,
     ) {
@@ -173,13 +173,6 @@ pub fn resume(
         }
         (saved, current) => saved.or(current),
     };
-    if let Some(context) = &mut conversation_context {
-        context.launch_exchange_notice = None;
-        context.select(loopflow_model::durable::MemoryOwner::for_work(
-            session.task_id.clone(),
-            session.wave_id.clone(),
-        ));
-    }
     built.agent_config = AgentConfig {
         system_prompt: prepared.system_prompt,
         conversation_context,
@@ -584,9 +577,6 @@ fn build_prompt_at(
     };
     let mut agent_config = prepared.config;
     agent_config.output_schema = cli.output_schema.clone();
-    if let Some(delivery) = &mut agent_config.conversation_context {
-        delivery.launch_exchange_notice = cli.launch_exchange_notice;
-    }
 
     let mut components = prepared.components;
     components.message_context = message_context.or_else(|| {
@@ -645,19 +635,7 @@ fn print_context_header(built: &PromptBuild, cli: &Cli) {
     );
 }
 
-fn run_prompt(mut built: PromptBuild, cli: &Cli, kind: LaunchKind) -> Result<()> {
-    if let Some(context) = &mut built.agent_config.conversation_context {
-        if let Some(work) = &built.work {
-            context.select(loopflow_model::durable::MemoryOwner::for_work(
-                work.task_id.clone(),
-                work.wave_id.clone(),
-            ));
-        } else if cli.resume.is_none() && built.components.wave.is_some() {
-            if let Some(id) = loopflow_execution::work::wave::context::ambient_wave_id() {
-                context.select(loopflow_model::durable::MemoryOwner::Wave(id));
-            }
-        }
-    }
+fn run_prompt(built: PromptBuild, cli: &Cli, kind: LaunchKind) -> Result<()> {
     if kind.mode() == Mode::Interactive {
         info!("launching interactive vendor session");
         let runtime = begin_process_runtime(&built, "tui", None, cli.prepared_capture.as_deref())?;

@@ -85,16 +85,6 @@ pub enum MemoryOwner {
     Task(TaskId),
 }
 
-impl MemoryOwner {
-    pub fn for_work(task: Option<TaskId>, wave: Option<WaveId>) -> Self {
-        match (task, wave) {
-            (Some(id), _) => Self::Task(id),
-            (None, Some(id)) => Self::Wave(id),
-            (None, None) => Self::Repository,
-        }
-    }
-}
-
 impl TaskId {
     /// Linear UUIDs are also the creation UUID used by locally authored Tasks.
     pub fn from_issue(id: &str) -> Self {

@@ -512,7 +512,6 @@ fn launch_conversation(
         prepared_capture,
         lock,
         kind,
-        exchange_notice,
         ..
     } = launch;
     let mut cli = Cli {
@@ -520,7 +519,6 @@ fn launch_conversation(
         agent: Some(agent),
         prepared_capture,
         launch_lock: Some(lock),
-        launch_exchange_notice: exchange_notice,
         command: Some(match skill {
             Some(skill) => Commands::Skill {
                 cmd: loopflow::lf::SkillCommand::External(vec![skill, first_turn]),
@@ -2666,21 +2664,26 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
     {
         return Ok(());
     }
-    let launch = execution.then(|| {
-        loopflow_execution::transport::LaunchInput {
+    if execution {
+        let kind = loopflow_execution::transport::LaunchInput {
             batch: cli.batch,
             interactive: cli.interactive,
             has_prompt: cli.command.is_some() || cli.skill_input.is_some(),
         }
-        .kind()
-    });
-    dispatch_here(cli, args, launch)
+        .kind();
+        return dispatch_here(cli, args, |cli, binding| {
+            dispatch_launch(kind, cli, args, binding)
+        });
+    }
+    dispatch_here(cli, args, |cli, binding| {
+        execute_command(cli, args, binding)
+    })
 }
 
 fn dispatch_here(
     mut cli: Cli,
     args: &[String],
-    launch: Option<loopflow_execution::harness::LaunchKind>,
+    execute: impl FnOnce(&mut Cli, Option<&loopflow_execution::ops::WorkBinding>) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     // Only the operation a launcher started reports; a held terminal in
     // between passes the handoff on untouched.
@@ -3052,20 +3055,9 @@ fn dispatch_here(
     let mut _work_declaration = None;
     let mut _task_cwd = None;
     let placement = (|| -> anyhow::Result<Option<loopflow_execution::ops::WorkBinding>> {
-        let directory = std::env::current_dir()?;
-        let repo = match &cli.task {
-            Some(task) => {
-                let checkout = loopflow_execution::repo::working_directory_in(&directory)?;
-                selected_task_repository(&cli, &checkout, Some(task))?
-            }
-            None => directory,
-        };
-        if launch.is_some() {
-            cli.launch_exchange_notice = loopflow_execution::runtime::block_on(
-                loopflow_execution::ops::plan_carriers::before_session_launch(&repo),
-            );
-        }
         if let Some(task) = cli.task.as_ref() {
+            let directory = loopflow_execution::repo::working_directory()?;
+            let repo = selected_task_repository(&cli, &directory, Some(task))?;
             let mut binding = prepare_work_binding(&format!("task:{task}"), &repo)?;
             std::env::remove_var(loopflow_execution::ops::task::TASK_SOURCE_ENV);
             if let Some(cwd) = cli.cwd.clone() {
@@ -3119,10 +3111,7 @@ fn dispatch_here(
         return finish_command(result);
     }
 
-    finish_command(match launch {
-        Some(kind) => dispatch_launch(kind, &mut cli, args, direct_binding.as_ref()),
-        None => execute_command(&cli, args, direct_binding.as_ref()),
-    })
+    finish_command(execute(&mut cli, direct_binding.as_ref()))
 }
 
 fn dispatch_launch(
@@ -3168,13 +3157,6 @@ fn execute_command(
     args: &[String],
     binding: Option<&loopflow_execution::ops::WorkBinding>,
 ) -> anyhow::Result<()> {
-    let ambient_session = || {
-        if cli.task.is_none() && cli.wave.is_none() {
-            journal::caller_session_id()
-        } else {
-            None
-        }
-    };
     match &cli.command {
         Some(Commands::Inline { .. }) => unreachable!("inline prompts dispatch as launches"),
         Some(Commands::Desktop { .. } | Commands::Open(_) | Commands::Page { .. }) => {
@@ -3477,14 +3459,10 @@ fn execute_command(
         Some(Commands::Memory { cmd }) => loopflow::lf::commands::memory::run(
             &loopflow_execution::repo::working_directory()?,
             cmd,
-            ambient_session(),
         ),
-        Some(Commands::Context { json, wave, task }) => loopflow::lf::commands::context::run(
-            *json,
-            wave.as_deref(),
-            task.as_deref(),
-            ambient_session().as_ref(),
-        ),
+        Some(Commands::Context { json, wave, task }) => {
+            loopflow::lf::commands::context::run(*json, wave.as_deref(), task.as_deref())
+        }
         Some(Commands::List { .. } | Commands::Help { .. } | Commands::Docs { .. }) => {
             unreachable!("inspection returned before execution")
         }

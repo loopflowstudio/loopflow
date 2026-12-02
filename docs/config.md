@@ -360,7 +360,7 @@ Git commands work under `yolo: false` too.
 
 ```bash
 lf context                         # budgets, sources, and current usage
-lf context --wave billing          # inspect a Wave by name or ID
+lf context --wave billing          # measure one Wave's memory
 lf context --task LOO-14           # measure inherited Task + Wave + repo memory
 ```
 
@@ -371,28 +371,15 @@ context:
     memory_tokens: 10000           # default: 16,000 tokens / 128 KiB (memory_bytes)
 ```
 
-`lf context` compares the selected Work's active memory to the authoring targets
-for tokens and bytes. In the calling Session's checkout, it defaults to the
-Session's current Work and reads goals from that checkout. In a bare terminal
-or another checkout, it uses that checkout's Work. Select a saved Task or Wave
-in the current repository to override the default. The report names the checkout
-that supplied its files. With `--task`, a Task's local checkout supplies its
-Wave goals when available. For a Task without a local checkout, the command
-uses your current checkout. It keeps the saved notes and marks
-any missing Wave goal unavailable. A Wave with only an authored goal uses
-repository memory, and an unknown selector returns an error. Text and JSON
-include known incoming sharing notices alongside the immediate local reading.
-Use `--json` to read the note text. Launches proceed at any size.
+`lf context` compares all active memory to the authoring targets for tokens
+and bytes. Launches proceed at any size.
 
 What enters a launch:
 - Providers load `AGENTS.md` natively.
 - Loopflow adds `LOOPFLOW.md` (the operating contract), `scratch/` Markdown,
   the active Wave's `GOAL.md` (plus ancestor Waves), and active
   [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
-  Waves → repository` in a refreshed block that survives compaction. The hook
-  follows the bound Work IDs and reads goals at their current Wave addresses
-  in the executing checkout. It tells the agent if a goal or the memory store
-  is unavailable and still includes the checkout's repository context.
+  Waves → repository` in a refreshed block that survives compaction.
 - When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
   The context manifest lists the complete entries with their IDs, owners and
   original sources. For a recorded launch, `hook-context-*.json` beside the

@@ -40,7 +40,7 @@ Put each instruction in the narrowest place that uses it:
 | A Skill | One repeatable job and how to do it |
 | A Graph | The order of Skills, and where a person takes part |
 | Wave `GOAL.md` | Why the Wave exists, what it owns and refuses, how it picks work |
-| Work memory (`lf memory add`) | Decisions and lessons for a repository, Wave, or Task |
+| Wave `MEMORY.md` | Decisions and lessons that change future work |
 | `AGENTS.md` | Rules every task in this repository follows |
 | `LOOPFLOW.md` | The few things every Loopflow run needs |
 | A Task brief | One problem and what done looks like |

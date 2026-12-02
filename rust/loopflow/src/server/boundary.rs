@@ -362,10 +362,9 @@ mod tests {
             capture_key: None,
             repository: None,
             repo,
-            scope: None,
+            wave: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_notice: None,
             references: Vec::new(),
             home: home.path().to_owned(),
         }

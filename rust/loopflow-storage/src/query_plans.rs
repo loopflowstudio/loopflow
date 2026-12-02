@@ -483,7 +483,6 @@ mod tests {
                 store
                     .sessions_for_agent_session(&loopflow_model::id::AgentSessionId::from("thread"))
                     .unwrap();
-                assert!(store.session_work("viewed").unwrap().is_some());
                 assert!(matches!(
                     store.resolve_history_input("missing-capture"),
                     Err(crate::StoreError::NotFound)
@@ -696,113 +695,6 @@ mod tests {
             assert!(
                 plan.iter().all(|step| step.contains(index)) && !plan.is_empty(),
                 "{sql}: {plan:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn pending_carrier_records_use_cursor_ranges_at_ten_thousand_tasks() {
-        use crate::sqlite::plan_carriers::{Carrier, CarrierDestination, CarrierScope};
-        use loopflow_model::durable::MachineId;
-        use std::path::PathBuf;
-
-        let home = tempfile::tempdir().unwrap();
-        let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
-        crate::test_fixture::repository(&store, "/tracked");
-        crate::test_fixture::repository(&store, "/idle");
-        crate::test_fixture::repository(&store, "/first-send");
-        crate::test_fixture::repository(&store, "/deselected");
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute_batch(
-                "INSERT INTO tasks(id,repository_id,issue_identifier,created_at,planning_state)
-             WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
-             SELECT 'task_'||printf('%032x',i),r.id,'PAST-'||i,1,'completed'
-             FROM n JOIN repository_plans r ON r.repo='/tracked';
-             INSERT INTO plan_changes(repo,owner_table,owner_id)
-             SELECT '/tracked','tasks',id FROM tasks;
-             INSERT INTO plan_changes(repo,owner_table,owner_id)
-             VALUES('/first-send','work_memories','first-note'),
-                   ('/deselected','work_memories','old-note');
-             UPDATE repository_plans SET selected=0 WHERE repo='/deselected'",
-            )
-            .unwrap();
-        let hub = MachineId::new();
-        let limited = CarrierDestination {
-            carrier: Carrier::Hub,
-            peer: hub.to_string(),
-            scope: CarrierScope::LoopflowOnly,
-        };
-        store.select_destination("/tracked", &limited).unwrap();
-        store
-            .select_destination(
-                "/tracked",
-                &CarrierDestination {
-                    carrier: Carrier::Git,
-                    peer: "git-peer".into(),
-                    scope: limited.scope,
-                },
-            )
-            .unwrap();
-        let git = statements(&store, || {
-            assert_eq!(
-                store.plan_poll_candidates().unwrap(),
-                [
-                    (PathBuf::from("/first-send"), false),
-                    (PathBuf::from("/tracked"), false)
-                ]
-            );
-            assert!(!store.has_active_plan("/first-send").unwrap());
-            assert!(!store.has_active_plan("/deselected").unwrap());
-            assert!(!store
-                .has_unsent_plan("/tracked", 10_000, CarrierScope::Full)
-                .unwrap());
-        });
-        let traced = statements(&store, || {
-            let mut candidates = store.hub_repository_candidates(&hub).unwrap();
-            candidates.sort();
-            // The checkout might now carry its full plan. A connected
-            // checkout's actual scope excludes these Task records.
-            assert_eq!(
-                candidates,
-                [PathBuf::from("/first-send"), PathBuf::from("/tracked")]
-            );
-            assert!(!store.has_unsent_plan("/tracked", 0, limited.scope).unwrap());
-            assert!(store
-                .has_unsent_plan("/tracked", 0, CarrierScope::Full)
-                .unwrap());
-        });
-        let conn = store.conn.lock().unwrap();
-        conn.execute_batch("ANALYZE main").unwrap();
-        let explain = |sqls: &[String]| -> Vec<String> {
-            sqls.iter()
-                .flat_map(|sql| {
-                    let mut explain = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-                    let bindings = vec![rusqlite::types::Null; explain.parameter_count()];
-                    explain
-                        .query_map(rusqlite::params_from_iter(bindings), |row| row.get(3))
-                        .unwrap()
-                        .collect::<Result<Vec<String>, _>>()
-                        .unwrap()
-                })
-                .collect()
-        };
-        for steps in [explain(&traced), explain(&git)] {
-            for index in ["plan_changes_repo", "plan_changes_scope"] {
-                assert!(
-                    steps.iter().any(|step| step.contains("SEARCH")
-                        && step.contains(index)
-                        && step.contains("seq>?")),
-                    "{steps:?}"
-                );
-            }
-            assert!(
-                steps
-                    .iter()
-                    .all(|step| !step.contains("SCAN p") && !step.contains("SCAN tasks")),
-                "{steps:?}"
             );
         }
     }

@@ -542,11 +542,10 @@ mod tests {
                 capture_key: None,
                 repository: None,
                 repo: PathBuf::from("/tmp/repo"),
-                scope: None,
+                wave: None,
                 skill_file: None,
                 references: Vec::new(),
                 submitted_docs: None,
-                launch_exchange_notice: None,
                 home: home.path().to_path_buf(),
             };
             delivery.save(&path).unwrap();

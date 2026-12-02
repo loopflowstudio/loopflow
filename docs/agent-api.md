@@ -195,15 +195,12 @@ in its agent guide.
   lf memory add --wave billing --title "Rounding" "Round line items before summing taxes."
   lf memory list --json                     # local and inherited active entries for this scope
   lf memory show mem_4d8b --json            # full entry by ID or unique prefix
-  lf memory promote mem_9a1c --to-wave billing --json
+  lf memory promote mem_9a1c --json         # move up the chain, keeping ID and source
   lf memory retire mem_9a1c --json          # stop future inclusion in reads and launches
   ```
 
   Target resolution defaults to the current Task checkout or Session owner,
   then the repository (`--task`, `--wave`, or `--repository` override it).
-  For promotion, name the receiving Work with `--to-task`, `--to-wave`, or
-  `--to-repository`. List replies name the selected owner even when empty.
-  Save replies return the note ID and its effective owner.
   Entries sync across Machines over `refs/loopflow/plan/<machine>` and any
   configured hub on both trackerless and Linear/Asana repositories. See
   [Memory](work.md#memory).

@@ -204,8 +204,7 @@ provider generation in caller provenance, turn origin and Program Status.
 | `task_primary_sessions` | The conversation this Machine opens for a Task, with or without a checkout; absent on every other Machine |
 | `task_ownership` | Append-only `claim`/`unclaim` entries (`own_…`; `lf task unassign` writes `unclaim`, shown as unassign) with person, the Machine they name, the Machine that wrote them and time; a move is a claim naming another Machine, and earlier `handoff` entries read as one |
 | `projects` | A Wave's one Project, holding its Tasks: stable local identity, optional provider binding, status and prose; the default graph belongs to the Wave |
-| `waves` | Stable identity and repository address; the objective is read from the checkout's `GOAL.md` |
-| `work_memories` | Notes owned by a Task, Wave or repository: title, body, source, edit and retirement stamps; carried with the plan over Git and the hub |
+| `waves` | Stable identity and repository address; objective and memory are read from checkout files |
 
 ### Conversation and attachment lifetime
 

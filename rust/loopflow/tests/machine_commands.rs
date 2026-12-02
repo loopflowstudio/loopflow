@@ -1923,123 +1923,6 @@ fn the_owner_server_picks_up_a_steer_from_its_hub() {
     );
 }
 
-#[test]
-fn the_machine_retries_a_hub_retirement_after_memory_closes() {
-    use loopflow_model::durable::MemoryOwner;
-    use loopflow_storage::sqlite::plan_carriers::{Carrier, CurrentPlan};
-    use loopflow_test_support::MachineServer;
-    use std::io::{BufRead, BufReader};
-    use std::time::{Duration, Instant};
-
-    let fixture = preview_machines();
-    let plan = SharedPlan::new(&fixture);
-    for checkout in [&plan.local_path, &plan.remote_path] {
-        git(checkout, &["remote", "remove", "origin"]);
-    }
-    let root = fixture.root.path();
-    let flags = root.join("ssh-flags");
-    hub_ssh(&fixture, &flags);
-    let _hub = served_mini(&fixture);
-    assert_success(&fixture.run(&["machine", "hub", "mini"]));
-    let in_checkout = |args: &[&str]| {
-        let mut command = fixture.command(args);
-        command.current_dir(&plan.local_path).stdin(Stdio::null());
-        command
-    };
-    let saved = in_checkout(&["memory", "add", "--json", "Use the shared plan"])
-        .output()
-        .unwrap();
-    assert_success(&saved);
-    let saved: Value = serde_json::from_slice(&saved.stdout).unwrap();
-    let id = saved["id"].as_str().unwrap();
-    let remote_notes = || {
-        plan.remote
-            .list_memory(
-                plan.remote_path.to_str().unwrap(),
-                &MemoryOwner::Repository,
-                false,
-                false,
-                &CurrentPlan::default(),
-            )
-            .unwrap()
-            .notes
-            .entries
-    };
-    assert_eq!(remote_notes()[0].id.as_str(), id);
-    let mut watch = Child(
-        in_checkout(&["memory", "list", "--json", "--subscribe"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let mut initial = String::new();
-    let mut frames = BufReader::new(watch.0.stdout.take().unwrap());
-    frames.read_line(&mut initial).unwrap();
-    assert!(initial.contains(id), "{initial}");
-
-    fs::write(flags.join("down"), "").unwrap();
-    let offline = in_checkout(&["memory", "retire", id]).output().unwrap();
-    assert_success(&offline);
-    assert!(String::from_utf8_lossy(&offline.stderr).contains("Memory sync is pending"));
-    drop(watch.0.stdin.take());
-    assert!(watch.0.wait().unwrap().success());
-    drop(watch);
-    assert_eq!(remote_notes()[0].id.as_str(), id);
-
-    fs::remove_file(flags.join("down")).unwrap();
-    let repo = plan.local_path.to_str().unwrap();
-    let carrier = || {
-        plan.local
-            .plan_carrier(repo, Carrier::Hub)
-            .unwrap()
-            .unwrap()
-    };
-    let failed = carrier();
-    assert_eq!(failed.publication_failures, 1);
-
-    // Make the next incoming check due while the saved send delay is in effect.
-    plan.local
-        .begin_incoming_check(repo, Carrier::Hub, Some(0))
-        .unwrap();
-    let fresh_read = in_checkout(&["memory", "list", "--json"]).output().unwrap();
-    assert_success(&fresh_read);
-    let checked = carrier();
-    assert!(checked.inbound_checked_at.is_some());
-    assert!(checked.inbound_error.is_none());
-    assert_eq!(checked.sent_seq, failed.sent_seq);
-    assert_eq!(
-        checked.publication_attempted_at,
-        failed.publication_attempted_at
-    );
-    assert_eq!(remote_notes()[0].id.as_str(), id);
-
-    // Advance the saved send clock without making the fixture wait two minutes.
-    plan.local
-        .conn
-        .lock()
-        .unwrap()
-        .execute(
-            "UPDATE plan_carriers SET publication_attempted_at=0 WHERE repo=?1 AND carrier='hub'",
-            [repo],
-        )
-        .unwrap();
-    // Observe the hub locally so the result cannot trigger another exchange.
-    let _sender = MachineServer::start_with_path(
-        env!("CARGO_BIN_EXE_lf"),
-        &root.join("local"),
-        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
-    );
-    let deadline = Instant::now() + Duration::from_secs(80);
-    while !remote_notes().is_empty() {
-        assert!(
-            Instant::now() < deadline,
-            "the maintenance tick did not publish the retirement"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
-}
-
 /// LOO-938's acceptance over the real carriers: three homes clone one bare
 /// remote and meet through its plan refs; the laptop then names mini its hub
 /// and reaches it with `ssh mini lf server connect`.
@@ -2181,16 +2064,9 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
 
     // The teammate may fetch but not push, and names mini their hub: their
     // change reaches the remote in the laptop's ref, which holds its whole plan.
-    let third_id = third.store().saved_local_machine().unwrap().id;
-    executable(
-        &bare.join("hooks/pre-receive"),
-        &format!(
-            r#"#!/bin/sh
-while read -r old new ref; do
-    [ "$ref" != "refs/loopflow/plan/{third_id}" ] || exit 1
-done
-"#,
-        ),
+    git(
+        &third.checkout(),
+        &["remote", "set-url", "--push", "origin", "/refused/plan.git"],
     );
     teammate(&["machine", "add", "mini"]);
     teammate(&["machine", "hub", "mini"]);

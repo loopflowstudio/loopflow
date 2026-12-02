@@ -158,9 +158,8 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
 - **Memory:** Open **Memory** in a repository window's toolbar or the Portfolio's
   Wave detail. The panel follows the selected repository, Wave, or Task. Search
   local and inherited [work memory](work.md#memory) by title or text, and use a
-  note's **Actions** menu to edit or retire it. **Promote to** names the note
-  owner's parent, including for inherited notes. The panel shows pending sync
-  and entries waiting for their Work. The
+  note's **Actions** menu to edit it, promote it to its owner's parent, or retire
+  it. The panel shows pending sync and entries waiting for their Work. The
   composer shows where the note travels.
 - **⌘K:** jump to any Wave, Task, Session, or Graph.
 - **⌘,:** [Settings](#settings) for appearance, shortcuts, phone access,

@@ -1,4 +1,4 @@
-at: 4e83194d10cc1b7b1a4b36decb88b66a6684fee3
+at: 403ba8f4213bee232f9398d4c28da21923d8a9d6
 first:
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
@@ -17,19 +17,17 @@ first:
   - path: rust/loopflow-storage/src/sqlite/repositories.rs
     why: Share repository eligibility across polling and Memory reads
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs
-    why: Share save deadlines and release settled launches
+    why: Share poll demand and join incoming checks
   - path: rust/loopflow-execution/src/ops/plan_hub.rs
-    why: Apply incoming records before attempting publication
+    why: Share the hub window and settle incoming before publishing
   - path: rust/loopflow-execution/src/ops/plan_git.rs
-    why: Resolve Git URLs and reset the carrier under lock
+    why: Bound each automatic Git turn and reuse destination state
   - path: rust/loopflow/src/bin/lf.rs
     why: Check the carrier before binding a direct Session
   - path: rust/loopflow-execution/src/ops/human_session.rs
     why: Check the executing checkout before opening a fresh thread
   - path: rust/loopflow/src/lf/commands/memory.rs
-    why: Read incoming notices with lists, matches and individual notes
-  - path: rust/loopflow/src/server/subscriptions.rs
-    why: Start an exchange alongside the Memory watch
+    why: Attach poll demand to both Memory list transports
   - path: swift/LoopflowMac/Views/WorkMemoryView.swift
     why: Curate notes and render the server's incoming notices
   - path: rust/loopflow-execution/src/context_block.rs
@@ -43,7 +41,7 @@ first:
   - path: rust/loopflow/tests/work/local_planning.rs
     why: Discover first notes and converge competing offline changes
   - path: rust/loopflow/src/server/service.rs
-    why: Route and test saves through stalled transports
+    why: Verify the next watch tick and bounded saves
   - path: rust/loopflow/tests/served_reads.rs
     why: Compare search and show through server and CLI
 hide:

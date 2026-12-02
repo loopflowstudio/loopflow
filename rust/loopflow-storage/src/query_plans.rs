@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn session_lookups_and_steer_reads_plan_by_index() {
-        let (_home, store, task, _viewer) = fixture();
+        let (_home, store, _task, _viewer) = fixture();
         // A Machine's worth of Sessions and steers outside this read.
         for other in 0..20 {
             store.test_session(
@@ -490,7 +490,6 @@ mod tests {
                 store.wake_revisions().unwrap();
                 store.idle_conversation_candidates(None).unwrap();
                 store.open_conversation_candidates().unwrap();
-                store.task_step_count(&task).unwrap();
                 store.idle_conversation_candidates(Some("viewed")).unwrap();
                 assert!(store.has_undelivered_named_steers("viewed").unwrap());
                 store.session_steers("viewed", 0, 10).unwrap();

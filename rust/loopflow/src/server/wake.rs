@@ -61,8 +61,9 @@ pub(super) struct Watcher {
     home: PathBuf,
     seen: Option<(i64, i64)>,
     last_wake_pass: Option<SystemTime>,
-    /// The step counts each step conversation was last shown, by agent.
-    posted: HashMap<loopflow_model::id::AgentProcessId, (i64, i64, i64, i64)>,
+    /// The key of the newest step line each step conversation was last shown,
+    /// by agent.
+    posted: HashMap<loopflow_model::id::AgentProcessId, String>,
 }
 
 impl Watcher {
@@ -118,14 +119,16 @@ impl Watcher {
     }
 }
 
-/// Show each step conversation the current run's lines when its Task's steps
-/// moved since it was last shown them. A new server, or a newly opened
-/// conversation, sends the whole run once; a log drops the lines it holds. A
-/// conversation that refuses them is sent them again on the next pass.
+/// Show each step conversation the current run's lines when the run's newest
+/// line is not the one it was last shown: a step started or ended, the run
+/// ended (observed, even when its process died without writing so), or a new
+/// run began. A new server, or a newly opened conversation, sends the whole run
+/// once; a log drops the lines it holds. A conversation that refuses them is
+/// sent them again on the next pass.
 fn post_steps(
     store: &SqliteStore,
     home: &Path,
-    posted: &mut HashMap<loopflow_model::id::AgentProcessId, (i64, i64, i64, i64)>,
+    posted: &mut HashMap<loopflow_model::id::AgentProcessId, String>,
 ) {
     let conversations = match steer::step_conversations(store) {
         Ok(conversations) => conversations,
@@ -140,21 +143,28 @@ fn post_steps(
             .any(|conversation| &conversation.adapter.agent_process_id == agent)
     });
     remove_closed_step_files(home, &conversations);
+    let mut runs = HashMap::new();
     for conversation in conversations {
-        let counts = match store.task_step_count(&conversation.task) {
-            Ok(counts) => counts,
+        let lines = match runs
+            .entry(conversation.task.clone())
+            .or_insert_with(|| step_lines::current_run(store, &conversation.task))
+        {
+            Ok(lines) => lines,
             Err(error) => {
                 tracing::warn!(task = %conversation.task, %error, "Task steps unread");
                 continue;
             }
         };
+        let Some(newest) = lines.last() else {
+            continue;
+        };
         let agent = &conversation.adapter.agent_process_id;
-        if posted.get(agent) == Some(&counts) {
+        if posted.get(agent) == Some(&newest.key) {
             continue;
         }
-        match show_steps(store, home, &conversation) {
+        match show_steps(home, &conversation, lines) {
             Ok(()) => {
-                posted.insert(agent.clone(), counts);
+                posted.insert(agent.clone(), newest.key.clone());
             }
             Err(error) => {
                 tracing::warn!(session = %conversation.adapter.session, error = %format!("{error:#}"), "step lines not shown; the next pass sends them again");
@@ -180,17 +190,15 @@ fn remove_closed_step_files(home: &Path, conversations: &[steer::StepConversatio
     }
 }
 
+/// Send a non-empty run's lines: all of them to a log, the newest to a step file.
 fn show_steps(
-    store: &SqliteStore,
     home: &Path,
     conversation: &steer::StepConversation,
+    lines: &[step_lines::StepLine],
 ) -> Result<()> {
-    let lines = step_lines::current_run(store, &conversation.task)?;
-    let Some(newest) = lines.last() else {
-        return Ok(());
-    };
+    let newest = lines.last().expect("only a run with lines is shown");
     match &conversation.display {
-        StepDisplay::Log(socket) => post(socket, &conversation.thread, &lines),
+        StepDisplay::Log(socket) => post(socket, &conversation.thread, lines),
         StepDisplay::Latest => {
             let path = step_lines::file(home, &conversation.adapter.agent_process_id);
             let directory = path.parent().expect("a step file has a directory");
@@ -1857,6 +1865,53 @@ mod tests {
         watcher.read(store, None);
         assert!(!file.exists(), "a closed conversation's step file goes");
         assert!(!stray.exists(), "a stray step file goes");
+    }
+
+    /// A Graph process killed while the server runs never writes its end, so
+    /// no step row moves; the step file still rests on the ending the settle
+    /// update reads.
+    #[test]
+    fn a_killed_graph_run_shows_its_ending_in_the_step_file() {
+        let fixture = fixture("steps-killed");
+        let _home = pin_lf_home(fixture.home.path());
+        let store = &fixture.store;
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/wake')",
+                [fixture.task.as_str()],
+            )
+            .unwrap();
+        let (_listener, _inbox) = fixture.idle_claude();
+        let file = step_lines::file(fixture.home.path(), &fixture.adapter.agent_process_id);
+        let run = store.test_graph(
+            "feature",
+            "/wake",
+            &[("implement", Some("succeeded")), ("gate", None)],
+            None,
+        );
+        let prefix = format!(
+            "{} · feature ({run})",
+            store.task(&fixture.task).unwrap().unwrap().identifier
+        );
+        let mut watcher = fixture.watcher();
+        watcher.read(store, None);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("{prefix} · gate started")
+        );
+
+        // The Machine booted after the run started: its process is gone.
+        let now = loopflow_storage::rows::now_unix();
+        loopflow_execution::process::os_process::set_test_machine_booted_at(Some(now + 10));
+        watcher.last_wake_pass = None;
+        watcher.read(store, None);
+        loopflow_execution::process::os_process::set_test_machine_booted_at(None);
+        assert!(std::fs::read_to_string(&file)
+            .unwrap()
+            .starts_with(&format!("{prefix} · unknown at gate · ")));
     }
 
     /// A Task observation leaves a reachable chat idle until its next prompt.

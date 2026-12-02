@@ -968,12 +968,15 @@ reach a chat during its next turn.
 
 The same thread sends step lines
 ([Step lines](../../../loopflow-execution/src/harness/README.md#step-lines)) on
-each reading: when a Task's step counts (`task_step_count`) moved since the
-thread last sent a conversation its lines, the current run's lines go as one
+each reading: when the current run's newest line is not the one the thread
+last showed a conversation, the run's lines go as one
 `{"thread","steps"}` JSON line on a Pi conversation's socket, busy or idle,
 answered `posted`, and the newest line to a Claude conversation's step file.
-Counts are recorded only for a conversation shown its lines, so one that
-refused or could not be reached is sent them again on the next reading. Step
+Each Task's run is rendered once per reading, so a run whose Graph process
+died without writing its end shows the ending the settle update reads
+(`unknown at <step>`). The newest key is recorded only for a conversation
+shown its lines, so one that refused or could not be reached is sent them
+again on the next reading. Step
 files whose conversation is not open are removed on every reading. A
 new server, or a newly opened conversation, gets the whole run once. A post
 claims no steer and calls no `record_woken`; only the settled run wakes anyone.

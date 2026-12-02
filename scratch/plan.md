@@ -72,7 +72,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test machine_comma
 - **`loopflow-execution`** (`ops/plan_hub.rs`, `ops/plan_carriers.rs`, `ops/planning_sync.rs`, `ops/memory.rs`, `ops/task.rs`, `ops/task_ownership.rs`, `ops/wave_lifecycle.rs`, `ops/tracker_events.rs`, `ops/session_move.rs`, `machine/wire.rs`, `machine/task.rs`, `prompt/mod.rs`): `PlanCarrierClient` trait + `SshPlanCarrier`, `ServerOperation::PlanSync`, removal of all direct hub/carrier network calls from CLI/hook/Graph paths, deletion of `ops/plan_git.rs`.
 - **`loopflow` CLI & server** (`server/plan_sync.rs`, `server/service.rs`, `server/maintenance.rs`, `server/subscriptions.rs`, `server/schema.rs`, `lf/commands/memory.rs`, `lf/commands/tracker.rs`, `lf/commands/machine.rs`, `lf/commands/waves.rs`, `lf/commands/write.rs`): server-owned plan-sync worker watching `StoreChanges` + periodic pull + `plan.sync` dispatch; CLI `lf task sync` calling the local server's `plan.sync` (`lf memory sync` removed); `lf machine hub` waking the local server best-effort.
 - **DTO fixtures & Swift decoders:** `tests/fixtures/dto/server_schema.json`, `rust/loopflow-execution/tests/fixtures/dto/server/memory_reading.json`, `tests/fixtures/dto/subscribe_frames.json`, `swift/Loopflow/Models/{WorkMemory,WorkStatus,RepositoryPlan}.swift`, `swift/Loopflow/Services/ServerProtocol.swift`, minimal compile updates in `WorkModel.swift` / `RepositoryPlanView.swift` / `WorkMemoryView.swift`, and `swift/LoopflowTests/{ServerProtocolTests,DTOFixtureTests}.swift`.
-- **Docs:** New `docs/dev/wire.md` (three planes), updated `docs/dev/planning.md`, `docs/dev/reference.md`, `rust/loopflow/src/server/README.md`, `docs/work.md`, `docs/ops.md`, `docs/glossary.md`.
+- **Docs:** User docs drafted in place (`docs/work.md`, `docs/agent-api.md`, `docs/ops.md`, `docs/glossary.md`, `docs/security.md`, `docs/config.md`, `README.md`, `docs/index.md`); developer docs remain for Pass 1 (`docs/dev/wire.md`) and Pass 4 (`docs/dev/planning.md`, `docs/dev/reference.md`, `rust/loopflow/src/server/README.md`).
 
 ## Absent and error states
 
@@ -179,7 +179,12 @@ Move all hub communication into the Machine server and remove the Git-ref carrie
 
 Verify the full multi-Machine boundary and leave docs accurate.
 - Update integration tests in `rust/loopflow/tests/machine_commands.rs` (`the_later_change_shows_on_both_machines_through_the_hub`, `of_two_claims_made_apart_the_first_holds_on_both_machines`, `the_owner_server_picks_up_a_steer_from_its_hub`) and `rust/loopflow/tests/work/local_planning.rs` to prove the complete Done-when scenario over real `lf server run` + `ssh ... lf server connect`.
-- Update `docs/dev/planning.md`, `docs/dev/reference.md`, `rust/loopflow/src/server/README.md`, `docs/work.md` (hub setup includes `lf config repo --bind <id>` per repository; Git-remote plan sharing removed), `docs/ops.md`, and `docs/glossary.md` to match the single hub carrier, server-only sync, and deleted Git plan refs.
+- Reconcile `docs/dev/planning.md`, `docs/dev/reference.md`, `rust/loopflow/src/server/README.md`, and the pre-written user docs (`docs/work.md`, `docs/agent-api.md`, `docs/ops.md`, `docs/glossary.md`, `docs/security.md`, `docs/config.md`, `README.md`, `docs/index.md`) against the built behavior.
+
+### Open questions from `write-docs`
+
+- **`lf wave sync` on a trackerless repo (Pass 3):** `ops/mod.rs:489` currently calls `tracker::refresh(&repo)` when no tracker is configured. Choice 8 designates `lf task sync` as the single hub sync door (`docs/work.md` describes `lf task sync` for hub exchange and `lf wave sync` for tracker sync). Should `lf wave sync` drop its hub call too, or also route through `plan.sync`?
+- **Hub no-checkout error wording (Pass 2/3):** `work_route.rs:122` returns `...run \`lf config repo --bind <id>\` in its repository on this Machine`. Shown in `lf repo tracker` on a spoke, `"on this Machine"` reads as the spoke rather than the hub; wording it with the hub's name (or `"on the hub"`) avoids misdirecting the bind command.
 - Run `lf security-review` on the branch diff and run affected suites via `uv run python scripts/test.py`.
 - **Proves:** Every Done-when requirement passes end-to-end and security review is clean.
 

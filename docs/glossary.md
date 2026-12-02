@@ -17,7 +17,7 @@ Every term the docs use, in one plain sentence.
 | **Wave** | An ongoing area of work with a `GOAL.md`, curated memory, its Project, and shared defaults for its Tasks. |
 | **Plan** | Shared Waves, Projects, and Tasks (`lf wave plan`, `lf plan list`). |
 | **Project** | A Wave's Tasks as one thing that starts and ends, with a name and a status; each Wave is exactly one, a Linear Project when Linear is connected. |
-| **Memory** | Discrete notes attached to a repository, Wave, or Task (`lf memory`), inherited by descendant work and synced across Machines over Git and any configured hub. |
+| **Memory** | Discrete notes attached to a repository, Wave, or Task (`lf memory`), inherited by descendant work and synced across Machines through any configured hub. |
 | **Session** (**LfSession**) | A continuable agent conversation (interactive or headless) with identity, steers, and native provider history. |
 | **Work session** | A Task, Wave, or repository conversation running in a held terminal; survives window close and `lf install`, and wakes on steers. |
 | **Worker** | A headless step of a Task Graph whose turns are reported to the server. |
@@ -44,7 +44,7 @@ work session). Contributors looking for internal runtime contracts can check
 | **Worktree** | A separate on-disk checkout of a Git repo on its own branch, so parallel Tasks never overwrite each other. |
 | **Sync** | Merging updates from `main` (or a stack parent) into a feature branch while keeping its commit history. |
 | **Tracker** | Linear or Asana, when a repository shares its Tasks and Wave plans there with coworkers. |
-| **Hub** | An always-on Machine your other Machines exchange the plan with in seconds (the full plan on repositories without a tracker, and work memory on Linear/Asana repositories). Without one both still travel through Git. Set with `lf machine hub`. |
+| **Hub** | An always-on Machine that carries and orders shared plans across your Machines over SSH (the full plan without a tracker, and Wave registrations and work memory alongside Linear or Asana). Set with `lf machine hub`. |
 | **Pull request** (**PR**) | A proposal to merge a branch into `main` (or a stack parent) on GitHub. |
 | **Land** | Merging a PR into its base branch (`lf land --wait-and-fix` repairs CI until it merges). |
 | **CI** | Automated tests and lint checks that run on every PR. |

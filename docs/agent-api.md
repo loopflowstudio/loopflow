@@ -201,9 +201,11 @@ in its agent guide.
 
   Target resolution defaults to the current Task checkout or Session owner,
   then the repository (`--task`, `--wave`, or `--repository` override it).
-  Entries sync across Machines over `refs/loopflow/plan/<machine>` and any
-  configured hub on both trackerless and Linear/Asana repositories. See
-  [Memory](work.md#memory).
+  `lf memory list --json` and `lf memory show --json` identify `selected` and
+  each entry's `owner` with a `WorkRef` (`{"kind": "repository" | "wave" | "project" | "task", "id": "…"}`),
+  matching `work` in `lf session list --json`. Entries sync across Machines
+  through any configured hub on both trackerless and Linear/Asana repositories
+  (run `lf task sync` to exchange now). See [Memory](work.md#memory).
 - **Deleting Tasks:** `lf task delete ISSUE` cancels unfinished placed work or
   cleans completed delivery before removing the tracker issue (safe to retry;
   blocked by live runs or dirty checkouts).

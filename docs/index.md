@@ -19,7 +19,7 @@ them with lf."* [What the skill teaches](https://github.com/loopflowstudio/loopf
 
 Run Tasks in parallel, each in its own worktree and branch. Nothing is hosted:
 conversations stay on your machine, and only the plan and work memory travel,
-through a Git ref by default or two-way with Linear or Asana.
+through your own hub Machine over SSH or two-way with Linear or Asana.
 
 **1. A Task is a conversation with a workflow behind it.**
 
@@ -124,7 +124,8 @@ lf resume                                  # return to this checkout's conversat
   one summary page (`ship-review`).
 - **Your team keeps its tools.** Teammates review PRs on GitHub and comment in
   Linear or Asana without installing `lf`; their comments reach running agents
-  as steers. With no tracker, the plan travels with the repository through Git.
+  as steers. With no tracker, share the plan across Machines through your own
+  hub Machine over SSH.
 - **Any window.** Use Loopflow Desktop on macOS (and your phone, over
   Tailscale), or stay in Rex, cmux, Herdr, tmux or a plain terminal. They all
   read the same local store and the same `--subscribe --json` streams.
@@ -134,7 +135,7 @@ lf resume                                  # return to this checkout's conversat
 | You want to know about… | Read |
 |---|---|
 | Running your first Task from prompt to merged PR | [Get started](getting-started.md) |
-| Parallel Tasks, steering, stacking PRs, and team sync (Git, Linear, Asana) | [Work](work.md) |
+| Parallel Tasks, steering, stacking PRs, and team sync (hub, Linear, Asana) | [Work](work.md) |
 | Persistent conversations, multi-terminal views, and crash/reboot recovery | [Sessions](sessions.md) |
 | Mixing Claude, Codex, OpenCode, Pi, and Antigravity + automatic usage-limit failover | [Configuration](config.md#keep-going-when-a-provider-runs-out) · [Native authentication](subscriptions.md) |
 | Custom Skills (`extends:`), Graphs, loops, `ship-review`, and `qa` | [Orchestration](orchestration.md) |
@@ -152,7 +153,7 @@ Each page picks up where the previous one leaves off:
 | Area | Page | Covers |
 |---|---|---|
 | Start | [Get started](getting-started.md) | Install, first Skill, first Task, review, and ship |
-| Work | [Work](work.md) | Multiple Tasks, steering, shared plans (Git/Linear/Asana), Waves |
+| Work | [Work](work.md) | Multiple Tasks, steering, shared plans (hub/Linear/Asana), Waves |
 | Sessions | [Sessions](sessions.md) | Multi-view attach, `lf resume`, update/crash survival, switching agents |
 | Ops | [Ops](ops.md) | PRs, CI repair, releases, checkouts/stacking, SSH & rented machines |
 | Surfaces | [Surfaces](surfaces.md) · [Workspaces](workspaces.md) | Desktop, Rex, cmux, Herdr, tmux, `lf open`, `--subscribe --json` |

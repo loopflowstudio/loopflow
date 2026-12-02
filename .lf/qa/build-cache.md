@@ -48,3 +48,13 @@ should still have no Cargo lock files under `target/debug`. For the reverse race
 built source's locks from Python
 (`with build_cache._quiescent(Path("target/debug"))`, `sys.path` pointed at `scripts/`) and run
 `cargo build -v` there: it prints `Blocking waiting for file lock` until the block exits.
+
+A real nested workspace without touching `~/src/manabot`'s hooks: `git clone ~/src/manabot`
+into `/tmp`, isolated `HOME`/`CARGO_HOME` as above, `cp -c -R ~/.cargo/registry` into the new
+`CARGO_HOME` (an APFS clone, seconds) and `CARGO_NET_OFFLINE=true`, then `build_cache.py install`
+in the clone and `cargo build` in `managym/` (about 2 minutes). On `799c9d026` the source build
+compiled 68 units; the seeded worktree's first build compiled the 21 workspace crates in 6s; an
+unseeded one compiled all 68. To hold sources busy, pass each sibling path to
+`_quiescent` yourself: `_seed_sources(root, …)` omits `root`, and `_quiescent` opens with `"a"`,
+so holding an unbuilt seed creates its Cargo lock files and makes it a candidate. Delete those
+afterwards.

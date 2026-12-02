@@ -1,0 +1,93 @@
+<h1>LOO-1142 QA: seeding nested Cargo targets</h1>
+
+<p>
+  Drove the branch's <code>scripts/build_cache.py</code> as installed: <code>install</code> wrote
+  the post-checkout hook and Cargo config, and every seed below came from a real
+  <code>git worktree add</code> firing that hook. Isolated <code>HOME</code> and
+  <code>CARGO_HOME</code> under <code>/tmp/qa1142</code>, a local clone of Manabot at
+  <code data-no-check>799c9d026</code> (only <code>managym/Cargo.lock</code> tracked), plus two small root
+  workspaces. The real <code>~/src/manabot</code> hooks were not touched. No fixes were needed.
+</p>
+
+<h2>1. Manabot: fresh worktree before anything is built</h2>
+<pre>$ git worktree add -q --detach ../mb.cold HEAD
+ls: ../mb.cold/managym/target: No such file or directory
+ls: ../mb.cold/target: No such file or directory
+$ build_cache.py status
+seed     none
+$ build_cache.py status --json   # seed
+None</pre>
+
+<h2>2. Manabot: the main job, the way lf makes a Task checkout</h2>
+<p>Built <code>managym/</code> in the clone (2m05s, 68 <code>Compiling</code> lines), then
+<code>worktree add</code> to a <code>.qa-ready</code> path (1.0s including the hook), <code>worktree move</code>,
+and <code>git switch -c</code>.</p>
+<pre>ls: target: No such file or directory
+managym/target:  .loopflow-seed  debug
+managym/target/debug:  .fingerprint  build  deps
+$ cat managym/target/.loopflow-seed
+{"source": "/private/tmp/qa1142/manabot", "commit": "799c9d0261", "target": "managym/target"}
+$ build_cache.py status | grep seed
+seed     managym/target from ../manabot at 799c9d0261
+$ build_cache.py status --json   # seed
+{'source': '/private/tmp/qa1142/manabot', 'commit': '799c9d0261', 'target': 'managym/target'}</pre>
+
+<table>
+  <thead><tr><th>First <code>cargo build</code> in managym/</th><th>Compiling</th><th>Wall</th></tr></thead>
+  <tbody>
+    <tr><td>Source clone, cold</td><td>68</td><td>2m05s</td></tr>
+    <tr><td>Seeded worktree</td><td>21 (the workspace's own crates)</td><td>6.1s</td></tr>
+    <tr><td>Unseeded worktree, sccache already warm</td><td>68</td><td>10.4s</td></tr>
+  </tbody>
+</table>
+<p>The file record and <code>status --json</code>'s <code>seed</code> are equal, which is what
+Manabot's <code>bench_card_rebuild.py</code> compares.</p>
+
+<h2>3. Manabot: busy and concurrent sources</h2>
+<p>All five built or seeded siblings had their Cargo locks held while a worktree was added: no
+<code>managym/target</code>, <code>seed     none</code>. With only the top-ranked sibling
+(<code>mb.cold</code>) held, the new worktree seeded from the next one
+(<code>manabot</code>). Two <code>worktree add</code>s started together seeded from different
+sources (<code>mb.cold</code> and <code>manabot</code>), and neither seed carried Cargo lock files.</p>
+
+<h2>4. Root workspace under Cargo 1.100 (rustup stable)</h2>
+<pre>$ cat target/.loopflow-seed
+{"source": "/private/tmp/qa1142/rootws", "commit": "e08acf4569", "target": "target"}
+target/debug:  build
+seed     target from ../rootws at e08acf4569</pre>
+
+<h2>5. No tracked Cargo.lock, Homebrew Cargo 1.98.1</h2>
+<pre>target/debug:  .fingerprint  build  deps
+{'source': '/private/tmp/qa1142/nolock-src', 'commit': '5ec2addfd1', 'target': 'target'}
+   Compiling b v0.1.0 (/private/tmp/qa1142/nolock.wt/b)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.56s</pre>
+
+<h2>6. Returning user: a record from the older hook</h2>
+<pre>$ echo '{"source": "/private/tmp/qa1142/rootws", "commit": "e08acf4569"}' &gt; target/.loopflow-seed
+$ build_cache.py status | grep seed
+seed     target from ../rootws at e08acf4569
+$ build_cache.py status --json   # seed
+{'source': '/private/tmp/qa1142/rootws', 'commit': 'e08acf4569', 'target': 'target'}
+$ echo 'garbage{' &gt; target/.loopflow-seed; build_cache.py status | grep seed
+seed     none</pre>
+
+<h2>7. cochange.py</h2>
+<pre>manabot --path managym --revision 08818c02   rust_landings 44 of 80 (3 merge commits)
+manabot default --path rust                   rust_landings 0
+loopflow --revision 1621a0ac (default path)   rust_landings 68
+loopflow --path nope                          rust_landings 0, landings []</pre>
+
+<h2>What works, what wasn't reached, what's still wrong</h2>
+<ul>
+  <li><strong>Works:</strong> nested and root seeding, the busy and concurrent source cases, both
+    Cargo layouts, the old record, status text and JSON, and co-change counts that match the plan.</li>
+  <li><strong>Not reached here:</strong> Linux. Pass 2 already covers it (overlay cold start; reflink
+    not run). The real Manabot hook isn't reinstalled until after release.</li>
+  <li><strong>Still wrong, worst first:</strong>
+    <ol>
+      <li><code>lf wt prune --builds</code> never offers <code>managym/target</code> (deferred; its own Task).</li>
+      <li>Running <code>cochange.py</code> on Manabot without <code>--path managym</code> reports 0 landings with no hint; the output is accurate but easy to misread.</li>
+      <li>A <code>.loopflow-seed</code> holding valid non-object JSON (for example <code>[]</code>) makes <code>status</code> raise <code>TypeError</code>. Main crashed on it too, and nothing writes one. Left alone.</li>
+    </ol>
+  </li>
+</ul>

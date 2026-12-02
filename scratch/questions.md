@@ -8,3 +8,5 @@
    counted 44 with this rule and 2 with the PR-title filter at `08818c02`.
 3. Ship before `lf wt prune --builds` sees nested targets (taken; follow-up
    Task), or hold this branch until it does?
+4. Treat seeding as a command. Its hook ignores the Python return value, and
+   status and the benchmark read the receipt from disk.

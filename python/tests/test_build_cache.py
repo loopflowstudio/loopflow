@@ -391,18 +391,13 @@ def test_status_reads_a_fresh_daemon_before_its_first_cache_write(
 
 
 @pytest.fixture
-def cargo_repo(tmp_path, monkeypatch):
-    """A repository whose app depends on a build-script crate outside the checkout."""
-    return _cargo_repo(tmp_path, monkeypatch, Path("."))
+def lockfile():
+    return Path("Cargo.lock")
 
 
 @pytest.fixture
-def nested_cargo_repo(tmp_path, monkeypatch):
-    """A repository whose Cargo workspace lives in a subdirectory, like Manabot's managym/."""
-    return _cargo_repo(tmp_path, monkeypatch, Path("managym"))
-
-
-def _cargo_repo(tmp_path: Path, monkeypatch, workspace: Path) -> Path:
+def cargo_repo(tmp_path, monkeypatch, lockfile):
+    """A repository whose app depends on a build-script crate outside the checkout."""
     monkeypatch.setenv("RUSTUP_HOME", os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CARGO_HOME", str(tmp_path / "cargo"))
@@ -420,9 +415,9 @@ def _cargo_repo(tmp_path: Path, monkeypatch, workspace: Path) -> Path:
     (vendor / "build.rs").write_text('fn main() { println!("cargo:rerun-if-changed=build.rs"); }\n')
     (vendor / "src/lib.rs").write_text("pub fn value() -> u8 { 1 }\n")
     repo = tmp_path / "source"
-    crate = repo / workspace
+    crate = repo / lockfile.parent if lockfile else repo
     (crate / "src").mkdir(parents=True)
-    (crate / ".gitignore").write_text("/target\n")
+    (crate / ".gitignore").write_text("/target\n" if lockfile else "/target\n/Cargo.lock\n")
     (crate / "Cargo.toml").write_text(
         '[package]\nname="app"\nversion="0.1.0"\nedition="2021"\n'
         f"[dependencies]\nscripted={{path={json.dumps(str(vendor))}}}\n"
@@ -475,56 +470,39 @@ def _seed_entries(tree: Path) -> tuple[str, ...]:
     return build_cache._seed_entries(tree / "target/debug")
 
 
-@pytest.mark.parametrize("tracked_lock", [True, False], ids=["root-lock", "no-tracked-lock"])
+@pytest.mark.parametrize(
+    "lockfile",
+    [Path("Cargo.lock"), None, Path("managym/Cargo.lock")],
+    ids=["root-lock", "no-tracked-lock", "nested-lock"],
+)
 def test_new_worktree_reuses_a_siblings_dependencies_and_rebuilds_its_own(
-    cargo_repo, cloning, pinned_cache, tracked_lock
+    cargo_repo, cloning, pinned_cache, lockfile
 ):
-    if not tracked_lock:
-        _git(cargo_repo, "rm", "--cached", "Cargo.lock")
-        _git(
-            cargo_repo,
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@example.com",
-            "commit",
-            "-qm",
-            "untrack Cargo.lock",
-        )
+    workspace = lockfile.parent if lockfile else Path(".")
+    target = workspace / "target"
+    if workspace != Path("."):
+        # A usable root target in the source must not seed the wrong destination.
+        (cargo_repo / "target").symlink_to(target, target_is_directory=True)
     install_hook(cargo_repo)
     tree = _add_worktree(cargo_repo, "new tree")
 
-    debug = tree / "target/debug"
-    entries = sorted(path.name for path in debug.iterdir())
-    assert entries == sorted(_seed_entries(cargo_repo))
+    if workspace != Path("."):
+        assert not (tree / "target").exists()
+    entries = sorted(path.name for path in (tree / target / "debug").iterdir())
+    assert entries == sorted(_seed_entries(cargo_repo / workspace))
+
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "--short=10", "HEAD"], cwd=cargo_repo, text=True
+    ).strip()
+    record = {"target": target.as_posix(), "source": str(cargo_repo.resolve()), "commit": commit}
+    assert json.loads((tree / target / ".loopflow-seed").read_text()) == record
     status = _cache_command(tree, "status", "--json")
     status.check_returncode()
-    seed = json.loads(status.stdout)["seed"]
-    assert (seed["source"], seed["target"]) == (str(cargo_repo.resolve()), "target")
-    assert f"seed     target from ../source at {seed['commit']}" in (
+    assert json.loads(status.stdout)["seed"] == record
+    assert f"seed     {target} from ../source at {commit}" in (
         _cache_command(tree, "status").stdout.splitlines()
     )
-    assert _cargo_build(tree) == {"build-script-build": True, "scripted": True, "app": False}
-
-
-def test_a_nested_workspace_seeds_its_own_target(nested_cargo_repo, cloning, pinned_cache):
-    (nested_cargo_repo / "target").symlink_to("managym/target", target_is_directory=True)
-    install_hook(nested_cargo_repo)
-    tree = _add_worktree(nested_cargo_repo, "new tree")
-
-    assert not (tree / "target").exists()
-    assert sorted(path.name for path in (tree / "managym/target/debug").iterdir()) == sorted(
-        _seed_entries(nested_cargo_repo / "managym")
-    )
-    status = _cache_command(tree, "status", "--json")
-    status.check_returncode()
-    seed = json.loads(status.stdout)["seed"]
-    assert (seed["source"], seed["target"]) == (str(nested_cargo_repo.resolve()), "managym/target")
-    assert json.loads((tree / "managym/target/.loopflow-seed").read_text()) == seed
-    assert f"seed     managym/target from ../source at {seed['commit']}" in (
-        _cache_command(tree, "status").stdout.splitlines()
-    )
-    assert _cargo_build(tree / "managym") == {
+    assert _cargo_build(tree / workspace) == {
         "build-script-build": True,
         "scripted": True,
         "app": False,
@@ -549,7 +527,8 @@ def test_a_newer_sibling_build_cannot_supply_the_checkouts_executable(cargo_repo
     (cargo_repo / "src/main.rs").write_text('fn main() { println!("sibling"); }\n')
     _cargo_build(cargo_repo)
 
-    assert build_cache.seed_target(tree) is None
+    build_cache.seed_targets(tree)
+    assert not (tree / "target").exists()
     _cargo_build(tree)
     assert subprocess.check_output([tree / "target/debug/app"], text=True).strip() == "1"
 
@@ -602,7 +581,7 @@ def test_a_failed_clone_leaves_no_target(cargo_repo, cloning, monkeypatch):
 
     monkeypatch.setattr(build_cache, "_clone", clone_then_fail)
     with pytest.raises(OSError):
-        build_cache.seed_target(tree)
+        build_cache.seed_targets(tree)
     assert not (tree / "target").exists()
     assert _cargo_build(tree)["app"] is False
 
@@ -610,7 +589,7 @@ def test_a_failed_clone_leaves_no_target(cargo_repo, cloning, monkeypatch):
 def test_an_existing_target_is_never_replaced(cargo_repo):
     tree = _add_worktree(cargo_repo, "new tree")
     (tree / "target").mkdir()
-    assert build_cache.seed_target(tree) is None
+    build_cache.seed_targets(tree)
     assert list((tree / "target").iterdir()) == []
 
 
@@ -633,29 +612,22 @@ def test_a_seeded_worktree_can_seed_others_after_cargo_builds_in_it(cargo_repo, 
     assert not list((unbuilt / "target/debug").glob(".cargo*lock"))
 
 
-def test_a_target_in_cargos_unit_directory_layout_seeds_its_build_tree(tmp_path, cloning):
+def test_each_target_in_cargos_unit_directory_layout_seeds_its_build_tree(repo, cloning):
     # Cargo 1.100 keeps each unit's fingerprint and outputs under build/<package>/<hash>/.
-    repo = tmp_path / "source"
-    repo.mkdir()
-    _git(repo, "init", "-q")
-    _git(
-        repo,
-        "-c",
-        "user.name=F",
-        "-c",
-        "user.email=f@example.com",
-        "commit",
-        "-qm",
-        "i",
-        "--allow-empty",
-    )
-    unit = repo / "target/debug/build/scripted/0123abcd/fingerprint"
-    unit.mkdir(parents=True)
-    (unit / "lib-scripted.json").write_text("{}")
-    (repo / "target/debug/.cargo-build-lock").touch()
-    (repo / "target/debug/scripted").touch()
+    fingerprint = Path("build/scripted/0123abcd/fingerprint/lib-scripted.json")
+    for workspace in ("one", "two"):
+        debug = repo / workspace / "target/debug"
+        (debug / fingerprint).parent.mkdir(parents=True)
+        (debug / fingerprint).write_text(workspace)
+        (debug / ".cargo-build-lock").touch()
+        (debug / "scripted").touch()
+        (repo / workspace / "Cargo.lock").touch()
+    _git(repo, "add", "one/Cargo.lock", "two/Cargo.lock")
+    _git(repo, "-c", "user.name=F", "-c", "user.email=f@example.com", "commit", "-qm", "workspaces")
     tree = _add_worktree(repo, "new tree")
 
-    assert build_cache.seed_target(tree) == repo.resolve()
-    assert [path.name for path in (tree / "target/debug").iterdir()] == ["build"]
-    assert (tree / "target/debug/build/scripted/0123abcd/fingerprint/lib-scripted.json").is_file()
+    build_cache.seed_targets(tree)
+    for workspace in ("one", "two"):
+        debug = tree / workspace / "target/debug"
+        assert [path.name for path in debug.iterdir()] == ["build"]
+        assert (debug / fingerprint).read_text() == workspace

@@ -350,14 +350,10 @@ keeps its own target. `cargo test` shares registry dependencies and keeps
 incremental state for workspace crates. The application's `test-support`
 libraries embed checkout paths and also compile in each root.
 
-**New worktrees start warm.** The installed hook finds tracked `Cargo.lock`
-files and seeds the `target/debug` beside each one (`target/` for a root
-workspace, `managym/target/` when the workspace lives in `managym/`). It falls
-back to the repository root's `target/` only when no `Cargo.lock` is tracked;
-in a repository whose lockfiles are all nested, root `target/` stays absent.
-`status` names the seeded target (`seed     managym/target from ../manabot.main at 42d8b45944`),
-and `status --json` reports it as `seed.target`. To see which crates Cargo
-reuses, run:
+**New worktrees start warm.** The hook seeds `target/debug` beside each tracked
+`Cargo.lock`, falling back to the checkout root when none is tracked. For
+`managym/Cargo.lock`, both the `status` seed line and `status --json`'s
+`seed.target` name `managym/target`. To see which crates Cargo reuses:
 
 ```bash
 git worktree add --detach ../loopflow.my-change HEAD && cd ../loopflow.my-change
@@ -386,11 +382,10 @@ target (2.0 GiB cold). After a focused test about half the target still shared
 its original files. Incremental workspace libraries accounted for about 200
 CPU-seconds in a fresh test build.
 
-To build a new worktree cold, remove its seeded target (`rm -rf target`, or
-`rm -rf managym/target` for a nested workspace) before the first build. A target
-that already exists is never replaced. `lf wt prune --builds` lists only a root
-`target`, counted at full size, so it reports more space freed than the disk gains
-back; remove a nested seeded target by hand.
+To build cold, remove the seeded target before the first build, for example
+`rm -rf managym/target`. The hook skips existing targets. For Cargo builds,
+`lf wt prune --builds` lists only the root `target` and counts shared files at
+full size, so the reported savings can exceed the space recovered.
 
 The installer builds and checks the pin, then writes `build.rustc-wrapper` and
 `SCCACHE_*` entries in the personal Cargo configuration (`~/.cargo/config.toml`,

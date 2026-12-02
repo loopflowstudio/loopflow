@@ -11,10 +11,9 @@ lf makes a Task's checkout the way the real repository does, so drive that seque
 seeds), then `git worktree move --force` it to the Task path and
 `git switch --quiet --no-track -c <branch> <base>` inside it. The switch has a non-null previous
 HEAD, so it never re-seeds. A seeded `<repo>.ready` can serve as a source once Cargo builds there.
-`<target>/.loopflow-seed` (beside each tracked `Cargo.lock`, or `target/` when none is tracked)
-and `build_cache.py status` (`seed     <target> from …`) name the seeded target and source.
-In a repository whose only tracked `Cargo.lock` is nested (such as `managym/Cargo.lock`),
-`managym/target/debug` is seeded and root `target/` stays absent.
+Compare `<target>/.loopflow-seed` with the `seed` object in `build_cache.py status --json`.
+With only `managym/Cargo.lock` tracked, both should name `managym/target`, and the
+new worktree should have no root `target/`.
 
 The Machine's `cargo` is Homebrew's; rustup's `stable` (Cargo 1.100, CI's toolchain) is the
 other layout, with no `.fingerprint` or `deps`. Prepend

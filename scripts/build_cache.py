@@ -167,8 +167,8 @@ def _targets(root: Path) -> list[Path]:
     paths = subprocess.check_output(
         ["git", "ls-files", "-z", "Cargo.lock", "*/Cargo.lock"], cwd=root
     )
-    locks = {Path(os.fsdecode(path)).parent for path in paths.split(b"\0") if path}
-    return sorted(directory / "target" for directory in locks) or [Path("target")]
+    targets = {Path(os.fsdecode(path)).with_name("target") for path in paths.split(b"\0") if path}
+    return sorted(targets) or [Path("target")]
 
 
 def _seed_sources(root: Path, relative: Path) -> list[tuple[Path, tuple[str, ...]]]:
@@ -224,20 +224,20 @@ def _clone_debug(debug: Path, entries: tuple[str, ...], target: Path) -> None:
         raise
 
 
-def seed_target(repo: Path) -> Path | None:
-    """Clone a sibling worktree's Cargo state into a checkout with no target."""
+def seed_targets(repo: Path) -> None:
+    """Seed each missing Cargo target from a built sibling."""
     root = _checkout_root(repo)
-    sources = [_seed_target(root, relative) for relative in _targets(root)]
-    return next(filter(None, sources), None)
+    for relative in _targets(root):
+        _seed_target(root, relative)
 
 
-def _seed_target(root: Path, relative: Path) -> Path | None:
+def _seed_target(root: Path, relative: Path) -> None:
     target = root / relative
     if os.path.lexists(target):
-        return None
+        return
     sources = _seed_sources(root, relative)
     if not sources:
-        return None
+        return
     oldest = _oldest_checkout_mtime(root)
     for source, entries in sources:
         debug = source / relative / "debug"
@@ -254,8 +254,7 @@ def _seed_target(root: Path, relative: Path) -> Path | None:
         ).stdout.strip()
         record = {"source": str(source), "commit": commit or None, "target": relative.as_posix()}
         (target / SEED_RECORD).write_text(json.dumps(record) + "\n")
-        return source
-    return None
+        return
 
 
 def seed_record(root: Path) -> dict | None:
@@ -583,7 +582,7 @@ def main() -> None:
         elif args.command == "register":
             register(Path.cwd())
         elif args.command == "seed":
-            seed_target(Path.cwd())
+            seed_targets(Path.cwd())
         else:
             result = cache_status(Path.cwd(), *configured_cache())
             if args.json:

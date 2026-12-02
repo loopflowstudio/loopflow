@@ -1,19 +1,19 @@
-at: 4bf285ade7fd0b57d6cc2f2a82983f50f11364b0
+at: 75d4456eaaa5ccae7801accea42c0ab16a80f923
 first:
   - path: scripts/testing.md
-    why: Worktree seeding and the target shown in status
+    why: Read what a fresh worktree gets
   - path: scripts/benchmarks/crate-rebuild/README.md
-    why: Run the report and read its landing fields
+    why: Read the co-change report from another repository
   - path: scripts/build_cache.py
-    why: Discover targets, seed them and read the receipt
+    why: Follow a lockfile from discovery to seed receipt
   - path: scripts/benchmarks/crate-rebuild/cochange.py
-    why: Measure Rust changes against each landing's first parent
+    why: Count Rust landings against each first parent
   - path: python/tests/test_build_cache.py
-    why: Check hook, status and Cargo reuse together
+    why: Compare target layouts through the installed hook
   - path: python/tests/test_crate_test_loop.py
-    why: Check the report on a merge-commit history
+    why: Check merge landings for both source paths
   - path: scratch/plan.md
-    why: Read the macOS and Linux verification results
+    why: Find the Linux cold-build measurements
 hide:
   - path: scratch/concept-review.html
-    why: Generated from the concept review source
+    why: Generated from the review source

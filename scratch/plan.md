@@ -38,18 +38,12 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 19 `26d5a895da` makes `lf context` resolve Work once and share the hook's local snapshot for notes, Wave goals and incoming notices. An authored-only Wave reports repository scope. Unknown Waves return an error.
 
-## Next: pass 20, inspect selected Work before resolving execution
-
-Pass 19 concept review (`scratch/concept-review.html`, finding 1). On the mini, `lf context --task <ready Task>` exits with "has no checkout; place it with lf checkout" because `rust/loopflow/src/lf/commands/context.rs` calls `ops::resolve_work_selection` (`rust/loopflow-execution/src/ops/run.rs:184`), which builds a launch `WorkBinding`. Memory and the hook already read the same Task's notes.
-
-- Task inspection selects the Task through the planning selector (ID and repository), with no launch binding. Files come from the Task's local checkout when one exists, else a checkout of the same repository (the current one). A Task from another repository is an error. A goal missing from that checkout reads as unavailable; the notes stay. The report names the file source.
-- `ContextScope::for_wave` with an explicit Wave ID registered to another repository reports the mismatch, as `lf memory` does, instead of the current repository's notes.
-- Keep pass 19's name/ID parity, authored-only Wave, and immediate local read.
-- Test: a ready Task with no checkout shows its notes, inherited notes and repository goals; a Task checkout's own goal files win when present; a foreign Wave ID errors. Replay the two-clone outage: context returns the cached note and saved warning, then the update with the warning cleared, without `lf checkout`.
-- Review choice (option 1a, recommended): show notes and available goals now. Passed over 1b (require a Task checkout), which leaves Memory as the only pre-placement reader. Reversible.
+- Pass 20 `782104b286` inspects Tasks before checkout, identifies the checkout used for goals, and rejects Task and Wave selectors from another repository.
 
 ## Ship review
 
+- Review showing an unplaced Task's notes and the current checkout's available goals (pass 19 concept review, option 1a). The two-clone CLI replay returned cached Task, Wave and repository notes with the saved outage warning in 201 ms. Git trace showed no fetch, push or remote listing. After sync, the report showed the revised note and cleared the warning. The follower did not create a checkout.
+- Pass 20 passed 11 focused Rust checks, formatting and architecture validation. At 10,000 Tasks across 50 repositories, SQLite used indexes for identifier, ID, prefix range and checkout reads. In-memory SQLite took 1.22 ms median for 200 selections and checkout lookups.
 - Review returning context inspection immediately with known sharing status (pass 18 concept review, option 1a).
 - Two private clones returned identical notes and goals by Wave name and ID. After an incoming failure, the follower returned its cached notes and notice in 0.20 seconds. Git trace showed no fetch, push or remote listing. The same replay checked authored-only and unknown selectors. All 11 focused Rust checks, formatting and architecture validation passed. Desktop and the physical mini remain for ship review.
 - Review keeping a waiting note here when its destination is removed (pass 17 concept review, option 1a).

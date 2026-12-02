@@ -51,3 +51,4 @@
 - `lf context` on the mini: show saved notes and known sharing status immediately (pass 18 review option 1a). Passed over 1b (same five-second check as a Session launch). Reversible; marked for ship-review.
 - `lf context --wave` resolves name or ID like `lf memory`; an unknown selector with no authored Wave reports not found instead of repository notes.
 - `lf context --task` for a Task not placed on this Machine: show its notes and the repository checkout's goals now (pass 19 review option 1a). Passed over 1b (require a Task checkout). Reversible; marked for ship-review.
+- If the recorded Task checkout is gone or resolves outside its repository, context inspection reads files from the invoking checkout.

@@ -1,9 +1,17 @@
-at: 26d5a895da3e6864f623a756a9af340b4750ca92
+at: 782104b2864c1d847a4a20710529b2984741298d
 first:
   - path: docs/config.md
-    why: Inspect selected Work and saved sharing status
+    why: Inspect Tasks before checkout and locate Wave goals
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
+  - path: rust/loopflow-execution/src/ops/context.rs
+    why: Select saved Work and the checkout supplying files
+  - path: rust/loopflow-execution/src/context_block.rs
+    why: Scope Wave selection and share hook snapshot reads
+  - path: rust/loopflow/src/lf/commands/context.rs
+    why: Report the selected checkout, goals and incoming status
+  - path: rust/loopflow/tests/context_block_tests.rs
+    why: Replay the unplaced Task through outage and recovery
   - path: docs/dev/planning.md
     why: Follow the deadlines, cursors and exchange order
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
@@ -14,14 +22,8 @@ first:
     why: Resolve owners and their current Wave addresses
   - path: rust/loopflow-storage/src/sqlite/work_memories.rs
     why: Read managed binding, ancestor notes and gaps together
-  - path: rust/loopflow-execution/src/context_block.rs
-    why: Share the Work snapshot and checkout goal discovery
   - path: rust/loopflow-execution/src/prompt/mod.rs
     why: Gather saved notes for context inspection
-  - path: rust/loopflow/src/lf/commands/context.rs
-    why: Show goals and incoming notices for selected Work
-  - path: rust/loopflow/tests/context_block_tests.rs
-    why: Verify selector parity, cached notices and queued sharing
   - path: rust/loopflow-storage/src/sqlite/repositories.rs
     why: Find active checkouts and idle plans with records
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs

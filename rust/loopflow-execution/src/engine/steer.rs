@@ -132,9 +132,11 @@ impl SteerDeliveryContext<'_> {
             .filter(|(role, ..)| matches!(role, Role::Other))
             .count();
         let count_others = total > 2 && others > 1;
+        // A running worker step reads it; an interactive step's reading
+        // still leaves the next worker its own copy.
         let step_running = read
             .iter()
-            .any(|(role, ..)| matches!(role, Role::RunningStep(_)));
+            .any(|(role, _, reader)| matches!(role, Role::RunningStep(_)) && !reader.interactive);
         let mut clauses: Vec<String> = match &task {
             Some(task) if !step_running => next_reader(task, total == 0),
             Some(_) => None,
@@ -523,6 +525,33 @@ mod tests {
             format!(
                 "the code Graph's next step reads it when T-1 is unpaused and runs · {conversation}"
             )
+        );
+    }
+
+    #[test]
+    fn an_interactive_running_step_still_names_the_graphs_next_step() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&home.path().join("lf.db")).unwrap();
+        task(&store);
+        member(&store, "debugger", true);
+        test_fixture::capture_as_graph_step(&store.conn.lock().unwrap(), "debugger");
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "UPDATE agent_sessions SET interactive=1,skill='debug',title='T-1 debug'
+                 WHERE id='debugger';
+                 UPDATE task_graphs SET run_pid=1,run_os_started_at=1;",
+            )
+            .unwrap();
+        let (sessions, text) = summary(&store);
+        assert_eq!(sessions[0], "debugger");
+        assert!(
+            text.starts_with(
+                "the code Graph's next step reads it when it starts · running debug step \"T-1 debug\""
+            ),
+            "{text}"
         );
     }
 

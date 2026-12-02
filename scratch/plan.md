@@ -36,26 +36,12 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 18 `bf2729c631` rechecks Git and hub destinations and scope under every transport lock, leaves skipped records queued in SQLite, and releases a waiting Session to read current status.
 
-## Next: pass 19, context inspection reads the selected Work
-
-Pass 18 did what it set out to: Git and hub recheck destination and scope under the transport lock (`bf2729c631`). The pass 18 concept review (`scratch/concept-review.html`, `26f13f4647`) found one in-scope mismatch, confirmed in code:
-
-- `lf context --wave` goes through `GatherSpec` → `prompt::gather_work_memory` → `ops::memory::for_context` (`rust/loopflow-execution/src/ops/memory.rs:49`), which treats the Wave string as a checkout address, falls back to repository notes on a miss, and drops `MemoryList`'s incoming status. The CLI replay: by name the follower showed both notes; by ID only the inherited repository note; with Git offline the report returned cached text with no notice; an unknown selector returned repository notes.
-
-Pass 19 delivers:
-
-1. Resolve the Task or Wave selector once with the resolver `lf memory` uses (name or ID), then read the same local snapshot the hook reads (`work_context`, as `context_block.rs` `read_work` does) for notes, Wave addresses, `work_missing` and incoming status. Delete `ops::memory::for_context`; no second ID parser.
-2. Locate authored Wave files from the snapshot's current addresses. Keep the authored-only case: show its goal and label inherited repository notes as repository scope. A selector with neither registered Work nor an authored Wave reports that the Wave was not found.
-3. Carry the incoming notices (failed, interrupted, unapplied) into the context report, text and `--json`.
-4. Tests that fail when broken: Wave by ID and by name give the same notes; failed incoming check shows its notice beside cached notes; unknown selector reports not found; authored-only Wave labels repository scope.
-
-Choice for ship review (concept review open question, option 1a): context inspection returns the saved notes and known sharing status immediately. Passed over 1b (the Session's five-second incoming check): the preview stays a local read and reports the gap; Sessions already get the bounded check.
-
-This pass teaches whether any surface still re-resolves Work outside `ContextDelivery`/`work_context`.
+- Pass 19 `26d5a895da` makes `lf context` resolve Work once and share the hook's local snapshot for notes, Wave goals and incoming notices. An authored-only Wave reports repository scope. Unknown Waves return an error.
 
 ## Ship review
 
 - Review returning context inspection immediately with known sharing status (pass 18 concept review, option 1a).
+- Two private clones returned identical notes and goals by Wave name and ID. After an incoming failure, the follower returned its cached notes and notice in 0.20 seconds. Git trace showed no fetch, push or remote listing. The same replay checked authored-only and unknown selectors. All 11 focused Rust checks, formatting and architecture validation passed. Desktop and the physical mini remain for ship review.
 - Review keeping a waiting note here when its destination is removed (pass 17 concept review, option 1a).
 - The pass 18 CLI replay held the Git lock, removed `origin` after the save resolved it, then released the lock. The old ref and cursor held steady, the note was readable locally, and a fresh clone read both notes after explicit sync to the mirror promoted to `origin`. A second Git test changed the URL after the fresh-store fetch and confirmed the old records stayed out of the store. The hub replay held its lock through replacement, then delivered both notes on sync to the replacement store. All 43 focused Rust checks, formatting and architecture validation passed. An explicit Git exchange now makes one extra local URL lookup under the lock.
 - Pass 17's private clones delivered through the fetch endpoint with split URLs and Git rewrites. Removing `origin` left the code mirror empty. A fresh clone read the retirement after the URL changed. A fresh CLI received from the hub during the saved send delay, and a fresh server delivered the retirement on its next tick (62 seconds total). The checkout's own fetch and push URLs resolved to the same address. All 49 focused Rust checks and architecture validation passed with the shallow checkout's first-parent migration order.

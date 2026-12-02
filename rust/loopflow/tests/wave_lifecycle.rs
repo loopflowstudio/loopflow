@@ -241,6 +241,12 @@ fn removing_a_child_wave_moves_tasks_and_memory_to_its_parent() {
         std::fs::write(lab.path().join(path), "An unrelated edit.\n").unwrap();
     }
 
+    let preview = lab.lf(&["wave", "remove", "product/desktop", "--preview", "--json"]);
+    assert_eq!(preview["destination"], "product");
+    assert!(preview["summary"]
+        .as_array()
+        .unwrap()
+        .contains(&serde_json::json!("Work memory follows product.")));
     let removed = lab.lf(&["wave", "remove", "product/desktop", "--json"]);
     assert_eq!(removed["destination"], "product");
     assert_eq!(lab.wave_of(&task), product["id"]);

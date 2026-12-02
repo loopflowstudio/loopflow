@@ -781,7 +781,9 @@ lf memory list --wave billing --retired     # include retired entries
 
 `lf memory add` and `lf memory edit` also read from `--file <path>` or piped
 stdin (with no text and an open terminal stdin, they exit with a usage error
-instead of waiting). `lf memory edit` refuses retired entries.
+instead of waiting). Omit `--title` when editing to keep the current title, or
+pass `--title ""` to clear it. Editing and promotion require active entries.
+`lf memory show` also reads retired entries.
 
 ### Scopes and inheritance
 
@@ -796,6 +798,9 @@ launched on a Task, Wave, or repository receives active memory along that same
 chain. The context manifest carries the complete entries when active memory
 outgrows the launch hook's 10,000-byte limit
 ([Context budgets and assembly](config.md#context-budgets-and-assembly)).
+
+With a scope flag, search reads the same local and inherited entries as
+`lf memory list`. Use `--retired` to include retired matches.
 
 Completing a Task leaves its memory on that Task until you promote what lasts.
 `lf memory promote <id>` moves an entry one step up the chain (or directly to an
@@ -825,8 +830,8 @@ Renaming the Wave keeps its memory attached.
 - **Immediate visibility and sync:** saves push in the background (up to five
   seconds on the CLI). On a fresh clone, the first `lf memory list` or
   `lf memory search` reads the remote before answering (up to five seconds).
-  Run `lf memory sync` to exchange now; `lf task sync` and
-  `lf wave status --sync` exchange memory too.
+  Run `lf memory sync` to exchange now. `lf task sync` and
+  `lf wave sync` exchange memory alongside tracker changes.
 - **Concurrent edits:** two Machines adding entries at the same time create
   distinct rows with no merge conflict. Concurrent edits converge on one whole
   `(title, body)` revision so one edit's title never mixes with another's body.

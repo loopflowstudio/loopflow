@@ -3308,3 +3308,204 @@ fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
         );
     }
 }
+
+#[test]
+fn memory_changes_made_offline_converge_in_connected_clones() {
+    let primary = TestRepo::new();
+    let lab = tempfile::tempdir().unwrap();
+    let follower = lab.path().join("follower");
+    let primary_home = lab.path().join("first");
+    let follower_home = lab.path().join("second");
+    std::fs::create_dir(&primary_home).unwrap();
+    std::fs::create_dir(&follower_home).unwrap();
+    let git = |directory: &Path, args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(directory)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    git(
+        lab.path(),
+        &[
+            "clone",
+            primary.bare_path().to_str().unwrap(),
+            follower.to_str().unwrap(),
+        ],
+    );
+    let main = |args: &[&str]| lf(primary.path(), &primary_home, args);
+    let mini = |args: &[&str]| lf(&follower, &follower_home, args);
+    main(&["wave", "add", "billing/invoices", "--json"]);
+    let task = main(&[
+        "task",
+        "create",
+        "--wave",
+        "billing/invoices",
+        "--title",
+        "An invoice Task",
+        "--json",
+    ]);
+    let task = task["task"]["id"].as_str().unwrap();
+    for clone in [primary.path(), &follower] {
+        std::fs::create_dir_all(clone.join(".lf")).unwrap();
+        std::fs::write(
+            clone.join(".lf/config.yaml"),
+            "tracker: {linear: {team: '50000000-0000-4000-8000-000000000001'}}\n",
+        )
+        .unwrap();
+    }
+
+    let original = main(&[
+        "memory",
+        "add",
+        "--wave",
+        "billing/invoices",
+        "--title",
+        "Invoice rule",
+        "Use cents",
+        "--json",
+    ]);
+    let retiring = main(&[
+        "memory",
+        "add",
+        "--wave",
+        "billing/invoices",
+        "Old invoice rule",
+        "--json",
+    ]);
+    let note = original["id"].as_str().unwrap();
+    let retiring = retiring["id"].as_str().unwrap();
+    mini(&["memory", "sync"]);
+    assert_eq!(
+        mini(&["memory", "show", &note[..16], "--json"])["title"],
+        "Invoice rule"
+    );
+    assert_eq!(
+        mini(&["memory", "search", "INVOICE rule", "--json"])["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        mini(&["memory", "search", "INVOICE rule", "--repository", "--json"])["entries"],
+        serde_json::json!([])
+    );
+    let ambiguous = command(&follower, &follower_home, &["memory", "show", "mem_"])
+        .output()
+        .unwrap();
+    assert!(!ambiguous.status.success());
+    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("ambiguous"));
+
+    let shared_note = "Both Machines can save concurrently";
+    let offline = lab.path().join("offline");
+    for clone in [primary.path(), &follower] {
+        git(
+            clone,
+            &["config", "remote.origin.pushurl", offline.to_str().unwrap()],
+        );
+    }
+    let first_note = main(&["memory", "add", "--repository", shared_note, "--json"]);
+    let second_note = mini(&["memory", "add", "--repository", shared_note, "--json"]);
+    assert_ne!(first_note["id"], second_note["id"]);
+    main(&[
+        "memory",
+        "edit",
+        note,
+        "--title",
+        "Minor units",
+        "Round line items",
+        "--json",
+    ]);
+    mini(&[
+        "memory",
+        "edit",
+        note,
+        "--title",
+        "Whole cents",
+        "Sum after rounding",
+        "--json",
+    ]);
+    mini(&["memory", "promote", note, "--to-wave", "billing", "--json"]);
+    main(&["memory", "retire", retiring, "--json"]);
+    mini(&["memory", "edit", retiring, "Revised old rule", "--json"]);
+    let pending = main(&["repo", "tracker", "--json"]);
+    assert_eq!(pending["tracker"], "linear");
+    let standing = &pending["plan"]["git"];
+    assert!(standing["unsent"].as_u64().unwrap() >= 3);
+    assert!(standing["error"].is_string());
+    assert!(standing["records"]
+        .as_array()
+        .unwrap()
+        .contains(&serde_json::json!(format!("memory {note}"))));
+
+    for clone in [primary.path(), &follower] {
+        git(clone, &["config", "--unset", "remote.origin.pushurl"]);
+    }
+    main(&["memory", "sync"]);
+    mini(&["wave", "sync", "billing"]);
+    // The Task still needs to reach Linear, while Git is available again.
+    let task_sync = command(primary.path(), &primary_home, &["task", "sync", task])
+        .output()
+        .unwrap();
+    assert!(!task_sync.status.success());
+    assert!(String::from_utf8_lossy(&task_sync.stderr).contains("remains pending"));
+    let first = main(&["memory", "show", note, "--json"]);
+    assert_eq!(mini(&["memory", "show", note, "--json"]), first);
+    assert!(
+        first["title"] == "Minor units" && first["body"] == "Round line items"
+            || first["title"] == "Whole cents" && first["body"] == "Sum after rounding",
+        "{first}"
+    );
+    assert_eq!(first["source"], "cli");
+    let promoted = main(&["memory", "list", "--wave", "billing", "--local", "--json"]);
+    assert_eq!(promoted["entries"][0], first);
+    let retired = main(&["memory", "show", retiring, "--json"]);
+    assert_eq!(mini(&["memory", "show", retiring, "--json"]), retired);
+    assert_eq!(retired["body"], "Revised old rule");
+    assert!(retired["retired_at"].is_number());
+    assert_eq!(
+        main(&["memory", "search", "Revised old rule", "--json"])["entries"],
+        serde_json::json!([])
+    );
+    assert_eq!(
+        main(&[
+            "memory",
+            "search",
+            "Revised old rule",
+            "--retired",
+            "--json"
+        ])["entries"][0],
+        retired
+    );
+    assert_eq!(
+        main(&["memory", "search", shared_note, "--json"])["entries"],
+        mini(&["memory", "search", shared_note, "--json"])["entries"]
+    );
+    assert_eq!(
+        main(&["memory", "search", shared_note, "--json"])["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let refused = command(
+        primary.path(),
+        &primary_home,
+        &["memory", "edit", retiring, "Try to revive it"],
+    )
+    .output()
+    .unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("is retired"));
+    main(&["memory", "promote", note, "--json"]);
+    let repository = main(&["memory", "show", note, "--json"]);
+    assert_eq!(repository["owner"]["owner_kind"], "repository");
+    assert_eq!(repository["id"], first["id"]);
+    assert_eq!(repository["source"], first["source"]);
+}

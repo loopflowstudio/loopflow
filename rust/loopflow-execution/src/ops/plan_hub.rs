@@ -115,7 +115,7 @@ where
     )?;
     if matches!(why, Why::Save(_))
         && held.has_read()
-        && store.plan_unsent(repo, Carrier::Hub, 0)?.count == 0
+        && store.plan_unsent(repo, Carrier::Hub, held.scope, 0)?.count == 0
     {
         return Ok(());
     }

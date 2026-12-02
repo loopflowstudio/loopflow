@@ -1,10 +1,12 @@
+use std::collections::{hash_map::Entry, BTreeSet, HashMap};
+
 use super::{planning_write, SqliteStore};
 use crate::work::ancestry::WorkAncestry;
 use crate::work::edit::{MemoryText, TaskIssueLink, WorkEdit, WorkValue};
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MemoryId, MemoryOwner, TaskId};
 use loopflow_model::id::WaveId;
-use rusqlite::{params, Connection, TransactionBehavior};
+use rusqlite::{params, Connection, Row, TransactionBehavior};
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -25,6 +27,13 @@ pub struct MemoryEntry {
 pub enum MemoryRelation {
     Local,
     Inherited,
+}
+
+#[derive(Debug, Default)]
+struct MemoryFilter<'a> {
+    local: bool,
+    retired: bool,
+    text: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -84,6 +93,65 @@ pub(super) fn link_task_issue(
     )
 }
 
+fn entry_from_row(
+    row: &Row<'_>,
+    owner: MemoryOwner,
+    relation: MemoryRelation,
+) -> rusqlite::Result<MemoryEntry> {
+    Ok(MemoryEntry {
+        id: MemoryId::from_raw(row.get::<_, String>(0)?),
+        owner,
+        relation,
+        title: row.get(1)?,
+        body: row.get(2)?,
+        source: row.get(3)?,
+        created_at: row.get(4)?,
+        updated_at: row.get(5)?,
+        retired_at: row.get(6)?,
+    })
+}
+
+fn stored_entry(row: &Row<'_>) -> StoreResult<MemoryEntry> {
+    let owner = decode_owner(row.get(7)?, row.get(8)?)?;
+    Ok(entry_from_row(row, owner, MemoryRelation::Local)?)
+}
+
+fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
+    if prefix.is_empty() {
+        return Err(StoreError::InvalidData("Supply a memory ID".into()));
+    }
+    // Memory IDs are ASCII. The range bounds a literal prefix, including its underscore.
+    let upper = format!("{prefix}\u{10ffff}");
+    let mut query = conn.prepare_cached(
+        "SELECT id,title,body,source,created_at,updated_at,retired_at,owner_kind,owner_id
+         FROM work_memories WHERE repo=?1 AND id>=?2 AND id<?3 ORDER BY id LIMIT 2",
+    )?;
+    let mut rows = query.query(params![repo, prefix, upper])?;
+    let entry = rows.next()?.map(stored_entry).transpose()?.ok_or_else(|| {
+        StoreError::InvalidData(format!("No memory entry {prefix} in this repository"))
+    })?;
+    if rows.next()?.is_some() {
+        return Err(StoreError::InvalidData(format!(
+            "Memory ID {prefix} is ambiguous"
+        )));
+    }
+    Ok(entry)
+}
+
+fn sort_entries(entries: &mut [MemoryEntry]) {
+    entries.sort_by(|left, right| {
+        let order = |entry: &MemoryEntry| {
+            (
+                matches!(entry.relation, MemoryRelation::Inherited),
+                std::cmp::Reverse(entry.updated_at),
+            )
+        };
+        order(left)
+            .cmp(&order(right))
+            .then_with(|| left.id.as_str().cmp(right.id.as_str()))
+    });
+}
+
 impl SqliteStore {
     pub fn add_memory(
         &self,
@@ -123,19 +191,155 @@ impl SqliteStore {
         local: bool,
         retired: bool,
     ) -> StoreResult<MemoryList> {
-        self.read_memory(repo, selected, local, retired, true)
+        self.read_memory(
+            repo,
+            selected,
+            MemoryFilter {
+                local,
+                retired,
+                text: None,
+            },
+            true,
+        )
     }
 
     pub fn context_memory(&self, repo: &str, selected: &MemoryOwner) -> StoreResult<MemoryList> {
-        self.read_memory(repo, selected, false, false, false)
+        self.read_memory(repo, selected, MemoryFilter::default(), false)
+    }
+
+    pub fn show_memory(&self, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let mut entry = find_entry(&snapshot, repo, prefix)?;
+        if let Some(owner) = WorkAncestry::new(&snapshot, repo).resolve(&entry.owner)? {
+            entry.owner = owner;
+        }
+        Ok(entry)
+    }
+
+    pub fn search_memory(
+        &self,
+        repo: &str,
+        selected: Option<&MemoryOwner>,
+        text: &str,
+        retired: bool,
+    ) -> StoreResult<MemoryList> {
+        if let Some(selected) = selected {
+            return self.read_memory(
+                repo,
+                selected,
+                MemoryFilter {
+                    local: false,
+                    retired,
+                    text: Some(text),
+                },
+                true,
+            );
+        }
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let ancestry = WorkAncestry::new(&snapshot, repo);
+        let mut query = snapshot.prepare_cached(
+            "SELECT id,title,body,source,created_at,updated_at,retired_at,owner_kind,owner_id
+             FROM work_memories WHERE repo=?1 AND (?2 OR retired_at IS NULL)
+             AND (instr(lower(title),lower(?3))>0 OR instr(lower(body),lower(?3))>0)",
+        )?;
+        let mut rows = query.query(params![repo, retired, text])?;
+        let mut reading = MemoryList::empty();
+        let mut owners = HashMap::new();
+        let mut waiting = BTreeSet::new();
+        while let Some(row) = rows.next()? {
+            let mut entry = stored_entry(row)?;
+            let resolved = match owners.entry(entry.owner.clone()) {
+                Entry::Occupied(held) => held.into_mut(),
+                Entry::Vacant(held) => held.insert(ancestry.resolve(&entry.owner)?),
+            };
+            if let Some(owner) = resolved {
+                entry.owner = owner.clone();
+            } else {
+                reading.unresolved += 1;
+                waiting.insert(WorkAncestry::unresolved_reason(&entry.owner));
+            }
+            reading.entries.push(entry);
+        }
+        reading.waiting_for.extend(waiting);
+        sort_entries(&mut reading.entries);
+        Ok(reading)
+    }
+
+    pub fn edit_memory(&self, repo: &str, prefix: &str, text: MemoryText) -> StoreResult<MemoryId> {
+        self.change_memory(repo, prefix, |entry, _| {
+            require_active(entry)?;
+            Ok(Some(WorkValue::MemoryText(MemoryText {
+                title: text
+                    .title
+                    .or_else(|| entry.title.clone())
+                    .filter(|title| !title.is_empty()),
+                body: text.body,
+            })))
+        })
+    }
+
+    pub fn retire_memory(&self, repo: &str, prefix: &str) -> StoreResult<MemoryId> {
+        self.change_memory(repo, prefix, |entry, _| {
+            Ok(entry
+                .retired_at
+                .is_none()
+                .then(|| WorkValue::MemoryRetiredAt(Some(crate::rows::now_unix()))))
+        })
+    }
+
+    pub fn promote_memory(
+        &self,
+        repo: &str,
+        prefix: &str,
+        destination: Option<&MemoryOwner>,
+    ) -> StoreResult<MemoryId> {
+        self.change_memory(repo, prefix, |entry, ancestry| {
+            require_active(entry)?;
+            if ancestry.resolve(&entry.owner)?.is_none() {
+                return Err(StoreError::InvalidData(WorkAncestry::unresolved_reason(
+                    &entry.owner,
+                )));
+            }
+            let chain = ancestry.ancestors(&entry.owner)?;
+            let ancestors = &chain[1..];
+            let owner = match destination {
+                Some(owner) if ancestors.contains(owner) => owner,
+                Some(_) => {
+                    return Err(StoreError::InvalidData(
+                        "Promotion must move memory to an ancestor".into(),
+                    ))
+                }
+                None => ancestors.first().ok_or_else(|| {
+                    StoreError::InvalidData("Memory already belongs to the repository".into())
+                })?,
+            };
+            Ok(Some(WorkValue::MemoryOwner(owner.clone())))
+        })
+    }
+
+    fn change_memory(
+        &self,
+        repo: &str,
+        prefix: &str,
+        change: impl FnOnce(&MemoryEntry, &WorkAncestry<'_>) -> StoreResult<Option<WorkValue>>,
+    ) -> StoreResult<MemoryId> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let entry = find_entry(&tx, repo, prefix)?;
+        if let Some(value) = change(&entry, &WorkAncestry::new(&tx, repo))? {
+            planning_write::local(&tx, &WorkEdit::for_target(entry.id.as_str(), &[value]))?;
+        }
+        tx.commit()?;
+        Ok(entry.id)
     }
 
     fn read_memory(
         &self,
         repo: &str,
         selected: &MemoryOwner,
-        local: bool,
-        retired: bool,
+        filter: MemoryFilter<'_>,
         count_unresolved: bool,
     ) -> StoreResult<MemoryList> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -150,31 +354,23 @@ impl SqliteStore {
         let mut reading = MemoryList::empty();
         let mut query = snapshot.prepare_cached(
             "SELECT id,title,body,source,created_at,updated_at,retired_at FROM work_memories
-             WHERE repo=?1 AND owner_kind=?2 AND owner_id IS ?3 AND (?4 OR retired_at IS NULL)",
+             WHERE repo=?1 AND owner_kind=?2 AND owner_id IS ?3 AND (?4 OR retired_at IS NULL)
+             AND (?5 IS NULL OR instr(lower(title),lower(?5))>0 OR instr(lower(body),lower(?5))>0)",
         )?;
         for (depth, owner) in chain.into_iter().enumerate() {
             let relation = if depth == 0 {
                 MemoryRelation::Local
-            } else if local {
+            } else if filter.local {
                 break;
             } else {
                 MemoryRelation::Inherited
             };
             for stored in ancestry.source_owners(&owner)? {
                 let (kind, id) = owner_columns(&stored);
-                let rows = query.query_map(params![repo, kind, id, retired], |row| {
-                    Ok(MemoryEntry {
-                        id: MemoryId::from_raw(row.get::<_, String>(0)?),
-                        owner: owner.clone(),
-                        relation,
-                        title: row.get(1)?,
-                        body: row.get(2)?,
-                        source: row.get(3)?,
-                        created_at: row.get(4)?,
-                        updated_at: row.get(5)?,
-                        retired_at: row.get(6)?,
-                    })
-                })?;
+                let rows = query.query_map(
+                    params![repo, kind, id, filter.retired, filter.text],
+                    |row| entry_from_row(row, owner.clone(), relation),
+                )?;
                 for entry in rows {
                     reading.entries.push(entry?);
                 }
@@ -185,7 +381,7 @@ impl SqliteStore {
                 "SELECT owner_kind,owner_id,COUNT(*) FROM work_memories WHERE repo=?1
                  AND (?2 OR retired_at IS NULL) GROUP BY owner_kind,owner_id",
             )?;
-            let mut owners = query.query(params![repo, retired])?;
+            let mut owners = query.query(params![repo, filter.retired])?;
             while let Some(row) = owners.next()? {
                 let owner = decode_owner(row.get(0)?, row.get(1)?)?;
                 if ancestry.resolve(&owner)?.is_none() {
@@ -196,19 +392,19 @@ impl SqliteStore {
                 }
             }
         }
-        reading.entries.sort_by(|left, right| {
-            let order = |entry: &MemoryEntry| {
-                (
-                    matches!(entry.relation, MemoryRelation::Inherited),
-                    std::cmp::Reverse(entry.updated_at),
-                )
-            };
-            order(left)
-                .cmp(&order(right))
-                .then_with(|| left.id.as_str().cmp(right.id.as_str()))
-        });
+        sort_entries(&mut reading.entries);
         Ok(reading)
     }
+}
+
+fn require_active(entry: &MemoryEntry) -> StoreResult<()> {
+    if entry.retired_at.is_some() {
+        return Err(StoreError::InvalidData(format!(
+            "Memory {} is retired",
+            entry.id
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

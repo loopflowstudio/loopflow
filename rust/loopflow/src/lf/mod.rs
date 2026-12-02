@@ -1129,7 +1129,7 @@ impl Commands {
         match self {
             Self::Task { cmd } => cmd.changes_work(),
             Self::Wave { cmd } => cmd.changes_work(),
-            Self::Memory { cmd } => matches!(cmd, commands::memory::MemoryCommand::Add { .. }),
+            Self::Memory { cmd } => cmd.changes_work(),
             Self::Session { cmd } => cmd.changes_work(),
             Self::Graph { cmd } => cmd.changes_work(),
             Self::Skill { cmd } => cmd.changes_work(),

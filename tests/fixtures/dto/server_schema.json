@@ -5161,7 +5161,7 @@
       "type": "object"
     },
     "PlanCarriers": {
-      "description": "The ways a plan without a tracker reaches other Machines. Every Machine\nholds the whole plan; with none of these it stays on this one.",
+      "description": "How Loopflow's records reach other Machines.",
       "properties": {
         "git": {
           "anyOf": [
@@ -15925,7 +15925,7 @@
       "type": "object"
     },
     "TrackerStatus": {
-      "description": "What `repo.tracker` answers: the tracker, or for a repository without\none how its plan travels, and every open and lost tracker action.",
+      "description": "The tracker, Git and hub delivery status, and every open and lost tracker action.",
       "properties": {
         "actions": {
           "description": "What the tracker has yet to confirm (open: `queued`, `sent`), in send\norder, and each value it kept over a local one (lost: `conflicted`)\nuntil it is answered.",
@@ -15943,7 +15943,7 @@
               "type": "null"
             }
           ],
-          "description": "How a plan without a tracker travels; `null` with a tracker."
+          "description": "How Loopflow's records travel; `null` when there is no store."
         },
         "tracker": {
           "description": "`linear` or `asana`; `null` when the plan is in Loopflow's store.",

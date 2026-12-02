@@ -16,6 +16,7 @@ CREATE TABLE work_memories (
     CHECK ((owner_kind='repository')=(owner_id IS NULL))
 );
 CREATE INDEX work_memories_owner ON work_memories(repo,owner_kind,owner_id,retired_at);
+CREATE INDEX work_memories_repo_id ON work_memories(repo,id);
 CREATE TABLE task_issue_links (
     id TEXT PRIMARY KEY,
     repo TEXT NOT NULL,

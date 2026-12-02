@@ -1174,7 +1174,12 @@ mod tests {
 
         fn unsent(&self) -> usize {
             self.store
-                .plan_unsent(&self.repo, Carrier::Git, 0)
+                .plan_unsent(
+                    &self.repo,
+                    Carrier::Git,
+                    crate::ops::plan_carriers::scope(&self.repo),
+                    0,
+                )
                 .unwrap()
                 .count
         }

@@ -19,7 +19,7 @@ use loopflow_storage::sqlite::SqliteStore;
 
 use super::plan_hub::Why;
 
-pub(super) fn scope(repo: &str) -> CarrierScope {
+pub fn scope(repo: &str) -> CarrierScope {
     use crate::config::TrackerConfig;
     match crate::config::load_planning_transport(Path::new(repo)) {
         Ok(Some(TrackerConfig::Linear { .. } | TrackerConfig::Asana { .. })) | Err(_) => {
@@ -136,10 +136,18 @@ where
     Ok(Some(now_ts))
 }
 
-/// [`exchange`] for `repo`, when it has no Linear or Asana, for as long as
-/// the carriers take.
+/// Exchange the repository's carried records with Git and the hub.
 pub async fn sync(store: &crate::store::Store, repo: &str) -> Result<()> {
     sync_until(store, repo, None).await
+}
+
+/// Report a carrier failure alongside the tracker command's own result.
+pub fn report_pending(exchange: Result<()>) {
+    if let Err(error) = exchange {
+        crate::journal::request::diagnostic(format_args!(
+            "Plan carrier sync is pending. See `lf repo tracker`. {error:#}"
+        ));
+    }
 }
 
 async fn sync_until(store: &crate::store::Store, repo: &str, until: Option<Instant>) -> Result<()> {

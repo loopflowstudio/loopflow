@@ -344,11 +344,18 @@ impl SqliteStore {
     }
 
     /// What `carrier` has yet to take of `repo`, naming at most `limit`.
-    pub fn plan_unsent(&self, repo: &str, carrier: Carrier, limit: usize) -> StoreResult<Unsent> {
+    pub fn plan_unsent(
+        &self,
+        repo: &str,
+        carrier: Carrier,
+        scope: CarrierScope,
+        limit: usize,
+    ) -> StoreResult<Unsent> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let (sent_seq, scope) = carrier_in(&snapshot, repo, carrier)?
-            .map_or((0, CarrierScope::Full), |held| (held.sent_seq, held.scope));
+        let sent_seq = carrier_in(&snapshot, repo, carrier)?
+            .filter(|held| held.scope == scope)
+            .map_or(0, |held| held.sent_seq);
         let mut query = snapshot.prepare_cached(
             "SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1 AND seq>?2
              AND owner_table IN (SELECT value FROM json_each(?4)) ORDER BY seq LIMIT ?3",
@@ -823,7 +830,10 @@ mod tests {
     }
 
     fn unsent(store: &SqliteStore) -> usize {
-        store.plan_unsent(REPO, Carrier::Hub, 0).unwrap().count
+        store
+            .plan_unsent(REPO, Carrier::Hub, super::CarrierScope::Full, 0)
+            .unwrap()
+            .count
     }
 
     fn rename_wave(store: &SqliteStore, wave: &WaveId, name: &str) {

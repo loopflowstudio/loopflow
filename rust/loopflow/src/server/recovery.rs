@@ -54,7 +54,7 @@ fn watch(
     terminals: Option<Arc<Registry>>,
 ) {
     let mut recovery = Watcher::default();
-    let mut wake = super::wake::Watcher::default();
+    let mut wake = super::wake::Watcher::new(loopflow_execution::store::lf_home_dir());
     loop {
         if path.exists() {
             match loopflow_execution::store::open_sqlite(&path) {

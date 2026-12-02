@@ -24,12 +24,6 @@ pub fn seen_marker(home: &Path, process: &loopflow_model::id::AgentProcessId) ->
     home.join("steers").join("seen").join(process.as_str())
 }
 
-/// The newest step line of the provider process's Task, which the Machine
-/// server keeps for a harness that shows it live (Claude's status line).
-pub fn step_line(home: &Path, process: &loopflow_model::id::AgentProcessId) -> PathBuf {
-    home.join("steps").join(process.as_str())
-}
-
 pub fn touch(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path.parent().expect("marker has a parent"))?;
     std::fs::OpenOptions::new()

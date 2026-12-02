@@ -312,14 +312,18 @@ context. Each launcher says what a person sees of them,
 
 A `StepLine` is `{key, text}`, with `key` = run/step/phase and `text` from the
 same position sentence `lf task status` prints (`GraphStepProcess::position()`)
-plus started/ended and duration (`step_lines::current_run`). When the Task's
+plus started/ended and duration (`step_lines::current_run`); once the run
+ends, one more line gives its outcome and span, worded as the settle update
+words it (`succeeded`, or `failed at gate · pass 2`). When the Task's
 step counts move the server sends the current run's lines to every `Log`
 conversation on its extension's wake socket; the
 receiver drops keys it already holds, so a restart or a reopened conversation
 replays the run without duplicates and no cursor is stored. For `Latest` the
 server writes the newest line to the provider process's step file
-(`steer_markers::step_line`, `$LF_HOME/steps/<agent process>`, named to the
-provider as `LF_STEP_LINE`) and removes it when the conversation closes.
+(`step_lines::file`, `$LF_HOME/steps/<agent process>`, named to the
+provider as `LF_STEP_LINE`); after the run it rests on the run's outcome until
+the next run starts. Each reading removes every file in `$LF_HOME/steps/`
+whose conversation is not open, including those a stopped server left.
 Claude's per-launch `statusLine` (`context::claude_args`) runs the person's
 own status line command (local project, project, then user settings, read at
 launch) and then prints the file; it never opens the store, and a missing file

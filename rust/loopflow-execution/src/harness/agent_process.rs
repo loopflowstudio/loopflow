@@ -191,7 +191,7 @@ fn context_environment(
     );
     command.env(
         crate::steer::STEP_LINE_ENV,
-        loopflow_storage::steer_markers::step_line(&home, &capability.agent_process_id),
+        crate::harness::step_lines::file(&home, &capability.agent_process_id),
     );
     command.env(
         crate::steer::STEER_SESSION_ENV,

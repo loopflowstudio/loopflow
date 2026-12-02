@@ -971,8 +971,10 @@ The same thread sends step lines
 each reading: when a Task's step counts (`task_step_count`) moved since the
 thread last sent a conversation its lines, the current run's lines go as one
 `{"thread","steps"}` JSON line on a Pi conversation's socket, busy or idle,
-answered `posted`, and the newest line to a Claude conversation's step file,
-removed when the conversation closes. A
+answered `posted`, and the newest line to a Claude conversation's step file.
+Counts are recorded only for a conversation shown its lines, so one that
+refused or could not be reached is sent them again on the next reading. Step
+files whose conversation is not open are removed on every reading. A
 new server, or a newly opened conversation, gets the whole run once. A post
 claims no steer and calls no `record_woken`; only the settled run wakes anyone.
 

@@ -26,7 +26,7 @@ pub enum NativeBoundary<'a> {
     Turn,
 }
 
-/// The endpoints recorded for an idle conversation.
+/// The endpoints a conversation recorded.
 #[derive(Debug)]
 pub struct Endpoints {
     pub endpoint: Option<std::path::PathBuf>,

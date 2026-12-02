@@ -92,11 +92,7 @@ impl TaskObservation {
             .filter(|(_, run)| run.completed && run.outcome.as_deref() != Some("succeeded"))
             .map(|(id, run)| {
                 let outcome = run.outcome.as_deref().unwrap_or("stopped");
-                let failure = match &run.step {
-                    Some(step) => format!("{outcome} at {}", step.position()),
-                    None => outcome.to_owned(),
-                };
-                (id, failure)
+                (id, run_end(outcome, run.step.as_ref()))
             })
     }
 
@@ -132,6 +128,15 @@ impl TaskObservation {
             news.push(format!("was {closing}"));
         }
         news
+    }
+}
+
+/// How a run ended, in a phrase: `succeeded`, or `failed at gate · pass 2`
+/// naming the step it stopped at.
+pub(crate) fn run_end(outcome: &str, step: Option<&GraphStepProcess>) -> String {
+    match step {
+        Some(step) if outcome != "succeeded" => format!("{outcome} at {}", step.position()),
+        _ => outcome.to_owned(),
     }
 }
 

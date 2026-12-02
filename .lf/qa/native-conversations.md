@@ -59,11 +59,12 @@ arrives as its own steer.
 Same repository with a two-pass loop Graph. Open the Task's conversation on Pi
 (`lf task run <task> -a pi` makes the primary Pi), note the token count, then
 `lf task run <task>`. Each step's start and end appears in the Pi transcript
-as it happens, the token count does not move, and one wake turn arrives when
-the run settles. Quit and `lf resume --task <task>` mid-run: the run's earlier
+as it happens, then one line with the run's outcome and span, the token count
+does not move, and one wake turn arrives when the run settles. Quit and `lf resume --task <task>` mid-run: the run's earlier
 lines appear once, not twice. Repeat on Claude: the status bar ticks through
 `implement · pass 1 … pass 2` under any `statusLine` set in
-`~/.claude/settings.json`, and the transcript gains no turn until the settle.
+`~/.claude/settings.json`, then rests on the run's outcome, and the transcript
+gains no turn until the settle.
 
 # Starting a stopped conversation
 

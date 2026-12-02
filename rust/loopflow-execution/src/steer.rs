@@ -8,7 +8,7 @@ pub const PROVIDER_CONTEXT_ENV: &str = "LF_PROVIDER_CONTEXT";
 pub const BARE_STEER_ENV: &str = "LF_BARE_STEER";
 /// The provider process's seen marker; see [`loopflow_storage::steer_markers::latest_marker`].
 pub const STEER_SEEN_ENV: &str = "LF_STEER_SEEN";
-/// The provider process's step line file; see [`loopflow_storage::steer_markers::step_line`].
+/// The provider process's step line file; see [`crate::harness::step_lines::file`].
 pub const STEP_LINE_ENV: &str = "LF_STEP_LINE";
 
 /// The Session's own marker and, when it belongs to exactly one Task, that

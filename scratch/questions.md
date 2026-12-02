@@ -8,6 +8,8 @@ Alternative passed over: store sender-local IDs now and defer identity to LOO-10
 
 Decision wanted before Pass 1 ships: is drawing this identity piece out of LOO-1000 into LOO-1145 right, or should it be its own stacked Task under this one?
 
+The Pass 1 probe in `scratch/plan.md` shows that a live-address match can attach a late entry to a replacement Wave. Realign the identity source before choosing where to ship it. An authored Wave ID can identify a Wave where present. Store-only Waves and existing clones with different IDs still need a shared registration fact or reconciliation before a binding can be made.
+
 ## Concept-review questions answered by recommendation (reversible before release)
 
 1. Wave removal: carry active notes to the surviving parent (answer A).

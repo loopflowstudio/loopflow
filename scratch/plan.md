@@ -2,6 +2,8 @@
 
 Move work memory out of `.lf/wave/<name>/MEMORY.md` on `main` into discrete SQLite entries attached to a portable Work identity and synced via `plan_carriers` (`refs/loopflow/plan/<machine>` + hub) on both Linear/Asana-connected and trackerless repositories, exposed through `lf memory`, launch context, server RPCs and Desktop.
 
+**Pass 1 needs realignment before the migration.** A Wave address cannot distinguish an independently registered peer of a live Wave from a peer of a Wave that used to occupy that address. Review how Wave registration establishes the same identity across Machines before using that identity as a memory owner. The counterexample is under Pass 1.
+
 ## User-visible outcome
 
 - People and agents record, edit, search, retire and promote memory on any work node (repository, Wave, sub-Wave, Task) with `lf memory` instead of editing committed Markdown.
@@ -185,7 +187,12 @@ Removal records `retired_into` (the surviving parent, or repository) on the Wave
 
 ## Passes
 
-### Pass 1 — A lesson lands on the right Wave on another Machine (next)
+### Pass 1 — A lesson lands on the right Wave on another Machine (needs realignment)
+
+SQLite probe at `f8eea4b085` used the repository's `waves` table and live-address index with the proposed binding rule. B registered `flow` at 10, retired it at 30, and reused the address at 40. A first wrote a note at 50. When A registered at 20, its note belonged to the old Wave and should follow the retirement destination. When A registered at 45 on the replacement, its note should appear on B's replacement. B received the same live identity and note in both histories. The join returned one entry on B's replacement in both cases. B had never seen A's ID, so retiring B's old identity could not retire that alias. Rejecting first-time bindings at every reused address would also hide the valid note in the second history.
+
+The next plan needs a shared identifier for each Wave lifetime, or a way to establish a binding when that identifier is missing. The acceptance fixture should deliver the old peer's first note only after removal and reuse, alongside a note from a peer of the replacement. Also keep the original two-Machine test with independently registered `flow` Waves. No runtime changes were made for this pass.
+
 Delivers: migration (`work_memories`, `work_identities`, `work_bindings`, `memory_imports`, `plan_changes` CHECK, tip reset); the resolver and ancestor walk at the Work boundary; `CarrierScope` as one eligibility rule across export/import/counts/acks with unknown-table-as-skipped and scope-change re-read; `lf memory add` and `lf memory list`; child-Task context reading through the same resolver.
 Verification: two independent stores on a Linear-connected repo, each with its own store-only `flow` ID: entry appears on B's `flow` and in a child Task's `lf context` with the same ID and source; Git branch and tracker tables unchanged; plan ref holds only `repository`, `identities/*`, `memories/*`; entry received before its Wave stays stored, reports `unresolved`, then appears; new Wave at a retired `flow` address starts empty; rename keeps the binding; repo that already published trackerless records switching scope with an unchanged peer tip; `check_migrations.py`, `store_revisions_cover_every_table`, `query_plans`.
 Teaches: whether carried identities + bindings are enough, or whether Task adoption (Asana) needs more.

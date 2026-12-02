@@ -26,3 +26,4 @@
 - Fresh-store Git discovery probes the remote before creating the registry. The shared Git turn applies once the Machine has a store.
 - A Session waiting on the Git turn starts once incoming records are applied; the push continues and its failure shows in Memory, not as a stale-notes warning (review option 1a). Passed over 1b (wait for the push within five seconds). Reversible; marked for ship-review.
 - A Session waiting on the Git lock can use a settled incoming result from the existing one-minute window, including a result recorded before launch while the same turn is still publishing.
+- Mini receives while its own sends are refused: incoming checks keep their one-minute pace; publish failure backs off publication only (review option 1a). Passed over 1b (pause both until the retry). Reversible; marked for ship-review.

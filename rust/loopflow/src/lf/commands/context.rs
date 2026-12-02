@@ -21,6 +21,7 @@ use loopflow_execution::prompt::context_budget::{
 use loopflow_execution::prompt::{gather_work_memory, memory_owner_label, DocumentSource};
 use loopflow_execution::store::RecordingGap;
 use loopflow_model::durable::MemoryOwner;
+use loopflow_model::id::LfSessionId;
 
 #[derive(Debug, Serialize)]
 struct ContextReport {
@@ -47,7 +48,12 @@ struct WaveGoal {
     text: String,
 }
 
-pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
+pub fn run(
+    json: bool,
+    wave: Option<&str>,
+    task: Option<&str>,
+    caller: Option<&LfSessionId>,
+) -> Result<()> {
     let repo =
         loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf context")?;
     let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
@@ -55,6 +61,7 @@ pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
         store.as_ref(),
         repo,
         WorkSelection { task, wave },
+        caller,
     ))?;
     let task = match &scope {
         Some(ContextScope::Work(MemoryOwner::Task(id))) => Some(id.to_string()),

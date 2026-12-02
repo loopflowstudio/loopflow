@@ -1,4 +1,5 @@
 use std::collections::{hash_map::Entry, BTreeSet, HashMap};
+use std::path::PathBuf;
 
 use super::plan_carriers::{CurrentPlan, IncomingPlan, PlanReading};
 use super::{planning_write, SqliteStore};
@@ -60,6 +61,18 @@ pub struct WorkContext {
     pub waves: Vec<(WaveId, String)>,
     pub work_missing: bool,
     pub incoming: IncomingPlan,
+}
+
+fn session_work(conn: &Connection, id: &str) -> StoreResult<Option<(PathBuf, MemoryOwner)>> {
+    let id = loopflow_model::id::canonical_session(id);
+    Ok(conn
+        .prepare_cached("SELECT cwd,task_id,wave_id FROM agent_sessions WHERE id=?1")?
+        .query_row([id.as_str()], |row| {
+            let cwd = PathBuf::from(row.get::<_, String>(0)?);
+            let task = row.get::<_, Option<String>>(1)?.map(TaskId::from_raw);
+            Ok((cwd, MemoryOwner::for_work(task, row.get(2)?)))
+        })
+        .optional()?)
 }
 
 impl MemoryList {
@@ -226,6 +239,12 @@ impl SqliteStore {
         Ok(MemoryReading { notes, plan })
     }
 
+    /// The recorded Session's current Work and working directory.
+    pub fn session_work(&self, id: &str) -> StoreResult<Option<(PathBuf, MemoryOwner)>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        session_work(&conn, id)
+    }
+
     /// One local reading for a launch or a managed Session's current Work.
     pub fn work_context(
         &self,
@@ -237,18 +256,10 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let owner = session
-            .map(|id| {
-                let canonical = loopflow_model::id::canonical_session(id);
-                snapshot
-                    .prepare_cached("SELECT task_id,wave_id FROM agent_sessions WHERE id=?1")?
-                    .query_row([canonical.as_str()], |row| {
-                        let task = row.get::<_, Option<String>>(0)?.map(TaskId::from_raw);
-                        Ok(MemoryOwner::for_work(task, row.get(1)?))
-                    })
-                    .optional()
-            })
+            .map(|id| session_work(&snapshot, id))
             .transpose()?
-            .flatten();
+            .flatten()
+            .map(|(_, owner)| owner);
         let selected = owner.as_ref().unwrap_or(selected);
         let ancestry = WorkAncestry::new(&snapshot, repo);
         let work_missing = ancestry.resolve(selected)?.is_none();

@@ -771,7 +771,7 @@ any unique prefix:
 
 ```bash
 lf memory show mem_4d8b                     # full text, owner, source, and timestamps
-lf memory search "idempotency"             # search titles and bodies across the repository
+lf memory search "idempotency"             # search note titles and bodies
 lf memory edit mem_4d8b --title "Tax rounding" "Round each line item before summing taxes."
 lf memory promote mem_9a1c                  # Task -> Wave billing (keeps ID and original source)
 lf memory promote mem_9a1c --to-repository  # jump straight to an ancestor scope
@@ -788,8 +788,11 @@ pass `--title ""` to clear it. Editing and promotion require active entries.
 
 ### Scopes and inheritance
 
-`lf memory` picks its target in order: `--task <ID>`, `--wave <name>`,
-`--repository`, the current checkout or Session owner, then the repository.
+Use `--task <ID>`, `--wave <name>`, or `--repository` to set the scope.
+Inside a recorded Session's checkout, `lf memory add` and `lf memory list`
+default to the Session's current Work. For example, after you bind a Session on
+`main` to a Task, an unqualified save belongs to the Task. In a bare terminal
+or another checkout, the commands use the checkout's Work or the repository.
 
 Memory inherits up the chain:
 **Task → parent Tasks → Wave → parent Waves → repository**.
@@ -802,8 +805,10 @@ same notes, even if the old name is reused. When the notes outgrow the hook's
 manifest, which holds the full text and source for each entry
 ([Context budgets and assembly](config.md#context-budgets-and-assembly)).
 
-With a scope flag, search reads the same local and inherited entries as
-`lf memory list`. Use `--retired` to include retired matches.
+Search reads the same local and inherited entries as list when you use a scope
+flag or run it in the calling Session's checkout. Otherwise it searches across
+the repository. Use `--retired` to include retired matches. Show looks up the
+note by ID in the repository and reports its owner.
 
 Completing a Task leaves its memory on that Task until you promote what lasts.
 `lf memory promote <id>` moves an entry one step up the chain (or directly to an

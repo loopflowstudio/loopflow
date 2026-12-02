@@ -483,6 +483,7 @@ mod tests {
                 store
                     .sessions_for_agent_session(&loopflow_model::id::AgentSessionId::from("thread"))
                     .unwrap();
+                assert!(store.session_work("viewed").unwrap().is_some());
                 assert!(matches!(
                     store.resolve_history_input("missing-capture"),
                     Err(crate::StoreError::NotFound)

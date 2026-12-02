@@ -561,6 +561,164 @@ fn context_inspection_reads_an_unplaced_task_during_a_two_clone_outage() {
 }
 
 #[test]
+fn ambient_memory_and_context_follow_a_bound_session_in_its_checkout() {
+    let origin = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let repo = origin.path().canonicalize().unwrap();
+    let run = |args: &[&str]| json_output(lf_in(&repo, home.path()).args(args));
+    run(&["wave", "add", "billing"]);
+    let goal = ".lf/wave/billing/GOAL.md";
+    origin.create_file(goal, "Main checkout billing goal.\n");
+    let make_task = |title: &str| {
+        run(&["task", "create", "--wave", "billing", "--title", title])["task"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let place = |task: &str| {
+        Path::new(
+            run(&["task", "checkout", task])["worktree"]
+                .as_str()
+                .unwrap(),
+        )
+        .canonicalize()
+        .unwrap()
+    };
+    let task = make_task("Round totals");
+    let task_checkout = place(&task);
+    let task_goal = task_checkout.join(goal);
+    fs::create_dir_all(task_goal.parent().unwrap()).unwrap();
+    fs::write(&task_goal, "Task checkout billing goal.\n").unwrap();
+    let other_task = make_task("Retry settlement");
+    let other_checkout = place(&other_task);
+    let wave_note = run(&["memory", "add", "--wave", "billing", "SCOPE_WAVE"]);
+    let repo_note = run(&["memory", "add", "SCOPE_REPO"]);
+    let machine = home.path().join("machine");
+    let session_cwd = repo.join("research");
+    fs::create_dir(&session_cwd).unwrap();
+    let (session, ..) =
+        crate::support::prepare_conversation(&machine, &session_cwd, "codex", "Research rounding");
+    let caller = serde_json::to_string(&loopflow_execution::process::AgentCaller {
+        session_id: session.clone().into(),
+        agent_process_id: None,
+        origin_lf_process_id: Default::default(),
+        trace_id: None,
+    })
+    .unwrap();
+    let from_session = |cwd: &Path, args: &[&str]| {
+        json_output(
+            lf_in(cwd, home.path())
+                .env("LF_AGENT_CALLER", &caller)
+                .args(args),
+        )
+    };
+
+    assert_eq!(from_session(&repo, &["context"])["task"], Value::Null);
+    let bound = run(&["session", "bind", &session, "--task", &task]);
+    assert_eq!(bound["cwd"], session_cwd.to_str().unwrap());
+    let task_note = from_session(&repo, &["memory", "add", "SCOPE_BOUND"]);
+    let shown = run(&["memory", "show", task_note["id"].as_str().unwrap()]);
+    assert_eq!(shown["owner"]["owner_id"], task);
+    assert_eq!(shown["source"], format!("session:{session}"));
+
+    let other_note = from_session(&other_checkout, &["memory", "add", "SCOPE_OTHER"]);
+    let expected = [&task_note, &wave_note, &repo_note];
+    let check_notes = |report: &Value, field: &str, expected: &[&Value]| {
+        let entries = report[field].as_array().unwrap();
+        assert_eq!(entries.len(), expected.len(), "{report}");
+        for note in expected {
+            assert!(
+                entries.iter().any(|entry| entry["id"] == note["id"]),
+                "{report}"
+            );
+        }
+    };
+    check_notes(
+        &from_session(&repo, &["memory", "list"]),
+        "entries",
+        &expected,
+    );
+    check_notes(
+        &from_session(&repo, &["memory", "search", "SCOPE_"]),
+        "entries",
+        &expected,
+    );
+    let context = from_session(&repo, &["context"]);
+    assert_eq!(context["checkout"], repo.to_str().unwrap());
+    assert_eq!(context["task"], task);
+    assert_eq!(context["memory_scope"]["owner_id"], task);
+    assert_eq!(
+        context["wave_goals"][0]["text"],
+        "Main checkout billing goal.\n"
+    );
+    check_notes(&context, "memory", &expected);
+
+    let explicit = from_session(&repo, &["context", "--task", &task]);
+    assert_eq!(explicit["checkout"], task_checkout.to_str().unwrap());
+    assert_eq!(
+        explicit["wave_goals"][0]["text"],
+        "Task checkout billing goal.\n"
+    );
+    assert_eq!(
+        from_session(&repo, &["context", "--wave", "billing"])["task"],
+        Value::Null
+    );
+    check_notes(
+        &from_session(&repo, &["memory", "list", "--repository"]),
+        "entries",
+        &[&repo_note],
+    );
+    check_notes(
+        &from_session(&repo, &["memory", "search", "SCOPE_", "--wave", "billing"]),
+        "entries",
+        &[&wave_note, &repo_note],
+    );
+    check_notes(
+        &from_session(&repo, &["--wave", "billing", "memory", "list"]),
+        "entries",
+        &[&wave_note, &repo_note],
+    );
+    check_notes(
+        &from_session(&repo, &["--wave", "billing", "context"]),
+        "memory",
+        &[&wave_note, &repo_note],
+    );
+    check_notes(&run(&["memory", "list"]), "entries", &[&repo_note]);
+    assert_eq!(run(&["context"])["task"], Value::Null);
+    check_notes(
+        &run(&["memory", "search", "SCOPE_"]),
+        "entries",
+        &[&task_note, &wave_note, &repo_note, &other_note],
+    );
+    let other_context = from_session(&other_checkout, &["context"]);
+    assert_eq!(other_context["checkout"], other_checkout.to_str().unwrap());
+    assert_eq!(other_context["task"], other_task);
+    check_notes(
+        &other_context,
+        "memory",
+        &[&other_note, &wave_note, &repo_note],
+    );
+    check_notes(
+        &from_session(&other_checkout, &["memory", "list", "--local"]),
+        "entries",
+        &[&other_note],
+    );
+
+    let mini_home = tempfile::tempdir().unwrap();
+    let mini = clone_checkout(&origin, &mini_home.path().join("clone"));
+    check_notes(
+        &memory_json(&mini, mini_home.path(), &["list", "--task", &task]),
+        "entries",
+        &expected,
+    );
+    check_notes(
+        &memory_json(&mini, mini_home.path(), &["list", "--repository"]),
+        "entries",
+        &[&repo_note],
+    );
+}
+
+#[test]
 fn context_inspection_uses_the_task_checkout_for_goals_and_reports_missing_files() {
     let origin = TestRepo::new();
     let home = tempfile::tempdir().unwrap();

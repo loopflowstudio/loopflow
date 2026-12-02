@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use loopflow_model::durable::{MemoryOwner, TaskId};
+use loopflow_model::id::LfSessionId;
 use serde::{Deserialize, Serialize};
 
 use crate::context_block::ContextScope;
@@ -16,6 +17,7 @@ pub async fn select_context_scope(
     store: Option<&SharedStore>,
     mut checkout: PathBuf,
     selection: WorkSelection<'_>,
+    caller: Option<&LfSessionId>,
 ) -> anyhow::Result<(PathBuf, Option<ContextScope>)> {
     if let Some(selector) = selection.task {
         let store =
@@ -45,6 +47,9 @@ pub async fn select_context_scope(
         return Ok((checkout, Some(scope)));
     }
     if let Some(store) = store {
+        if let Some(owner) = super::memory::session_owner(store, &checkout, caller)? {
+            return Ok((checkout, Some(ContextScope::Work(owner))));
+        }
         if let Some(selected) = select_execution_work(store, &checkout).await? {
             let owner = MemoryOwner::for_work(
                 selected.task.map(|task| task.id),

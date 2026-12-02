@@ -636,7 +636,21 @@ pub fn current_execution_start() -> Option<loopflow_storage::graph_process::Exec
 /// The Session whose agent started this process, directly or through the
 /// lf processes between.
 pub fn caller_session_id() -> Option<LfSessionId> {
-    current_context().and_then(|context| context.caller_session)
+    if request::active() {
+        return None;
+    }
+    match current_context() {
+        Some(context) => context.caller_session,
+        None => inherited_caller_session(agent_caller().as_ref()),
+    }
+}
+
+fn inherited_caller_session(caller: Option<&AgentCaller>) -> Option<LfSessionId> {
+    caller.map(|caller| caller.session_id.clone()).or_else(|| {
+        std::env::var(LF_CALLER_SESSION_ENV)
+            .ok()
+            .map(LfSessionId::from)
+    })
 }
 
 /// The repository this process records itself under: the main checkout of
@@ -858,14 +872,7 @@ fn create_process_context(
     // Process ends (see try_emit).
     std::env::set_var(LF_TRACE_ID_ENV, trace_id.as_str());
     std::env::set_var(LF_PROCESS_ID_ENV, lf_process_id.as_str());
-    let caller_session = agent_caller
-        .as_ref()
-        .map(|caller| caller.session_id.clone())
-        .or_else(|| {
-            std::env::var(LF_CALLER_SESSION_ENV)
-                .ok()
-                .map(LfSessionId::from)
-        });
+    let caller_session = inherited_caller_session(agent_caller.as_ref());
     match &caller_session {
         Some(session) => std::env::set_var(LF_CALLER_SESSION_ENV, session.as_str()),
         None => std::env::remove_var(LF_CALLER_SESSION_ENV),

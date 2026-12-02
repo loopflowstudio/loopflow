@@ -1192,14 +1192,16 @@ impl Read {
             )?),
             Self::RepoTracker { directory } => value(&super::tracker::read_status(directory)?),
             Self::MemoryList { directory, args } => {
-                value(&memory::read_list(directory, args.clone())?)
+                value(&memory::read_list(directory, args.clone(), None)?)
             }
             Self::MemorySearch {
                 directory,
                 target,
                 text,
                 retired,
-            } => value(&memory::read_search(directory, target, text, *retired)?),
+            } => value(&memory::read_search(
+                directory, target, text, *retired, None,
+            )?),
             Self::MemoryShow { directory, id } => value(&memory::read_show(directory, id)?),
             Self::WorkResolve { directory, url } => value(&super::open::url_links(directory, url)?),
             // The command prints the path alone.
@@ -1388,7 +1390,7 @@ impl Read {
                 all,
             } => super::waves::subscribe_show(directory, wave, task, all, transport),
             Self::MemoryList { directory, args } => {
-                memory::subscribe_list(directory, args, transport)
+                memory::subscribe_list(directory, args, transport, None)
             }
             Self::RepoTracker { directory } => super::tracker::subscribe_status(
                 &super::tracker::status_repository(&directory)?,

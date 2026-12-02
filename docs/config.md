@@ -372,10 +372,13 @@ context:
 ```
 
 `lf context` compares the selected Work's active memory to the authoring targets
-for tokens and bytes. Select a saved Task or Wave in the current repository.
-The report names the checkout that supplied its files. A Task's local checkout
-supplies its Wave goals when available. For a Task without a local checkout,
-the command uses your current checkout. It keeps the saved notes and marks
+for tokens and bytes. In the calling Session's checkout, it defaults to the
+Session's current Work and reads goals from that checkout. In a bare terminal
+or another checkout, it uses that checkout's Work. Select a saved Task or Wave
+in the current repository to override the default. The report names the checkout
+that supplied its files. With `--task`, a Task's local checkout supplies its
+Wave goals when available. For a Task without a local checkout, the command
+uses your current checkout. It keeps the saved notes and marks
 any missing Wave goal unavailable. A Wave with only an authored goal uses
 repository memory, and an unknown selector returns an error. Text and JSON
 include known incoming sharing notices alongside the immediate local reading.

@@ -12850,7 +12850,7 @@
       "type": "object"
     },
     "Target": {
-      "description": "Which Work owns or inherits the note. Ambient scope follows the checkout.",
+      "description": "Which Work owns or inherits the note. Ambient scope uses the calling Session in its checkout.",
       "oneOf": [
         {
           "additionalProperties": false,

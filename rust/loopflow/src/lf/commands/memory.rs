@@ -9,6 +9,7 @@ use loopflow_execution::ops::{memory, plan_carriers, planning_sync};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::{SharedStore, Store};
 use loopflow_model::durable::{MemoryId, MemoryOwner};
+use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::plan_carriers::IncomingPlan;
 use loopflow_storage::sqlite::work_memories::{MemoryEntry, MemoryList, MemoryRelation};
 use loopflow_storage::work::edit::MemoryText;
@@ -33,7 +34,7 @@ impl TargetArgs {
     }
 }
 
-/// Which Work owns or inherits the note. Ambient scope follows the checkout.
+/// Which Work owns or inherits the note. Ambient scope uses the calling Session in its checkout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(
     tag = "kind",
@@ -75,6 +76,7 @@ impl Target {
         store: &SharedStore,
         directory: &Path,
         repo: &str,
+        caller: Option<&LfSessionId>,
     ) -> Result<MemoryOwner> {
         let (task, wave) = match self {
             Self::Ambient => (None, None),
@@ -82,7 +84,7 @@ impl Target {
             Self::Wave(wave) => (None, Some(wave.as_str())),
             Self::Task(task) => (Some(task.as_str()), None),
         };
-        memory::select_owner(store, directory, repo, task, wave).await
+        memory::select_owner(store, directory, repo, task, wave, caller).await
     }
 
     fn requires_store(&self) -> bool {
@@ -123,6 +125,7 @@ async fn list(
     directory: &Path,
     repo: &str,
     args: ListArgs,
+    caller: Option<&LfSessionId>,
 ) -> Result<MemoryReading> {
     let mut owners = BTreeMap::new();
     let Some(store) = store else {
@@ -137,7 +140,7 @@ async fn list(
             plan_error: None,
         });
     };
-    let owner = args.target.resolve(&store, directory, repo).await?;
+    let owner = args.target.resolve(&store, directory, repo, caller).await?;
     let destinations = plan_carriers::destinations(repo, Some(&store.sqlite));
     let reading = store.sqlite.list_memory(
         repo,
@@ -171,13 +174,17 @@ async fn list(
     })
 }
 
-pub(crate) fn read_list(directory: &Path, args: ListArgs) -> Result<MemoryReading> {
+pub(crate) fn read_list(
+    directory: &Path,
+    args: ListArgs,
+    caller: Option<&LfSessionId>,
+) -> Result<MemoryReading> {
     let repo = loopflow_execution::repository::discover(directory)?.to_string();
     loopflow_execution::runtime::block_on(async {
         let failed = plan_carriers::before_memory_read(&repo).await;
         let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
         let missing_store = store.is_none();
-        let mut reading = list(store, directory, &repo, args).await?;
+        let mut reading = list(store, directory, &repo, args, caller).await?;
         if missing_store {
             reading.incoming_notices = no_store_notices(&repo, failed);
         }
@@ -189,20 +196,27 @@ pub(crate) fn subscribe_list(
     directory: PathBuf,
     args: ListArgs,
     transport: Transport,
+    caller: Option<LfSessionId>,
 ) -> Result<Option<Subscription>> {
     let repo = loopflow_execution::repository::discover(&directory)?.to_string();
     let sharing = plan_carriers::MemoryWatch::open(repo.clone());
     if matches!(transport, Transport::Stdio) {
         loopflow_execution::runtime::block_on(sharing.wait_for_initial_check());
     }
+    let watch = if caller.is_some() {
+        Watch::State
+    } else {
+        Watch::Planning
+    };
     read_stream::start(
-        Watch::Planning,
+        watch,
         args,
         move |store, args| {
             let _watch = &sharing;
             let directory = directory.clone();
             let repo = repo.clone();
-            async move { list(store, &directory, &repo, args).await }
+            let caller = caller.clone();
+            async move { list(store, &directory, &repo, args, caller.as_ref()).await }
         },
         transport,
     )
@@ -244,6 +258,7 @@ pub(crate) fn read_search(
     target: &Target,
     text: &str,
     retired: bool,
+    caller: Option<&LfSessionId>,
 ) -> Result<SearchReading> {
     let repo = loopflow_execution::repository::discover(directory)?.to_string();
     loopflow_execution::runtime::block_on(async {
@@ -258,9 +273,9 @@ pub(crate) fn read_search(
             });
         };
         let owner = if *target == Target::Ambient {
-            None
+            memory::session_owner(&store, directory, caller)?
         } else {
-            Some(target.resolve(&store, directory, &repo).await?)
+            Some(target.resolve(&store, directory, &repo, caller).await?)
         };
         let destinations = plan_carriers::destinations(&repo, Some(&store.sqlite));
         let reading = store.sqlite.search_memory(
@@ -330,6 +345,7 @@ async fn save(
     directory: &Path,
     repo: &str,
     change: Change<'_>,
+    caller: Option<&LfSessionId>,
 ) -> Result<MemorySaved> {
     let sqlite = &store.sqlite;
     let id = match change {
@@ -338,7 +354,7 @@ async fn save(
             text,
             source,
         } => {
-            let owner = target.resolve(store, directory, repo).await?;
+            let owner = target.resolve(store, directory, repo, caller).await?;
             loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
             sqlite.add_memory(repo, &owner, text, source)?
         }
@@ -347,7 +363,7 @@ async fn save(
         Change::Promote { id, destination } => {
             let destination = match destination {
                 None | Some(Target::Ambient) => None,
-                Some(target) => Some(target.resolve(store, directory, repo).await?),
+                Some(target) => Some(target.resolve(store, directory, repo, None).await?),
             };
             sqlite.promote_memory(repo, id, destination.as_ref())?
         }
@@ -356,10 +372,15 @@ async fn save(
 }
 
 pub(crate) fn write(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
-    change_memory(directory, change, false)
+    change_memory(directory, change, false, None)
 }
 
-fn change_memory(directory: &Path, change: Change<'_>, send: bool) -> Result<MemorySaved> {
+fn change_memory(
+    directory: &Path,
+    change: Change<'_>,
+    send: bool,
+    caller: Option<&LfSessionId>,
+) -> Result<MemorySaved> {
     let repo = loopflow_execution::repository::discover(directory)?.to_string();
     loopflow_execution::runtime::block_on(async {
         let store = match change.id() {
@@ -369,7 +390,7 @@ fn change_memory(directory: &Path, change: Change<'_>, send: bool) -> Result<Mem
             None => planning_sync::planning_store().await?,
         };
         let store = Arc::new(store);
-        let saved = save(&store, directory, &repo, change).await?;
+        let saved = save(&store, directory, &repo, change, caller).await?;
         if send {
             if let Err(error) = plan_carriers::send(&store, &repo).await {
                 tracing::debug!(%error, "memory exchange pending after save");
@@ -446,7 +467,7 @@ pub enum MemoryCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Search note titles and bodies across the repository.
+    /// Search note titles and bodies. Defaults to the calling Session's Work or the entire repository.
     Search {
         text: String,
         #[command(flatten)]
@@ -496,7 +517,7 @@ impl MemoryCommand {
     }
 }
 
-pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
+pub fn run(directory: &Path, cmd: &MemoryCommand, caller: Option<LfSessionId>) -> Result<()> {
     let source;
     let selected;
     let (change, json) = match cmd {
@@ -544,9 +565,10 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
                 retired: *retired,
             };
             if *subscribe {
-                return subscribe_list(directory.to_owned(), args, Transport::Stdio).map(drop);
+                return subscribe_list(directory.to_owned(), args, Transport::Stdio, caller)
+                    .map(drop);
             }
-            let reading = read_list(directory, args)?;
+            let reading = read_list(directory, args, caller.as_ref())?;
             if *json {
                 println!("{}", read_stream::selected_answer(&reading)?);
                 return Ok(());
@@ -574,7 +596,8 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
             retired,
             json,
         } => {
-            let reading = read_search(directory, &target.target(), text, *retired)?;
+            let reading =
+                read_search(directory, &target.target(), text, *retired, caller.as_ref())?;
             if *json {
                 println!("{}", read_stream::selected_answer(&reading)?);
             } else {
@@ -614,7 +637,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
             return Ok(());
         }
     };
-    let saved = change_memory(directory, change, true)?;
+    let saved = change_memory(directory, change, true, caller.as_ref())?;
     if *json {
         println!("{}", serde_json::to_string(&saved)?);
     } else {

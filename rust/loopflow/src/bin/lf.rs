@@ -3168,6 +3168,13 @@ fn execute_command(
     args: &[String],
     binding: Option<&loopflow_execution::ops::WorkBinding>,
 ) -> anyhow::Result<()> {
+    let ambient_session = || {
+        if cli.task.is_none() && cli.wave.is_none() {
+            journal::caller_session_id()
+        } else {
+            None
+        }
+    };
     match &cli.command {
         Some(Commands::Inline { .. }) => unreachable!("inline prompts dispatch as launches"),
         Some(Commands::Desktop { .. } | Commands::Open(_) | Commands::Page { .. }) => {
@@ -3470,10 +3477,14 @@ fn execute_command(
         Some(Commands::Memory { cmd }) => loopflow::lf::commands::memory::run(
             &loopflow_execution::repo::working_directory()?,
             cmd,
+            ambient_session(),
         ),
-        Some(Commands::Context { json, wave, task }) => {
-            loopflow::lf::commands::context::run(*json, wave.as_deref(), task.as_deref())
-        }
+        Some(Commands::Context { json, wave, task }) => loopflow::lf::commands::context::run(
+            *json,
+            wave.as_deref(),
+            task.as_deref(),
+            ambient_session().as_ref(),
+        ),
         Some(Commands::List { .. } | Commands::Help { .. } | Commands::Docs { .. }) => {
             unreachable!("inspection returned before execution")
         }

@@ -18,6 +18,15 @@ that split with `loopflow-harness` beside storage.
 [LOO-921 results](results/loo-921.html) time a new worktree through a passing focused test.
 [LOO-922 results](results/loo-922.html) compare a seeded new worktree with a cold one.
 
+`cochange.py` samples first-parent commits, including merges. `rust_landings`
+counts commits touching Rust files under `--path` (default `rust`), and
+`landings` lists those files for each commit.
+
+```bash
+# in a repository whose Rust lives under managym/
+uv run python /path/to/loopflow/scripts/benchmarks/crate-rebuild/cochange.py --path managym
+```
+
 ## Edit-to-test loop
 
 `test_loop.py` answers what a person waits for: `git worktree add`, one edit,

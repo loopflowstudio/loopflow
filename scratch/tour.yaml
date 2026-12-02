@@ -1,7 +1,9 @@
-at: 1269630c50e60dd83cbf74a75743565b10c59e58
+at: 09385f8c1576f9de52991f4c16365adc9e54964c
 first:
   - path: docs/work.md
     why: Curate and exchange memory across Machines
+  - path: docs/config.md
+    why: Launch context limits and memory receipts
   - path: rust/loopflow/src/lf/commands/memory.rs
     why: Read, edit, retire, promote and sync notes
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
@@ -13,9 +15,15 @@ first:
   - path: rust/loopflow/src/lf/commands/tracker.rs
     why: Report carrier delivery alongside tracker status
   - path: rust/loopflow-execution/src/context_block.rs
-    why: Deliver complete notes within the hook budget
+    why: Read live notes and keep complete overflow entries
+  - path: rust/loopflow-execution/src/session_record.rs
+    why: Retain emitted hook bytes and entry provenance
+  - path: rust/loopflow/tests/context_launch_tests.rs
+    why: Exercise inline, overflow and immutable receipts
   - path: rust/loopflow/tests/work/local_planning.rs
     why: Exchange competing offline changes between Linear clones
 hide:
   - path: rust/loopflow-storage/SCHEMA.md
     why: Generated schema inventory
+  - path: tests/goldens/
+    why: Regenerated prompt snapshots follow the skill changes

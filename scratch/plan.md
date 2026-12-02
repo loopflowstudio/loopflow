@@ -14,7 +14,7 @@ Built in `1269630c50`. Two Linear-configured clones converged after offline adds
 
 ## Pass 3
 
-Keep the hook under 10,000 bytes with complete memory references in the context manifest. Verify provenance and delivered versus referenced entries in launch receipts. Curate via `lf memory` in the Wave and Task skills.
+Built in `09385f8c15`. Claude and Codex stand-ins verified the 10,000-byte hook, complete manifests and immutable hook receipts with inline or referenced delivery. Wave and Task skills curate through `lf memory`.
 
 ## Pass 4
 

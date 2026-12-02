@@ -1,0 +1,3264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ship Review — LOO-1133: Steers wake idle chats and Antigravity sessions as the steer itself</title>
+<style>
+/* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
+:root {
+  --lf-bg: #faf8f5;
+  --lf-surface: #fffdf9;
+  --lf-surface-muted: #f3eee7;
+  --lf-surface-element: #ece6dd;
+  --lf-border: #e6dfd6;
+  --lf-border-strong: #d6ccc0;
+  --lf-text: #2a2624;
+  --lf-text-secondary: #5f5752;
+  --lf-text-tertiary: #65605d;
+  --lf-accent: #722f37;
+  --lf-accent-hover: #5e2630;
+  --lf-accent-text: #faf8f5;
+  --lf-working-ink: #2f629f;
+  --lf-working-fill: #d5dde6;
+  --lf-warning-ink: #7f5a19;
+  --lf-warning-fill: #e4dccd;
+  --lf-failure-ink: #a64038;
+  --lf-failure-fill: #ecd9d5;
+  --lf-success-ink: #386c48;
+  --lf-success-fill: #d7dfd6;
+  --lf-highlight: rgba(114, 47, 55, 0.14);
+  --lf-highlight-active: rgba(114, 47, 55, 0.28);
+  --lf-highlight-line: rgba(114, 47, 55, 0.45);
+  --lf-shadow: 0 8px 26px rgba(42, 38, 36, 0.14);
+  --lf-shadow-sm: 0 3px 12px rgba(42, 38, 36, 0.08);
+  --lf-bubble-bg: #24201e;
+  --lf-bubble-text: #faf8f5;
+  --lf-bubble-border: #3a3430;
+  --lf-font-serif: "Old Standard TT", Georgia, "Times New Roman", serif;
+  --lf-font-sans: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --lf-font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lf-bg: #181615;
+    --lf-surface: #201d1b;
+    --lf-surface-muted: #282422;
+    --lf-surface-element: #312c29;
+    --lf-border: #38322e;
+    --lf-border-strong: #4a423d;
+    --lf-text: #efeae4;
+    --lf-text-secondary: #b9afa6;
+    --lf-text-tertiary: #8f857d;
+    --lf-accent: #c96b76;
+    --lf-accent-hover: #d8838d;
+    --lf-accent-text: #181615;
+    --lf-working-ink: #7eb2f0;
+    --lf-working-fill: #203147;
+    --lf-warning-ink: #e0b25c;
+    --lf-warning-fill: #3d311c;
+    --lf-failure-ink: #e67c73;
+    --lf-failure-fill: #452422;
+    --lf-success-ink: #7cc490;
+    --lf-success-fill: #213828;
+    --lf-highlight: rgba(201, 107, 118, 0.22);
+    --lf-highlight-active: rgba(201, 107, 118, 0.38);
+    --lf-highlight-line: rgba(201, 107, 118, 0.65);
+    --lf-shadow: 0 10px 30px rgba(0, 0, 0, 0.44);
+    --lf-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.30);
+    --lf-bubble-bg: #efeae4;
+    --lf-bubble-text: #181615;
+    --lf-bubble-border: #d6ccc0;
+  }
+}
+
+/* Base layout and component styles for compiled Loopflow review pages. */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+main.lf-page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 44px 24px max(168px, var(--lf-dock-room, 0px));
+}
+
+h1 {
+  font-family: var(--lf-font-serif);
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-variant-ligatures: no-common-ligatures;
+  margin: 0 0 12px;
+}
+
+h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 32px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--lf-border);
+}
+
+h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 20px 0 8px;
+}
+
+p { margin: 0 0 12px; }
+ul, ol { margin: 0 0 12px; padding-left: 22px; }
+li { margin-bottom: 4px; }
+
+code, pre {
+  font-family: var(--lf-font-mono);
+  font-size: 12.5px;
+}
+
+code {
+  background: var(--lf-surface-muted);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+pre {
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 12px 0;
+}
+
+pre code {
+  background: none;
+  padding: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0 16px;
+  font-size: 14px;
+}
+
+th, td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--lf-border);
+  vertical-align: top;
+}
+
+th {
+  color: var(--lf-text-secondary);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+/* Meta bar & server status banner */
+.lf-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: var(--lf-text-secondary);
+  font-size: 12.5px;
+  margin-bottom: 24px;
+}
+
+.lf-meta code { font-size: 12px; }
+
+.lf-banner {
+  background: var(--lf-warning-fill);
+  color: var(--lf-warning-ink);
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+}
+
+/* Diff and File blocks */
+.lf-codeblock {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  margin: 14px 0;
+  overflow: hidden;
+}
+
+.lf-codeblock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--lf-surface-muted);
+  border-bottom: 1px solid var(--lf-border);
+  font-size: 12.5px;
+}
+
+.lf-codeblock-path {
+  font-family: var(--lf-font-mono);
+  color: var(--lf-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lf-codeblock-scroll { overflow-x: auto; }
+
+.lf-code-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+  font-family: var(--lf-font-mono);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.lf-code-table td {
+  border: 0;
+  padding: 0 8px;
+  white-space: pre;
+}
+
+.lf-code-table td.lf-ln {
+  width: 1%;
+  min-width: 38px;
+  text-align: right;
+  color: var(--lf-text-tertiary);
+  user-select: none;
+  border-right: 1px solid var(--lf-border);
+  font-variant-numeric: tabular-nums;
+  position: relative;
+}
+
+.lf-code-table tr.lf-code-row td.lf-ln { cursor: pointer; }
+
+.lf-code-table tr.lf-code-row td.lf-ln-old,
+.lf-code-table tr.lf-code-row td.lf-ln-single {
+  min-width: 52px;
+  padding-left: 24px;
+}
+
+.lf-code-table .lf-gutter-plus {
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border-radius: 4px;
+  border: none;
+  background: var(--lf-accent);
+  color: var(--lf-accent-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
+.lf-code-table tr.lf-code-row:hover .lf-gutter-plus,
+.lf-code-table .lf-gutter-plus:focus-visible {
+  opacity: 1;
+}
+
+/* A noted row keeps its diff tint; only the gutter carries the note. */
+.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln { background: var(--lf-highlight-active); }
+
+.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln:first-child {
+  box-shadow: inset 3px 0 0 var(--lf-accent);
+}
+
+.lf-code-table tr.lf-code-row.lf-row-selecting td { background: var(--lf-working-fill); }
+
+.lf-code-table td.lf-sign {
+  width: 18px;
+  text-align: center;
+  user-select: none;
+  padding: 0 2px;
+}
+
+.lf-code-table tr.lf-add { background: var(--lf-success-fill); }
+.lf-code-table tr.lf-add td.lf-sign { color: var(--lf-success-ink); }
+.lf-code-table tr.lf-del { background: var(--lf-failure-fill); }
+.lf-code-table tr.lf-del td.lf-sign { color: var(--lf-failure-ink); }
+.lf-code-table tr.lf-hunk td {
+  background: var(--lf-surface-muted);
+  color: var(--lf-text-secondary);
+  padding: 3px 10px;
+}
+
+.lf-code-table tr.lf-line-note td {
+  white-space: normal;
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  background: var(--lf-surface-element);
+  color: var(--lf-text);
+  padding: 6px 12px;
+  border-top: 1px solid var(--lf-border);
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.lf-codeblock.lf-notes-hidden tr.lf-line-note { display: none; }
+
+/* Builtin components */
+.lf-decision {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  padding: 14px 16px;
+  margin: 14px 0;
+}
+
+.lf-decision-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lf-decision-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.lf-decision-rec {
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.lf-before-after {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.lf-before-after-pane {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  padding: 12px 14px;
+}
+
+.lf-before-after-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lf-text-secondary);
+  margin-bottom: 8px;
+}
+
+/* Controls: choices, questions, direct actions */
+[data-choice], [data-multiselect] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* Draw `data-label` as a heading only when the control has no selectable prompt child;
+   a decision card shows its title instead. */
+:is([data-choice], [data-multiselect], [data-question])[data-label]:not(:has(> p, > label, > h3, > h4, > legend))::before {
+  content: attr(data-label);
+  display: block;
+  flex-basis: 100%;
+  margin: 10px 0 2px;
+  font-weight: 600;
+}
+
+:is([data-choice], [data-multiselect]) > :is(p, label, h3, h4, legend) {
+  flex-basis: 100%;
+  margin: 10px 0 2px;
+}
+
+.lf-decision [data-choice][data-label]::before { content: none; }
+
+button {
+  appearance: none;
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 6px 11px;
+  border-radius: 4px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  cursor: pointer;
+}
+
+button:hover { background: var(--lf-surface-muted); }
+
+button.is-selected,
+button[aria-pressed="true"],
+button.lf-btn-accent {
+  background: var(--lf-accent);
+  border-color: var(--lf-accent);
+  color: var(--lf-accent-text);
+}
+
+button.lf-btn-accent:hover {
+  background: var(--lf-accent-hover);
+  border-color: var(--lf-accent-hover);
+}
+
+button.lf-btn-quiet {
+  font-size: 12px;
+  padding: 3px 8px;
+  border-color: var(--lf-border);
+  color: var(--lf-text-secondary);
+}
+
+button.lf-btn-quiet.is-selected,
+button.lf-btn-quiet[aria-pressed="true"] {
+  background: var(--lf-accent);
+  border-color: var(--lf-accent);
+  color: var(--lf-accent-text);
+}
+
+[data-question] { margin: 14px 0; }
+
+[data-question] textarea, [data-question] input[type="text"] {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 4px;
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 14px;
+  resize: vertical;
+}
+
+/* Direct action confirmation & receipt */
+.lf-action-confirm,
+.lf-action-receipt,
+.lf-action-error {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  border-radius: 4px;
+}
+
+.lf-action-confirm,
+.lf-action-error {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lf-action-confirm {
+  padding: 6px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 6px;
+  background: var(--lf-surface-muted);
+}
+
+.lf-action-summary {
+  font-family: var(--lf-font-mono);
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.lf-action-receipt {
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--lf-success-fill);
+  color: var(--lf-success-ink);
+  font-weight: 600;
+}
+
+.lf-action-error {
+  padding: 5px 10px;
+  background: var(--lf-failure-fill);
+  color: var(--lf-failure-ink);
+}
+
+/* Warm-underlined cross-element note highlights */
+.lf-hl {
+  background: var(--lf-highlight);
+  border-bottom: 2px solid var(--lf-highlight-line, var(--lf-accent));
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.lf-hl:hover { background: var(--lf-highlight-active, var(--lf-highlight)); }
+
+.lf-pulse-ring {
+  outline: 2px solid var(--lf-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* Notion-style floating selection bubble */
+.lf-float-pill {
+  position: fixed;
+  z-index: 960;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border-radius: 8px;
+  background: var(--lf-bubble-bg, var(--lf-text));
+  color: var(--lf-bubble-text, var(--lf-bg));
+  border: 1px solid var(--lf-bubble-border, var(--lf-border-strong));
+  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.2));
+  font-size: 12px;
+}
+
+.lf-float-pill button {
+  background: transparent;
+  border: none;
+  color: var(--lf-bubble-text, var(--lf-bg));
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lf-float-pill button:hover { background: rgba(128, 128, 128, 0.24); }
+
+.lf-float-pill-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(128, 128, 128, 0.35);
+}
+
+/* Floating comment composer & hover cards */
+.lf-float-composer,
+.lf-hover-card {
+  position: fixed;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border-strong);
+  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.18));
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lf-float-composer {
+  z-index: 970;
+  width: min(320px, calc(100vw - 16px));
+  padding: 10px;
+  border-radius: 9px;
+}
+
+.lf-hover-card {
+  z-index: 950;
+  width: min(290px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.lf-anchor-quote {
+  font-size: 11.5px;
+  color: var(--lf-text-secondary);
+  border-left: 2px solid var(--lf-border-strong);
+  padding-left: 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lf-card-body {
+  color: var(--lf-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.lf-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.lf-float-composer textarea,
+.lf-sidebar-item textarea {
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 5px;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  resize: vertical;
+}
+
+.lf-sidebar-item textarea { background: var(--lf-surface); }
+
+/* Top-right Comments toggle + collapsible slide-over sidebar */
+.lf-comments-toggle {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 920;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: var(--lf-shadow-sm, 0 3px 12px rgba(0, 0, 0, 0.08));
+}
+
+.lf-comments-toggle.has-notes { border-color: var(--lf-accent); }
+
+.lf-comments-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--lf-accent);
+  color: var(--lf-accent-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lf-comments-count[hidden] { display: none; }
+
+.lf-sidebar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(340px, 92vw);
+  z-index: 940;
+  background: var(--lf-surface);
+  border-left: 1px solid var(--lf-border-strong);
+  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.18));
+  display: flex;
+  flex-direction: column;
+  transform: translateX(104%);
+  transition: transform 0.18s ease;
+}
+
+.lf-sidebar.is-open { transform: translateX(0); }
+
+.lf-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--lf-border);
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.lf-sidebar-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lf-sidebar-empty {
+  font-size: 13px;
+  color: var(--lf-text-tertiary);
+  padding: 6px 2px;
+}
+
+.lf-sidebar-item {
+  padding: 9px 11px;
+  border: 1px solid var(--lf-border);
+  border-radius: 7px;
+  background: var(--lf-bg);
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lf-sidebar-item:hover { border-color: var(--lf-accent); }
+
+/* Fixed T3 Code-style attached-chip composer dock (hidden in Loopflow Desktop) */
+.lf-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(820px, calc(100vw - 24px));
+  padding: 9px 12px;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 11px;
+  box-shadow: var(--lf-shadow, 0 8px 28px rgba(0, 0, 0, 0.16));
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lf-dock-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+.lf-dock[hidden],
+.lf-dock-chips[hidden] { display: none; }
+
+.lf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-bg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lf-chip:hover { border-color: var(--lf-accent); }
+
+.lf-chip-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--lf-surface-element);
+  color: var(--lf-text-secondary);
+  flex-shrink: 0;
+}
+
+.lf-chip-tag.tag-note { background: var(--lf-highlight); color: var(--lf-accent); }
+.lf-chip-tag.tag-lines { background: var(--lf-working-fill); color: var(--lf-working-ink); }
+.lf-chip-tag.tag-choice { background: var(--lf-success-fill); color: var(--lf-success-ink); }
+.lf-chip-tag.tag-answer { background: var(--lf-warning-fill); color: var(--lf-warning-ink); }
+.lf-chip-tag.tag-run { background: var(--lf-failure-fill); color: var(--lf-failure-ink); }
+
+.lf-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.lf-chip-x {
+  border: none;
+  background: transparent;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--lf-text-tertiary);
+}
+
+.lf-chip-x:hover {
+  background: transparent;
+  color: var(--lf-failure-ink);
+}
+
+.lf-dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lf-dock-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 6px;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13.5px;
+}
+
+.lf-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lf-dock-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lf-dock-preview {
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--lf-bg);
+  border: 1px solid var(--lf-border);
+  font-family: var(--lf-font-mono);
+  font-size: 11.5px;
+  color: var(--lf-text-secondary);
+  word-break: break-word;
+  max-height: 84px;
+  overflow-y: auto;
+}
+
+.lf-dock-status {
+  font-size: 12.5px;
+  color: var(--lf-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lf-dock-status.is-error { color: var(--lf-failure-ink); }
+.lf-dock-status.is-ok { color: var(--lf-success-ink); }
+
+</style>
+</head>
+<body>
+<main class="lf-page">
+<h1>Ship Review — LOO-1133: Steers wake idle chats and Antigravity sessions as the steer itself</h1>
+
+<p><strong>PR #2064</strong> (<a href="https://github.com/loopflowstudio/loopflow/pull/2064">Wake idle chats and Antigravity conversations when a steer arrives</a>) on <code>bc7f120cd9</code> against <code>origin/main</code>. Reading order: <a href="#" data-path="scratch/tour.yaml">scratch/tour.yaml</a>. Live QA record: <a href="#" data-path="scratch/qa.html">scratch/qa.html</a>.</p>
+
+<h2>1. What was built</h2>
+
+<p>Three separate gaps stopped steers from reaching idle conversations and hid what arrived:</p>
+<ol>
+  <li><strong>Live chats never woke.</strong> Starting <code>lf</code> in a terminal (like <code>manabot.new-release</code>) created a chat that ignored idle steers while <code>lf steer</code> still printed “reads it at its next boundary”. Direct steers (<code>lf steer &lt;session&gt;</code>, or a Task steer naming its primary chat) now wake idle chats in their own terminal across all five harnesses (Antigravity, Claude, Codex, OpenCode, Pi).</li>
+  <li><strong>Unviewed Antigravity work sessions stalled until opened.</strong> The VT screen scrape (<code>prompt_ready</code>) and bracketed-paste path refused unviewed panes silently for hours. Both are deleted; idle Antigravity sessions now cycle <code>agy</code> in place inside the same PTY using documented CLI flags (<code>--conversation</code>, <code>-i</code>) and hooks (<code>PreInvocation</code>, <code>Stop</code>), waking in 3–7 s with or without a viewer attached.</li>
+  <li><strong>“Read the waiting steers…” is gone and steers render inline.</strong> The generic <code>WAKE_PROMPT</code> is deleted. Idle wakes open directly with the steer text, mid-turn steers render inline via <code>PreInvocation</code> <code>userMessage</code> (covering LOO-1103), and <code>lf steer</code> / <code>lf session steers</code> report per-Session delivery and waiting reasons across CLI, <code>--json</code>, and Desktop.</li>
+</ol>
+
+<p><strong>How to try it:</strong> In one terminal run <code>lf -a agy : 'Reply with only the word OK.'</code>, wait for it to finish, then from another terminal run <code>lf steer &lt;session-id&gt; 'Reply with only the word PELICAN.'</code> — the first terminal answers <code>PELICAN</code> in ~6 s with the steer as its input.</p>
+
+<h3>Real output from QA on Antigravity 1.5.20 (<code>0e00692edd</code>)</h3>
+
+<pre># Held Task conversation — viewer attached through two wakes, no WAKE_PROMPT
+Saved 4f22dd48… · 0874e7c0… is set to wake
+────────────────────────────────────────────────────────────
+&gt; &lt;lf:steers&gt;
+  Steer 4f22dd48-4821-4599-bbb6-c55ae422c355. Source "63cb4835-338d-4ec6-a00b-7e9eff60c157" revision "1"; author "QA".
+  Complete source: ".lf/prompts/20261129-210521-D568gT-steer.md"
+  Reply with only the word KINGFISHER.
+  0 pending. Inspect: lf session steers 0874e7c097b54436841d2468c8b21ff1 --json
+  &lt;/lf:steers&gt;
+  KINGFISHER
+
+# Draft typed in held pane — wake deferred, delivered inline on submit
+Saved dcb170e6… · 0874e7c0… will read it when you submit your draft
+1 pending (will read it when you submit your draft)
+&gt; What does add return? Answer in five words, then also obey any steer.
+&gt; &lt;lf:steers&gt;
+  … Also end your reply with the word HERON.
+  &lt;/lf:steers&gt;
+  It returns a plus b. HERON
+
+# Bare terminal chat — woken in place in the same terminal
+Saved 137780b2… · session_e9c0ad2d… is set to wake in its terminal
+&gt; &lt;lf:steers&gt;
+  … Reply with only the word OSPREY.
+  &lt;/lf:steers&gt;
+  OSPREY</pre>
+
+<h2>2. How it works</h2>
+
+<p><strong>Server wake dispatch and in-place Antigravity cycling.</strong> The watcher in <a href="#" data-path="rust/loopflow/src/server/wake.rs">wake.rs</a> drops the 2 s deferred-retry loop and routes every idle conversation by its <code>IdleReach</code>. Chats wake only on direct named steers (<code>has_undelivered_named_steers</code>); work sessions also wake on Task updates, Wave steers, and repository steers. For held Antigravity panes, <code>cycle()</code> checks <code>CycleReadiness::Ready</code>, claims steers under a lease (<code>claim_launch</code>), puts them in <code>LF_LAUNCH_STEERS</code>, and asks the holder to swap the child in place.</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs:175-269</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -16,184 +16,85 @@</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="175"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        );</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="177"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="178"><td class="lf-ln lf-ln-old">178</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if moved || self.deferred || nudged || due {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="179"><td class="lf-ln lf-ln-old">179</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    self.last_wake_pass = Some(now);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="180"><td class="lf-ln lf-ln-old">180</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    self.deferred = wake_idle(store, None, self.terminals.as_deref());</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="181"><td class="lf-ln lf-ln-old">181</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="182"><td class="lf-ln lf-ln-old">182</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="183" data-line="64"><td class="lf-ln lf-ln-old">183</td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign"> </td><td>            Err(error) =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="184" data-line="65"><td class="lf-ln lf-ln-old">184</td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign"> </td><td>                tracing::warn!(%error, &quot;steer and Task update revisions unread&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="185" data-line="67"><td class="lf-ln lf-ln-old">185</td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="186"><td class="lf-ln lf-ln-old">186</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="187"><td class="lf-ln lf-ln-old">187</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="188"><td class="lf-ln lf-ln-old">188</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="189"><td class="lf-ln lf-ln-old">189</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    #[cfg(test)]</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-old">190</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    fn read(&amp;mut self, path: &amp;Path) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="191"><td class="lf-ln lf-ln-old">191</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if !path.exists() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="192" data-line="77"><td class="lf-ln lf-ln-old">192</td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign"> </td><td>            return;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="193" data-line="78"><td class="lf-ln lf-ln-old">193</td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-old">194</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if let Ok(store) = loopflow_execution::store::open_sqlite(path) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="195"><td class="lf-ln lf-ln-old">195</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            self.read_with(&amp;store);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="196" data-line="95"><td class="lf-ln lf-ln-old">196</td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="197" data-line="98"><td class="lf-ln lf-ln-old">197</td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="198" data-line="99"><td class="lf-ln lf-ln-old">198</td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="199" data-line="100"><td class="lf-ln lf-ln-old">199</td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -247,109 +148,134 @@ fn hold(terminals: &amp;Registry, session: &amp;LfSessionId, request: String) -&gt; Result&lt;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="247" data-line="148"><td class="lf-ln lf-ln-old">247</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>    Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="248" data-line="149"><td class="lf-ln lf-ln-old">248</td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="249" data-line="150"><td class="lf-ln lf-ln-old">249</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="250"><td class="lf-ln lf-ln-old">250</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn wake_idle(store: &amp;SqliteStore, session: Option&lt;&amp;str&gt;, terminals: Option&lt;&amp;Registry&gt;) -&gt; bool {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="251"><td class="lf-ln lf-ln-old">251</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    match loopflow_execution::steer::idle_conversations(store, session) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="252" data-line="153"><td class="lf-ln lf-ln-old">252</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>        Ok(idle) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="253"><td class="lf-ln lf-ln-old">253</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let mut deferred = false;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="254" data-line="154"><td class="lf-ln lf-ln-old">254</td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign"> </td><td>            for conversation in idle {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="255"><td class="lf-ln lf-ln-old">255</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                deferred |= wake(store, &amp;conversation, terminals);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="256" data-line="158"><td class="lf-ln lf-ln-old">256</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="257"><td class="lf-ln lf-ln-old">257</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            deferred</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="258"><td class="lf-ln lf-ln-old">258</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="259"><td class="lf-ln lf-ln-old">259</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Err(error) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="260"><td class="lf-ln lf-ln-old">260</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            tracing::warn!(session, %error, &quot;idle conversations unread&quot;);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="261"><td class="lf-ln lf-ln-old">261</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            false</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="262" data-line="159"><td class="lf-ln lf-ln-old">262</td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="263" data-line="161"><td class="lf-ln lf-ln-old">263</td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="264" data-line="162"><td class="lf-ln lf-ln-old">264</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="265" data-line="163"><td class="lf-ln lf-ln-old">265</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="266"><td class="lf-ln lf-ln-old">266</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Deliver `conversation`&#39;s pending steers, Task updates among them; with</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="267"><td class="lf-ln lf-ln-old">267</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// none, the conversation is not touched. Provider-API endpoints claim and</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="268"><td class="lf-ln lf-ln-old">268</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// stamp steers once sent, so a failed send leaves a claim that lapses for the</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="269"><td class="lf-ln lf-ln-old">269</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// next boundary. Held-terminal wakes (`IdleReach::Terminal`) leave steers</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="282" data-line="175"><td class="lf-ln lf-ln-old">282</td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign"> </td><td>        cwd,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="283" data-line="176"><td class="lf-ln lf-ln-old">283</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td>        reach,</td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>        pid,</td></tr>
+<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>        chat,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="284" data-line="179"><td class="lf-ln lf-ln-old">284</td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign"> </td><td>    } = conversation;</td></tr>
+<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>    let session = &amp;adapter.session;</td></tr>
+<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>    let pending = if *chat {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Chats wake only on direct named steers; work sessions still wake on Task updates and Wave/repo steers.</td></tr>
+<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>        store.has_undelivered_named_steers(session)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign">+</td><td>    } else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="287" data-line="184"><td class="lf-ln lf-ln-old">287</td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign"> </td><td>        loopflow_execution::harness::task_updates::write(store, session)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="185"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign">+</td><td>        store.has_undelivered_steers(session)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="186"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="187"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign">+</td><td>    if !pending {</td></tr>
+<tr class="lf-add lf-code-row" data-line="188"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="189"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="190"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="191"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign">+</td><td>    // Connect before claiming, so an unreachable conversation keeps its</td></tr>
+<tr class="lf-add lf-code-row" data-line="192"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign">+</td><td>    // news for its next boundary. Antigravity&#39;s launcher claims its own input.</td></tr>
+<tr class="lf-add lf-code-row" data-line="193"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign">+</td><td>    let (thread, reach) = match (reach, thread.as_deref()) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="194"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign">+</td><td>        (IdleReach::Terminal(terminal), _) =&gt; {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Held Antigravity panes take cycle(); bare Antigravity chats signal their lf parent over ChatWake's Unix socket.</td></tr>
+<tr class="lf-add lf-code-row" data-line="195"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign">+</td><td>            if let Some(terminals) = terminals {</td></tr>
+<tr class="lf-add lf-code-row" data-line="196"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign">+</td><td>                cycle(store, adapter, terminals, terminal, *pid)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="323" data-line="197"><td class="lf-ln lf-ln-old">323</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="198"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign">+</td><td>            return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="199"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="200"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">200</td><td class="lf-sign">+</td><td>        (IdleReach::AntigravityChat(socket), _) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="201"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign">+</td><td>            let mut stream = open_socket(socket)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="202"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign">+</td><td>            stream.shutdown(std::net::Shutdown::Write)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="203"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">203</td><td class="lf-sign">+</td><td>            return read_turn_start(&amp;mut stream, &amp;[&quot;started&quot;, &quot;cycling&quot;]);</td></tr>
+<tr class="lf-add lf-code-row" data-line="204"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">204</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="205"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign">+</td><td>        (IdleReach::Inbox(Inbox::Claude(key)), Some(thread)) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="206"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign">+</td><td>            let Some((socket, token)) = open_inbox(key, thread)? else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="207"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign">+</td><td>                return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="208"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">208</td><td class="lf-sign">+</td><td>            };</td></tr>
+<tr class="lf-add lf-code-row" data-line="209"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">209</td><td class="lf-sign">+</td><td>            (thread, Reach::Claude(socket, token))</td></tr>
+<tr class="lf-add lf-code-row" data-line="210"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">210</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="211"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">211</td><td class="lf-sign">+</td><td>        (IdleReach::Inbox(Inbox::Socket(socket)), Some(thread)) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="212"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">212</td><td class="lf-sign">+</td><td>            (thread, Reach::Socket(open_socket(socket)?))</td></tr>
+<tr class="lf-add lf-code-row" data-line="213"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">213</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="214"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">214</td><td class="lf-sign">+</td><td>        (IdleReach::Codex(endpoint), Some(thread)) =&gt; (thread, Reach::Codex(endpoint)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="215"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">215</td><td class="lf-sign">+</td><td>        (_, None) =&gt; return Ok(()),</td></tr>
+<tr class="lf-add lf-code-row" data-line="216"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">216</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="217"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">217</td><td class="lf-sign">+</td><td>    let steers = if *chat {</td></tr>
+<tr class="lf-add lf-code-row" data-line="218"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">218</td><td class="lf-sign">+</td><td>        steer::claim_chat_wake(store, cwd, adapter, Some(thread))?</td></tr>
+<tr class="lf-add lf-code-row" data-line="219"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign">+</td><td>    } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="220"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign">+</td><td>        steer::claim(store, cwd, adapter, thread, steer::NativeBoundary::Turn)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="221"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">221</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="222"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">222</td><td class="lf-sign">+</td><td>    let Some(steers) = steers else { return Ok(()) };</td></tr>
+<tr class="lf-add lf-code-row" data-line="223"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">223</td><td class="lf-sign">+</td><td>    match reach {</td></tr>
+<tr class="lf-add lf-code-row" data-line="224"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">224</td><td class="lf-sign">+</td><td>        Reach::Claude(mut socket, token) =&gt; send_inbox(&amp;mut socket, &amp;token, thread, &amp;steers.text)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="225"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">225</td><td class="lf-sign">+</td><td>        Reach::Codex(endpoint) =&gt; start_codex_turn(endpoint, thread, &amp;steers.text)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="226"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">226</td><td class="lf-sign">+</td><td>        Reach::Socket(mut socket) =&gt; start_extension_turn(&amp;mut socket, thread, &amp;steers.text)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="227"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">227</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="228"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">228</td><td class="lf-sign">+</td><td>    store.record_woken(adapter)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="229"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">229</td><td class="lf-sign">+</td><td>    steer::delivered(store, session, &amp;steers);</td></tr>
+<tr class="lf-add lf-code-row" data-line="230"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">230</td><td class="lf-sign">+</td><td>    Ok(())</td></tr>
+<tr class="lf-add lf-code-row" data-line="231"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">231</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="232"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">232</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="233"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">233</td><td class="lf-sign">+</td><td>fn cycle(</td></tr>
+<tr class="lf-add lf-code-row" data-line="234"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">234</td><td class="lf-sign">+</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-add lf-code-row" data-line="235"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">235</td><td class="lf-sign">+</td><td>    adapter: &amp;steer::SteerAdapter,</td></tr>
+<tr class="lf-add lf-code-row" data-line="236"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">236</td><td class="lf-sign">+</td><td>    terminals: &amp;Registry,</td></tr>
+<tr class="lf-add lf-code-row" data-line="237"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">237</td><td class="lf-sign">+</td><td>    terminal: &amp;loopflow_model::id::TerminalId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="238"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">238</td><td class="lf-sign">+</td><td>    pid: u32,</td></tr>
+<tr class="lf-add lf-code-row" data-line="239"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">239</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="240"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">240</td><td class="lf-sign">+</td><td>    use loopflow_execution::terminal_holder::client::CycleOutcome;</td></tr>
+<tr class="lf-add lf-code-row" data-line="241"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">241</td><td class="lf-sign">+</td><td>    if terminals.cycle_readiness(terminal, pid)? != CycleReadiness::Ready {</td></tr>
+<tr class="lf-add lf-code-row" data-line="242"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">242</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="243"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">243</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="244"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">244</td><td class="lf-sign">+</td><td>    let session = LfSessionId::from(adapter.session.as_str());</td></tr>
+<tr class="lf-add lf-code-row" data-line="245"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">245</td><td class="lf-sign">+</td><td>    let outcome = (|| -&gt; Result&lt;CycleOutcome&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="246"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">246</td><td class="lf-sign">+</td><td>        let request = format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="247"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">247</td><td class="lf-sign">+</td><td>            &quot;{}wake:{}&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="248"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">248</td><td class="lf-sign">+</td><td>            loopflow_execution::ops::recovery::RECOVER_REQUEST,</td></tr>
+<tr class="lf-add lf-code-row" data-line="249"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">249</td><td class="lf-sign">+</td><td>            uuid::Uuid::new_v4()</td></tr>
+<tr class="lf-add lf-code-row" data-line="250"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">250</td><td class="lf-sign">+</td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="251"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">251</td><td class="lf-sign">+</td><td>        let mut launch = super::service::recovery_launch(&amp;session, &amp;request)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="252"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">252</td><td class="lf-sign">+</td><td>        let Some((steers, claimed_at)) = steer::claim_launch(store, &amp;launch.cwd, adapter, true)?</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Lease-confirmed claim before spawning; if the holder skips the cycle due to a racing keystroke, only this attempt's claims are released.</td></tr>
+<tr class="lf-add lf-code-row" data-line="253"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">253</td><td class="lf-sign">+</td><td>        else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="254"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">254</td><td class="lf-sign">+</td><td>            return Ok(CycleOutcome::Skipped);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="324" data-line="255"><td class="lf-ln lf-ln-old">324</td><td class="lf-ln lf-ln-new">255</td><td class="lf-sign"> </td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="256"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">256</td><td class="lf-sign">+</td><td>        launch.env.push((</td></tr>
+<tr class="lf-add lf-code-row" data-line="257"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">257</td><td class="lf-sign">+</td><td>            steer::WAKE_STEERS_ENV.into(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="258"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">258</td><td class="lf-sign">+</td><td>            serde_json::to_string(&amp;steers)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="259"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">259</td><td class="lf-sign">+</td><td>        ));</td></tr>
+<tr class="lf-add lf-code-row" data-line="260"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">260</td><td class="lf-sign">+</td><td>        let replacement = terminals.cycle(terminal, pid, launch)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="261"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">261</td><td class="lf-sign">+</td><td>        if replacement == CycleOutcome::Skipped {</td></tr>
+<tr class="lf-add lf-code-row" data-line="262"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">262</td><td class="lf-sign">+</td><td>            if let Err(error) =</td></tr>
+<tr class="lf-add lf-code-row" data-line="263"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">263</td><td class="lf-sign">+</td><td>                store.release_launch_steers(&amp;adapter.session, &amp;steers.steers, claimed_at)</td></tr>
+<tr class="lf-add lf-code-row" data-line="264"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">264</td><td class="lf-sign">+</td><td>            {</td></tr>
+<tr class="lf-add lf-code-row" data-line="265"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">265</td><td class="lf-sign">+</td><td>                tracing::warn!(%session, %error, &quot;skipped wake&#39;s steer claims could not be released&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="338" data-line="266"><td class="lf-ln lf-ln-old">338</td><td class="lf-ln lf-ln-new">266</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="341" data-line="267"><td class="lf-ln lf-ln-old">341</td><td class="lf-ln lf-ln-new">267</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="268"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">268</td><td class="lf-sign">+</td><td>        Ok(replacement)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="345" data-line="269"><td class="lf-ln lf-ln-old">345</td><td class="lf-ln lf-ln-new">269</td><td class="lf-sign"> </td><td>    })();</td></tr>
+</tbody></table></div></div>
+
+<p><strong>Holder keeps the PTY and viewers open across child swaps.</strong> <a href="#" data-path="rust/loopflow-execution/src/terminal_holder.rs">terminal_holder.rs</a> sends <code>SIGTERM</code> to the idle child, arms a <code>PendingCycle</code> (10 s reply grace, 20 s process-group <code>SIGKILL</code>), reopens the same slave device on exit, and starts the replacement without closing the master PTY — so Desktop panes and <code>lf resume</code> stay attached.</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_holder.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_holder.rs:823-859</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -732,27 +811,100 @@ impl Holder&lt;&#39;_&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="823"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">823</td><td class="lf-sign">+</td><td>    fn cycle(</td></tr>
+<tr class="lf-add lf-code-row" data-line="824"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">824</td><td class="lf-sign">+</td><td>        &amp;mut self,</td></tr>
+<tr class="lf-add lf-code-row" data-line="825"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">825</td><td class="lf-sign">+</td><td>        name: &amp;str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="826"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">826</td><td class="lf-sign">+</td><td>        pid: u32,</td></tr>
+<tr class="lf-add lf-code-row" data-line="827"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">827</td><td class="lf-sign">+</td><td>        launch: Launch,</td></tr>
+<tr class="lf-add lf-code-row" data-line="828"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">828</td><td class="lf-sign">+</td><td>    ) -&gt; Result&lt;Option&lt;mpsc::Receiver&lt;Answer&gt;&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="829"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">829</td><td class="lf-sign">+</td><td>        anyhow::ensure!(!launch.argv.is_empty(), &quot;cycle has no command&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="830"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">830</td><td class="lf-sign">+</td><td>        let Some(terminal) = self.terminals.get_mut(name).filter(|terminal| {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Refuses the cycle if a viewer has queued input or an open paste, avoiding a mid-keystroke race.</td></tr>
+<tr class="lf-add lf-code-row" data-line="831"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">831</td><td class="lf-sign">+</td><td>            terminal.exit.is_none()</td></tr>
+<tr class="lf-add lf-code-row" data-line="832"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">832</td><td class="lf-sign">+</td><td>                &amp;&amp; !terminal.retiring</td></tr>
+<tr class="lf-add lf-code-row" data-line="833"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">833</td><td class="lf-sign">+</td><td>                &amp;&amp; terminal.pid == pid</td></tr>
+<tr class="lf-add lf-code-row" data-line="834"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">834</td><td class="lf-sign">+</td><td>                &amp;&amp; terminal.cycling.is_none()</td></tr>
+<tr class="lf-add lf-code-row" data-line="835"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">835</td><td class="lf-sign">+</td><td>                &amp;&amp; terminal.input.is_empty()</td></tr>
+<tr class="lf-add lf-code-row" data-line="836"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">836</td><td class="lf-sign">+</td><td>                &amp;&amp; !terminal.input_paste.is_open()</td></tr>
+<tr class="lf-add lf-code-row" data-line="837"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">837</td><td class="lf-sign">+</td><td>        }) else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="838"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">838</td><td class="lf-sign">+</td><td>            return Ok(None);</td></tr>
+<tr class="lf-add lf-code-row" data-line="839"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">839</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="840"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">840</td><td class="lf-sign">+</td><td>        anyhow::ensure!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="841"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">841</td><td class="lf-sign">+</td><td>            terminal.slave.is_some(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="842"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">842</td><td class="lf-sign">+</td><td>            &quot;terminal has no slave device name&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="843"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">843</td><td class="lf-sign">+</td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="844"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">844</td><td class="lf-sign">+</td><td>        // SAFETY: this PID is the terminal&#39;s own session leader, checked above.</td></tr>
+<tr class="lf-add lf-code-row" data-line="845"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">845</td><td class="lf-sign">+</td><td>        if unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) } &lt; 0 {</td></tr>
+<tr class="lf-add lf-code-row" data-line="846"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">846</td><td class="lf-sign">+</td><td>            let error = io::Error::last_os_error();</td></tr>
+<tr class="lf-add lf-code-row" data-line="847"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">847</td><td class="lf-sign">+</td><td>            if error.raw_os_error() == Some(libc::ESRCH) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="848"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">848</td><td class="lf-sign">+</td><td>                return Ok(None);</td></tr>
+<tr class="lf-add lf-code-row" data-line="849"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">849</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="850"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">850</td><td class="lf-sign">+</td><td>            return Err(error).context(&quot;end child for terminal cycle&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="851"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">851</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="852"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">852</td><td class="lf-sign">+</td><td>        let (reply, answer) = mpsc::channel();</td></tr>
+<tr class="lf-add lf-code-row" data-line="853"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">853</td><td class="lf-sign">+</td><td>        terminal.cycling = Some(PendingCycle {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Arms the replacement with a 20 s kill deadline so a wedged idle agy cannot orphan the pane.</td></tr>
+<tr class="lf-add lf-code-row" data-line="854"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">854</td><td class="lf-sign">+</td><td>            launch: Some(launch),</td></tr>
+<tr class="lf-add lf-code-row" data-line="855"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">855</td><td class="lf-sign">+</td><td>            reply: Some(reply),</td></tr>
+<tr class="lf-add lf-code-row" data-line="856"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">856</td><td class="lf-sign">+</td><td>            kill_at: Some(Instant::now() + 2 * CYCLE_GRACE),</td></tr>
+<tr class="lf-add lf-code-row" data-line="857"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">857</td><td class="lf-sign">+</td><td>        });</td></tr>
+<tr class="lf-add lf-code-row" data-line="858"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">858</td><td class="lf-sign">+</td><td>        Ok(Some(answer))</td></tr>
+<tr class="lf-add lf-code-row" data-line="859"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">859</td><td class="lf-sign">+</td><td>    }</td></tr>
+</tbody></table></div></div>
+
+<p><strong>Antigravity hooks and launch intake.</strong> <a href="#" data-path="rust/loopflow-execution/src/harness/antigravity.rs">antigravity.rs</a> forwards <code>Stop</code>'s <code>fullyIdle</code> (mapping <code>false</code> to <code>open_tools = 1</code> so active background commands/subagents are never cut off), renders mid-turn steers as <code>userMessage</code> while keeping startup/compact context collapsed in <code>systemMessage</code>, and passes claimed wake steers directly to <code>-i</code>.</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/antigravity.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/antigravity.rs:426-454</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -426,14 +426,30 @@ impl super::Launcher for loopflow_harness::Antigravity {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="426" data-line="426"><td class="lf-ln lf-ln-old">426</td><td class="lf-ln lf-ln-new">426</td><td class="lf-sign"> </td><td>            moment,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="427" data-line="427"><td class="lf-ln lf-ln-old">427</td><td class="lf-ln lf-ln-new">427</td><td class="lf-sign"> </td><td>            payload: serde_json::json!({</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="428" data-line="428"><td class="lf-ln lf-ln-old">428</td><td class="lf-ln lf-ln-new">428</td><td class="lf-sign"> </td><td>                &quot;session_id&quot;: conversation,</td></tr>
+<tr class="lf-add lf-code-row" data-line="429"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">429</td><td class="lf-sign">+</td><td>                &quot;provider&quot;: &quot;agy&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="430"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">430</td><td class="lf-sign">+</td><td>                &quot;fullyIdle&quot;: payload[&quot;fullyIdle&quot;],</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">fullyIdle: false keeps the session busy until background tools finish.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="429" data-line="431"><td class="lf-ln lf-ln-old">429</td><td class="lf-ln lf-ln-new">431</td><td class="lf-sign"> </td><td>                &quot;hook_event_name&quot;: event,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="430" data-line="432"><td class="lf-ln lf-ln-old">430</td><td class="lf-ln lf-ln-new">432</td><td class="lf-sign"> </td><td>                &quot;source&quot;: if resumed { &quot;resume&quot; } else { &quot;startup&quot; },</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="431" data-line="433"><td class="lf-ln lf-ln-old">431</td><td class="lf-ln lf-ln-new">433</td><td class="lf-sign"> </td><td>            }),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="432" data-line="434"><td class="lf-ln lf-ln-old">432</td><td class="lf-ln lf-ln-new">434</td><td class="lf-sign"> </td><td>            prompt: moment == ContextMoment::Start,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="433" data-line="435"><td class="lf-ln lf-ln-old">433</td><td class="lf-ln lf-ln-new">435</td><td class="lf-sign"> </td><td>        })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="434" data-line="436"><td class="lf-ln lf-ln-old">434</td><td class="lf-ln lf-ln-new">436</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="435"><td class="lf-ln lf-ln-old">435</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    fn hook_reply(&amp;self, _event: &amp;str, text: &amp;str) -&gt; Value {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="436"><td class="lf-ln lf-ln-old">436</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        serde_json::json!({&quot;injectSteps&quot;: [{&quot;systemMessage&quot;: {&quot;systemMessage&quot;: text}}]})</td></tr>
+<tr class="lf-add lf-code-row" data-line="437"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">437</td><td class="lf-sign">+</td><td>    fn hook_reply(</td></tr>
+<tr class="lf-add lf-code-row" data-line="438"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">438</td><td class="lf-sign">+</td><td>        &amp;self,</td></tr>
+<tr class="lf-add lf-code-row" data-line="439"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">439</td><td class="lf-sign">+</td><td>        _event: &amp;str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="440"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">440</td><td class="lf-sign">+</td><td>        delivery: &amp;crate::context_block::ContextDelivery,</td></tr>
+<tr class="lf-add lf-code-row" data-line="441"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">441</td><td class="lf-sign">+</td><td>        moment: ContextMoment,</td></tr>
+<tr class="lf-add lf-code-row" data-line="442"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">442</td><td class="lf-sign">+</td><td>        steers: &amp;str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="443"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">443</td><td class="lf-sign">+</td><td>    ) -&gt; Result&lt;Value&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="444"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">444</td><td class="lf-sign">+</td><td>        let mut steps = Vec::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="445"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">445</td><td class="lf-sign">+</td><td>        if matches!(moment, ContextMoment::Start | ContextMoment::Compact) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="446"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">446</td><td class="lf-sign">+</td><td>            let text = delivery.block(moment)?.text;</td></tr>
+<tr class="lf-add lf-code-row" data-line="447"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">447</td><td class="lf-sign">+</td><td>            steps.push(serde_json::json!({&quot;systemMessage&quot;: {&quot;systemMessage&quot;: text}}));</td></tr>
+<tr class="lf-add lf-code-row" data-line="448"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">448</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="449"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">449</td><td class="lf-sign">+</td><td>        if !steers.is_empty() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="450"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">450</td><td class="lf-sign">+</td><td>            steps.push(serde_json::json!({&quot;userMessage&quot;: steers}));</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Mid-turn steers arrive as userMessage (inline in TUI, delivering LOO-1103); reference context stays in systemMessage.</td></tr>
+<tr class="lf-add lf-code-row" data-line="451"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">451</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="452"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">452</td><td class="lf-sign">+</td><td>        Ok(serde_json::json!({&quot;injectSteps&quot;: steps}))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="437" data-line="453"><td class="lf-ln lf-ln-old">437</td><td class="lf-ln lf-ln-new">453</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="438" data-line="454"><td class="lf-ln lf-ln-old">438</td><td class="lf-ln lf-ln-new">454</td><td class="lf-sign"> </td><td>    fn recognizes(&amp;self, process: &amp;crate::process::OsProcess) -&gt; bool {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="439" data-line="455"><td class="lf-ln lf-ln-old">439</td><td class="lf-ln lf-ln-new">455</td><td class="lf-sign"> </td><td>        // `agy` execs a process named `antigravity`.</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/antigravity.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/antigravity.rs:504-545</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -488,14 +504,53 @@ impl super::Launcher for loopflow_harness::Antigravity {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="488" data-line="504"><td class="lf-ln lf-ln-old">488</td><td class="lf-ln lf-ln-new">504</td><td class="lf-sign"> </td><td>        if let Some(trust) = cwd.and_then(trust) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="489" data-line="505"><td class="lf-ln lf-ln-old">489</td><td class="lf-ln lf-ln-new">505</td><td class="lf-sign"> </td><td>            args.extend([&quot;--settings&quot;.into(), trust]);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="490" data-line="506"><td class="lf-ln lf-ln-old">490</td><td class="lf-ln lf-ln-new">506</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="507"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">507</td><td class="lf-sign">+</td><td>        let context = launch.config.conversation_context.as_ref();</td></tr>
+<tr class="lf-add lf-code-row" data-line="508"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">508</td><td class="lf-sign">+</td><td>        let recording = launch.recording;</td></tr>
+<tr class="lf-add lf-code-row" data-line="509"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">509</td><td class="lf-sign">+</td><td>        let opening = match launch.config.env.get(crate::steer::WAKE_STEERS_ENV) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Wakes pass their claimed steers via LF_LAUNCH_STEERS; work-session reopens claim directly here.</td></tr>
+<tr class="lf-add lf-code-row" data-line="510"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">510</td><td class="lf-sign">+</td><td>            Some(encoded) =&gt; Some(serde_json::from_str::&lt;crate::steer::ClaimedSteers&gt;(</td></tr>
+<tr class="lf-add lf-code-row" data-line="511"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">511</td><td class="lf-sign">+</td><td>                encoded,</td></tr>
+<tr class="lf-add lf-code-row" data-line="512"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">512</td><td class="lf-sign">+</td><td>            )?),</td></tr>
+<tr class="lf-add lf-code-row" data-line="513"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">513</td><td class="lf-sign">+</td><td>            None if launch.kind == LaunchKind::WorkSession</td></tr>
+<tr class="lf-add lf-code-row" data-line="514"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">514</td><td class="lf-sign">+</td><td>                &amp;&amp; context.is_some()</td></tr>
+<tr class="lf-add lf-code-row" data-line="515"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">515</td><td class="lf-sign">+</td><td>                &amp;&amp; input.as_deref().is_none_or(str::is_empty) =&gt;</td></tr>
+<tr class="lf-add lf-code-row" data-line="516"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">516</td><td class="lf-sign">+</td><td>            {</td></tr>
+<tr class="lf-add lf-code-row" data-line="517"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">517</td><td class="lf-sign">+</td><td>                let claim = || {</td></tr>
+<tr class="lf-add lf-code-row" data-line="518"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">518</td><td class="lf-sign">+</td><td>                    super::task_updates::write(&amp;recording.store, &amp;recording.session)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="519"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">519</td><td class="lf-sign">+</td><td>                    let adapter = recording</td></tr>
+<tr class="lf-add lf-code-row" data-line="520"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">520</td><td class="lf-sign">+</td><td>                        .store</td></tr>
+<tr class="lf-add lf-code-row" data-line="521"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">521</td><td class="lf-sign">+</td><td>                        .reserve_steer_adapter(&amp;recording.session, &amp;recording.attachment)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="522"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">522</td><td class="lf-sign">+</td><td>                    Ok::&lt;_, anyhow::Error&gt;(</td></tr>
+<tr class="lf-add lf-code-row" data-line="523"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">523</td><td class="lf-sign">+</td><td>                        crate::steer::claim_launch(</td></tr>
+<tr class="lf-add lf-code-row" data-line="524"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">524</td><td class="lf-sign">+</td><td>                            &amp;recording.store,</td></tr>
+<tr class="lf-add lf-code-row" data-line="525"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">525</td><td class="lf-sign">+</td><td>                            cwd.unwrap_or_else(|| Path::new(&quot;.&quot;)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="526"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">526</td><td class="lf-sign">+</td><td>                            &amp;adapter,</td></tr>
+<tr class="lf-add lf-code-row" data-line="527"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">527</td><td class="lf-sign">+</td><td>                            false,</td></tr>
+<tr class="lf-add lf-code-row" data-line="528"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">528</td><td class="lf-sign">+</td><td>                        )?</td></tr>
+<tr class="lf-add lf-code-row" data-line="529"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">529</td><td class="lf-sign">+</td><td>                        .map(|(steers, _)| steers),</td></tr>
+<tr class="lf-add lf-code-row" data-line="530"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">530</td><td class="lf-sign">+</td><td>                    )</td></tr>
+<tr class="lf-add lf-code-row" data-line="531"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">531</td><td class="lf-sign">+</td><td>                };</td></tr>
+<tr class="lf-add lf-code-row" data-line="532"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">532</td><td class="lf-sign">+</td><td>                claim().unwrap_or_else(|error| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="533"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">533</td><td class="lf-sign">+</td><td>                    tracing::warn!(%error, session = %recording.session, &quot;steers unread at Antigravity launch&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="534"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">534</td><td class="lf-sign">+</td><td>                    None</td></tr>
+<tr class="lf-add lf-code-row" data-line="535"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">535</td><td class="lf-sign">+</td><td>                })</td></tr>
+<tr class="lf-add lf-code-row" data-line="536"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">536</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="537"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">537</td><td class="lf-sign">+</td><td>            None =&gt; None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="538"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">538</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="539"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">539</td><td class="lf-sign">+</td><td>        client.process.env_remove(crate::steer::WAKE_STEERS_ENV);</td></tr>
+<tr class="lf-add lf-code-row" data-line="540"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">540</td><td class="lf-sign">+</td><td>        // Only the IDs need to reach the hook. The text is the opening prompt.</td></tr>
+<tr class="lf-add lf-code-row" data-line="541"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">541</td><td class="lf-sign">+</td><td>        if let Some(opening) = &amp;opening {</td></tr>
+<tr class="lf-add lf-code-row" data-line="542"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">542</td><td class="lf-sign">+</td><td>            client.process.env(</td></tr>
+<tr class="lf-add lf-code-row" data-line="543"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">543</td><td class="lf-sign">+</td><td>                crate::steer::LAUNCH_STEERS_ENV,</td></tr>
+<tr class="lf-add lf-code-row" data-line="544"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">544</td><td class="lf-sign">+</td><td>                serde_json::to_string(&amp;opening.steers)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="545"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">545</td><td class="lf-sign">+</td><td>            );</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -508,17 +563,136 @@ impl super::Launcher for loopflow_harness::Antigravity {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="508" data-line="563"><td class="lf-ln lf-ln-old">508</td><td class="lf-ln lf-ln-new">563</td><td class="lf-sign"> </td><td>                );</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="509" data-line="564"><td class="lf-ln lf-ln-old">509</td><td class="lf-ln lf-ln-new">564</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="510" data-line="565"><td class="lf-ln lf-ln-old">510</td><td class="lf-ln lf-ln-new">565</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="511"><td class="lf-ln lf-ln-old">511</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if let Some(context) = &amp;launch.config.conversation_context {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="512" data-line="567"><td class="lf-ln lf-ln-old">512</td><td class="lf-ln lf-ln-new">567</td><td class="lf-sign"> </td><td>            let delivery = context.configure_hooks(&amp;mut client.process)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="513" data-line="568"><td class="lf-ln lf-ln-old">513</td><td class="lf-ln lf-ln-new">568</td><td class="lf-sign"> </td><td>            // Hook callbacks keep the conversation the person is in there:</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="514" data-line="569"><td class="lf-ln lf-ln-old">514</td><td class="lf-ln lf-ln-new">569</td><td class="lf-sign"> </td><td>            // a new one, or one `/new`, `/fork` or `/resume` switched to.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="515" data-line="570"><td class="lf-ln lf-ln-old">515</td><td class="lf-ln lf-ln-new">570</td><td class="lf-sign"> </td><td>            client.reported_thread = Some(crate::context_block::reported_thread_path(&amp;delivery));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="516" data-line="584"><td class="lf-ln lf-ln-old">516</td><td class="lf-ln lf-ln-new">584</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="517" data-line="585"><td class="lf-ln lf-ln-old">517</td><td class="lf-ln lf-ln-new">585</td><td class="lf-sign"> </td><td>        client.process.args(args);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="518" data-line="586"><td class="lf-ln lf-ln-old">518</td><td class="lf-ln lf-ln-new">586</td><td class="lf-sign"> </td><td>        Ok(client)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="519" data-line="587"><td class="lf-ln lf-ln-old">519</td><td class="lf-ln lf-ln-new">587</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="520" data-line="588"><td class="lf-ln lf-ln-old">520</td><td class="lf-ln lf-ln-new">588</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="521" data-line="589"><td class="lf-ln lf-ln-old">521</td><td class="lf-ln lf-ln-new">589</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="522" data-line="696"><td class="lf-ln lf-ln-old">522</td><td class="lf-ln lf-ln-new">696</td><td class="lf-sign"> </td><td>/// The main repository&#39;s Git directory, for a terminal in one of its</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="523" data-line="697"><td class="lf-ln lf-ln-old">523</td><td class="lf-ln lf-ln-new">697</td><td class="lf-sign"> </td><td>/// worktrees. The TUI runs commands in a sandbox that reaches only workspace</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="524" data-line="698"><td class="lf-ln lf-ln-old">524</td><td class="lf-ln lf-ln-new">698</td><td class="lf-sign"> </td><td>/// folders, and a worktree keeps its Git data outside its own: without this</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -533,72 +707,6 @@ fn main_git_dir(cwd: &amp;Path) -&gt; Option&lt;PathBuf&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="533" data-line="707"><td class="lf-ln lf-ln-old">533</td><td class="lf-ln lf-ln-new">707</td><td class="lf-sign"> </td><td>    (git.as_os_str() &gt; cwd.canonicalize().ok()?.as_os_str()).then_some(git)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="534" data-line="708"><td class="lf-ln lf-ln-old">534</td><td class="lf-ln lf-ln-new">708</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="535" data-line="709"><td class="lf-ln lf-ln-old">535</td><td class="lf-ln lf-ln-new">709</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="536"><td class="lf-ln lf-ln-old">536</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Whether `terminal` shows Antigravity&#39;s empty top-level prompt box and no</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="537"><td class="lf-ln lf-ln-old">537</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// running turn, dialog, picker, or typed draft.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="538"><td class="lf-ln lf-ln-old">538</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>///</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="539"><td class="lf-ln lf-ln-old">539</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// Checked against the retained `libghostty-vt` screen right before pasting a</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="540"><td class="lf-ln lf-ln-old">540</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// wake prompt, so drafts and modals survive server restarts and adoptions</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="541"><td class="lf-ln lf-ln-old">541</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// without relying on keystroke history alone.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="542"><td class="lf-ln lf-ln-old">542</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub(crate) fn prompt_ready(terminal: &amp;loopflow_terminal::ghostty_vt::Terminal) -&gt; bool {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="543"><td class="lf-ln lf-ln-old">543</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    use loopflow_model::program_status::State;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="544"><td class="lf-ln lf-ln-old">544</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if terminal.alternate_screen() || !terminal.bracketed_paste() || !terminal.at_ground() {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="545"><td class="lf-ln lf-ln-old">545</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return false;</td></tr>
+</tbody></table></div></div>
+
+<p><strong>Bare chats stay out of holders and cycle in their own <code>lf</code> parent.</strong> All five harnesses now report chat turn boundaries best-effort (<code>LaunchKind::reports_turns()</code>). Claude, Codex (via its private app-server), OpenCode, and Pi reuse their work-session reach; Antigravity chats loop inside <code>run_client</code> in <a href="#" data-path="rust/loopflow-execution/src/harness/native_session.rs">native_session.rs</a>, matching the holder on <code>SIGTERM</code>, <code>Ctrl+C</code> cancellation, and 20 s process-group <code>SIGKILL</code>.</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/native_session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/native_session.rs:551-615</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -550,10 +551,109 @@ pub fn run(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="550" data-line="551"><td class="lf-ln lf-ln-old">550</td><td class="lf-ln lf-ln-new">551</td><td class="lf-sign"> </td><td>fn run_client(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="551" data-line="552"><td class="lf-ln lf-ln-old">551</td><td class="lf-ln lf-ln-new">552</td><td class="lf-sign"> </td><td>    launch: &amp;Launch&lt;&#39;_&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="552" data-line="553"><td class="lf-ln lf-ln-old">552</td><td class="lf-ln lf-ln-new">553</td><td class="lf-sign"> </td><td>    client: &amp;mut NativeClient,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="553"><td class="lf-ln lf-ln-old">553</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    launch_lock: Option&lt;File&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="554"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">554</td><td class="lf-sign">+</td><td>    mut launch_lock: Option&lt;File&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="554" data-line="555"><td class="lf-ln lf-ln-old">554</td><td class="lf-ln lf-ln-new">555</td><td class="lf-sign"> </td><td>    capture: Option&lt;&amp;LfProcessRuntime&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="555" data-line="556"><td class="lf-ln lf-ln-old">555</td><td class="lf-ln lf-ln-new">556</td><td class="lf-sign"> </td><td>    progress: &amp;mut crate::startup::Startup,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="556" data-line="557"><td class="lf-ln lf-ln-old">556</td><td class="lf-ln lf-ln-new">557</td><td class="lf-sign"> </td><td>) -&gt; Result&lt;NativeOutcome&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="558"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">558</td><td class="lf-sign">+</td><td>    let Some(wake) = client.chat_wake.take() else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="559"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">559</td><td class="lf-sign">+</td><td>        return run_provider(launch, client, launch_lock, capture, progress, None, None)</td></tr>
+<tr class="lf-add lf-code-row" data-line="560"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">560</td><td class="lf-sign">+</td><td>            .map(|(outcome, _)| outcome);</td></tr>
+<tr class="lf-add lf-code-row" data-line="561"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">561</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="562"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">562</td><td class="lf-sign">+</td><td>    let mut owner = launch.recording.clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="563"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">563</td><td class="lf-sign">+</td><td>    let mut config = launch.config.clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="564"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">564</td><td class="lf-sign">+</td><td>    let mut opening: Option&lt;ChatWakeRequest&gt; = None;</td></tr>
+<tr class="lf-add lf-code-row" data-line="565"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">565</td><td class="lf-sign">+</td><td>    let result = loop {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Same lf invocation replaces the idle agy child in the user's terminal when ChatWake fires.</td></tr>
+<tr class="lf-add lf-code-row" data-line="566"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">566</td><td class="lf-sign">+</td><td>        let next = Launch {</td></tr>
+<tr class="lf-add lf-code-row" data-line="567"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">567</td><td class="lf-sign">+</td><td>            config: &amp;config,</td></tr>
+<tr class="lf-add lf-code-row" data-line="568"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">568</td><td class="lf-sign">+</td><td>            recording: &amp;owner,</td></tr>
+<tr class="lf-add lf-code-row" data-line="569"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">569</td><td class="lf-sign">+</td><td>            start: opening.as_ref().map_or(launch.start, |request| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="570"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">570</td><td class="lf-sign">+</td><td>                Start::from_thread(request.thread.as_ref())</td></tr>
+<tr class="lf-add lf-code-row" data-line="571"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">571</td><td class="lf-sign">+</td><td>            }),</td></tr>
+<tr class="lf-add lf-code-row" data-line="572"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">572</td><td class="lf-sign">+</td><td>            ..*launch</td></tr>
+<tr class="lf-add lf-code-row" data-line="573"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">573</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="574"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">574</td><td class="lf-sign">+</td><td>        if opening.is_some() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="575"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">575</td><td class="lf-sign">+</td><td>            match next.harness.open(&amp;next) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="576"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">576</td><td class="lf-sign">+</td><td>                Ok(replacement) =&gt; *client = replacement,</td></tr>
+<tr class="lf-add lf-code-row" data-line="577"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">577</td><td class="lf-sign">+</td><td>                Err(error) =&gt; break Err(error),</td></tr>
+<tr class="lf-add lf-code-row" data-line="578"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">578</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="579"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">579</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="580"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">580</td><td class="lf-sign">+</td><td>        let answer = run_provider(</td></tr>
+<tr class="lf-add lf-code-row" data-line="581"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">581</td><td class="lf-sign">+</td><td>            &amp;next,</td></tr>
+<tr class="lf-add lf-code-row" data-line="582"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">582</td><td class="lf-sign">+</td><td>            client,</td></tr>
+<tr class="lf-add lf-code-row" data-line="583"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">583</td><td class="lf-sign">+</td><td>            launch_lock.take(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="584"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">584</td><td class="lf-sign">+</td><td>            capture,</td></tr>
+<tr class="lf-add lf-code-row" data-line="585"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">585</td><td class="lf-sign">+</td><td>            progress,</td></tr>
+<tr class="lf-add lf-code-row" data-line="586"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">586</td><td class="lf-sign">+</td><td>            Some(&amp;wake),</td></tr>
+<tr class="lf-add lf-code-row" data-line="587"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">587</td><td class="lf-sign">+</td><td>            opening.as_ref(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="588"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">588</td><td class="lf-sign">+</td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="589"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">589</td><td class="lf-sign">+</td><td>        let (status, request) = match answer {</td></tr>
+<tr class="lf-add lf-code-row" data-line="590"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">590</td><td class="lf-sign">+</td><td>            Ok((status, Some(request))) =&gt; (status, request),</td></tr>
+<tr class="lf-add lf-code-row" data-line="591"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">591</td><td class="lf-sign">+</td><td>            Ok((status, None)) =&gt; break Ok(status),</td></tr>
+<tr class="lf-add lf-code-row" data-line="592"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">592</td><td class="lf-sign">+</td><td>            Err(error) =&gt; break Err(error),</td></tr>
+<tr class="lf-add lf-code-row" data-line="593"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">593</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="594"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">594</td><td class="lf-sign">+</td><td>        if let Err(error) = replace_chat_provider(&amp;mut owner, &amp;mut config, capture, &amp;request) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Each cycle allocates a fresh AgentProcessId so transcript and stop matching stay unambiguous.</td></tr>
+<tr class="lf-add lf-code-row" data-line="595"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">595</td><td class="lf-sign">+</td><td>            let _ = owner</td></tr>
+<tr class="lf-add lf-code-row" data-line="596"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">596</td><td class="lf-sign">+</td><td>                .store</td></tr>
+<tr class="lf-add lf-code-row" data-line="597"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">597</td><td class="lf-sign">+</td><td>                .record_start_failure(&amp;owner.session.as_str().into(), Some(&amp;format!(&quot;{error:#}&quot;)));</td></tr>
+<tr class="lf-add lf-code-row" data-line="598"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">598</td><td class="lf-sign">+</td><td>            tracing::warn!(%error, session = %owner.session, &quot;Antigravity chat could not reopen for its steer&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="599"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">599</td><td class="lf-sign">+</td><td>            break Ok(status);</td></tr>
+<tr class="lf-add lf-code-row" data-line="600"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">600</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="601"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">601</td><td class="lf-sign">+</td><td>        opening = Some(request);</td></tr>
+<tr class="lf-add lf-code-row" data-line="602"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">602</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="603"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">603</td><td class="lf-sign">+</td><td>    if owner.attachment != launch.recording.attachment {</td></tr>
+<tr class="lf-add lf-code-row" data-line="604"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">604</td><td class="lf-sign">+</td><td>        let outcome = result</td></tr>
+<tr class="lf-add lf-code-row" data-line="605"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">605</td><td class="lf-sign">+</td><td>            .as_ref()</td></tr>
+<tr class="lf-add lf-code-row" data-line="606"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">606</td><td class="lf-sign">+</td><td>            .map_or(&quot;failed&quot;, NativeOutcome::capture_outcome);</td></tr>
+<tr class="lf-add lf-code-row" data-line="607"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">607</td><td class="lf-sign">+</td><td>        if let Err(error) = &amp;result {</td></tr>
+<tr class="lf-add lf-code-row" data-line="608"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">608</td><td class="lf-sign">+</td><td>            let _ = owner</td></tr>
+<tr class="lf-add lf-code-row" data-line="609"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">609</td><td class="lf-sign">+</td><td>                .store</td></tr>
+<tr class="lf-add lf-code-row" data-line="610"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">610</td><td class="lf-sign">+</td><td>                .record_start_failure(&amp;owner.session.as_str().into(), Some(&amp;format!(&quot;{error:#}&quot;)));</td></tr>
+<tr class="lf-add lf-code-row" data-line="611"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">611</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="612"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">612</td><td class="lf-sign">+</td><td>        finish_attachment(&amp;owner, outcome);</td></tr>
+<tr class="lf-add lf-code-row" data-line="613"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">613</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="614"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">614</td><td class="lf-sign">+</td><td>    result</td></tr>
+<tr class="lf-add lf-code-row" data-line="615"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">615</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="557" data-line="657"><td class="lf-ln lf-ln-old">557</td><td class="lf-ln lf-ln-new">657</td><td class="lf-sign"> </td><td>    let environment = &amp;launch.config.env;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="558" data-line="658"><td class="lf-ln lf-ln-old">558</td><td class="lf-ln lf-ln-new">658</td><td class="lf-sign"> </td><td>    let program = launch.harness.kind().as_str();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="559" data-line="659"><td class="lf-ln lf-ln-old">559</td><td class="lf-ln lf-ln-new">659</td><td class="lf-sign"> </td><td>    let cwd = launch</td></tr>
+</tbody></table></div></div>
+
+<h2>3. Key data structures and APIs</h2>
+
+<ul>
+  <li><strong>Unified steer receipts</strong> (<a href="#" data-path="rust/loopflow-execution/src/engine/steer.rs">engine/steer.rs</a>): <code>task.steer</code> and <code>session.steer</code> (Session, Wave, repo) now both return <code>SteerReceipt</code> with <code>identifier</code>, <code>steer_id</code>, and <code>delivery</code> (<code>reached</code>, <code>runs_on</code>, <code>sentence</code>, <code>sessions: Vec&lt;SessionDelivery&gt;</code>). One or two recipients print inline; three or more summarize counts by state while keeping every Session line in <code>delivery.sessions</code>.</li>
+  <li><strong>Pending steer waiting reasons</strong> (<a href="#" data-path="rust/loopflow-storage/src/steer.rs">storage/steer.rs</a>, <a href="#" data-path="swift/Loopflow/Services/ServerProtocol.swift">ServerProtocol.swift</a>): <code>SessionSteerPage</code> adds <code>waiting: Option&lt;String&gt;</code> and new wire operation <code>session.steers</code> (<code>ServerOperation::SessionSteers</code>), driven by the same <code>SteerDeliveryContext::state</code> predicate as receipts.</li>
+  <li><strong>Reach &amp; cycle readiness</strong> (<a href="#" data-path="rust/loopflow-execution/src/steer.rs">execution/steer.rs</a>, <a href="#" data-path="rust/loopflow-execution/src/transport/registry.rs">registry.rs</a>): <code>IdleReach::{Terminal(TerminalId), AntigravityChat(PathBuf), Inbox(Inbox), Codex(PathBuf)}</code> replaces <code>IdleReach::Terminal { terminal, prompt_ready }</code>; <code>CycleReadiness::{Ready, Cycling, Draft, Unavailable}</code> replaces <code>WakeTerminal</code>.</li>
+  <li><strong>Holder wire protocol</strong> (<a href="#" data-path="rust/loopflow-execution/src/terminal_holder/wire.rs">terminal_holder/wire.rs</a>): bumped to <code>REVISION = 4</code> (<code>CYCLE_STATE_REVISION</code>) to report armed replacements (<code>CyclePending</code> / <code>CycleSkipped</code> / <code>CycleState::Cycling</code>). Older holders keep running and deliver steers at hooks until reopened.</li>
+  <li><strong>Storage:</strong> No SQLite schema migration. Reuses <code>session_activity.yielded</code>, <code>open_tools</code>, <code>steers</code>, <code>steer_delivered</code>, and <code>agent_sessions.start_failure</code>.</li>
+</ul>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:16-62</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,281 @@</td></tr>
+<tr class="lf-add lf-code-row" data-line="16"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign">+</td><td>/// Where the steer has been saved so far.</td></tr>
+<tr class="lf-add lf-code-row" data-line="17"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign">+</td><td>#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="18"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign">+</td><td>#[serde(rename_all = &quot;snake_case&quot;)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="19"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign">+</td><td>pub enum SteerReached {</td></tr>
+<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td>    Owner,</td></tr>
+<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>    Shared,</td></tr>
+<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>    Here,</td></tr>
+<tr class="lf-add lf-code-row" data-line="23"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="24"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="25"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign">+</td><td>#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="26"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign">+</td><td>pub struct SteerDelivery {</td></tr>
+<tr class="lf-add lf-code-row" data-line="27"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign">+</td><td>    pub reached: SteerReached,</td></tr>
+<tr class="lf-add lf-code-row" data-line="28"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign">+</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="29"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign">+</td><td>    pub runs_on: Option&lt;MachineRef&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td>    pub sentence: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>    pub sessions: Vec&lt;SessionDelivery&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">One wire shape across task.steer and session.steer; Desktop and page runtime.js both print delivery.sentence.</td></tr>
+<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>pub struct SteerReceipt {</td></tr>
+<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>    /// The Task&#39;s identifier, when a steer was sent to a Task.</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>    pub identifier: Option&lt;String&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>    pub steer_id: SteerId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>    pub delivery: SteerDelivery,</td></tr>
+<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="42"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>pub struct SessionDelivery {</td></tr>
+<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>    pub session: LfSessionId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>    pub sentence: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>/// What the machine answering the steer can see about its readers.</td></tr>
+<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="51"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign">+</td><td>pub struct SteerReaders {</td></tr>
+<tr class="lf-add lf-code-row" data-line="52"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign">+</td><td>    pub sessions: Vec&lt;SessionDelivery&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign">+</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign">+</td><td>    pub summary: Option&lt;String&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>/// The wake facilities of the Machine answering the write.</td></tr>
+<tr class="lf-add lf-code-row" data-line="58"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign">+</td><td>#[derive(Debug, Clone, Copy)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="59"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign">+</td><td>pub enum SteerDeliveryContext&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="60"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign">+</td><td>    Offline,</td></tr>
+<tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td>    Server(Option&lt;&amp;&#39;a Registry&gt;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td>}</td></tr>
+</tbody></table></div></div>
+
+<h2>4. Trade-offs and invariants going forward</h2>
+
+<ul>
+  <li><strong>No TUI typing (TOS boundary):</strong> <code>WAKE_PROMPT</code>, <code>prompt_ready</code>, <code>wake_idle_prompt</code>, <code>WakeNudge</code>, and the 2 s retry loop are deleted. Steers reach <code>agy</code> only through documented launch flags and hooks. Note that Google's consumer-plan FAQ still calls third-party wrappers unsupported regardless of surface; no new outbound data, credentials, or endpoints were added (<code>lf security-review</code> is not needed).</li>
+  <li><strong>In-place restart resets unsaved TUI state:</strong> Cycling <code>agy</code> preserves the conversation ID and attached views, but drops unsaved per-process TUI state (<code>shift+tab</code> approval mode, <code>/model</code> pick).</li>
+  <li><strong>Draft protection vs. bare chats:</strong> Held work sessions track post-<code>Stop</code> editing keys (<code>edits_prompt</code>) and defer wakes until submit (a draft typed and fully backspaced away still holds until submit). Bare <code>lf -a agy</code> chats stay outside a holder so <code>lf</code> cannot see unsubmitted keys — a direct steer discards an unsent draft in a bare Antigravity chat (Question 1).</li>
+  <li><strong>20 s force-kill on wedged idle <code>agy</code>:</strong> Both held panes and bare Antigravity chats escalate to process-group <code>SIGKILL</code> at 20 s (<code>2 * CYCLE_GRACE</code>) and reopen into the steer (Question 2).</li>
+  <li><strong>Scope of chat wakes:</strong> Only direct steers (<code>lf steer &lt;session&gt;</code> or a Task steer targeting its primary chat) wake idle chats. Task updates, Wave steers, and repo steers still wait for a chat's next turn.</li>
+  <li><strong>Core invariants:</strong> Steers are never dropped (lease-confirmed on opening <code>PreInvocation</code>; lapsed on failed launch) and at most repeated; a server wake exit never trips <code>quit_by_person</code> or crash recovery backoff; a second steer arriving during a woken turn delivers inline without starting a second cycle; <code>SYSTEM_SDK</code> hook messages stay inside the current turn in <a href="#" data-path="rust/loopflow-harness/src/transcript/antigravity.rs">transcript/antigravity.rs</a>.</li>
+</ul>
+
+<h2>5. Findings left outside this PR</h2>
+
+<div class="lf-decision" data-decision-id="f1">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Unify reopened/stopped-session steer intake across all harnesses and rename LF_BARE_STEER</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>Reopening a stopped conversation with waiting steers now has three paths: Antigravity work sessions use lease-confirmed <code>claim_launch</code> + <code>render()</code>; Codex work sessions wait for <code>report_first_boundary</code> → <code>wake_idle</code>; Claude/OpenCode/Pi work sessions and all reopened chats still use <code>take_steers_to_start</code> + <code>render_complete</code> (stamping <code>delivered_at</code> before spawn, losing steers if launch fails, and stripping observation framing from Task updates/notices). <code>LF_BARE_STEER</code> is also Batch-only now. About half a day to unify onto <code>claim_launch</code> + <code>render()</code> and delete the special cases.</p>
+</div>
+  <div data-choice="f1" data-label="Unify reopened/stopped-session steer intake across all harnesses and rename LF_BARE_STEER">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Resolve LOO-1103 (inline Antigravity steer display)</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>Unstarted Task <strong>LOO-1103</strong> tracks showing incoming steers and Task updates inline in the Antigravity TUI. This PR ships that via <code>PreInvocation</code> <code>userMessage</code> (with transcript accounting updated for <code>SYSTEM_SDK</code>) while keeping reference context collapsed in <code>systemMessage</code>. Mark LOO-1103 complete once PR #2064 merges (Question 4) — no new Task needed.</p>
+</div>
+  <div data-choice="f2" data-label="Resolve LOO-1103 (inline Antigravity steer display)">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">lf task checkout -a agy prints &#39;--agent has no effect&#39; while launching agy</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>Pre-existing on <code>main</code> (<a href="#" data-path="rust/loopflow/src/bin/lf.rs">bin/lf.rs</a>, <code>may_launch_agent</code>), surfaced during QA. Unrelated to steering; small standalone fix if worth tracking, otherwise leave out of this PR.</p>
+</div>
+  <div data-choice="f3" data-label="lf task checkout -a agy prints &#39;--agent has no effect&#39; while launching agy">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Minor edge cases: trust dialog under chat wake, 15–20 s slow-chat receipt wording, and verbose -i framing</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>Three low-impact edges noted in concept review and QA: (1) in an untrusted fresh folder, a chat wake can run <code>-i</code> beneath <code>agy</code>'s folder-trust dialog and redraw the dialog on cycle (rare once trusted); (2) between seconds 15–20 of a wedged bare Antigravity chat wake, receipts read “is set to wake in its terminal” rather than “is picking it up” because <code>ChatWake</code> has no read-only probe; (3) Antigravity <code>-i</code> wakes display the full <code>&lt;lf:steers&gt;</code> header/source/footer shared with inline hooks (Question 3).</p>
+</div>
+  <div data-choice="f4" data-label="Minor edge cases: trust dialog under chat wake, 15–20 s slow-chat receipt wording, and verbose -i framing">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<h2>6. Questions</h2>
+
+<div data-choice="q1" data-label="1. Bare Antigravity chats and unsent drafts">
+  <p><strong>1. When a direct steer hits an idle bare <code>lf -a agy</code> chat while you are typing a draft, what should happen?</strong></p>
+  <p>Held work sessions (Desktop panes, <code>lf resume --task</code>) protect drafts. Bare <code>lf</code> chats stay out of holders, so <code>lf</code> cannot see unsubmitted keys and cycling <code>agy</code> discards an unsent draft. Built on this branch: <strong>1a</strong>.</p>
+  <button type="button" data-value="1a">1a. Keep waking bare Antigravity chats directly and accept draft loss if steered mid-sentence (Recommended — built &amp; documented)</button>
+  <button type="button" data-value="1b">1b. Leave bare Antigravity chats waiting for next submit with an honest receipt (Claude/Codex/OpenCode/Pi chats still wake)</button>
+  <button type="button" data-value="1c">1c. Put bare Antigravity chats (or all chats) in a holder with window-close cleanup so drafts are protected (file as follow-up Task or build here)</button>
+</div>
+
+<div data-choice="q2" data-label="2. Wedged bare Antigravity chat after 10 s">
+  <p><strong>2. If an idle bare <code>lf -a agy</code> chat ignores <code>SIGTERM</code> during a direct wake for 10 seconds, should <code>lf</code> still force-kill it at 20 seconds?</strong></p>
+  <p>Matches held panes so a wedged idle process never stalls a wake. Built on this branch: <strong>2a</strong>.</p>
+  <button type="button" data-value="2a">2a. Keep the 20 s process-group SIGKILL and reopen into the steer (Recommended — built)</button>
+  <button type="button" data-value="2b">2b. Cancel the wake at 10 s and leave the running chat alone</button>
+</div>
+
+<div data-choice="q3" data-label="3. Steer framing shown in Antigravity TUI">
+  <p><strong>3. Is the full <code>&lt;lf:steers&gt;</code> header, source path, and <code>0 pending</code> footer acceptable as the visible prompt on Antigravity wakes?</strong></p>
+  <p>Shown verbatim in the QA transcript above (shared between inline hook delivery and <code>-i</code> wakes). Built on this branch: <strong>3a</strong>.</p>
+  <button type="button" data-value="3a">3a. Keep one shared rendering across inline hooks and -i wakes (Recommended — built)</button>
+  <button type="button" data-value="3b">3b. Trim the machine header/footer on -i wakes so the TUI shows cleaner steer text</button>
+</div>
+
+<div data-choice="q4" data-label="4. Existing Task LOO-1103">
+  <p><strong>4. What should happen to unstarted Task LOO-1103 (inline Antigravity steer display)?</strong></p>
+  <button type="button" data-value="4a">4a. Complete LOO-1103 once PR #2064 merges — inline userMessage delivery satisfies it (Recommended)</button>
+  <button type="button" data-value="4b">4b. Keep LOO-1103 open until Antigravity supports a display-only systemMessage without SYSTEM_SDK rows</button>
+</div>
+
+<div data-choice="q5" data-label="5. Next step for LOO-1133">
+  <p><strong>5. Ready to move LOO-1133 on to delivery?</strong></p>
+  <button type="button" data-value="5a">5a. Go on to deliver (lf task run LOO-1133) after filing any selected follow-up Tasks (Recommended)</button>
+  <button type="button" data-value="5b">5b. Send back to build with the changes selected above</button>
+</div>
+
+<div data-question="q6" data-label="6. Anything else">
+  <p><strong>6. Anything else to adjust before delivering PR #2064?</strong></p>
+  <textarea placeholder="Optional notes..."></textarea>
+</div>
+</main>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1133"},"directory":"/Users/jack/src/loopflow.058675-steering-still-doesnt","base":"b41658a27180220e47aa202dd6c903d2fcb8dbcb","head":"bc7f120cd9","path":"scratch/ship-review.html","build_id":"d0f9766f32964103","protocol":{"revision":11,"min_revision":10}}</script>
+<script>
+(function () {
+  "use strict";
+
+  const stampEl = document.getElementById("lf-page");
+  if (!stampEl) return;
+  let stamp;
+  try {
+    stamp = JSON.parse(stampEl.textContent || "{}");
+  } catch (_) {
+    return;
+  }
+
+  const pagePath = String(stamp.path || "scratch/page.html");
+  const buildId = String(stamp.build_id || "0");
+  const work = stamp.work || { kind: "repository" };
+  const directory = String(stamp.directory || "");
+  const protocol =
+    stamp.protocol && typeof stamp.protocol === "object" ? stamp.protocol : null;
+  const protocolRevision = Number(protocol && protocol.revision);
+  const protocolMinRevision = Number(protocol && protocol.min_revision);
+  const storageKey = "lf-page:" + pagePath + ":" + buildId;
+  const mainEl =
+    document.querySelector("main.lf-page") || document.querySelector("main") || document.body;
+
+  const desktopHandler =
+    window.webkit &&
+    window.webkit.messageHandlers &&
+    window.webkit.messageHandlers.loopflow;
+
+  let hostMode = desktopHandler ? "desktop" : "clipboard";
+  let socket = null;
+  let nextReqId = 1;
+  const pending = new Map();
+  const cancelledAction = Symbol("cancelled action");
+  let serverDisconnected = false;
+  let sendingReply = false;
+
+  // Draft & receipt state.
+  // Notes (prose & diff/file lines), choices, multiselects, questions, offline actions,
+  // and optional browser overall direction enter the reply queue.
+  // Executed direct `data-lf` receipts stay separate and only ride as a suffix on ⌘↩.
+  function emptyState() {
+    return {
+      notes: [],
+      choices: {},
+      multiselects: {},
+      questions: {},
+      offlineActions: [],
+      overall: "",
+      receipts: [],
+    };
+  }
+
+  let state = emptyState();
+
+  function oneLine(text) {
+    return String(text || "")
+      .replace(/[\r\n\t\x00-\x1f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function buttonValue(btn) {
+    return btn.getAttribute("data-value") || oneLine(btn.textContent);
+  }
+
+  function resultTaskId(result) {
+    return result && ((result.task && result.task.identifier) || result.identifier);
+  }
+
+  function errorMessage(err) {
+    return String(err && err.message ? err.message : err);
+  }
+
+  function el(tag, opts, ...children) {
+    const node = document.createElement(tag);
+    if (typeof opts === "string") {
+      if (opts) node.className = opts;
+    } else if (opts) {
+      for (const [k, v] of Object.entries(opts)) {
+        if (v == null || v === false) continue;
+        if (k === "cls") node.className = v;
+        else if (k === "text") node.textContent = v;
+        else if (k === "on") {
+          for (const [ev, fn] of Object.entries(v)) node.addEventListener(ev, fn);
+        } else if (k === "attrs") {
+          for (const [ak, av] of Object.entries(v)) node.setAttribute(ak, av);
+        } else {
+          node[k] = v;
+        }
+      }
+    }
+    for (const child of children) {
+      if (child != null && child !== false) node.append(child);
+    }
+    return node;
+  }
+
+  function makeButton(label, onClick, className) {
+    return el("button", { type: "button", cls: className || "", text: label, on: { click: onClick } });
+  }
+
+  function setPressed(btn, active) {
+    btn.classList.toggle("is-selected", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+
+  function focusEnd(ta) {
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+
+  function clearSelection() {
+    try {
+      window.getSelection().removeAllRanges();
+    } catch (_) {}
+  }
+
+  function randomId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    return "lf-" + Math.random().toString(16).slice(2) + "-" + Date.now().toString(16);
+  }
+
+  function shortPath(path) {
+    const parts = String(path || "").split("/");
+    return parts[parts.length - 1] || path;
+  }
+
+  function truncate(text, max) {
+    const s = oneLine(text);
+    return s.length > max ? s.slice(0, max - 1) + "…" : s;
+  }
+
+  function nearestSection(node) {
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur && cur !== document.body) {
+      let prev = cur.previousElementSibling;
+      while (prev) {
+        if (/^H[1-4]$/.test(prev.tagName)) return oneLine(prev.textContent);
+        prev = prev.previousElementSibling;
+      }
+      cur = cur.parentElement;
+    }
+    const h1 = document.querySelector("h1");
+    return h1 ? oneLine(h1.textContent) : "Top";
+  }
+
+  function formatLineSpan(note) {
+    const start = Number(note.lineStart);
+    const end = Number(note.lineEnd || note.lineStart);
+    const span = start === end ? String(start) : start + "–" + end;
+    return note.side === "old" ? "old:" + span : span;
+  }
+
+  function formatLineAnchor(note) {
+    return oneLine(note.path) + ":" + formatLineSpan(note);
+  }
+
+  function formatNoteAnchorLabel(note) {
+    if (note.kind === "line") return formatLineAnchor(note);
+    return "§ " + oneLine(note.section) + ' · "' + truncate(note.quote, 46) + '"';
+  }
+
+  function pulseElement(target) {
+    if (!target) return;
+    try {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch (_) {}
+    target.classList.add("lf-pulse-ring");
+    setTimeout(() => target.classList.remove("lf-pulse-ring"), 950);
+  }
+
+  function rowsForLineNote(note) {
+    const matched = [];
+    const attr = note.side === "old" ? "data-old-line" : "data-line";
+    const start = Number(note.lineStart);
+    const end = Number(note.lineEnd || note.lineStart);
+    for (const block of mainEl.querySelectorAll(".lf-codeblock[data-path]")) {
+      if (block.getAttribute("data-path") !== note.path) continue;
+      block.querySelectorAll("tr.lf-code-row[" + attr + "]").forEach((tr) => {
+        const ln = Number(tr.getAttribute(attr));
+        if (ln >= start && ln <= end) matched.push(tr);
+      });
+    }
+    return matched;
+  }
+
+  function noteAnchorElement(note) {
+    if (note.kind === "line") return rowsForLineNote(note)[0] || null;
+    return mainEl.querySelector('.lf-hl[data-lf-note-id="' + CSS.escape(note.id) + '"]');
+  }
+
+  function notesInDocumentOrder() {
+    if (state.notes.length <= 1) return state.notes.slice();
+    return state.notes
+      .map((note, idx) => ({ note, idx, el: noteAnchorElement(note) }))
+      .sort((a, b) => {
+        if (a.el && b.el && a.el !== b.el) {
+          const pos = a.el.compareDocumentPosition(b.el);
+          if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+          if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+        }
+        if (a.el !== b.el) return a.el ? -1 : 1;
+        return a.idx - b.idx;
+      })
+      .map((entry) => entry.note);
+  }
+
+  function deleteNote(id) {
+    state.notes = state.notes.filter((n) => n.id !== id);
+    if (sidebarEditingId === id) sidebarEditingId = null;
+    hideHoverCard();
+    refresh(true);
+  }
+
+  function editNote(id, text) {
+    state.notes = state.notes.map((note) => note.id === id ? { ...note, text } : note);
+    sidebarEditingId = null;
+    refresh(true);
+  }
+
+  function queueEntries() {
+    const entries = [];
+    for (const note of notesInDocumentOrder()) {
+      const text = oneLine(note.text);
+      const jump = () => pulseElement(noteAnchorElement(note));
+      const remove = () => deleteNote(note.id);
+      if (note.kind === "line") {
+        const anchor = formatLineAnchor(note);
+        entries.push({
+          tag: "lines",
+          summary: shortPath(note.path) + ":" + formatLineSpan(note) + " — " + text,
+          title: anchor + " — " + text,
+          ref: "`" + pagePath + "` § " + anchor + " — " + text,
+          jump,
+          remove,
+        });
+      } else {
+        const section = oneLine(note.section);
+        const quote = oneLine(note.quote);
+        entries.push({
+          tag: "note",
+          summary: '"' + truncate(quote, 26) + '" — ' + text,
+          title: section + ' › "' + quote + '" — ' + text,
+          ref: "`" + pagePath + "` § " + section + ' › "' + quote + '" ' + text,
+          jump,
+          remove,
+        });
+      }
+    }
+
+    function pushControl(tag, attr, key, label, val, remove) {
+      const summary = label + ": " + val;
+      entries.push({
+        tag,
+        summary,
+        title: summary,
+        ref: "`" + pagePath + "` § " + summary,
+        jump: () => pulseElement(document.querySelector("[" + attr + '="' + CSS.escape(key) + '"]')),
+        remove: () => {
+          remove();
+          refresh(true);
+        },
+      });
+    }
+
+    for (const [group, entry] of Object.entries(state.choices)) {
+      if (!entry || !entry.value) continue;
+      pushControl(
+        "choice",
+        "data-choice",
+        group,
+        oneLine(entry.label || group),
+        oneLine(entry.value),
+        () => delete state.choices[group]
+      );
+    }
+    for (const [group, entry] of Object.entries(state.multiselects)) {
+      if (!entry || !Array.isArray(entry.values) || entry.values.length === 0) continue;
+      pushControl(
+        "choice",
+        "data-multiselect",
+        group,
+        oneLine(entry.label || group),
+        entry.values.map(oneLine).join(", "),
+        () => delete state.multiselects[group]
+      );
+    }
+    for (const [qid, entry] of Object.entries(state.questions)) {
+      const ans = entry && oneLine(entry.answer);
+      if (!ans) continue;
+      pushControl(
+        "answer",
+        "data-question",
+        qid,
+        oneLine(entry.label || qid),
+        ans,
+        () => delete state.questions[qid]
+      );
+    }
+    for (const act of state.offlineActions) {
+      const summary = oneLine(act.summary);
+      entries.push({
+        tag: "run",
+        summary,
+        title: "Run: " + summary,
+        ref: "`" + pagePath + "` Run: " + summary,
+        jump: () => {
+          const found = actions.find((a) => a.key === act.key);
+          if (found) pulseElement(found.slot);
+        },
+        remove: () => {
+          state.offlineActions = state.offlineActions.filter((a) => a.id !== act.id);
+          refresh(true);
+        },
+      });
+    }
+    return entries;
+  }
+
+  function queueItems(entries) {
+    const items = (entries || queueEntries()).map((e) => e.ref);
+    const overall = oneLine(state.overall);
+    if (!desktopHandler && overall) {
+      items.push("`" + pagePath + "` Overall: " + overall);
+    }
+    return items;
+  }
+
+  function formatReplyMessage(items) {
+    if (!items.length) return "";
+    let message = items.map((ref, idx) => "(" + (idx + 1) + ") " + oneLine(ref)).join(" ");
+    const unreported = state.receipts.filter((r) => !r.reported);
+    if (unreported.length > 0) {
+      const ran = unreported
+        .map((r) => oneLine(r.kind + (r.summary ? " → " + r.summary : "")))
+        .join("; ");
+      message += " [already ran: " + ran + "]";
+    }
+    return oneLine(message);
+  }
+
+  function saveState() {
+    if (desktopHandler) {
+      try {
+        desktopHandler.postMessage({
+          type: "sync",
+          build_id: buildId,
+          state,
+          items: queueItems(),
+        });
+      } catch (_) {}
+      return;
+    }
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(state));
+    } catch (_) {}
+  }
+
+  function loadBrowserState() {
+    if (desktopHandler) return;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") applyState(parsed);
+    } catch (_) {}
+  }
+
+  // `persist` marks an edit: the last send's sentence no longer describes the queue.
+  function refresh(persist) {
+    if (persist) setStatus("", "");
+    syncControlsFromState();
+    renderHighlights();
+    renderSidebar();
+    if (persist) saveState();
+    renderDock();
+  }
+
+  function applyState(loaded) {
+    if (!loaded || typeof loaded !== "object") {
+      state = emptyState();
+    } else {
+      state = {
+        notes: Array.isArray(loaded.notes) ? loaded.notes : [],
+        choices: loaded.choices && typeof loaded.choices === "object" ? loaded.choices : {},
+        multiselects:
+          loaded.multiselects && typeof loaded.multiselects === "object" ? loaded.multiselects : {},
+        questions: loaded.questions && typeof loaded.questions === "object" ? loaded.questions : {},
+        offlineActions: Array.isArray(loaded.offlineActions) ? loaded.offlineActions : [],
+        overall: typeof loaded.overall === "string" ? loaded.overall : "",
+        receipts: Array.isArray(loaded.receipts) ? loaded.receipts : [],
+      };
+    }
+    refresh(false);
+  }
+
+  // Desktop calls this with `null` after `ReviewComments.insert(into:)` sends the page's items;
+  // Swift has already updated its stored page state, so don't echo a redundant `sync` back.
+  window.__lfDesktopApplyState = function (loaded) {
+    if (loaded) applyState(loaded);
+    else clearDrafts({ markReported: true, persist: false });
+  };
+
+  // --- Loopback WebSocket carrier ---
+
+  function loopbackWsUrl() {
+    if (window.location.protocol !== "http:" || window.location.hostname !== "127.0.0.1") return null;
+    const parts = window.location.pathname.split("/").filter(Boolean);
+    if (parts.length < 3 || parts[1] !== "f" || !/^[A-Za-z0-9_-]{43}$/.test(parts[0])) return null;
+    return "ws://" + window.location.host + "/" + parts[0] + "/machine";
+  }
+
+  function markDisconnected(reason) {
+    hostMode = "clipboard";
+    serverDisconnected = true;
+    showBanner(reason || "Loopflow server disconnected — run lf page open " + pagePath);
+    renderDock();
+  }
+
+  function connectLoopback() {
+    if (desktopHandler) return;
+    const url = loopbackWsUrl();
+    if (!url) return;
+    if (!Number.isInteger(protocolRevision) || !Number.isInteger(protocolMinRevision)) {
+      markDisconnected("Review page is missing server protocol version — rebuild with lf page build");
+      return;
+    }
+    let ws;
+    try {
+      ws = new WebSocket(url);
+    } catch (_) {
+      markDisconnected("");
+      return;
+    }
+    let handshakeError = "";
+    let closingForUnload = false;
+    ws.addEventListener("open", () => {
+      ws.send(
+        JSON.stringify({
+          type: "hello",
+          revision: protocolRevision,
+          min_revision: protocolMinRevision,
+          client: { kind: "page", platform: "browser", name: "review-page", version: "1" },
+        })
+      );
+    });
+    ws.addEventListener("message", (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch (_) {
+        return;
+      }
+      if (msg.type === "welcome") {
+        socket = ws;
+        hostMode = "loopback";
+        serverDisconnected = false;
+        hideBanner();
+        renderDock();
+        return;
+      }
+      if (msg.type === "error" && !msg.id) {
+        handshakeError = msg.message || msg.code || "Loopflow server rejected connection";
+        showBanner(handshakeError);
+        return;
+      }
+      if ((msg.type === "response" || msg.type === "error") && msg.id && pending.has(msg.id)) {
+        const entry = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.type === "response") entry.resolve(msg.result);
+        else entry.reject(new Error(msg.message || msg.code || "Server error"));
+      }
+    });
+    ws.addEventListener("close", () => {
+      if (socket === ws) socket = null;
+      for (const [, entry] of pending) entry.reject(new Error("Connection closed"));
+      pending.clear();
+      if (!closingForUnload) markDisconnected(handshakeError);
+    });
+    window.addEventListener("pagehide", () => {
+      closingForUnload = true;
+      try {
+        ws.close();
+      } catch (_) {}
+    });
+  }
+
+  function sendOperation(operation, requestId) {
+    if (desktopHandler) {
+      try {
+        return Promise.resolve(
+          desktopHandler.postMessage({
+            type: "operation",
+            operation,
+            request_id: requestId || null,
+          })
+        ).then((result) => {
+          if (result && result.error) throw new Error(result.error);
+          if (result && result.cancelled) return cancelledAction;
+          return result && result.result !== undefined ? result.result : result;
+        });
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error("Loopflow server is not connected"));
+    }
+    return new Promise((resolve, reject) => {
+      const id = "req-" + nextReqId++;
+      pending.set(id, { resolve, reject });
+      try {
+        socket.send(JSON.stringify({
+          type: "request",
+          id,
+          operation,
+          select: null,
+          sender: null,
+          request_id: requestId || null,
+        }));
+      } catch (error) {
+        pending.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  // --- Banner ---
+
+  let bannerEl = null;
+  function showBanner(text) {
+    if (!bannerEl) {
+      bannerEl = el("div", "lf-banner");
+      mainEl.insertBefore(bannerEl, mainEl.firstChild);
+    }
+    bannerEl.textContent = text;
+    bannerEl.hidden = false;
+  }
+
+  function hideBanner() {
+    if (bannerEl) bannerEl.hidden = true;
+  }
+
+  // --- Controls & direct `data-lf` actions ---
+
+  // Each `data-lf` button and the element now standing in its place.
+  const actions = [];
+
+  function showInSlot(action, node) {
+    if (action.slot !== node) action.slot.replaceWith(node);
+    action.slot = node;
+  }
+
+  function wireControls() {
+    document.querySelectorAll("[data-notes-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const block = btn.closest(".lf-codeblock");
+        if (!block) return;
+        const hidden = block.classList.toggle("lf-notes-hidden");
+        btn.textContent = hidden ? "Show line notes" : "Hide line notes";
+      });
+    });
+
+    document.querySelectorAll("[data-choice]").forEach((groupEl) => {
+      const group = groupEl.getAttribute("data-choice");
+      const label = groupEl.getAttribute("data-label") || group;
+      groupEl.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const value = buttonValue(btn);
+          if (state.choices[group] && state.choices[group].value === value) {
+            delete state.choices[group];
+          } else {
+            state.choices[group] = { label, value };
+          }
+          refresh(true);
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-multiselect]").forEach((groupEl) => {
+      const group = groupEl.getAttribute("data-multiselect");
+      const label = groupEl.getAttribute("data-label") || group;
+      groupEl.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const value = buttonValue(btn);
+          const current = (state.multiselects[group] && state.multiselects[group].values) || [];
+          const next = current.includes(value)
+            ? current.filter((v) => v !== value)
+            : current.concat([value]);
+          if (next.length === 0) delete state.multiselects[group];
+          else state.multiselects[group] = { label, values: next };
+          refresh(true);
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-question]").forEach((box) => {
+      const qid = box.getAttribute("data-question");
+      const label = box.getAttribute("data-label") || qid;
+      let input = box.querySelector("textarea, input");
+      if (!input) {
+        input = el("textarea", { rows: 2 });
+        box.append(input);
+      }
+      input.addEventListener("input", () => {
+        const answer = input.value;
+        if (!oneLine(answer)) delete state.questions[qid];
+        else state.questions[qid] = { label, answer };
+        setStatus("", "");
+        saveState();
+        renderDock();
+      });
+    });
+
+    document.querySelectorAll("[data-lf]").forEach((btn, idx) => {
+      let template;
+      try {
+        template = JSON.parse(btn.getAttribute("data-lf") || "{}");
+      } catch (_) {
+        return;
+      }
+      const action = {
+        key: btn.getAttribute("data-lf-id") || "action-" + idx,
+        btn,
+        template,
+        slot: btn,
+      };
+      actions.push(action);
+      btn.addEventListener("click", (event) => {
+        if (event.isTrusted) openActionConfirm(action);
+      });
+    });
+  }
+
+  // Receipts and offline-queued actions outlive reloads; an action with neither shows its button.
+  function syncActionsFromState() {
+    for (const action of actions) {
+      const receipt = state.receipts.find((r) => r.key === action.key);
+      const offline = state.offlineActions.find((a) => a.key === action.key);
+      if (receipt) {
+        showInSlot(action, el("span", { cls: "lf-action-receipt", text: receipt.text || receipt.summary }));
+      } else if (offline) {
+        showInSlot(action, el("span", { cls: "lf-action-summary", text: "Offline — added to reply" }));
+      } else if (
+        action.slot.classList.contains("lf-action-receipt") ||
+        action.slot.classList.contains("lf-action-summary")
+      ) {
+        showInSlot(action, action.btn);
+      }
+    }
+  }
+
+  function syncControlsFromState() {
+    syncActionsFromState();
+    document.querySelectorAll("[data-choice]").forEach((groupEl) => {
+      const selected =
+        state.choices[groupEl.getAttribute("data-choice")] &&
+        state.choices[groupEl.getAttribute("data-choice")].value;
+      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, selected === buttonValue(btn)));
+    });
+    document.querySelectorAll("[data-multiselect]").forEach((groupEl) => {
+      const entry = state.multiselects[groupEl.getAttribute("data-multiselect")];
+      const values = (entry && entry.values) || [];
+      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, values.includes(buttonValue(btn))));
+    });
+    document.querySelectorAll("[data-question]").forEach((box) => {
+      let input = box.querySelector("textarea, input");
+      if (!input) {
+        input = el("textarea", { rows: 2 });
+        box.append(input);
+      }
+      const entry = state.questions[box.getAttribute("data-question")];
+      const saved = entry ? entry.answer : "";
+      if (input.value !== saved) input.value = saved;
+    });
+  }
+
+  function summarizeOperation(op) {
+    const parts = [op.kind || "operation"];
+    for (const [k, v] of Object.entries(op)) {
+      if (k === "kind" || k === "directory" || k === "request_id" || v === null || v === false || v === "") {
+        continue;
+      }
+      if (Array.isArray(v) && v.length === 0) continue;
+      parts.push(k + "=" + (typeof v === "string" ? v : JSON.stringify(v)));
+    }
+    return parts.join(" ");
+  }
+
+  function materializeOperation(template, requestId) {
+    const copy = JSON.parse(JSON.stringify(template));
+    if (copy.request_id === "__LF_REQUEST_ID__") copy.request_id = requestId;
+    return copy;
+  }
+
+  function formatReceipt(kind, result) {
+    if (result && typeof result === "object") {
+      const taskId = resultTaskId(result);
+      if (kind === "task.create" && taskId) return "Filed " + taskId;
+      if (result.delivery && result.delivery.sentence) return result.delivery.sentence;
+      if (taskId) return kind + " → " + taskId;
+      if (result.sentence) return result.sentence;
+    }
+    return "Ran " + kind;
+  }
+
+  function openActionConfirm(action) {
+    const template = action.template;
+    if (hostMode === "clipboard") {
+      state.offlineActions.push({ id: randomId(), key: action.key, summary: summarizeOperation(template) });
+      refresh(true);
+      return;
+    }
+
+    const requestId = randomId();
+    if (desktopHandler) execute();
+    else {
+      showInSlot(action, el(
+        "span",
+        "lf-action-confirm",
+        el("span", { cls: "lf-action-summary", text: summarizeOperation(template) }),
+        makeButton("Run", execute, "lf-btn-accent"),
+        makeButton("Cancel", () => showInSlot(action, action.btn))
+      ));
+    }
+
+    function execute(event) {
+      if (event && !event.isTrusted) return;
+      showInSlot(action, el("span", { cls: "lf-action-confirm", text: "Running…" }));
+      const op = materializeOperation(template, requestId);
+      sendOperation(op, requestId).then(
+        (result) => {
+          if (result === cancelledAction) {
+            showInSlot(action, action.btn);
+            return;
+          }
+          const text = formatReceipt(op.kind, result);
+          state.receipts.push({ key: action.key, kind: op.kind, summary: resultTaskId(result) || text, text });
+          refresh(true);
+        },
+        (err) => {
+          showInSlot(
+            action,
+            el("span", "lf-action-error", el("span", { text: errorMessage(err) }), makeButton("Retry", execute))
+          );
+        }
+      );
+    }
+  }
+
+  // --- Cross-element prose highlight anchoring ---
+
+  const EXCLUDED_TEXT_SELECTOR =
+    "button, textarea, input, script, style, .lf-gutter-plus, .lf-ln, .lf-sign, " +
+    ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, " +
+    ".lf-comments-toggle, .lf-banner, .lf-action-confirm, .lf-action-receipt, .lf-action-error";
+
+  const BLOCK_TAGS = new Set([
+    "P", "DIV", "LI", "TR", "TD", "TH", "H1", "H2", "H3", "H4", "H5", "H6",
+    "PRE", "BLOCKQUOTE", "SECTION", "ARTICLE", "ASIDE", "HEADER", "FOOTER", "DT", "DD",
+  ]);
+
+  function nearestBlock(node) {
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur && cur !== mainEl) {
+      if (BLOCK_TAGS.has(cur.tagName)) return cur;
+      cur = cur.parentElement;
+    }
+    return mainEl;
+  }
+
+  function isExcludedTextNode(node) {
+    const parent = node.parentElement;
+    return (
+      !parent ||
+      Boolean(parent.closest(EXCLUDED_TEXT_SELECTOR)) ||
+      Boolean(parent.closest("[hidden]")) ||
+      Boolean(parent.closest(".lf-notes-hidden .lf-line-note"))
+    );
+  }
+
+  function buildNormalizedIndex(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let flat = "";
+    const positions = [];
+    let lastWasSpace = true;
+    let lastBlock = null;
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue || isExcludedTextNode(node)) continue;
+      const block = nearestBlock(node);
+      if (lastBlock && block !== lastBlock && !lastWasSpace) {
+        flat += " ";
+        positions.push(null);
+        lastWasSpace = true;
+      }
+      lastBlock = block;
+      const val = node.nodeValue;
+      for (let i = 0; i < val.length; i++) {
+        const ch = val[i];
+        if (/\s/.test(ch)) {
+          if (!lastWasSpace) {
+            flat += " ";
+            positions.push({ node, offset: i });
+            lastWasSpace = true;
+          }
+        } else {
+          flat += ch;
+          positions.push({ node, offset: i });
+          lastWasSpace = false;
+        }
+      }
+    }
+    if (flat.endsWith(" ")) {
+      flat = flat.slice(0, -1);
+      positions.pop();
+    }
+    return { flat, positions };
+  }
+
+  function findOccurrenceForRange(range, needle) {
+    if (!needle) return 0;
+    const index = buildNormalizedIndex(mainEl);
+    let rangeFlatPos = -1;
+    for (let i = 0; i < index.positions.length; i++) {
+      const p = index.positions[i];
+      if (!p) continue;
+      try {
+        if (range.comparePoint(p.node, p.offset) === 0) {
+          rangeFlatPos = i;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (rangeFlatPos < 0) return 0;
+    let count = 0;
+    let from = 0;
+    while (from < rangeFlatPos) {
+      const hit = index.flat.indexOf(needle, from);
+      if (hit < 0 || hit >= rangeFlatPos) break;
+      count++;
+      from = hit + 1;
+    }
+    return count;
+  }
+
+  function findNormalizedRange(needle, occurrence) {
+    if (!needle) return null;
+    const index = buildNormalizedIndex(mainEl);
+    let hit = -1;
+    let from = 0;
+    const targetOcc = Math.max(0, Number(occurrence) || 0);
+    for (let occ = 0; occ <= targetOcc; occ++) {
+      const next = index.flat.indexOf(needle, from);
+      if (next < 0) break;
+      hit = next;
+      from = next + 1;
+    }
+    if (hit < 0) return null;
+    let s = hit;
+    let e = hit + needle.length - 1;
+    while (s <= e && !index.positions[s]) s++;
+    while (e >= s && !index.positions[e]) e--;
+    if (s > e || !index.positions[s] || !index.positions[e]) return null;
+    try {
+      const range = document.createRange();
+      range.setStart(index.positions[s].node, index.positions[s].offset);
+      range.setEnd(index.positions[e].node, index.positions[e].offset + 1);
+      return range;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wrapRange(range, noteId) {
+    const walker = document.createTreeWalker(mainEl, NodeFilter.SHOW_TEXT);
+    const hits = [];
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue || isExcludedTextNode(node)) continue;
+      try {
+        if (!range.intersectsNode(node)) continue;
+      } catch (_) {
+        continue;
+      }
+      const start = node === range.startContainer ? range.startOffset : 0;
+      const end = node === range.endContainer ? range.endOffset : node.nodeValue.length;
+      if (end > start && node.nodeValue.slice(start, end).trim()) {
+        hits.push({ node, start, end });
+      }
+    }
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const { node: tn, start, end } = hits[i];
+      const text = tn.nodeValue;
+      const frag = document.createDocumentFragment();
+      if (start > 0) frag.append(text.slice(0, start));
+      frag.append(el("span", { cls: "lf-hl", text: text.slice(start, end), attrs: { "data-lf-note-id": noteId } }));
+      if (end < text.length) frag.append(text.slice(end));
+      if (tn.parentNode) tn.parentNode.replaceChild(frag, tn);
+    }
+  }
+
+  function unwrapAllHighlights() {
+    const spans = Array.from(mainEl.querySelectorAll("span.lf-hl[data-lf-note-id]"));
+    const parents = new Set();
+    for (let i = spans.length - 1; i >= 0; i--) {
+      const span = spans[i];
+      const parent = span.parentNode;
+      if (!parent) continue;
+      parents.add(parent);
+      while (span.firstChild) parent.insertBefore(span.firstChild, span);
+      parent.removeChild(span);
+    }
+    for (const parent of parents) {
+      if (parent.isConnected) parent.normalize();
+    }
+  }
+
+  let lastHighlightSig = "";
+
+  function renderHighlights() {
+    const sig = JSON.stringify(
+      state.notes.map((n) =>
+        n.kind === "line"
+          ? [n.id, "line", n.path, n.side, n.lineStart, n.lineEnd]
+          : [n.id, "prose", n.match || n.quote, n.occurrence || 0]
+      )
+    );
+    if (sig === lastHighlightSig) return;
+    lastHighlightSig = sig;
+
+    unwrapAllHighlights();
+    mainEl.querySelectorAll("tr.lf-code-row.lf-row-has-note").forEach((tr) => {
+      tr.classList.remove("lf-row-has-note");
+      tr.removeAttribute("data-lf-line-note-ids");
+    });
+
+    for (const note of state.notes) {
+      if (note.kind === "line") {
+        for (const tr of rowsForLineNote(note)) {
+          tr.classList.add("lf-row-has-note");
+          const existing = tr.getAttribute("data-lf-line-note-ids");
+          const list = existing ? existing.split(",") : [];
+          if (!list.includes(note.id)) list.push(note.id);
+          tr.setAttribute("data-lf-line-note-ids", list.join(","));
+        }
+      } else {
+        const range = findNormalizedRange(oneLine(note.match || note.quote), note.occurrence || 0);
+        if (range) wrapRange(range, note.id);
+      }
+    }
+  }
+
+  // --- Floating selection pill, composer, and hover cards (1c) ---
+
+  let floatPill = null;
+  let floatComposer = null;
+  let pendingSelection = null; // { range, rect, section, quote, match }
+  let hoverCardEl = null;
+  let hoverHideTimer = null;
+
+  function dismissFloatPill() {
+    if (floatPill) {
+      floatPill.remove();
+      floatPill = null;
+    }
+  }
+
+  function clearPendingSelection() {
+    pendingSelection = null;
+    dismissFloatPill();
+  }
+
+  function dismissFloatComposer() {
+    if (floatComposer) {
+      floatComposer.remove();
+      floatComposer = null;
+    }
+    mainEl.querySelectorAll("tr.lf-code-row.lf-row-selecting").forEach((tr) => {
+      tr.classList.remove("lf-row-selecting");
+    });
+  }
+
+  function dismissFloats() {
+    dismissFloatPill();
+    dismissFloatComposer();
+  }
+
+  function hideHoverCard() {
+    clearTimeout(hoverHideTimer);
+    if (hoverCardEl) {
+      hoverCardEl.remove();
+      hoverCardEl = null;
+    }
+  }
+
+  function clampFixedBox(box, rect, preferAbove) {
+    const w = box.offsetWidth;
+    const h = box.offsetHeight;
+    const dockAllowance = desktopHandler ? 12 : 96;
+    let top;
+    if (preferAbove) {
+      top = rect.top - h - 8;
+      if (top < 8) top = Math.min(window.innerHeight - h - dockAllowance, rect.bottom + 8);
+    } else {
+      top = rect.bottom + 8;
+      if (top + h > window.innerHeight - dockAllowance) {
+        top = Math.max(8, rect.top - h - 8);
+      }
+    }
+    top = Math.max(8, Math.min(window.innerHeight - h - 8, top));
+    const centered = preferAbove ? rect.left + rect.width / 2 - w / 2 : rect.left;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, centered));
+    box.style.top = top + "px";
+    box.style.left = left + "px";
+  }
+
+  function buildNoteEditor({ initialText, placeholder, rows, onSave, onCancel, stopProp }) {
+    const ta = el("textarea", { rows: rows || 2, placeholder, value: initialText || "" });
+    const commit = () => {
+      const val = oneLine(ta.value);
+      if (val) onSave(val);
+    };
+    ta.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        commit();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }
+    });
+    const wrap = (fn) => (e) => {
+      if (stopProp) e.stopPropagation();
+      fn();
+    };
+    const actionsEl = el(
+      "div",
+      "lf-card-actions",
+      makeButton("Cancel", wrap(onCancel), "lf-btn-quiet"),
+      makeButton("Save ⌘↩", wrap(commit), "lf-btn-accent")
+    );
+    return { ta, actionsEl };
+  }
+
+  function showFloatPill(rect, buttons) {
+    dismissFloatPill();
+    floatPill = el("div", "lf-float-pill");
+    buttons.forEach((b, idx) => {
+      if (idx > 0) floatPill.append(el("span", "lf-float-pill-sep"));
+      floatPill.append(
+        el("button", {
+          type: "button",
+          text: b.label,
+          on: {
+            mousedown: (e) => e.preventDefault(),
+            click: () => {
+              dismissFloatPill();
+              b.onClick();
+            },
+          },
+        })
+      );
+    });
+    document.body.append(floatPill);
+    clampFixedBox(floatPill, rect, true);
+  }
+
+  function saveProseNote(selInfo, text) {
+    const needle = selInfo.match;
+    state.notes.push({
+      id: randomId(),
+      kind: "prose",
+      section: selInfo.section,
+      quote: selInfo.quote.slice(0, 140),
+      match: needle,
+      occurrence: findOccurrenceForRange(selInfo.range, needle),
+      text: oneLine(text),
+    });
+    pendingSelection = null;
+    clearSelection();
+    refresh(true);
+  }
+
+  function openProseComposer(selInfo) {
+    openFloatingComposer(selInfo.rect, {
+      anchorLabel: formatNoteAnchorLabel({ kind: "prose", section: selInfo.section, quote: selInfo.quote }),
+      onSave: (val) => saveProseNote(selInfo, val),
+    });
+  }
+
+  function openFloatingComposer(rect, opts) {
+    dismissFloats();
+    hideHoverCard();
+
+    if (opts.selectedRows) {
+      for (const tr of opts.selectedRows) tr.classList.add("lf-row-selecting");
+    }
+
+    const { ta, actionsEl } = buildNoteEditor({
+      initialText: opts.initialText,
+      placeholder: opts.placeholder || "Add comment… (⌘↩ to save)",
+      onSave: (val) => {
+        dismissFloatComposer();
+        opts.onSave(val);
+      },
+      onCancel: dismissFloatComposer,
+    });
+
+    floatComposer = el(
+      "div",
+      "lf-float-composer",
+      el("div", { cls: "lf-anchor-quote", text: opts.anchorLabel }),
+      ta,
+      actionsEl
+    );
+    document.body.append(floatComposer);
+    clampFixedBox(floatComposer, rect, false);
+    focusEnd(ta);
+  }
+
+  function showHoverCard(targetEl, note) {
+    if (floatComposer) return;
+    hideHoverCard();
+
+    const editBtn = makeButton("Edit", () => {
+      const r = targetEl.getBoundingClientRect();
+      hideHoverCard();
+      openFloatingComposer(r, {
+        anchorLabel: formatNoteAnchorLabel(note),
+        initialText: note.text,
+        onSave: (val) => editNote(note.id, val),
+      });
+    }, "lf-btn-quiet");
+
+    hoverCardEl = el(
+      "div",
+      {
+        cls: "lf-hover-card",
+        on: {
+          mouseenter: () => clearTimeout(hoverHideTimer),
+          mouseleave: () => {
+            hoverHideTimer = setTimeout(hideHoverCard, 200);
+          },
+        },
+      },
+      el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) }),
+      el("div", { cls: "lf-card-body", text: note.text }),
+      el("div", "lf-card-actions", editBtn, makeButton("Delete", () => deleteNote(note.id), "lf-btn-quiet"))
+    );
+    document.body.append(hoverCardEl);
+    clampFixedBox(hoverCardEl, targetEl.getBoundingClientRect(), false);
+  }
+
+  function wireSelectionNotes() {
+    document.addEventListener("mouseup", (event) => {
+      if (
+        event.target.closest(
+          ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, .lf-comments-toggle, button, textarea, input, .lf-action-confirm, td.lf-ln"
+        )
+      ) {
+        return;
+      }
+
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return clearPendingSelection();
+      const quote = oneLine(sel.toString());
+      if (!quote) return clearPendingSelection();
+
+      const range = sel.getRangeAt(0).cloneRange();
+      const containerEl =
+        range.commonAncestorContainer.nodeType === 1
+          ? range.commonAncestorContainer
+          : range.commonAncestorContainer.parentElement;
+      if (!containerEl || !mainEl.contains(containerEl)) return clearPendingSelection();
+
+      const selInfo = {
+        range,
+        rect: range.getBoundingClientRect(),
+        section: nearestSection(containerEl),
+        quote: quote.slice(0, 140),
+        match: quote.slice(0, 240),
+      };
+      pendingSelection = selInfo;
+
+      showFloatPill(selInfo.rect, [
+        { label: "Comment (c)", onClick: () => openProseComposer(selInfo) },
+        { label: "Flag", onClick: () => saveProseNote(selInfo, "Flagged for follow-up") },
+        {
+          label: "Copy",
+          onClick: () => {
+            copyText(quote).catch(() => {});
+            pendingSelection = null;
+            clearSelection();
+          },
+        },
+      ]);
+    });
+
+    document.addEventListener("mousedown", (event) => {
+      if (
+        floatComposer &&
+        !floatComposer.contains(event.target) &&
+        !event.target.closest(".lf-float-pill, .lf-gutter-plus, td.lf-ln")
+      ) {
+        dismissFloatComposer();
+      }
+    });
+
+    mainEl.addEventListener("mouseover", (event) => {
+      const hl = event.target.closest(".lf-hl[data-lf-note-id]");
+      if (hl) {
+        const note = state.notes.find((n) => n.id === hl.getAttribute("data-lf-note-id"));
+        if (note) showHoverCard(hl, note);
+        return;
+      }
+      const lnCell = event.target.closest("tr.lf-code-row.lf-row-has-note td.lf-ln");
+      if (lnCell) {
+        const tr = lnCell.closest("tr.lf-code-row");
+        const firstId = (tr.getAttribute("data-lf-line-note-ids") || "").split(",")[0];
+        const note = firstId ? state.notes.find((n) => n.id === firstId) : null;
+        if (note) showHoverCard(lnCell, note);
+      }
+    });
+
+    mainEl.addEventListener("mouseout", (event) => {
+      if (event.target.closest(".lf-hl[data-lf-note-id], tr.lf-code-row.lf-row-has-note td.lf-ln")) {
+        hoverHideTimer = setTimeout(hideHoverCard, 220);
+      }
+    });
+
+    mainEl.addEventListener("click", (event) => {
+      const hl = event.target.closest(".lf-hl[data-lf-note-id]");
+      if (!hl) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return;
+      openSidebar(hl.getAttribute("data-lf-note-id"));
+    });
+  }
+
+  // --- Diff & file gutter `+` and Shift+click line ranges (2a) ---
+
+  let lastGutterAnchor = null; // { block, newLine, oldLine }
+
+  function rowLineInfo(tr) {
+    const n = tr.getAttribute("data-line");
+    const o = tr.getAttribute("data-old-line");
+    const newLine = n !== null && n !== "" ? Number(n) : null;
+    const oldLine = o !== null && o !== "" ? Number(o) : null;
+    return newLine !== null || oldLine !== null ? { newLine, oldLine } : null;
+  }
+
+  function wireCodeBlocks() {
+    mainEl.querySelectorAll(".lf-codeblock[data-path]").forEach((block) => {
+      const path = block.getAttribute("data-path") || "";
+      if (!path) return;
+
+      block.querySelectorAll("tr.lf-code-row").forEach((tr) => {
+        const info = rowLineInfo(tr);
+        if (!info) return;
+        const firstLn = tr.querySelector("td.lf-ln");
+        if (!firstLn || firstLn.querySelector(".lf-gutter-plus")) return;
+        const label = info.newLine !== null ? "line " + info.newLine : "old line " + info.oldLine;
+        firstLn.insertBefore(
+          el("button", {
+            type: "button",
+            cls: "lf-gutter-plus",
+            text: "+",
+            title: "Comment on " + label + " (Shift+click for range)",
+            attrs: { "aria-label": "Comment on " + path + " " + label },
+          }),
+          firstLn.firstChild
+        );
+      });
+
+      block.addEventListener("mousedown", (event) => {
+        if (event.shiftKey && event.target.closest("td.lf-ln")) event.preventDefault();
+      });
+
+      block.addEventListener("click", (event) => {
+        const trigger = event.target.closest(".lf-gutter-plus, td.lf-ln");
+        if (!trigger) return;
+        const tr = trigger.closest("tr.lf-code-row");
+        const info = tr && rowLineInfo(tr);
+        if (!info) return;
+        event.preventDefault();
+        dismissFloatPill();
+        hideHoverCard();
+
+        let rangeSide = info.newLine !== null ? "new" : "old";
+        let lineStart = info.newLine !== null ? info.newLine : info.oldLine;
+        let lineEnd = lineStart;
+
+        if (event.shiftKey && lastGutterAnchor && lastGutterAnchor.block === block) {
+          if (lastGutterAnchor.newLine !== null && info.newLine !== null) {
+            rangeSide = "new";
+            lineStart = Math.min(lastGutterAnchor.newLine, info.newLine);
+            lineEnd = Math.max(lastGutterAnchor.newLine, info.newLine);
+          } else if (lastGutterAnchor.oldLine !== null && info.oldLine !== null) {
+            rangeSide = "old";
+            lineStart = Math.min(lastGutterAnchor.oldLine, info.oldLine);
+            lineEnd = Math.max(lastGutterAnchor.oldLine, info.oldLine);
+          }
+        }
+        lastGutterAnchor = { block, newLine: info.newLine, oldLine: info.oldLine };
+
+        const previewNote = { kind: "line", path, side: rangeSide, lineStart, lineEnd };
+        const selectedRows = rowsForLineNote(previewNote);
+        // Span the whole range so a composer that flips above it never covers it.
+        const firstRect = (selectedRows[0] || tr).getBoundingClientRect();
+        const anchorRow = selectedRows[selectedRows.length - 1] || tr;
+        const rowRect = anchorRow.getBoundingClientRect();
+        const codeCell = anchorRow.lastElementChild;
+        const codeLeft = codeCell ? codeCell.getBoundingClientRect().left : rowRect.left + 110;
+        const composerRect = {
+          top: firstRect.top,
+          bottom: rowRect.bottom,
+          left: codeLeft + 12,
+          right: rowRect.right,
+          width: Math.max(0, rowRect.right - codeLeft - 12),
+        };
+
+        openFloatingComposer(composerRect, {
+          anchorLabel: formatLineAnchor(previewNote),
+          placeholder:
+            lineStart === lineEnd
+              ? "Add comment… (Shift+click another line for range, ⌘↩ to save)"
+              : "Add comment… (⌘↩ to save)",
+          selectedRows: selectedRows.length ? selectedRows : [tr],
+          onSave: (val) => {
+            state.notes.push({
+              id: randomId(),
+              kind: "line",
+              path,
+              side: rangeSide,
+              lineStart,
+              lineEnd,
+              text: val,
+            });
+            refresh(true);
+          },
+        });
+      });
+    });
+  }
+
+  // --- Collapsible slide-over Comments sidebar (1c) ---
+
+  let commentsToggleBtn = null;
+  let commentsCountEl = null;
+  let sidebarEl = null;
+  let sidebarTitleEl = null;
+  let sidebarListEl = null;
+  let sidebarOpen = false;
+  let sidebarEditingId = null;
+
+  function closeSidebar() {
+    sidebarOpen = false;
+    sidebarEditingId = null;
+    renderSidebar();
+  }
+
+  function ensureSidebar() {
+    if (sidebarEl) return;
+
+    commentsCountEl = el("span", { cls: "lf-comments-count", hidden: true });
+    commentsToggleBtn = el(
+      "button",
+      {
+        type: "button",
+        cls: "lf-comments-toggle",
+        on: {
+          click: () => {
+            sidebarOpen = !sidebarOpen;
+            renderSidebar();
+          },
+        },
+      },
+      el("span", { text: "Comments" }),
+      commentsCountEl
+    );
+
+    sidebarTitleEl = el("span");
+    sidebarListEl = el("div", "lf-sidebar-list");
+    sidebarEl = el(
+      "aside",
+      { cls: "lf-sidebar", attrs: { "aria-label": "Comments sidebar" } },
+      el("div", "lf-sidebar-head", sidebarTitleEl, makeButton("Close", closeSidebar, "lf-btn-quiet")),
+      sidebarListEl
+    );
+    document.body.append(commentsToggleBtn, sidebarEl);
+  }
+
+  function openSidebar(focusNoteId) {
+    ensureSidebar();
+    sidebarOpen = true;
+    renderSidebar();
+    if (focusNoteId && sidebarListEl) {
+      const card = sidebarListEl.querySelector('[data-lf-sidebar-note="' + CSS.escape(focusNoteId) + '"]');
+      if (card) pulseElement(card);
+    }
+  }
+
+  function renderSidebar() {
+    ensureSidebar();
+    const ordered = notesInDocumentOrder();
+    const count = ordered.length;
+
+    commentsCountEl.textContent = String(count);
+    commentsCountEl.hidden = count === 0;
+    commentsToggleBtn.classList.toggle("has-notes", count > 0);
+    commentsToggleBtn.setAttribute("aria-expanded", sidebarOpen ? "true" : "false");
+
+    sidebarEl.classList.toggle("is-open", sidebarOpen);
+    sidebarTitleEl.textContent = count > 0 ? "Comments (" + count + ")" : "Comments";
+
+    sidebarListEl.innerHTML = "";
+    if (!count) {
+      sidebarListEl.append(
+        el("div", {
+          cls: "lf-sidebar-empty",
+          text: "No comments yet. Drag across text or click + on a code line to leave one.",
+        })
+      );
+      return;
+    }
+
+    for (const note of ordered) {
+      const item = el(
+        "div",
+        {
+          cls: "lf-sidebar-item",
+          attrs: { "data-lf-sidebar-note": note.id },
+          on: {
+            click: (e) => {
+              if (!e.target.closest("button, textarea")) pulseElement(noteAnchorElement(note));
+            },
+          },
+        },
+        el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) })
+      );
+
+      if (sidebarEditingId === note.id) {
+        const { ta, actionsEl } = buildNoteEditor({
+          initialText: note.text,
+          placeholder: "Edit comment… (⌘↩ to save)",
+          stopProp: true,
+          onSave: (val) => editNote(note.id, val),
+          onCancel: () => {
+            sidebarEditingId = null;
+            renderSidebar();
+          },
+        });
+        item.append(ta, actionsEl);
+        setTimeout(() => focusEnd(ta), 0);
+      } else {
+        item.append(
+          el("div", { cls: "lf-card-body", text: note.text }),
+          el(
+            "div",
+            "lf-card-actions",
+            makeButton(
+              "Edit",
+              (e) => {
+                e.stopPropagation();
+                sidebarEditingId = note.id;
+                renderSidebar();
+              },
+              "lf-btn-quiet"
+            ),
+            makeButton(
+              "Delete",
+              (e) => {
+                e.stopPropagation();
+                deleteNote(note.id);
+              },
+              "lf-btn-quiet"
+            )
+          )
+        );
+      }
+      sidebarListEl.append(item);
+    }
+  }
+
+  // --- Browser T3 Code attached-chip composer dock (3b; hidden in Desktop) ---
+
+  let dockEl = null;
+  let dockChipsEl = null;
+  let dockPreviewEl = null;
+  let dockStatusEl = null;
+  let dockOverallInput = null;
+  let dockPreviewBtn = null;
+  let dockClearBtn = null;
+  let dockSendBtn = null;
+  let dockPreviewOpen = false;
+  let statusText = "";
+  let statusKind = "";
+
+  function setStatus(text, kind) {
+    statusText = text;
+    statusKind = kind || "";
+  }
+
+  function steerTargetLabel() {
+    if (work.kind === "task" && work.issue) return work.issue;
+    if (work.kind === "wave" && work.wave) return "wave " + work.wave;
+    if (work.kind === "session" && work.session) return "session";
+    return "repository";
+  }
+
+  function buildSteerOperation(message) {
+    if (work.kind === "task" && work.issue) {
+      return { kind: "task.steer", directory, issue: work.issue, message };
+    }
+    return {
+      kind: "session.steer",
+      directory,
+      session: work.kind === "session" ? work.session || null : null,
+      wave: work.kind === "wave" ? work.wave || null : null,
+      message,
+    };
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise((resolve, reject) => {
+      const ta = el("textarea", { value: text });
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      try {
+        if (document.execCommand("copy")) resolve();
+        else reject(new Error("Clipboard is unavailable"));
+      } catch (err) {
+        reject(err);
+      } finally {
+        ta.remove();
+      }
+    });
+  }
+
+  // Drop unsent drafts while keeping rendered receipts; mark receipts reported only after a reply is sent.
+  function clearDrafts(options) {
+    const markReported = Boolean(options && options.markReported);
+    const persist = !options || options.persist !== false;
+    const receipts = markReported
+      ? state.receipts.map((r) => Object.assign({}, r, { reported: true }))
+      : state.receipts.slice();
+    state = emptyState();
+    state.receipts = receipts;
+    sidebarEditingId = null;
+    hideHoverCard();
+    refresh(persist);
+  }
+
+  function submitReply() {
+    if (desktopHandler || sendingReply) return;
+    const items = queueItems();
+    if (!items.length) return;
+    const message = formatReplyMessage(items);
+
+    if (hostMode === "loopback") {
+      // Retain edits made after the send, including receipts from actions
+      // that finish while the steer is in flight.
+      const sent = {
+        notes: new Set(state.notes),
+        choices: { ...state.choices },
+        multiselects: { ...state.multiselects },
+        questions: { ...state.questions },
+        offlineActions: new Set(state.offlineActions),
+        overall: state.overall,
+        receipts: new Set(state.receipts),
+      };
+      sendingReply = true;
+      setStatus("Sending…", "");
+      renderDock();
+      sendOperation(buildSteerOperation(message), randomId()).then(
+        (result) => {
+          sendingReply = false;
+          state.notes = state.notes.filter((note) => !sent.notes.has(note));
+          state.offlineActions = state.offlineActions.filter((action) => !sent.offlineActions.has(action));
+          for (const group of ["choices", "multiselects", "questions"]) {
+            for (const [key, value] of Object.entries(sent[group])) {
+              if (state[group][key] === value) delete state[group][key];
+            }
+          }
+          if (state.overall === sent.overall) state.overall = "";
+          for (const receipt of state.receipts) {
+            if (sent.receipts.has(receipt)) receipt.reported = true;
+          }
+          setStatus(result?.delivery?.sentence || "Steer saved.", "ok");
+          saveState();
+          refresh(false);
+        },
+        (err) => {
+          sendingReply = false;
+          setStatus(errorMessage(err), "error");
+          renderDock();
+        }
+      );
+      return;
+    }
+
+    copyText(message).then(
+      () => {
+        setStatus(serverDisconnected ? "Copied reply (server disconnected)" : "Copied reply", "ok");
+        renderDock();
+      },
+      (err) => {
+        setStatus("Copy failed: " + errorMessage(err), "error");
+        renderDock();
+      }
+    );
+  }
+
+  function ensureDock() {
+    if (desktopHandler || dockEl) return;
+
+    dockChipsEl = el("div", "lf-dock-chips");
+    dockPreviewEl = el("div", { cls: "lf-dock-preview", hidden: true });
+    dockStatusEl = el("div", { cls: "lf-dock-status", hidden: true });
+
+    dockOverallInput = el("input", {
+      type: "text",
+      cls: "lf-dock-input",
+      placeholder: "Overall direction (optional)…",
+      attrs: { "aria-label": "Overall direction" },
+      on: {
+        input: () => {
+          state.overall = dockOverallInput.value;
+          setStatus("", "");
+          saveState();
+          updateDockMeta();
+        },
+      },
+    });
+
+    dockPreviewBtn = makeButton("Preview", () => {
+      dockPreviewOpen = !dockPreviewOpen;
+      updateDockMeta();
+    }, "lf-btn-quiet");
+    dockClearBtn = makeButton("Clear", () => clearDrafts({ markReported: false }), "lf-btn-quiet");
+    dockSendBtn = makeButton("", submitReply, "lf-btn-accent");
+
+    dockEl = el(
+      "div",
+      "lf-dock",
+      dockChipsEl,
+      dockPreviewEl,
+      dockStatusEl,
+      el("div", "lf-dock-row", dockOverallInput, el("div", "lf-dock-actions", dockPreviewBtn, dockClearBtn, dockSendBtn))
+    );
+    document.body.append(dockEl);
+    // Reserve the dock's height below the page so the last control stays reachable.
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--lf-dock-room", dockEl.offsetHeight + 40 + "px");
+    }).observe(dockEl);
+  }
+
+  function updateDockMeta(entries) {
+    if (desktopHandler || !dockEl) return;
+    const items = queueItems(entries);
+    const hasItems = items.length > 0;
+
+    if (dockOverallInput.value !== state.overall) dockOverallInput.value = state.overall;
+
+    dockPreviewBtn.hidden = !hasItems;
+    setPressed(dockPreviewBtn, dockPreviewOpen && hasItems);
+    dockClearBtn.hidden = !hasItems;
+
+    dockSendBtn.disabled = !hasItems || sendingReply;
+    dockSendBtn.textContent =
+      hostMode === "loopback" ? "Steer " + steerTargetLabel() + " ⌘↩" : "Copy reply ⌘↩";
+
+    dockPreviewEl.hidden = !(dockPreviewOpen && hasItems);
+    if (dockPreviewOpen && hasItems) dockPreviewEl.textContent = formatReplyMessage(items);
+
+    dockStatusEl.hidden = !statusText;
+    if (statusText) {
+      dockStatusEl.textContent = statusText;
+      dockStatusEl.className =
+        "lf-dock-status" + (statusKind === "error" ? " is-error" : statusKind === "ok" ? " is-ok" : "");
+    }
+  }
+
+  function renderDock() {
+    if (desktopHandler) return;
+    ensureDock();
+
+    const entries = queueEntries();
+    dockChipsEl.innerHTML = "";
+    dockChipsEl.hidden = entries.length === 0;
+    for (const entry of entries) {
+      dockChipsEl.append(
+        el(
+          "span",
+          { cls: "lf-chip", title: entry.title, on: { click: () => entry.jump() } },
+          el("span", { cls: "lf-chip-tag tag-" + entry.tag, text: entry.tag[0].toUpperCase() + entry.tag.slice(1) }),
+          el("span", { cls: "lf-chip-text", text: entry.summary }),
+          el("button", {
+            type: "button",
+            cls: "lf-chip-x",
+            text: "×",
+            title: "Remove",
+            attrs: { "aria-label": "Remove " + entry.tag },
+            on: {
+              click: (e) => {
+                e.stopPropagation();
+                entry.remove();
+              },
+            },
+          })
+        )
+      );
+    }
+
+    updateDockMeta(entries);
+  }
+
+  // --- Global keyboard shortcuts ---
+
+  document.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      if (floatComposer && floatComposer.contains(document.activeElement)) return;
+      if (sidebarEl && sidebarEl.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") {
+        return;
+      }
+      if (!desktopHandler && queueItems().length > 0) {
+        event.preventDefault();
+        submitReply();
+      }
+      return;
+    }
+
+    if (event.key === "Escape") {
+      if (floatComposer || floatPill || hoverCardEl) {
+        dismissFloats();
+        hideHoverCard();
+      } else if (sidebarOpen) {
+        closeSidebar();
+      }
+      return;
+    }
+
+    if (
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === "c" &&
+      pendingSelection &&
+      !(document.activeElement && document.activeElement.closest("input, textarea"))
+    ) {
+      event.preventDefault();
+      const selInfo = pendingSelection;
+      dismissFloatPill();
+      openProseComposer(selInfo);
+    }
+  });
+
+  wireControls();
+  wireCodeBlocks();
+  wireSelectionNotes();
+  renderSidebar();
+
+  if (desktopHandler) {
+    try {
+      const reply = desktopHandler.postMessage({
+        type: "ready",
+        build_id: buildId,
+      });
+      if (reply && typeof reply.then === "function") {
+        reply.then((loaded) => applyState(loaded), () => {});
+      }
+    } catch (_) {}
+  } else {
+    renderDock();
+    loadBrowserState();
+    connectLoopback();
+  }
+})();
+
+</script>
+</body>
+</html>

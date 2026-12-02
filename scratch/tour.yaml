@@ -1,4 +1,4 @@
-at: b4d236dccdec66cf43d1884fe25709e55e01c86b
+at: bc7f120cd9ad523b14c8f9df93c5c1349208cfc0
 first:
   - path: docs/sessions.md
     why: When steers wake conversations and what the sender sees
@@ -30,6 +30,8 @@ first:
     why: Direct chat access through its private app-server
   - path: rust/loopflow/src/lf/commands/session.rs
     why: CLI receipts and pending reasons
+  - path: swift/Loopflow/Services/ServerProtocol.swift
+    why: Wire DTOs for SessionSteerPage and steer receipts
   - path: rust/loopflow/tests/session_launch_contract.rs
     why: CLI wake coverage including SIGTERM, Ctrl+C and SIGKILL
   - path: rust/loopflow-execution/src/terminal_holder/tests.rs
@@ -39,3 +41,7 @@ hide:
     why: Generated from the Rust wire definitions
   - path: scratch/concept-review.html
     why: Compiled from the review page source
+  - path: scratch/qa.html
+    why: Compiled from the QA page source
+  - path: scratch/ship-review.html
+    why: Compiled from the ship-review page source

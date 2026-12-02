@@ -170,7 +170,7 @@ fn post_steps(
         if posted.get(agent) == Some(&newest.key) {
             continue;
         }
-        match show_steps(home, &conversation, lines) {
+        match show_steps(home, &conversation, lines, newest) {
             Ok(()) => {
                 posted.insert(agent.clone(), newest.key.clone());
             }
@@ -198,23 +198,25 @@ fn remove_closed_step_files(home: &Path, conversations: &[steer::StepConversatio
     }
 }
 
-/// Send a non-empty run's lines: all of them to a log, the newest to a step file.
+/// Send the run's lines: all of them to a log, the newest to a step file.
 fn show_steps(
     home: &Path,
     conversation: &steer::StepConversation,
     lines: &[step_lines::StepLine],
+    newest: &step_lines::StepLine,
 ) -> Result<()> {
-    let newest = lines.last().expect("only a run with lines is shown");
     match &conversation.display {
         StepDisplay::Log(socket) => post(socket, &conversation.thread, lines),
         StepDisplay::Latest => {
-            let path = step_lines::file(home, &conversation.adapter.agent_process_id);
-            let directory = path.parent().expect("a step file has a directory");
-            std::fs::create_dir_all(directory)?;
+            let directory = step_lines::directory(home);
+            std::fs::create_dir_all(&directory)?;
             // Renamed into place, so the status line never reads half a line.
-            let file = tempfile::NamedTempFile::new_in(directory)?;
-            std::fs::write(file.path(), &newest.text)?;
-            file.persist(&path)?;
+            let mut file = tempfile::NamedTempFile::new_in(&directory)?;
+            file.write_all(newest.text.as_bytes())?;
+            file.persist(step_lines::file(
+                home,
+                &conversation.adapter.agent_process_id,
+            ))?;
             Ok(())
         }
         StepDisplay::None => Ok(()),
@@ -769,12 +771,25 @@ mod tests {
             self.home.path().join("loopflow.db")
         }
 
-        /// A Claude conversation whose turn ended, listening on its inbox.
         /// A server's watcher keeping step files in this fixture's home.
         fn watcher(&self) -> Watcher {
             Watcher::new(self.home.path().to_owned())
         }
 
+        /// The Task checked out at `/wake`, where its Graph runs.
+        fn check_out(&self) {
+            self.store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/wake')",
+                    [self.task.as_str()],
+                )
+                .unwrap();
+        }
+
+        /// A Claude conversation whose turn ended, listening on its inbox.
         fn idle_claude(&self) -> (UnixListener, PathBuf) {
             let socket = self.home.path().join("inbox.sock");
             let listener = UnixListener::bind(&socket).unwrap();
@@ -1649,15 +1664,7 @@ mod tests {
         let (listener, inbox) = fixture.idle_claude();
         listener.set_nonblocking(true).unwrap();
         let store = &fixture.store;
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/wake')",
-                [fixture.task.as_str()],
-            )
-            .unwrap();
+        fixture.check_out();
         let run = store.test_graph(
             "feature",
             "/wake",
@@ -1694,15 +1701,7 @@ mod tests {
         let fixture = fixture("steps-pi");
         let store = &fixture.store;
         let session = &fixture.adapter.session;
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/wake')",
-                [fixture.task.as_str()],
-            )
-            .unwrap();
+        fixture.check_out();
         let socket = fixture.home.path().join("pi.sock");
         fixture.settle("pi", &socket);
         let wait = std::time::Duration::from_secs(5);
@@ -1820,15 +1819,7 @@ mod tests {
         let _home = pin_lf_home(fixture.home.path());
         let store = &fixture.store;
         let session = &fixture.adapter.session;
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/wake')",
-                [fixture.task.as_str()],
-            )
-            .unwrap();
+        fixture.check_out();
         // Its first turn ended; it stays open for the run.
         let (listener, _inbox) = fixture.idle_claude();
         let file = step_lines::file(fixture.home.path(), &fixture.adapter.agent_process_id);
@@ -1921,15 +1912,7 @@ mod tests {
         let fixture = fixture("steps-killed");
         let _home = pin_lf_home(fixture.home.path());
         let store = &fixture.store;
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/wake')",
-                [fixture.task.as_str()],
-            )
-            .unwrap();
+        fixture.check_out();
         let (_listener, _inbox) = fixture.idle_claude();
         let file = step_lines::file(fixture.home.path(), &fixture.adapter.agent_process_id);
         // The run reached gate before this conversation's provider started

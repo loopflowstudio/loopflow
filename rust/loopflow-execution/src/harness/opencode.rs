@@ -375,7 +375,7 @@ impl super::Launcher for loopflow_harness::OpenCode {
     }
 
     fn step_display(&self, _endpoints: &Endpoints) -> super::StepDisplay {
-        // Unsettled: whether its TUI shows synthetic text a plugin adds.
+        // Its TUI draws only described synthetic messages, and each reaches the model.
         super::StepDisplay::None
     }
 

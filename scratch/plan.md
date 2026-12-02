@@ -148,7 +148,8 @@ run with a Claude conversation open: its status bar ticks through
    second renderer. The wake `Watcher` carries its home (`Watcher::new`), so
    the step-file sweep never reads another test's pinned `LF_HOME`. Local
    builds of this shallow checkout need `LOOPFLOW_MIGRATION_ORDER` (the build
-   script misorders `graph_process_task`).
+   script misorders `graph_process_task`): `migration-order.txt`, then the
+   remaining slugs in `git log --first-parent --reverse --diff-filter=A` order.
 
 5. **One reading of "the run ended"** — built (commit 8d60e974e9). The
    watcher keys on the newest line's key per agent, renders each Task's run

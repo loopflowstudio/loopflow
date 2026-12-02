@@ -467,8 +467,7 @@ pub enum StepDisplay {
     /// socket its extension takes `post` messages on.
     Log(std::path::PathBuf),
     /// The newest line, live: the server keeps it in the provider process's
-    /// [`step_lines::file`], which the
-    /// provider reads itself.
+    /// [`step_lines::file`], which the provider reads itself.
     Latest,
     None,
 }

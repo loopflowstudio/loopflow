@@ -43,6 +43,76 @@ fn hook(repo: &Path, home: &Path, moment: &str) -> String {
 }
 
 #[test]
+fn hook_reports_memory_gaps_and_keeps_repository_context() {
+    use loopflow_model::durable::MemoryOwner;
+    use loopflow_storage::sqlite::plan_carriers::Carrier;
+    use loopflow_storage::work::edit::MemoryText;
+
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let machine = home.path().join("machine");
+    let db_path = machine.join("loopflow.db");
+    let repo_path = repo.path().canonicalize().unwrap();
+    let repo_key = repo_path.to_str().unwrap();
+    repo.create_file("MEMORY.md", "AUTHORED_REPOSITORY_CONTEXT");
+    let delivery = ContextDelivery {
+        identity: None,
+        capture_key: None,
+        repository: None,
+        repo: repo_path.clone(),
+        scope: None,
+        skill_file: None,
+        references: Vec::new(),
+        submitted_docs: None,
+        home: machine.clone(),
+    };
+    delivery.save(&repo_path.join("delivery.json")).unwrap();
+    fs::create_dir_all(&machine).unwrap();
+    fs::write(&db_path, b"unreadable database").unwrap();
+    let unavailable = hook(&repo_path, home.path(), "start");
+    assert!(unavailable.contains("Work memory and registered Wave goals are unavailable."));
+    assert!(unavailable.contains("AUTHORED_REPOSITORY_CONTEXT"));
+    fs::remove_file(&db_path).unwrap();
+
+    let store = loopflow_execution::store::opening::open_ephemeral(&db_path).unwrap();
+    loopflow_execution::repository::location::ensure_repository(&store, repo_key).unwrap();
+    store
+        .add_memory(
+            repo_key,
+            &MemoryOwner::Repository,
+            MemoryText {
+                title: None,
+                body: "LOCAL_SAVED_MEMORY".into(),
+            },
+            "test",
+        )
+        .unwrap();
+    store
+        .select_carrier(repo_key, Carrier::Git, "origin")
+        .unwrap();
+    store
+        .record_carrier_exchange(repo_key, Carrier::Git, Some("remote offline"))
+        .unwrap();
+    let connection = rusqlite::Connection::open(&db_path).unwrap();
+    connection.execute(
+        "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
+         VALUES(?1,?2,'wave',?3,'WAITING_NOTE','peer',1,1)",
+        rusqlite::params![loopflow_model::durable::MemoryId::new().as_str(), repo_key, loopflow_model::id::WaveId::new()],
+    ).unwrap();
+    let local = hook(&repo_path, home.path(), "compact");
+    assert!(
+        local.contains("Notes waiting for Work across this repository: 1."),
+        "{local}"
+    );
+    assert!(
+        local.contains("the last plan exchange failed. Local notes may be stale."),
+        "{local}"
+    );
+    assert!(local.contains("LOCAL_SAVED_MEMORY"), "{local}");
+    assert!(!local.contains("WAITING_NOTE"), "{local}");
+}
+
+#[test]
 fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request() {
     let _lock = env_lock().lock().unwrap();
     let repo = TestRepo::new();
@@ -71,7 +141,9 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
         capture_key: None,
         repository: None,
         repo: repo_path,
-        wave: Some("parent/child".into()),
+        scope: Some(
+            loopflow_execution::context_block::ContextScope::AuthoredWave("parent/child".into()),
+        ),
         skill_file: Some(repo.path().join("active.md")),
         submitted_docs: None,
         references: Vec::new(),
@@ -168,7 +240,7 @@ fn each_harness_reports_the_context_block_it_emits() {
         capture_key: None,
         repository: None,
         repo: repo.path().canonicalize().unwrap(),
-        wave: None,
+        scope: None,
         skill_file: None,
         references: Vec::new(),
         submitted_docs: None,
@@ -181,6 +253,7 @@ fn each_harness_reports_the_context_block_it_emits() {
                 &delivery,
                 ContextMoment::Start,
                 "A new steer",
+                None,
             )
             .unwrap();
         let emitted = match kind {

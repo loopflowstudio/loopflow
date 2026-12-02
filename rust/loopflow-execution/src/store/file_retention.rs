@@ -542,7 +542,7 @@ mod tests {
                 capture_key: None,
                 repository: None,
                 repo: PathBuf::from("/tmp/repo"),
-                wave: None,
+                scope: None,
                 skill_file: None,
                 references: Vec::new(),
                 submitted_docs: None,

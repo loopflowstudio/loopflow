@@ -6,7 +6,7 @@ use crate::work::edit::{MemoryText, TaskIssueLink, WorkEdit, WorkValue};
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MemoryId, MemoryOwner, TaskId};
 use loopflow_model::id::WaveId;
-use rusqlite::{params, Connection, Row, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -43,6 +43,16 @@ pub struct MemoryList {
     pub entries: Vec<MemoryEntry>,
     pub unresolved: usize,
     pub waiting_for: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct WorkContext {
+    pub notes: MemoryList,
+    pub owner: MemoryOwner,
+    /// Current Wave addresses, from the selected Work out to its ancestors.
+    pub waves: Vec<(WaveId, String)>,
+    pub work_missing: bool,
+    pub exchange_failed: bool,
 }
 
 impl MemoryList {
@@ -202,12 +212,56 @@ impl SqliteStore {
                 retired,
                 text: None,
             },
-            true,
         )
     }
 
-    pub fn context_memory(&self, repo: &str, selected: &MemoryOwner) -> StoreResult<MemoryList> {
-        self.read_memory(repo, selected, MemoryFilter::default(), false)
+    /// One local reading for a launch or a managed Session's current Work.
+    pub fn work_context(
+        &self,
+        repo: &str,
+        selected: &MemoryOwner,
+        session: Option<&str>,
+    ) -> StoreResult<WorkContext> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let owner = session
+            .map(|id| {
+                let canonical = loopflow_model::id::canonical_session(id);
+                snapshot
+                    .prepare_cached("SELECT task_id,wave_id FROM agent_sessions WHERE id=?1")?
+                    .query_row([canonical.as_str()], |row| {
+                        let task = row.get::<_, Option<String>>(0)?.map(TaskId::from_raw);
+                        Ok(MemoryOwner::for_work(task, row.get(1)?))
+                    })
+                    .optional()
+            })
+            .transpose()?
+            .flatten();
+        let selected = owner.as_ref().unwrap_or(selected);
+        let ancestry = WorkAncestry::new(&snapshot, repo);
+        let work_missing = ancestry.resolve(selected)?.is_none();
+        let chain = ancestry.ancestors(selected)?;
+        let mut waves = Vec::new();
+        for owner in &chain {
+            if let MemoryOwner::Wave(id) = owner {
+                if let Some(address) = ancestry.wave_address(id)? {
+                    waves.push((id.clone(), address));
+                }
+            }
+        }
+        let notes = read_memory(&snapshot, repo, &ancestry, chain, MemoryFilter::default())?;
+        let exchange_failed = snapshot
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM plan_carriers WHERE repo=?1 AND failing_since IS NOT NULL)",
+            )?
+            .query_row([repo], |row| row.get(0))?;
+        Ok(WorkContext {
+            notes,
+            owner: selected.clone(),
+            waves,
+            work_missing,
+            exchange_failed,
+        })
     }
 
     pub fn show_memory(&self, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
@@ -236,7 +290,6 @@ impl SqliteStore {
                     retired,
                     text: Some(text),
                 },
-                true,
             );
         }
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -344,7 +397,6 @@ impl SqliteStore {
         repo: &str,
         selected: &MemoryOwner,
         filter: MemoryFilter<'_>,
-        count_unresolved: bool,
     ) -> StoreResult<MemoryList> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
@@ -355,50 +407,67 @@ impl SqliteStore {
             ));
         }
         let chain = ancestry.ancestors(selected)?;
-        let mut reading = MemoryList::empty();
-        let mut query = snapshot.prepare_cached(
-            "SELECT id,title,body,source,created_at,updated_at,retired_at FROM work_memories
+        read_memory(&snapshot, repo, &ancestry, chain, filter)
+    }
+}
+
+fn read_memory(
+    conn: &Connection,
+    repo: &str,
+    ancestry: &WorkAncestry<'_>,
+    chain: Vec<MemoryOwner>,
+    filter: MemoryFilter<'_>,
+) -> StoreResult<MemoryList> {
+    let mut reading = MemoryList::empty();
+    let mut query = conn.prepare_cached(
+        "SELECT id,title,body,source,created_at,updated_at,retired_at FROM work_memories
              WHERE repo=?1 AND owner_kind=?2 AND owner_id IS ?3 AND (?4 OR retired_at IS NULL)
              AND (?5 IS NULL OR instr(lower(title),lower(?5))>0 OR instr(lower(body),lower(?5))>0)",
-        )?;
-        for (depth, owner) in chain.into_iter().enumerate() {
-            let relation = if depth == 0 {
-                MemoryRelation::Local
-            } else if filter.local {
-                break;
-            } else {
-                MemoryRelation::Inherited
-            };
-            for stored in ancestry.source_owners(&owner)? {
-                let (kind, id) = owner_columns(&stored);
-                let rows = query.query_map(
-                    params![repo, kind, id, filter.retired, filter.text],
-                    |row| entry_from_row(row, owner.clone(), relation),
-                )?;
-                for entry in rows {
-                    reading.entries.push(entry?);
-                }
-            }
-        }
-        if count_unresolved {
-            let mut query = snapshot.prepare_cached(
-                "SELECT owner_kind,owner_id,COUNT(*) FROM work_memories WHERE repo=?1
-                 AND (?2 OR retired_at IS NULL) GROUP BY owner_kind,owner_id",
+    )?;
+    for (depth, owner) in chain.into_iter().enumerate() {
+        let relation = if depth == 0 {
+            MemoryRelation::Local
+        } else if filter.local {
+            break;
+        } else {
+            MemoryRelation::Inherited
+        };
+        for stored in ancestry.source_owners(&owner)? {
+            let (kind, id) = owner_columns(&stored);
+            let rows = query.query_map(
+                params![repo, kind, id, filter.retired, filter.text],
+                |row| entry_from_row(row, owner.clone(), relation),
             )?;
-            let mut owners = query.query(params![repo, filter.retired])?;
-            while let Some(row) = owners.next()? {
-                let owner = decode_owner(row.get(0)?, row.get(1)?)?;
-                if ancestry.resolve(&owner)?.is_none() {
-                    reading.unresolved += row.get::<_, i64>(2)? as usize;
-                    reading
-                        .waiting_for
-                        .push(WorkAncestry::unresolved_reason(&owner));
-                }
+            for entry in rows {
+                reading.entries.push(entry?);
             }
         }
-        sort_entries(&mut reading.entries);
-        Ok(reading)
     }
+    // Local owners are resolved by their indexed identity. Check links and
+    // retirement chains only for the rest, without loading their note bodies.
+    let mut query = conn.prepare_cached(
+        "SELECT m.owner_kind,m.owner_id,COUNT(*) FROM work_memories m WHERE m.repo=?1
+             AND (?2 OR m.retired_at IS NULL) AND (
+                (m.owner_kind='task' AND NOT EXISTS (
+                    SELECT 1 FROM tasks t CROSS JOIN repository_plans r ON r.id=t.repository_id
+                    WHERE t.id=m.owner_id AND r.repo=m.repo))
+                OR (m.owner_kind='wave' AND NOT EXISTS (
+                    SELECT 1 FROM waves w
+                    WHERE w.id=m.owner_id AND w.repo=m.repo AND w.retired_at IS NULL))
+             ) GROUP BY m.owner_kind,m.owner_id",
+    )?;
+    let mut owners = query.query(params![repo, filter.retired])?;
+    while let Some(row) = owners.next()? {
+        let owner = decode_owner(row.get(0)?, row.get(1)?)?;
+        if ancestry.resolve(&owner)?.is_none() {
+            reading.unresolved += row.get::<_, i64>(2)? as usize;
+            reading
+                .waiting_for
+                .push(WorkAncestry::unresolved_reason(&owner));
+        }
+    }
+    sort_entries(&mut reading.entries);
+    Ok(reading)
 }
 
 fn require_body(text: &MemoryText) -> StoreResult<()> {
@@ -441,6 +510,52 @@ mod tests {
                 description: String::new(),
             })
             .unwrap();
+    }
+
+    #[test]
+    fn managed_context_follows_a_session_bound_after_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("loopflow.db")).unwrap();
+        let repo = "/repository";
+        let task = TaskId::new();
+        create_task(&store, repo, &task);
+        let note = store
+            .add_memory(
+                repo,
+                &MemoryOwner::Task(task.clone()),
+                MemoryText {
+                    title: None,
+                    body: "Task instructions".into(),
+                },
+                "test",
+            )
+            .unwrap();
+        let session = "session_00000000000000000000000000000001";
+        store.test_session(session, &crate::session_record::new_artifact_key());
+        let captured = store.session(session).unwrap().unwrap();
+        let launch_owner = MemoryOwner::Repository;
+        let read = |session| {
+            store
+                .work_context(repo, &launch_owner, session)
+                .unwrap()
+                .notes
+        };
+        assert!(read(Some(session)).entries.is_empty());
+
+        store
+            .bind_session_prepared(
+                session,
+                captured.captured,
+                &task,
+                &captured.cwd,
+                &crate::sqlite::SessionCaller {
+                    agent: None,
+                    capture_key: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(read(Some(session)).entries[0].id, note);
+        assert!(read(None).entries.is_empty());
     }
 
     #[test]

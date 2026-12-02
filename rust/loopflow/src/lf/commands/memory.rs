@@ -444,14 +444,21 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
                 println!("{}", read_stream::selected_answer(&reading)?);
                 return Ok(());
             }
-            return print_list(reading.notes, |owner| {
+            print_list(reading.notes, |owner| {
                 let id = match owner {
                     MemoryOwner::Repository => return Ok("repository".into()),
                     MemoryOwner::Wave(id) => id.as_str(),
                     MemoryOwner::Task(id) => id.as_str(),
                 };
                 Ok(reading.owners[id].clone())
-            });
+            })?;
+            if let Some(plan) = &reading.plan {
+                super::tracker::print_plan(plan);
+            }
+            if let Some(error) = &reading.plan_error {
+                eprintln!("Repository plan status unavailable. {error}");
+            }
+            return Ok(());
         }
         MemoryCommand::Search {
             text,
@@ -548,7 +555,10 @@ fn print_list(reading: MemoryList, name: impl Fn(&MemoryOwner) -> Result<String>
         );
     }
     if reading.unresolved > 0 {
-        eprintln!("unresolved: {}", reading.unresolved);
+        eprintln!(
+            "Notes waiting for Work across this repository: {}.",
+            reading.unresolved
+        );
         for pending in reading.waiting_for {
             eprintln!("  {pending}");
         }

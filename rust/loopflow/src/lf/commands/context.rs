@@ -366,7 +366,8 @@ pub fn emit_block(
         return Ok(());
     }
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
-    let (output, block) = harness.hook_reply(event, &delivery, moment, &prefix)?;
+    let session = reporting.as_ref().map(|adapter| adapter.session.as_str());
+    let (output, block) = harness.hook_reply(event, &delivery, moment, &prefix, session)?;
     write_output(format!("{output}\n").as_bytes())?;
     // Printed first: a hook that dies between the two leaves a claim that
     // lapses, and a steer that arrives twice beats one that never arrives.
@@ -709,7 +710,7 @@ mod tests {
                 repository: None,
                 repo: repo.path().to_owned(),
                 home: home.path().to_owned(),
-                wave: None,
+                scope: None,
                 skill_file: Some(skill),
                 submitted_docs: None,
                 references: Vec::new(),
@@ -755,7 +756,8 @@ mod tests {
         assert!(load_delivery(None, &serde_json::json!({"session_id":"unbound"})).is_err());
         assert!(load_delivery(None, &serde_json::json!({})).is_err());
         // Resume refreshes only the chosen native conversation's binding.
-        contexts[0].wave = Some("resumed".into());
+        contexts[0].scope =
+            Some(loopflow_execution::context_block::ContextScope::AuthoredWave("resumed".into()));
         contexts[0].bind_codex_session("thread-0").unwrap();
         for index in [0, 1] {
             let restored = load_delivery(
@@ -825,7 +827,7 @@ mod tests {
             repository: None,
             repo: home.path().to_owned(),
             home: home.path().to_owned(),
-            wave: None,
+            scope: None,
             skill_file: None,
             submitted_docs: None,
             references: Vec::new(),
@@ -886,7 +888,7 @@ mod tests {
             repository: None,
             repo: home.path().to_owned(),
             home: home.path().to_owned(),
-            wave: None,
+            scope: None,
             skill_file: None,
             submitted_docs: None,
             references: Vec::new(),

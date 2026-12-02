@@ -763,6 +763,7 @@ $ lf memory list --task LOO-14
 mem_9a1c4f02  local      LOO-14      —                 Stripe webhook retries use the same idempotency key for 24h.
 mem_4d8b10e7  inherited  billing     Invoice rounding  Round line items to minor units before summing taxes.
 mem_2f0e6b11  inherited  repository  Test isolation    Run payment fixtures against the local mock port.
+Plan: Git origin.
 ```
 
 Read, search, update, promote, or retire entries using their full `mem_…` ID or
@@ -795,7 +796,9 @@ Memory inherits up the chain:
 `lf memory list` shows both local and inherited active entries, each labelled
 with its owning Work (`--local` shows only the selected node). At startup and
 after compaction, agents receive active memory along the same chain. When the
-notes outgrow the hook's 10,000-byte limit, the hook points to the context
+Wave address changes, later refreshes follow its ID to the new goal and the
+same notes, even if the old name is reused. When the notes outgrow the hook's
+10,000-byte limit, the hook points to the context
 manifest, which holds the full text and source for each entry
 ([Context budgets and assembly](config.md#context-budgets-and-assembly)).
 
@@ -810,8 +813,9 @@ non-ancestor returns an error.
 
 Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
 the same notes. Use `lf memory list --subscribe --json` to watch that list from
-a terminal or another client. The JSON reading includes owner names by ID and
-the repository's carrier status. [Loopflow Desktop](surfaces.md#loopflow-desktop)
+a terminal or another client. The text and JSON lists show the repository's
+carrier status. The JSON reading also includes owner names by ID.
+[Loopflow Desktop](surfaces.md#loopflow-desktop)
 
 ### How memory travels
 
@@ -838,12 +842,17 @@ Renaming the Wave keeps its memory attached.
   `(title, body)` revision so one edit's title never mixes with another's body.
   An edit arriving after a retirement still leaves the entry retired.
 - **Offline writes:** adding, editing, promoting, or retiring offline saves
-  locally and queues until the remote or hub answers again. Check
-  `lf repo tracker` for unsent entries and errors.
+  locally and queues until the remote or hub answers again. The periodic Git
+  exchange retries pending records even after the last active note retires.
+  Check `lf memory list` for unsent records and carrier errors. An unsent count
+  of zero means the carrier took all local changes for transport. A follower
+  applies them on its own exchange. After a failed exchange, the Memory panel
+  and Session context warn that local notes may be stale.
 - **Entries arriving before their Work:** if another Machine writes memory for a
   Wave or Task your local store does not have yet, the entry stays stored and
-  `lf memory list` reports `unresolved: <n>`. Once that Wave or Task arrives,
-  the entry surfaces under it automatically.
+  the Memory panel, `lf memory list`, and the Session context report how many
+  notes in the repository are waiting for their Work. Once that Wave or Task
+  arrives, the entry surfaces under it automatically.
 - **Where entries go:** memory travels through the repository's Git remote and
   configured hub and enters descendant agents' prompts. Earlier revisions can
   remain in Git ref history and on peer Machines; retiring an entry stops future

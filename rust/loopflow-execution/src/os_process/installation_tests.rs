@@ -67,7 +67,7 @@ fn running_provider_uses_updated_install_for_commands_hooks_and_graph() {
         repository: None,
         repo: repo.path().to_path_buf(),
         home: home.clone(),
-        wave: None,
+        scope: None,
         skill_file: None,
         submitted_docs: None,
         references: Vec::new(),

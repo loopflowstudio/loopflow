@@ -594,7 +594,7 @@ mod tests {
             capture_key: None,
             repository: None,
             repo,
-            wave: None,
+            scope: None,
             skill_file: None,
             submitted_docs: None,
             references: Vec::new(),

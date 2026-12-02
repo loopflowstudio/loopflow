@@ -45,7 +45,7 @@ pub fn source() -> String {
         .unwrap_or_else(|_| "cli".into())
 }
 
-/// Read using a launch's saved identity, without opening a store for writing.
+/// Read a prospective context selected by the context inspection command.
 pub fn for_context(cwd: &Path, task: Option<&str>, wave: Option<&str>) -> Result<MemoryList> {
     let Some(store) = crate::store::read_existing_registry()? else {
         return Ok(MemoryList::empty());
@@ -70,5 +70,5 @@ pub fn for_context(cwd: &Path, task: Option<&str>, wave: Option<&str>) -> Result
     } else {
         MemoryOwner::Repository
     };
-    Ok(store.sqlite.context_memory(&repo, &owner)?)
+    Ok(store.sqlite.list_memory(&repo, &owner, false, false)?)
 }

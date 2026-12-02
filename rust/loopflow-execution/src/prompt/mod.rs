@@ -538,31 +538,38 @@ fn gather_wave_docs(repo_root: &Path, wave: Option<&str>) -> Result<Vec<Document
             prefix.push('/');
         }
         prefix.push_str(segment);
-        let directory = repo_root.join(".lf/wave").join(&prefix);
-        let entries = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error.into()),
-        };
-        let mut paths = entries
-            .map(|entry| entry.map(|entry| entry.path()))
-            .collect::<Result<Vec<_>, _>>()?;
-        paths.sort();
-        for path in paths {
-            if !path.is_file() || path.extension().is_none_or(|extension| extension != "md") {
-                continue;
-            }
-            let name = path
-                .file_name()
-                .expect("document has a name")
-                .to_string_lossy();
-            if name == "MEMORY.md" {
-                continue;
-            }
-            let content = std::fs::read_to_string(&path)?;
+        docs.extend(gather_wave_directory(repo_root, &prefix)?);
+    }
+    Ok(docs)
+}
+
+pub(crate) fn gather_wave_directory(
+    repo_root: &Path,
+    address: &str,
+) -> Result<Vec<Document>, CoreError> {
+    let directory = repo_root.join(".lf/wave").join(address);
+    let entries = match std::fs::read_dir(&directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut paths = entries
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<Vec<_>, _>>()?;
+    paths.sort();
+    let mut docs = Vec::new();
+    for path in paths {
+        if !path.is_file() || path.extension().is_none_or(|extension| extension != "md") {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .expect("document has a name")
+            .to_string_lossy();
+        if name != "MEMORY.md" {
             docs.push(Document {
-                path: format!(".lf/wave/{prefix}/{name}"),
-                content,
+                path: format!(".lf/wave/{address}/{name}"),
+                content: fs::read_to_string(&path)?,
                 source: DocumentSource::Wave,
             });
         }

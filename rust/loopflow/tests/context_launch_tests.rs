@@ -507,6 +507,9 @@ fn terminal_context_refreshes_and_records_inline_and_referenced_memory() {
         "diff: false\ndiff_files: false\npaste: false\n",
     );
     repo.create_file(".lf/skills/probe.md", "Saved active skill.");
+    repo.create_file(".lf/wave/fixture/GOAL.md", "ORIGINAL_WAVE_GOAL");
+    repo.stage_all();
+    repo.commit("Add the Wave goal");
     let large = "UNCHANGED_LARGE_FILE".repeat(12_000);
     repo.create_file("scratch/large.md", &large);
     repo.create_file("scratch/small.md", "CURRENT_SCRATCH");
@@ -529,14 +532,19 @@ fn terminal_context_refreshes_and_records_inline_and_referenced_memory() {
         ),
     )
     .unwrap();
-    let memory = |args: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_lf"))
+    let local_lf = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
+        command
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", home.path())
             .env("LF_HOME", home.path().join("machine"))
             .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-            .current_dir(repo.path())
+            .current_dir(repo.path());
+        command
+    };
+    let memory = |args: &[&str]| {
+        let output = local_lf()
             .args(["memory"])
             .args(args)
             .arg("--json")
@@ -646,17 +654,17 @@ exit 23
             .unwrap();
     let identity = format!("This Session: {}\n", adapter.session);
     assert!(!instructions.contains(&adapter.session));
-    let invoke = |moment: &str| {
+    let invoke = |moment: &str, managed: bool| {
         let callback = callbacks
             .iter()
             .find(|callback| callback.ends_with(&format!(" {moment}")))
             .unwrap();
-        let mut child = Command::new("/bin/sh")
+        let mut command = Command::new("/bin/sh");
+        command
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", home.path())
             .env("LF_HOME", home.path().join("machine"))
-            .env("LF_PROVIDER_CONTEXT", &capability)
             .env("LF_CAPTURE_KEY", &capture_key)
             .env(
                 "LF_CONTEXT_DELIVERY",
@@ -666,9 +674,11 @@ exit 23
             .args(["-c", callback])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stderr(std::process::Stdio::piped());
+        if managed {
+            command.env("LF_PROVIDER_CONTEXT", &capability);
+        }
+        let mut child = command.spawn().unwrap();
         child
             .stdin
             .take()
@@ -689,10 +699,11 @@ exit 23
             .unwrap()
             .to_string()
     };
-    let first = invoke("start");
+    let first = invoke("start", true);
     assert!(first.starts_with(&identity), "{first}");
     assert!(first.contains("CURRENT_SCRATCH"));
     assert!(first.contains("CURRENT_WAVE_MEMORY"));
+    assert!(first.contains("ORIGINAL_WAVE_GOAL"));
     assert!(first.contains("Keep inherited direction"));
     assert!(!first.contains("Saved active skill.\n"));
     assert!(first.contains("UNCHANGED_LARGE_FILE"));
@@ -717,7 +728,7 @@ exit 23
     assert!(overflow.len() < 10_000);
     memory(&["edit", note_id, &overflow]);
     let edited = memory(&["show", note_id]);
-    let compact = invoke("compact");
+    let compact = invoke("compact", true);
     assert!(compact.starts_with(&identity), "{compact}");
     assert!(compact.contains("Read work memory in the complete context listing."));
     assert!(!compact.contains("&#36;native"));
@@ -755,6 +766,45 @@ exit 23
         .query_row("SELECT count(*) FROM agent_sessions", [], |row| row.get(0))
         .unwrap();
     assert_eq!(sessions, 1);
+
+    let renamed = local_lf()
+        .args(["wave", "rename", "fixture", "payments"])
+        .output()
+        .unwrap();
+    assert!(
+        renamed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&renamed.stderr)
+    );
+    memory(&["edit", note_id, "RENAMED_WAVE_MEMORY"]);
+    let compact = invoke("compact", false);
+    assert!(compact.contains("RENAMED_WAVE_MEMORY"), "{compact}");
+    assert!(compact.contains(".lf/wave/payments/GOAL.md"), "{compact}");
+    assert!(compact.contains("ORIGINAL_WAVE_GOAL"), "{compact}");
+
+    loopflow_execution::work::wave::bootstrap::ensure_wave(
+        &store,
+        &repo.path().canonicalize().unwrap().to_string_lossy(),
+        "fixture",
+    )
+    .unwrap();
+    repo.create_file(".lf/wave/fixture/GOAL.md", "REPLACEMENT_WAVE_GOAL");
+    memory(&["add", "--wave", "fixture", "REPLACEMENT_WAVE_MEMORY"]);
+    for managed in [false, true] {
+        let compact = invoke("compact", managed);
+        assert!(compact.contains("RENAMED_WAVE_MEMORY"), "{compact}");
+        assert!(compact.contains("ORIGINAL_WAVE_GOAL"), "{compact}");
+        assert!(!compact.contains("REPLACEMENT_WAVE"), "{compact}");
+    }
+    fs::remove_file(repo.path().join(".lf/wave/payments/GOAL.md")).unwrap();
+    let compact = invoke("compact", true);
+    assert!(
+        compact.contains("Wave goal unavailable in this checkout: .lf/wave/payments/GOAL.md"),
+        "{compact}"
+    );
+    assert!(compact.contains("RENAMED_WAVE_MEMORY"), "{compact}");
+    assert!(!compact.contains("REPLACEMENT_WAVE"), "{compact}");
+    assert!(compact.len() <= 10_000);
 }
 
 fn hook_context_receipts(capture: &Path) -> Vec<serde_json::Value> {

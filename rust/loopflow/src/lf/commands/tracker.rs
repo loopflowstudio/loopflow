@@ -326,7 +326,7 @@ async fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
 /// unsent records by name, why it did not take them, and what it brought
 /// that could not be written here; `Plan: this Machine.` for a repository
 /// with no remote.
-fn print_plan(plan: &PlanCarriers) {
+pub(super) fn print_plan(plan: &PlanCarriers) {
     match &plan.git {
         Some(git) => print_carrier(format!("Plan: Git {}", git.remote), &git.standing),
         None => println!("Plan: this Machine."),

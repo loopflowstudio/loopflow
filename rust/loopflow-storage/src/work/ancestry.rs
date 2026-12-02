@@ -12,6 +12,7 @@ pub(crate) struct WorkAncestry<'a> {
 }
 
 struct WaveRegistration {
+    name: String,
     retired: bool,
     destination: Option<WaveId>,
     parent: Option<WaveId>,
@@ -26,7 +27,7 @@ impl<'a> WorkAncestry<'a> {
         Ok(self
             .conn
             .prepare_cached(
-                "SELECT retired_at IS NOT NULL,retired_into,parent_wave_id
+                "SELECT retired_at IS NOT NULL,retired_into,parent_wave_id,name
              FROM waves WHERE id=?1 AND repo=?2",
             )?
             .query_row(params![id, self.repo], |row| {
@@ -34,9 +35,28 @@ impl<'a> WorkAncestry<'a> {
                     retired: row.get(0)?,
                     destination: row.get(1)?,
                     parent: row.get(2)?,
+                    name: row.get(3)?,
                 })
             })
             .optional()?)
+    }
+
+    pub(crate) fn wave_address(&self, id: &WaveId) -> StoreResult<Option<String>> {
+        let mut parts = Vec::new();
+        let mut seen = HashSet::new();
+        let mut current = id.clone();
+        while seen.insert(current.clone()) {
+            let Some(wave) = self.wave(&current)? else {
+                return Ok(None);
+            };
+            parts.push(wave.name);
+            let Some(parent) = wave.parent else {
+                parts.reverse();
+                return Ok(Some(parts.join("/")));
+            };
+            current = parent;
+        }
+        Ok(None)
     }
 
     pub(crate) fn resolve(&self, owner: &MemoryOwner) -> StoreResult<Option<MemoryOwner>> {

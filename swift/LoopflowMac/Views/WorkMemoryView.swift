@@ -150,8 +150,11 @@ struct WorkMemoryView: View {
             if let hub = value.plan?.hub, needsAttention(hub.standing) {
                 carrierStatus(hub.standing, name: "Hub \(hub.machine)")
             }
+            if value.plan?.git?.standing.error != nil || value.plan?.hub?.standing.error != nil {
+                Text("The last repository plan exchange failed. Local notes may be stale.")
+            }
             if value.unresolved > 0 {
-                DisclosureGroup("\(value.unresolved) notes waiting for their Work") {
+                DisclosureGroup("Notes waiting for Work across this repository: \(value.unresolved)") {
                     ForEach(value.waitingFor, id: \.self) { Text($0).textSelection(.enabled) }
                 }
             }

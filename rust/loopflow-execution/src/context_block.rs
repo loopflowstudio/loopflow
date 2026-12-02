@@ -8,13 +8,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use loopflow_storage::sqlite::work_memories::MemoryEntry;
+use loopflow_model::durable::MemoryOwner;
+use loopflow_storage::sqlite::work_memories::{MemoryList, WorkContext};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::error::CoreError;
 use crate::prompt::{
-    gather_checkout_documents, gather_work_memory, render_memory, render_reference,
+    gather_checkout_documents, gather_wave_directory, render_memory, render_reference,
     write_prompt_log, Document, DocumentSource,
 };
 
@@ -49,12 +50,20 @@ pub struct ContextDelivery {
     /// Durable identity and canonical main-checkout address captured at launch.
     pub repository: Option<(loopflow_model::durable::RepositoryId, PathBuf)>,
     pub repo: PathBuf,
-    pub wave: Option<String>,
+    pub scope: Option<ContextScope>,
     pub skill_file: Option<PathBuf>,
     pub references: Vec<PathBuf>,
     /// Sources already supplied in task text; absent in historical deliveries.
     pub submitted_docs: Option<Vec<PathBuf>>,
     pub home: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextScope {
+    Work(MemoryOwner),
+    /// An authored directory with no registered Work at launch.
+    AuthoredWave(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -103,25 +112,43 @@ impl ContextDelivery {
                 )
             })
             .transpose()?;
-        let repository = crate::store::read_existing_registry()
-            .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?
-            .map(|store| -> Result<_, CoreError> {
-                let root = crate::repository::discover(&repo)
-                    .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
-                Ok(store
+        let launch_work = || -> anyhow::Result<_> {
+            let Some(store) = crate::store::read_existing_registry()? else {
+                return Ok((None, None));
+            };
+            let root = crate::repository::discover(&repo)?;
+            let repository = store
+                .sqlite
+                .repository_id(&root.to_string())?
+                .map(|id| (id, root.as_path().to_path_buf()));
+            let mut owner = None;
+            if let Some(wave) = &components.wave {
+                let locator = crate::work::wave::discover(&repo, wave)?;
+                owner = store
                     .sqlite
-                    .repository_id(&root.to_string())
-                    .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?
-                    .map(|id| (id, root.as_path().to_path_buf())))
-            })
-            .transpose()?
-            .flatten();
+                    .get_wave_at(&locator)?
+                    .map(|wave| MemoryOwner::Wave(wave.id().clone()));
+            }
+            Ok((repository, owner))
+        };
+        let (repository, scope) = match launch_work() {
+            Ok((repository, owner)) => (
+                repository,
+                owner
+                    .map(ContextScope::Work)
+                    .or_else(|| components.wave.clone().map(ContextScope::AuthoredWave)),
+            ),
+            Err(error) => {
+                tracing::warn!(%error, "Work could not be captured at launch");
+                (None, None)
+            }
+        };
         Ok(Self {
             identity: None,
             capture_key: None,
             repository,
             repo: repo.clone(),
-            wave: components.wave.clone(),
+            scope,
             skill_file,
             references,
             submitted_docs: Some(
@@ -150,13 +177,27 @@ impl ContextDelivery {
             Some(task) => store.task(&task)?,
             None => None,
         };
+        let mut changed = false;
+        if self.scope.is_none() {
+            if let Some(bound) = store.session(session)? {
+                let owner = MemoryOwner::for_work(bound.task_id, bound.wave_id);
+                if owner != MemoryOwner::Repository {
+                    self.select(owner);
+                    changed = true;
+                }
+            }
+        }
         let identity = Some(SessionIdentity {
             session: session.to_owned(),
             task: task.map(|task| (task.identifier, task.title)),
         });
-        let changed = self.identity != identity;
+        changed |= self.identity != identity;
         self.identity = identity;
         Ok(changed)
+    }
+
+    pub fn select(&mut self, owner: MemoryOwner) {
+        self.scope = (owner != MemoryOwner::Repository).then_some(ContextScope::Work(owner));
     }
 
     /// Follow a moved checkout to where the store now places the repository;
@@ -203,13 +244,72 @@ impl ContextDelivery {
         moment: ContextMoment,
         prefix: &str,
     ) -> Result<ContextBlock, CoreError> {
-        let wave = self.wave.as_deref();
-        let mut documents = gather_checkout_documents(&self.repo, wave)?;
-        let task = self
-            .identity
-            .as_ref()
-            .and_then(|identity| identity.task.as_ref());
-        let memory = gather_work_memory(&self.repo, task.map(|(id, _)| id.as_str()), wave);
+        self.block_for_session(moment, prefix, None)
+    }
+
+    pub fn block_for_session(
+        &self,
+        moment: ContextMoment,
+        prefix: &str,
+        session: Option<&str>,
+    ) -> Result<ContextBlock, CoreError> {
+        let mut notices = Vec::new();
+        let work = self
+            .read_work(session)
+            .map_err(|error| {
+                tracing::warn!(%error, "work memory could not be read for context");
+                notices.push("Work memory and registered Wave goals are unavailable.".to_owned());
+            })
+            .ok();
+        let authored_wave = match (&self.scope, &work) {
+            (Some(ContextScope::AuthoredWave(address)), Some(work))
+                if work.owner == MemoryOwner::Repository =>
+            {
+                Some(address.as_str())
+            }
+            _ => None,
+        };
+        let mut documents = gather_checkout_documents(&self.repo, authored_wave)?;
+        let mut wave = authored_wave.map(str::to_owned);
+        let memory = work.map(|work| {
+            if work.work_missing {
+                notices
+                    .push("Bound Work is unavailable here. Showing repository memory.".to_owned());
+            }
+            if work.notes.unresolved > 0 {
+                notices.push(format!(
+                    "Notes waiting for Work across this repository: {}.",
+                    work.notes.unresolved
+                ));
+            }
+            if work.exchange_failed {
+                notices.push(
+                    "Repository-wide: the last plan exchange failed. Local notes may be stale."
+                        .to_owned(),
+                );
+            }
+            wave = work
+                .waves
+                .first()
+                .map(|(_, address)| address.clone())
+                .or(wave.take());
+            for (id, address) in work.waves.into_iter().rev() {
+                let goal = format!(".lf/wave/{address}/GOAL.md");
+                match self.wave_documents(&id, &address) {
+                    Ok(wave_docs) => {
+                        if !wave_docs.iter().any(|doc| doc.path == goal) {
+                            notices.push(format!("Wave goal unavailable in this checkout: {goal}"));
+                        }
+                        documents.extend(wave_docs);
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, %address, "Wave documents could not be read");
+                        notices.push(format!("Wave goal unavailable in this checkout: {goal}"));
+                    }
+                }
+            }
+            work.notes
+        });
         documents.retain(|doc| {
             let path = self.repo.join(&doc.path);
             let path = path.canonicalize().unwrap_or(path);
@@ -238,7 +338,52 @@ impl ContextDelivery {
             })
             .unwrap_or_default();
         let prefix = format!("{identity}{prefix}");
-        render_block(self, moment, documents, memory, &prefix)
+        render_block(
+            self,
+            moment,
+            documents,
+            Reading {
+                memory,
+                notices,
+                wave,
+            },
+            &prefix,
+        )
+    }
+
+    fn read_work(&self, session: Option<&str>) -> anyhow::Result<WorkContext> {
+        let selected = match &self.scope {
+            Some(ContextScope::Work(owner)) => owner,
+            _ => &MemoryOwner::Repository,
+        };
+        let Some(store) = crate::store::read_existing_registry()? else {
+            return Ok(WorkContext {
+                owner: selected.clone(),
+                notes: MemoryList::empty(),
+                waves: Vec::new(),
+                work_missing: *selected != MemoryOwner::Repository,
+                exchange_failed: false,
+            });
+        };
+        let repo = match &self.repository {
+            Some((_, path)) => path.to_string_lossy().into_owned(),
+            None => crate::repository::discover(&self.repo)?.to_string(),
+        };
+        Ok(store.sqlite.work_context(&repo, selected, session)?)
+    }
+
+    fn wave_documents(
+        &self,
+        id: &loopflow_model::id::WaveId,
+        address: &str,
+    ) -> anyhow::Result<Vec<Document>> {
+        if crate::work::wave::config::try_read_wave_config(&self.repo, address)?
+            .and_then(|config| config.id)
+            .is_some_and(|authored| &authored != id)
+        {
+            return Ok(Vec::new());
+        }
+        Ok(gather_wave_directory(&self.repo, address)?)
     }
 
     /// Each provider process receives its own saved launch context separately
@@ -370,13 +515,14 @@ struct ContextFile {
 pub struct ContextBlock {
     pub text: String,
     pub manifest_path: PathBuf,
-    pub(crate) memory: Option<ContextMemory>,
+    pub(crate) memory: ContextMemory,
 }
 
 #[derive(Debug, Serialize)]
 pub(crate) struct ContextMemory {
     delivery: MemoryDelivery,
-    entries: Vec<MemoryEntry>,
+    #[serde(flatten)]
+    notes: MemoryList,
 }
 
 #[derive(Debug, Serialize)]
@@ -384,6 +530,7 @@ pub(crate) struct ContextMemory {
 enum MemoryDelivery {
     Inline,
     Referenced,
+    Unavailable,
 }
 
 /// The plan a step builds from, where kickoff and design write it.
@@ -429,13 +576,25 @@ fn write_manifest(repo_root: &Path, manifest: &str) -> Result<PathBuf, CoreError
     Ok(path)
 }
 
+#[derive(Default)]
+struct Reading {
+    memory: Option<MemoryList>,
+    notices: Vec<String>,
+    wave: Option<String>,
+}
+
 fn render_block(
     delivery: &ContextDelivery,
     moment: ContextMoment,
     documents: Vec<Document>,
-    memory: Option<Vec<MemoryEntry>>,
+    reading: Reading,
     prefix: &str,
 ) -> Result<ContextBlock, CoreError> {
+    let Reading {
+        memory,
+        notices,
+        wave,
+    } = reading;
     let repo_root = &delivery.repo;
     let mut files = Vec::new();
     for doc in &documents {
@@ -481,12 +640,15 @@ fn render_block(
     // The manifest also carries the memory bodies that can exceed the hook budget.
     let listing = serde_json::json!({
         "scratch": repo_root.join("scratch"),
-        "wave": delivery.wave.as_ref().map(|wave| repo_root.join(".lf/wave").join(wave)),
+        "wave": wave.map(|wave| repo_root.join(".lf/wave").join(wave)),
         "files": files,
     });
     let inline_listing = serde_json::to_string_pretty(&listing).expect("listing serializes");
     let mut manifest = listing;
-    manifest["memory"] = serde_json::json!(&memory);
+    manifest["memory"] = serde_json::json!(memory.as_ref().map(|notes| &notes.entries));
+    manifest["memory_unresolved"] =
+        serde_json::json!(memory.as_ref().map(|notes| notes.unresolved));
+    manifest["notices"] = serde_json::json!(&notices);
     let manifest = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
     let manifest_path = write_manifest(repo_root, &manifest)?;
     // A repository-relative pointer leaves room for context even with long roots.
@@ -503,6 +665,9 @@ fn render_block(
             "Identity, steer notice and context pointer exceed the hook budget".into(),
         ));
     }
+    for notice in &notices {
+        append_whole(&mut text, &render_reference(&format!("{notice}\n")));
+    }
     // Reserve the saved skill before the listing or any file body. Neither is
     // ever cut; omitted sections remain readable through the manifest.
     if let Some(skill) = skill {
@@ -516,13 +681,15 @@ fn render_block(
             );
         }
     }
-    let memory = memory.map(|entries| {
-        let body_bytes: usize = entries
+    let memory = if let Some(notes) = memory {
+        let body_bytes: usize = notes
+            .entries
             .iter()
             .map(|entry| entry.body.len() + entry.title.as_ref().map_or(0, String::len))
             .sum();
         let inline = body_bytes <= HOOK_CONTEXT_BYTES - text.len() && {
-            let rendered = entries
+            let rendered = notes
+                .entries
                 .iter()
                 .map(|entry| {
                     let source = serde_json::to_string(&entry.id).expect("memory id serializes");
@@ -543,8 +710,13 @@ fn render_block(
             );
             MemoryDelivery::Referenced
         };
-        ContextMemory { delivery, entries }
-    });
+        ContextMemory { delivery, notes }
+    } else {
+        ContextMemory {
+            delivery: MemoryDelivery::Unavailable,
+            notes: MemoryList::empty(),
+        }
+    };
     append_whole(
         &mut text,
         &format!(
@@ -627,7 +799,7 @@ mod tests {
             capture_key: None,
             repository: None,
             repo: repo.canonicalize().unwrap(),
-            wave: None,
+            scope: None,
             skill_file: None,
             submitted_docs: None,
             references: Vec::new(),
@@ -967,7 +1139,7 @@ mod tests {
                     DocumentSource::Scratch,
                 ),
             ],
-            Some(Vec::new()),
+            super::Reading::default(),
             "",
         )
         .unwrap();

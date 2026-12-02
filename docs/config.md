@@ -379,7 +379,10 @@ What enters a launch:
 - Loopflow adds `LOOPFLOW.md` (the operating contract), `scratch/` Markdown,
   the active Wave's `GOAL.md` (plus ancestor Waves), and active
   [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
-  Waves → repository` in a refreshed block that survives compaction.
+  Waves → repository` in a refreshed block that survives compaction. The hook
+  follows the bound Work IDs and reads goals at their current Wave addresses
+  in the executing checkout. It tells the agent if a goal or the memory store
+  is unavailable and still includes the checkout's repository context.
 - When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
   The context manifest lists the complete entries with their IDs, owners and
   original sources. For a recorded launch, `hook-context-*.json` beside the

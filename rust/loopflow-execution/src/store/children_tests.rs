@@ -1,9 +1,9 @@
 use crate::process::attachment;
 use loopflow_model::durable::{ProjectId, RepositoryId, TaskId};
 use loopflow_model::id::WaveId;
+use loopflow_model::plan::WorkValue::{ProjectName, ProjectSummary};
 use loopflow_storage::migration_runner::migration_section_sql;
 use loopflow_storage::sqlite::SqliteStore;
-use loopflow_storage::work::edit::WorkValue::{ProjectName, ProjectSummary};
 use loopflow_storage::work::task::{NewTask, TaskUpdate};
 use rusqlite::params;
 
@@ -49,8 +49,9 @@ fn import_edits(
 fn task_identifier_repairs_all_generated_titles_from_a_replaced_editor_with_foreign_capture() {
     use crate::process::{AgentCaller, AGENT_CALLER_ENV};
     use crate::session::TitleSource;
+    use loopflow_model::plan::WorkValue;
     use loopflow_storage::sqlite::SessionCaller;
-    use loopflow_storage::work::edit::{WorkEdit, WorkValue};
+    use loopflow_storage::work::edit::WorkEdit;
 
     let ledger = crate::journal::TestLedgerGuard::new();
     let _ambient = crate::test_ambient::EnvGuard::new();
@@ -142,7 +143,8 @@ fn task_identifier_repairs_all_generated_titles_from_a_replaced_editor_with_fore
 #[test]
 fn task_labels_and_generated_names_follow_local_identity_and_linear_mapping() {
     use crate::session::{SessionFilter, TitleSource, WorkSource};
-    use loopflow_storage::work::edit::{WorkEdit, WorkValue};
+    use loopflow_model::plan::WorkValue;
+    use loopflow_storage::work::edit::WorkEdit;
     let home = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
     let task = store
@@ -375,7 +377,7 @@ fn task_checkout_reads_this_machines_checkout() {
 
 #[test]
 fn canonical_task_fields_survive_restart_and_reach_another_machine_through_the_hub() {
-    use loopflow_storage::work::edit::{Disposition, WorkValue};
+    use loopflow_model::plan::{Disposition, WorkValue};
 
     let source = tempfile::tempdir().unwrap();
     let target = tempfile::tempdir().unwrap();

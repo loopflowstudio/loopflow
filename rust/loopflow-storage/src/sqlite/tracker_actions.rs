@@ -8,10 +8,10 @@ use serde_json::Value;
 use super::SqliteStore;
 use crate::planning_sync::{ActionOwnerKind, PlanningBaseline, TrackerActionStatus, TrackerKind};
 use crate::rows::now_unix;
-use crate::work::edit::WorkValue;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{ProjectId, TaskId};
 use loopflow_model::id::WaveId;
+use loopflow_model::plan::WorkValue;
 
 #[derive(
     Debug,
@@ -613,7 +613,7 @@ fn state_baseline(conn: &Connection, owner: &ActionOwner) -> StoreResult<Option<
             |row| {
                 Ok(PlanningBaseline {
                     revision: row.get(0)?,
-                    value: Some(WorkValue::Disposition(crate::work::edit::Disposition {
+                    value: Some(WorkValue::Disposition(loopflow_model::plan::Disposition {
                         planning_state: row.get(1)?,
                         planning_completed: i64::from(row.get::<_, bool>(2)?),
                         planning_completed_at: row.get(3)?,
@@ -1260,8 +1260,8 @@ mod tests {
     use super::{ActionKind, ActionOwner, ActionPhase, Resolution};
     use crate::planning_sync::TrackerKind;
     use crate::sqlite::SqliteStore;
-    use crate::work::edit::WorkValue;
     use loopflow_model::durable::TaskId;
+    use loopflow_model::plan::WorkValue;
     use serde_json::json;
 
     fn store() -> (tempfile::TempDir, SqliteStore) {

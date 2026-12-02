@@ -5111,7 +5111,7 @@ mod tests {
                 promoted["body"]["selected"]
             );
             assert_eq!(
-                promoted["body"]["entries"][0]["owner"]["owner_kind"],
+                promoted["body"]["entries"][0]["owner"]["kind"],
                 "repository"
             );
 

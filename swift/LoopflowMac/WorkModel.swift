@@ -210,7 +210,7 @@ final class WorkModel {
 
     func workspaceKey(for reference: WorkReference?, repository requestedRepository: String) -> WorkWorkspaceKey {
         let repository = workspaceRepository ?? requestedRepository
-        guard let reference else { return WorkWorkspaceKey(repository: repository, kind: .repository, id: repository) }
+        guard let reference, reference.kind != .repository else { return WorkWorkspaceKey(repository: repository, kind: .repository, id: repository) }
         if reference.kind == .task {
             let task = task(id: reference.id)?.task
             let key = WorkWorkspaceKey(repository: repository, kind: .task, id: task?.runtime?.workId ?? task?.id ?? reference.id)
@@ -3219,6 +3219,8 @@ final class WorkModel {
 
     func waveId(for work: WorkReference) -> String? {
         switch work.kind {
+        case .repository:
+            nil
         case .wave:
             work.id
         case .project:
@@ -3255,7 +3257,7 @@ final class WorkModel {
         }
 
         switch selection.kind {
-        case .wave:
+        case .repository, .wave:
             break
         case .project:
             setSelection(.wave(id: waveId))
@@ -3323,6 +3325,8 @@ final class WorkModel {
             return WorkActivityScope(wave: nil, project: nil, task: nil)
         }
         switch selection.kind {
+        case .repository:
+            return WorkActivityScope(wave: nil, project: nil, task: nil)
         case .wave:
             let name: String
             if let wave = wave(id: selection.id)?.wave {

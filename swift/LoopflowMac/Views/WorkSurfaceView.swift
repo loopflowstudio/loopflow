@@ -68,7 +68,7 @@ struct WorkSurfaceView: View {
             }
         } else {
             switch model.selection?.kind {
-            case nil:
+            case nil, .repository:
                 ChooseWork()
             case .wave:
                 if let selection = model.selection { BacklogView(model: model, view: .wave(selection.id)) }

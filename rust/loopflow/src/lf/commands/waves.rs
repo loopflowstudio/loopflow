@@ -400,7 +400,7 @@ pub struct ProjectSummary {
     pub tracker_id: Option<String>,
     pub slug: String,
     pub name: String,
-    pub status: loopflow_storage::work::project::ProjectStatus,
+    pub status: loopflow_model::plan::ProjectStatus,
     /// Where the tracker shows the Project; `None` until a read sees it.
     #[serde(deserialize_with = "Option::deserialize")]
     pub url: Option<String>,
@@ -4143,10 +4143,7 @@ mod tests {
             panic!("Project plan unavailable");
         };
         assert_eq!(project.name, "First project");
-        assert_eq!(
-            project.status,
-            loopflow_storage::work::project::ProjectStatus::Started
-        );
+        assert_eq!(project.status, loopflow_model::plan::ProjectStatus::Started);
         // Invalid provider evidence cannot erase the owned plan.
         rusqlite::Connection::open(directory.path().join("registry.db"))
             .unwrap()
@@ -4159,10 +4156,7 @@ mod tests {
             panic!("saved Project plan unavailable");
         };
         assert_eq!(project.name, "First project");
-        assert_eq!(
-            project.status,
-            loopflow_storage::work::project::ProjectStatus::Started
-        );
+        assert_eq!(project.status, loopflow_model::plan::ProjectStatus::Started);
     }
 
     #[test]

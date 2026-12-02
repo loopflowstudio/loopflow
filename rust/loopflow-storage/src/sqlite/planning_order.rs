@@ -4,7 +4,7 @@
 
 use super::planning_write::{self, WriteOrigin};
 use super::tracker_actions::{self, ActionKind, ActionOwner};
-use crate::work::edit::WorkValue as Edit;
+use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::json;
 

@@ -785,7 +785,7 @@ pub(crate) fn convert_released_data(conn: &rusqlite::Connection, sql: &str) -> S
         )?;
         for row in query.query_map([], |row| row.get::<_, String>(0))? {
             for value in crate::work::edit::known_values(serde_json::from_str(&row?)?)? {
-                value.validate()?;
+                crate::work::edit::validate(&value)?;
             }
         }
         let mut query = conn.prepare("SELECT value_json,base_json,conflict_json FROM task_changes WHERE field!='deleted'
@@ -806,7 +806,7 @@ pub(crate) fn convert_released_data(conn: &rusqlite::Connection, sql: &str) -> S
                 }
             }
             for value in crate::work::edit::known_values(serde_json::Value::Array(values))? {
-                value.validate()?;
+                crate::work::edit::validate(&value)?;
             }
         }
     }
@@ -2352,7 +2352,7 @@ mod tests {
             expected[index] = serde_json::from_str(expected[index].as_str().unwrap()).unwrap();
         }
         assert_eq!(actual, expected);
-        conn.execute("INSERT INTO project_changes(id,project_id,value_json) VALUES('prose-proof','project-proof',?1)", [serde_json::to_string(&crate::work::edit::WorkValue::ProjectDescription(Some("Purpose".into()))).unwrap()]).unwrap();
+        conn.execute("INSERT INTO project_changes(id,project_id,value_json) VALUES('prose-proof','project-proof',?1)", [serde_json::to_string(&loopflow_model::plan::WorkValue::ProjectDescription(Some("Purpose".into()))).unwrap()]).unwrap();
         assert_eq!(
             conn.query_row(
                 "SELECT seq FROM project_changes WHERE id='prose-proof'",

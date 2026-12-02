@@ -793,7 +793,7 @@ impl LinearClient {
 
     async fn project_status_id(
         &self,
-        status: loopflow_storage::work::project::ProjectStatus,
+        status: loopflow_model::plan::ProjectStatus,
     ) -> LinearResult<String> {
         let team = self.require_team_id()?;
         self.project_statuses()
@@ -2016,7 +2016,7 @@ struct TeamCreatePayload {
 #[derive(Deserialize)]
 struct ProjectStatusNode {
     #[serde(rename = "type")]
-    type_: loopflow_storage::work::project::ProjectStatus,
+    type_: loopflow_model::plan::ProjectStatus,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2024,7 +2024,7 @@ struct ProjectStatusChoice {
     #[serde(deserialize_with = "loopflow_model::id::deserialize_uuid")]
     id: String,
     #[serde(rename = "type")]
-    type_: loopflow_storage::work::project::ProjectStatus,
+    type_: loopflow_model::plan::ProjectStatus,
     position: f64,
     #[serde(rename = "teamId")]
     team_id: Option<String>,
@@ -2611,7 +2611,7 @@ mod tests {
             let client = LinearClient::with_base_url("fixture".into(), Some(team.into()), base_url);
             assert_eq!(
                 client
-                    .project_status_id(loopflow_storage::work::project::ProjectStatus::Completed)
+                    .project_status_id(loopflow_model::plan::ProjectStatus::Completed)
                     .await
                     .unwrap(),
                 preferred
@@ -2636,7 +2636,7 @@ mod tests {
             let client =
                 LinearClient::with_base_url("fixture".into(), Some("selected".into()), base_url);
             let error = client
-                .project_status_id(loopflow_storage::work::project::ProjectStatus::Completed)
+                .project_status_id(loopflow_model::plan::ProjectStatus::Completed)
                 .await
                 .unwrap_err();
             assert!(error.to_string().contains("cursor"));

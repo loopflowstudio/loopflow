@@ -346,7 +346,7 @@ mod tests {
             id: ProjectId::for_wave(wave.id()),
 
             summary: String::new(),
-            status: loopflow_storage::work::project::ProjectStatus::Started,
+            status: loopflow_model::plan::ProjectStatus::Started,
             tracker_id: Some(LinearProjectId::new(planning_id).unwrap()),
             slug: slug.to_string(),
             name: slug.to_string(),
@@ -1267,7 +1267,7 @@ mod tests {
                 slug: "loopflow-api".to_string(),
                 name: "Loopflow API".to_string(),
                 summary: String::new(),
-                status: loopflow_storage::work::project::ProjectStatus::Started,
+                status: loopflow_model::plan::ProjectStatus::Started,
                 url: None,
                 team_ids: vec!["team-1".to_string()],
             },

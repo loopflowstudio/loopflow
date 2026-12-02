@@ -7,7 +7,7 @@ use clap::{Args, Subcommand};
 use loopflow_execution::ops::{memory, plan_carriers, planning_sync};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::SharedStore;
-use loopflow_model::durable::{MemoryId, MemoryOwner};
+use loopflow_model::durable::{MemoryId, RepositoryId, WorkRef};
 use loopflow_storage::sqlite::work_memories::MemoryEntry;
 use serde::{Deserialize, Serialize};
 
@@ -72,14 +72,15 @@ impl Target {
         store: &SharedStore,
         directory: &Path,
         repo: &str,
-    ) -> Result<MemoryOwner> {
+        repository: RepositoryId,
+    ) -> Result<WorkRef> {
         let (task, wave) = match self {
             Self::Ambient => (None, None),
-            Self::Repository => return Ok(MemoryOwner::Repository),
+            Self::Repository => return Ok(WorkRef::Repository(repository)),
             Self::Wave(wave) => (None, Some(wave.as_str())),
             Self::Task(task) => (Some(task.as_str()), None),
         };
-        memory::select_owner(store, directory, repo, task, wave).await
+        memory::select_owner(store, directory, repo, repository, task, wave).await
     }
 
     fn requires_store(&self) -> bool {
@@ -97,9 +98,9 @@ pub struct ListArgs {
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub(crate) struct MemoryReading {
-    /// The selected Work as it resolves here. Its own notes come first; the
-    /// rest are inherited from its ancestors.
-    selected: MemoryOwner,
+    /// The selected Work, or null before this checkout is registered.
+    /// Its own notes come first, followed by notes from its ancestors.
+    selected: Option<WorkRef>,
     /// Notes whose Wave or Task has not reached this Machine stay out until it does.
     pub(crate) entries: Vec<MemoryEntry>,
     /// The repository's Git and hub delivery status, if a store exists.
@@ -120,18 +121,25 @@ async fn list(
     repo: &str,
     args: ListArgs,
 ) -> Result<MemoryReading> {
-    let Some(store) = store else {
+    let registered = match store.as_ref() {
+        Some(store) => store.sqlite.repository_id(repo)?,
+        None => None,
+    };
+    let (Some(store), Some(repository)) = (store, registered) else {
         if args.target.requires_store() {
             bail!("No Work is registered in this checkout");
         }
         return Ok(MemoryReading {
-            selected: MemoryOwner::Repository,
+            selected: None,
             entries: Vec::new(),
             plan: None,
             plan_error: None,
         });
     };
-    let owner = args.target.resolve(&store, directory, repo).await?;
+    let owner = args
+        .target
+        .resolve(&store, directory, repo, repository)
+        .await?;
     let (selected, entries) = store
         .sqlite
         .list_memory(repo, &owner, args.local, args.retired)?;
@@ -140,7 +148,7 @@ async fn list(
         Err(error) => (None, Some(format!("{error:#}"))),
     };
     Ok(MemoryReading {
-        selected,
+        selected: Some(selected),
         entries,
         plan,
         plan_error,
@@ -220,8 +228,9 @@ async fn save(
             text,
             source,
         } => {
-            let owner = target.resolve(store, directory, repo).await?;
-            loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
+            let repository =
+                loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
+            let owner = target.resolve(store, directory, repo, repository).await?;
             sqlite.add_memory(repo, &owner, text, source)?
         }
         Change::Edit { id, text } => sqlite.edit_memory(repo, id, text)?,
@@ -229,7 +238,12 @@ async fn save(
         Change::Promote { id, target } => {
             let destination = match target {
                 Target::Ambient => None,
-                target => Some(target.resolve(store, directory, repo).await?),
+                target => {
+                    let repository = sqlite
+                        .repository_id(repo)?
+                        .context("No Work is registered in this checkout")?;
+                    Some(target.resolve(store, directory, repo, repository).await?)
+                }
             };
             sqlite.promote_memory(repo, id, destination.as_ref())?
         }
@@ -422,7 +436,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
                 println!("{}", read_stream::selected_answer(&reading)?);
                 return Ok(());
             }
-            print_list(&reading.entries, Some(&reading.selected));
+            print_list(&reading.entries, reading.selected.as_ref());
             return Ok(());
         }
         MemoryCommand::Search {
@@ -436,11 +450,15 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
                 let repo = loopflow_execution::repository::discover(directory)?.to_string();
                 plan_carriers::before_first_read(directory).await;
                 let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
-                let entries = if let Some(store) = &store {
+                let registered = match store.as_ref() {
+                    Some(store) => store.sqlite.repository_id(&repo)?,
+                    None => None,
+                };
+                let entries = if let (Some(store), Some(repository)) = (&store, registered) {
                     let owner = if target == Target::Ambient {
                         None
                     } else {
-                        Some(target.resolve(store, directory, &repo).await?)
+                        Some(target.resolve(store, directory, &repo, repository).await?)
                     };
                     store
                         .sqlite
@@ -486,7 +504,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
 
 /// One line per note; `lf memory show` prints the whole body. A scoped
 /// list marks each note local to the selected Work or inherited.
-fn print_list(entries: &[MemoryEntry], selected: Option<&MemoryOwner>) {
+fn print_list(entries: &[MemoryEntry], selected: Option<&WorkRef>) {
     for entry in entries {
         let relation = match selected {
             Some(selected) if *selected == entry.owner => "  local",

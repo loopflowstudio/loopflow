@@ -3,10 +3,9 @@
 //! transaction; this writer changes planning columns, stamps each field a
 //! save here changes, records which record changed last for carriers to send,
 //! and queues each value a local write changed for the tracker.
-use crate::work::edit::{
-    CommentContent, Disposition, StampedRecord, StampedValue, WorkEdit, WorkValue,
-};
+use crate::work::edit::{StampedRecord, StampedValue, WorkEdit};
 use crate::{StoreError, StoreResult};
+use loopflow_model::plan::{CommentContent, Disposition, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -168,7 +167,9 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                         }),
                     ])
         }),
-        "work_memories" => read_record(conn, "SELECT owner_kind,owner_id,body,source,created_at,retired_at FROM work_memories WHERE id=?1", id, |row| {
+        "work_memories" => read_record(conn, "SELECT m.owner_kind,
+            COALESCE(m.owner_id,(SELECT r.id FROM repository_plans r WHERE r.repo=m.repo AND r.selected=1)),
+            m.body,m.source,m.created_at,m.retired_at FROM work_memories m WHERE m.id=?1", id, |row| {
             let owner = super::work_memories::decode_owner(row.get(0)?, row.get(1)?)?;
             Ok(vec![
                 WorkValue::MemoryOwner(owner),
@@ -181,7 +182,7 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
         _ => Err(StoreError::InvalidData("unknown Work table".into())),
     }?;
     for value in &values {
-        value.validate()?;
+        crate::work::edit::validate(value)?;
     }
     Ok(values)
 }
@@ -212,7 +213,7 @@ fn write_record(
     let mut changes = Vec::new();
     for edit in edits {
         let edit = &edit.change;
-        edit.validate()?;
+        crate::work::edit::validate(edit)?;
         if before.contains(edit) {
             continue;
         }
@@ -650,11 +651,11 @@ mod tests {
     use super::{create, local};
     use crate::session::{LfSession, TitleSource};
     use crate::sqlite::{SessionCaller, SqliteStore};
-    use crate::work::edit::{Disposition, WorkValue as Edit};
     use crate::work::task::NewTask;
     use crate::work::wave::Wave;
     use loopflow_model::durable::{ProjectId, TaskId};
     use loopflow_model::id::WaveId;
+    use loopflow_model::plan::{Disposition, WorkValue as Edit};
 
     fn plan(store: &SqliteStore) -> TaskId {
         let wave = Wave::new(WaveId::new(), "planning".into(), "/repo".into());

@@ -100,7 +100,7 @@ async fn pm_read_linear_oauth_recovers() {
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow_storage::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(LinearProjectId::new("project-1").unwrap()),
         slug: "reliability".into(),
         name: "Reliability".into(),
@@ -153,7 +153,7 @@ async fn pm_read_linear_oauth_recovers() {
     assert_eq!(refreshed.tracker_id, project.tracker_id);
     assert_eq!(
         refreshed.status,
-        loopflow_storage::work::project::ProjectStatus::Started
+        loopflow_model::plan::ProjectStatus::Started
     );
 
     assert!(refreshed.tracker_synced_at > project.tracker_synced_at);

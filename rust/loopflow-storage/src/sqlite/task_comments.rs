@@ -1,7 +1,7 @@
 //! One saved Task thread and its tracker actions, with or without a tracker.
 
 use super::planning_write;
-use crate::work::edit::WorkValue as Edit;
+use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use crate::{StoreError, StoreResult};
@@ -130,7 +130,7 @@ fn write_comment(
             &comment.id,
             &[
                 Edit::CommentTask(task.to_string()),
-                Edit::CommentContent(crate::work::edit::CommentContent {
+                Edit::CommentContent(loopflow_model::plan::CommentContent {
                     body: comment.body.clone(),
                     author: comment.author.stored(),
                     created_at: comment.created_at.clone(),

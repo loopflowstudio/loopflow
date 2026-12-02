@@ -1520,7 +1520,7 @@ mod tests {
             &laptop.repo,
             &loopflow_storage::work::edit::WorkEdit::for_target(
                 wave.as_str(),
-                &[loopflow_storage::work::edit::WorkValue::WaveName(
+                &[loopflow_model::plan::WorkValue::WaveName(
                     "laptop-plan".into(),
                 )],
             ),

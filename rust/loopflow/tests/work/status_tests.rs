@@ -43,7 +43,7 @@ fn test_project(wave: &Wave, slug: &str, updated_at: OffsetDateTime) -> Project 
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow_execution::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(
             LinearProjectId::new(uuid::Uuid::new_v4().to_string()).expect("Linear Project id"),
         ),
@@ -181,7 +181,7 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow_execution::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(
             LinearProjectId::new("95159066-9098-4d0b-8903-01459dc7ec14")
                 .expect("current PM Project id"),

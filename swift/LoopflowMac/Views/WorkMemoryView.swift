@@ -219,7 +219,7 @@ struct WorkMemoryView: View {
                         Spacer()
                         Menu("Actions") {
                             Button("Edit") { draft = Draft(entry) }
-                            if entry.owner != .repository {
+                            if entry.owner.kind != .repository {
                                 Button("Promote to parent") {
                                     write(.memoryPromote(directory: directory, id: entry.id, target: .ambient),
                                           id: entry.id, verb: "promoted")

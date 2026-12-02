@@ -9,9 +9,10 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use super::planning_write;
 use super::SqliteStore;
 use crate::rows::now_unix;
-use crate::work::edit::{StampedRecord, WorkEdit, WorkValue};
+use crate::work::edit::{StampedRecord, WorkEdit};
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MachineId, TaskId};
+use loopflow_model::plan::WorkValue;
 
 /// The person's names for their Machines, which an ownership steer shows.
 pub type MachineNames = HashMap<MachineId, String>;
@@ -805,11 +806,12 @@ mod tests {
     use super::Carrier;
     use crate::sqlite::planning_write::{self, CLOCK_MS};
     use crate::sqlite::SqliteStore;
-    use crate::work::edit::{WorkEdit, WorkValue};
+    use crate::work::edit::WorkEdit;
     use crate::work::task::{NewTask, TaskUpdate};
     use crate::work::wave::Wave;
     use loopflow_model::durable::TaskId;
     use loopflow_model::id::WaveId;
+    use loopflow_model::plan::WorkValue;
 
     const REPO: &str = "/repo";
 

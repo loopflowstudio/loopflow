@@ -1,9 +1,9 @@
 use crate::planning_sync::PlanningChange;
-use crate::work::edit::WorkValue::{ProjectDescription, ProjectName, ProjectSummary};
 use crate::work::wave::Wave;
 use crate::StoreResult;
 use loopflow_model::durable::ProjectId;
 use loopflow_model::id::WaveId;
+use loopflow_model::plan::WorkValue::{ProjectDescription, ProjectName, ProjectSummary};
 
 use super::SqliteStore;
 

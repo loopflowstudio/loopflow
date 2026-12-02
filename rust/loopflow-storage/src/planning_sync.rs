@@ -9,7 +9,7 @@ use crate::sqlite::tracker_actions::{ActionKind, ActionPhase};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlanningChange {
     pub id: String,
-    pub value: crate::work::edit::WorkValue,
+    pub value: loopflow_model::plan::WorkValue,
     pub base: Option<PlanningBaseline>,
 }
 
@@ -17,7 +17,7 @@ pub struct PlanningChange {
 pub struct PlanningBaseline {
     pub revision: Option<String>,
     /// None retains an explicitly null membership claim; no baseline means omission.
-    pub value: Option<crate::work::edit::WorkValue>,
+    pub value: Option<loopflow_model::plan::WorkValue>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

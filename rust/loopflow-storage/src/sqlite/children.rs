@@ -2,7 +2,7 @@
 
 use super::planning_write;
 
-use crate::work::edit::WorkValue as Edit;
+use loopflow_model::plan::WorkValue as Edit;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -269,7 +269,7 @@ fn record_task_branch_in(
         tx,
         &crate::work::edit::WorkEdit::for_target(
             task.as_str(),
-            &[crate::work::edit::WorkValue::TaskBranch(Some(
+            &[loopflow_model::plan::WorkValue::TaskBranch(Some(
                 branch.into(),
             ))],
         ),
@@ -1715,7 +1715,7 @@ fn insert_task_row(conn: &Connection, task: &Task) -> StoreResult<()> {
                 Edit::TaskRank(task.rank),
                 Edit::TaskAssignee(task.assignee.clone()),
                 Edit::TaskDueDate(task.due_date.clone()),
-                Edit::Disposition(crate::work::edit::Disposition {
+                Edit::Disposition(loopflow_model::plan::Disposition {
                     planning_state: task.state.clone(),
                     planning_completed: i64::from(task.state.as_deref() == Some("completed")),
                     planning_completed_at: task.completed_at.clone(),
@@ -2559,7 +2559,7 @@ pub(crate) fn wave_project_in(conn: &Connection, wave: &WaveId) -> StoreResult<P
                 Edit::ProjectWave(wave.to_string()),
                 Edit::ProjectSlug(Some(name.clone())),
                 Edit::ProjectName(Some(name)),
-                Edit::ProjectStatus(crate::work::project::ProjectStatus::Started),
+                Edit::ProjectStatus(loopflow_model::plan::ProjectStatus::Started),
             ],
         ),
         planning_write::WriteOrigin::Local,
@@ -2939,9 +2939,9 @@ mod local_planning_tests {
 
     #[test]
     fn a_wave_is_made_with_one_project_and_its_tasks_are_in_it() {
-        use crate::work::project::ProjectStatus;
         use crate::work::task::NewTask;
         use crate::work::wave::Wave;
+        use loopflow_model::plan::ProjectStatus;
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let billing = Wave::new(WaveId::new(), "billing".into(), "/repo".into());

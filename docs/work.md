@@ -752,7 +752,7 @@ any unique prefix:
 lf memory show mem_4d8b                     # full text, owner, source, and timestamps
 lf memory search "idempotency"             # search notes across the repository
 lf memory edit mem_4d8b "Round each line item before summing taxes."
-lf memory promote mem_9a1c                  # Task -> Wave billing (keeps ID and original source)
+lf memory promote mem_9a1c                  # Task → Project billing (keeps ID and source)
 lf memory promote mem_9a1c --repository     # jump straight to an ancestor scope
 lf memory retire mem_9a1c                   # stop including in default reads and launches
 lf memory list --wave billing --local       # only entries owned directly by billing
@@ -771,7 +771,7 @@ Editing and promotion require active entries.
 `--repository`, the current checkout or Session owner, then the repository.
 
 Memory inherits up the chain:
-**Task → parent Tasks → Wave → parent Waves → repository**.
+**Task → parent Tasks → Project → Wave → parent Waves → repository**.
 `lf memory list` shows both local and inherited active entries, one line each,
 labelled with its owning Work (`--local` shows only the selected node). A
 multi-line note ends in `…`; `lf memory show <id>` prints the whole note. At startup and
@@ -793,7 +793,8 @@ Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
 the same notes. Use `lf memory list --subscribe --json` to watch that list from
 a terminal or another client. The JSON reading identifies `selected` and each
 entry's `owner` with a `WorkRef` (`{"kind": "repository" | "wave" | "project" | "task", "id": "…"}`),
-and carries the repository's hub carrier status. [Loopflow Desktop](surfaces.md#loopflow-desktop)
+and carries the repository's hub carrier status. An unregistered repository
+returns an empty list with `selected: null`. [Loopflow Desktop](surfaces.md#loopflow-desktop)
 
 ### How memory travels
 

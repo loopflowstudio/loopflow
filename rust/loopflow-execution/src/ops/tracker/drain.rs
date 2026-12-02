@@ -11,12 +11,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
+use loopflow_model::plan::WorkValue;
 use loopflow_storage::planning::rules::{self, Decision, LostReply, Observed};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, Resolution, TaskLink, TrackerAction,
 };
-use loopflow_storage::work::edit::WorkValue;
 
 use super::{message, value, values, Sent, Tracker, TrackerError};
 use crate::ops::{OpsError, OpsResult};
@@ -574,9 +574,9 @@ mod tests {
     use std::sync::Arc;
 
     use loopflow_model::durable::TaskId;
+    use loopflow_model::plan::WorkValue;
     use loopflow_storage::planning_sync::TrackerKind;
     use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
-    use loopflow_storage::work::edit::WorkValue;
     use serde_json::json;
 
     use super::{drain, queued, Bound, Pass, Scope};

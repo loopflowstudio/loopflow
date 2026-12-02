@@ -1,5 +1,5 @@
 use crate::test_linear_input::{InventoryFixture, IssueFixture, SeedLinearSqlite};
-use loopflow_execution::work::edit::WorkValue;
+use loopflow_model::plan::WorkValue;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
@@ -1230,7 +1230,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             slug: "product".into(),
             name: "Product".into(),
             summary: "".into(),
-            status: loopflow_execution::work::project::ProjectStatus::Started,
+            status: loopflow_model::plan::ProjectStatus::Started,
             url: None,
             team_ids: vec!["fixture-team".into()],
         };
@@ -3170,6 +3170,27 @@ fn fresh_clone_task_detail_and_show_find_remote_task() {
 }
 
 #[test]
+fn memory_list_leaves_a_fresh_repository_unregistered() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let reading = lf(repo.path(), home.path(), &["memory", "list", "--json"]);
+
+    assert_eq!(reading.get("selected"), Some(&Value::Null));
+    assert_eq!(reading["entries"], serde_json::json!([]));
+    assert!(!home.path().join("loopflow.db").exists());
+
+    let missing = command(
+        repo.path(),
+        home.path(),
+        &["memory", "list", "--wave", "billing", "--json"],
+    )
+    .output()
+    .unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("No Work is registered"));
+}
+
+#[test]
 fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
     let primary = TestRepo::new();
     let lab = tempfile::tempdir().unwrap();
@@ -3252,7 +3273,7 @@ fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
     );
     assert_eq!(notes, sibling_notes);
     assert_eq!(notes["entries"][0]["id"], saved["id"]);
-    assert_eq!(notes["entries"][0]["owner"]["owner_id"], wave_id);
+    assert_eq!(notes["entries"][0]["owner"]["id"], wave_id);
     assert_eq!(notes["entries"][0]["source"], "cli");
 
     let child = lf(
@@ -3482,7 +3503,7 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
     assert!(String::from_utf8_lossy(&refused.stderr).contains("is retired"));
     main(&["memory", "promote", note, "--json"]);
     let repository = main(&["memory", "show", note, "--json"]);
-    assert_eq!(repository["owner"]["owner_kind"], "repository");
+    assert_eq!(repository["owner"]["kind"], "repository");
     assert_eq!(repository["id"], first["id"]);
     assert_eq!(repository["source"], first["source"]);
 }

@@ -8,9 +8,10 @@ use super::children::ids_json;
 use super::tracker_actions::{read_action, COLUMNS, IN_REPO};
 use super::{planning_write, SqliteStore};
 use crate::planning_sync::{LostAnswer, TrackerActionStatus, TrackerActions};
-use crate::work::edit::{WorkEdit, WorkValue};
+use crate::work::edit::WorkEdit;
 use crate::StoreResult;
 use loopflow_model::durable::{ProjectId, TaskId};
+use loopflow_model::plan::WorkValue;
 
 // An action shows while queued or sent, and while conflicted: a value that
 // lost stays until it is answered (`answer_lost`, a later save, or the

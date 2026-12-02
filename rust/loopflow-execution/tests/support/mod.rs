@@ -650,7 +650,7 @@ fn register_task_fixture(
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(
             LinearProjectId::new(format!("project-{}", WaveId::new())).expect("project id"),
         ),

@@ -133,9 +133,8 @@ static PROCESS_STARTED_AT: OnceLock<i64> = OnceLock::new();
 static PROCESS_START: OnceLock<Instant> = OnceLock::new();
 static EFFECT_FREE_READ: AtomicBool = AtomicBool::new(false);
 
-/// A command that touches no store never becomes a Process: neither admission
-/// nor exit observation records it. The executable selects this before any
-/// command admission; environment cannot.
+/// Skip journal admission and its store preparation for a read that can
+/// run without it. The executable selects this before any command admission.
 pub fn mark_effect_free_read() {
     EFFECT_FREE_READ.store(true, Ordering::Relaxed);
 }

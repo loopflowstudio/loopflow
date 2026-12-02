@@ -474,16 +474,32 @@ mod tests {
     }
 
     #[test]
+    fn a_memory_reading_requires_selected_even_when_no_work_is_registered() {
+        let schema = describe();
+        let read = &operations(&schema)["memory.list"]["x-result"];
+        let validator = validator(&schema, read);
+        let mut reading = serde_json::json!({
+            "selected": null,
+            "entries": [],
+            "plan": null,
+            "plan_error": null,
+        });
+        assert!(validator.is_valid(&reading));
+        reading.as_object_mut().unwrap().remove("selected");
+        assert!(!validator.is_valid(&reading));
+    }
+
+    #[test]
     fn a_memory_entry_requires_its_nullable_fields_and_names_its_owner() {
-        use loopflow_model::durable::MemoryOwner;
+        use loopflow_model::durable::WorkRef;
         use loopflow_storage::sqlite::work_memories::MemoryEntry;
 
         let fixtures = fixtures();
         let entries = &fixtures["memory_reading"]["result"]["entries"];
         let read: Vec<MemoryEntry> = serde_json::from_value(entries.clone()).unwrap();
-        assert!(matches!(&read[0].owner, MemoryOwner::Task(_)));
+        assert!(matches!(&read[0].owner, WorkRef::Task(_)));
         assert_eq!(read[0].owner_name, "LOO-1");
-        assert_eq!(read[1].owner, MemoryOwner::Repository);
+        assert!(matches!(&read[1].owner, WorkRef::Repository(_)));
         assert_eq!(&serde_json::to_value(&read).unwrap(), entries);
         let mut incomplete = entries[0].clone();
         incomplete.as_object_mut().unwrap().remove("retired_at");

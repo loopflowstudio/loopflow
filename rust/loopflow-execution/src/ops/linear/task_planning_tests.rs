@@ -273,7 +273,7 @@ fn connecting_after_an_offline_rename_keeps_the_linear_projects_name() {
 
 #[test]
 fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
-    use loopflow_storage::work::edit::WorkValue;
+    use loopflow_model::plan::WorkValue;
 
     with_planning_task(|runtime, fixture, repo, task, _| {
         let mut item = fixture.retained_task(repo, "FIX-1").item;

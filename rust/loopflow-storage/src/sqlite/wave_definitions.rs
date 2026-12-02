@@ -2,11 +2,11 @@
 
 use super::repositories::RepositoryRegistration;
 use super::{planning_write, SqliteStore};
-use crate::work::edit::WorkValue as Edit;
 use crate::work::wave::{Wave, WaveLocator};
 use crate::StoreResult;
 use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WaveId;
+use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -123,10 +123,7 @@ fn wave_detail_preserves_graph_and_machine() {
     else {
         panic!("missing Project")
     };
-    assert_eq!(
-        project.status,
-        loopflow_execution::work::project::ProjectStatus::Started
-    );
+    assert_eq!(project.status, loopflow_model::plan::ProjectStatus::Started);
 
     let encoded = serde_json::to_string(&snapshot).unwrap();
     let decoded: WaveDetailSnapshot = serde_json::from_str(&encoded).unwrap();

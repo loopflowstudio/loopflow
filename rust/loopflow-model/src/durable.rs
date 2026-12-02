@@ -77,14 +77,6 @@ prefixed_uuid_id!(
     DurableDataError::InvalidId
 );
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(tag = "owner_kind", content = "owner_id", rename_all = "snake_case")]
-pub enum MemoryOwner {
-    Repository,
-    Wave(WaveId),
-    Task(TaskId),
-}
-
 impl TaskId {
     /// Linear UUIDs are also the creation UUID used by locally authored Tasks.
     pub fn from_issue(id: &str) -> Self {
@@ -99,16 +91,28 @@ impl TaskId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+/// The portable identity of a repository, Wave, Project or Task.
+#[serde(
+    tag = "kind",
+    content = "id",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum WorkRef {
+    Repository(RepositoryId),
     Wave(WaveId),
     Project(ProjectId),
     Task(TaskId),
 }
 
 impl WorkRef {
+    pub fn work_id(&self) -> WorkId {
+        WorkId(self.id().to_owned())
+    }
+
     pub fn kind(&self) -> &'static str {
         match self {
+            Self::Repository(_) => "repository",
             Self::Wave(_) => "wave",
             Self::Project(_) => "project",
             Self::Task(_) => "task",
@@ -117,9 +121,31 @@ impl WorkRef {
 
     pub fn id(&self) -> &str {
         match self {
+            Self::Repository(id) => id.as_str(),
             Self::Wave(id) => id.as_str(),
             Self::Project(id) => id.as_str(),
             Self::Task(id) => id.as_str(),
+        }
+    }
+}
+
+/// The bare spelling of a Work reference.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(transparent)]
+pub struct WorkId(String);
+
+impl TryFrom<WorkId> for WorkRef {
+    type Error = DurableDataError;
+
+    fn try_from(id: WorkId) -> Result<Self, Self::Error> {
+        let spelling = id.0.to_ascii_lowercase();
+        match spelling.split_once('_') {
+            Some(("repo", _)) => RepositoryId::parse(&spelling).map(Self::Repository),
+            Some(("proj", _)) => ProjectId::parse(&spelling).map(Self::Project),
+            Some(("task", _)) => TaskId::parse(&spelling).map(Self::Task),
+            _ => WaveId::parse(&spelling)
+                .map(Self::Wave)
+                .map_err(|_| DurableDataError::InvalidId(id.0)),
         }
     }
 }
@@ -422,7 +448,7 @@ impl std::fmt::Display for WorkStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProjectId, WaveId, WorkStatus};
+    use super::{ProjectId, RepositoryId, TaskId, WaveId, WorkId, WorkRef, WorkStatus};
 
     #[test]
     fn a_wave_project_is_made_as_its_wave_uuid_in_either_spelling() {
@@ -431,6 +457,26 @@ mod tests {
         assert!(project.made_as("6F9619FF-8B86-D011-B42D-00C04FC964FF"));
         assert!(project.made_as("6f9619ff8b86d011b42d00c04fc964ff"));
         assert!(!project.made_as("00000000-0000-0000-0000-000000000001"));
+    }
+
+    #[test]
+    fn a_bare_work_id_resolves_each_kind_without_accepting_locators() {
+        for work in [
+            WorkRef::Repository(RepositoryId::new()),
+            WorkRef::Wave(WaveId::new()),
+            WorkRef::Project(ProjectId::new()),
+            WorkRef::Task(TaskId::new()),
+        ] {
+            assert_eq!(WorkRef::try_from(work.work_id()).unwrap(), work);
+        }
+        for id in [
+            "repo_",
+            "task_11111111",
+            "billing",
+            "home_33333333333333333333333333333333",
+        ] {
+            assert!(WorkRef::try_from(WorkId(id.into())).is_err(), "{id}");
+        }
     }
 
     #[test]

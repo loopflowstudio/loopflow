@@ -1922,7 +1922,12 @@ fn run() -> anyhow::Result<()> {
     // Only a command that changes Work writes a journal trace, and a Graph
     // step always does.
     if !journal::take_graph_step() && !cli.command.as_ref().is_none_or(Commands::changes_work) {
-        journal::mark_read();
+        if matches!(&cli.command, Some(Commands::Memory { .. })) {
+            // A memory read uses the existing store and can answer without one.
+            journal::mark_effect_free_read();
+        } else {
+            journal::mark_read();
+        }
     }
     if cli.harness_callback() {
         journal::harness_issued();

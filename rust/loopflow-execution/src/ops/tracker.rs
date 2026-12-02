@@ -14,11 +14,11 @@ use crate::config::TrackerConfig;
 use crate::linear::LinearClient;
 use crate::store::Store;
 use loopflow_model::id::WaveId;
+use loopflow_model::plan::{Disposition, WorkValue};
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::{TrackerEvent, TrackerItem, TrackerProject};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{ActionKind, TrackerAction};
-use loopflow_storage::work::edit::{Disposition, WorkValue};
 use loopflow_storage::work::project::Project;
 
 use super::{OpsError, OpsResult};

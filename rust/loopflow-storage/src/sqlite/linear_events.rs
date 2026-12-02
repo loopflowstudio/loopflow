@@ -4,10 +4,10 @@ use super::tracker_actions::{self, ActionKind, Resolution, TrackerAction};
 use super::{self as sqlite, planning_write, SqliteStore};
 use crate::planning::{revision_nanos, ProjectInventory, TrackerItem, TrackerProject};
 use crate::planning_sync::TrackerKind;
-use crate::work::edit::{Disposition, WorkValue as Edit};
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::ProjectId;
 use loopflow_model::id::WaveId;
+use loopflow_model::plan::{Disposition, WorkValue as Edit};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Transaction};
 
 /// Accept a tracker Project as `wave`'s: the Wave's Project links it. A
@@ -1016,7 +1016,7 @@ mod tests {
     fn relinking_waits_for_a_sent_edit_then_retires_its_conflict() {
         use super::tracker_actions::{ActionOwner, ActionPhase, Resolution};
         use crate::planning_sync::TrackerKind::Linear;
-        use crate::work::edit::WorkValue;
+        use loopflow_model::plan::WorkValue;
 
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
@@ -1204,7 +1204,7 @@ mod tests {
             &tx,
             &crate::work::edit::WorkEdit::for_target(
                 a.as_str(),
-                &[crate::work::edit::WorkValue::TaskParent(Some(
+                &[loopflow_model::plan::WorkValue::TaskParent(Some(
                     c.to_string(),
                 ))],
             ),

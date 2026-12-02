@@ -146,7 +146,7 @@ impl SqliteStore {
     pub fn edit_project_fields(
         &self,
         project: &ProjectId,
-        values: &[crate::work::edit::WorkValue],
+        values: &[loopflow_model::plan::WorkValue],
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -316,7 +316,7 @@ pub fn task() -> (tempfile::TempDir, SqliteStore, Task, TaskPr) {
         id: project_id.clone(),
 
         summary: String::new(),
-        status: crate::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(LinearProjectId::new("999bdbdd-c045-41a6-8ffc-a97c4a40b0b3").unwrap()),
         slug: "probe".to_string(),
         name: "Probe".to_string(),

@@ -201,9 +201,10 @@ in its agent guide.
 
   Target resolution defaults to the current Task checkout or Session owner,
   then the repository (`--task`, `--wave`, or `--repository` override it).
-  `lf memory list --json` and `lf memory show --json` identify `selected` and
-  each entry's `owner` with a `WorkRef` (`{"kind": "repository" | "wave" | "project" | "task", "id": "…"}`),
-  matching `work` in `lf session list --json`. Entries sync across Machines
+  `lf memory list --json` identifies `selected` and each entry's `owner` with
+  a `WorkRef` (`{"kind": "repository" | "wave" | "project" | "task", "id": "…"}`).
+  `lf memory show --json` uses the same shape for `owner`, as does `work` in
+  `lf session list --json`. Entries sync across Machines
   through any configured hub on both trackerless and Linear/Asana repositories
   (run `lf task sync` to exchange now). See [Memory](work.md#memory).
 - **Deleting Tasks:** `lf task delete ISSUE` cancels unfinished placed work or

@@ -921,15 +921,15 @@ impl SqliteStore {
             .optional()?;
         let saved = parent.is_some();
         let edits = if saved {
-            vec![crate::work::edit::WorkValue::WaveParent(
+            vec![loopflow_model::plan::WorkValue::WaveParent(
                 parent
                     .flatten()
                     .or_else(|| wave.parent_wave_id().map(ToString::to_string)),
             )]
         } else {
             vec![
-                crate::work::edit::WorkValue::WaveName(wave.name().into()),
-                crate::work::edit::WorkValue::WaveParent(
+                loopflow_model::plan::WorkValue::WaveName(wave.name().into()),
+                loopflow_model::plan::WorkValue::WaveParent(
                     wave.parent_wave_id().map(ToString::to_string),
                 ),
             ]
@@ -1481,8 +1481,8 @@ impl SqliteStore {
                 &crate::work::edit::WorkEdit::for_target(
                     update.wave_id.as_str(),
                     &[
-                        crate::work::edit::WorkValue::WaveName(name.into()),
-                        crate::work::edit::WorkValue::WaveParent(parent.map(|p| p.to_string())),
+                        loopflow_model::plan::WorkValue::WaveName(name.into()),
+                        loopflow_model::plan::WorkValue::WaveParent(parent.map(|p| p.to_string())),
                     ],
                 ),
             )?;
@@ -1493,8 +1493,8 @@ impl SqliteStore {
                     &crate::work::edit::WorkEdit::for_target(
                         project.as_str(),
                         &[
-                            crate::work::edit::WorkValue::ProjectSlug(Some(name.into())),
-                            crate::work::edit::WorkValue::ProjectName(Some(name.into())),
+                            loopflow_model::plan::WorkValue::ProjectSlug(Some(name.into())),
+                            loopflow_model::plan::WorkValue::ProjectName(Some(name.into())),
                         ],
                     ),
                 )?;

@@ -95,7 +95,7 @@ pub(super) fn register_in(
     Ok(true)
 }
 
-pub(super) fn repository_id_in(conn: &Connection, repo: &str) -> StoreResult<Option<RepositoryId>> {
+pub(crate) fn repository_id_in(conn: &Connection, repo: &str) -> StoreResult<Option<RepositoryId>> {
     let id: Option<String> = conn
         .query_row(
             "SELECT id FROM repository_plans WHERE repo=?1 AND selected=1",

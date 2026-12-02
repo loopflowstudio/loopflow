@@ -8,3 +8,4 @@ pub mod id;
 
 pub mod comment;
 pub mod person;
+pub mod plan;

@@ -68,7 +68,7 @@ fn project(wave: &Wave) -> Project {
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow_execution::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(LinearProjectId::new("project-alpha").unwrap()),
         slug: "architecture".to_string(),
         name: "Architecture".to_string(),

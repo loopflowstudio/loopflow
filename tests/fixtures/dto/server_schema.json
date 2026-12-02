@@ -4527,10 +4527,10 @@
           "type": "string"
         },
         "owner": {
-          "$ref": "#/$defs/MemoryOwner"
+          "$ref": "#/$defs/WorkRef"
         },
         "owner_name": {
-          "description": "`repository`, the Wave's address or the Task's identifier.",
+          "description": "`repository`, Wave address, Project name, or Task identifier.",
           "type": "string"
         },
         "retired_at": {
@@ -4560,54 +4560,6 @@
       ],
       "type": "object"
     },
-    "MemoryOwner": {
-      "oneOf": [
-        {
-          "properties": {
-            "owner_kind": {
-              "const": "repository",
-              "type": "string"
-            }
-          },
-          "required": [
-            "owner_kind"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "owner_id": {
-              "$ref": "#/$defs/WaveId"
-            },
-            "owner_kind": {
-              "const": "wave",
-              "type": "string"
-            }
-          },
-          "required": [
-            "owner_kind",
-            "owner_id"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "owner_id": {
-              "type": "string"
-            },
-            "owner_kind": {
-              "const": "task",
-              "type": "string"
-            }
-          },
-          "required": [
-            "owner_kind",
-            "owner_id"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "MemoryReading": {
       "properties": {
         "entries": {
@@ -4636,8 +4588,15 @@
           ]
         },
         "selected": {
-          "$ref": "#/$defs/MemoryOwner",
-          "description": "The selected Work as it resolves here. Its own notes come first; the\nrest are inherited from its ancestors."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The selected Work, or null before this checkout is registered.\nIts own notes come first, followed by notes from its ancestors."
         }
       },
       "required": [
@@ -7619,8 +7578,8 @@
                 "created_at": 1794000000,
                 "id": "mem_11111111111111111111111111111111",
                 "owner": {
-                  "owner_id": "task_11111111111111111111111111111111",
-                  "owner_kind": "task"
+                  "id": "task_11111111111111111111111111111111",
+                  "kind": "task"
                 },
                 "owner_name": "LOO-1",
                 "retired_at": null,
@@ -7632,7 +7591,8 @@
                 "created_at": 1794000000,
                 "id": "mem_22222222222222222222222222222222",
                 "owner": {
-                  "owner_kind": "repository"
+                  "id": "repo_33333333333333333333333333333333",
+                  "kind": "repository"
                 },
                 "owner_name": "repository",
                 "retired_at": null,
@@ -7655,8 +7615,8 @@
             },
             "plan_error": null,
             "selected": {
-              "owner_id": "task_11111111111111111111111111111111",
-              "owner_kind": "task"
+              "id": "task_11111111111111111111111111111111",
+              "kind": "task"
             }
           }
         },
@@ -17290,8 +17250,27 @@
       "type": "object"
     },
     "WorkRef": {
+      "description": "The portable identity of a repository, Wave, Project or Task.",
       "oneOf": [
         {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "repository",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "properties": {
             "id": {
               "$ref": "#/$defs/WaveId"
@@ -17308,6 +17287,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "properties": {
             "id": {
               "type": "string"
@@ -17324,6 +17304,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "properties": {
             "id": {
               "type": "string"

@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::planning::StateHistory;
 use crate::sqlite::tracker_actions::{ActionKind, ActionPhase, Resolution, TrackerAction};
-use crate::work::edit::WorkValue;
+use loopflow_model::plan::WorkValue;
 
 /// The provider's current copy of an action's owner, in store words.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -274,8 +274,8 @@ mod tests {
     use crate::sqlite::tracker_actions::{
         ActionKind, ActionOwner, ActionPhase, Resolution, TrackerAction,
     };
-    use crate::work::edit::{Disposition, WorkValue};
     use loopflow_model::durable::TaskId;
+    use loopflow_model::plan::{Disposition, WorkValue};
     use serde_json::json;
 
     fn action(kind: ActionKind, phase: ActionPhase, value: serde_json::Value) -> TrackerAction {

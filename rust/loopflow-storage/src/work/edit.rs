@@ -1,5 +1,6 @@
 //! Shared Work values. Execution, Workflow positions, paths and controls are absent.
 use crate::{StoreError, StoreResult};
+use loopflow_model::plan::WorkValue;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -34,7 +35,9 @@ impl WorkEdit {
                 .to_string(),
             _ => unreachable!("Work tables are exhaustive"),
         };
-        edit.change.canonicalize()?;
+        edit.change
+            .canonicalize()
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
         Ok(edit)
     }
 
@@ -93,135 +96,23 @@ pub fn known_values(values: Value) -> StoreResult<Vec<WorkValue>> {
     Ok(known_fields(values)?)
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Disposition {
-    pub planning_state: Option<String>,
-    pub planning_completed: i64,
-    pub planning_completed_at: Option<String>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CommentContent {
-    pub body: String,
-    pub author: loopflow_model::comment::TaskCommentAuthor,
-    pub created_at: Option<String>,
-}
-
-macro_rules! work_values {
-    ($(($variant:ident, $field:literal, $value:ty)),* $(,)?) => {
-        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-        #[serde(tag = "field", content = "value")]
-        pub enum WorkValue {
-            $(#[serde(rename = $field)] $variant($value),)*
+pub(crate) fn validate(value: &WorkValue) -> StoreResult<()> {
+    match value {
+        WorkValue::MemoryText(text) if text.trim().is_empty() => {
+            return Err(StoreError::InvalidData("memory body is empty".into()))
         }
-        impl WorkValue {
-            fn knows_field(name: &str) -> bool {
-                matches!(name, $($field)|*)
-            }
-
-            /// The typed variant is also its portable conflict key.
-            pub fn field(&self) -> &'static str {
-                match self { $(Self::$variant(_) => $field,)* }
-            }
-            pub fn value(&self) -> StoreResult<Value> {
-                Ok(match self { $(Self::$variant(v) => serde_json::to_value(v)?,)* })
-            }
-
+        WorkValue::Disposition(v) if !matches!(v.planning_completed, 0 | 1) => {
+            return Err(StoreError::InvalidData("invalid completion value".into()))
         }
+        _ => {}
     }
-}
-work_values! {
-    (WaveName, "wave_name", String),
-    (WaveParent, "wave_parent", Option<String>),
-    // Captured only once a Wave is removed, so live Waves exchange as before.
-    (WaveRetired, "wave_retired", Option<i64>),
-    (MemoryOwner, "memory_owner", loopflow_model::durable::MemoryOwner),
-    // A note is its text; its first line reads as the heading.
-    (MemoryText, "memory_text", String),
-    (MemoryRetiredAt, "memory_retired_at", Option<i64>),
-    (MemorySource, "memory_source", String),
-    (MemoryCreatedAt, "memory_created_at", i64),
-    (ProjectWave, "project_wave", String),
-    (ProjectLinearId, "project_linear_id", Option<String>),
-    (ProjectSlug, "project_slug", Option<String>),
-    (ProjectName, "project_name", Option<String>),
-    (ProjectSummary, "project_summary", String),
-    (ProjectDescription, "project_description", Option<String>),
-    (ProjectStatus, "project_status", crate::work::project::ProjectStatus),
-    (ProjectRank, "project_rank", u32),
-    (ProjectInitiatives, "project_initiatives", Vec<String>),
-    (ProjectTeams, "project_teams", Vec<String>),
-    (TaskProject, "task_project", Option<String>),
-    // The Task this one was filed from.
-    (TaskParent, "task_parent", Option<String>),
-    (TaskLinearId, "task_linear_id", Option<String>),
-    (TaskIdentifier, "task_identifier", String),
-    (TaskTitle, "task_title", Option<String>),
-    (TaskDescription, "task_description", Option<String>),
-    (TaskRank, "task_rank", u32),
-    (TaskAssignee, "task_assignee", Option<String>),
-    (TaskDueDate, "task_due_date", Option<String>),
-    (TaskDeletedAt, "task_deleted_at", Option<i64>),
-    (TaskUrl, "task_url", Option<String>),
-    (TaskBranch, "task_branch", Option<String>),
-    (TaskTeam, "task_team", Option<String>),
-    (CommentTask, "comment_task", String),
-    (Disposition, "disposition", Disposition),
-    (CommentContent, "comment_content", CommentContent),
-}
-
-impl WorkValue {
-    fn canonicalize(&mut self) -> StoreResult<()> {
-        use loopflow_model::id::{canonical_prefixed, canonical_task_identifier, canonical_uuid};
-        match self {
-            Self::WaveParent(v)
-            | Self::ProjectLinearId(v)
-            | Self::TaskLinearId(v)
-            | Self::TaskAssignee(v)
-            | Self::TaskTeam(v) => {
-                if let Some(v) = v {
-                    *v = canonical_uuid(v);
-                }
-            }
-            Self::TaskProject(Some(v)) => *v = canonical_prefixed(v, "proj_"),
-            Self::ProjectWave(v) => *v = canonical_uuid(v),
-            Self::CommentTask(v) | Self::TaskParent(Some(v)) => *v = canonical_prefixed(v, "task_"),
-            Self::TaskIdentifier(v) => *v = canonical_task_identifier(v),
-            Self::ProjectInitiatives(values) | Self::ProjectTeams(values) => {
-                let mut seen = std::collections::BTreeMap::new();
-                for value in values {
-                    let canonical = canonical_uuid(value);
-                    if let Some(original) = seen.insert(canonical.clone(), value.clone()) {
-                        if original != *value {
-                            return Err(StoreError::InvalidData(format!(
-                                "canonical identity collision: membership: {original} / {value}"
-                            )));
-                        }
-                    }
-                    *value = canonical;
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    pub fn validate(&self) -> StoreResult<()> {
-        match self {
-            Self::MemoryText(text) if text.trim().is_empty() => {
-                return Err(StoreError::InvalidData("memory body is empty".into()))
-            }
-            Self::Disposition(v) if !matches!(v.planning_completed, 0 | 1) => {
-                return Err(StoreError::InvalidData("invalid completion value".into()))
-            }
-            _ => {}
-        }
-        Ok(())
-    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{StampedRecord, WorkValue};
+    use super::StampedRecord;
+    use loopflow_model::plan::WorkValue;
 
     #[test]
     fn malformed_known_fields_fail_the_record() {

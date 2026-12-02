@@ -622,7 +622,7 @@ fn append_in(
                     conn,
                     &crate::work::edit::WorkEdit::for_target(
                         task.as_str(),
-                        &[crate::work::edit::WorkValue::TaskAssignee(None)],
+                        &[loopflow_model::plan::WorkValue::TaskAssignee(None)],
                     ),
                 )
                 .map(|_| ())?;
@@ -1138,7 +1138,7 @@ impl SqliteStore {
                 &tx,
                 &crate::work::edit::WorkEdit::for_target(
                     task.as_str(),
-                    &[crate::work::edit::WorkValue::TaskAssignee(
+                    &[loopflow_model::plan::WorkValue::TaskAssignee(
                         assignee.map(str::to_owned),
                     )],
                 ),

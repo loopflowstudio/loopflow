@@ -324,7 +324,7 @@ fn fixture(
         summary: String::new(),
         slug: "project".into(),
         name: "Project".into(),
-        status: loopflow_storage::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         description: String::new(),
         tracker_synced_at: Some(now.unix_timestamp()),
 

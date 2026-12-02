@@ -910,7 +910,7 @@ mod tests {
             id: ProjectId::for_wave(wave.id()),
 
             summary: String::new(),
-            status: loopflow_storage::work::project::ProjectStatus::Started,
+            status: loopflow_model::plan::ProjectStatus::Started,
             tracker_id: Some(LinearProjectId::new("999bdbdd-c045-41a6-8ffc-a97c4a40b0b3").unwrap()),
             slug: "developer-efficiency".to_string(),
             name: "Developer Efficiency".to_string(),
@@ -2261,7 +2261,7 @@ mod tests {
         let mut observed = task_planning_snapshot(&wave, &project, &task)
             .snapshot
             .project;
-        observed.status = loopflow_storage::work::project::ProjectStatus::Completed;
+        observed.status = loopflow_model::plan::ProjectStatus::Completed;
         loopflow_storage::sqlite::linear_events::accept_linear_project_in(
             &store.sqlite,
             wave.id(),

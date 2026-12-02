@@ -19,12 +19,12 @@ use crate::ops::OpsResult;
 use crate::store::Store;
 use loopflow_model::durable::{ProjectId, TaskId};
 use loopflow_model::id::WaveId;
+use loopflow_model::plan::WorkValue;
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::{StateHistory, TrackerProject};
 use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, TaskLink, TrackerAction,
 };
-use loopflow_storage::work::edit::WorkValue;
 use loopflow_storage::work::project::Project;
 
 impl LinearClient {
@@ -920,7 +920,7 @@ mod tests {
 
     #[tokio::test]
     async fn project_updates_read_content_only_to_replace_observed_prose() {
-        use loopflow_storage::work::edit::WorkValue;
+        use loopflow_model::plan::WorkValue;
         let id = uuid::Uuid::new_v4().to_string();
         let (base, _) = test_server::spawn(vec![reply(json!({"project": {
             "id": id, "name": "Plan", "status": {"type": "started"}, "description": null,

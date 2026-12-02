@@ -6,3 +6,5 @@
    observed? No Linux Machine in use is known to have such a volume.
 2. Count first-parent landings by the Rust files they touch (taken). Manabot
    counted 44 with this rule and 2 with the PR-title filter at `08818c02`.
+3. Ship before `lf wt prune --builds` sees nested targets (taken; follow-up
+   Task), or hold this branch until it does?

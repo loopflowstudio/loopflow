@@ -76,6 +76,24 @@ reuse compiler results from sccache.
 
 Pass 3 complete in `4bf285ade7`. `cochange.py`, its README, and its tests use `rust_landings` and `landings`. All 18 tests passed, and the new keys report the same 68 Loopflow and 44 Manabot landings in the original samples.
 
+## Review targets
+
+All met as of the review at `79d3857a95` plus the docs fix below. The
+refreshed review (`scratch/concept-review.html`) found no mismatch in the
+seeding, status or co-change concepts this Task owns.
+
+- Docs fix taken in realign (review finding 2): `scripts/testing.md` now says
+  `lf wt prune --builds` lists only a root `target` and a nested seeded target
+  is removed by hand. Finding 1's Task deletes that clause again.
+
+## Review questions for ship-review
+
+- Ship now with pruning as a follow-up Task (taken, recommended by review), or
+  hold until `lf wt prune --builds` sees `managym/target`. Holding was passed
+  over: pruning is Rust in shipped `lf` and a separate outcome; Manabot
+  worktrees can `rm -rf managym/target` meanwhile.
+- Linux check closes as "cold start observed, reflink not run" (questions.md 1).
+
 ## Deferred findings
 
 - `lf wt prune --builds` does not see nested Cargo targets
@@ -86,7 +104,8 @@ Pass 3 complete in `4bf285ade7`. `cochange.py`, its README, and its tests use `r
   `prune_builds` finds Cargo targets the way the seeder does (tracked
   `Cargo.lock` → sibling `target`, root when none) and keeps the fixed list
   for non-Cargo directories. Rust in shipped `lf` with a release behind it.
-  Porting the seeder into `lf` was passed over as much larger.
+  Porting the seeder into `lf` was passed over as much larger. No Task filed
+  yet; ship-review files it.
 
 - Sparse-checkout guard in `_seed_target` (`target.parent` missing → 
   `FileNotFoundError`). Neither repository sets `core.sparseCheckout`; the

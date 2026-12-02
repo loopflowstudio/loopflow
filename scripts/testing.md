@@ -388,8 +388,9 @@ CPU-seconds in a fresh test build.
 
 To build a new worktree cold, remove its seeded target (`rm -rf target`, or
 `rm -rf managym/target` for a nested workspace) before the first build. A target
-that already exists is never replaced. `lf wt prune --builds` counts a seeded
-target at full size, so it reports more space freed than the disk gains back.
+that already exists is never replaced. `lf wt prune --builds` lists only a root
+`target`, counted at full size, so it reports more space freed than the disk gains
+back; remove a nested seeded target by hand.
 
 The installer builds and checks the pin, then writes `build.rustc-wrapper` and
 `SCCACHE_*` entries in the personal Cargo configuration (`~/.cargo/config.toml`,

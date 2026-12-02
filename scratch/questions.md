@@ -12,8 +12,8 @@
 - Claude's step file is `$LF_HOME/steps/<agent process>` (`LF_STEP_LINE`
   in the provider's env), not the capture directory the plan named: the
   server knows the agent process, not the capture key. Removed when the
-  conversation leaves the open list; a server restart can leave a dead
-  conversation's file behind.
+  conversation leaves the open list (pass 4 sweeps the directory, so a
+  restart no longer leaves files behind).
 - The person's `statusLine` is read once at launch (local project → project →
   user settings) and embedded in lf's; editing it mid-conversation shows after
   the next launch. Passed over: an `lf` subcommand rereading settings every
@@ -31,3 +31,7 @@
 - `server::wake::tests::holder_input_racing…` fails under `cargo test` threads
   beside the other two `check_antigravity_wake` cases (same `feedface…` holder
   Place); passes alone and under nextest. Already on main; not filed.
+- A finished run's Claude status bar shows the run's outcome until the next
+  run starts. Passed over: clear the step file at settle.
+- Pi's log also gets the run-end line, repeating the settle message's
+  outcome once. Passed over: send the run end to Claude's gauge only.

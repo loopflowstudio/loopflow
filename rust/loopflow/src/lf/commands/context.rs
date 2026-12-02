@@ -24,6 +24,13 @@ struct ContextReport {
     wave: Option<String>,
     task: Option<String>,
     context: ContextBudgetReport,
+    memory: Vec<MemoryContext>,
+}
+
+#[derive(Debug, Serialize)]
+struct MemoryContext {
+    id: String,
+    text: String,
 }
 
 pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
@@ -70,6 +77,7 @@ pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
     let docs = gather_documents(&GatherSpec {
         repo_root: repo.clone(),
         wave: wave.clone(),
+        task: task.clone(),
         ..Default::default()
     })?;
     let report = ContextReport {
@@ -77,6 +85,14 @@ pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
         wave,
         task,
         context: measure_context(&docs, budgets),
+        memory: docs
+            .into_iter()
+            .filter(|doc| doc.source == loopflow_execution::prompt::DocumentSource::WorkMemory)
+            .map(|doc| MemoryContext {
+                id: doc.path,
+                text: doc.content,
+            })
+            .collect(),
     };
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -251,7 +267,7 @@ pub fn explain_task_checkout(
 /// Chats and work launches report turn boundaries to the Machine server.
 /// Every launch reads its own news from the
 /// store, in this process: the Session's unread steers and what changed on its
-/// Tasks. The context block comes from checkout files.
+/// Tasks. The context block comes from checkout files and work memory.
 /// `harness` names the provider whose hook this is; it reads the callback and
 /// shapes the reply. A hook that names none sends Claude's shape.
 pub fn emit_block(

@@ -78,7 +78,7 @@ beside the decision it informs, with source paths. Keep considered direction
 and constraints from the brief; the plan describes the work and gives its
 reader no orders.
 
-In a Wave, derive "Done when" from its `GOAL.md` and check its `MEMORY.md`
+In a Wave, derive "Done when" from its `GOAL.md` and read `lf memory list`
 for decisions already made.
 
 ## Principles

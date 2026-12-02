@@ -500,7 +500,7 @@ fn codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_rep
 }
 
 #[test]
-fn terminal_context_refreshes_without_replacing_instructions_or_losing_failed_sessions() {
+fn terminal_context_refreshes_and_lists_inline_and_referenced_memory() {
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/config.yaml",
@@ -511,7 +511,6 @@ fn terminal_context_refreshes_without_replacing_instructions_or_losing_failed_se
     repo.create_file("scratch/large.md", &large);
     repo.create_file("scratch/small.md", "CURRENT_SCRATCH");
     let harness = "claude";
-    repo.create_file(".lf/wave/fixture/MEMORY.md", "CURRENT_WAVE_MEMORY");
     let home = tempfile::tempdir().unwrap();
     let _server = loopflow_test_support::MachineServer::start(
         env!("CARGO_BIN_EXE_lf"),
@@ -530,6 +529,29 @@ fn terminal_context_refreshes_without_replacing_instructions_or_losing_failed_se
         ),
     )
     .unwrap();
+    let memory = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_lf"))
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", home.path())
+            .env("LF_HOME", home.path().join("machine"))
+            .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
+            .current_dir(repo.path())
+            .args(["memory"])
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let inherited = memory(&["add", "--repository", "Keep inherited direction"]);
+    let note = memory(&["add", "--wave", "fixture", "CURRENT_WAVE_MEMORY"]);
+    let note_id = note["id"].as_str().unwrap();
     let bin = home.path().join("bin");
     fs::create_dir(&bin).unwrap();
     let provider = bin.join(harness);
@@ -653,25 +675,46 @@ exit 23
             .unwrap()
             .to_string()
     };
+    // The complete listing the block points at carries every note in full.
+    let manifest = |text: &str| -> serde_json::Value {
+        let start = text.find(".lf/prompts/").unwrap();
+        let end = start + text[start..].find('"').unwrap();
+        serde_json::from_slice(&fs::read(repo.path().join(&text[start..end])).unwrap()).unwrap()
+    };
     let first = invoke("start");
     assert!(first.starts_with(&identity), "{first}");
     assert!(first.contains("CURRENT_SCRATCH"));
-    assert!(first.contains("CURRENT_WAVE_MEMORY"));
+    assert!(first.contains("Memory (Wave fixture, source cli)\n\nCURRENT_WAVE_MEMORY"));
+    assert!(first.contains("Keep inherited direction"));
     assert!(!first.contains("Saved active skill.\n"));
     assert!(first.contains("UNCHANGED_LARGE_FILE"));
     assert!(first.contains("source=\"scratch/large.md\" excerpt=\"start\""));
     assert!(!first.contains(&large));
+    assert!(first.len() <= 10_000);
+    let entries = manifest(&first)["memory"].clone();
+    assert_eq!(entries.as_array().unwrap().len(), 2);
+    assert_eq!(entries[0]["id"], note["id"]);
+    assert_eq!(entries[0]["owner_name"], "fixture");
+    assert_eq!(entries[1]["id"], inherited["id"]);
     repo.create_file("scratch/small.md", "FRESH_SCRATCH");
-    repo.create_file(".lf/wave/fixture/MEMORY.md", "FRESH_WAVE_MEMORY");
+    let overflow = "雪 $native ".repeat(760);
+    assert!(overflow.len() < 10_000);
+    memory(&["edit", note_id, &overflow]);
+    let edited = memory(&["show", note_id]);
     let compact = invoke("compact");
     assert!(compact.starts_with(&identity), "{compact}");
-    assert!(compact.contains("FRESH_WAVE_MEMORY"));
+    assert!(compact.contains("Read work memory in the complete context listing."));
+    assert!(!compact.contains("&#36;native"));
+    assert!(!compact.contains("Keep inherited direction"));
     assert!(!compact.contains("CURRENT_WAVE_MEMORY"));
     assert!(compact.contains("FRESH_SCRATCH"));
     assert!(!compact.contains("CURRENT_SCRATCH"));
     assert!(compact.contains("Saved active skill."));
     assert!(!compact.contains("Find the bug."));
     assert!(compact.len() <= 10_000);
+    let listed = manifest(&compact)["memory"][0].clone();
+    assert_eq!(listed, edited);
+    assert_eq!(listed["body"], overflow);
     assert_eq!(
         fs::read_to_string(repo.path().join("scratch/large.md")).unwrap(),
         large

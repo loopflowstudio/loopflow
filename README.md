@@ -18,8 +18,8 @@ to use `lf`, so you can just ask it: *"Split the auth cleanup into Tasks and run
 them with lf."* [What the skill teaches](https://github.com/loopflowstudio/loopflow/blob/main/skills/loopflow/README.md).
 
 Run Tasks in parallel, each in its own worktree and branch. Nothing is hosted:
-conversations stay on your machine, and only the plan travels, through a Git
-ref by default or two-way with Linear or Asana.
+conversations stay on your machine, and only the plan and work memory travel,
+through a Git ref by default or two-way with Linear or Asana.
 
 **1. A Task is a conversation with a workflow behind it.**
 
@@ -83,7 +83,7 @@ the box and are templates you can customize (`lf graph customize feature`).
 Extend built-in or repository Skills with `extends: lf:<name>` or `extends: <name>` instead of forking them.
 
 **3. Organize Tasks into Waves.** A Wave is an area of work with its own goal
-(`GOAL.md`), memory (`MEMORY.md`) and plan, and its own setup for every Task in
+(`GOAL.md`), memory (`lf memory`) and plan, and its own setup for every Task in
 it: the Graph, the agent, and the machine where it runs. Your repository is the
 Wave for Tasks without one.
 
@@ -122,6 +122,7 @@ lf resume                                  # return to this checkout's conversat
 | Run Tasks on your own machine over SSH | `lf --machine mini -b task run <ID>` |
 | Rent a machine from Daytona, Modal, RunPod, or AWS for one Task | `lf task run <ID> --rent <template>` |
 | Share plans in Git with no tracker, or two-way with Linear or Asana | `lf repo tracker` |
+| Record lessons on a repository, Wave, or Task and sync across Machines | `lf memory add "…"` |
 | Cut a release from version bump to tag and GitHub Release | `lf repo release run <version>` |
 | Sign any Machine in to Codex, GitHub, or Linear, approved in your browser | `lf machine login codex mini` |
 
@@ -142,7 +143,7 @@ lf resume                                  # return to this checkout's conversat
 - `scratch/` for temporary working notes (cleared on submit/land); `.lf/` once
   you add custom Skills, Graphs, or Waves.
 - Your native provider logins. Nothing is hosted: conversations stay local, and
-  only planning state syncs.
+  only planning state and work memory sync.
 
 Uninstall with `rm ~/.local/bin/lf && rm -rf ~/.lf`, then remove any worktrees
 with `git worktree remove`.

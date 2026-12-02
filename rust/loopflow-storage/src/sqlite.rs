@@ -71,6 +71,7 @@ pub mod task_work;
 pub mod tracker_actions;
 pub mod wave_definitions;
 mod wave_lifecycle;
+pub mod work_memories;
 
 pub use children::ClosedTaskPage;
 pub use graph_inventory::{entry_of, AgentLimitRecovery, GraphExecutionFacts, UnrunGraph};

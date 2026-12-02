@@ -91,8 +91,8 @@ the approach, with source paths; skip casual nods and navigation chatter.
 Merge duplicates, drop notes inherited from a stacked parent and cut what a
 fresh read could recover.
 
-When the Wave's memory is this step's to write, curate it as
-`lf help wave-session` describes.
+When this step maintains Work memory, read the owning Task or Wave's
+`lf memory list` and update entries by ID. See `lf help wave-session` for curation.
 
 Edit the plan directly. Finish briefly with what changed, what remains and
 any decision needed. If everything already agrees, say so.

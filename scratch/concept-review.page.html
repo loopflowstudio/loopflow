@@ -1,22 +1,22 @@
 <h1>LOO-1142 concept review: warm starts for a new worktree</h1>
 
 <p>
-  <strong>Area taken:</strong> a checkout's Cargo build directory, from
-  <code>git worktree add</code> through the first <code>cargo build</code> to the day the
-  directory is deleted: which <code>target/</code> is seeded, what
-  <code>build_cache.py status</code> says, and who else in the repository needs to know where
-  that directory is. Plus the Task's two riders, the co-change report and the Linux check.
-  <strong>Use it serves:</strong> one Mac with about 60 Loopflow and 95 Manabot sibling worktrees
-  (Loopflow's workspace at the root, Manabot's in <code>managym/</code>), and rented Linux
-  containers. Reviewed with the whole branch built, at <code>6f8435856c</code>.
+  <strong>Area taken:</strong> a checkout's Cargo build directory over its whole life: which
+  <code>target/</code> the post-checkout hook seeds on <code>git worktree add</code>, what
+  <code>build_cache.py status</code> says about it, and what deletes it. Plus the Task's two
+  riders, the co-change report and the Linux check.
+  <strong>Use it serves:</strong> one Mac holding about 60 Loopflow and 95 Manabot sibling
+  worktrees (Loopflow's workspace at the root, Manabot's in <code>managym/</code>), and rented
+  Linux containers. Reviewed with the whole branch built, at <code>79d3857a95</code> against
+  <code>1621a0ac9e</code>. The plan has no review targets.
 </p>
 
 <p>
-  The earlier page's five findings are all built: root <code>target</code> only as a fallback
-  (<code>5f7ea4ba2d</code>), the PR-title filter deleted (<code>a4ff14eabe</code>), no
-  sparse-checkout guard, one Linux rental run and recorded, three tests. The seeding rule is
-  right and small. What is left is outside the seeder: the same fact, "where this checkout's
-  Cargo build lives", is still answered a second way by the command that deletes builds.
+  <strong>Built and committed since the last page:</strong> the Linux sentence in
+  <code>scripts/testing.md</code> and the <code>rust_landings</code> / <code>landings</code>
+  rename (<code>4bf285ade7</code>). Both earlier "fix here" findings are closed.
+  <strong>Still open:</strong> one mismatch that needs its own Task, one sentence of docs this
+  branch made untrue, and two questions.
 </p>
 
 <h2>Do the concepts line up?</h2>
@@ -28,145 +28,117 @@
   <tbody>
     <tr>
       <td>My Cargo workspace and the <code>target/</code> it builds into</td>
-      <td><code>_targets(root)</code> in <code>build_cache.py</code>: beside each tracked <code>Cargo.lock</code>, else root</td>
+      <td><code>_targets(root)</code>: the <code>target</code> beside each tracked <code>Cargo.lock</code>, else the root's</td>
       <td>yes</td>
-      <td>Loopflow tracks one lockfile, Manabot one. The rule yields exactly one target in each.</td>
-    </tr>
-    <tr>
-      <td>The same directory, when I free disk with <code>lf wt prune --builds</code></td>
-      <td><code>build_cleanup::ROOTS</code>: the literal <code>"target"</code> at the checkout root</td>
-      <td><strong>no</strong></td>
-      <td>One idea, two rules. Manabot's builds are seeded by the first and invisible to the second. Finding 1.</td>
+      <td>Each repository tracks one lockfile (<code>Cargo.lock</code>, <code>managym/Cargo.lock</code>); the rule yields one target in each.</td>
     </tr>
     <tr>
       <td>A new worktree starts warm from a built sibling</td>
       <td><code>seed_target</code> → <code>_seed_target(root, relative)</code></td>
-      <td>yes on macOS</td>
-      <td>On Linux the clone has never succeeded anywhere it has been run. Finding 2.</td>
+      <td>yes</td>
+      <td>On macOS. On Linux the docs now say what happens: no clone, <code>seed     none</code>, sccache carries the build.</td>
     </tr>
     <tr>
-      <td>Where the warmth came from (the <code>seed</code> line)</td>
-      <td><code>&lt;target&gt;/.loopflow-seed</code>, <code>seed_record(root)</code>, one <code>seed</code> object in <code>status --json</code></td>
+      <td>Where the warmth came from</td>
+      <td><code>&lt;target&gt;/.loopflow-seed</code>, <code>seed_record</code>, one <code>seed</code> object in <code>status --json</code>, one <code>seed</code> line</td>
       <td>yes</td>
       <td>One record per checkout is true for both repositories.</td>
     </tr>
     <tr>
       <td>Which target that was</td>
-      <td><code>"target"</code> written into the file, then replaced on every read by where the file was found</td>
-      <td>yes, twice</td>
-      <td>Kept on purpose: Manabot's benchmark compares the file with <code>status --json</code> for equality. Note A.</td>
+      <td><code>"target"</code> written to the file, replaced on every read by where the file was found</td>
+      <td>yes, stored twice</td>
+      <td>Deliberate: Manabot's benchmark requires the file to equal <code>status --json</code>'s <code>seed</code>. Note A.</td>
     </tr>
     <tr>
-      <td>"No seed" on a fresh checkout</td>
-      <td><code>seed     none</code></td>
-      <td>partly</td>
-      <td>Same words for "no built sibling", "sibling was building" and "this disk cannot clone". Only the last is permanent, and it is every Linux rental. Finding 2.</td>
+      <td>The same directory, when I free disk with <code>lf wt prune --builds</code></td>
+      <td><code>build_cleanup::ROOTS</code>: the literal <code>"target"</code> at the checkout root</td>
+      <td><strong>no</strong></td>
+      <td>One idea, two rules. Manabot's builds are made by the first and invisible to the second. Finding 1.</td>
     </tr>
     <tr>
-      <td>How many changes landed that touched Rust</td>
-      <td><code>cochange.py</code> output keys <code>rust_prs</code> and <code>prs</code></td>
-      <td>no</td>
-      <td>The count is now first-parent landings; in Manabot most are merge commits with no PR. The name says something the number no longer is. Finding 3.</td>
+      <td>What the docs tell me pruning does to a seeded target</td>
+      <td><code>scripts/testing.md</code>: "counts a seeded target at full size"</td>
+      <td><strong>no</strong></td>
+      <td>The sentence before it now names <code>managym/target</code>, which pruning never lists. Finding 2.</td>
+    </tr>
+    <tr>
+      <td>How many landed changes touched Rust</td>
+      <td><code>cochange.py --path</code>, keys <code>rust_landings</code> and <code>landings</code></td>
+      <td>yes</td>
+      <td>Renamed on this branch.</td>
     </tr>
   </tbody>
 </table>
 
 <h2>The biggest mismatch: two answers to "where is this checkout's build"</h2>
 
-<p>
-  This branch teaches the seeder to find <code>managym/target</code>. The cleanup command still
-  looks only at the root:
-</p>
-
-<lf-file path="rust/loopflow-execution/src/git/build_cleanup.rs" lines="23-30"></lf-file>
+<p>The seeder asks Git; the cleanup command reads a fixed list.</p>
 
 <lf-diff path="scripts/build_cache.py" lines="165-171">
   <lf-note line="171">The seeder's rule. Nothing in <code>lf</code> reads it.</lf-note>
 </lf-diff>
 
+<lf-file path="rust/loopflow-execution/src/git/build_cleanup.rs" lines="23-30"></lf-file>
+
+<lf-file path="rust/loopflow-execution/src/git/build_cleanup.rs" lines="260-261"></lf-file>
+
 <p>
   On this Machine today: 10 of Manabot's 95 worktrees have a <code>managym/target</code>, none
-  has a root <code>target</code>, and the one measured (<code>manabot.ready</code>) is 5.6 GiB.
-  Read from the code, not run: <code>lf wt prune --builds</code> checks only the six paths above, so it lists none of them. Before this branch that
-  was a quiet gap. After it, every new Manabot worktree gets a build directory on creation, so
-  the directories the cleanup cannot see are the ones Loopflow itself now makes.
+  has a root <code>target</code>. Read from the code, not run:
+  <code>lf wt prune --builds</code> joins each worktree with those six paths and nothing else,
+  so it offers none of them. Before this branch that was a quiet gap. After it, every new
+  Manabot worktree is given a build directory on creation, so the directories pruning cannot
+  see are ones Loopflow's own hook makes.
 </p>
 
 <lf-component name="before-after">
   <slot name="before">
-    <p><strong>As it stands.</strong> The hook asks Git for tracked <code>Cargo.lock</code>
-    files. <code>lf wt prune --builds</code> checks six fixed paths, two of them Loopflow's own
+    <p><strong>As it stands.</strong> Seeding and <code>status</code> follow the tracked
+    <code>Cargo.lock</code>. Pruning checks six fixed paths, two of them Loopflow's own
     (<code>swift/.build</code>, <code>website/node_modules</code>). In Manabot the seeded
-    build is never offered for removal.</p>
+    build is reclaimed by hand: <code>rm -rf managym/target</code>.</p>
   </slot>
   <slot name="after">
-    <p><strong>Recommended, as its own Task.</strong> <code>prune_builds</code> finds Cargo
+    <p><strong>Proposed, as its own Task.</strong> <code>prune_builds</code> finds Cargo
     targets the way the seeder does (<code>git ls-files Cargo.lock '*/Cargo.lock'</code>, the
-    <code>target</code> beside each, root when none is tracked) and keeps the fixed list only
-    for the non-Cargo directories. A person then has one sentence to learn: "the build beside
-    your <code>Cargo.lock</code>", true for seeding, <code>status</code> and pruning.</p>
+    <code>target</code> beside each, root when none is tracked) and keeps the fixed list for
+    the non-Cargo directories. One sentence to learn, "the build beside your
+    <code>Cargo.lock</code>", true for seeding, <code>status</code> and pruning.</p>
   </slot>
 </lf-component>
 
 <p>
-  Passed over: porting the seeder into <code>lf</code> so one Rust function owns the rule. It is
-  the truer end state, and a much larger change than this Task; the hook must also run in
-  checkouts older than any installed <code>lf</code>. Two copies of a three-line rule with a
-  shared test fixture shape is the smaller step.
+  Passed over: moving the seeder into <code>lf</code> so one Rust function owns the rule. It
+  is the truer end state and a much larger change; the hook also has to run in checkouts older
+  than any installed <code>lf</code>. Two copies of a three-line rule is the smaller step.
 </p>
 
 <h2>Findings</h2>
 
 <lf-component name="decision" id="f1" title="1. lf wt prune --builds does not see nested Cargo targets" recommendation="File Task">
   <p>
-    Shown above. It is Rust in the shipped <code>lf</code>, with its own tests and a release
-    behind it, so it does not belong in this script-and-docs change. Until it lands, Manabot's
-    disk is reclaimed by hand (<code>rm -rf managym/target</code>).
+    Shown above. It is Rust in the shipped <code>lf</code> with a release behind it, so it is
+    a separate outcome from this script-and-docs change. No Task is filed for it yet.
   </p>
   <button data-lf='{"kind":"task.create","title":"lf wt prune --builds finds Cargo targets beside tracked Cargo.lock files"}'>File the Task</button>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Say what Linux does today; the reflink clone there is unrun code" recommendation="Fix here">
+<lf-component name="decision" id="f2" title="2. testing.md implies pruning covers the nested target" recommendation="Fix here">
   <p>
-    The rental run showed the real Linux experience: overlay storage,
-    <code>cp --reflink=always</code> refuses, <code>seed     none</code>, and the sibling's
-    first build still took 1m 11s against 2m 26s because sccache answered 256 of 257 Rust units.
-    On Linux the warm start comes from sccache, not from the seed.
+    This branch added <code>rm -rf managym/target</code> to the cold-build sentence. The next
+    sentence says <code>lf wt prune --builds</code> "counts a seeded target at full size",
+    which is true only of a root <code>target</code>. Until finding 1 lands, say so in the
+    same sentence: pruning lists root <code>target</code> only; a nested one is removed by
+    hand. One clause, deleted again by finding 1's Task.
   </p>
-  <p>
-    <code>scripts/testing.md</code> says "New worktrees start warm. The installed hook finds…"
-    with no word about this. One sentence there closes it: on a filesystem without
-    copy-on-write clones (every Linux rental so far, CI's ext4) the hook seeds nothing,
-    <code>status</code> shows <code>seed     none</code>, and sccache carries the first build.
-    That also makes <code>seed none</code> readable without a new status field.
-  </p>
-  <p>
-    The Linux arm of <code>_clone</code> has now been run on ext4 (CI) and overlay (rental) and
-    has failed, correctly, on both. It has never cloned. It stays: five lines that fall back to
-    a cold build. The Task should close at "cold start observed, reflink not run" rather than
-    look for a btrfs box nobody uses. That is question 1, unchanged from
-    <code>scratch/questions.md</code>.
-  </p>
+  <lf-diff path="scripts/testing.md" lines="386-392"></lf-diff>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. Rename cochange.py's rust_prs and prs to what they count" recommendation="Fix here">
-  <p>
-    Since <code>a4ff14eabe</code> the script counts first-parent landings that touch Rust.
-    Manabot's 80-commit sample went from 2 to 44, most of them <code>Merge commit '…'</code>.
-    The output still calls them <code>rust_prs</code> and <code>prs</code>, and the README
-    explains the difference in prose ("counting both squash PRs and merge commits").
-    <code>rust_landings</code> and <code>landings</code> need no explanation. Readers in the
-    repository: the README line and one test. No Manabot script reads the keys.
-  </p>
-  <lf-diff path="scripts/benchmarks/crate-rebuild/cochange.py" lines="17-37"></lf-diff>
-</lf-component>
-
-<lf-component name="decision" id="f4" title="4. Everything else in the plan's deferred list" recommendation="Drop">
+<lf-component name="decision" id="f3" title="3. The plan's deferred list" recommendation="Drop">
   <p>
     Sparse checkout, <code>CARGO_TARGET_DIR</code>, a <code>seeds</code> list for
-    multi-workspace repositories: neither repository has any of them. They stay out. The
-    <code>no-tracked-lock</code> test case covers a repository shape neither has either, but
-    the behavior predates the branch and costs four tokens; leave it.
+    multi-workspace repositories: neither repository has any of them. They stay out.
   </p>
 </lf-component>
 
@@ -175,53 +147,59 @@
 <ul>
   <li>
     <strong>A. The record's <code>"target"</code> is constant per repository.</strong> With one
-    workspace each, the field never tells a person anything they did not know, and the reader
-    ignores the stored value. It exists because the Task asks for it and Manabot's
-    <code>bench_card_rebuild.py</code> asserts the file equals <code>status --json</code>'s
-    <code>seed</code>. The comment on the read ("Hooks installed before nested targets wrote no
-    target field") describes a compatibility case; the line runs for every record.
+    workspace each it never tells a person something new, and the reader ignores the stored
+    value. It stays because Manabot's <code>bench_card_rebuild.py</code> (MTG-587 branch)
+    raises unless <code>status --json</code>'s <code>seed</code> equals the file. The comment
+    describes the old-hook case; the line runs for every record.
     <lf-diff path="scripts/build_cache.py" lines="261-269"></lf-diff>
   </li>
   <li>
-    <strong>B. Manabot's installed hook is a mid-branch copy.</strong>
-    <code>~/src/manabot/.git/hooks/loopflow-build-cache.py</code> matches neither
-    <code>main</code> nor this branch's HEAD: it has the tracked-lockfile rule and no root
-    fallback. It already seeds <code>managym/target</code> (two checkouts carry such a record).
-    The plan's "reinstall after release" step still stands.
+    <strong>B. The root fallback serves a repository nobody has.</strong> "No tracked
+    <code>Cargo.lock</code> → seed root <code>target</code>" costs four tokens of code, one
+    test case, and a sentence in two docs. It predates the branch as the only behavior, so it
+    is kept; dropping it would shorten the docs to "the target beside each tracked
+    <code>Cargo.lock</code>". Speculative either way.
   </li>
   <li>
-    <strong>C. Speculative.</strong> Manabot reaches this tool by path
-    (<code>/path/to/loopflow/scripts/build_cache.py install</code>, then
-    <code>status</code> through <code>git rev-parse --git-path hooks/…</code>). A Machine tool
-    living in one repository's <code>scripts/</code> is awkward for the second repository.
-    Nobody has asked for an <code>lf</code> command; finding 1's passed-over option is where
-    that would start.
+    <strong>C. Manabot's installed hook is a mid-branch copy.</strong>
+    <code>~/src/manabot/.git/hooks/loopflow-build-cache.py</code> differs from this branch's
+    script from line 166; Loopflow's installed copy matches <code>main</code>. An installed
+    hook is a snapshot and nothing reports that it is behind. The plan's "reinstall in Manabot
+    after release" step covers the one known case.
   </li>
   <li>
-    <strong>D.</strong> <code>test_loop.py</code> clears root <code>target</code> for its cold
-    cohort. It measures Loopflow only, so the literal is true there.
+    <strong>D. <code>application_module_touches</code> is a Loopflow idea in a now-general
+    tool.</strong> With <code>--path managym</code> it is always empty. Honest output; no
+    reader outside Loopflow.
+  </li>
+  <li>
+    <strong>E. Speculative.</strong> Manabot reaches this tool by a path into a Loopflow
+    checkout. A Machine tool living in one repository's <code>scripts/</code> is awkward for a
+    second repository. Nobody has asked for an <code>lf</code> command; finding 1's
+    passed-over option is where that would start.
   </li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Linux reflink">
+<div data-choice="q1" data-label="1. Linux clone never seen working">
   <p>
-    1. The rented Linux Machine could not clone, so new worktrees there build cold and lean on
-    sccache. Is that enough to close the Linux check, or should a Linux box with a
-    copy-on-write disk be found so cloning is seen working once? No Linux Machine in use has
-    such a disk.
+    1. The rented Linux Machine could not clone a sibling's build, so new worktrees there
+    build cold and lean on sccache (1m 11s against 2m 26s). The docs now say so. Is that
+    enough to close the Linux check, or should a Linux box with a copy-on-write disk be found
+    so the clone is seen working once? No Linux Machine in use has such a disk. The branch
+    assumes the first.
   </p>
-  <button data-value="a">1a. Close it; document that Linux relies on sccache (recommended)</button>
+  <button data-value="a">1a. Close it as documented (recommended)</button>
   <button data-value="b">1b. Find a box and see the clone work</button>
 </div>
 
 <div data-choice="q2" data-label="2. Pruning Manabot's builds">
   <p>
-    2. After this lands every new Manabot worktree starts with a multi-gigabyte build
+    2. After this lands, every new Manabot worktree starts with a multi-gigabyte build
     directory that <code>lf wt prune --builds</code> never offers to delete. Ship this now and
     fix pruning in a follow-up Task, or hold this until pruning sees those directories?
   </p>
   <button data-value="a">2a. Ship now, follow-up Task (recommended)</button>
-  <button data-value="b">2b. Hold until prune sees them</button>
+  <button data-value="b">2b. Hold until pruning sees them</button>
 </div>

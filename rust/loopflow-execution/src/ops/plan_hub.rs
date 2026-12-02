@@ -4,10 +4,19 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use loopflow_model::durable::Machine;
-use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::sqlite::{plan_carriers::CarrierScope, SqliteStore};
 
 use crate::machine::client::Connection;
 use crate::machine::wire::ServerOperation;
+
+/// Which plan records the hub carries alongside the repository's tracker.
+pub fn scope(repo: &str) -> CarrierScope {
+    match crate::config::load_planning_transport(Path::new(repo)) {
+        Ok(None) => CarrierScope::Full,
+        // An unreadable tracker setting must not transfer its records to the hub.
+        Ok(Some(_)) | Err(_) => CarrierScope::LoopflowOnly,
+    }
+}
 
 /// The Machine this one exchanges its plan with; `None` on a Machine with no
 /// hub or that is its own hub.

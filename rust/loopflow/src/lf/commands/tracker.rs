@@ -5,6 +5,7 @@ use std::path::Path;
 use anyhow::{anyhow, Result};
 
 use crate::lf::RepoTrackerCommand;
+use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store::planning_sync::{
     ActionOwnerKind, LostAnswer, TrackerActionStatus, TrackerKind,
 };
@@ -105,7 +106,7 @@ pub(crate) fn subscribe_status(
     )
 }
 
-/// The tracker, Git and hub delivery status, and every open and lost tracker action.
+/// Tracker actions and hub delivery status for this repository.
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct TrackerStatus {
     /// `linear` or `asana`; `null` when the plan is in Loopflow's store.
@@ -130,35 +131,16 @@ pub(crate) struct PlanCarriers {
 pub(crate) struct HubCarrier {
     /// The hub's name.
     machine: String,
-    #[serde(flatten)]
-    standing: CarrierStanding,
-}
-
-/// What a carrier has yet to take, and why when it cannot.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct CarrierStanding {
-    /// How many records changed here the carrier has not taken.
+    /// Number of local records awaiting delivery to the hub.
     unsent: usize,
-    /// The first of them: a Task's identifier, `wave <name>`,
-    /// `project <name>` or `comment <id>`.
+    /// The first pending records, by display name.
     records: Vec<String>,
-    /// Why the last exchange failed, while it still fails.
+    /// The current exchange error.
     error: Option<String>,
-    /// When the carrier stopped working (Unix seconds), while it still does not.
+    /// Unix time when the current series of failures began.
     failing_since: Option<i64>,
-    /// What the carrier's last read brought that this Machine could not
-    /// write, and reads again at each exchange. `null` when it took
-    /// everything.
-    not_taken: Option<NotTaken>,
-}
-
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct NotTaken {
-    /// How many records.
-    count: usize,
-    /// Why the first was not, and what to do about it when something can be
-    /// done: `wave design has the name of a Wave here; …`.
-    reason: String,
+    /// Records refused on either Machine during the last completed exchange.
+    not_taken: Option<loopflow_storage::sqlite::plan_carriers::NotTaken>,
 }
 
 /// How many unsent records a line names.
@@ -199,7 +181,6 @@ pub(crate) fn read_status(directory: &Path) -> Result<TrackerStatus> {
     })
 }
 
-/// Stored status only; exchanges happen around commands.
 fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     let tracker = remote_transport(repo)?;
     let Some(store) = store else {
@@ -221,42 +202,37 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
 }
 
 pub(crate) fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
-    let scope = loopflow_execution::ops::plan_carriers::scope(repo);
-    let standing = || -> Result<CarrierStanding> {
-        let held = store
-            .sqlite
-            .plan_carrier(repo)?
-            .filter(|held| held.scope == scope);
-        let unsent = store.sqlite.plan_unsent(repo, scope, NAMED)?;
-        let failing_since = held.as_ref().and_then(|held| held.failing_since);
-        let not_taken = held
-            .as_ref()
-            .and_then(|held| held.not_taken.clone())
-            .map(|not_taken| NotTaken {
-                count: not_taken.count,
-                reason: not_taken.reason,
-            });
-        Ok(CarrierStanding {
+    let Some(hub) = plan_hub::hub(&store.sqlite)? else {
+        return Ok(PlanCarriers { hub: None });
+    };
+    let scope = plan_hub::scope(repo);
+    let held = store
+        .sqlite
+        .plan_carrier(repo)?
+        .filter(|held| held.scope == scope);
+    let unsent = store.sqlite.plan_unsent(repo, scope, NAMED)?;
+    let (error, failing_since, not_taken) = held
+        .map(|held| {
+            (
+                held.failing_since.and(held.error),
+                held.failing_since,
+                held.not_taken,
+            )
+        })
+        .unwrap_or_default();
+    Ok(PlanCarriers {
+        hub: Some(HubCarrier {
+            machine: hub.name().to_owned(),
             unsent: unsent.count,
             records: unsent
                 .first
                 .iter()
                 .map(|(table, id)| record_name(store, table, id))
                 .collect::<Result<_>>()?,
-            error: failing_since.and(held.and_then(|held| held.error)),
+            error,
             failing_since,
             not_taken,
-        })
-    };
-    Ok(PlanCarriers {
-        hub: loopflow_execution::ops::plan_hub::hub(&store.sqlite)?
-            .map(|hub| {
-                Ok::<_, anyhow::Error>(HubCarrier {
-                    machine: hub.name().to_owned(),
-                    standing: standing()?,
-                })
-            })
-            .transpose()?,
+        }),
     })
 }
 
@@ -292,37 +268,34 @@ async fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
 }
 
 fn print_plan(plan: &PlanCarriers) {
-    if let Some(hub) = &plan.hub {
-        print_carrier(format!("Hub {}", hub.machine), &hub.standing);
-    } else {
+    let Some(hub) = &plan.hub else {
         println!("Plan: this Machine.");
-    }
-}
-
-fn print_carrier(mut line: String, standing: &CarrierStanding) {
-    if let Some(since) = standing.failing_since {
+        return;
+    };
+    let mut line = format!("Hub {}", hub.machine);
+    if let Some(since) = hub.failing_since {
         line.push_str(&format!(
             ", failing since {}",
             loopflow_execution::output::format_time(since)
         ));
     }
-    if standing.unsent > 0 {
-        line.push_str(&format!(", {} unsent", standing.unsent));
+    if hub.unsent > 0 {
+        line.push_str(&format!(", {} unsent", hub.unsent));
     }
-    if let Some(not_taken) = &standing.not_taken {
+    if let Some(not_taken) = &hub.not_taken {
         line.push_str(&format!(", {} not taken", not_taken.count));
     }
     println!("{line}.");
-    for record in &standing.records {
+    for record in &hub.records {
         println!("  {record}");
     }
-    if standing.unsent > standing.records.len() {
-        println!("  and {} more", standing.unsent - standing.records.len());
+    if hub.unsent > hub.records.len() {
+        println!("  and {} more", hub.unsent - hub.records.len());
     }
-    if let Some(error) = &standing.error {
+    if let Some(error) = &hub.error {
         println!("  {error}");
     }
-    if let Some(not_taken) = &standing.not_taken {
+    if let Some(not_taken) = &hub.not_taken {
         println!("  {}", not_taken.reason);
     }
 }

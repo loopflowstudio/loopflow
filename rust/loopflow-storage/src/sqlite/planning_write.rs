@@ -198,15 +198,14 @@ fn write_record(
     conn: &Connection,
     table: &str,
     id: &str,
-    edits: &[WorkEdit],
+    fields: &[&WorkValue],
     origin: WriteOrigin,
     queue: bool,
 ) -> StoreResult<bool> {
     let before = read(conn, table, id)?;
     let mut columns = BTreeMap::new();
     let mut changes = Vec::new();
-    for edit in edits {
-        let edit = &edit.change;
+    for &edit in fields {
         crate::work::edit::validate(edit)?;
         if before.contains(edit) {
             continue;
@@ -222,7 +221,6 @@ fn write_record(
             }
         }
         changes.push(edit);
-        let value = edit.value()?;
         match edit {
             // The state says whether a Task is completed; the exchanged
             // boolean only names a completion that carries no state.
@@ -242,10 +240,10 @@ fn write_record(
                 columns.insert("owner_id".into(), id.into());
             }
             WorkValue::CommentContent(_) => {
-                columns.extend(value.as_object().expect("typed fields").clone());
+                columns.extend(edit.value()?.as_object().expect("typed fields").clone());
             }
             _ => {
-                columns.insert(column(edit).into(), value.clone());
+                columns.insert(column(edit).into(), edit.value()?);
             }
         }
     }
@@ -328,12 +326,12 @@ fn registered_repository_in(
     super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)
 }
 
-pub(crate) fn ensure_record(
+fn ensure_record(
     conn: &Connection,
     repo: &str,
     table: &str,
     id: &str,
-    edits: &[WorkEdit],
+    fields: &[&WorkValue],
 ) -> StoreResult<bool> {
     let exists = conn.query_row(
         &format!("SELECT EXISTS(SELECT 1 FROM {} WHERE id=?1)", table),
@@ -347,7 +345,7 @@ pub(crate) fn ensure_record(
     // The value the edits leave a field with.
     macro_rules! last {
         ($field:ident) => {
-            edits.iter().rev().find_map(|edit| match &edit.change {
+            fields.iter().rev().find_map(|field| match field {
                 WorkValue::$field(value) => Some(value),
                 _ => None,
             })
@@ -401,13 +399,13 @@ pub(crate) fn ensure_record(
     Ok(true)
 }
 
-pub(crate) fn grouped(edits: &[WorkEdit]) -> BTreeMap<(&str, &str), Vec<WorkEdit>> {
+pub(crate) fn grouped(edits: &[WorkEdit]) -> BTreeMap<(&str, &str), Vec<&WorkValue>> {
     let mut records = BTreeMap::<_, Vec<_>>::new();
     for edit in edits {
         records
             .entry((table(&edit.change), edit.target.as_str()))
             .or_default()
-            .push(edit.clone());
+            .push(&edit.change);
     }
     records
 }
@@ -460,7 +458,7 @@ pub(crate) fn create(
                 // already holds it. A new Task or Project is a `create`.
                 if origin == WriteOrigin::Local && table == "task_comments" {
                     for value in values {
-                        super::tracker_actions::enqueue_local(conn, table, id, &value.change)?;
+                        super::tracker_actions::enqueue_local(conn, table, id, value)?;
                     }
                 }
             }

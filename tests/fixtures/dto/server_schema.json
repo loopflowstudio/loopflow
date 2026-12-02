@@ -3671,14 +3671,14 @@
       "description": "The hub's line: `Hub mini, failing since Nov 18 14:02, 2 unsent.`",
       "properties": {
         "error": {
-          "description": "Why the last exchange failed, while it still fails.",
+          "description": "The current exchange error.",
           "type": [
             "string",
             "null"
           ]
         },
         "failing_since": {
-          "description": "When the carrier stopped working (Unix seconds), while it still does not.",
+          "description": "Unix time when the current series of failures began.",
           "format": "int64",
           "type": [
             "integer",
@@ -3698,17 +3698,17 @@
               "type": "null"
             }
           ],
-          "description": "What the carrier's last read brought that this Machine could not\nwrite, and reads again at each exchange. `null` when it took\neverything."
+          "description": "Records refused on either Machine during the last completed exchange."
         },
         "records": {
-          "description": "The first of them: a Task's identifier, `wave <name>`,\n`project <name>` or `comment <id>`.",
+          "description": "The first pending records, by display name.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "unsent": {
-          "description": "How many records changed here the carrier has not taken.",
+          "description": "Number of local records awaiting delivery to the hub.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -4686,6 +4686,7 @@
       "type": "string"
     },
     "NotTaken": {
+      "description": "Records refused during an exchange, with the first refusal's reason.",
       "properties": {
         "count": {
           "description": "How many records.",
@@ -4694,7 +4695,7 @@
           "type": "integer"
         },
         "reason": {
-          "description": "Why the first was not, and what to do about it when something can be\ndone: `wave design has the name of a Wave here; …`.",
+          "description": "Why the first was not, and what to do about it when something can be\ndone.",
           "type": "string"
         }
       },
@@ -14869,7 +14870,7 @@
           ]
         },
         "order": {
-          "description": "Where the entry sorts in the Task's log on every Machine, from its\nwriter's plan clock. Absent with Linear or Asana, whose comment order\ndecides, and from entries written before claims were first-wins.",
+          "description": "Where the entry sorts in the Task's log on every Machine, past every\nentry its writer had seen. Absent with Linear or Asana, whose comment order\ndecides, and from entries written before claims were first-wins.",
           "format": "int64",
           "type": [
             "integer",
@@ -16289,7 +16290,7 @@
       "type": "object"
     },
     "TrackerStatus": {
-      "description": "The tracker, Git and hub delivery status, and every open and lost tracker action.",
+      "description": "Tracker actions and hub delivery status for this repository.",
       "properties": {
         "actions": {
           "description": "What the tracker has yet to confirm (open: `queued`, `sent`), in send\norder, and each value it kept over a local one (lost: `conflicted`)\nuntil it is answered.",

@@ -230,7 +230,7 @@ only actions on the same subject wait behind each other. A Task naming a Project
 still being created, and a relation to a Task with no tracker object, hold
 without a request. A pass with nothing unconfirmed asks the tracker nothing.
 `lf task sync <id>` drains one owner now, looking for every sent action at
-once; without a tracker it exchanges the repository's plan by Git and with the hub.
+once. Without a tracker it asks the Machine server to exchange the plan with its hub.
 
 `planning::rules::decide` confirms each kind against what the tracker holds,
 for the drain and for inbound events alike, or marks it conflicted: a field

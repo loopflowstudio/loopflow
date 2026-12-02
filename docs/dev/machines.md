@@ -218,24 +218,18 @@ use the same binding, and `lf repo` covers repositories without Work.
 `lf config repo --bind ID` explicitly associates even an established checkout.
 The same table retains prior IDs as local locators and exactly one selected ID
 per path; Work, provider mappings, pending effects and execution are untouched.
-An ID already bound to another local path is not reassigned. Binding selects no
-planning destination and publishes nothing. An equal clone name supplies no
-identity; a shared remote does only through the ID its plan refs carry. `--repository ID` resolves at the target
-before Process admission, so SSH need not change the Machine's saved default.
+An ID already bound to another local path is not reassigned. To share the plan
+through a hub, bind both checkouts to the same ID. `--repository ID` resolves at the target before Process admission.
+
 Ownership entries travel as marked Task comments ("Jack Heart claimed this on
 mini" plus a `loopflow-ownership` HTML comment carrying the entry) through the
-ordinary comment delivery to Linear, the plan ref or the hub; arriving comments are parsed
-into the log with the Machine that wrote them. An unknown Machine remains an
+configured tracker or hub. The receiving Machine adds each entry to its log
+with the Machine that wrote it. An unknown Machine remains an
 entry reference, never an invented SSH route.
-Plan refs and the hub address a repository by its RepositoryId. A plan ref
-carries it: a clone that fetches a ref naming another ID records it as a locator of
-its own checkout, so every clone of one remote answers to every Machine's ID
-without a command and keeps its own. A repository
-with no remote binds each clone by hand (`lf config repo --bind <id>`) before a
-hub can reach it. Explicit association converges
-established roots on a selected ID without rewriting Work; Desktop reassociates retained windows on opening/restoration. This associates repository roots, not divergent
-Task/Wave IDs for one provider object; provider correspondence and uncertain
-effect ownership remain with the common planning writer.
+
+Desktop reassociates retained windows on opening or restoration. The planning
+writer handles provider correspondence when two roots have different Work IDs
+for the same tracker object.
 
 Read execution separately from planning:
 
@@ -273,7 +267,7 @@ Machine as owner for any other reason, such as a stale Machine's unclaim, the
 owner claims again.
 
 Without Linear or Asana a claim is first-wins. Each entry carries its `order`,
-taken from its writer's plan clock and past every entry that Machine held for
+taken from its writer's clock and past every entry that Machine held for
 the Task, and `seen`, the entry in effect when it was written (itself when
 there was none). Every Machine sorts the log by `order`, then by the writing
 Machine's id. A claim whose `seen` is not the entry in effect just before it
@@ -281,9 +275,8 @@ loses to the claim holding the Task: it stays in the log and names no owner on
 any Machine. When the claim that lost was this Machine's, its Sessions are told
 who claimed first and the Task is interrupted, which stops its Graph and
 changes nothing in its checkout. `lf task claim` then takes the Task over, as a
-claim that has seen the other. `lf task claim` and `lf task run` on a Task
-nobody owns exchange by each carrier first, for at most five seconds, and go
-ahead when that fails. Entries written before `order` and `seen`, and every
+claim that has seen the other. Claims and runs use the locally held entries.
+Entries written before `order` and `seen`, and every
 entry with Linear or Asana, never lose.
 
 With Linear, a claim sets the assignee to that Machine's Linear viewer and moves
@@ -350,11 +343,9 @@ had started, such as a training job or a dev server, end on the laptop and are
 not restarted.
 
 **Nothing to prepare on mini.** The check before the move clones the repository
-on a Machine that has none and takes the Task in from planning. A personal Git
-plan (`tracker: {git: {personal: true}}`) is read under the laptop's
-planning key, which a Machine without one adopts; a Machine already planning
-under another key fails the check. Authenticate the native provider on mini
-before moving work; a missing login produces the native client's error. Both Machines need an `lf` that
+on a Machine that has none and takes the Task in from planning. When mini is the
+hub, the laptop’s server sends the plan to the new binding. Authenticate the
+native provider on mini before moving work; a missing login produces the native client's error. Both Machines need an `lf` that
 knows how to take a Task in; an older one fails the check, and nothing moves.
 
 **The laptop afterwards.**
@@ -470,9 +461,9 @@ $ lf task status MTG-419
 MTG-419  Runs on modal-3 since Nov 23 09:05; modal-3 is not registered here, so its Graph and Sessions are not read here
 ```
 
-A Machine that owns open Tasks reads its tracker, hub or Git plan about every
-30 seconds. A managed Graph worker needs `lf server` to start. If the server
-exits during a step, the running Graph keeps checking and the worker reads
+A Machine that owns open Tasks checks its tracker about every 30 seconds.
+The Machine server polls the hub every 15 seconds for bound repositories.
+A managed Graph worker needs `lf server` to start. If the server exits during a step, the running Graph keeps checking and the worker reads
 incoming steers after its next tool call. With the server running, a steer
 also wakes an idle or stopped Task conversation. With no open Tasks owned
 here, background tracker reads stop. A low Linear budget stretches the interval.
@@ -503,7 +494,7 @@ Task here even when its Wave names a Machine for its next run.
 |---|---|
 | `task.runs_on` | `{machine, since}`, or `null` when this Machine runs it or nobody does |
 | `reading.kind` (status) | `here`, `owner` (the owning Machine answered) or `unobserved` with its `reason` |
-| `delivery.reached` (steer) | `owner`, `shared` (in Linear, Asana, Git or the hub) or `here` (only this Machine has it so far) |
+| `delivery.reached` (steer) | `owner`, `shared` (in Linear, Asana or the hub) or `here` (only this Machine has it so far) |
 
 ## Own and rent Machines
 

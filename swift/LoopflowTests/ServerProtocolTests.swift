@@ -85,7 +85,7 @@ struct ServerProtocolTests {
         #expect(notes.entries.map(notes.isLocal) == [true, false])
         #expect(notes.entries.map(\.ownerName) == ["LOO-1", "repository"])
         #expect(notes.entries.first?.id == id)
-        #expect(notes.plan?.hub?.standing.unsent == 1)
+        #expect(notes.plan?.hub?.unsent == 1)
         #expect(try saved.decode([String: String].self) == ["id": id])
     }
 

@@ -1204,11 +1204,10 @@ fn server_operations_match_their_lf_commands() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
 
-    let home = tempfile::tempdir().unwrap();
-    // Same HOME as `read`'s children: `portfolio` scans `$HOME/src`.
+    // CLI and server print the config and store paths, including the home spelling.
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let _env = EnvGuard::with_home(&[], Some(home.path()));
-    // As the children resolve it: `doctor` prints the store's path.
-    std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
+    std::env::set_var("LF_HOME", home.path());
     let repo = TestRepo::new();
     repo.create_file(".lf/config.yaml", "default_agent: codex\n");
     repo.create_file("edit.txt", "before\n");
@@ -1627,14 +1626,6 @@ fn server_operations_match_their_lf_commands() {
             ],
         ),
     };
-    // The server checks its owned Task's plan carriers as it starts. Carry the
-    // plan by Git first, so that check finds nothing new to record mid-read.
-    read(
-        repo.path(),
-        home.path(),
-        &["wave", "status", "task-pr-tests", "--sync", "--json"],
-        None,
-    );
     let server = Server::start(repo.path(), home.path());
     let database = home.path().join("loopflow.db");
     // A server read changes no Work.

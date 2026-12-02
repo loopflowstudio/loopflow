@@ -142,21 +142,13 @@ struct WorkMemoryView: View {
             if let error = value.planError {
                 FailureLine("Memory delivery status did not load.", machine: error)
             }
-            if let hub = value.plan?.hub, needsAttention(hub.standing) {
-                carrierStatus(hub.standing, name: "Hub \(hub.machine)")
+            if let hub = value.plan?.hub, hub.unsent > 0 || hub.error != nil || hub.notTaken != nil {
+                Text(hub.line)
+                    .help(hub.error ?? hub.notTaken?.reason ?? "Changes are saved on this Machine and waiting to sync.")
             }
         }
         .font(Typography.meta)
         .foregroundStyle(palette.textSecondary)
-    }
-
-    private func needsAttention(_ standing: CarrierStanding) -> Bool {
-        standing.unsent > 0 || standing.error != nil || standing.notTaken != nil
-    }
-
-    private func carrierStatus(_ standing: CarrierStanding, name: String) -> some View {
-        Text(standing.line(name))
-            .help(standing.error ?? standing.notTaken?.reason ?? "Changes are saved on this Machine and waiting to sync.")
     }
 
     private func sharing(_ plan: PlanCarriers?) -> String {

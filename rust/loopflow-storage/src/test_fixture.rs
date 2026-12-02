@@ -67,10 +67,9 @@ pub fn repository(store: &SqliteStore, path: &str) -> RepositoryId {
     id
 }
 
-/// Register saved Wave facts without authored configuration or discovery.
 /// One exchange over the same outbox and cursor the SSH carrier uses.
 pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_repo: &str) {
-    use crate::sqlite::plan_carriers::CarrierScope;
+    use crate::sqlite::plan_carriers::{CarrierScope, NotTaken};
     let held = local.select_carrier(local_repo, "hub").unwrap();
     let pull = |since: Option<i64>| {
         let page = hub
@@ -100,7 +99,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
     let seen = local.plan_carrier(local_repo).unwrap().unwrap().seen_seq;
     skipped.extend(pull(seen));
     local
-        .record_carrier_exchange(local_repo, None, &skipped)
+        .record_carrier_exchange(local_repo, Ok(NotTaken::of(&skipped).as_ref()))
         .unwrap();
 }
 
@@ -117,7 +116,7 @@ pub fn arrive(
         .map(|((table, id), edits)| PlanRecord {
             kind: plan_carriers::kind(table),
             id: id.to_owned(),
-            fields: edits.into_iter().map(|edit| edit.change).collect(),
+            fields: edits.into_iter().cloned().collect(),
         })
         .collect();
     store
@@ -125,6 +124,7 @@ pub fn arrive(
         .map(drop)
 }
 
+/// Register saved Wave facts without authored configuration or discovery.
 pub fn wave(store: &SqliteStore, wave: &crate::work::wave::Wave) {
     repository(store, wave.repo());
     assert!(store.upsert_wave_prepared(wave, None).unwrap());

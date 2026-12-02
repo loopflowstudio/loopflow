@@ -3,16 +3,15 @@ Read when the change moves, steers or reads a Task across Machines.
 # Cross-Machine steering and status over real SSH
 
 Use three private `HOME` and `LF_HOME` pairs with separate clones of one
-disposable bare origin. Commit `planning: {provider: git, personal: true}`
-and the QA graph before the first Start. Give each clone a Git identity.
-On the owner, run `lf server run`, give it a temporary public name with
-`lf machine public sandbox-b`, and create a Task with `--run --json`.
-Wait for the Graph to reach its interactive step. The two callers' first
-`lf task list` discovers the Task and its claim. Run `lf set --global
-default_agent claude` in each home first: with a stand-in `claude` on PATH,
-`lf task create --run` otherwise stops at "No agent selected". A caller with no
-`lf server run` learns later owner changes (a completion) only when a command
-exchanges; `lf task sync <id>` there does it at once. For the unowned case,
+disposable bare origin. Commit the QA graph and give each clone a Git
+identity. Bind the checkouts to one repository ID. Start each Machine's
+server and use the laptop as the shared hub so the sibling needs no route
+to the owner. In each home, set the stand-in with
+`lf set --global default_agent claude`. Give the owner a temporary public
+name with `lf machine public sandbox-b` and create a Task with
+`--run --json`. Once its Graph reaches the interactive step, exchange the
+plan and verify the Task and claim in both callers' `lf task list`.
+For the unowned case,
 `lf wave create placed`, `lf --wave placed set machine sandbox-b` and
 `lf task create '<words>' --wave placed` on the laptop.
 
@@ -30,12 +29,12 @@ The private config names the test `IdentityFile` and
 `UserKnownHostsFile`, with a `[127.0.0.1]:<port>` entry for the host key.
 
 Register `ssh://<login>@127.0.0.1:<port>` with `lf machine add` on the
-laptop. Leave the sibling without a route. Compare `lf task status <id>
+laptop. Leave the sibling without a route to the owner. Compare `lf task status <id>
 --json` and `lf task status <id> --subscribe --json --select
 reading.kind,task.runs_on.machine.id,graph.sentence` with stdin closed.
 Send directions with `lf steer <id> '<words>' --json` and the laptop's
 Unix socket `task.steer` request. Before reading the Task again on the owner,
-watch `steers` via a read-only SQLite connection. Git imports keep the
+watch `steers` via a read-only SQLite connection. Hub imports keep the
 comment's source and may generate a different steer id on the owner. Check
 one row per direction and the `steer_delivered` row per provider Session.
 
@@ -45,8 +44,7 @@ keeps the route alive. The master socket lives in `/tmp/lf-ssh-<uid>-<hash>/`,
 where `<hash>` is the first 16 hex digits of SHA-256 of the caller's
 canonical `LF_HOME` (`/private/tmp/…` on macOS, not `/tmp/…`). Stopping the
 sshd listener leaves an open master serving reads, so a status that still says
-"read from its server" after the kill came through it. Break and restore the sibling's origin to check a steer saved
-locally. Run `lf task sync <id>` on the sibling to send it and watch the
+"read from its server" after the kill came through it. Disconnect the sibling’s hub route, save a steer there, and restore the route. Run `lf task sync <id>` on the sibling to send it and watch the
 owner import it during its next background exchange.
 
 Stop the private servers, holders and their providers. Check the private
@@ -59,8 +57,9 @@ The same stand-in `ssh` drives `lf machine add mini` and `lf task move <task>
 --machine mini` with no real host: it runs its last argument under mini's own
 `HOME` and explicit `LF_HOME` (unset, `lf` finds the real `~/.lf`), with mini's
 `~/.local/bin/lf` the branch binary and a `~/.gitconfig` identity. A local bare
-origin and `planning: {provider: git, personal: true}` are enough; the move's
-check clones the repository on mini. A Task whose conversation ran under a stand-in `claude` moves only once that
+origin supplies the checkout. Name mini with `lf machine hub mini` on the
+laptop. The move clones and binds the repository before the plan exchange. A Task whose conversation ran under a stand-in `claude`
+moves only once that
 thread has a transcript: the refusal ("the claude transcript of Session … (<thread>)
 is unavailable … nothing moved") names the thread; write one line to
 `$CLAUDE_CONFIG_DIR/projects/<checkout with / and . as ->/<thread>.jsonl` for
@@ -74,9 +73,7 @@ then exits 255 loses the arrival answer. Both homes share the host name, so mini
 labels the laptop's claim by its own host name. For mini to reach the laptop
 (retries on mini, moves back), route the stand-in by host: when an argument is
 `laptop`, run under the laptop's `HOME` and `LF_HOME`; then `lf machine add
-laptop` on mini, from outside any clone. Run inside a clone before the first
-move, `lf machine add` and `lf config repo --bind` minted mini's own planning
-key, and the move's check then refused; start mini's home over. A marker file the
+laptop` on mini, from outside any clone. A marker file the
 stand-in checks per host (exit 255, "Connection refused") makes either side
 unreachable without touching the other's store.
 

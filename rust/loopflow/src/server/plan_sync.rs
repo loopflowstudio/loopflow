@@ -9,7 +9,7 @@ use anyhow::{anyhow, Context, Result};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, RequestError};
 use loopflow_execution::machine::wire::ServerOperation;
-use loopflow_execution::ops::{plan_carriers, plan_hub};
+use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store;
 use loopflow_model::durable::{Machine, RepositoryId};
 use loopflow_model::plan::{
@@ -163,10 +163,10 @@ impl Worker {
     fn sync(&mut self, store: &SqliteStore, directory: &Path) -> Result<()> {
         let Some(hub) = &self.hub else { return Ok(()) };
         let repo = loopflow_execution::repository::discover(directory)?.to_string();
-        let mut transport = HubConnection::default();
+        let mut client = SshPlanCarrier::new(hub);
         self.hub_retry = Retry::default();
-        let result = exchange(store, &repo, hub, &mut transport);
-        self.hub_retry.finish(transport.failure.is_some());
+        let result = exchange(store, &repo, hub, &mut client);
+        self.hub_retry.finish(client.disconnected());
         let retry = self.repositories.entry(repo).or_default();
         *retry = Retry::default();
         retry.finish(result.is_err());
@@ -187,7 +187,7 @@ impl Worker {
             return Ok(self.due);
         }
         self.planning_revision = Some(planning);
-        let mut transport = HubConnection::default();
+        let mut client = SshPlanCarrier::new(hub);
         let repos = store.plan_sync_repositories()?;
         self.repositories.retain(|repo, _| repos.contains_key(repo));
         for (repo, unsent) in repos {
@@ -199,13 +199,13 @@ impl Worker {
             if !retry.ready(now, changed && unsent) {
                 continue;
             }
-            let result = exchange(store, &repo, hub, &mut transport);
+            let result = exchange(store, &repo, hub, &mut client);
             retry.finish(result.is_err());
             if let Err(error) = result {
                 tracing::debug!(%repo, error = %format!("{error:#}"), "plan exchange pending");
             }
         }
-        self.hub_retry.finish(transport.failure.is_some());
+        self.hub_retry.finish(client.disconnected());
         self.due = self
             .repositories
             .values()
@@ -253,45 +253,40 @@ trait PlanCarrierClient {
 
 /// A tick can visit several repositories through the same authenticated Machine
 /// connection. Each operation names its repository in the payload.
-#[derive(Default)]
-struct HubConnection {
-    connection: Option<Connection>,
-    failure: Option<anyhow::Error>,
-}
-
-impl HubConnection {
-    fn open(&mut self, hub: &Machine) -> Result<&mut Connection> {
-        if let Some(error) = &self.failure {
-            return Err(Error::refused(error, ErrorCode::Unavailable).into());
-        }
-        if self.connection.is_none() {
-            let connected = Connection::open_peer(hub, Some(Instant::now() + EXCHANGE_DEADLINE))
-                .and_then(|connection| {
-                    if connection.welcome().server_revision < 12 {
-                        return Err(Error::new(
-                            ErrorCode::Incompatible,
-                            "the hub predates the versioned plan protocol; upgrade the hub",
-                        )
-                        .into());
-                    }
-                    Ok(connection)
-                });
-            match connected {
-                Ok(connection) => self.connection = Some(connection),
-                Err(error) => {
-                    let refusal = Error::refused(&error, ErrorCode::Unavailable);
-                    self.failure = Some(error);
-                    return Err(refusal.into());
-                }
-            }
-        }
-        Ok(self.connection.as_mut().expect("the connection opened"))
-    }
-}
-
 struct SshPlanCarrier<'a> {
     hub: &'a Machine,
-    transport: &'a mut HubConnection,
+    connection: Option<Result<Connection>>,
+}
+
+impl<'a> SshPlanCarrier<'a> {
+    fn new(hub: &'a Machine) -> Self {
+        Self {
+            hub,
+            connection: None,
+        }
+    }
+
+    fn disconnected(&self) -> bool {
+        self.connection.as_ref().is_some_and(Result::is_err)
+    }
+
+    fn open(&mut self) -> Result<&mut Connection> {
+        let connected = self.connection.get_or_insert_with(|| {
+            let connection =
+                Connection::open_peer(self.hub, Some(Instant::now() + EXCHANGE_DEADLINE))?;
+            if connection.welcome().server_revision < 12 {
+                return Err(Error::new(
+                    ErrorCode::Incompatible,
+                    "the hub predates the versioned plan protocol; upgrade the hub",
+                )
+                .into());
+            }
+            Ok(connection)
+        });
+        connected
+            .as_mut()
+            .map_err(|error| Error::refused(error, ErrorCode::Unavailable).into())
+    }
 }
 
 impl PlanCarrierClient for SshPlanCarrier<'_> {
@@ -316,7 +311,7 @@ impl SshPlanCarrier<'_> {
         operation: ServerOperation,
         disconnected: ErrorCode,
     ) -> Result<T> {
-        let answer = match self.transport.open(self.hub)?.request_as(
+        let answer = match self.open()?.request_as(
             operation,
             None,
             None,
@@ -328,8 +323,7 @@ impl SshPlanCarrier<'_> {
             Err(error) => {
                 let error = error.into_error();
                 let refusal = Error::refused(&error, ErrorCode::Unavailable);
-                self.transport.connection = None;
-                self.transport.failure = Some(error);
+                self.connection = Some(Err(error));
                 return Err(refusal.into());
             }
         };
@@ -355,7 +349,7 @@ fn require_version(hub: u32, client: u32) -> Result<()> {
     };
     Err(Error::new(
         ErrorCode::Incompatible,
-        format!("hub speaks plan protocol v{hub}, client speaks v{client}; {upgrade}",),
+        format!("hub speaks plan protocol v{hub}, client speaks v{client}; {upgrade}"),
     )
     .into())
 }
@@ -364,40 +358,32 @@ fn exchange(
     store: &SqliteStore,
     repo: &str,
     hub: &Machine,
-    transport: &mut HubConnection,
-) -> Result<()> {
-    exchange_with(store, repo, hub, SshPlanCarrier { hub, transport })
-}
-
-fn exchange_with<C: PlanCarrierClient>(
-    store: &SqliteStore,
-    repo: &str,
-    hub: &Machine,
-    mut client: C,
+    client: &mut impl PlanCarrierClient,
 ) -> Result<()> {
     let Some(repository) = store.repository_id(repo)? else {
         return Ok(());
     };
-    let held = store.select_scoped_carrier(repo, hub.id.as_str(), plan_carriers::scope(repo))?;
+    let held = store.select_scoped_carrier(repo, hub.id.as_str(), plan_hub::scope(repo))?;
     let result = (|| {
         if !held.bootstrapped {
             // Establish the hub’s copy before offering any local records.
-            pull(store, &mut client, repo, &repository, &held)?;
+            pull(store, client, repo, &repository, &held)?;
         }
-        let mut skipped = send(store, &mut client, repo, &repository, &held)?;
+        let mut skipped = send(store, client, repo, &repository, &held)?;
         let held = store
             .plan_carrier(repo)?
             .ok_or_else(|| anyhow!("the hub changed during the exchange"))?;
-        skipped.extend(pull(store, &mut client, repo, &repository, &held)?);
+        skipped.extend(pull(store, client, repo, &repository, &held)?);
         Ok::<_, anyhow::Error>(skipped)
     })();
     match result {
         Ok(skipped) => {
-            store.record_carrier_exchange(repo, None, &skipped)?;
-            NotTaken::of(&skipped).map_or(Ok(()), |not_taken| Err(not_taken.into()))
+            let refused = NotTaken::of(&skipped);
+            store.record_carrier_exchange(repo, Ok(refused.as_ref()))?;
+            refused.map_or(Ok(()), |not_taken| Err(not_taken.into()))
         }
         Err(error) => {
-            store.record_carrier_exchange(repo, Some(&format!("{error:#}")), &[])?;
+            store.record_carrier_exchange(repo, Err(&format!("{error:#}")))?;
             Err(error)
         }
     }
@@ -419,7 +405,6 @@ fn pull(
             repository: repository.clone(),
             since,
         })?;
-        require_version(page.protocol_version, PLAN_PROTOCOL_VERSION)?;
         for record in page.records {
             let position = positions
                 .entry((record.kind, record.id.clone()))
@@ -462,7 +447,6 @@ fn send(
                 repository: repository.clone(),
                 records: records.clone(),
             })?;
-            require_version(applied.protocol_version, PLAN_PROTOCOL_VERSION)?;
             store.acknowledge_plan_records(repo, &records, &applied.not_taken)?;
             skipped.extend(applied.not_taken);
         }
@@ -485,7 +469,7 @@ pub(super) fn apply_here(
         &request.records,
         None,
         &store::ownership::machine_names(store)?,
-        plan_carriers::scope(&repo),
+        plan_hub::scope(&repo),
     )?;
     Ok(PlanApplyResponse {
         protocol_version: PLAN_PROTOCOL_VERSION,
@@ -504,7 +488,7 @@ pub(super) fn changes_here(
         &repo,
         request.since.unwrap_or(0),
         BUDGET,
-        plan_carriers::scope(&repo),
+        plan_hub::scope(&repo),
     )?;
     Ok(PlanChangesResponse {
         protocol_version: PLAN_PROTOCOL_VERSION,
@@ -525,7 +509,7 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_here, changes_here, exchange_with, require_version, PlanCarrierClient};
+    use super::{apply_here, changes_here, exchange, require_version, PlanCarrierClient};
     use anyhow::Result;
     use loopflow_model::durable::RepositoryId;
     use loopflow_model::plan::{
@@ -534,100 +518,6 @@ mod tests {
     };
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::work::task::NewTask;
-    use std::path::Path;
-
-    fn git(dir: &Path, args: &[&str]) {
-        let output = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    fn canonical_path(dir: &Path) -> String {
-        dir.canonicalize().unwrap().to_str().unwrap().to_owned()
-    }
-
-    struct HubFixture {
-        _root: tempfile::TempDir,
-        hub_store: SqliteStore,
-        clone_store: SqliteStore,
-        clone_repo: String,
-    }
-
-    impl HubFixture {
-        fn open_stores(root: &Path) -> (SqliteStore, SqliteStore) {
-            let hub_store =
-                loopflow_execution::store::opening::open_ephemeral(&root.join("hub/loopflow.db"))
-                    .unwrap();
-            let clone_store =
-                loopflow_execution::store::opening::open_ephemeral(&root.join("clone/loopflow.db"))
-                    .unwrap();
-            let hub_machine =
-                loopflow_execution::store::machines::local_machine(&hub_store).unwrap();
-            loopflow_execution::store::machines::add_machine(
-                &clone_store,
-                &hub_machine.id,
-                "hub",
-                "hub",
-            )
-            .unwrap();
-            super::plan_hub::set_hub(&clone_store, Some(&hub_machine.id)).unwrap();
-            (hub_store, clone_store)
-        }
-
-        fn hub_only() -> (Self, RepositoryId) {
-            let root = tempfile::tempdir().unwrap();
-            let hub_dir = root.path().join("hub-repo");
-            let clone_dir = root.path().join("clone-repo");
-            std::fs::create_dir_all(&hub_dir).unwrap();
-            std::fs::create_dir_all(&clone_dir).unwrap();
-            git(&hub_dir, &["init", "-q"]);
-            git(&clone_dir, &["init", "-q"]);
-            let hub_repo = canonical_path(&hub_dir);
-            let clone_repo = canonical_path(&clone_dir);
-            let (hub_store, clone_store) = Self::open_stores(root.path());
-
-            let hub_repo_id =
-                loopflow_execution::repository::location::ensure_repository(&hub_store, &hub_repo)
-                    .unwrap();
-            let project =
-                loopflow_execution::test_support::seed_wave_project(&hub_store, &hub_repo, "plan")
-                    .unwrap();
-            hub_store
-                .create_task(&NewTask {
-                    parent_task_id: None,
-                    repository_id: hub_repo_id.clone(),
-                    id: loopflow_model::durable::TaskId::new(),
-                    project_id: Some(project.id),
-                    title: "from hub".into(),
-                    description: String::new(),
-                    due_date: None,
-                })
-                .unwrap();
-
-            let registration = clone_store.repository_registration(&clone_repo).unwrap();
-            assert!(clone_store
-                .register_repository(&clone_repo, &registration, &hub_repo_id, true)
-                .unwrap());
-
-            (
-                Self {
-                    _root: root,
-                    hub_store,
-                    clone_store,
-                    clone_repo,
-                },
-                hub_repo_id,
-            )
-        }
-    }
 
     struct TestHub<'a>(&'a SqliteStore);
 
@@ -643,33 +533,55 @@ mod tests {
 
     #[test]
     fn the_first_exchange_reads_the_hub() {
-        let (fixture, _) = HubFixture::hub_only();
-        exchange_with(
-            &fixture.clone_store,
-            &fixture.clone_repo,
-            &super::plan_hub::hub(&fixture.clone_store).unwrap().unwrap(),
-            TestHub(&fixture.hub_store),
-        )
+        let root = tempfile::tempdir().unwrap();
+        let open = |name: &str| {
+            loopflow_execution::store::opening::open_ephemeral(
+                &root.path().join(name).join("loopflow.db"),
+            )
+            .unwrap()
+        };
+        let hub = open("hub");
+        let spoke = open("spoke");
+        let hub_dir = root.path().join("hub");
+        let hub_repo = hub_dir.to_str().unwrap();
+        let spoke_dir = root.path().join("spoke");
+        let spoke_repo = spoke_dir.to_str().unwrap();
+        let project = loopflow_storage::test_fixture::project(&hub, hub_repo, "plan");
+        let id = hub.repository_id(hub_repo).unwrap().unwrap();
+        let registration = spoke.repository_registration(spoke_repo).unwrap();
+        assert!(spoke
+            .register_repository(spoke_repo, &registration, &id, true)
+            .unwrap());
+        let task = loopflow_model::durable::TaskId::new();
+        hub.create_task(&NewTask {
+            parent_task_id: None,
+            repository_id: id,
+            id: task.clone(),
+            project_id: Some(project.id),
+            title: "from hub".into(),
+            description: String::new(),
+            due_date: None,
+        })
         .unwrap();
-        let page = fixture
-            .clone_store
-            .plan_records_since(&fixture.clone_repo, 0, usize::MAX)
-            .unwrap();
-        assert!(page.records.iter().any(|record| record.fields.contains(
-            &loopflow_model::plan::WorkValue::TaskTitle(Some("from hub".into()))
-        )));
+
+        let machine = loopflow_execution::store::machines::local_machine(&hub).unwrap();
+        exchange(&spoke, spoke_repo, &machine, &mut TestHub(&hub)).unwrap();
+        assert_eq!(spoke.task(&task).unwrap().unwrap().title, "from hub");
     }
 
     #[test]
     fn mismatch_names_the_machine_to_upgrade_before_looking_up_the_repository() {
-        let (fixture, _) = HubFixture::hub_only();
+        let root = tempfile::tempdir().unwrap();
+        let hub =
+            loopflow_execution::store::opening::open_ephemeral(&root.path().join("loopflow.db"))
+                .unwrap();
         for (client, action) in [
             (PLAN_PROTOCOL_VERSION + 1, "upgrade the hub"),
             (PLAN_PROTOCOL_VERSION - 1, "upgrade this Machine"),
         ] {
             let repository = RepositoryId::new();
             let apply = apply_here(
-                &fixture.hub_store,
+                &hub,
                 &PlanApplyRequest {
                     protocol_version: client,
                     repository: repository.clone(),
@@ -678,7 +590,7 @@ mod tests {
             )
             .unwrap_err();
             let changes = changes_here(
-                &fixture.hub_store,
+                &hub,
                 &PlanChangesRequest {
                     protocol_version: client,
                     repository,

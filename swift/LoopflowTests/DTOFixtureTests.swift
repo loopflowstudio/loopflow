@@ -940,10 +940,10 @@ struct DTOFixtureTests {
         let plan = try JSONDecoder().decode(RepositoryPlan.self, from: JSONSerialization.data(withJSONObject: body))
         #expect(plan.tracker == nil)
         #expect(plan.plan?.hub?.machine == "mini")
-        #expect(plan.plan?.hub?.standing.records == ["3e1c9a07"])
+        #expect(plan.plan?.hub?.records == ["3e1c9a07"])
         #expect(plan.line.hasPrefix("Hub mini, failing since "))
         #expect(plan.line.hasSuffix(", 1 unsent, 3 not taken."))
-        #expect(plan.plan?.hub?.standing.notTaken?.reason.hasPrefix("wave design ") == true)
+        #expect(plan.plan?.hub?.notTaken?.reason.hasPrefix("wave design ") == true)
         let linear = #"{"tracker":"linear","plan":null,"actions":[]}"#
         #expect(try JSONDecoder().decode(RepositoryPlan.self, from: Data(linear.utf8)).line == "Tracker: linear.")
         let here = #"{"tracker":null,"plan":{"hub":null}}"#

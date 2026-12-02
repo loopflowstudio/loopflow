@@ -549,7 +549,7 @@ struct WorkModelStreamTests {
         await feed.send(WorkFrame(sequence: 3, answers: scope.id,
                                  unavailable: "sync read failed", content: .planHome(nil), wire: nil))
         try await eventually { model.repositoryPlan.failure == "sync read failed" }
-        #expect(model.repositoryPlan.value?.plan?.hub?.standing.unsent == 1)
+        #expect(model.repositoryPlan.value?.plan?.hub?.unsent == 1)
         #expect(model.roadmap.failure == nil)
         await feed.send(try planFrame(4, scope.id, repo: "/src/loopflow", body: onHub))
         try await eventually { model.repositoryPlan.failure == nil }

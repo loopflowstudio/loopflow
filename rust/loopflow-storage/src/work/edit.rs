@@ -24,51 +24,43 @@ impl WorkEdit {
     }
 
     pub fn canonicalized(&self) -> StoreResult<Self> {
-        let mut edit = self.clone();
-        let table = crate::sqlite::planning_write::table(&edit.change);
-        edit.target = match table {
-            "waves" | "task_comments" => loopflow_model::id::canonical_uuid(&edit.target),
-            "projects" => loopflow_model::id::canonical_prefixed(&edit.target, "proj_"),
-            "tasks" => loopflow_model::id::canonical_prefixed(&edit.target, "task_"),
-            "work_memories" => loopflow_model::durable::MemoryId::parse(&edit.target)
-                .map_err(|error| StoreError::InvalidData(error.to_string()))?
-                .to_string(),
-            _ => unreachable!("Work tables are exhaustive"),
-        };
-        edit.change
+        let table = crate::sqlite::planning_write::table(&self.change);
+        let mut change = self.change.clone();
+        change
             .canonicalize()
             .map_err(|error| StoreError::InvalidData(error.to_string()))?;
-        Ok(edit)
-    }
-
-    pub fn key(&self) -> (&str, &str) {
-        (&self.target, self.change.field())
-    }
-}
-
-fn known_fields<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: serde::de::DeserializeOwned,
-{
-    Vec::<Value>::deserialize(deserializer)?
-        .into_iter()
-        .filter(|entry| {
-            if let Some(name) = entry["field"].as_str() {
-                if !WorkValue::knows_field(name) {
-                    tracing::warn!(field = name, "skipped an unknown plan field");
-                    return false;
-                }
-            }
-            true
+        Ok(Self {
+            target: canonical_target(table, &self.target)?,
+            change,
         })
-        .map(|entry| serde_json::from_value(entry).map_err(serde::de::Error::custom))
-        .collect()
+    }
 }
 
-/// Read a saved tracker baseline using the same fields as a plan record.
+pub(crate) fn canonical_target(table: &str, id: &str) -> StoreResult<String> {
+    Ok(match table {
+        "waves" | "task_comments" => loopflow_model::id::canonical_uuid(id),
+        "projects" => loopflow_model::id::canonical_prefixed(id, "proj_"),
+        "tasks" => loopflow_model::id::canonical_prefixed(id, "task_"),
+        "work_memories" => loopflow_model::durable::MemoryId::parse(id)
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?
+            .to_string(),
+        _ => unreachable!("Work tables are exhaustive"),
+    })
+}
+
+/// Read a saved tracker baseline, skipping fields added by later builds.
 pub fn known_values(values: Value) -> StoreResult<Vec<WorkValue>> {
-    Ok(known_fields(values)?)
+    let mut known = Vec::new();
+    for entry in Vec::<Value>::deserialize(values)? {
+        if let Some(name) = entry["field"].as_str() {
+            if !WorkValue::knows_field(name) {
+                tracing::warn!(field = name, "skipped an unknown plan field");
+                continue;
+            }
+        }
+        known.push(serde_json::from_value(entry)?);
+    }
+    Ok(known)
 }
 
 pub(crate) fn validate(value: &WorkValue) -> StoreResult<()> {

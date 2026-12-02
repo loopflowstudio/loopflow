@@ -41,23 +41,9 @@ public struct PlanCarriers: Decodable, Sendable, Equatable {
 /// The hub's line: `Hub mini, failing since 14:02, 2 unsent.`
 public struct HubCarrier: Decodable, Sendable, Equatable {
     public let machine: String
-    public let standing: CarrierStanding
-
-    enum CodingKeys: String, CodingKey { case machine }
-
-    public init(from decoder: Decoder) throws {
-        machine = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .machine)
-        standing = try CarrierStanding(from: decoder)
-    }
-
-    public var line: String { standing.line("Hub \(machine)") }
-}
-
-/// What a carrier has yet to take, and why when it cannot.
-public struct CarrierStanding: Decodable, Sendable, Equatable {
     /// How many records changed here the carrier has not taken.
     public let unsent: Int
-    /// The first of them in change order, by name.
+    /// The first pending records, by name.
     public let records: [String]
     public let error: String?
     /// Unix seconds since the carrier stopped working.
@@ -74,13 +60,14 @@ public struct CarrierStanding: Decodable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case unsent, records, error
+        case machine, unsent, records, error
         case failingSince = "failing_since"
         case notTaken = "not_taken"
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        machine = try values.decode(String.self, forKey: .machine)
         unsent = try values.decode(Int.self, forKey: .unsent)
         records = try values.decode([String].self, forKey: .records)
         error = try values.decode(String?.self, forKey: .error)
@@ -88,10 +75,8 @@ public struct CarrierStanding: Decodable, Sendable, Equatable {
         notTaken = try values.decode(NotTaken?.self, forKey: .notTaken)
     }
 
-    /// `name`, then since when it has not worked, how much is unsent and how
-    /// much was not taken.
-    public func line(_ name: String) -> String {
-        var line = name
+    public var line: String {
+        var line = "Hub \(machine)"
         if let failingSince {
             line += ", failing since \(Date(timeIntervalSince1970: TimeInterval(failingSince)).formatted(date: .omitted, time: .shortened))"
         }

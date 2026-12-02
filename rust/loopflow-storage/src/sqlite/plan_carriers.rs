@@ -76,9 +76,8 @@ pub struct PlanCarrier {
     pub not_taken: Option<NotTaken>,
 }
 
-/// What a carrier's read brought that this Machine could not write. As an
-/// error it is the exchange's, never the carrier's own: the carrier worked.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+/// Records refused during an exchange, with the first refusal's reason.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, serde::Serialize, schemars::JsonSchema)]
 #[error("{count} not taken: {reason}")]
 pub struct NotTaken {
     /// How many records.
@@ -101,19 +100,6 @@ impl NotTaken {
             reason: first.reason.clone(),
         })
     }
-}
-
-fn set_not_taken(conn: &Connection, repo: &str, skipped: &[NotTakenRecord]) -> StoreResult<()> {
-    let not_taken = NotTaken::of(skipped);
-    conn.execute(
-        "UPDATE plan_carriers SET not_taken=?2,not_taken_reason=?3 WHERE repo=?1 AND carrier='hub'",
-        params![
-            repo,
-            not_taken.as_ref().map(|not_taken| not_taken.count as i64),
-            not_taken.map(|not_taken| not_taken.reason),
-        ],
-    )?;
-    Ok(())
 }
 
 /// Whole records changed after a hub cursor.
@@ -448,26 +434,21 @@ impl SqliteStore {
     pub fn record_carrier_exchange(
         &self,
         repo: &str,
-        error: Option<&str>,
-        skipped: &[NotTakenRecord],
+        result: Result<Option<&NotTaken>, &str>,
     ) -> StoreResult<()> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(error) = error {
-            tx.execute(
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        match result {
+            Err(error) => conn.execute(
                 "UPDATE plan_carriers SET error=?2,failing_since=COALESCE(failing_since,?3)
                  WHERE repo=?1 AND carrier='hub'",
                 params![repo, error, now_unix()],
-            )?;
-        } else {
-            tx.execute(
-                "UPDATE plan_carriers SET error=NULL,failing_since=NULL
+            )?,
+            Ok(refused) => conn.execute(
+                "UPDATE plan_carriers SET error=NULL,failing_since=NULL,not_taken=?2,not_taken_reason=?3
                  WHERE repo=?1 AND carrier='hub'",
-                [repo],
-            )?;
-            set_not_taken(&tx, repo, skipped)?;
-        }
-        tx.commit()?;
+                params![repo, refused.map(|r| r.count as i64), refused.map(|r| &r.reason)],
+            )?,
+        };
         Ok(())
     }
 
@@ -539,11 +520,10 @@ impl SqliteStore {
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let (records, outside_scope): (Vec<_>, Vec<_>) = records
             .iter()
-            .cloned()
             .partition(|record| scope.tables().contains(&table(record.kind)));
         let outside_scope = outside_scope.into_iter().map(|record| NotTakenRecord {
             kind: record.kind,
-            id: record.id,
+            id: record.id.clone(),
             reason: "this repository’s tracker owns that record".into(),
         });
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -638,7 +618,7 @@ fn validate_reference(conn: &Connection, repo: &str, field: &WorkValue) -> Store
 fn apply_records(
     conn: &Connection,
     repo: &str,
-    records: &[PlanRecord],
+    records: &[&PlanRecord],
     keep_unsent: bool,
 ) -> StoreResult<Vec<WorkEdit>> {
     let mut edits = Vec::new();
@@ -647,18 +627,14 @@ fn apply_records(
         if record.fields.is_empty() {
             return Err(StoreError::InvalidData("empty plan record".into()));
         }
-        let canonical = WorkEdit {
-            target: record.id.clone(),
-            change: record.fields[0].clone(),
-        }
-        .canonicalized()?;
-        if owner_belongs_elsewhere(conn, repo, table, &canonical.target)? {
+        let target = crate::work::edit::canonical_target(table, &record.id)?;
+        if owner_belongs_elsewhere(conn, repo, table, &target)? {
             return Err(StoreError::InvalidData(
                 "Work belongs to another repository".into(),
             ));
         }
         let pending = if keep_unsent {
-            pending_fields(conn, repo, table, &canonical.target)?
+            pending_fields(conn, repo, table, &target)?
         } else {
             BTreeSet::new()
         };
@@ -669,20 +645,22 @@ fn apply_records(
                     "invalid or repeated plan field for record".into(),
                 ));
             }
-            let mut edit = WorkEdit {
-                target: canonical.target.clone(),
-                change: field.clone(),
-            }
-            .canonicalized()?;
-            crate::work::edit::validate(&edit.change)?;
-            validate_reference(conn, repo, &edit.change)?;
-            if matches!(edit.change, WorkValue::MemoryOwner(WorkRef::Repository(_))) {
+            let mut change = field.clone();
+            change
+                .canonicalize()
+                .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+            crate::work::edit::validate(&change)?;
+            validate_reference(conn, repo, &change)?;
+            if matches!(change, WorkValue::MemoryOwner(WorkRef::Repository(_))) {
                 let owner = super::repositories::repository_id_in(conn, repo)?
                     .ok_or(StoreError::NotFound)?;
-                edit.change = WorkValue::MemoryOwner(WorkRef::Repository(owner));
+                change = WorkValue::MemoryOwner(WorkRef::Repository(owner));
             }
             if !pending.contains("") && !pending.contains(field.field()) {
-                edits.push(edit);
+                edits.push(WorkEdit {
+                    target: target.clone(),
+                    change,
+                });
             }
         }
     }
@@ -727,13 +705,10 @@ fn why_not_taken(
     ))
 }
 
-/// Write `records` together; when one cannot be written here (a Wave whose
-/// name another Wave already holds, a comment whose Task is missing), take
-/// them a record at a time, parents first, skip and log what fails, so the
-/// rest of the plan still arrives. Apply a Wave with its incoming Project records.
-fn waves_before_children(records: &[PlanRecord]) -> Vec<&PlanRecord> {
+fn waves_before_children<'a>(records: &[&'a PlanRecord]) -> Vec<&'a PlanRecord> {
     let waves: BTreeMap<_, _> = records
         .iter()
+        .copied()
         .filter(|record| record.kind == Wave)
         .map(|record| (record.id.as_str(), record))
         .collect();
@@ -757,7 +732,7 @@ fn waves_before_children(records: &[PlanRecord]) -> Vec<&PlanRecord> {
 fn apply_each(
     tx: &mut rusqlite::Transaction<'_>,
     repo: &str,
-    records: &[PlanRecord],
+    records: &[&PlanRecord],
     keep_unsent: bool,
 ) -> StoreResult<(Vec<WorkEdit>, Vec<NotTakenRecord>)> {
     let together = tx.savepoint()?;
@@ -766,43 +741,28 @@ fn apply_each(
         return Ok((written, Vec::new()));
     }
     drop(together);
-    let wave_of = |record: &PlanRecord| {
-        record.fields.iter().find_map(|field| match field {
-            WorkValue::ProjectWave(wave) => Some(wave.clone()),
-            _ => None,
-        })
-    };
-    let arriving_waves = records
+    // Retry independent records separately. A Wave and its Projects must
+    // succeed together, with parent Waves committed before children.
+    let waves = waves_before_children(records);
+    let mut units: Vec<_> = waves.iter().map(|wave| vec![*wave]).collect();
+    let wave_positions: HashMap<_, _> = waves
         .iter()
-        .filter(|record| record.kind == Wave)
-        .map(|record| record.id.as_str())
-        .collect::<BTreeSet<_>>();
-    let mut units = Vec::<Vec<PlanRecord>>::new();
-    for table in planning_write::WORK_TABLES {
-        let ordered = if table == "waves" {
-            waves_before_children(records)
-        } else {
-            records
-                .iter()
-                .filter(|record| record.kind == kind(table))
-                .collect()
-        };
-        for record in ordered {
-            match table {
-                "waves" => units.push(
-                    std::iter::once(record)
-                        .chain(records.iter().filter(|project| {
-                            project.kind == Project
-                                && wave_of(project).as_deref() == Some(record.id.as_str())
-                        }))
-                        .cloned()
-                        .collect(),
-                ),
-                "projects"
-                    if wave_of(record)
-                        .is_some_and(|wave| arriving_waves.contains(wave.as_str())) => {}
-                _ => units.push(vec![record.clone()]),
+        .enumerate()
+        .map(|(index, wave)| (wave.id.as_str(), index))
+        .collect();
+    for kind in [Project, Task, Comment, Memory] {
+        for &record in records.iter().filter(|record| record.kind == kind) {
+            if kind == Project {
+                let wave = record.fields.iter().find_map(|field| match field {
+                    WorkValue::ProjectWave(id) => Some(id.as_str()),
+                    _ => None,
+                });
+                if let Some(position) = wave.and_then(|id| wave_positions.get(id)) {
+                    units[*position].push(record);
+                    continue;
+                }
             }
+            units.push(vec![record]);
         }
     }
     let (mut written, mut skipped) = (Vec::new(), Vec::new());
@@ -816,10 +776,10 @@ fn apply_each(
             Err(error) => {
                 drop(one);
                 tracing::warn!(id = %unit[0].id, %error, "skipped a plan record that cannot be written here");
-                let reason = why_not_taken(tx, repo, &unit[0], &error)?;
+                let reason = why_not_taken(tx, repo, unit[0], &error)?;
                 skipped.extend(unit.into_iter().map(|record| NotTakenRecord {
                     kind: record.kind,
-                    id: record.id,
+                    id: record.id.clone(),
                     reason: reason.clone(),
                 }));
             }
@@ -829,7 +789,7 @@ fn apply_each(
 }
 
 /// The comments in `records` this Machine does not have yet.
-fn new_comments(conn: &Connection, records: &[PlanRecord]) -> StoreResult<BTreeSet<String>> {
+fn new_comments(conn: &Connection, records: &[&PlanRecord]) -> StoreResult<BTreeSet<String>> {
     let mut exists =
         conn.prepare_cached("SELECT EXISTS(SELECT 1 FROM task_comments WHERE id=?1)")?;
     let mut new = BTreeSet::new();

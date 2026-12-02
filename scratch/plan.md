@@ -13,9 +13,18 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 5 `ab84ad29aa`, `15f2ade91e`: refresh follows bound Work IDs through Wave rename and reuse, shows repository memory gaps, and retries unsent Git records after the last note retires.
 
+## Pass 6 (next): recover reads after a failed exchange
+
+From the refreshed concept review (`c355b622a2`). Pass 5 delivered its plan; the isolated replay found two read gaps on the follower.
+
+- **A push clears the stale notice before missed edits arrive.** Replay: mini's exchange failed, reconnects, saves a note; push succeeds, `record_carrier_exchange` clears the error, and the hook still emits `ROUNDING_V1` with no notice. Fix: when the Git carrier holds a recorded failure, `send` (`rust/loopflow-execution/src/ops/plan_git.rs:398`) takes the existing full `exchange_with` path (as it already does for `not_taken`) inside the save deadline. A failed attempt keeps the local note and the error. Test both an offline write and a successful push with a peer edit waiting; the next hook emits the peer's text, and the notice clears only after that apply. Implements option 1a.
+- **A previously read empty follower never discovers its first note.** Replay: mini synced an empty repository, sender published its first note, mini's `lf memory list` stayed empty with no error; `active_plan_repository_paths` (`rust/loopflow-storage/src/sqlite/repositories.rs:350`) skipped it and the first-read path (`ops/plan_carriers.rs:366`) stops once a carrier has read. Fix: a Memory read (CLI list/show/search and Desktop's served reading) triggers the existing bounded exchange, sharing the periodic throttle/backoff, when the periodic selector would skip the repository. The provider hook stays a local read. Passed over: polling every historical checkout (recurring work for unused repositories). Test: empty clone that already synced receives its first repository note and lists it without `lf memory sync`.
+
+The pass teaches whether read-triggered exchange stays within the throttle without slowing `lf memory list` when Git is unreachable.
+
 ## Ship review
 
-- Review the offline-mini notice in the Session and in Desktop Memory (option 1a in [the concept review](concept-review.html)).
+- Review the offline-mini notice in the Session and in Desktop Memory, and the catch-up-on-save choice (option 1a in [the concept review](concept-review.html); 1b would leave catch-up to the next sync, keeping the notice visible longer).
 - The 10,000-Task SQLite fixture read repository-wide waiting counts in 4 ms median using the covering memory index and indexed owner lookups. The periodic retry used the Git carrier's scoped change index.
 - Focused verification passed 33 Rust tests, 27 headless Desktop protocol tests, and the OpenCode and Pi hook checks. In the isolated CLI replay, the text list reported one unsent retirement while Git was offline and cleared it after exchange. The live Desktop and offline-mini replay remains for ship review.
 

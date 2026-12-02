@@ -475,19 +475,40 @@ def _seed_entries(tree: Path) -> tuple[str, ...]:
     return build_cache._seed_entries(tree / "target/debug")
 
 
-def test_new_worktree_reuses_a_siblings_dependencies_and_rebuilds_its_own(cargo_repo, cloning):
+@pytest.mark.parametrize("tracked_lock", [True, False], ids=["root-lock", "no-tracked-lock"])
+def test_new_worktree_reuses_a_siblings_dependencies_and_rebuilds_its_own(
+    cargo_repo, cloning, pinned_cache, tracked_lock
+):
+    if not tracked_lock:
+        _git(cargo_repo, "rm", "--cached", "Cargo.lock")
+        _git(
+            cargo_repo,
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.com",
+            "commit",
+            "-qm",
+            "untrack Cargo.lock",
+        )
     install_hook(cargo_repo)
     tree = _add_worktree(cargo_repo, "new tree")
 
     debug = tree / "target/debug"
     entries = sorted(path.name for path in debug.iterdir())
     assert entries == sorted(_seed_entries(cargo_repo))
-    status = json.loads(_cache_command(tree, "status", "--json").stdout)
-    assert status["seed"]["source"] == str(cargo_repo.resolve())
+    status = _cache_command(tree, "status", "--json")
+    status.check_returncode()
+    seed = json.loads(status.stdout)["seed"]
+    assert (seed["source"], seed["target"]) == (str(cargo_repo.resolve()), "target")
+    assert f"seed     target from ../source at {seed['commit']}" in (
+        _cache_command(tree, "status").stdout.splitlines()
+    )
     assert _cargo_build(tree) == {"build-script-build": True, "scripted": True, "app": False}
 
 
-def test_a_nested_workspace_seeds_its_own_target(nested_cargo_repo, cloning):
+def test_a_nested_workspace_seeds_its_own_target(nested_cargo_repo, cloning, pinned_cache):
+    (nested_cargo_repo / "target").symlink_to("managym/target", target_is_directory=True)
     install_hook(nested_cargo_repo)
     tree = _add_worktree(nested_cargo_repo, "new tree")
 
@@ -495,14 +516,32 @@ def test_a_nested_workspace_seeds_its_own_target(nested_cargo_repo, cloning):
     assert sorted(path.name for path in (tree / "managym/target/debug").iterdir()) == sorted(
         _seed_entries(nested_cargo_repo / "managym")
     )
-    seed = json.loads(_cache_command(tree, "status", "--json").stdout)["seed"]
+    status = _cache_command(tree, "status", "--json")
+    status.check_returncode()
+    seed = json.loads(status.stdout)["seed"]
     assert (seed["source"], seed["target"]) == (str(nested_cargo_repo.resolve()), "managym/target")
-    assert "seed     managym/target from ../source" in _cache_command(tree, "status").stdout
+    assert json.loads((tree / "managym/target/.loopflow-seed").read_text()) == seed
+    assert f"seed     managym/target from ../source at {seed['commit']}" in (
+        _cache_command(tree, "status").stdout.splitlines()
+    )
     assert _cargo_build(tree / "managym") == {
         "build-script-build": True,
         "scripted": True,
         "app": False,
     }
+
+
+def test_status_reads_a_seed_written_before_target_was_recorded(repo, pinned_cache):
+    target = repo / "target"
+    target.mkdir()
+    record = {"source": str(repo.parent.resolve() / "sibling"), "commit": "1234567890"}
+    (target / ".loopflow-seed").write_text(json.dumps(record))
+    _cache_command(repo, "register").check_returncode()
+
+    status = _cache_command(repo, "status")
+    status.check_returncode()
+    assert "seed     target from ../sibling at 1234567890" in status.stdout.splitlines()
+    assert build_cache.seed_record(repo) == {**record, "target": "target"}
 
 
 def test_a_newer_sibling_build_cannot_supply_the_checkouts_executable(cargo_repo):

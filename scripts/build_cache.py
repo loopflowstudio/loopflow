@@ -163,12 +163,12 @@ def _seed_entries(debug: Path) -> tuple[str, ...] | None:
 
 
 def _targets(root: Path) -> list[Path]:
-    """Relative target directories: the root's and one beside each tracked Cargo.lock."""
+    """Find targets beside tracked Cargo.lock files, defaulting to the root target."""
     paths = subprocess.check_output(
         ["git", "ls-files", "-z", "Cargo.lock", "*/Cargo.lock"], cwd=root
     )
     locks = {Path(os.fsdecode(path)).parent for path in paths.split(b"\0") if path}
-    return sorted({Path("target"), *(directory / "target" for directory in locks)})
+    return sorted(directory / "target" for directory in locks) or [Path("target")]
 
 
 def _seed_sources(root: Path, relative: Path) -> list[tuple[Path, tuple[str, ...]]]:

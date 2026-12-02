@@ -41,7 +41,7 @@ git --git-dir=<origin.git> for-each-ref refs/loopflow/plan   # empty
 #    - Git remote still has zero refs under refs/loopflow/plan/
 ```
 
-Automated headless acceptance test: `cargo test -p loopflow --test machine_commands the_later_change_shows_on_both_machines_through_the_hub` (exercising two real `lf server run` processes over `ssh ... lf server connect`, plus unit tests for protocol version mismatch, skewed-clock hub ordering, disjoint-field edits, a retried `plan.apply` page converging, and the first exchange after naming a hub keeping the hub's copy).
+Automated headless acceptance test: `cargo test -p loopflow --test integration machine_commands::the_later_change_shows_on_both_machines_through_the_hub` (exercising two real `lf server run` processes over `ssh ... lf server connect`, plus unit tests for protocol version mismatch, skewed-clock hub ordering, disjoint-field edits, a retried `plan.apply` page converging, and the first exchange after naming a hub keeping the hub's copy).
 
 ## Source of truth
 
@@ -146,19 +146,37 @@ Automated headless acceptance test: `cargo test -p loopflow --test machine_comma
 - `the_owner_server_picks_up_a_steer_from_its_hub` (hub comment arriving on the owner server and creating a steer).
 - Direct Machine-to-Machine live execution routing (`peers.rs`, `lf --machine`, terminal bridges, Task shells, file reads/saves).
 
+## Upgrade decision before server-only sync
+
+The first versioned read currently uses the first-join rule for an already
+configured hub. Replayed a pre-`work_memories.sql` store where the laptop had
+changed a shared Task title offline: its record was at sequence 2, with
+sent and seen cursors at 1. After `work_memories.sql` and
+`work_plan_carrier.sql`, the title still read “offline edit”, but the cursors
+were 0 and NULL, `bootstrapped` was 0, and `plan_unsent` was empty. If the hub
+still has the old title, the first v1 import adopts it and clears the record’s
+pending creation. The offline title never makes it to the hub.
+
+The previous carrier kept one sent cursor per record stream and one stamp per
+field. The merged memory migration reset the cursors, and even the old
+cursor alone cannot identify which fields changed after its last successful
+send. Decide how to bring existing spokes across with offline edits before
+starting Pass 3. The first-join rule for a newly named hub is covered on fresh
+stores. Automatic sync would apply that same rule to existing spokes as soon
+as their servers start.
+
 ## Passes
 
 ### Pass 1 complete (`2e9e6cc30f`): Work identity, memory ancestry, and three-plane wire types.
 
-### Pass 2: Hub-ordered plan storage, `PlanCarrierClient`, and versioned `plan.apply` / `plan.changes`
+### Pass 2 implemented (`d3b08c23a4`): Hub-ordered fields, versioned exchange, and Git carrier deletion. Resolve the legacy upgrade case above before advancing the implementation.
 
-Replace peer-to-peer LWW timestamp merging with hub-ordered writes over the single carrier interface.
-- Extend the existing Task migration `work_plan_carrier.sql` with `plan_unsent`. Remove Git carrier reads and writes before marking `plan_stamps` and `plan_refs` leaving. Update `repositories.rs`, `revisions.rs`, `query_plans.rs`, and regenerate `SCHEMA.md`.
-- Update `planning_write.rs` and `sqlite/plan_carriers.rs`: local saves add changed fields to `plan_unsent` (removing `plan_stamps` reads/writes); hub apply writes each sent field and orders it into hub `plan_changes` (no-op writes bump nothing); spoke import writes hub `PlanRecord`s except fields still in `plan_unsent`; a field clears from `plan_unsent` when the hub answers only if the row still holds the sent value. First exchange after naming a hub reads first and sends only records the hub lacks. Remove `StampedRecord` / `StampedValue`.
-- Delete `rust/loopflow-execution/src/ops/plan_git.rs`, `Carrier::Git`, `maintenance.rs` Git plan polling, and `GitCarrier` across Rust (`tracker.rs`), fixtures (`memory_reading.json`, `subscribe_frames.json`, `server_schema.json`), and Swift (`RepositoryPlan.swift`, `RepositoryPlanView.swift`, `WorkMemoryView.swift`, `DTOFixtureTests.swift`, `ServerProtocolTests.swift`).
-- Define `PlanCarrierClient` (`apply`, `changes`) in `loopflow-execution/src/ops/plan_hub.rs` with `SshPlanCarrier` as its first implementation; enforce exact `PLAN_PROTOCOL_VERSION` matching on both hub and client with errors naming which side to upgrade.
-- Wire `ServerOperation::PlanApply` and `ServerOperation::PlanChanges` to `loopflow_model::plan` types, bump server `REVISION` (11 -> 12) in Rust and Swift (`ServerProtocol.swift`), and update schema fixtures. A repository-scoped memory note stores its local repo association and projects the selected ID as its owner. Validate the incoming owner against the request’s repository and its locators before comparing fields, including when other memory owners can arrive before their Work.
-- **Proves:** Storage and execution tests verify hub-ordered convergence under skewed wall clocks, disjoint-field survival, a retried page converging, the first exchange keeping the hub's copy, Wave name collision (`not_taken`), and protocol version mismatch errors in both directions.
+All 26 focused Rust checks passed. The four two-Machine CLI checks passed for delivery with zero Git plan refs,
+a lost reply, independent claims, and a hub-delivered steer. Swift decoded the
+shared plan and memory fixtures. Migration checks passed with the merged order
+supplied for this shallow checkout. In two SQLite probes at 10,000 plan records,
+pending field lookup used the primary key and a 100-record pending page took
+under 4 ms. The full Desktop suite stays with CI.
 
 ### Pass 3: Server-only sync worker
 

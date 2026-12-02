@@ -42,5 +42,10 @@
 - A conversation opened after a Graph run ended shows nothing of that run
   (pass 6); Desktop and `lf task status` keep the ending. Passed over: the
   ending line only; replaying the whole run as before.
+- A killed run (no written `ended_at`) is shown to every open conversation,
+  including one opened after the kill, ending `unknown at gate`, until the
+  next run starts (pass 7, review question 1 option a). Passed over:
+  recovery writing the end in this Task (b); skipping by in-memory `posted`
+  (c), which a server restart undoes.
 - A killed run's end line carries no duration (`unknown at gate`): its real
   end time is unknown until recovery writes `ended_at` (deferred).

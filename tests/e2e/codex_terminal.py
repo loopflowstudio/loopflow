@@ -293,11 +293,9 @@ def _case(
             shutil.copyfile(context_repo / "AGENTS.md", root / "AGENTS.md")
         if (context_repo / "scratch").is_dir():
             shutil.copytree(context_repo / "scratch", scratch, dirs_exist_ok=True)
-        wave = context_repo / ".lf/wave/infrastructure"
-        for name in ["GOAL.md", "MEMORY.md"]:
-            source = wave / name
-            if source.exists():
-                shutil.copyfile(source, scratch / f"native-{name}")
+        goal = context_repo / ".lf/wave/runtime/GOAL.md"
+        if goal.is_file():
+            shutil.copyfile(goal, scratch / "native-GOAL.md")
     else:
         skill = root / ".lf/skills/native-probe.md"
         skill.parent.mkdir(parents=True)

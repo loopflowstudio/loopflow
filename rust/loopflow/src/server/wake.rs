@@ -602,20 +602,27 @@ mod tests {
                 [&saved.id],
             )
             .unwrap();
-        let receipt = SteerDelivery::saved(
-            &saved.id,
-            "no reader",
-            read.read(store, &saved.id).map_err(Into::into),
-        );
+        let receipt =
+            SteerDelivery::saved(&saved.id, read.read(store, &saved.id).map_err(Into::into));
         assert_eq!(
             receipt.sentence,
             format!("Saved {} · 3 Sessions: 1 received it, 2 will read it after a tool call or on their next turn", saved.id)
         );
-        assert_eq!(receipt.sessions.len(), 3);
-        assert_eq!(receipt.sessions[0].sentence, "summary already received it");
+        assert_eq!(
+            receipt
+                .sessions
+                .iter()
+                .map(|reader| reader.session.as_str())
+                .collect::<Vec<_>>(),
+            ["summary", "summary-2", "summary-3"]
+        );
+        assert_eq!(
+            receipt.sessions[0].sentence,
+            "\"Retained\" already received it"
+        );
         assert_eq!(
             receipt.sessions[2].sentence,
-            "summary-3 will read it after a tool call or on its next turn"
+            "\"Retained\" will read it after a tool call or on its next turn"
         );
     }
 
@@ -640,7 +647,7 @@ mod tests {
         let receipt = read.read(store, &steer.id).unwrap();
         assert_eq!(
             receipt.sessions[0].sentence,
-            "finished-batch is a finished batch with no reader for this steer"
+            "\"Retained\" is a finished batch with no reader for this steer"
         );
         let page = read.page(store, &"finished-batch".into(), 0, 8).unwrap();
         assert_eq!(page.pending, 1);
@@ -1204,7 +1211,7 @@ mod tests {
 
         if case == HeldWake::SlowExit {
             let deadline = Instant::now() + Duration::from_secs(7);
-            while store.steer_recipients(&steer.id).unwrap()[0].claimed {
+            while store.steer_recipients(&steer.id).unwrap().readers[0].claimed {
                 assert!(
                     Instant::now() < deadline,
                     "the original claim did not lapse"
@@ -1215,7 +1222,7 @@ mod tests {
                 .save_session_steer(session, "Fixture author", "read this at the next boundary")
                 .unwrap();
             after_turn(store, session, Some(&registry));
-            let recipients = store.steer_recipients(&next.id).unwrap();
+            let recipients = store.steer_recipients(&next.id).unwrap().readers;
             assert!(!recipients[0].claimed, "the armed cycle owns the wake");
             assert_eq!(recipients[0].start_failure, None);
             let receipt = SteerDeliveryContext::Server(Some(&registry))
@@ -1462,7 +1469,7 @@ mod tests {
             };
             assert_eq!(
                 receipt.sessions[0].sentence,
-                format!("{session} {next}"),
+                format!("\"Retained\" {next}"),
                 "{harness:?}"
             );
             let unavailable = SteerDeliveryContext::Offline
@@ -1976,7 +1983,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             readers.sessions[0].sentence,
-            "wake-bare will read it when you start its next turn"
+            "\"Retained\" will read it when you start its next turn"
         );
         assert_eq!(
             SteerDeliveryContext::Server(None)
@@ -2191,7 +2198,10 @@ mod tests {
             .save_session_steer("wake-denied", "jack", "logged in now")
             .unwrap();
         let receipt = delivery.read(store, &next.id).unwrap();
-        assert_eq!(receipt.sessions[0].sentence, "wake-denied is set to reopen");
+        assert_eq!(
+            receipt.sessions[0].sentence,
+            "\"Retained\" is set to reopen"
+        );
         let page = delivery.page(store, &session.into(), 0, 8).unwrap();
         assert_eq!(page.waiting.as_deref(), Some("is set to reopen"));
         read(None, &mut starts);

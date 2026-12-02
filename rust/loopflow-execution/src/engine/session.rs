@@ -63,11 +63,7 @@ pub async fn steer(
     }?;
     Ok(SteerReceipt {
         identifier: None,
-        delivery: SteerDelivery::saved(
-            &steer.id,
-            "the next matching Session will read it when it runs",
-            read_delivery(&store.sqlite, &steer.id),
-        ),
+        delivery: SteerDelivery::saved(&steer.id, read_delivery(&store.sqlite, &steer.id)),
         steer_id: steer.id,
     })
 }

@@ -4,6 +4,17 @@
 
 Record memory in the Machine's SQLite planning store. Every repository carries its Wave registrations, Task issue links and memory through `refs/loopflow/plan/<machine>` and the configured hub. Trackerless repositories also carry their Projects, Tasks and comments. A follower adopts the sender's Wave ID and address. Renames keep the ID. The mini follows this Machine.
 
+## Capped: compress to the feature, not the transport
+
+"is this particulae feature being dramatically overegineeted" / "with way too complex a distributeed ysts approach" / "the 99% cass is you have a laptop and an always on shed and some occasional temporary machinea" (Jack, 2026-12-02).
+
+The implement/concept-review loop stopped at pass 21; pass 22 is an unfinished WIP commit. No more passes. `compress` cuts the branch to:
+
+- `work_memories` storage, `lf memory` commands, context inheritance, skills writing through `lf memory`, the Desktop Memory panel.
+- Memory records ride the existing plan exchange exactly as other planning records do. Revert transport additions from passes 5-18 and pass 22: per-destination retry windows and cursors, saved hub schedules, fetch-URL pinning, destination rechecks under locks, launch-time bounded exchanges, live watch polling, promotion-destination plumbing. Keep at most one sync on save and one on launch.
+- Remove any remaining Wave match/pending/legacy registration code.
+- Target: the feature (~2.5k product lines) plus a few hundred lines of carrier change. A hub-centred exchange is separate work.
+
 ## Built
 
 - Pass 1 `069105f7ad`: store, Git/hub exchange, nested Wave registrations, sibling worktrees, child-Task context, start hook, Wave removal, Task issue linkage.

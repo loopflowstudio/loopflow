@@ -158,32 +158,14 @@ run with a Claude conversation open: its status bar ticks through
    run end, since Graph steps run in sequence. The dead run's line keeps its
    first-observed duration (key unchanged, not rewritten each pass).
 
-6. **The run a conversation can watch** — queued from the pass-5 concept
-   review (`scratch/concept-review.page.html`). Delivers three fixes in
-   `harness/step_lines.rs` and `server/wake.rs`:
-   - **f1 · no inherited log.** `current_run` is the Task's newest run ever, so
-     a conversation opened the morning after gets ~100 lines of last night (Pi)
-     or a dateless `succeeded · 2h 14m` bar (Claude). Carry the provider
-     process's start (already read for `is_live`) on `StepConversation`; skip a
-     run that ended before it started. A killed run has no `ended_at`: use its
-     latest step's `completed_at`/`started_at` as the end for this comparison.
-     Test in the Pi watcher fixture: finish the run, then open the
-     conversation → no steps message; a conversation open across the end still
-     gets the run-end line. Headless choice, for review: option (a) nothing.
-     Passed over: (b) the ending only, a second rule for a one-line hint;
-     (c) as today.
-   - **f2 · no made-up duration.** A killed run's run-end line uses
-     `ended_at.unwrap_or(now)`, so its span is "time until lf noticed" and grows
-     after a restart. Print `… · unknown at gate` with no span when `ended_at` is
-     absent; extend `a_killed_graph_run_shows_its_ending_in_the_step_file`.
-   - **f3 · read the latest run only.** `current_run` calls
-     `task_progress_records` (every run, compiled Graph and step of the Task,
-     plus the Task's Graph row) on every watcher reading, which moves with every
-     steer on the Machine. Add a store read of the latest run via scoped
-     `graphs_in` (`graph_inventory.rs:57`); check `EXPLAIN QUERY PLAN` per the
-     load rule (a `query_plans` entry if it is a new statement).
-   Teaches: whether the age check needs anything beyond `StepConversation`
-   carrying the start time.
+6. **The run a conversation can watch** — built (commit "Show a conversation
+   only the Graph run it can watch"). `RunLines { lines, ended_at }`;
+   `StepConversation.started_at` (provider OS start) skips runs that ended
+   before it; a dead run's end is its latest step's last moment. Killed runs
+   print `unknown at gate` with no span. `current_run` reads the existing
+   `latest_task_graph` (scoped `graphs_in`, uses `graph_processes_task`), no
+   new statement. Fixtures that settle a run while the conversation is open now
+   end it at `now`, not 20.
 
 ## Exclusions
 

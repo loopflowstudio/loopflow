@@ -123,7 +123,8 @@ impl Watcher {
 /// line is not the one it was last shown: a step started or ended, the run
 /// ended (observed, even when its process died without writing so), or a new
 /// run began. A new server, or a newly opened conversation, sends the whole run
-/// once; a log drops the lines it holds. A conversation that refuses them is
+/// once; a log drops the lines it holds. A run that ended before the
+/// conversation started is not shown. A conversation that refuses them is
 /// sent them again on the next pass.
 fn post_steps(
     store: &SqliteStore,
@@ -145,16 +146,23 @@ fn post_steps(
     remove_closed_step_files(home, &conversations);
     let mut runs = HashMap::new();
     for conversation in conversations {
-        let lines = match runs
+        let run = match runs
             .entry(conversation.task.clone())
             .or_insert_with(|| step_lines::current_run(store, &conversation.task))
         {
-            Ok(lines) => lines,
+            Ok(run) => run,
             Err(error) => {
                 tracing::warn!(task = %conversation.task, %error, "Task steps unread");
                 continue;
             }
         };
+        if run
+            .ended_at
+            .is_some_and(|ended| ended < conversation.started_at)
+        {
+            continue;
+        }
+        let lines = &run.lines;
         let Some(newest) = lines.last() else {
             continue;
         };
@@ -1717,7 +1725,7 @@ mod tests {
         // pass, with no revision moving in between.
         let mut watcher = fixture.watcher();
         watcher.read(store, None);
-        let messages = extension(&socket, "started\n", 5);
+        let messages = extension(&socket, "started\n", 7);
         watcher.last_wake_pass = None;
         watcher.read(store, None);
         let first = messages.recv_timeout(wait).unwrap();
@@ -1738,8 +1746,14 @@ mod tests {
         );
 
         // The gate ends: the run's lines again, one more at the end.
-        let (_, graphs) = store.task_progress_records(&fixture.task).unwrap();
-        let gate = graphs.last().unwrap().steps[1].run.id.clone();
+        let gate = store
+            .latest_task_graph(&fixture.task)
+            .unwrap()
+            .unwrap()
+            .steps[1]
+            .run
+            .id
+            .clone();
         store
             .finish_run(RunOwner::GraphStep, &gate, 20, Some(0), None)
             .unwrap();
@@ -1758,13 +1772,20 @@ mod tests {
         assert_eq!(resent["steps"], second["steps"]);
 
         // The run settles: one more line naming its outcome, then one wake.
+        // It ends while the conversation is open.
         store
-            .finish_run(RunOwner::GraphRun, &run, 20, Some(0), None)
+            .finish_run(
+                RunOwner::GraphRun,
+                &run,
+                loopflow_storage::rows::now_unix(),
+                Some(0),
+                None,
+            )
             .unwrap();
         watcher.read(store, None);
         let settled = messages.recv_timeout(wait).unwrap();
         assert_eq!(texts(&settled)[..4], texts(&second)[..]);
-        assert_eq!(texts(&settled)[4], format!("{prefix} · succeeded · 0s"));
+        assert!(texts(&settled)[4].starts_with(&format!("{prefix} · succeeded · ")));
         let woken = messages.recv_timeout(wait).unwrap();
         assert!(woken.get("steps").is_none());
         assert!(woken["text"]
@@ -1774,6 +1795,18 @@ mod tests {
         assert!(messages
             .recv_timeout(std::time::Duration::from_millis(200))
             .is_err());
+
+        // A run that ended before this conversation's provider started is
+        // not its log: its settle update may still wake it, but no steps.
+        let earlier = store.test_graph("feature", "/wake", &[("implement", Some("failed"))], None);
+        store
+            .finish_run(RunOwner::GraphRun, &earlier, 20, Some(1), None)
+            .unwrap();
+        watcher.last_wake_pass = None;
+        watcher.read(store, None);
+        while let Ok(message) = messages.recv_timeout(std::time::Duration::from_millis(500)) {
+            assert!(message.get("steps").is_none(), "{message}");
+        }
     }
 
     /// A Claude work session's step file holds the run's newest line as the
@@ -1813,8 +1846,14 @@ mod tests {
             format!("{prefix} · gate started")
         );
 
-        let (_, graphs) = store.task_progress_records(&fixture.task).unwrap();
-        let gate = graphs.last().unwrap().steps[1].run.id.clone();
+        let gate = store
+            .latest_task_graph(&fixture.task)
+            .unwrap()
+            .unwrap()
+            .steps[1]
+            .run
+            .id
+            .clone();
         store
             .finish_run(RunOwner::GraphStep, &gate, 20, Some(0), None)
             .unwrap();
@@ -1828,14 +1867,20 @@ mod tests {
         );
 
         // The run settles: the bar rests on its outcome; one update, one wake.
+        // It ends while the conversation is open.
         store
-            .finish_run(RunOwner::GraphRun, &run, 20, Some(0), None)
+            .finish_run(
+                RunOwner::GraphRun,
+                &run,
+                loopflow_storage::rows::now_unix(),
+                Some(0),
+                None,
+            )
             .unwrap();
         watcher.read(store, None);
-        assert_eq!(
-            std::fs::read_to_string(&file).unwrap(),
-            format!("{prefix} · succeeded · 0s")
-        );
+        assert!(std::fs::read_to_string(&file)
+            .unwrap()
+            .starts_with(&format!("{prefix} · succeeded · ")));
         let frames = received(&listener);
         assert!(frames[1]["message"]["content"]
             .to_string()
@@ -1909,9 +1954,11 @@ mod tests {
         watcher.last_wake_pass = None;
         watcher.read(store, None);
         loopflow_execution::process::os_process::set_test_machine_booted_at(None);
-        assert!(std::fs::read_to_string(&file)
-            .unwrap()
-            .starts_with(&format!("{prefix} · unknown at gate · ")));
+        // Its real end is unknown, so the line shows no span.
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("{prefix} · unknown at gate")
+        );
     }
 
     /// A Task observation leaves a reachable chat idle until its next prompt.

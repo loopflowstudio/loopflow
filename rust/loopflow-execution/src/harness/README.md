@@ -314,8 +314,10 @@ A `StepLine` is `{key, text}`, with `key` = run/step/phase and `text` from the
 same position sentence `lf task status` prints (`GraphStepProcess::position()`)
 plus started/ended and duration (`step_lines::current_run`); once the run
 ends, one more line gives its outcome and span, worded as the settle update
-words it (`succeeded`, or `failed at gate · pass 2`; `unknown at gate` for a
-run whose Graph process died without writing its end). When the run's newest
+words it (`succeeded`, or `failed at gate · pass 2`; `unknown at gate`, with
+no span, for a run whose Graph process died without writing its end). A run
+that ended before the conversation's provider process started is not shown
+there; a dead run counts as ended at its latest step's last moment. When the run's newest
 line changes the server sends the current run's lines to every `Log`
 conversation on its extension's wake socket; the
 receiver drops keys it already holds, so a restart or a reopened conversation

@@ -28,16 +28,24 @@ pub fn file(home: &Path, process: &loopflow_model::id::AgentProcessId) -> PathBu
     directory(home).join(process.as_str())
 }
 
-/// The lines of the Task's latest Graph run, oldest first: each step's start,
-/// then its end once it ended, then the run's end, worded as the settle
-/// update words it.
-pub fn current_run(store: &SqliteStore, task: &TaskId) -> StoreResult<Vec<StepLine>> {
+/// The Task's latest Graph run as its open work sessions show it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunLines {
+    /// Each step's start, then its end once it ended, then the run's end,
+    /// worded as the settle update words it; oldest first.
+    pub lines: Vec<StepLine>,
+    /// When the run ended, once it did. A run whose process died without
+    /// writing its end ended no later than its latest step's last moment.
+    pub ended_at: Option<i64>,
+}
+
+/// The lines of the Task's latest Graph run.
+pub fn current_run(store: &SqliteStore, task: &TaskId) -> StoreResult<RunLines> {
     let Some(row) = store.task(task)? else {
-        return Ok(Vec::new());
+        return Ok(RunLines::default());
     };
-    let (_, graphs) = store.task_progress_records(task)?;
-    let Some(graph) = graphs.last() else {
-        return Ok(Vec::new());
+    let Some(graph) = store.latest_task_graph(task)? else {
+        return Ok(RunLines::default());
     };
     let run = graph.id();
     let prefix = format!("{} · {} ({run})", row.identifier, graph.name);
@@ -62,22 +70,35 @@ pub fn current_run(store: &SqliteStore, task: &TaskId) -> StoreResult<Vec<StepLi
         });
     }
     let result = crate::process::os_process::observed_result(&graph.run);
-    if let Some(outcome) = result.outcome() {
-        let step = graph.latest().map(|step| graph.step_detail(step));
-        let ended = graph
-            .run
-            .ended_at
-            .unwrap_or_else(loopflow_storage::rows::now_unix);
-        lines.push(StepLine {
-            key: format!("{run}/ended"),
-            text: format!(
-                "{prefix} · {} · {}",
-                super::task_updates::run_end(outcome, step.as_ref()),
-                took(graph.run.started_at, ended)
-            ),
+    let Some(outcome) = result.outcome() else {
+        return Ok(RunLines {
+            lines,
+            ended_at: None,
         });
-    }
-    Ok(lines)
+    };
+    let step = graph.latest().map(|step| graph.step_detail(step));
+    let ending = super::task_updates::run_end(outcome, step.as_ref());
+    // A run that died without writing its end has no span to show.
+    let text = match graph.run.ended_at {
+        Some(ended) => format!(
+            "{prefix} · {ending} · {}",
+            took(graph.run.started_at, ended)
+        ),
+        None => format!("{prefix} · {ending}"),
+    };
+    lines.push(StepLine {
+        key: format!("{run}/ended"),
+        text,
+    });
+    let ended_at = graph.run.ended_at.unwrap_or_else(|| {
+        step.as_ref().map_or(graph.run.started_at, |step| {
+            step.completed_at.unwrap_or(step.started_at)
+        })
+    });
+    Ok(RunLines {
+        lines,
+        ended_at: Some(ended_at),
+    })
 }
 
 fn took(started: i64, ended: i64) -> String {
@@ -121,7 +142,7 @@ mod tests {
             &[("implement", Some("succeeded")), ("gate", None)],
             None,
         );
-        let lines = super::current_run(&store, &task).unwrap();
+        let lines = super::current_run(&store, &task).unwrap().lines;
         let texts = lines
             .iter()
             .map(|line| line.text.as_str())
@@ -143,14 +164,15 @@ mod tests {
         store
             .finish_run(RunOwner::GraphRun, &run, 20, Some(1), Some("lint failed"))
             .unwrap();
-        let lines = super::current_run(&store, &task).unwrap();
-        let end = lines.last().unwrap();
+        let ended = super::current_run(&store, &task).unwrap();
+        let end = ended.lines.last().unwrap();
         assert_eq!(end.key, format!("{run}/ended"));
         assert_eq!(end.text, format!("{prefix} · failed at gate · 0s"));
+        assert_eq!(ended.ended_at, Some(20));
 
         // A later run replaces the earlier run's lines.
         let next = store.test_graph("build", "/steps", &[("implement", None)], None);
-        let lines = super::current_run(&store, &task).unwrap();
+        let lines = super::current_run(&store, &task).unwrap().lines;
         assert_eq!(lines.len(), 1);
         assert!(lines[0]
             .text

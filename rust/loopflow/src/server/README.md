@@ -978,7 +978,9 @@ died without writing its end shows the ending the settle update reads
 shown its lines, so one that refused or could not be reached is sent them
 again on the next reading. Step
 files whose conversation is not open are removed on every reading. A
-new server, or a newly opened conversation, gets the whole run once. A post
+new server, or a newly opened conversation, gets the whole run once, unless
+the run ended before that conversation's provider started. Each reading
+reads only each Task's latest run. A post
 claims no steer and calls no `record_woken`; only the settled run wakes anyone.
 
 A turn end checks its own conversation for waiting input. The server

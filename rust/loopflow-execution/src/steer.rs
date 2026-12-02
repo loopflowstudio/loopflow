@@ -283,6 +283,9 @@ pub struct StepConversation {
     pub adapter: SteerAdapter,
     pub thread: String,
     pub task: loopflow_model::durable::TaskId,
+    /// When its provider process started: a run that ended before then is
+    /// not this conversation's to show.
+    pub started_at: i64,
     /// `Log` or `Latest`, never `None`.
     pub display: crate::harness::StepDisplay,
 }
@@ -311,11 +314,15 @@ pub fn step_conversations(
         let Some(task) = store.session_task(&candidate.adapter.session)? else {
             continue;
         };
-        if is_live(candidate.identity) {
+        let Some(identity @ (_, started_at)) = candidate.identity else {
+            continue;
+        };
+        if is_live(Some(identity)) {
             conversations.push(StepConversation {
                 adapter: candidate.adapter,
                 thread,
                 task,
+                started_at,
                 display,
             });
         }

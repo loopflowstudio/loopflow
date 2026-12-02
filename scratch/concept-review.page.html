@@ -1,73 +1,71 @@
 <h1>LOO-1145 · Work memory</h1>
-<p>This review follows a billing note from the conversation that records it to the Mac mini and into a later turn. It compares <code>1f1f6c6445</code> with the Task base <code>84790ee6d7</code>. The base carried Wave memory in Markdown on the code branch. The current branch gives each note an ID and owner, saves it in SQLite, and carries it with the repository plan.</p>
+<p>This review follows a note from a Task conversation through inheritance, promotion, sharing with the Mac mini, and delivery to a later Session. It compares <code>7a7fe1a670</code> with the Task base <code>84790ee6d7</code>. The Wave notes that the base read from checkout Markdown become individually owned SQLite notes carried with the repository plan. Authored Wave goals still come from the checkout.</p>
 <blockquote>“dont worry about old data” and “we just have this machine and my mac mini and the mini can just follow us” (Jack, 2026-12-01).</blockquote>
-<p><strong>The biggest mismatch is the Work implied by “save this from the Task conversation.”</strong> Bind a repository chat to the billing Task and the next context refresh includes the Task’s notes. In the same conversation, <code>lf context</code> and <code>lf memory list</code> still read repository notes. An unqualified <code>lf memory add</code> saves for the whole repository. The mini then receives that broader scope exactly as written.</p>
+<p><strong>The biggest mismatch is what a promotion promises.</strong> Promoting a note is a decision about which Work should inherit it. The default command stores a move to whatever parent the note has at execution time. If the reply is lost after the local save, repeating that command can send the note up another level. A note intended for one Wave can end up in every descendant’s context.</p>
 
 <h2>Do the concepts line up?</h2>
 <table>
   <thead><tr><th scope="col">What you do</th><th scope="col">What lf uses</th><th scope="col">Match</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Save and revise one note</th><td><code>MemoryId</code>, a <code>work_memories</code> row, and stamped <code>MemoryText</code>.</td><td><strong>Yes.</strong> Independent notes keep independent IDs. A competing edit settles on a complete title and body. The note keeps its original source.</td></tr>
-    <tr><th scope="row">Read notes for selected Work and its ancestors</th><td><code>MemoryOwner</code> and <code>WorkAncestry</code>, backed by Wave registrations and Task issue links.</td><td><strong>Yes.</strong> A follower can adopt the same Wave ID, or match the Task through its tracker issue. Notes that arrive early wait for their owner. Renaming a Wave keeps the same notes.</td></tr>
-    <tr><th scope="row">Open a known Task before placing it on the mini</th><td><code>select_context_scope</code> selects the Task directly. <code>work_context</code> supplies its saved notes and current Wave addresses.</td><td><strong>Yes.</strong> The committed change identifies the checkout supplying the goal files, includes known incoming gaps, and reads without a network exchange or a new worktree.</td></tr>
-    <tr><th scope="row">Save and inspect the memory for this conversation’s Work</th><td>The hook reads the Session binding. Ambient Memory and Context use <code>select_execution_work</code> and checkout or launch selection.</td><td><strong>No.</strong> One conversation has two defaults after binding. An unqualified save can become available to every descendant in the repository.</td></tr>
-    <tr><th scope="row">Promote a note, complete the Task, or retire the note</th><td>Stamped owner and retirement fields. A removed Wave has a recorded surviving destination.</td><td><strong>Yes.</strong> Promotion keeps the ID. Completing a Task leaves its notes attached. Retirement stops future inclusion as peers catch up. Earlier revisions can remain in Git, on peers, and in Session receipts.</td></tr>
-    <tr><th scope="row">Save offline and catch up when sharing returns</th><td>The note and its plan change commit together. Git plan refs and the configured hub exchange those records. <code>PlanCarrier</code> tracks incoming checks and publication independently.</td><td><strong>Yes.</strong> Sibling worktrees read the local save immediately. Failed sends retry after Memory closes. A refused push still lets incoming notes arrive.</td></tr>
-    <tr><th scope="row">Start or refresh a Session with the available notes</th><td><code>ContextDelivery</code> reads the local Work snapshot at the boundary. Startup can join the bounded incoming check. Large note sets go into the complete manifest.</td><td><strong>Yes.</strong> The hook can surface a known gap with local notes. Note size changes how the text is offered. Goals remain checkout files.</td></tr>
-    <tr><th scope="row">Know where to record a new Wave decision</th><td>The storage API is <code>lf memory</code>. The repository’s prompt guide still points to the Wave’s <code>MEMORY.md</code>.</td><td><strong>No.</strong> A contributor can follow the guide and save in a file the new ambient Wave reader skips.</td></tr>
-    <tr><th scope="row">See what an earlier Session received</th><td>Content-addressed hook receipts record emitted text and whether notes were inline or referenced. Context accounting reads captured launch assets.</td><td><strong>No.</strong> Session history lacks a receipt link for each delivery, including repeated deliveries of identical text.</td></tr>
+    <tr><th scope="row">Record or revise a decision</th><td><code>MemoryId</code>, one <code>work_memories</code> row, and stamped <code>MemoryText</code>.</td><td><strong>Yes.</strong> Two notes have distinct IDs. Competing edits settle on one complete title and body. The original source stays attached.</td></tr>
+    <tr><th scope="row">Save and read memory in the conversation’s current Work</th><td>The recorded Session binding supplies <code>MemoryOwner</code> for ambient commands in its checkout and for the provider hook. Explicit selectors supply their own owner.</td><td><strong>Yes.</strong> The committed change covers binding a chat on main to a Task while keeping main as the source of the chat’s files. The prompt guide now directs new decisions to <code>lf memory</code>.</td></tr>
+    <tr><th scope="row">See which Work the command selected</th><td><code>MemoryReading</code> identifies the owners of returned notes. <code>MemorySaved</code> returns an ID. <code>lf context</code> has a separate <code>memory_scope</code>.</td><td><strong>No.</strong> An empty list, or a list with only the same inherited notes, can look identical after a rebind. A save reply leaves its destination for a second read.</td></tr>
+    <tr><th scope="row">Read notes from this Work and its ancestors on the mini</th><td><code>WorkAncestry</code> walks the local Task and Wave chain. Shared Wave IDs and Task issue links resolve the same owners across Machines.</td><td><strong>Yes.</strong> Renaming a Wave keeps its notes. Arrivals awaiting their Work stay stored and surface when the identity resolves. A Task can be inspected before the follower creates a checkout.</td></tr>
+    <tr><th scope="row">Give a decision to a wider group of Tasks</th><td><code>promote_memory</code> stamps a new owner. A missing destination takes the first ancestor of the current owner.</td><td><strong>No.</strong> One request can have different destinations on successive executions. The note keeps its ID, so a successful retry can look like the original move.</td></tr>
+    <tr><th scope="row">Finish the Task, remove a Wave, or retire a note</th><td>Task completion leaves the owner intact. A retired Wave registration records where its notes go. A note’s retirement stamp excludes it from active reads.</td><td><strong>Yes.</strong> The surviving parent receives notes from the removed Wave, including late arrivals. Retiring a note stops future inclusion after recovery. Earlier copies can remain in Git, on Machines, and in Session receipts.</td></tr>
+    <tr><th scope="row">Save offline and let the mini catch up</th><td>The local edit and <code>plan_changes</code> advance in one transaction. Git and the configured hub track incoming checks and outgoing publication per destination.</td><td><strong>Yes.</strong> The local note is readable during an outage. Outgoing failure leaves work queued and incoming checks keep running. Context inspection uses saved status and returns without a transport call.</td></tr>
+    <tr><th scope="row">Start or refresh with the relevant notes</th><td><code>ContextDelivery</code> reads the Work snapshot. The start hook can use a bounded incoming check. A short block can link to a complete manifest.</td><td><strong>Yes.</strong> Start and compaction use active notes and report known gaps. The manifest keeps large notes available in full. Goals use the selected checkout and can be unavailable there.</td></tr>
+    <tr><th scope="row">See what a past turn had available</th><td>Content-addressed hook receipts hold emitted text and the note text read at the time. <code>lf session usage --context</code> reads captured launch assets.</td><td><strong>No.</strong> Session history lacks a receipt link per delivery. Two emissions of the same block can leave one receipt. A referenced note can be available without the agent opening it.</td></tr>
   </tbody>
 </table>
 
-<h2>Use the Work the conversation belongs to</h2>
-<p>After binding the chat on main to the billing Task, <code>lf memory add</code> should save for that Task. <code>lf memory list</code> and <code>lf context</code> should agree with what the next hook reads. The chat still runs on main, so its Context report should identify main as the source of its authored files. Explicit scope still lets the agent promote or record shared decisions deliberately.</p>
-
+<h2>Give a promotion one destination</h2>
+<p>Promote the Tax Wave’s note to Billing. If the reply goes missing, sending the same request again should leave that note on Billing. A later move to the repository is a separate decision. In Desktop, the action can still be one click, with a label such as <strong>Promote to Billing</strong> taken from the note’s current parent.</p>
 <lf-component name="before-after">
   <slot name="before">
-    <h3>Built · The checkout still sets the command scope</h3>
-    <p>Memory resolves a target, uses the launch selector for the current directory, and falls back to the repository. Context uses the same launch selector for its default. Binding the conversation changes neither its directory nor its original launch declaration.</p>
-    <lf-diff path="rust/loopflow-execution/src/ops/memory.rs" lines="8-39"></lf-diff>
-    <lf-file path="rust/loopflow-execution/src/ops/context.rs" lines="43-66"></lf-file>
+    <h3>Built · Find the parent when the write runs</h3>
+    <p>The CLI and Desktop both allow a missing destination. The store selects a parent from the owner it sees inside the transaction. The CLI emits the note ID after its bounded sharing attempt.</p>
+    <lf-diff path="rust/loopflow-storage/src/sqlite/work_memories.rs" lines="358-385"></lf-diff>
+    <lf-diff path="rust/loopflow/src/lf/commands/memory.rs" lines="388-400"></lf-diff>
+    <lf-file path="swift/LoopflowMac/Views/WorkMemoryView.swift" lines="233-245"></lf-file>
   </slot>
   <slot name="after">
-    <h3>Proposed · Read the Session’s current owner</h3>
-    <p>The hook already reads Task and Wave IDs from the recorded Session. Reuse that lookup for ambient Memory and Context when the command comes from the Session in its checkout. Resolve the owner and file source separately. An explicit scope wins. A command outside the Session’s checkout follows the checkout it was run in.</p>
-    <lf-diff path="rust/loopflow-storage/src/sqlite/work_memories.rs" lines="227-256"></lf-diff>
-    <lf-file path="rust/loopflow-execution/src/journal/mod.rs" lines="1041-1051"></lf-file>
+    <h3>Proposed · Submit the receiving Work</h3>
+    <p>Use the existing explicit destination flags for CLI writes. Give each promotable row its owner’s next ancestor from <code>WorkAncestry</code>. Desktop can name it and send its ID. The store can use the same ancestry chain to return the current result if that destination already owns the active note, or apply the move if it is still an ancestor.</p>
+    <lf-file path="rust/loopflow-storage/src/work/ancestry.rs" lines="114-142"></lf-file>
+    <lf-file path="docs/work.md" lines="813-817"></lf-file>
   </slot>
 </lf-component>
-<p>Keep the recorded Session and <code>MemoryOwner</code> as the sources of identity. The CLI can use the recorded caller Session. Desktop already sends the chosen Task, Wave, or repository, and the hook already has the Session ID. Resolve the owner at the command boundary and use the existing ancestry and transactional save. This uses the existing note IDs and carrier records.</p>
+<p>Carry the resolved <code>MemoryOwner</code> through the CLI or <code>memory.promote</code> call into the existing note transaction. A repeat at the destination writes no new edit. If the note has already moved beyond that destination, report its current owner so the caller can see the earlier decision. This uses the existing note and change records. The Machine can keep publishing queued changes independently of the write reply. Sending that reply earlier would shorten the uncertain interval. A lost reply after commit would still leave a relative command open to the same mistake.</p>
 
-<h2>Binding, an offline save, and recovery</h2>
-<p>A branch CLI replay used two private clones and separate Machine stores. It seeded an interactive Session row on main, bound it with <code>lf session bind</code>, and invoked the real compaction hook with fixture input. No provider process, Desktop, or physical mini took part.</p>
+<h2>One promotion across an interrupted reply</h2>
+<p>A branch CLI replay used two disposable clones, separate Machine stores, and a local bare Git remote. For the first promotion, a temporary receive hook held publication while the CLI process was stopped after the local commit. The receive hook then refused that push. Desktop, a provider process, and the physical mini were outside this replay.</p>
 <table>
-  <thead><tr><th scope="col">Interaction</th><th scope="col">Observed on the branch</th><th scope="col">With the proposed scope</th></tr></thead>
+  <thead><tr><th scope="col">Interaction</th><th scope="col">Observed on the branch</th><th scope="col">With a named destination</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Bind the chat and review its memory</th><td>The Session stayed on main. Its hook included <code>TASK_NOTE</code> and <code>REPO_NOTE</code>. Ambient CLI Memory and Context returned only <code>REPO_NOTE</code>.</td><td>Both commands include the Task and inherited notes. Context still reads files from the conversation’s checkout.</td></tr>
-    <tr><th scope="row">Save <code>STAY_ON_TASK</code> while Git is offline</th><td>The CLI returned a note ID and a pending-sync message. <code>lf memory show</code> reported repository ownership.</td><td>The save succeeds locally under the Task. The same note ID and owner survive the failed exchange.</td></tr>
-    <tr><th scope="row">Restore Git and sync the follower</th><td>The follower’s repository list gained <code>STAY_ON_TASK</code>. Retiring the first note and saving with <code>--task</code> restored the intended active scope after a second sync.</td><td>The follower sees the note under the Task and its descendants. Its repository list shows only <code>REPO_NOTE</code>.</td></tr>
+    <tr><th scope="row">Save a Tax note</th><td>The saved ID resolved to <code>billing/tax</code>.</td><td>The same note starts on Tax with its ID, text, and source.</td></tr>
+    <tr><th scope="row">Promote to Billing while sharing stalls</th><td><code>lf memory promote &lt;id&gt; --json</code> emitted no reply before interruption. <code>lf memory show</code> read the same ID on Billing.</td><td>The local save reaches Billing. Publication can recover later.</td></tr>
+    <tr><th scope="row">Restore sharing and repeat the command</th><td>The same command moved the note to repository scope. After <code>lf memory sync</code> the follower’s repository list included that ID.</td><td>Repeating <code>--to-wave billing</code> reports that the note is already on Billing. When the follower syncs it sees a Billing note.</td></tr>
+    <tr><th scope="row">Repeat an explicit move today</th><td>A second <code>--to-wave billing</code> returned “Promotion must move memory to an ancestor.” The note stayed on Billing.</td><td>The existing owner is the successful result. A deliberately requested move to the repository still works as its own command.</td></tr>
   </tbody>
 </table>
-<p>Two counterexamples define the rule. A bare terminal on main has no Session owner and keeps repository scope. An agent that changes into a different Task checkout can work there, while an explicit <code>--task</code>, <code>--wave</code>, or <code>--repository</code> keeps its existing meaning. Check both when exercising the proposed shared selector.</p>
+<p>A Task’s Memory panel can show a note inherited from Billing. Its move should be labelled with Billing’s parent, even though the panel is open on the Task. If another action already moved that note past the requested destination, replay must leave it where it is. A retired note stays retired. Test these cases with the normal promotion and interrupted reply.</p>
 
 <h2>Findings</h2>
-<h3>1. This work · Make a bound Session’s default readable and writable</h3>
-<p>Use the saved binding for ambient reads and new notes in the Session’s checkout. Keep explicit targets. Requiring <code>--task</code> after every bind would leave the same conversation with two meanings of current Work. The selection rule is reversible. A note already published at repository scope can remain in history after retirement.</p>
+<h3>1. This work · Make the receiving Work part of promotion</h3>
+<p>Use the destination to give a retry the same meaning as the original action. Desktop already repeats a lost-link request under the same request ID, which protects that request path. Choosing a destination also covers a new CLI invocation and a new click on an outdated row. Requiring a destination changes the documented CLI shortcut before it ships. Earlier copies at a wider scope can survive later correction in Git, on Machines, and in Session receipts.</p>
 
-<h3>2. This work · Point new Wave decisions at the memory API</h3>
-<p>Update the repository’s prompt guide to teach <code>lf memory</code>. The old Wave files can remain historical, consistent with the decision to skip importing old data. Keep <code>GOAL.md</code> as the authored objective.</p>
-<lf-file path="PROMPTS.md" lines="38-46"></lf-file>
-<lf-diff path="rust/loopflow-execution/src/prompt/mod.rs" lines="607-624"></lf-diff>
+<h3>2. This work · Show the selected Work and the saved owner</h3>
+<p>An isolated CLI replay returned identical empty JSON for <code>lf memory list --wave billing</code> and <code>lf memory list --repository</code>. A save returned only <code>id</code>; <code>show</code> was needed to identify the owner. Carry the resolved selection in the list result, even when empty, and report the effective owner in the save reply. That lets a live list show a rebind even when its notes stay the same. Desktop’s panel heading already identifies its selected Work. One shared reading can supply the label to both surfaces.</p>
+<lf-file path="rust/loopflow/src/lf/commands/memory.rs" lines="103-120"></lf-file>
 
-<h3>3. Separate outcome · Connect Session history to delivered context</h3>
-<p>Link each recorded start, compaction, or refresh to its receipt. Repeated deliveries can share receipt content and keep distinct occurrences. Historical inspection can then show the revision emitted at that boundary and tell inline text from a reference. Establishing whether an agent opened a reference needs a recorded read.</p>
-<lf-diff path="rust/loopflow-execution/src/session_record.rs" lines="617-638"></lf-diff>
-<lf-file path="rust/loopflow-execution/src/context_usage.rs" lines="299-311"></lf-file>
+<h3>3. Separate outcome · Read delivered memory from Session history</h3>
+<p>Link each recorded start, resume, or compaction delivery to its existing immutable receipt, then let Session history and context accounting read that link. Record the emitted block, mark notes that were offered by reference, and use tool activity where available to establish that a referenced body was opened. Two identical emissions should point to one receipt from two delivery records. A missed receipt should show a gap. Current Memory can continue to show the latest revision.</p>
+<lf-file path="rust/loopflow-execution/src/session_record.rs" lines="607-639"></lf-file>
 
-<h2>Open question</h2>
-<div data-choice="q1" data-label="1. Which Work should an unqualified memory save use after binding?">
-  <p>1. A conversation on main becomes the billing Task’s conversation. If it saves a note without naming an owner, should the note go to that Task or to the repository?</p>
-  <button data-value="1a">1a · Save to the Task (recommended)</button>
-  <button data-value="1b">1b · Save to the checkout’s Work</button>
+<h2>Open decision</h2>
+<div data-choice="q1" data-label="1. Promotion and retries">
+  <p>1. When a note should move from Tax to Billing, should the CLI require you to name Billing, so repeating the command keeps the note there? Or should it keep the parent shortcut, where you check the owner before retrying after a lost reply? Desktop can still offer a one-click move in either case.</p>
+  <button data-value="1a">1a · Name the destination (recommended)</button>
+  <button data-value="1b">1b · Keep the shortcut and check the owner before retrying</button>
 </div>
-<p>With 1a, the conversation reads and writes Task notes, and <code>--repository</code> deliberately shares a note more widely. With 1b, saving from main makes the note repository-wide, and every Task-specific save there needs <code>--task</code>.</p>

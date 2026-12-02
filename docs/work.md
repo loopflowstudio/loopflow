@@ -390,23 +390,28 @@ laptop$ lf config repo --bind repo_6f9a2c40…
 repo_6f9a2c40…
 laptop$ lf machine add mini        # once, if mini isn't saved yet
 laptop$ lf machine hub mini        # this Machine exchanges its plan with mini
-laptop$ lf repo tracker
-Hub mini.
 ```
 
-Now Waves, Projects, Tasks, comments, ordering, and [work memory](#memory)
-created or edited on either Machine appear on the other through the hub alone:
+Without a tracker, Waves, Projects, Tasks, comments, ordering, and
+[work memory](#memory) created or edited on either Machine appear on the
+other through the hub:
 
 ```text
 laptop$ lf wave create billing
 laptop$ lf task create --wave billing "Meter usage events"
 Meter usage events · 3e1c9a
 laptop$ lf memory add --wave billing "Round line items before summing taxes."
+laptop$ lf task sync
+nothing unsent
+laptop$ lf repo tracker
+Hub mini.
 
 mini$ lf task list --wave billing
 3e1c9a · — · Meter usage events
 mini$ lf memory list --wave billing
 mem_4d8b10e7  local  billing  Round line items before summing taxes.
+mini$ lf repo tracker
+Plan: this Machine.
 ```
 
 Only planning records and work memory travel through the hub. Checkouts,

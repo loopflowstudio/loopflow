@@ -621,6 +621,7 @@ fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
         queued_start: row.get(13)?,
         skill: row.get(14)?,
         graph_step: row.get(15)?,
+        starting_step: None,
     })
 }
 
@@ -715,18 +716,40 @@ impl SqliteStore {
     ) -> StoreResult<SteerRecipients> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let read = conn.savepoint()?;
+        // A step's capture can be saved before its AgentProcess is attached.
+        // Read the latest step and its Session through their indexed owners.
         let sessions = read.prepare_cached(
             "WITH saved AS MATERIALIZED (
                  SELECT session_id, task_id FROM steers WHERE id=?1
+             ), starting_workers AS MATERIALIZED (
+                 SELECT s.id,gs.pid,gs.os_started_at
+                 FROM saved p
+                 CROSS JOIN graph_processes g INDEXED BY graph_processes_unended ON g.task_id=p.task_id
+                 CROSS JOIN graph_process_steps gs ON gs.seq=(
+                     SELECT MAX(seq) FROM graph_process_steps WHERE graph_lf_process_id=g.lf_process_id)
+                 CROSS JOIN session_events c ON c.lf_process_id=gs.lf_process_id
+                 CROSS JOIN agent_sessions s ON s.id=c.session_id AND s.current_capture=c.seq
+                 WHERE g.ended_at IS NULL AND gs.ended_at IS NULL
+                   AND gs.pid IS NOT NULL AND gs.os_started_at IS NOT NULL
+                   AND s.interactive=0 AND s.completed_at IS NULL
+                   AND s.agent_pid IS NULL AND s.agent_ended_at IS NULL
+             ), candidates(id) AS (
+                 SELECT s.id FROM saved p JOIN agent_sessions s INDEXED BY agent_sessions_unended_agent
+                   ON p.session_id IS NULL AND s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL
+                 UNION SELECT COALESCE(p.session_id,t.session_id) FROM saved p
+                   LEFT JOIN task_primary_sessions t ON p.task_id=t.task_id
+                 UNION SELECT session_id FROM steer_delivered WHERE steer_id=?1
+                 UNION SELECT id FROM starting_workers
              )
-             SELECT s.id FROM saved p JOIN agent_sessions s INDEXED BY agent_sessions_unended_agent
-               ON p.session_id IS NULL AND s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL
-             UNION SELECT COALESCE(p.session_id,t.session_id) FROM saved p
-               LEFT JOIN task_primary_sessions t ON p.task_id=t.task_id
-             UNION SELECT session_id FROM steer_delivered WHERE steer_id=?1
-             ORDER BY 1",
+             SELECT candidate.id,w.pid,w.os_started_at FROM candidates candidate
+             LEFT JOIN starting_workers w ON w.id=candidate.id
+             WHERE candidate.id IS NOT NULL ORDER BY candidate.id",
         )?
-        .query_map([steer], |row| row.get::<_, Option<String>>(0))?
+        .query_map([steer], |row| {
+            let session: String = row.get(0)?;
+            let launcher = row.get::<_, Option<u32>>(1)?.zip(row.get::<_, Option<i64>>(2)?);
+            Ok((session, launcher))
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut recipient = read.prepare_cached(&format!(
             "{} SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), COALESCE({ADDRESSES_SESSION},0),
@@ -742,11 +765,12 @@ impl SqliteStore {
             skill_and_graph_step()
         ))?;
         let mut readers = Vec::new();
-        for session in sessions.into_iter().flatten() {
-            if let Some(reader) = recipient
+        for (session, starting_step) in sessions {
+            if let Some(mut reader) = recipient
                 .query_row(params![session, steer], read_recipient)
                 .optional()?
             {
+                reader.starting_step = starting_step;
                 readers.push(reader);
             }
         }

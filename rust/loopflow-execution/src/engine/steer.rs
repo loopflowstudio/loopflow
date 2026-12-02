@@ -91,7 +91,7 @@ impl SteerDelivery {
 /// Who reads a Task steer that nothing running reads, by the Task's state.
 /// `None` when the readers already say it.
 fn next_reader(task: &SteerTask, no_readers: bool) -> Option<String> {
-    let issue = &task.identifier;
+    let issue = task.identifier.escape_debug();
     if task.state.is_terminal() {
         return no_readers.then(|| format!("{issue} is finished"));
     }
@@ -103,15 +103,15 @@ fn next_reader(task: &SteerTask, no_readers: bool) -> Option<String> {
         TaskState::Paused => format!("when {issue} is unpaused and runs"),
         _ => format!("when {issue} runs"),
     };
-    Some(format!("the {graph} Graph's next step reads it {when}"))
+    Some(format!(
+        "the {} Graph's next step reads it {when}",
+        graph.escape_debug()
+    ))
 }
 
 impl SteerDeliveryContext<'_> {
-    /// The readers of a saved steer: the run (live Graph steps and batches)
-    /// first, then the Task conversation, then the rest. A Graph's next step
-    /// and every labeled reader are always named; other Sessions are counted
-    /// when more than two Sessions read it. With no reader, the summary says
-    /// who reads it next.
+    /// The run first, followed by the forecast for a future worker, the Task
+    /// conversation, and the other readers. A forecast has no Session row.
     pub fn read(
         self,
         store: &SqliteStore,
@@ -121,7 +121,7 @@ impl SteerDeliveryContext<'_> {
         let mut read = Vec::with_capacity(readers.len());
         for reader in &readers {
             let role = Role::of(reader);
-            let state = self.state(store, reader)?;
+            let state = self.state(store, reader, matches!(role, Role::StartingStep(_)))?;
             read.push((role, state, reader));
         }
         // Stable: within a rank, the store's Session order stands.
@@ -134,18 +134,20 @@ impl SteerDeliveryContext<'_> {
         let count_others = total > 2 && others > 1;
         // An interactive reader, even a running step, leaves the next step
         // its own copy.
-        let worker_running = read.iter().any(|(role, ..)| role.takes_workers_copy());
-        let mut clauses: Vec<String> = match &task {
-            Some(task) if !worker_running => next_reader(task, total == 0),
+        let worker_named = read.iter().any(|(role, ..)| role.takes_workers_copy());
+        let mut next = match &task {
+            Some(task) if !worker_named => next_reader(task, total == 0),
             Some(_) => None,
             None => (total == 0)
                 .then(|| "the next matching Session will read it when it runs".to_owned()),
-        }
-        .into_iter()
-        .collect();
+        };
+        let mut clauses = Vec::new();
         let mut counts = BTreeMap::new();
         let mut sessions = Vec::with_capacity(total);
         for (role, state, reader) in read {
+            if !role.is_run() {
+                clauses.extend(next.take());
+            }
             let sentence = format!("{} {}", role.label(reader), state.sentence());
             if count_others && matches!(role, Role::Other) {
                 *counts.entry(state.summary()).or_insert(0) += 1;
@@ -157,6 +159,7 @@ impl SteerDeliveryContext<'_> {
                 session: reader.session.clone(),
             });
         }
+        clauses.extend(next);
         if count_others {
             let counted = counts
                 .into_iter()
@@ -186,7 +189,7 @@ impl SteerDeliveryContext<'_> {
         let mut page = store.session_steers(session.as_str(), after, limit)?;
         if page.pending > 0 {
             let reader = store.session_steer_waiter(session.as_str())?;
-            page.waiting = Some(self.state(store, &reader)?.sentence().into_owned());
+            page.waiting = Some(self.state(store, &reader, false)?.sentence().into_owned());
         }
         Ok(page)
     }
@@ -195,12 +198,16 @@ impl SteerDeliveryContext<'_> {
         self,
         store: &SqliteStore,
         reader: &'a SteerRecipient,
+        starting: bool,
     ) -> loopflow_storage::StoreResult<Delivery<'a>> {
         if reader.delivered {
             return Ok(Delivery::Delivered);
         }
         if reader.claimed {
             return Ok(Delivery::Claimed);
+        }
+        if starting {
+            return Ok(Delivery::Starting);
         }
 
         if reader.interactive && reader.idle {
@@ -281,7 +288,9 @@ enum Role<'a> {
         step: bool,
         headless: bool,
     },
-    /// A Graph step whose agent has ended.
+    /// The current worker step, before its provider starts.
+    StartingStep(Option<&'a str>),
+    /// A Graph step with no live agent or starting worker.
     Step(Option<&'a str>),
     TaskConversation,
     Other,
@@ -297,6 +306,8 @@ impl<'a> Role<'a> {
                 step: reader.graph_step,
                 headless,
             }
+        } else if steer::is_live(reader.starting_step) {
+            Self::StartingStep(skill)
         } else if reader.graph_step {
             Self::Step(skill)
         } else if reader.task_conversation {
@@ -306,15 +317,21 @@ impl<'a> Role<'a> {
         }
     }
 
-    /// A live headless reader takes the workers' copy, so the Graph's next
-    /// step starts past the steer.
+    /// This worker accounts for the next delivery to a headless reader.
     fn takes_workers_copy(self) -> bool {
-        matches!(self, Self::Running { headless: true, .. })
+        matches!(
+            self,
+            Self::StartingStep(_) | Self::Running { headless: true, .. }
+        )
+    }
+
+    fn is_run(self) -> bool {
+        matches!(self, Self::Running { .. } | Self::StartingStep(_))
     }
 
     fn rank(self) -> u8 {
         match self {
-            Self::Running { .. } => 0,
+            Self::Running { .. } | Self::StartingStep(_) => 0,
             Self::TaskConversation => 1,
             Self::Step(_) | Self::Other => 2,
         }
@@ -323,12 +340,17 @@ impl<'a> Role<'a> {
     /// The reader's role and its title, or its ID when the title is empty.
     fn label(self, reader: &SteerRecipient) -> String {
         let name = if reader.title.is_empty() {
-            reader.session.to_string()
+            reader.session.as_str().escape_debug().to_string()
         } else {
-            format!("\"{}\"", reader.title)
+            // String debug formatting quotes the title and escapes controls
+            // and embedded line breaks for both text and JSON receipts.
+            format!("{:?}", reader.title)
         };
+        if reader.addressed {
+            return name;
+        }
         let kind = |skill: Option<&str>, noun: &str| match skill {
-            Some(skill) => format!("{skill} {noun}"),
+            Some(skill) => format!("{} {noun}", skill.escape_debug()),
             None => noun.to_owned(),
         };
         match self {
@@ -338,6 +360,7 @@ impl<'a> Role<'a> {
                     kind(skill, if step { "step" } else { "batch" })
                 )
             }
+            Self::StartingStep(skill) => format!("starting {} {name}", kind(skill, "step")),
             Self::Step(skill) => format!("{} {name}", kind(skill, "step")),
             Self::TaskConversation => format!("Task conversation {name}"),
             Self::Other => name,
@@ -350,6 +373,7 @@ enum Delivery<'a> {
     Delivered,
     Claimed,
     NextToolOrTurn,
+    Starting,
     Wake,
     ChatWake,
     Draft,
@@ -368,6 +392,7 @@ impl Delivery<'_> {
             Self::Delivered => "already received it",
             Self::Claimed => "is picking it up",
             Self::NextToolOrTurn => "will read it after a tool call or on its next turn",
+            Self::Starting => "will read it when it starts",
             Self::Wake => "is set to wake",
             Self::ChatWake => "is set to wake in its terminal",
             Self::Draft => "will read it when you submit your draft",
@@ -393,6 +418,7 @@ impl Delivery<'_> {
             Self::Delivered => "received it",
             Self::Claimed => "picking it up",
             Self::NextToolOrTurn => "will read it after a tool call or on their next turn",
+            Self::Starting => "will read it when they start",
             Self::Wake => "set to wake",
             Self::ChatWake => "set to wake in their terminals",
             Self::Draft => "waiting for you to submit a draft",
@@ -524,9 +550,9 @@ mod tests {
             .conn
             .lock()
             .unwrap()
-            .execute(
-                "UPDATE agent_sessions SET agent_ended_at=2 WHERE id IN ('worker','chat-a','chat-b')",
-                [],
+            .execute_batch(
+                "UPDATE agent_sessions SET agent_ended_at=2 WHERE id IN ('worker','chat-a','chat-b');
+                 UPDATE graph_processes SET ended_at=2;",
             )
             .unwrap();
         let conversation =
@@ -559,6 +585,60 @@ mod tests {
     }
 
     #[test]
+    fn a_starting_step_has_its_own_receipt_before_the_provider_attaches() {
+        let (_home, store) = task();
+        let pid = std::process::id();
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        store.test_session(
+            "worker",
+            &loopflow_storage::session_record::new_artifact_key(),
+        );
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute_batch(
+                "UPDATE agent_sessions SET cwd='/task',task_id='task',interactive=0,
+                   skill='implement',title='T-1 implement' WHERE id='worker';
+                 UPDATE task_graphs SET run_pid=1,run_os_started_at=1;",
+            )
+            .unwrap();
+            test_fixture::capture_as_graph_step(&conn, "worker");
+            conn.execute(
+                "UPDATE graph_process_steps SET pid=?1,os_started_at=?2",
+                rusqlite::params![pid, started],
+            )
+            .unwrap();
+        }
+        let conversation =
+            "Task conversation \"T-1 memory store\" will wake when the Machine server runs";
+        let (sessions, text) = summary(&store);
+        assert_eq!(sessions, ["worker", "primary"]);
+        assert_eq!(
+            text,
+            format!("starting implement step \"T-1 implement\" will read it when it starts · {conversation}")
+        );
+
+        // A newer step exists, but it has no Session yet. The previous capture
+        // must not hide the forecast even if its launcher has not been reaped.
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations)
+                 SELECT lf_process_id,?1,1,'[]' FROM graph_processes",
+                [loopflow_model::id::LfProcessId::new()],
+            )
+            .unwrap();
+        }
+        let (sessions, text) = summary(&store);
+        assert_eq!(sessions, ["primary"]);
+        assert_eq!(
+            text,
+            format!("the code Graph's next step reads it when it starts · {conversation}")
+        );
+    }
+
+    #[test]
     fn an_interactive_running_step_still_names_the_graphs_next_step() {
         let (_home, store) = task();
         member(&store, "debugger", true);
@@ -574,13 +654,42 @@ mod tests {
             )
             .unwrap();
         let (sessions, text) = summary(&store);
-        assert_eq!(sessions[0], "debugger");
-        assert!(
-            text.starts_with(
-                "the code Graph's next step reads it when it starts · running debug step \"T-1 debug\""
-            ),
-            "{text}"
+        assert_eq!(sessions, ["debugger", "primary"]);
+        assert_eq!(
+            text,
+            "running debug step \"T-1 debug\" will read it after a tool call or on its next turn \
+             · the code Graph's next step reads it when it starts \
+             · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
         );
+    }
+
+    #[test]
+    fn a_direct_session_receipt_quotes_the_title_on_one_line() {
+        let (_home, store) = task();
+        member(&store, "worker", true);
+        let title = "Review\nwith \x1b[2Kcontrols\u{9b} and \"quotes\"\u{2028}on one line";
+        {
+            let conn = store.conn.lock().unwrap();
+            test_fixture::capture_as_graph_step(&conn, "worker");
+            conn.execute(
+                "UPDATE agent_sessions SET title=?1 WHERE id='worker'",
+                [title],
+            )
+            .unwrap();
+        }
+        let steer = store
+            .save_session_steer("worker", "Author", "Check the title")
+            .unwrap();
+        let readers = SteerDeliveryContext::Offline
+            .read(&store, &steer.id)
+            .unwrap();
+        let expected = concat!(
+            r#""Review\nwith \u{1b}[2Kcontrols\u{9b} and \"quotes\"\u{2028}on one line""#,
+            " will read it after a tool call or on its next turn"
+        );
+        assert_eq!(readers.sessions[0].session.as_str(), "worker");
+        assert_eq!(readers.sessions[0].sentence, expected);
+        assert_eq!(readers.summary.as_deref(), Some(expected));
     }
 
     #[test]

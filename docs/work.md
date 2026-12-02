@@ -67,12 +67,17 @@ $ lf steer LOO-12 "keep the retry budget at 3"
 Saved 0199a2f1 · running implement step "LOO-12 implement" will read it after a tool call or on its next turn · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
 ```
 
-Between steps, the receipt names the step that will pick the steer up:
+Once a worker has a Session, the receipt names it as
+`starting implement step "LOO-12 implement" will read it when it starts`.
+During the gap between Sessions, the receipt forecasts the next step.
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
 Saved 0199a2f4 · the code Graph's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
 ```
+
+A running interactive step appears first, followed by the forecast for the
+next worker and the Task conversation.
 
 When nothing runs the Graph (it waits at an interactive step or stopped), the
 step starts when you run the Task; a paused Task says `when LOO-12 is unpaused
@@ -97,8 +102,8 @@ the Task runs on, or `null`. The CLI prints `delivery.sentence`. It always names
 and the Task conversation; other Sessions are named when there are at most two in
 all or only one other, else counted (`2 other Sessions: 1 received it, 1 set to wake`).
 `delivery.sessions` contains every Session the answering Machine can see,
-the run first, each with its own labeled `sentence`; the next step that has not
-started yet has no Session and appears only in `delivery.sentence`.
+the run first, each with its own labeled `sentence`. A future step that has
+no Session appears only in `delivery.sentence`.
 Read the thread with `lf task status LOO-12 --json`.
 
 `lf task claim LOO-12` takes ownership without starting a run; `lf task run`

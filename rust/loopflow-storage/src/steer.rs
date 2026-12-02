@@ -119,6 +119,8 @@ pub struct SteerRecipient {
     pub skill: Option<String>,
     /// The Session runs a step of a Graph.
     pub graph_step: bool,
+    /// The current worker step's launcher, while its provider is starting.
+    pub starting_step: Option<(u32, i64)>,
     pub title: String,
 }
 

@@ -43,5 +43,13 @@ markers; call `lf __context-block` directly to skip it. `lf session steers
 <session> --json` shows each steer's `delivered_at` and the `pending` count.
 
 To hold the window after the step's Session exists and before its agent is
-live, have the stand-in block at `--version`. The window before a step's
-Session exists is covered by the execution receipt test.
+live, have the stand-in block at `--version`. The receipt should name the
+starting step once, with its ID first in `delivery.sessions`. The execution
+receipt test covers the forecast before a step has a Session.
+
+From a Task checkout with a stopped Task Graph, run another Graph whose first
+step is interactive with `lf -i graph <graph>` in a PTY. Steer the Task from a
+second invocation. Check that the interactive step comes before the next
+worker forecast and that the Task conversation follows.
+Rename the step's Session with an embedded control or Unicode line separator
+and check that both the plaintext and JSON sentences escape it.

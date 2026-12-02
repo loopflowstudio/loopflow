@@ -1084,7 +1084,7 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
                 task.state,
                 task.next_graph.as_deref()
             ),
-            ("T-1", TaskState::Idle, Some("code"))
+            ("T-1", TaskState::Moving, Some("code"))
         );
         store.idle_conversation_candidates(Some("worker")).unwrap();
     });

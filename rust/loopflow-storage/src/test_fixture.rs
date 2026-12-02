@@ -249,8 +249,9 @@ pub fn capture_as_graph_step(conn: &rusqlite::Connection, session: &str) {
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO graph_processes(lf_process_id,graph,compiled) VALUES(?1,'fixture','{}')",
-        [&graph],
+        "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id)
+         SELECT ?1,'fixture','{}',task_id FROM agent_sessions WHERE id=?2",
+        rusqlite::params![graph, session],
     )
     .unwrap();
     conn.execute(

@@ -1,4 +1,4 @@
-at: 15f2ade91e082c86f8cf98f3d8d44f842198c5d8
+at: 917b801facca01ad3b993fd9159df9df393e53cc
 first:
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
@@ -10,24 +10,30 @@ first:
     why: Resolve owners and their current Wave addresses
   - path: rust/loopflow-storage/src/sqlite/work_memories.rs
     why: Read managed binding, ancestor notes and gaps together
+  - path: rust/loopflow-storage/src/sqlite/repositories.rs
+    why: Share repository eligibility across polling and Memory reads
+  - path: rust/loopflow-execution/src/ops/plan_carriers.rs
+    why: Share the attempt window across CLI and server processes
+  - path: rust/loopflow-execution/src/ops/plan_git.rs
+    why: Fetch missed peer edits during the next save
+  - path: rust/loopflow/src/lf/commands/memory.rs
+    why: Read and write memory through both surfaces
+  - path: rust/loopflow/src/server/subscriptions.rs
+    why: Start an exchange alongside the Memory watch
+  - path: swift/LoopflowMac/Views/WorkMemoryView.swift
+    why: Curate notes and see repository delivery gaps
   - path: rust/loopflow-execution/src/context_block.rs
     why: Load current goals and fit notices into hooks
   - path: rust/loopflow-execution/src/session_record.rs
     why: Retain emitted hook bytes and entry provenance
-  - path: rust/loopflow-storage/src/sqlite/repositories.rs
-    why: Retry repositories with pending Git records
-  - path: rust/loopflow/src/lf/commands/memory.rs
-    why: Read and write memory through both surfaces
-  - path: swift/LoopflowMac/Views/WorkMemoryView.swift
-    why: Curate notes and see repository delivery gaps
+  - path: rust/loopflow/tests/context_block_tests.rs
+    why: Replay the stale warning and catch-up on save
   - path: rust/loopflow/tests/context_launch_tests.rs
     why: Replay compaction across Wave rename and name reuse
-  - path: rust/loopflow-execution/src/ops/plan_git.rs
-    why: Verify periodic delivery of the last note's retirement
   - path: rust/loopflow/tests/work/local_planning.rs
-    why: Exchange competing offline changes between Linear clones
+    why: Discover first notes and converge competing offline changes
   - path: rust/loopflow/src/server/service.rs
-    why: Follow served saves on a live memory subscription
+    why: Verify first-note discovery and edits on live subscriptions
 hide:
   - path: rust/loopflow-storage/SCHEMA.md
     why: Generated schema inventory

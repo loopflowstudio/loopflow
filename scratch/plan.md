@@ -35,10 +35,16 @@ states:
 ```
 # step running
 Saved a593787a-… · running implement step "LOO-1145 implement" will read it after a tool call or on its next turn · Task conversation "LOO-1145 memory store" will read it after a tool call or on its next turn
-# Graph waiting at an interactive step, or between steps
-Saved a593787a-… · the next code step reads it when it starts · Task conversation "LOO-1145 memory store" will read it after a tool call or on its next turn
-# nothing open
+# Graph moving between steps
+Saved a593787a-… · the code Graph's next step reads it when it starts · Task conversation "LOO-1145 memory store" will read it …
+# waiting at an interactive step, or idle with a Graph row (stopped, never run)
+Saved a593787a-… · the code Graph's next step reads it when LOO-1145 runs · …
+# paused
+Saved a593787a-… · the code Graph's next step reads it when LOO-1145 is unpaused and runs
+# no Graph row, nothing open
 Saved a593787a-… · nothing reads it until LOO-1145 runs          (unchanged)
+# done / abandoned
+Saved a593787a-… · LOO-1145 is finished                          (unchanged)
 ```
 
 `--json` carries the same text in `delivery.sentence`; `delivery.sessions[]`
@@ -74,11 +80,9 @@ when the Task is not done, no recipient is a live Graph step, and no worker
 when `scopes()` leaves the next worker its own copy
 (`rust/loopflow-storage/src/sqlite/steers.rs:511-518`). Returned beside the
 readers (`SteerRecipients { readers, next_step: Option<String> }` or
-equivalent); one indexed read on `task_id`. Execution renders it as
-`the next {graph} step reads it when it starts`, first in the summary, and
-adds no `SessionDelivery` for it (no Session ID exists; Desktop would show a
-row it can't open). If the Graph stops instead of advancing, the clause was
-wrong the same way `nothing reads it until LOO-… runs` is today; accepted.
+equivalent); one indexed read on `task_id`. Execution renders it first in the summary and adds no `SessionDelivery` for it
+(no Session ID exists; Desktop would show a row it can't open). As built in
+pass 1 it ignores Task state; pass 2 below corrects that.
 
 **Ordering.** In `SteerDeliveryContext::read`
 (`rust/loopflow-execution/src/engine/steer.rs:87-122`), stable sort: running
@@ -114,6 +118,57 @@ structured `role` field on `SessionDelivery` (nothing reads it).
   `String`; the ID shows only for an empty title (fixtures' "Retained" titles
   now appear in `server::wake` assertions). A single other Session is named
   rather than counted as "1 other Sessions"; docs say so.
+
+## Pass 2 (next): one owner for "nobody is reading yet"
+
+Concept review of pass 1 (`scratch/concept-review.html`, 785d655066) found the
+built `next_step` read (`steers.rs:733-747`) names a next step for every open
+Task whose `task_graphs.step!='end'`: idle after a stopped Graph, never-run
+(`step='start'`) and paused Tasks all print `the next code step reads it when
+it starts`, where main correctly said `nothing reads it until LOO-1145 runs`.
+Cause: two owners. Storage+`steer.rs` render the clause without Task state;
+`engine/task.rs:174-182` still reads `task_state` separately for `otherwise`,
+now reached only when no Graph row exists.
+
+Build:
+
+1. Storage: the next-step read returns the Graph name *and* the Task's derived
+   state (`task_state_sql`, same savepoint, same indexed row). Shape:
+   `next_step: Option<NextStep { graph, state }>` or the Task state beside
+   it — implement picks; non-wire.
+2. `steer.rs` owns the whole clause, verb by state: moving → `when it starts`;
+   active / idle → `when {LOO} runs`; paused → `when {LOO} is unpaused and
+   runs`; no Graph row → `nothing reads it until {LOO} runs`; done/abandoned →
+   `{LOO} is finished`. Needs the Task identifier; pass it in or read it.
+3. `engine/task.rs` drops `otherwise` and its `task_state` read;
+   `SteerDelivery::saved` keeps only the "delivery status is unavailable"
+   fallback (check its other callers: `--wave` / `--repo` / session steers
+   keep their own fallback text).
+4. Wording: `the {graph} Graph's next step` replaces `the next {graph} step`
+   (review finding 2: a Graph name sat where `running implement step` puts a
+   skill).
+5. Rename `conducts_task!` / `CONDUCTS_TASK` to `task_conversation!` /
+   `TASK_CONVERSATION` (`steers.rs:552-560,713,757`; review finding 3).
+6. Docs: `docs/work.md:75` example to the new wording, plus a `when LOO-12
+   runs` example for a stopped/waiting Task; `docs/sessions.md` if it shows
+   the clause.
+
+Tests (extend the existing ones, one row per verb that changes): the
+execution test that ends the worker and reads the clause gets a stopped-Graph
+row (`lf_process_id` set, no `run_pid`) asserting `when T-1 runs`, and a
+paused Task asserting `is unpaused and runs`; the moving case keeps
+`when it starts`. Storage test asserts the state comes back beside the graph.
+Break the state branch in your head: the stopped-Graph assertion fails.
+
+**Made for review** (text, reversible; review questions 1–2 recommended (a),
+taken headless): the state-dependent verb and `the code Graph's next step`.
+Passed over: narrowing the storage query to `moving` and letting `task.rs`
+keep `otherwise` (smaller diff, but two readers of Task state for one
+sentence is how they drifted).
+
+This pass should teach whether `task_state_sql` composes inside the
+`steer_recipients` savepoint without a second Task scan (`growing_scans`
+must stay empty).
 
 ## Acceptance check
 
@@ -179,12 +234,15 @@ does not widen the scan. Not measured; dropped from scope as pre-existing.
 
 ## Passes
 
-One pass: storage fields + next-step read, execution labels/order/summary,
-tests.
+1. Done (b10d5e15df): storage fields + next-step read, execution
+   labels/order/summary, tests.
+2. Next: one owner for the "nobody reading" clause, Graph wording, macro
+   rename, docs (above).
 
 ## Deferred findings
 
-- **The sender reads its own Task steer** (concept review finding 4,
+- **The sender reads its own Task steer** (concept review findings 4 and,
+  again in the pass-1 review, question 3,
   recommended "File Task"). LOO-1145's conversation `8900d84a…` stamped
   delivery of its own steer 1 s after saving. Would take: carrying the sending
   Session on the `steers` row (it has `author` only) and excluding it in
@@ -199,6 +257,7 @@ after this lands gives operators the full receipt.
 ## Docs (written ahead of the build)
 
 - `docs/work.md` — "Steer work in flight": running-step and next-step
-  examples, the always-name rule, `delivery.sessions` order.
+  examples, the always-name rule, `delivery.sessions` order. Its next-step
+  example (line 75) changes in pass 2.
 - `docs/sessions.md` — "Steer and wake idle conversations": Task-steer
   examples now show `Task conversation "…"`; reader labels and counting rule.

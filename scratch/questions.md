@@ -20,3 +20,11 @@ Implement pass 1:
 6. This checkout is a shallow clone: storage's build script needs
    `LOOPFLOW_MIGRATION_ORDER` (first-parent `git log --diff-filter=A` of both
    migration directories) to build locally.
+
+Concept review of pass 1 (taken headless, recommended (a), text only):
+
+7. Steering an idle/paused Task with a Graph row: took "the code Graph's next
+   step reads it when LOO-… runs" / "is unpaused and runs". Alternative: main's
+   "nothing reads it until LOO-… runs" with no Graph named.
+8. Not-yet-started step wording: took "the code Graph's next step".
+   Alternatives: "the next code step" (pass 1), "the next step".

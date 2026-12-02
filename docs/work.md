@@ -832,25 +832,29 @@ The tracker carries Projects, Tasks and comments. The Machine that creates a
 Wave publishes its ID and address, and the follower uses that same ID.
 Renaming the Wave keeps its memory attached.
 
-- **Immediate visibility and sync:** saves push in the background (up to five
-  seconds on the CLI). On a fresh clone, the first `lf memory list` or
-  `lf memory search` reads the remote before answering (up to five seconds).
-  Run `lf memory sync` to exchange now. `lf task sync` and
-  `lf wave sync` exchange memory alongside tracker changes.
+- **Immediate visibility and sync.** Saves push in the background or wait up
+  to five seconds on the CLI. `lf memory list`, `lf memory show`, and
+  `lf memory search` can discover the first note in an empty clone, even if
+  the clone has already synced. These reads wait up to five seconds for the
+  exchange and share the periodic poll's attempt window. Desktop Memory
+  updates as the exchange finishes. Run `lf memory sync` to exchange now.
+  `lf task sync` and `lf wave sync` exchange memory alongside tracker changes.
 - **Concurrent edits:** two Machines adding entries at the same time create
   distinct rows with no merge conflict. Concurrent edits converge on one whole
   `(title, body)` revision so one edit's title never mixes with another's body.
   An edit arriving after a retirement still leaves the entry retired.
-- **Offline writes:** adding, editing, promoting, or retiring offline saves
+- **Offline writes.** Adding, editing, promoting, or retiring offline saves
   locally and queues until the remote or hub answers again. The periodic Git
   exchange retries pending records even after the last active note retires.
   Check `lf memory list` for unsent records and carrier errors. An unsent count
   of zero means the carrier took all local changes for transport. A follower
-  applies them on its own exchange. After a failed exchange, the Memory panel
-  and Session context warn that local notes may be stale.
+  applies them on its own exchange. After a failed Git exchange, the next
+  save fetches and applies peer notes as well as pushing local changes. The
+  Memory panel and provider hooks warn that local notes may be stale until
+  Git catches up.
 - **Entries arriving before their Work:** if another Machine writes memory for a
   Wave or Task your local store does not have yet, the entry stays stored and
-  the Memory panel, `lf memory list`, and the Session context report how many
+  the Memory panel, `lf memory list`, and provider hooks report how many
   notes in the repository are waiting for their Work. Once that Wave or Task
   arrives, the entry surfaces under it automatically.
 - **Where entries go:** memory travels through the repository's Git remote and

@@ -8,14 +8,20 @@ use loopflow_harness::HarnessKind;
 use loopflow_test_support::{env_lock, TestRepo};
 use serde_json::Value;
 
-fn hook(repo: &Path, home: &Path, moment: &str) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_lf"))
+fn lf_in(repo: &Path, home: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
+    command
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", home)
         .env("LF_HOME", home.join("machine"))
         .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-        .current_dir(repo)
+        .current_dir(repo);
+    command
+}
+
+fn hook(repo: &Path, home: &Path, moment: &str) -> String {
+    let output = lf_in(repo, home)
         .args(["__context-block", "--delivery"])
         .arg(repo.join("delivery.json"))
         .args(["--moment", moment])
@@ -40,6 +46,78 @@ fn hook(repo: &Path, home: &Path, moment: &str) -> String {
         .unwrap();
     assert!(text.len() <= 10_000);
     text.to_owned()
+}
+
+#[test]
+fn saving_after_a_failed_exchange_catches_the_hook_up() {
+    let primary = TestRepo::new();
+    let primary_home = tempfile::tempdir().unwrap();
+    let mini_home = tempfile::tempdir().unwrap();
+    let mini = mini_home.path().join("clone");
+    let output = Command::new("git")
+        .args(["clone", "-q"])
+        .arg(primary.bare_path())
+        .arg(&mini)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let mini = mini.canonicalize().unwrap();
+    ContextDelivery {
+        identity: None,
+        capture_key: None,
+        repository: None,
+        repo: mini.clone(),
+        scope: None,
+        skill_file: None,
+        references: Vec::new(),
+        submitted_docs: None,
+        home: mini_home.path().join("machine"),
+    }
+    .save(&mini.join("delivery.json"))
+    .unwrap();
+
+    let run = |repo: &Path, home: &Path, args: &[&str]| {
+        let output = lf_in(repo, home).args(args).output().unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let main = |args: &[&str]| run(primary.path(), primary_home.path(), args);
+    let follower = |args: &[&str]| run(&mini, mini_home.path(), args);
+    let refresh = || hook(&mini, mini_home.path(), "compact");
+    let stale = "Local notes may be stale.";
+    let note = main(&["memory", "add", "ROUNDING_V1"]);
+    follower(&["memory", "sync"]);
+    let initial = refresh();
+    assert!(initial.contains("ROUNDING_V1"), "{initial}");
+    assert!(!initial.contains(stale), "{initial}");
+
+    let away = primary.bare_path().with_extension("away");
+    fs::rename(primary.bare_path(), &away).unwrap();
+    let failed = lf_in(&mini, mini_home.path())
+        .args(["memory", "sync"])
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    follower(&["memory", "add", "OFFLINE_NOTE"]);
+    let offline = refresh();
+    assert!(offline.contains("OFFLINE_NOTE"), "{offline}");
+    assert!(offline.contains(stale), "{offline}");
+
+    fs::rename(away, primary.bare_path()).unwrap();
+    main(&["memory", "edit", note.trim(), "ROUNDING_V2"]);
+    let before_save = refresh();
+    assert!(before_save.contains("ROUNDING_V1"), "{before_save}");
+    assert!(before_save.contains(stale), "{before_save}");
+
+    follower(&["memory", "add", "RECOVERY_NOTE"]);
+    let recovered = refresh();
+    for text in ["ROUNDING_V2", "OFFLINE_NOTE", "RECOVERY_NOTE"] {
+        assert!(recovered.contains(text), "{recovered}");
+    }
+    assert!(!recovered.contains("ROUNDING_V1"), "{recovered}");
+    assert!(!recovered.contains(stale), "{recovered}");
+    let listed: Value = serde_json::from_str(&follower(&["memory", "list", "--json"])).unwrap();
+    assert_eq!(listed["plan"]["git"]["unsent"], 0);
 }
 
 #[test]

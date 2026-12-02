@@ -1,7 +1,7 @@
 //! Work travels by a hub ([`super::plan_hub`]), a
 //! Git remote ([`super::plan_git`]) or both. This is when the two run
 //! together. [`send`] follows a save: the hub sends and reads, Git pushes
-//! and reads only while something it brought was not taken.
+//! and reads after a failed exchange or while something it brought was not taken.
 //! [`sync`] reads and sends: when asked, before a claim or a new Wave, and
 //! after a command the Machine server answers. [`read`] asks the hub alone,
 //! for a read nobody asked for.
@@ -50,28 +50,30 @@ pub(super) fn owned_repositories(store: &SqliteStore) -> Result<BTreeSet<String>
         .collect())
 }
 
-/// Background exchanges share an attempt across the server and all Graphs in
-/// this checkout. Give Git its own deadline so an offline hub cannot starve it.
-/// Returns `Ok(None)` without writing `planning_scope_checks` when the
-/// repository directory is missing, has no carrier, or
-/// its only carrier (Git) is currently backed off.
+/// The server and Graphs share one attempt for a repository with a local claim.
 pub(super) async fn poll_owned(
     store: &crate::store::Store,
     repo: &str,
     window: i64,
 ) -> Result<Option<i64>> {
+    poll(store, repo, Poll::Owned(window)).await
+}
+
+/// Give Git its own deadline so an offline hub cannot starve it. Skip missing
+/// checkouts and those without a carrier due to run.
+async fn poll(store: &crate::store::Store, repo: &str, poll: Poll) -> Result<Option<i64>> {
     let has_hub = match super::plan_hub::hub(&store.sqlite) {
         Ok(hub) => hub.is_some(),
         Err(error) => {
-            tracing::debug!(%repo, error = %format!("{error:#}"), "owned plan hub lookup failed");
+            tracing::debug!(%repo, error = %format!("{error:#}"), "plan hub lookup failed");
             false
         }
     };
     let now = SystemTime::now();
-    poll_owned_with(
+    poll_with(
         store,
         repo,
-        window,
+        poll,
         now,
         has_hub,
         || read(store, repo),
@@ -84,10 +86,10 @@ pub(super) async fn poll_owned(
     .await
 }
 
-async fn poll_owned_with<FH, FG>(
+async fn poll_with<FH, FG>(
     store: &crate::store::Store,
     repo: &str,
-    window: i64,
+    poll: Poll,
     now: SystemTime,
     has_hub: bool,
     run_hub: impl FnOnce() -> FH,
@@ -106,10 +108,7 @@ where
         return Ok(None);
     }
     let now_ts = unix_secs(now);
-    let scope = format!("plan:{repo}");
-    if let ScopeCheck::Recent { attempted_at } =
-        store.sqlite.begin_scope_check(&scope, now_ts, window)?
-    {
+    if let ScopeCheck::Recent { attempted_at } = poll.begin(&store.sqlite, repo, now)? {
         return Ok(Some(attempted_at));
     }
     let until = Instant::now() + WAIT;
@@ -130,10 +129,34 @@ where
     let (hub, git) = tokio::join!(hub, git);
     for result in [hub, git] {
         if let Err(error) = result {
-            tracing::debug!(%repo, error = %format!("{error:#}"), "owned plan exchange pending");
+            tracing::debug!(%repo, error = %format!("{error:#}"), "plan exchange pending");
         }
     }
     Ok(Some(now_ts))
+}
+
+/// Cadence for repositories without a local claim.
+pub const UNOWNED_POLL_INTERVAL: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Poll {
+    Owned(i64),
+    Unowned,
+}
+
+impl Poll {
+    pub(super) fn begin(
+        self,
+        store: &SqliteStore,
+        repo: &str,
+        now: SystemTime,
+    ) -> Result<ScopeCheck> {
+        let (kind, window) = match self {
+            Self::Owned(window) => ("plan", window),
+            Self::Unowned => ("plan-unowned", UNOWNED_POLL_INTERVAL.as_secs() as i64),
+        };
+        Ok(store.begin_scope_check(&format!("{kind}:{repo}"), unix_secs(now), window)?)
+    }
 }
 
 /// Exchange the repository's carried records with Git and the hub.
@@ -177,8 +200,8 @@ pub(super) async fn on_thread(
 
 /// After a save in `repo`, each carrier takes
 /// the records past its cursor, the two at once and for [`WAIT`] at most.
-/// The hub reads as it sends; Git reads only while something it brought was
-/// not taken. A carrier that fails or runs out of time keeps its
+/// The hub reads as it sends. Git catches up after a failed exchange or while
+/// it has records not taken. A carrier that fails or runs out of time keeps its
 /// records unsent for the next [`sync`]; the first failure is returned.
 pub async fn send(store: &crate::store::Store, repo: &str) -> Result<()> {
     let until = Instant::now() + WAIT;
@@ -250,15 +273,43 @@ pub async fn before_first_read(directory: &Path) {
     let Ok(repo) = crate::repository::discover(directory).map(|r| r.to_string()) else {
         return;
     };
+    went_on(&repo, read_plan(&repo, ReadPlan::First).await);
+}
+
+/// CLI Memory reads can discover notes even in a repository the server skips.
+pub async fn before_memory_read(repo: &str) {
+    if !crate::journal::request::active() {
+        went_on(repo, read_plan(repo, ReadPlan::Memory).await);
+    }
+}
+
+/// Let a served Memory list answer from the store while its exchange runs.
+pub fn after_memory_read(directory: &Path) {
+    let Ok(repo) = crate::repository::discover(directory).map(|r| r.to_string()) else {
+        return;
+    };
+    crate::runtime::handle().spawn(async move {
+        went_on(&repo, read_plan(&repo, ReadPlan::ServedMemory).await);
+    });
+}
+
+#[derive(Clone, Copy)]
+enum ReadPlan {
+    First,
+    Memory,
+    ServedMemory,
+}
+
+async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
     let path = crate::store::default_db_path();
     if !path.exists() {
-        let Some(remote) = super::plan_git::remote(Path::new(&repo)) else {
-            return;
-        };
-        let repo_for_fetch = repo.clone();
-        let exchanged = crate::journal::request::spawn_blocking(move || {
+        let repo = repo.to_owned();
+        return crate::journal::request::spawn_blocking(move || {
+            let Some(remote) = super::plan_git::remote(Path::new(&repo)) else {
+                return Ok(());
+            };
             let seen = super::plan_git::fetch_seen(
-                Path::new(&repo_for_fetch),
+                Path::new(&repo),
                 &remote,
                 Some(Instant::now() + WAIT),
             )?;
@@ -270,24 +321,40 @@ pub async fn before_first_read(directory: &Path) {
             let store = crate::store::open_sqlite(&path)?;
             super::plan_git::exchange_seen(
                 &store,
-                &repo_for_fetch,
+                &repo,
                 &remote,
                 &seen,
                 Some(Instant::now() + WAIT),
             )
         })
-        .await
-        .map_err(Into::into)
-        .and_then(|result| result);
-        went_on(&repo, exchanged);
-        return;
+        .await?;
     }
-    let Ok(store) = crate::store::open_sqlite(&path) else {
-        return;
+    let (store, active) = {
+        let repo = repo.to_owned();
+        crate::journal::request::spawn_blocking(move || {
+            let store = crate::store::open_sqlite(&path)?;
+            let active = matches!(reading, ReadPlan::First) || store.has_active_plan(&repo)?;
+            Ok::<_, anyhow::Error>((store, active))
+        })
+        .await??
     };
-    let until = Instant::now() + WAIT;
-    let exchanged = first_read_at(&store, &repo, until, unix_secs(SystemTime::now())).await;
-    went_on(&repo, exchanged.map(drop));
+    if !active {
+        return poll(&crate::store::Store { sqlite: store }, repo, Poll::Unowned)
+            .await
+            .map(drop);
+    }
+    if matches!(reading, ReadPlan::ServedMemory) {
+        after_repository_command(repo.to_owned(), false);
+        return Ok(());
+    }
+    first_read_at(
+        &store,
+        repo,
+        Instant::now() + WAIT,
+        unix_secs(SystemTime::now()),
+    )
+    .await
+    .map(drop)
 }
 
 fn unix_secs(time: SystemTime) -> i64 {
@@ -451,6 +518,10 @@ pub fn after_command(directory: PathBuf, saved_memory: bool) {
     let Ok(repo) = crate::repository::discover(&directory).map(|r| r.to_string()) else {
         return;
     };
+    after_repository_command(repo, saved_memory);
+}
+
+fn after_repository_command(repo: String, saved_memory: bool) {
     {
         let mut turns = TURNS.lock().expect("plan turns are never poisoned");
         let turn = turns.entry(repo.clone()).or_default();
@@ -559,7 +630,7 @@ pub(super) fn lock(
 
 #[cfg(test)]
 mod tests {
-    use super::{poll_owned, poll_owned_with};
+    use super::{poll_owned, poll_with, Poll};
     use loopflow_test_support::TestRepo;
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -684,10 +755,10 @@ mod tests {
             let hub_calls = Arc::clone(&hub_calls);
             let git_calls = Arc::clone(&git_calls);
             async move {
-                poll_owned_with(
+                poll_with(
                     store_ref,
                     &repo_str,
-                    0,
+                    Poll::Owned(0),
                     now,
                     has_hub,
                     || {

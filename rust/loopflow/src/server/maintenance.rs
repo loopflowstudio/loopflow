@@ -6,14 +6,14 @@
 //! keeps 90 days and history an earlier lf wrote into `loopflow.db` moves out.
 //! Neither runs per connection or per command. Failures are logged and retried
 //! at the next tick. The Git plan exchange shares this clock: once a minute
-//! for every repository without Linear or Asana that has a remote.
+//! for repositories with active Work or unsent Git records and no local claim.
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use loopflow_execution::ops::plan_carriers::UNOWNED_POLL_INTERVAL as PLAN_EVERY;
+
 const STATISTICS_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const RETENTION_EVERY: Duration = Duration::from_secs(60 * 60);
-/// Active repositories with no local claims receive new plans by Git on this cadence.
-const PLAN_EVERY: Duration = Duration::from_secs(60);
 
 pub(super) fn start() {
     let spawned = std::thread::Builder::new()

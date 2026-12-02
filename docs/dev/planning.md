@@ -267,13 +267,12 @@ through its own clone. The carrier is `ssh <hub> lf server connect`
 (`ops/plan_hub.rs`). Clearing the hub deletes its carrier rows and loses
 nothing.
 
-**When they run.** `plan_carriers::send` follows every
-save, from the CLI or the server: the hub sends and reads, and Git pushes this
-Machine's ref as last fetched, with no fetch, both within five seconds. While
-Git holds something not taken the save fetches and reads as well, since the save
-may be the rename that lets it arrive. A push that fails, runs out of time or is
-refused (the remote's copy of the ref is ahead of the one fetched) leaves its
-records unsent. `sync` reads and sends by each carrier: `lf task sync`,
+**When they run.** `plan_carriers::send` follows a CLI save. The hub sends and
+reads. Git pushes this Machine's ref as last fetched. After a failed exchange
+or while Git holds something not taken, the save fetches and applies peer
+records too. Both carriers share a five-second deadline. A push that fails,
+runs out of time or is refused (the remote's copy of the ref is ahead of the
+one fetched) leaves its records unsent. `sync` reads and sends by each carrier: `lf task sync`,
 `lf wave status --sync`, before a claim, before `lf wave create` or
 `lf task create --wave` makes a Wave (five seconds at most, so a Wave of that
 name made elsewhere is joined, not made twice), on a Task lookup that misses,
@@ -281,8 +280,11 @@ and after each command the server answers, one exchange per repository at a time
 and at most one every five seconds after the last. While this Machine owns open
 Tasks, the server and running Graph steps share one background attempt per
 repository every 30 s. The hub and Git run concurrently, each with a five-second
-deadline. The server fetches Git refs every minute for repositories with an open
-Task or a non-retired Wave and no local claims; empty clones stay quiet.
+deadline. The server fetches Git refs every minute for repositories with active
+Work or unsent Git records and no local claims. When the periodic selector
+skips a repository, a Memory read can run the same bounded poll. With an
+existing store, CLI and served reads share the periodic attempt stamp in
+`planning_scope_checks` (`plan-unowned:<repo>`).
 Before a non-subscribing plan-reading CLI command (`lf task list`,
 `lf repo tracker`, `lf plan list`, `lf plan board`, `lf wave list`,
 `lf wave show`, `lf wave status`, `lf wave plan`) opens the store,
@@ -300,9 +302,9 @@ ran fails or times out, the clone stays unread and `plan-first-read:<repo>` in
 every time; the wait applies only while every eligible carrier's row records an
 error, so a hub that is still off does not hold back a Git remote that came
 back. `lf task status <id>`, `lf task detail <id>` and `lf task show <id>` ask
-the plan when the Task is not in the store. A served request for an unread clone answers from the store once
-and exchanges after its reply; subscriptions (both served and `--subscribe`)
-read the store alone and do not trigger an exchange. Task creation reads
+the plan when the Task is not in the store. A served read answers from the
+store and exchanges separately. Memory subscriptions start an exchange on
+open and get the resulting changes from the store. Task creation reads
 nothing first: the send after its save takes in what changed at the hub. A
 provider exit reads the hub only. Every exchange a command waits on without
 asking for it (a save, a claim, a first read, a read of the hub) is stopped at

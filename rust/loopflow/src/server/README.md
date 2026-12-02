@@ -43,13 +43,12 @@ address and its lock remain stable so already-running relays can recover across
 the rename. There is one listener, with no alias or alternate protocol path.
 Work and credentials stay in place.
 
-For a repository without Linear or Asana the service also reads the shared
-plan. A save, here or in the CLI, sends its own records at once
-(`plan_carriers::send`: the hub, and a Git push with no fetch, five seconds at
-most). The service reads and sends (`plan_carriers::sync`) after each command
-it answers that names a directory. For repositories with open local claims,
-the service and running Graph steps share a hub and Git exchange every 30 s.
-The service fetches Git plan refs every 60 s for repositories without claims.
+The service reads and sends the shared plan after commands that name a
+directory. The plan includes Work memory even when a tracker carries Tasks.
+For repositories with open local claims, the service and running Graph steps
+share a hub and Git exchange every 30 s. The service fetches Git plan refs
+every 60 s for repositories with active Work or unsent Git records and no local
+claims. Opening Memory can start the bounded poll for a skipped repository.
 [Without a tracker](../../../../docs/dev/planning.md#without-a-tracker-stamps-and-carriers) has the carriers.
 
 ## Recovery pass

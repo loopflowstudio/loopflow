@@ -15,8 +15,11 @@ use anyhow::{anyhow, bail, Context, Result};
 
 use loopflow_model::durable::RepositoryId;
 use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken, PlanCarrier};
+use loopflow_storage::sqlite::planning_scope_checks::ScopeCheck;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
+
+use super::plan_carriers::Poll;
 
 /// This Machine's ref, here and on the remote.
 const OWN: &str = "refs/loopflow/plan/";
@@ -286,10 +289,9 @@ fn remote_by_git(remotes: Option<String>) -> Option<String> {
         .map(|name| (*name).to_owned())
 }
 
-/// The minute exchange covers existing repositories that have an unfinished
-/// Task or a non-retired Wave on this Machine (and no active local claim,
-/// which the shared owner poll already covers). A repository whose exchange
-/// fails doubles its wait up to an hour.
+/// The minute exchange covers repositories with active Work or unsent Git
+/// records. The owner poll covers local claims. A failed exchange doubles its
+/// wait up to an hour.
 pub fn exchange_unowned(store: &SqliteStore) -> Result<()> {
     exchange_unowned_at(store, SystemTime::now(), &BACKOFFS, |repo| {
         exchange(store, repo, None)
@@ -324,7 +326,13 @@ fn exchange_unowned_at(
     let owned = super::plan_carriers::owned_repositories(store)?;
     for path in store.active_plan_repository_paths()? {
         let repo = path.to_string_lossy();
-        if owned.contains(repo.as_ref()) || !path.is_dir() {
+        if owned.contains(repo.as_ref())
+            || backoffs.is_backed_off(store, &repo, now)
+            || remote(&path).is_none()
+        {
+            continue;
+        }
+        if let ScopeCheck::Recent { .. } = Poll::Unowned.begin(store, &repo, now)? {
             continue;
         }
         let _ = backoffs.run(store, &repo, now, || run_exchange(&repo));
@@ -392,9 +400,9 @@ pub(super) fn exchange_seen(
 /// Push the records changed here onto this Machine's ref as last fetched,
 /// fetching nothing, and give up at `until`. A push the remote refuses (its
 /// copy of the ref is ahead of the one fetched) is the error, and the next
-/// [`exchange`] sends what this did not. While something is not taken the
-/// save may be what lets it arrive (a Wave renamed), so this reads as well;
-/// what is still not taken stays on the line and is no error of the save.
+/// [`exchange`] sends what this did not. After a failed exchange or while
+/// something is not taken, the save fetches and applies peer records as well.
+/// What is still not taken stays on the line and is no error of the save.
 pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
     let path = Path::new(repo);
     let Some(remote) = remote(path) else {
@@ -404,7 +412,7 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
         return Ok(());
     };
     turn(store, repo, &remote, &repository, Some(until), |held| {
-        if held.not_taken.is_some() {
+        if held.error.is_some() || held.not_taken.is_some() {
             return exchange_with(store, repo, &remote, &repository, held, Some(until))
                 .or_else(|error| error.downcast::<NotTaken>().map(drop));
         }
@@ -1040,7 +1048,7 @@ fn git_until(
 #[cfg(test)]
 mod tests {
     use super::{exchange, remote, send};
-    use crate::ops::plan_carriers::first_read_at;
+    use crate::ops::plan_carriers::{first_read_at, UNOWNED_POLL_INTERVAL};
     use loopflow_model::durable::RepositoryId;
     use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken};
     use loopflow_storage::sqlite::SqliteStore;
@@ -1802,13 +1810,8 @@ mod tests {
         };
         let t1 = t0 + Duration::from_secs(60);
         super::exchange_unowned_at(store, t1, &backoffs, &mut not_taken).unwrap();
-        super::exchange_unowned_at(
-            store,
-            t1 + Duration::from_secs(30),
-            &backoffs,
-            &mut not_taken,
-        )
-        .unwrap();
+        super::exchange_unowned_at(store, t1 + UNOWNED_POLL_INTERVAL, &backoffs, &mut not_taken)
+            .unwrap();
         assert_eq!(
             retried, 2,
             "a read with records not taken is no carrier failure"

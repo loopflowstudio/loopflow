@@ -347,13 +347,9 @@ impl SqliteStore {
         Ok(paths)
     }
 
-    /// Repositories with active Work or records the Git carrier still owes.
-    pub fn active_plan_repository_paths(&self) -> StoreResult<Vec<PathBuf>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(
-            "SELECT DISTINCT r.repo FROM repository_plans r
+    const ACTIVE_PLAN_REPOSITORIES: &str = "SELECT DISTINCT r.repo FROM repository_plans r
              WHERE EXISTS (
-                 SELECT 1 FROM tasks t
+                 SELECT 1 FROM tasks t INDEXED BY idx_tasks_repository
                  WHERE t.repository_id=r.id
                    AND t.abandoned_at IS NULL
                    AND t.planning_state IS NOT 'completed'
@@ -372,8 +368,12 @@ impl SqliteStore {
                        AND p.owner_table IN (SELECT value FROM json_each(?1))
                  ) ELSE EXISTS(
                      SELECT 1 FROM plan_changes p WHERE p.repo=c.repo AND p.seq>c.sent_seq
-                 ) END",
-        )?;
+                 ) END";
+
+    /// Repositories with active Work or records the Git carrier still owes.
+    pub fn active_plan_repository_paths(&self) -> StoreResult<Vec<PathBuf>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(Self::ACTIVE_PLAN_REPOSITORIES)?;
         let tables = super::plan_carriers::CarrierScope::LoopflowOnly.tables();
         let paths = query
             .query_map([serde_json::to_string(tables)?], |row| {
@@ -381,6 +381,21 @@ impl SqliteStore {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(paths)
+    }
+
+    /// Whether the periodic plan exchange covers this checkout.
+    pub fn has_active_plan(&self, repo: &str) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT EXISTS(SELECT 1 FROM ({}) WHERE repo=?2)",
+            Self::ACTIVE_PLAN_REPOSITORIES
+        ))?;
+        let tables = super::plan_carriers::CarrierScope::LoopflowOnly.tables();
+        Ok(
+            query.query_row(params![serde_json::to_string(tables)?, repo], |row| {
+                row.get(0)
+            })?,
+        )
     }
 
     pub fn repository_path(&self, id: &RepositoryId) -> StoreResult<Option<String>> {

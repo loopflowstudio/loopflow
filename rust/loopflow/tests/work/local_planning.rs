@@ -3170,6 +3170,61 @@ fn fresh_clone_task_detail_and_show_find_remote_task() {
 }
 
 #[test]
+fn memory_reads_discover_the_first_note_after_an_empty_sync() {
+    let origin = TestRepo::new();
+    let lab = tempfile::tempdir().unwrap();
+    let primary_home = tempfile::tempdir().unwrap();
+    let readers = ["list", "show", "search"].map(|name| {
+        let clone = clone_origin(&origin, &lab.path().join(name));
+        let home = tempfile::tempdir().unwrap();
+        lf(&clone, home.path(), &["memory", "sync"]);
+        (clone, home)
+    });
+
+    let (clone, home) = &readers[0];
+    let list = || lf(clone, home.path(), &["memory", "list", "--json"]);
+    let away = origin.bare_path().with_extension("away");
+    std::fs::rename(origin.bare_path(), &away).unwrap();
+    let offline = list();
+    assert_eq!(offline["entries"], serde_json::json!([]));
+    assert!(offline["plan"]["git"]["error"].is_string(), "{offline}");
+    std::fs::rename(away, origin.bare_path()).unwrap();
+
+    let saved = lf(
+        origin.path(),
+        primary_home.path(),
+        &["memory", "add", "First carried note", "--json"],
+    );
+    let id = saved["id"].as_str().unwrap();
+    let recent = list();
+    assert_eq!(recent["entries"], serde_json::json!([]));
+    assert!(recent["plan"]["git"]["error"].is_string(), "{recent}");
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE planning_scope_checks SET attempted_at=attempted_at-60 WHERE scope=?1",
+            [format!("plan-unowned:{}", clone.display())],
+        )
+        .unwrap(),
+        1
+    );
+    let recovered = list();
+    assert_eq!(recovered["entries"][0]["id"], id, "{recovered}");
+    assert!(recovered["plan"]["git"]["error"].is_null(), "{recovered}");
+
+    let (clone, home) = &readers[1];
+    let shown = lf(clone, home.path(), &["memory", "show", id, "--json"]);
+    assert_eq!(shown["body"], "First carried note");
+    let (clone, home) = &readers[2];
+    let matched = lf(
+        clone,
+        home.path(),
+        &["memory", "search", "carried", "--json"],
+    );
+    assert_eq!(matched["entries"][0]["id"], id);
+}
+
+#[test]
 fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
     let primary = TestRepo::new();
     let lab = tempfile::tempdir().unwrap();

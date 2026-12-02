@@ -2119,6 +2119,7 @@ async fn request(
     let completion = tests::take_request_completion(&id);
     let write = operation.is_write();
     let send_memory = matches!(&operation, Operation::Write(change) if change.changes_memory());
+    let read_memory = matches!(&operation, Operation::Read(Read::MemoryList { .. }));
     let mut operation = operation;
     // A command run here is followed by one exchange by each plan carrier.
     let planned = matches!(origin, Origin::Local(_))
@@ -2163,10 +2164,14 @@ async fn request(
         }
     };
     if let Some(directory) = planned {
-        loopflow_execution::ops::plan_carriers::after_command(
-            directory,
-            send_memory && matches!(message, ServerMessage::Response { .. }),
-        );
+        if read_memory {
+            loopflow_execution::ops::plan_carriers::after_memory_read(&directory);
+        } else {
+            loopflow_execution::ops::plan_carriers::after_command(
+                directory,
+                send_memory && matches!(message, ServerMessage::Response { .. }),
+            );
+        }
     }
     // A closed connection drops the answer; the effect stands.
     if let Err(failure) = outgoing.deliver(message, reservation).await {
@@ -5021,6 +5026,76 @@ mod tests {
                     .contains("Updated subscribed Task"),
                 "{changed}"
             );
+        });
+    }
+
+    #[test]
+    fn a_memory_watch_discovers_the_first_note_after_an_empty_sync() {
+        with_empty_home(async {
+            use crate::lf::commands::memory::{ListArgs, Target};
+            use loopflow_execution::ops::plan_git;
+            use loopflow_model::durable::MemoryOwner;
+            use loopflow_storage::work::edit::MemoryText;
+
+            let primary = loopflow_test_support::TestRepo::new();
+            let lab = tempfile::tempdir().unwrap();
+            let clone = lab.path().join("follower");
+            let output = std::process::Command::new("git")
+                .args(["clone", "-q"])
+                .arg(primary.bare_path())
+                .arg(&clone)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let directory = clone.canonicalize().unwrap();
+            let repo = directory.to_str().unwrap();
+            let store = home_store();
+            plan_git::exchange(&store, repo, None).unwrap();
+            assert!(!store.has_active_plan(repo).unwrap());
+
+            let sender =
+                loopflow_execution::store::opening::open_ephemeral(&lab.path().join("primary.db"))
+                    .unwrap();
+            let path = primary.path().canonicalize().unwrap();
+            let path = path.to_str().unwrap();
+            loopflow_execution::repository::location::ensure_repository(&sender, path).unwrap();
+            let note = sender
+                .add_memory(
+                    path,
+                    &MemoryOwner::Repository,
+                    MemoryText {
+                        title: None,
+                        body: "The repository's first note.".into(),
+                    },
+                    "test",
+                )
+                .unwrap();
+            plan_git::exchange(&sender, path, None).unwrap();
+
+            let mut watch = Client::connect();
+            watch.hello(REVISION, REVISION).await;
+            let mut frame = subscribe(
+                &mut watch,
+                "notes",
+                Read::MemoryList {
+                    directory: directory.clone(),
+                    args: ListArgs {
+                        target: Target::Repository,
+                        local: false,
+                        retired: false,
+                    },
+                },
+            )
+            .await;
+            while frame["body"]["entries"].as_array().unwrap().is_empty() {
+                frame = reading(&mut watch, "notes").await;
+            }
+            assert_eq!(frame["body"]["entries"][0]["id"], note.as_str());
+            assert!(store.has_active_plan(repo).unwrap());
+            assert!(store
+                .last_scope_attempt(&format!("plan-unowned:{repo}"))
+                .unwrap()
+                .is_some());
         });
     }
 

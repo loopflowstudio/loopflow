@@ -162,7 +162,7 @@ async fn list(
 pub(crate) fn read_list(directory: &Path, args: ListArgs) -> Result<MemoryReading> {
     let repo = loopflow_execution::repository::discover(directory)?.to_string();
     loopflow_execution::runtime::block_on(async {
-        plan_carriers::before_first_read(directory).await;
+        plan_carriers::before_memory_read(&repo).await;
         let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
         list(store, directory, &repo, args).await
     })
@@ -175,7 +175,7 @@ pub(crate) fn subscribe_list(
 ) -> Result<Option<Subscription>> {
     let repo = loopflow_execution::repository::discover(&directory)?.to_string();
     if matches!(transport, Transport::Stdio) {
-        loopflow_execution::runtime::block_on(plan_carriers::before_first_read(&directory));
+        loopflow_execution::runtime::block_on(plan_carriers::before_memory_read(&repo));
     }
     read_stream::start(
         Watch::Planning,
@@ -469,7 +469,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
             let target = target.target();
             return loopflow_execution::runtime::block_on(async {
                 let repo = loopflow_execution::repository::discover(directory)?.to_string();
-                plan_carriers::before_first_read(directory).await;
+                plan_carriers::before_memory_read(&repo).await;
                 let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
                 let reading = if let Some(store) = &store {
                     let owner = if target == Target::Ambient {
@@ -497,7 +497,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
         }
         MemoryCommand::Show { id, json } => {
             let repo = loopflow_execution::repository::discover(directory)?.to_string();
-            loopflow_execution::runtime::block_on(plan_carriers::before_first_read(directory));
+            loopflow_execution::runtime::block_on(plan_carriers::before_memory_read(&repo));
             let store = loopflow_execution::store::read_existing_registry()?
                 .with_context(|| format!("No memory entry {id} in this repository"))?;
             return print_entry(&store, &store.sqlite.show_memory(&repo, id)?, *json);

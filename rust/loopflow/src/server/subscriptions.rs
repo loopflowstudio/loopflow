@@ -704,7 +704,7 @@ impl Producer {
                 pause.wait();
             }
             if let Some(directory) = plan {
-                loopflow_execution::ops::plan_carriers::after_command(directory, false);
+                loopflow_execution::ops::plan_carriers::after_memory_read(&directory);
             }
             let (subscription, work) = loopflow_storage::instrumentation::capture(|| {
                 loopflow_execution::journal::request::isolate(|| {

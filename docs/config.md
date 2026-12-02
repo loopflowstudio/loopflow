@@ -360,7 +360,7 @@ Git commands work under `yolo: false` too.
 
 ```bash
 lf context                         # budgets, sources, and current usage
-lf context --wave billing          # measure one Wave's memory
+lf context --wave billing          # inspect a Wave by name or ID
 lf context --task LOO-14           # measure inherited Task + Wave + repo memory
 ```
 
@@ -371,8 +371,11 @@ context:
     memory_tokens: 10000           # default: 16,000 tokens / 128 KiB (memory_bytes)
 ```
 
-`lf context` compares all active memory to the authoring targets for tokens
-and bytes. Launches proceed at any size.
+`lf context` compares the selected Work's active memory to the authoring targets
+for tokens and bytes. It reads saved notes immediately and shows the current
+Wave goals from the checkout. A Wave with only an authored goal uses repository
+memory, and an unknown Wave returns an error. Text and JSON include known
+incoming sharing notices alongside the local reading. Launches proceed at any size.
 
 What enters a launch:
 - Providers load `AGENTS.md` natively.

@@ -7,16 +7,21 @@ pub use loopflow_execution::ops::human_session::{
 
 use std::io::Read;
 use std::os::fd::AsRawFd;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use serde::Serialize;
 
+use loopflow_execution::context_block::ContextScope;
+use loopflow_execution::ops::WorkSelection;
 use loopflow_execution::prompt::context_budget::{
     measure_context, ContextBudgetReport, ContextBudgets,
 };
-use loopflow_execution::prompt::{gather_documents, GatherSpec};
+use loopflow_execution::prompt::{gather_work_memory, memory_owner_label, DocumentSource};
 use loopflow_execution::store::RecordingGap;
+use loopflow_execution::work::wave::context::{resolve_managed_wave, WAVE_ID_ENV};
+use loopflow_model::durable::{MemoryOwner, WorkRef};
 
 #[derive(Debug, Serialize)]
 struct ContextReport {
@@ -24,7 +29,11 @@ struct ContextReport {
     wave: Option<String>,
     task: Option<String>,
     context: ContextBudgetReport,
+    memory_scope: MemoryOwner,
     memory: Vec<MemoryContext>,
+    wave_goals: Vec<WaveGoal>,
+    incoming_notices: Vec<&'static str>,
+    notices: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -33,79 +42,118 @@ struct MemoryContext {
     text: String,
 }
 
+#[derive(Debug, Serialize)]
+struct WaveGoal {
+    path: String,
+    text: String,
+}
+
 pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
     let mut repo =
         loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf context")?;
-    let binding = loopflow_execution::runtime::block_on(async {
-        let Some(store) = loopflow_execution::store::open_existing_store().await? else {
-            anyhow::ensure!(task.is_none(), "Task usage unavailable: no local registry");
-            return Ok::<_, anyhow::Error>(None);
-        };
-        let store = std::sync::Arc::new(store);
-        if let Some(task) = task {
-            Ok(Some(
-                loopflow_execution::ops::resolve_work_binding(
-                    &store,
-                    &repo,
-                    &format!("task:{task}"),
-                )
-                .await?,
-            ))
-        } else if wave.is_none() {
-            Ok(loopflow_execution::ops::resolve_execution_binding(&store, &repo).await?)
-        } else {
-            Ok(None)
-        }
-    })?;
-    if let Some(binding) = &binding {
-        repo = binding.cwd.clone();
-    }
-    let wave = wave
-        .map(str::to_owned)
-        .or_else(|| {
-            binding
+    let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
+    let scope = loopflow_execution::runtime::block_on(async {
+        if task.is_some() {
+            let store = store
                 .as_ref()
-                .and_then(|binding| binding.wave_name.clone())
-        })
-        .or_else(loopflow_execution::work::wave::context::resolve_ambient_wave_name);
-    let task = binding.as_ref().and_then(|binding| match &binding.work {
-        loopflow_model::durable::WorkRef::Task(id) => Some(id.to_string()),
-        _ => None,
-    });
-    let budgets = ContextBudgets::load(&repo, wave.as_deref())?;
-    // Size targets concern authored memory, not a prospective launch.
-    let docs = gather_documents(&GatherSpec {
-        repo_root: repo.clone(),
-        wave: wave.clone(),
-        task: task.clone(),
-        ..Default::default()
+                .ok_or_else(|| anyhow!("Task usage unavailable: no local registry"))?;
+            let binding = loopflow_execution::ops::resolve_work_selection(
+                store,
+                &repo,
+                WorkSelection { task, wave: None },
+            )
+            .await?;
+            repo = binding.cwd;
+            return Ok::<_, anyhow::Error>(scope_for_binding(binding.work));
+        }
+        if let Some(wave) = wave {
+            return Ok(Some(
+                ContextScope::for_wave(store.as_deref(), &repo, wave).await?,
+            ));
+        }
+        if let Some(store) = &store {
+            if let Some(binding) =
+                loopflow_execution::ops::resolve_execution_binding(store, &repo).await?
+            {
+                repo = binding.cwd;
+                return Ok(scope_for_binding(binding.work));
+            }
+        }
+        let ambient = std::env::var(WAVE_ID_ENV).ok();
+        Ok(
+            resolve_managed_wave(store.as_deref(), Some(&repo), None, ambient.as_deref())
+                .await
+                .ok()
+                .map(|wave| ContextScope::Work(MemoryOwner::Wave(wave.id().clone()))),
+        )
     })?;
-    let report = ContextReport {
-        checkout: repo,
-        wave,
-        task,
-        context: measure_context(&docs, budgets),
-        memory: docs
-            .into_iter()
-            .filter(|doc| doc.source == loopflow_execution::prompt::DocumentSource::WorkMemory)
-            .map(|doc| MemoryContext {
+    let task = match &scope {
+        Some(ContextScope::Work(MemoryOwner::Task(id))) => Some(id.to_string()),
+        _ => None,
+    };
+    let work = gather_work_memory(&repo, store.as_deref(), scope.as_ref())?;
+    let budgets = ContextBudgets::load(&repo, work.wave.as_deref())?;
+    let context = measure_context(&work.documents, budgets);
+    let mut memory = Vec::new();
+    let mut wave_goals = Vec::new();
+    for doc in work.documents {
+        match doc.source {
+            DocumentSource::WorkMemory => memory.push(MemoryContext {
                 id: doc.path,
                 text: doc.content,
-            })
-            .collect(),
+            }),
+            DocumentSource::Wave if doc.path.ends_with("/GOAL.md") => {
+                wave_goals.push(WaveGoal {
+                    path: doc.path,
+                    text: doc.content,
+                });
+            }
+            _ => {}
+        }
+    }
+    let report = ContextReport {
+        checkout: repo,
+        wave: work.wave,
+        task,
+        context,
+        memory_scope: work.owner,
+        memory,
+        wave_goals,
+        incoming_notices: work.incoming_notices,
+        notices: work.notices,
     };
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
         println!(
-            "Checkout: {}\nWave: {}\nTask: {}\n{}",
+            "Checkout: {}\nWave: {}\nTask: {}\nMemory scope: {}\n{}",
             report.checkout.display(),
             report.wave.as_deref().unwrap_or("none"),
             report.task.as_deref().unwrap_or("none"),
+            memory_owner_label(&report.memory_scope),
             report.context.render()
         );
+        for notice in report
+            .incoming_notices
+            .into_iter()
+            .chain(report.notices.iter().map(String::as_str))
+        {
+            println!("{notice}");
+        }
+        for goal in report.wave_goals {
+            println!("\n{}\n{}", goal.path, goal.text.trim_end());
+        }
     }
     Ok(())
+}
+
+fn scope_for_binding(work: WorkRef) -> Option<ContextScope> {
+    let owner = match work {
+        WorkRef::Wave(id) => MemoryOwner::Wave(id),
+        WorkRef::Task(id) => MemoryOwner::Task(id),
+        WorkRef::Project(_) => return None,
+    };
+    Some(ContextScope::Work(owner))
 }
 
 /// Explain stored identity without creating a repository plan or preparing Work.

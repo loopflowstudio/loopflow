@@ -873,9 +873,11 @@ Renaming the Wave keeps its memory attached.
   Memory and `lf memory sync` report publication failures. Incoming checks
   continue while a rejected publication waits to retry. The CLI and server
   share the Git retry and hub publication schedules, including after a restart.
-  Memory and provider hooks show when an incoming check failed, has yet to
-  finish, or left records waiting to be applied. List, search and show include these notices in
-  `incoming_notices` with `--json`, including an empty search or missing entry.
+  Memory, provider hooks and `lf context` show when an incoming check failed,
+  has yet to finish, or left records waiting to be applied. Context inspection
+  reads the saved status immediately. List, search, show and context include
+  these notices in `incoming_notices` with `--json`, including an empty search
+  or missing entry.
 - **Entries arriving before their Work:** if another Machine writes memory for a
   Wave or Task your local store does not have yet, the entry stays stored and
   the Memory panel, `lf memory list`, and provider hooks report how many

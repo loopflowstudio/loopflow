@@ -2,7 +2,6 @@ use std::path::Path;
 
 use anyhow::Result;
 use loopflow_model::durable::MemoryOwner;
-use loopflow_storage::sqlite::work_memories::MemoryList;
 
 use crate::store::{children::resolve_task_id, SharedStore};
 
@@ -43,35 +42,4 @@ pub fn source() -> String {
     std::env::var(crate::steer::STEER_SESSION_ENV)
         .map(|session| format!("session:{session}"))
         .unwrap_or_else(|_| "cli".into())
-}
-
-/// Read a prospective context selected by the context inspection command.
-pub fn for_context(cwd: &Path, task: Option<&str>, wave: Option<&str>) -> Result<MemoryList> {
-    let Some(store) = crate::store::read_existing_registry()? else {
-        return Ok(MemoryList::empty());
-    };
-    let Some(_) = crate::repo::discover_repo_root(cwd)? else {
-        return Ok(MemoryList::empty());
-    };
-    let repo = crate::repository::discover(cwd)?.to_string();
-    let owner = if let Some(id) = task
-        .map(|task| resolve_task_id(&store.sqlite, task, Some(&repo)))
-        .transpose()?
-        .flatten()
-    {
-        MemoryOwner::Task(id)
-    } else if let Some(wave) = wave {
-        let locator = crate::work::wave::discover(cwd, wave)?;
-        store
-            .sqlite
-            .get_wave_at(&locator)?
-            .map(|wave| MemoryOwner::Wave(wave.id().clone()))
-            .unwrap_or(MemoryOwner::Repository)
-    } else {
-        MemoryOwner::Repository
-    };
-    Ok(store
-        .sqlite
-        .list_memory(&repo, &owner, false, false, &Default::default())?
-        .notes)
 }

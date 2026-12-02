@@ -26,6 +26,7 @@ pub mod recovery;
 mod release;
 mod release_lock;
 mod run;
+pub(crate) use run::find_wave;
 pub use run::WORK_DECLARATION_ENV;
 pub mod scratch;
 mod sync;

@@ -696,6 +696,17 @@ fn removing_a_failed_remote_drops_its_notice_from_memory_and_the_hook() {
     let offline = list();
     let notice = &offline["incoming_notices"];
     assert!(notice.to_string().contains(stale), "{offline}");
+    let context = json(&["context", "--json"], true);
+    assert_eq!(&context["incoming_notices"], notice);
+    assert_eq!(context["memory"][0]["id"], id);
+    assert!(context["memory"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("LOCAL_SAVED_NOTE"));
+    let text = run(&["context"]);
+    assert!(text.status.success(), "{text:?}");
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(text.contains(stale) && text.contains(id), "{text}");
     let search = json(&["memory", "search", "no matches", "--json"], true);
     assert_eq!(search["entries"], serde_json::json!([]));
     assert_eq!(&search["incoming_notices"], notice);
@@ -720,4 +731,80 @@ fn removing_a_failed_remote_drops_its_notice_from_memory_and_the_hook() {
     let context = refresh();
     assert!(context.contains("LOCAL_SAVED_NOTE"), "{context}");
     assert!(!context.contains(stale), "{context}");
+}
+
+#[test]
+fn context_inspection_reads_the_same_wave_by_name_and_id() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| lf_in(repo.path(), home.path()).args(args).output().unwrap();
+    let json = |args: &[&str]| {
+        let output = run(args);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let wave = json(&["wave", "add", "billing", "--json"]);
+    let id = wave["id"].as_str().unwrap();
+    let goal = ".lf/wave/billing/GOAL.md";
+    fs::write(
+        repo.path().join(goal),
+        "## Objective\n\nReconcile invoices.\n",
+    )
+    .unwrap();
+    let own = json(&["memory", "add", "--wave", id, "WAVE_NOTE", "--json"]);
+    let inherited = json(&["memory", "add", "--repository", "REPO_NOTE", "--json"]);
+    let by_name = json(&["context", "--wave", "billing", "--json"]);
+    let by_id = json(&["context", "--wave", id, "--json"]);
+    assert_eq!(by_id, by_name);
+    assert_eq!(by_id["wave"], "billing");
+    assert_eq!(by_id["memory_scope"]["owner_id"], id);
+    assert_eq!(by_id["memory"][0]["id"], own["id"]);
+    assert_eq!(by_id["memory"][1]["id"], inherited["id"]);
+    assert_eq!(by_id["wave_goals"][0]["path"], goal);
+    assert!(by_id["wave_goals"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Reconcile invoices."));
+}
+
+#[test]
+fn context_inspection_distinguishes_authored_and_unknown_waves() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| lf_in(repo.path(), home.path()).args(args).output().unwrap();
+    let local = repo.path().join(".lf/wave/checkout-only");
+    fs::create_dir_all(&local).unwrap();
+    fs::write(local.join("GOAL.md"), "A checkout-only objective.\n").unwrap();
+    let note = memory_json(
+        repo.path(),
+        home.path(),
+        &["add", "--repository", "REPO_NOTE"],
+    );
+    let output = run(&["context", "--wave", "checkout-only", "--json"]);
+    assert!(output.status.success(), "{output:?}");
+    let authored: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(authored["wave"], "checkout-only");
+    assert_eq!(
+        authored["wave_goals"][0]["text"],
+        "A checkout-only objective.\n"
+    );
+    assert_eq!(authored["memory_scope"]["owner_kind"], "repository");
+    assert_eq!(authored["memory"][0]["id"], note["id"]);
+    let output = run(&["context", "--wave", "checkout-only"]);
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Memory scope: repository"), "{text}");
+    assert!(text.contains("A checkout-only objective."), "{text}");
+    for args in [
+        &["context", "--wave", "absent-wave"][..],
+        &["context", "--wave", "absent-wave", "--json"][..],
+    ] {
+        let unknown = run(args);
+        assert!(!unknown.status.success(), "{unknown:?}");
+        assert!(unknown.stdout.is_empty(), "{unknown:?}");
+        assert!(
+            String::from_utf8_lossy(&unknown.stderr).contains("Wave \"absent-wave\" was not found"),
+            "{unknown:?}"
+        );
+    }
 }

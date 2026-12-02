@@ -77,6 +77,33 @@ pub enum ContextScope {
     AuthoredWave(String),
 }
 
+impl ContextScope {
+    /// Resolve an inspection selector, including a checkout-only Wave goal.
+    pub async fn for_wave(
+        store: Option<&crate::store::Store>,
+        checkout: &Path,
+        selector: &str,
+    ) -> anyhow::Result<Self> {
+        if let Some(store) = store {
+            if let Some(wave) = crate::ops::find_wave(store, checkout, selector.trim()).await? {
+                return Ok(Self::Work(MemoryOwner::Wave(wave.id().clone())));
+            }
+        }
+        if let Ok(locator) = crate::work::wave::discover(checkout, selector) {
+            let address = locator.slug();
+            if checkout
+                .join(".lf/wave")
+                .join(address)
+                .join("GOAL.md")
+                .is_file()
+            {
+                return Ok(Self::AuthoredWave(address.to_owned()));
+            }
+        }
+        anyhow::bail!("Wave {selector:?} was not found")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SessionIdentity {
     pub session: String,
@@ -290,49 +317,9 @@ impl ContextDelivery {
             None => {}
         }
         notices.extend(incoming.notices().map(str::to_owned));
-        let authored_wave = match (&self.scope, &work) {
-            (Some(ContextScope::AuthoredWave(address)), Some(work))
-                if work.owner == MemoryOwner::Repository =>
-            {
-                Some(address.as_str())
-            }
-            _ => None,
-        };
-        let mut documents = gather_checkout_documents(&self.repo, authored_wave)?;
-        let mut wave = authored_wave.map(str::to_owned);
-        let memory = work.map(|work| {
-            if work.work_missing {
-                notices
-                    .push("Bound Work is unavailable here. Showing repository memory.".to_owned());
-            }
-            if work.notes.unresolved > 0 {
-                notices.push(format!(
-                    "Notes waiting for Work across this repository: {}.",
-                    work.notes.unresolved
-                ));
-            }
-            wave = work
-                .waves
-                .first()
-                .map(|(_, address)| address.clone())
-                .or(wave.take());
-            for (id, address) in work.waves.into_iter().rev() {
-                let goal = format!(".lf/wave/{address}/GOAL.md");
-                match self.wave_documents(&id, &address) {
-                    Ok(wave_docs) => {
-                        if !wave_docs.iter().any(|doc| doc.path == goal) {
-                            notices.push(format!("Wave goal unavailable in this checkout: {goal}"));
-                        }
-                        documents.extend(wave_docs);
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, %address, "Wave documents could not be read");
-                        notices.push(format!("Wave goal unavailable in this checkout: {goal}"));
-                    }
-                }
-            }
-            work.notes
-        });
+        let (mut documents, wave) =
+            gather_work_documents(&self.repo, self.scope.as_ref(), work.as_ref(), &mut notices)?;
+        let memory = work.map(|work| work.notes);
         documents.retain(|doc| {
             let path = self.repo.join(&doc.path);
             let path = path.canonicalize().unwrap_or(path);
@@ -375,41 +362,14 @@ impl ContextDelivery {
     }
 
     fn read_work(&self, session: Option<&str>) -> anyhow::Result<WorkContext> {
-        let selected = match &self.scope {
-            Some(ContextScope::Work(owner)) => owner,
-            _ => &MemoryOwner::Repository,
-        };
-        let Some(store) = crate::store::read_existing_registry()? else {
-            return Ok(WorkContext {
-                owner: selected.clone(),
-                notes: MemoryList::empty(),
-                waves: Vec::new(),
-                work_missing: *selected != MemoryOwner::Repository,
-                incoming: IncomingPlan::default(),
-            });
-        };
-        let repo = match &self.repository {
-            Some((_, path)) => path.to_string_lossy().into_owned(),
-            None => crate::repository::discover(&self.repo)?.to_string(),
-        };
-        let destinations = crate::ops::plan_carriers::destinations(&repo, Some(&store.sqlite));
-        Ok(store
-            .sqlite
-            .work_context(&repo, selected, session, &destinations.current())?)
-    }
-
-    fn wave_documents(
-        &self,
-        id: &loopflow_model::id::WaveId,
-        address: &str,
-    ) -> anyhow::Result<Vec<Document>> {
-        if crate::work::wave::config::try_read_wave_config(&self.repo, address)?
-            .and_then(|config| config.id)
-            .is_some_and(|authored| &authored != id)
-        {
-            return Ok(Vec::new());
-        }
-        Ok(gather_wave_directory(&self.repo, address)?)
+        let store = crate::store::read_existing_registry()?;
+        read_work(
+            store.as_ref(),
+            &self.repo,
+            self.repository.as_ref().map(|(_, path)| path.as_path()),
+            self.scope.as_ref(),
+            session,
+        )
     }
 
     /// Each provider process receives its own saved launch context separately
@@ -563,6 +523,101 @@ enum MemoryDelivery {
 const PLAN: &str = "scratch/plan.md";
 
 /// The plan, then scratch with the most recently edited first.
+pub(crate) fn read_work(
+    store: Option<&crate::store::Store>,
+    checkout: &Path,
+    repository: Option<&Path>,
+    scope: Option<&ContextScope>,
+    session: Option<&str>,
+) -> anyhow::Result<WorkContext> {
+    let selected = match scope {
+        Some(ContextScope::Work(owner)) => owner,
+        _ => &MemoryOwner::Repository,
+    };
+    let Some(store) = store else {
+        return Ok(WorkContext {
+            owner: selected.clone(),
+            notes: MemoryList::empty(),
+            waves: Vec::new(),
+            work_missing: *selected != MemoryOwner::Repository,
+            incoming: IncomingPlan::default(),
+        });
+    };
+    let repo = match repository {
+        Some(path) => path.to_string_lossy().into_owned(),
+        None => crate::repository::discover(checkout)?.to_string(),
+    };
+    let destinations = crate::ops::plan_carriers::destinations(&repo, Some(&store.sqlite));
+    Ok(store
+        .sqlite
+        .work_context(&repo, selected, session, &destinations.current())?)
+}
+
+pub(crate) fn gather_work_documents(
+    checkout: &Path,
+    scope: Option<&ContextScope>,
+    work: Option<&WorkContext>,
+    notices: &mut Vec<String>,
+) -> Result<(Vec<Document>, Option<String>), CoreError> {
+    let authored_wave = match (scope, work) {
+        (Some(ContextScope::AuthoredWave(address)), Some(work))
+            if work.owner == MemoryOwner::Repository =>
+        {
+            Some(address.as_str())
+        }
+        _ => None,
+    };
+    let mut documents = gather_checkout_documents(checkout, authored_wave)?;
+    let Some(work) = work else {
+        return Ok((documents, None));
+    };
+    if work.work_missing {
+        notices.push("Bound Work is unavailable here. Showing repository memory.".to_owned());
+    }
+    if work.notes.unresolved > 0 {
+        notices.push(format!(
+            "Notes waiting for Work across this repository: {}.",
+            work.notes.unresolved
+        ));
+    }
+    let wave = work
+        .waves
+        .first()
+        .map(|(_, address)| address.as_str())
+        .or(authored_wave)
+        .map(str::to_owned);
+    for (id, address) in work.waves.iter().rev() {
+        let goal = format!(".lf/wave/{address}/GOAL.md");
+        match wave_documents(checkout, id, address) {
+            Ok(wave_docs) => {
+                if !wave_docs.iter().any(|doc| doc.path == goal) {
+                    notices.push(format!("Wave goal unavailable in this checkout: {goal}"));
+                }
+                documents.extend(wave_docs);
+            }
+            Err(error) => {
+                tracing::warn!(%error, %address, "Wave documents could not be read");
+                notices.push(format!("Wave goal unavailable in this checkout: {goal}"));
+            }
+        }
+    }
+    Ok((documents, wave))
+}
+
+fn wave_documents(
+    checkout: &Path,
+    id: &loopflow_model::id::WaveId,
+    address: &str,
+) -> anyhow::Result<Vec<Document>> {
+    if crate::work::wave::config::try_read_wave_config(checkout, address)?
+        .and_then(|config| config.id)
+        .is_some_and(|authored| &authored != id)
+    {
+        return Ok(Vec::new());
+    }
+    Ok(gather_wave_directory(checkout, address)?)
+}
+
 fn order_documents(
     documents: &mut [Document],
     modified: &dyn Fn(&Document) -> Option<std::time::SystemTime>,

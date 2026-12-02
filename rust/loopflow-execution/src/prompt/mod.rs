@@ -16,11 +16,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
+use crate::context_block::{gather_work_documents, read_work, ContextScope};
 use crate::error::CoreError;
 use crate::graph::{load_skill, Skill};
 use crate::harness::Mode;
 use crate::prompt::change::{Change, ChangeRange};
 use crate::repository::RepoId;
+use crate::store::Store;
+use loopflow_model::durable::MemoryOwner;
+use loopflow_storage::sqlite::work_memories::MemoryEntry;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use tiktoken_rs::CoreBPE;
@@ -75,7 +79,6 @@ pub struct GatherSpec {
     pub include_files: bool,
     /// Wave name for .lf/wave/ scoping.
     pub wave: Option<String>,
-    pub task: Option<String>,
     /// Related repos resolved from the edge graph.
     pub related_repos: Vec<RelatedRepoContext>,
 }
@@ -122,7 +125,6 @@ impl GatherContextOpts {
             files: self.files.clone(),
             include_files: self.include_diff_files,
             wave: self.wave.clone(),
-            task: None,
             related_repos: self.related_repos.clone(),
         }
     }
@@ -358,8 +360,10 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
 /// Gather all requested document sources in stable prompt order.
 pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
     let mut docs = gather_checkout_documents(&spec.repo_root, spec.wave.as_deref())?;
-    let memory = gather_work_memory(&spec.repo_root, spec.task.as_deref(), spec.wave.as_deref());
-    docs.extend(memory.iter().flatten().map(memory_document));
+    match read_checkout_memory(&spec.repo_root, spec.wave.as_deref()) {
+        Ok(entries) => docs.extend(entries.iter().map(memory_document)),
+        Err(error) => tracing::warn!(%error, "work memory could not be read for context"),
+    }
     if !spec.docs.is_empty() {
         let explicit_docs = gather_doc_targets(&spec.repo_root, &spec.docs, &spec.related_repos)?;
         if explicit_docs.len() > MAX_EXPLICIT_DOC_FILES {
@@ -401,21 +405,63 @@ pub(crate) fn gather_checkout_documents(
     Ok(docs)
 }
 
-pub(crate) fn gather_work_memory(
-    repo_root: &Path,
-    task: Option<&str>,
-    wave: Option<&str>,
-) -> Option<Vec<loopflow_storage::sqlite::work_memories::MemoryEntry>> {
-    match crate::ops::memory::for_context(repo_root, task, wave) {
-        Ok(reading) => Some(reading.entries),
-        Err(error) => {
-            tracing::warn!(%error, "work memory could not be read for context");
-            None
-        }
+fn read_checkout_memory(checkout: &Path, wave: Option<&str>) -> anyhow::Result<Vec<MemoryEntry>> {
+    let Some(store) = crate::store::read_existing_registry()? else {
+        return Ok(Vec::new());
+    };
+    if crate::repo::discover_repo_root(checkout)?.is_none() {
+        return Ok(Vec::new());
     }
+    let scope = match wave {
+        Some(address) => {
+            let locator = crate::work::wave::discover(checkout, address)?;
+            store
+                .sqlite
+                .get_wave_at(&locator)?
+                .map(|wave| ContextScope::Work(MemoryOwner::Wave(wave.id().clone())))
+        }
+        None => None,
+    };
+    Ok(
+        read_work(Some(&store), checkout, None, scope.as_ref(), None)?
+            .notes
+            .entries,
+    )
 }
 
-fn memory_document(entry: &loopflow_storage::sqlite::work_memories::MemoryEntry) -> Document {
+#[derive(Debug)]
+pub struct WorkMemoryContext {
+    pub wave: Option<String>,
+    pub owner: MemoryOwner,
+    pub documents: Vec<Document>,
+    pub notices: Vec<String>,
+    pub incoming_notices: Vec<&'static str>,
+}
+
+/// Inspect the local snapshot for the selected Work without starting an exchange.
+pub fn gather_work_memory(
+    checkout: &Path,
+    store: Option<&Store>,
+    scope: Option<&ContextScope>,
+) -> anyhow::Result<WorkMemoryContext> {
+    let work = read_work(store, checkout, None, scope, None)?;
+    let mut notices = Vec::new();
+    let (mut documents, wave) = gather_work_documents(checkout, scope, Some(&work), &mut notices)?;
+    documents.extend(work.notes.entries.iter().map(memory_document));
+    Ok(WorkMemoryContext {
+        wave,
+        owner: if work.work_missing {
+            MemoryOwner::Repository
+        } else {
+            work.owner
+        },
+        documents,
+        notices,
+        incoming_notices: work.incoming.notices().collect(),
+    })
+}
+
+fn memory_document(entry: &MemoryEntry) -> Document {
     Document {
         path: entry.id.to_string(),
         content: render_memory(entry),
@@ -423,15 +469,16 @@ fn memory_document(entry: &loopflow_storage::sqlite::work_memories::MemoryEntry)
     }
 }
 
-pub(crate) fn render_memory(
-    entry: &loopflow_storage::sqlite::work_memories::MemoryEntry,
-) -> String {
-    use loopflow_model::durable::MemoryOwner;
-    let owner = match &entry.owner {
+pub fn memory_owner_label(owner: &MemoryOwner) -> String {
+    match owner {
         MemoryOwner::Repository => "repository".to_owned(),
         MemoryOwner::Wave(id) => format!("Wave {id}"),
         MemoryOwner::Task(id) => format!("Task {id}"),
-    };
+    }
+}
+
+pub(crate) fn render_memory(entry: &MemoryEntry) -> String {
+    let owner = memory_owner_label(&entry.owner);
     let title = entry.title.as_deref().unwrap_or("Memory");
     format!(
         "{title} ({owner}, source {})\n\n{}",

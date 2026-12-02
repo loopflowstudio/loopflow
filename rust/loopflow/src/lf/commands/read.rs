@@ -367,6 +367,19 @@ pub enum Read {
     #[serde(rename = "memory.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<memory::MemoryReading>()))]
     MemoryList { directory: PathBuf, args: ListArgs },
+    /// `lf memory search`: search notes with the repository's incoming status.
+    #[serde(rename = "memory.search")]
+    #[schemars(extend("x-result" = generator.subschema_for::<memory::SearchReading>()))]
+    MemorySearch {
+        directory: PathBuf,
+        target: memory::Target,
+        text: String,
+        retired: bool,
+    },
+    /// `lf memory show`: read a note by ID with the repository's incoming status.
+    #[serde(rename = "memory.show")]
+    #[schemars(extend("x-result" = generator.subschema_for::<memory::ShowReading>()))]
+    MemoryShow { directory: PathBuf, id: String },
     /// `lf --cwd <directory> open <url> --link`: what a Work address opens.
     #[serde(rename = "work.resolve")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::open::WorkLink>>()))]
@@ -706,6 +719,23 @@ impl Read {
                     argv.push("--retired".into());
                 }
                 argv
+            }
+            Self::MemorySearch {
+                directory,
+                target,
+                text,
+                retired,
+            } => {
+                let mut argv = at(directory, &["memory", "search", "--json"]);
+                argv.extend(target.flags());
+                if *retired {
+                    argv.push("--retired".into());
+                }
+                argv.extend(["--".into(), text.clone()]);
+                argv
+            }
+            Self::MemoryShow { directory, id } => {
+                at(directory, &["memory", "show", "--json", "--", id])
             }
             Self::WorkResolve { directory, url } => {
                 at(directory, &["open", url, "--link", "--json"])
@@ -1164,6 +1194,13 @@ impl Read {
             Self::MemoryList { directory, args } => {
                 value(&memory::read_list(directory, args.clone())?)
             }
+            Self::MemorySearch {
+                directory,
+                target,
+                text,
+                retired,
+            } => value(&memory::read_search(directory, target, text, *retired)?),
+            Self::MemoryShow { directory, id } => value(&memory::read_show(directory, id)?),
             Self::WorkResolve { directory, url } => value(&super::open::url_links(directory, url)?),
             // The command prints the path alone.
             Self::RepoPath { id } => {
@@ -1247,6 +1284,8 @@ impl Read {
             | Self::PlanList { directory, .. }
             | Self::RepoTracker { directory }
             | Self::MemoryList { directory, .. }
+            | Self::MemorySearch { directory, .. }
+            | Self::MemoryShow { directory, .. }
             | Self::WorkResolve { directory, .. }
             | Self::WaveGraph { directory, .. }
             | Self::RepoTokens { directory, .. }

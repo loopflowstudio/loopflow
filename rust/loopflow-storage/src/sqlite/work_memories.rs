@@ -1,6 +1,6 @@
 use std::collections::{hash_map::Entry, BTreeSet, HashMap};
 
-use super::plan_carriers::IncomingPlan;
+use super::plan_carriers::{CurrentPlan, IncomingPlan, PlanReading};
 use super::{planning_write, SqliteStore};
 use crate::work::ancestry::WorkAncestry;
 use crate::work::edit::{MemoryText, TaskIssueLink, WorkEdit, WorkValue};
@@ -47,9 +47,9 @@ pub struct MemoryList {
 }
 
 #[derive(Debug)]
-pub struct MemoryReading {
-    pub notes: MemoryList,
-    pub incoming: IncomingPlan,
+pub struct MemoryReading<T> {
+    pub notes: T,
+    pub plan: PlanReading,
 }
 
 #[derive(Debug)]
@@ -135,7 +135,7 @@ fn stored_entry(row: &Row<'_>) -> StoreResult<MemoryEntry> {
     Ok(entry_from_row(row, owner, MemoryRelation::Local)?)
 }
 
-fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
+fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<Option<MemoryEntry>> {
     if prefix.is_empty() {
         return Err(StoreError::InvalidData("Supply a memory ID".into()));
     }
@@ -146,9 +146,7 @@ fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<Memory
          FROM work_memories WHERE repo=?1 AND id>=?2 AND id<?3 ORDER BY id LIMIT 2",
     )?;
     let mut rows = query.query(params![repo, prefix, upper])?;
-    let entry = rows.next()?.map(stored_entry).transpose()?.ok_or_else(|| {
-        StoreError::InvalidData(format!("No memory entry {prefix} in this repository"))
-    })?;
+    let entry = rows.next()?.map(stored_entry).transpose()?;
     if rows.next()?.is_some() {
         return Err(StoreError::InvalidData(format!(
             "Memory ID {prefix} is ambiguous"
@@ -210,7 +208,8 @@ impl SqliteStore {
         selected: &MemoryOwner,
         local: bool,
         retired: bool,
-    ) -> StoreResult<MemoryReading> {
+        plan: &CurrentPlan<'_>,
+    ) -> StoreResult<MemoryReading<MemoryList>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let notes = read_selected_memory(
@@ -223,8 +222,8 @@ impl SqliteStore {
                 text: None,
             },
         )?;
-        let incoming = IncomingPlan::read(&snapshot, repo)?;
-        Ok(MemoryReading { notes, incoming })
+        let plan = plan.read(&snapshot, repo)?;
+        Ok(MemoryReading { notes, plan })
     }
 
     /// One local reading for a launch or a managed Session's current Work.
@@ -233,6 +232,7 @@ impl SqliteStore {
         repo: &str,
         selected: &MemoryOwner,
         session: Option<&str>,
+        plan: &CurrentPlan<'_>,
     ) -> StoreResult<WorkContext> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
@@ -262,7 +262,7 @@ impl SqliteStore {
             }
         }
         let notes = read_memory(&snapshot, repo, &ancestry, chain, MemoryFilter::default())?;
-        let incoming = IncomingPlan::read(&snapshot, repo)?;
+        let incoming = plan.read(&snapshot, repo)?.incoming;
         Ok(WorkContext {
             notes,
             owner: selected.clone(),
@@ -272,14 +272,25 @@ impl SqliteStore {
         })
     }
 
-    pub fn show_memory(&self, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
+    pub fn show_memory(
+        &self,
+        repo: &str,
+        prefix: &str,
+        plan: &CurrentPlan<'_>,
+    ) -> StoreResult<MemoryReading<Option<MemoryEntry>>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let mut entry = find_entry(&snapshot, repo, prefix)?;
-        if let Some(owner) = WorkAncestry::new(&snapshot, repo).resolve(&entry.owner)? {
-            entry.owner = owner;
-        }
-        Ok(entry)
+        let notes = match find_entry(&snapshot, repo, prefix)? {
+            Some(mut entry) => {
+                if let Some(owner) = WorkAncestry::new(&snapshot, repo).resolve(&entry.owner)? {
+                    entry.owner = owner;
+                }
+                Some(entry)
+            }
+            None => None,
+        };
+        let plan = plan.read(&snapshot, repo)?;
+        Ok(MemoryReading { notes, plan })
     }
 
     pub fn search_memory(
@@ -288,11 +299,12 @@ impl SqliteStore {
         selected: Option<&MemoryOwner>,
         text: &str,
         retired: bool,
-    ) -> StoreResult<MemoryList> {
+        plan: &CurrentPlan<'_>,
+    ) -> StoreResult<MemoryReading<MemoryList>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        if let Some(selected) = selected {
-            return read_selected_memory(
+        let notes = if let Some(selected) = selected {
+            read_selected_memory(
                 &snapshot,
                 repo,
                 selected,
@@ -301,35 +313,12 @@ impl SqliteStore {
                     retired,
                     text: Some(text),
                 },
-            );
-        }
-        let ancestry = WorkAncestry::new(&snapshot, repo);
-        let mut query = snapshot.prepare_cached(
-            "SELECT id,title,body,source,created_at,updated_at,retired_at,owner_kind,owner_id
-             FROM work_memories WHERE repo=?1 AND (?2 OR retired_at IS NULL)
-             AND (instr(lower(title),lower(?3))>0 OR instr(lower(body),lower(?3))>0)",
-        )?;
-        let mut rows = query.query(params![repo, retired, text])?;
-        let mut reading = MemoryList::empty();
-        let mut owners = HashMap::new();
-        let mut waiting = BTreeSet::new();
-        while let Some(row) = rows.next()? {
-            let mut entry = stored_entry(row)?;
-            let resolved = match owners.entry(entry.owner.clone()) {
-                Entry::Occupied(held) => held.into_mut(),
-                Entry::Vacant(held) => held.insert(ancestry.resolve(&entry.owner)?),
-            };
-            if let Some(owner) = resolved {
-                entry.owner = owner.clone();
-            } else {
-                reading.unresolved += 1;
-                waiting.insert(WorkAncestry::unresolved_reason(&entry.owner));
-            }
-            reading.entries.push(entry);
-        }
-        reading.waiting_for.extend(waiting);
-        sort_entries(&mut reading.entries);
-        Ok(reading)
+            )?
+        } else {
+            search_repository(&snapshot, repo, text, retired)?
+        };
+        let plan = plan.read(&snapshot, repo)?;
+        Ok(MemoryReading { notes, plan })
     }
 
     pub fn edit_memory(&self, repo: &str, prefix: &str, text: MemoryText) -> StoreResult<MemoryId> {
@@ -393,7 +382,9 @@ impl SqliteStore {
     ) -> StoreResult<MemoryId> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let entry = find_entry(&tx, repo, prefix)?;
+        let entry = find_entry(&tx, repo, prefix)?.ok_or_else(|| {
+            StoreError::InvalidData(format!("No memory entry {prefix} in this repository"))
+        })?;
         if let Some(value) = change(&entry, &WorkAncestry::new(&tx, repo))? {
             planning_write::local(&tx, &WorkEdit::for_target(entry.id.as_str(), &[value]))?;
         }
@@ -494,6 +485,41 @@ fn require_active(entry: &MemoryEntry) -> StoreResult<()> {
     Ok(())
 }
 
+fn search_repository(
+    conn: &Connection,
+    repo: &str,
+    text: &str,
+    retired: bool,
+) -> StoreResult<MemoryList> {
+    let ancestry = WorkAncestry::new(conn, repo);
+    let mut query = conn.prepare_cached(
+        "SELECT id,title,body,source,created_at,updated_at,retired_at,owner_kind,owner_id
+         FROM work_memories WHERE repo=?1 AND (?2 OR retired_at IS NULL)
+         AND (instr(lower(title),lower(?3))>0 OR instr(lower(body),lower(?3))>0)",
+    )?;
+    let mut rows = query.query(params![repo, retired, text])?;
+    let mut reading = MemoryList::empty();
+    let mut owners = HashMap::new();
+    let mut waiting = BTreeSet::new();
+    while let Some(row) = rows.next()? {
+        let mut entry = stored_entry(row)?;
+        let resolved = match owners.entry(entry.owner.clone()) {
+            Entry::Occupied(held) => held.into_mut(),
+            Entry::Vacant(held) => held.insert(ancestry.resolve(&entry.owner)?),
+        };
+        if let Some(owner) = resolved {
+            entry.owner = owner.clone();
+        } else {
+            reading.unresolved += 1;
+            waiting.insert(WorkAncestry::unresolved_reason(&entry.owner));
+        }
+        reading.entries.push(entry);
+    }
+    reading.waiting_for.extend(waiting);
+    sort_entries(&mut reading.entries);
+    Ok(reading)
+}
+
 #[cfg(test)]
 mod tests {
     use super::SqliteStore;
@@ -543,7 +569,7 @@ mod tests {
         let launch_owner = MemoryOwner::Repository;
         let read = |session| {
             store
-                .work_context(repo, &launch_owner, session)
+                .work_context(repo, &launch_owner, session, &Default::default())
                 .unwrap()
                 .notes
         };
@@ -621,7 +647,7 @@ mod tests {
             let selected = MemoryOwner::Task(imported.clone());
             let read = || {
                 follower
-                    .list_memory("/follower", &selected, false, false)
+                    .list_memory("/follower", &selected, false, false, &Default::default())
                     .unwrap()
                     .notes
             };

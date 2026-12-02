@@ -283,10 +283,12 @@ repository every 30 s. The hub and Git run concurrently, each with a five-second
 deadline. The server fetches Git refs every minute for repositories with active
 Work or unsent Git records and no local claims. When the periodic selector
 skips a repository, a Memory read can run the same bounded poll. With an
-existing store, CLI and served reads share Git's periodic attempt stamp in
-`planning_scope_checks` (`plan-unowned:<repo>`). The Git turn lock spans the
-attempt through publication. Before publishing, Git records
-`plan_carriers.inbound_checked_at` and `inbound_failed` after applying incoming
+existing store, CLI and served reads share Git's `inbound_attempted_at` in
+`plan_carriers`. The current peer and carried scope select that row for
+scheduling and status. Git fingerprints its selected remote name and
+effective fetch and push URLs. A changed peer or scope resets the row
+under the transport lock. The lock spans the attempt through publication.
+Before publishing, Git records `inbound_checked_at` and `inbound_error` after applying incoming
 records and accounting for what could not be read or applied. A Session
 launch joins that check within its five-second budget, then selects Work
 from the local store while the same Git turn can continue publishing.

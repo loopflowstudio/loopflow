@@ -2119,7 +2119,12 @@ async fn request(
     let completion = tests::take_request_completion(&id);
     let write = operation.is_write();
     let send_memory = matches!(&operation, Operation::Write(change) if change.changes_memory());
-    let read_memory = matches!(&operation, Operation::Read(Read::MemoryList { .. }));
+    let read_memory = matches!(
+        &operation,
+        Operation::Read(
+            Read::MemoryList { .. } | Read::MemorySearch { .. } | Read::MemoryShow { .. }
+        )
+    );
     let mut operation = operation;
     // A command run here is followed by one exchange by each plan carrier.
     let planned = matches!(origin, Origin::Local(_))
@@ -5102,9 +5107,77 @@ mod tests {
             assert_eq!(frame["body"]["incoming_notices"], serde_json::json!([]));
             assert!(store.has_active_plan(repo).unwrap());
             assert!(store
-                .last_scope_attempt(&format!("plan-unowned:{repo}"))
+                .plan_carrier(repo, loopflow_storage::sqlite::plan_carriers::Carrier::Git)
                 .unwrap()
+                .unwrap()
+                .inbound_attempted_at
                 .is_some());
+        });
+    }
+
+    #[test]
+    fn served_search_and_show_report_the_incoming_gap_on_empty_answers() {
+        with_empty_home(async {
+            use crate::lf::commands::memory::{ListArgs, Target};
+            use loopflow_execution::ops::plan_git;
+
+            let store = home_store();
+            let repo = loopflow_test_support::TestRepo::new();
+            let directory = repo.path().canonicalize().unwrap();
+            let path = directory.to_str().unwrap();
+            plan_git::exchange(&store, path, None).unwrap();
+            // A failed automatic check is still inside its retry window.
+            std::fs::rename(repo.bare_path(), repo.bare_path().with_extension("away")).unwrap();
+            let attempted = time::OffsetDateTime::now_utc().unix_timestamp();
+            store.begin_git_check(path, Some(attempted)).unwrap();
+            store
+                .settle_git_check(path, Some("remote unavailable"), attempted * 1_000)
+                .unwrap();
+
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let list = request(
+                &mut client,
+                "list",
+                Read::MemoryList {
+                    directory: directory.clone(),
+                    args: ListArgs {
+                        target: Target::Repository,
+                        local: false,
+                        retired: false,
+                    },
+                },
+            )
+            .await;
+            let search = request(
+                &mut client,
+                "search",
+                Read::MemorySearch {
+                    directory: directory.clone(),
+                    target: Target::Ambient,
+                    text: "carried note".into(),
+                    retired: false,
+                },
+            )
+            .await;
+            let show = request(
+                &mut client,
+                "show",
+                Read::MemoryShow {
+                    directory,
+                    id: "mem_missing".into(),
+                },
+            )
+            .await;
+            let incoming = &list["incoming_notices"];
+            assert!(
+                incoming.to_string().contains("Local notes may be stale."),
+                "{list}"
+            );
+            assert_eq!(search["entries"], serde_json::json!([]));
+            assert_eq!(&search["incoming_notices"], incoming);
+            assert!(show.get("id").is_none(), "{show}");
+            assert_eq!(&show["incoming_notices"], incoming);
         });
     }
 

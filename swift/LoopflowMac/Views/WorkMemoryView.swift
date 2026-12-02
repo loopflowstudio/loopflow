@@ -164,12 +164,15 @@ struct WorkMemoryView: View {
     }
 
     private func needsAttention(_ standing: CarrierStanding) -> Bool {
-        standing.unsent > 0 || standing.error != nil || standing.notTaken != nil
+        (standing.unsent.map { $0 > 0 } ?? true) || standing.error != nil || standing.notTaken != nil
     }
 
     private func carrierStatus(_ standing: CarrierStanding, name: String) -> some View {
-        Text(standing.line(name))
-            .help(standing.error ?? standing.notTaken?.reason ?? "Changes are saved on this Machine and waiting to sync.")
+        let status = standing.unsent == nil
+            ? "Checking where shared notes travel."
+            : "Changes are saved on this Machine and waiting to sync."
+        return Text(standing.line(name))
+            .help(standing.error ?? standing.notTaken?.reason ?? status)
     }
 
     private func sharing(_ plan: PlanCarriers?) -> String {

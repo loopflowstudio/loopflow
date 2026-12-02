@@ -392,7 +392,10 @@ impl ContextDelivery {
             Some((_, path)) => path.to_string_lossy().into_owned(),
             None => crate::repository::discover(&self.repo)?.to_string(),
         };
-        Ok(store.sqlite.work_context(&repo, selected, session)?)
+        let destinations = crate::ops::plan_carriers::destinations(&repo, Some(&store.sqlite));
+        Ok(store
+            .sqlite
+            .work_context(&repo, selected, session, &destinations.current())?)
     }
 
     fn wave_documents(

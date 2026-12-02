@@ -14,9 +14,12 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{anyhow, bail, Context, Result};
 
 use loopflow_model::durable::RepositoryId;
-use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken, PlanCarrier};
+use loopflow_storage::sqlite::plan_carriers::{
+    Carrier, CarrierDestination, CarrierScope, NotTaken, PlanCarrier,
+};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
+use sha2::{Digest, Sha256};
 
 use super::plan_carriers::{SessionCheck, UNOWNED_POLL_INTERVAL};
 
@@ -35,8 +38,9 @@ const BACKOFF_MAX: Duration = Duration::from_secs(60 * 60);
 /// Cap on cached verified `(commit_oid, repository_id)` pairs.
 const MAX_VERIFIED_TIPS: usize = 4096;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 struct RepoBackoff {
+    destination: CarrierDestination,
     failures: u32,
     next_attempt: SystemTime,
 }
@@ -52,38 +56,53 @@ impl RepoBackoff {
 struct Backoff(Mutex<HashMap<String, RepoBackoff>>);
 
 impl Backoff {
-    fn waiting(&self, repo: &str, now: SystemTime, failed: bool) -> bool {
+    fn waiting(
+        &self,
+        repo: &str,
+        destination: &CarrierDestination,
+        now: SystemTime,
+        failed: bool,
+    ) -> bool {
         let mut retries = self.0.lock().expect("plan-git backoff lock");
+        let Some(state) = retries
+            .get(repo)
+            .filter(|state| state.destination == *destination)
+        else {
+            return false;
+        };
         if !failed {
             retries.remove(repo);
             return false;
         }
-        retries
-            .get(repo)
-            .is_some_and(|state| now < state.next_attempt)
+        now < state.next_attempt
     }
 
-    fn has_wait(&self, repo: &str, now: SystemTime) -> bool {
-        self.0
-            .lock()
-            .expect("plan-git backoff lock")
-            .get(repo)
-            .is_some_and(|state| now < state.next_attempt)
-    }
-
-    fn record(&self, repo: &str, now: SystemTime, error: Option<&str>) {
+    fn record(
+        &self,
+        repo: &str,
+        destination: &CarrierDestination,
+        now: SystemTime,
+        error: Option<&str>,
+    ) {
         let mut retries = self.0.lock().expect("plan-git backoff lock");
         let Some(error) = error else {
-            retries.remove(repo);
+            if retries
+                .get(repo)
+                .is_some_and(|state| state.destination == *destination)
+            {
+                retries.remove(repo);
+            }
             return;
         };
         let failures = retries
             .get(repo)
+            .filter(|state| state.destination == *destination)
             .map_or(1, |state| state.failures.saturating_add(1));
         let wait = RepoBackoff::delay(failures);
         retries.insert(
             repo.to_owned(),
             RepoBackoff {
+                destination: destination.clone(),
                 failures,
                 next_attempt: now + wait,
             },
@@ -107,16 +126,29 @@ struct Retry<'a> {
 }
 
 impl Retry<'_> {
-    fn waiting_for_incoming(self, repo: &str, held: &PlanCarrier) -> bool {
+    fn waiting_for_incoming(
+        self,
+        repo: &str,
+        destination: &CarrierDestination,
+        held: &PlanCarrier,
+    ) -> bool {
         self.backoffs
             .incoming
-            .waiting(repo, self.now, held.inbound_error.is_some())
+            .waiting(repo, destination, self.now, held.inbound_error.is_some())
     }
 
-    fn waiting_to_publish(self, repo: &str, held: &PlanCarrier) -> bool {
-        self.backoffs
-            .publication
-            .waiting(repo, self.now, held.exchange_error.is_some())
+    fn waiting_to_publish(
+        self,
+        repo: &str,
+        destination: &CarrierDestination,
+        held: &PlanCarrier,
+    ) -> bool {
+        self.backoffs.publication.waiting(
+            repo,
+            destination,
+            self.now,
+            held.exchange_error.is_some(),
+        )
     }
 }
 
@@ -125,24 +157,55 @@ impl Retry<'_> {
 static VERIFIED_TIP_REPOS: LazyLock<Mutex<HashSet<(String, String)>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
 
-pub(super) fn incoming_is_backed_off(store: &SqliteStore, repo: &str, now: SystemTime) -> bool {
-    let incoming = &BACKOFFS.incoming;
-    if !incoming.has_wait(repo, now) {
-        return false;
-    }
-    let current = store
-        .plan_carrier(repo, Carrier::Git)
-        .ok()
-        .flatten()
-        .filter(|held| {
-            remote(Path::new(repo)).as_deref() == Some(held.peer.as_str())
-                && super::plan_carriers::scope(repo) == held.scope
-        });
-    incoming.waiting(
+pub(super) fn incoming_is_backed_off(
+    repo: &str,
+    destination: &GitDestination,
+    held: &PlanCarrier,
+    now: SystemTime,
+) -> bool {
+    BACKOFFS
+        .incoming
+        .waiting(repo, &destination.state, now, held.inbound_error.is_some())
+}
+
+#[derive(Debug)]
+pub struct GitDestination {
+    pub remote: String,
+    pub state: CarrierDestination,
+}
+
+pub(super) fn destination(repo: &Path, scope: CarrierScope) -> Result<Option<GitDestination>> {
+    let Some(remote) = remote(repo)? else {
+        return Ok(None);
+    };
+    // Git expands configured URL rewrites and honors push URLs. Store only a
+    // digest: URLs can contain credentials.
+    let fetch = remote_url(repo, &["remote", "get-url", "--", &remote])?;
+    let push = remote_url(
         repo,
-        now,
-        current.is_some_and(|held| held.inbound_error.is_some()),
-    )
+        &["remote", "get-url", "--push", "--all", "--", &remote],
+    )?;
+    let mut identity = Sha256::new();
+    for part in [remote.as_bytes(), &fetch, &push] {
+        identity.update((part.len() as u64).to_be_bytes());
+        identity.update(part);
+    }
+    Ok(Some(GitDestination {
+        remote,
+        state: CarrierDestination {
+            carrier: Carrier::Git,
+            peer: format!("{:x}", identity.finalize()),
+            scope,
+        },
+    }))
+}
+
+fn remote_url(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let output = crate::observe::git(repo, args)?;
+    if !output.status.success() || output.stdout.is_empty() {
+        bail!("could not resolve the Git plan remote URL");
+    }
+    Ok(output.stdout)
 }
 
 /// The remote a repository's plan travels by: `origin`, else the first by
@@ -151,12 +214,16 @@ pub(super) fn incoming_is_backed_off(store: &SqliteStore, repo: &str, now: Syste
 /// `git remote`, falling back to `git remote` for `[include]`/`[includeIf]`,
 /// `extensions.worktreeConfig`, legacy `.git/remotes`/`.git/branches`, or
 /// exotic config syntax.
-pub fn remote(repo: &Path) -> Option<String> {
+fn remote(repo: &Path) -> Result<Option<String>> {
     if !repo.is_dir() {
-        return None;
+        return Ok(None);
     }
     let Some(layout) = crate::git::read_layout(repo) else {
-        return remote_by_git(crate::git::git_stdout(repo, &["remote"]).ok());
+        return match crate::git::git_stdout(repo, &["remote"]) {
+            Ok(remotes) => Ok(remote_by_git(remotes)),
+            Err(_) if matches!(crate::repo::discover_repo_root(repo), Ok(None)) => Ok(None),
+            Err(error) => Err(error.into()),
+        };
     };
     let key = crate::observe::Derived::GitRemote {
         repo: repo.to_owned(),
@@ -168,15 +235,18 @@ pub fn remote(repo: &Path) -> Option<String> {
         if !has_remotes && !has_branches {
             if let Ok(config) = config {
                 if let ConfigRemotes::Parsed(remote) = parse_config_remotes(&config) {
-                    return remote;
+                    return Ok(remote);
                 }
             }
         }
         crate::observe::record_spawn();
-        remote_by_git(crate::git::git_stdout_inheriting(repo, &["remote"], &|_| {}).ok())
+        crate::git::git_stdout_inheriting(repo, &["remote"], &|_| {})
+            .map(remote_by_git)
+            .map_err(|error| error.to_string())
     })
     .as_ref()
     .clone()
+    .map_err(anyhow::Error::msg)
 }
 
 fn has_legacy_remote_dir(dir: &Path) -> bool {
@@ -285,8 +355,7 @@ fn parse_simple_section_header(line: &str) -> Option<(&str, Option<&str>)> {
         .then_some((section, subsection))
 }
 
-fn remote_by_git(remotes: Option<String>) -> Option<String> {
-    let remotes = remotes?;
+fn remote_by_git(remotes: String) -> Option<String> {
     let mut remotes: Vec<&str> = remotes.lines().filter(|name| !name.is_empty()).collect();
     remotes.sort_unstable();
     remotes
@@ -310,25 +379,30 @@ pub fn exchange_unowned(store: &SqliteStore) -> Result<()> {
 pub(super) fn exchange_background(
     store: &SqliteStore,
     repo: &str,
-    until: Option<Instant>,
-) -> Result<()> {
-    exchange_background_at(store, repo, until, SystemTime::now())
-}
-
-pub(super) fn exchange_background_at(
-    store: &SqliteStore,
-    repo: &str,
-    until: Option<Instant>,
+    destination: &GitDestination,
+    until: Instant,
     now: SystemTime,
+    only_new: bool,
 ) -> Result<()> {
-    exchange_with_retry(
+    let repository = crate::repository::location::ensure_repository(store, repo)?;
+    turn(
         store,
         repo,
-        until,
+        destination,
+        repository,
+        Some(until),
+        None,
         Some(Retry {
             backoffs: &BACKOFFS,
             now,
         }),
+        |turn| {
+            if (only_new && turn.held.inbound_checked_at.is_some()) || turn.incoming_is_backed_off()
+            {
+                return Ok(());
+            }
+            turn.exchange()
+        },
     )
 }
 
@@ -375,25 +449,30 @@ fn poll_with(
     session: Option<(&SessionCheck, bool)>,
     run_exchange: impl FnOnce(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
-    let Some(remote) = remote(Path::new(repo)) else {
+    let Some(destination) =
+        destination(Path::new(repo), super::plan_carriers::resolved_scope(repo)?)?
+    else {
         return Ok(());
     };
     let window = UNOWNED_POLL_INTERVAL.as_secs() as i64;
-    let key = format!("plan-unowned:{repo}");
     let now_secs = unix_millis(now) / 1_000;
-    let recently_attempted = || -> Result<bool> {
-        Ok(store
-            .last_scope_attempt(&key)?
-            .is_some_and(|at| now_secs - at < window))
+    let recently_attempted = |held: &PlanCarrier| {
+        held.inbound_attempted_at
+            .is_some_and(|at| now_secs - at < window)
     };
-    if session.is_none() && recently_attempted()? {
+    if session.is_none()
+        && store
+            .current_carrier(repo, &destination.state)?
+            .as_ref()
+            .is_some_and(recently_attempted)
+    {
         return Ok(());
     }
     let repository = crate::repository::location::ensure_repository(store, repo)?;
     turn(
         store,
         repo,
-        &remote,
+        &destination,
         repository,
         until,
         session.map(|(check, _)| check),
@@ -407,7 +486,7 @@ fn poll_with(
                     return Ok(());
                 }
             }
-            if recently_attempted()? {
+            if recently_attempted(&turn.held) {
                 if session.is_some() && turn.held.inbound_checked_at.is_none() {
                     bail!("the last inbound Git check did not finish");
                 }
@@ -419,8 +498,7 @@ fn poll_with(
             if turn.incoming_is_backed_off() {
                 return Ok(());
             }
-            store.begin_git_check(repo)?;
-            store.begin_scope_check(&key, now_secs, 0)?;
+            store.begin_git_check(repo, Some(now_secs))?;
             run_exchange(turn)
         },
     )
@@ -438,33 +516,30 @@ pub(super) fn unix_millis(time: SystemTime) -> i64 {
 /// carries what this one did not. A ref holding a record this Machine could
 /// not write is read from the same place next time, and that is the error.
 pub fn exchange(store: &SqliteStore, repo: &str, until: Option<Instant>) -> Result<()> {
-    exchange_with_retry(store, repo, until, None)
-}
-
-fn exchange_with_retry(
-    store: &SqliteStore,
-    repo: &str,
-    until: Option<Instant>,
-    retry: Option<Retry<'_>>,
-) -> Result<()> {
-    let Some(remote) = remote(Path::new(repo)) else {
+    let Some(destination) =
+        destination(Path::new(repo), super::plan_carriers::resolved_scope(repo)?)?
+    else {
         return Ok(());
     };
+    exchange_to(store, repo, &destination, until)
+}
+
+pub(super) fn exchange_to(
+    store: &SqliteStore,
+    repo: &str,
+    destination: &GitDestination,
+    until: Option<Instant>,
+) -> Result<()> {
     let repository = crate::repository::location::ensure_repository(store, repo)?;
     turn(
         store,
         repo,
-        &remote,
+        destination,
         repository,
         until,
         None,
-        retry,
-        |turn| {
-            if turn.incoming_is_backed_off() {
-                return Ok(());
-            }
-            turn.exchange()
-        },
+        None,
+        |turn| turn.exchange(),
     )
 }
 
@@ -498,7 +573,7 @@ pub(super) fn fetch_seen(
 pub(super) fn exchange_seen(
     store: &SqliteStore,
     repo: &str,
-    remote: &str,
+    destination: &GitDestination,
     seen: HashMap<String, String>,
     until: Instant,
     session: Option<&SessionCheck>,
@@ -507,13 +582,13 @@ pub(super) fn exchange_seen(
     turn(
         store,
         repo,
-        remote,
+        destination,
         repository,
         Some(until),
         session,
         None,
         |turn| {
-            store.begin_git_check(repo)?;
+            store.begin_git_check(repo, None)?;
             turn.exchange_from(|| Ok(seen))
         },
     )
@@ -527,7 +602,7 @@ pub(super) fn exchange_seen(
 /// What is still not taken stays on the line and is no error of the save.
 pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
     let path = Path::new(repo);
-    let Some(remote) = remote(path) else {
+    let Some(destination) = destination(path, super::plan_carriers::resolved_scope(repo)?)? else {
         return Ok(());
     };
     let Some(repository) = store.repository_id(repo)? else {
@@ -536,13 +611,16 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
     turn(
         store,
         repo,
-        &remote,
+        &destination,
         repository,
         Some(until),
         None,
         None,
         |turn| {
-            if turn.held.error().is_some() || turn.held.not_taken.is_some() {
+            if turn.replaced_destination
+                || turn.held.error().is_some()
+                || turn.held.not_taken.is_some()
+            {
                 return turn
                     .exchange()
                     .or_else(|error| error.downcast::<NotTaken>().map(drop));
@@ -553,7 +631,7 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
                 publish(
                     store,
                     path,
-                    &remote,
+                    &destination.remote,
                     me.as_str(),
                     &turn.repository,
                     &turn.held,
@@ -574,14 +652,13 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
 fn turn(
     store: &SqliteStore,
     repo: &str,
-    remote: &str,
+    destination: &GitDestination,
     repository: RepositoryId,
     until: Option<Instant>,
     session: Option<&SessionCheck>,
     retry: Option<Retry<'_>>,
     carry: impl FnOnce(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
-    let scope = super::plan_carriers::scope(repo);
     let Some(_turn) = super::plan_carriers::lock(store, "plan-git", &repository, until, || {
         let Some(check) = session else {
             return Ok(false);
@@ -590,8 +667,7 @@ fn turn(
         // A full turn clears this stamp before fetching and sets it before
         // pushing. A recent reading can serve launch while the lock is held.
         let settled = store
-            .plan_carrier(repo, Carrier::Git)?
-            .filter(|held| held.peer == remote && held.scope == scope)
+            .current_carrier(repo, &destination.state)?
             .and_then(|held| held.inbound_checked_at)
             .is_some_and(|at| check.requested_at - at < UNOWNED_POLL_INTERVAL.as_millis() as i64);
         if settled {
@@ -605,13 +681,21 @@ fn turn(
     if let Some(check) = session {
         check.check_started();
     }
-    let held = store.select_scoped_carrier(repo, Carrier::Git, remote, scope)?;
+    let prior = store.plan_carrier(repo, Carrier::Git)?;
+    let replaced_destination = prior
+        .as_ref()
+        .is_some_and(|prior| !destination.state.matches(prior));
+    let held = match prior {
+        Some(held) if !replaced_destination => held,
+        _ => store.select_destination(repo, &destination.state)?,
+    };
     carry(&GitTurn {
         store,
         repo,
-        remote,
+        destination,
         repository,
         held,
+        replaced_destination,
         until,
         session,
         retry,
@@ -621,9 +705,10 @@ fn turn(
 struct GitTurn<'a> {
     store: &'a SqliteStore,
     repo: &'a str,
-    remote: &'a str,
+    destination: &'a GitDestination,
     repository: RepositoryId,
     held: PlanCarrier,
+    replaced_destination: bool,
     until: Option<Instant>,
     session: Option<&'a SessionCheck>,
     retry: Option<Retry<'a>>,
@@ -631,17 +716,20 @@ struct GitTurn<'a> {
 
 impl GitTurn<'_> {
     fn incoming_is_backed_off(&self) -> bool {
-        self.retry
-            .is_some_and(|retry| retry.waiting_for_incoming(self.repo, &self.held))
+        self.retry.is_some_and(|retry| {
+            retry.waiting_for_incoming(self.repo, &self.destination.state, &self.held)
+        })
     }
 
     fn exchange(&self) -> Result<()> {
-        self.store.begin_git_check(self.repo)?;
+        self.store.begin_git_check(self.repo, None)?;
         self.fetch_and_exchange()
     }
 
     fn fetch_and_exchange(&self) -> Result<()> {
-        self.exchange_from(|| fetch_seen(Path::new(self.repo), self.remote, self.until))
+        self.exchange_from(|| {
+            fetch_seen(Path::new(self.repo), &self.destination.remote, self.until)
+        })
     }
 
     fn exchange_from(&self, fetch: impl FnOnce() -> Result<HashMap<String, String>>) -> Result<()> {
@@ -667,14 +755,13 @@ impl GitTurn<'_> {
         }
 
         let (me, mine, gap) = incoming?;
-        if !self
-            .retry
-            .is_some_and(|retry| retry.waiting_to_publish(self.repo, &self.held))
-        {
+        if !self.retry.is_some_and(|retry| {
+            retry.waiting_to_publish(self.repo, &self.destination.state, &self.held)
+        }) {
             let result = publish(
                 self.store,
                 Path::new(self.repo),
-                self.remote,
+                &self.destination.remote,
                 me.as_str(),
                 &self.repository,
                 &self.held,
@@ -692,10 +779,18 @@ impl GitTurn<'_> {
 
     fn record_retry(&self, direction: impl FnOnce(&Backoffs) -> &Backoff, error: Option<&str>) {
         match self.retry {
-            Some(retry) => direction(retry.backoffs).record(self.repo, retry.now, error),
-            None if error.is_none() => {
-                direction(&BACKOFFS).record(self.repo, SystemTime::now(), None)
-            }
+            Some(retry) => direction(retry.backoffs).record(
+                self.repo,
+                &self.destination.state,
+                retry.now,
+                error,
+            ),
+            None if error.is_none() => direction(&BACKOFFS).record(
+                self.repo,
+                &self.destination.state,
+                SystemTime::now(),
+                None,
+            ),
             None => {}
         }
     }
@@ -1031,7 +1126,7 @@ fn publish(
         Some(mine) => tree(mine)? != tree(&own)?,
         None => true,
     };
-    if changed {
+    if changed || held.sent_seq == 0 {
         git_until(
             repo,
             &[
@@ -1405,7 +1500,10 @@ mod tests {
             self.store
                 .plan_unsent(
                     &self.repo,
-                    Carrier::Git,
+                    self.store
+                        .plan_carrier(&self.repo, Carrier::Git)
+                        .unwrap()
+                        .map_or(0, |held| held.sent_seq),
                     crate::ops::plan_carriers::scope(&self.repo),
                     0,
                 )
@@ -1465,7 +1563,7 @@ mod tests {
         mini.exchange();
         assert_eq!(
             mini.store
-                .list_memory(&mini.repo, &owner, false, false)
+                .list_memory(&mini.repo, &owner, false, false, &Default::default())
                 .unwrap()
                 .notes
                 .entries[0]
@@ -1493,14 +1591,16 @@ mod tests {
         super::exchange_unowned(&mini.store).unwrap();
         assert!(mini
             .store
-            .list_memory(&mini.repo, &owner, false, false)
+            .list_memory(&mini.repo, &owner, false, false, &Default::default())
             .unwrap()
             .notes
             .entries
             .is_empty());
         assert!(mini
             .store
-            .show_memory(&mini.repo, note.as_str())
+            .show_memory(&mini.repo, note.as_str(), &Default::default())
+            .unwrap()
+            .notes
             .unwrap()
             .retired_at
             .is_some());
@@ -1705,7 +1805,10 @@ mod tests {
             .plan_carrier(&laptop.repo, Carrier::Git)
             .unwrap()
             .unwrap();
-        assert_eq!(held.peer, "origin");
+        let current = super::destination(Path::new(&laptop.repo), held.scope)
+            .unwrap()
+            .unwrap();
+        assert_eq!(held.peer, current.state.peer);
         assert!(held.failing_since.is_some());
         assert_eq!(held.error(), Some(format!("{error:#}").as_str()));
         assert_eq!(laptop.unsent(), 1);
@@ -1867,7 +1970,12 @@ mod tests {
         assert_eq!(mini.unsent(), 0);
         let context = mini
             .store
-            .work_context(&mini.repo, &MemoryOwner::Repository, None)
+            .work_context(
+                &mini.repo,
+                &MemoryOwner::Repository,
+                None,
+                &crate::ops::plan_carriers::destinations(&mini.repo, Some(&mini.store)).current(),
+            )
             .unwrap();
         assert!(context.incoming.failed);
     }
@@ -1880,7 +1988,7 @@ mod tests {
         git(&clone, &["init", "-q"]);
         let alone = Machine::at(root.path(), "store", clone);
         alone.task("here");
-        assert_eq!(remote(Path::new(&alone.repo)), None);
+        assert_eq!(remote(Path::new(&alone.repo)).unwrap(), None);
         alone.exchange();
         assert_eq!(git(Path::new(&alone.repo), &["for-each-ref"]), "");
         assert!(alone
@@ -1896,12 +2004,12 @@ mod tests {
         let clone = root.path().join("clone");
         std::fs::create_dir_all(&clone).unwrap();
         git(&clone, &["init", "-q"]);
-        assert_eq!(remote(&clone), None);
-        assert_eq!(remote(&clone), None);
+        assert_eq!(remote(&clone).unwrap(), None);
+        assert_eq!(remote(&clone).unwrap(), None);
         git(&clone, &["remote", "add", "upstream", "/nowhere"]);
-        assert_eq!(remote(&clone).as_deref(), Some("upstream"));
+        assert_eq!(remote(&clone).unwrap().as_deref(), Some("upstream"));
         git(&clone, &["remote", "add", "origin", "/nowhere"]);
-        assert_eq!(remote(&clone).as_deref(), Some("origin"));
+        assert_eq!(remote(&clone).unwrap().as_deref(), Some("origin"));
     }
 
     #[test]
@@ -2087,9 +2195,10 @@ done
         .unwrap();
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
         let pushes = || std::fs::read_to_string(hooks.join("mini-pushes")).unwrap();
+        let destinations = crate::ops::plan_carriers::destinations(&mini.repo, Some(&mini.store));
         let reading = || {
             mini.store
-                .list_memory(&mini.repo, &owner, false, false)
+                .list_memory(&mini.repo, &owner, false, false, &destinations.current())
                 .unwrap()
         };
         let status = || {
@@ -2113,7 +2222,7 @@ done
         assert!(rejected.contains("failed to push"), "{rejected}");
         let received = reading();
         assert!(received.notes.entries.iter().any(|note| note.id == first));
-        assert_eq!(received.incoming.notices().count(), 0);
+        assert_eq!(received.plan.incoming.notices().count(), 0);
 
         let next = save(&sender, "The next shared note");
         sender.exchange();
@@ -2123,7 +2232,7 @@ done
         poll(t0 + UNOWNED_POLL_INTERVAL);
         let received = reading();
         assert!(received.notes.entries.iter().any(|note| note.id == next));
-        assert_eq!(received.incoming.notices().count(), 0);
+        assert_eq!(received.plan.incoming.notices().count(), 0);
         assert_eq!(pushes(), "push\n");
         assert_eq!(mini.unsent(), 3);
         assert_eq!(status().error(), Some(rejected.as_str()));
@@ -2137,7 +2246,9 @@ done
         assert_eq!(
             sender
                 .store
-                .show_memory(&sender.repo, local.as_str())
+                .show_memory(&sender.repo, local.as_str(), &Default::default())
+                .unwrap()
+                .notes
                 .unwrap()
                 .body,
             "The mini's local note"
@@ -2153,7 +2264,7 @@ done
         std::fs::create_dir_all(&plain).unwrap();
         git(&plain, &["init", "-q"]);
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&plain), None);
+        assert_eq!(remote(&plain).unwrap(), None);
         assert_eq!(
             crate::observe::thread_spawns() - before,
             0,
@@ -2163,7 +2274,7 @@ done
         // Adding remotes in .git/config resolves without spawning.
         git(&plain, &["remote", "add", "upstream", "/nowhere"]);
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&plain).as_deref(), Some("upstream"));
+        assert_eq!(remote(&plain).unwrap().as_deref(), Some("upstream"));
         assert_eq!(crate::observe::thread_spawns() - before, 0);
 
         // Empty [remote "origin"] section without keys is ignored (matches git remote).
@@ -2172,13 +2283,13 @@ done
         cfg.push_str("\n[remote \"origin\"] # comment only\n[core]\n\tbare = false\n");
         std::fs::write(&cfg_path, cfg).unwrap();
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&plain).as_deref(), Some("upstream"));
+        assert_eq!(remote(&plain).unwrap().as_deref(), Some("upstream"));
         assert_eq!(crate::observe::thread_spawns() - before, 0);
 
         // Adding a key under [remote "origin"] selects origin with 0 spawns.
         git(&plain, &["remote", "add", "origin", "/nowhere"]);
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&plain).as_deref(), Some("origin"));
+        assert_eq!(remote(&plain).unwrap().as_deref(), Some("origin"));
         assert_eq!(crate::observe::thread_spawns() - before, 0);
 
         // [include] falls back to `git remote`.
@@ -2191,7 +2302,7 @@ done
         inc_cfg.push_str(&format!("\n[include]\n\tpath = {}\n", extra.display()));
         std::fs::write(inc_repo.join(".git/config"), inc_cfg).unwrap();
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&inc_repo).as_deref(), Some("included"));
+        assert_eq!(remote(&inc_repo).unwrap().as_deref(), Some("included"));
         assert_eq!(
             crate::observe::thread_spawns() - before,
             1,
@@ -2206,9 +2317,9 @@ done
         std::fs::create_dir_all(&remotes_dir).unwrap();
         std::fs::write(remotes_dir.join("legacy"), "URL: /nowhere\n").unwrap();
         let expected_legacy =
-            super::remote_by_git(crate::git::git_stdout(&legacy_repo, &["remote"]).ok());
+            super::remote_by_git(crate::git::git_stdout(&legacy_repo, &["remote"]).unwrap());
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&legacy_repo), expected_legacy);
+        assert_eq!(remote(&legacy_repo).unwrap(), expected_legacy);
         assert_eq!(
             crate::observe::thread_spawns() - before,
             1,
@@ -2223,7 +2334,7 @@ done
         exotic_cfg.push_str("\n[remote.legacy]\n\turl = /nowhere\n");
         std::fs::write(exotic_repo.join(".git/config"), exotic_cfg).unwrap();
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&exotic_repo).as_deref(), Some("legacy"));
+        assert_eq!(remote(&exotic_repo).unwrap().as_deref(), Some("legacy"));
         assert_eq!(
             crate::observe::thread_spawns() - before,
             1,
@@ -2238,22 +2349,22 @@ done
         laptop.exchange();
         assert_eq!(laptop.unsent(), 0);
 
-        // First quiet exchange: fetch + for-each-ref + one-time cat-file verification = 3 forks.
+        // First quiet exchange: two URL lookups, fetch, ref listing and one-time tip verification.
         let before = crate::observe::thread_spawns();
         laptop.exchange();
         assert_eq!(
             crate::observe::thread_spawns() - before,
-            3,
-            "first quiet exchange should only run fetch, for-each-ref, and one cat-file"
+            5,
+            "first quiet exchange also verifies the tip"
         );
 
-        // Subsequent quiet exchanges reuse seen_refs's mine and the verified tip cache = 2 forks.
+        // Subsequent quiet exchanges reuse the verified tip.
         let before = crate::observe::thread_spawns();
         laptop.exchange();
         assert_eq!(
             crate::observe::thread_spawns() - before,
-            2,
-            "subsequent quiet exchange must only run fetch + for-each-ref"
+            4,
+            "subsequent quiet exchange needs only the URL lookups, fetch and ref listing"
         );
 
         // Verify the plan still round-trips to another clone.
@@ -2290,8 +2401,8 @@ done
             .unwrap());
         assert_eq!(
             crate::observe::thread_spawns() - before,
-            0,
-            "a second list on a read clone must not fetch"
+            2,
+            "a second list on a read clone checks the destination without fetching"
         );
     }
 
@@ -2335,12 +2446,12 @@ done
         assert!(held.error().is_some());
         assert_eq!(mini.store.last_scope_attempt(&scope).unwrap(), Some(1_000));
 
-        // 1 s later: skipped without touching Git.
+        // 1 s later: resolve the destination without fetching.
         let before = crate::observe::thread_spawns();
         assert!(!first_read_at(&mini.store, &mini.repo, until, 1_001)
             .await
             .unwrap());
-        assert_eq!(crate::observe::thread_spawns() - before, 0);
+        assert_eq!(crate::observe::thread_spawns() - before, 2);
 
         // 61 s later: retries (and fails while still offline, advancing the stamp).
         assert!(first_read_at(&mini.store, &mini.repo, until, 1_061)

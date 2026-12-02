@@ -3188,6 +3188,16 @@ fn memory_reads_discover_the_first_note_after_an_empty_sync() {
     let offline = list();
     assert_eq!(offline["entries"], serde_json::json!([]));
     assert!(offline["plan"]["git"]["error"].is_string(), "{offline}");
+    let search = || {
+        lf(
+            clone,
+            home.path(),
+            &["memory", "search", "carried", "--json"],
+        )
+    };
+    let empty = search();
+    assert_eq!(empty["entries"], serde_json::json!([]));
+    assert_eq!(empty["incoming_notices"], offline["incoming_notices"]);
     std::fs::rename(away, origin.bare_path()).unwrap();
 
     let saved = lf(
@@ -3202,8 +3212,9 @@ fn memory_reads_discover_the_first_note_after_an_empty_sync() {
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     assert_eq!(
         db.execute(
-            "UPDATE planning_scope_checks SET attempted_at=attempted_at-60 WHERE scope=?1",
-            [format!("plan-unowned:{}", clone.display())],
+            "UPDATE plan_carriers SET inbound_attempted_at=inbound_attempted_at-60
+             WHERE repo=?1 AND carrier='git'",
+            [clone.to_str().unwrap()],
         )
         .unwrap(),
         1
@@ -3211,6 +3222,9 @@ fn memory_reads_discover_the_first_note_after_an_empty_sync() {
     let recovered = list();
     assert_eq!(recovered["entries"][0]["id"], id, "{recovered}");
     assert!(recovered["plan"]["git"]["error"].is_null(), "{recovered}");
+    let found = search();
+    assert_eq!(found["entries"][0]["id"], id);
+    assert_eq!(found["incoming_notices"], serde_json::json!([]));
 
     let (clone, home) = &readers[1];
     let shown = lf(clone, home.path(), &["memory", "show", id, "--json"]);

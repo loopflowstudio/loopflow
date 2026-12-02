@@ -16,19 +16,67 @@ use tokio::sync::watch;
 
 use crate::context_block::LaunchExchangeNotice;
 use loopflow_model::durable::{RepositoryId, TaskId};
-use loopflow_storage::sqlite::plan_carriers::{Carrier, CarrierScope, NotTaken, PlanCarrier};
+use loopflow_storage::sqlite::plan_carriers::{CarrierScope, CurrentPlan, NotTaken, PlanCarrier};
 use loopflow_storage::sqlite::planning_scope_checks::ScopeCheck;
 use loopflow_storage::sqlite::SqliteStore;
 
-use super::plan_hub::Why;
+use super::plan_git::{self, GitDestination};
+use super::plan_hub::{self, HubDestination, Why};
 
-pub fn scope(repo: &str) -> CarrierScope {
+pub(super) fn scope(repo: &str) -> CarrierScope {
+    resolved_scope(repo).unwrap_or(CarrierScope::LoopflowOnly)
+}
+
+pub(super) fn resolved_scope(repo: &str) -> Result<CarrierScope> {
     use crate::config::TrackerConfig;
-    match crate::config::load_planning_transport(Path::new(repo)) {
-        Ok(Some(TrackerConfig::Linear { .. } | TrackerConfig::Asana { .. })) | Err(_) => {
-            CarrierScope::LoopflowOnly
+    Ok(
+        match crate::config::load_planning_transport(Path::new(repo))? {
+            Some(TrackerConfig::Linear { .. } | TrackerConfig::Asana { .. }) => {
+                CarrierScope::LoopflowOnly
+            }
+            _ => CarrierScope::Full,
+        },
+    )
+}
+
+/// Resolve sharing once for a read. Each configured carrier can fail
+/// independently while the local notes and the other carrier remain readable.
+#[derive(Debug)]
+pub struct Destinations {
+    pub git: Result<Option<GitDestination>>,
+    pub hub: Result<Option<HubDestination>>,
+}
+
+impl Destinations {
+    pub fn current(&self) -> CurrentPlan<'_> {
+        CurrentPlan {
+            git: self
+                .git
+                .as_ref()
+                .ok()
+                .and_then(Option::as_ref)
+                .map(|git| &git.state),
+            hub: self
+                .hub
+                .as_ref()
+                .ok()
+                .and_then(Option::as_ref)
+                .map(|hub| &hub.state),
+            unavailable: self.git.is_err() || self.hub.is_err(),
         }
-        Ok(_) => CarrierScope::Full,
+    }
+}
+
+pub fn destinations(repo: &str, store: Option<&SqliteStore>) -> Destinations {
+    match resolved_scope(repo) {
+        Ok(scope) => Destinations {
+            git: plan_git::destination(Path::new(repo), scope),
+            hub: store.map_or(Ok(None), |store| plan_hub::destination(store, scope)),
+        },
+        Err(error) => Destinations {
+            git: Err(error),
+            hub: Ok(None),
+        },
     }
 }
 
@@ -70,24 +118,23 @@ async fn poll(
     poll: Poll,
     until: Instant,
 ) -> Result<Option<i64>> {
-    let has_hub = match super::plan_hub::hub(&store.sqlite) {
-        Ok(hub) => hub.is_some(),
-        Err(error) => {
-            tracing::debug!(%repo, error = %format!("{error:#}"), "plan hub lookup failed");
-            false
-        }
-    };
-    let now = SystemTime::now();
     poll_with(
         store,
         repo,
         poll,
-        now,
-        has_hub,
-        || read_until(store, repo, until),
-        || {
+        SystemTime::now(),
+        plan_hub::destination(&store.sqlite, resolved_scope(repo)?).unwrap_or_else(|error| {
+            tracing::debug!(%repo, %error, "plan hub lookup failed");
+            None
+        }),
+        |hub, only_new| {
             on_thread(store, repo, move |sqlite, repo| {
-                super::plan_git::exchange_background(sqlite, repo, Some(until))
+                plan_hub::exchange_to(sqlite, repo, &hub, Why::Read(until), only_new)
+            })
+        },
+        |git, now, only_new| {
+            on_thread(store, repo, move |sqlite, repo| {
+                plan_git::exchange_background(sqlite, repo, &git, until, now, only_new)
             })
         },
     )
@@ -99,21 +146,36 @@ async fn poll_with<FH, FG>(
     repo: &str,
     poll: Poll,
     now: SystemTime,
-    has_hub: bool,
-    run_hub: impl FnOnce() -> FH,
-    run_git: impl FnOnce() -> FG,
+    hub: Option<HubDestination>,
+    run_hub: impl FnOnce(HubDestination, bool) -> FH,
+    run_git: impl FnOnce(GitDestination, SystemTime, bool) -> FG,
 ) -> Result<Option<i64>>
 where
-    FH: std::future::Future<Output = Result<()>>,
-    FG: std::future::Future<Output = Result<()>>,
+    FH: Future<Output = Result<()>>,
+    FG: Future<Output = Result<()>>,
 {
     if !Path::new(repo).is_dir() {
         return Ok(None);
     }
-    let git_due = matches!(poll, Poll::Owned(_))
-        && super::plan_git::remote(Path::new(repo)).is_some()
-        && !super::plan_git::incoming_is_backed_off(&store.sqlite, repo, now);
-    if !has_hub && !git_due {
+    let scope = resolved_scope(repo)?;
+    let git = match poll {
+        Poll::Owned(_) => plan_git::destination(Path::new(repo), scope).unwrap_or_else(|error| {
+            tracing::debug!(%repo, %error, "Git plan remote lookup failed");
+            None
+        }),
+        Poll::UnownedHub => None,
+    };
+    let git_held = git
+        .as_ref()
+        .map(|git| store.sqlite.current_carrier(repo, &git.state))
+        .transpose()?
+        .flatten();
+    let git = git.filter(|git| {
+        !git_held
+            .as_ref()
+            .is_some_and(|held| plan_git::incoming_is_backed_off(repo, git, held, now))
+    });
+    if hub.is_none() && git.is_none() {
         return Ok(None);
     }
     let now_ts = unix_secs(now);
@@ -121,19 +183,17 @@ where
         let (sqlite, repo) = (store.sqlite.clone(), repo.to_owned());
         crate::journal::request::spawn_blocking(move || poll.begin(&sqlite, &repo, now)).await??
     };
-    if let ScopeCheck::Recent { attempted_at } = check {
-        return Ok(Some(attempted_at));
-    }
+    let only_new = matches!(check, ScopeCheck::Recent { .. });
     let hub = async {
-        if has_hub {
-            run_hub().await
+        if let Some(hub) = hub {
+            run_hub(hub, only_new).await
         } else {
             Ok(())
         }
     };
     let git = async {
-        if git_due {
-            run_git().await
+        if let Some(git) = git.filter(|_| !only_new || git_held.is_none()) {
+            run_git(git, now, only_new).await
         } else {
             Ok(())
         }
@@ -147,7 +207,10 @@ where
             tracing::debug!(%repo, error = %format!("{error:#}"), "plan exchange pending");
         }
     }
-    Ok(Some(now_ts))
+    Ok(Some(match check {
+        ScopeCheck::Recent { attempted_at } => attempted_at,
+        ScopeCheck::Started { .. } => now_ts,
+    }))
 }
 
 /// Cadence for repositories without a local claim.
@@ -293,10 +356,14 @@ pub async fn before_first_read(directory: &Path) {
 }
 
 /// CLI Memory reads can discover notes even in a repository the server skips.
-pub async fn before_memory_read(repo: &str) {
-    if !crate::journal::request::active() {
-        went_on(repo, read_plan(repo, ReadPlan::Memory).await);
+pub async fn before_memory_read(repo: &str) -> bool {
+    if crate::journal::request::active() {
+        return false;
     }
+    let result = read_plan(repo, ReadPlan::Memory).await;
+    let failed = carrier_error(result.as_ref().err()).is_some();
+    went_on(repo, result);
+    failed
 }
 
 /// Discover shared Work and memory before a Session, joining a Git check
@@ -410,11 +477,16 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
         let repo = repo.to_owned();
         let check = reading.session().cloned();
         let git = crate::journal::request::spawn_blocking(move || {
-            let Some(remote) = super::plan_git::remote(Path::new(&repo)) else {
+            let Some(destination) =
+                plan_git::destination(Path::new(&repo), resolved_scope(&repo)?)?
+            else {
                 return Ok(());
             };
-            let seen =
-                super::plan_git::fetch_seen(Path::new(&repo), &remote, Some(reading.deadline()))?;
+            let seen = plan_git::fetch_seen(
+                Path::new(&repo),
+                &destination.remote,
+                Some(reading.deadline()),
+            )?;
             if seen.is_empty() {
                 return Ok(());
             }
@@ -424,7 +496,7 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
             super::plan_git::exchange_seen(
                 &store,
                 &repo,
-                &remote,
+                &destination,
                 seen,
                 reading.deadline(),
                 reading.session(),
@@ -501,20 +573,20 @@ pub(super) async fn first_read_at(
         repo,
         until,
         now,
-        |store, repo, until| {
+        |store, repo, until, git| {
             let (store, repo) = (store.clone(), repo.to_owned());
             async move {
                 crate::journal::request::spawn_blocking(move || {
-                    super::plan_git::exchange(&store, &repo, Some(until))
+                    plan_git::exchange_to(&store, &repo, &git, Some(until))
                 })
                 .await?
             }
         },
-        |store, repo, until| {
+        |store, repo, until, hub| {
             let (store, repo) = (store.clone(), repo.to_owned());
             async move {
                 crate::journal::request::spawn_blocking(move || {
-                    super::plan_hub::exchange(&store, &repo, Why::Read(until))
+                    plan_hub::exchange_to(&store, &repo, &hub, Why::Read(until), false)
                 })
                 .await?
             }
@@ -528,34 +600,38 @@ pub(super) async fn first_read_with<FG, FH>(
     repo: &str,
     until: Instant,
     now: i64,
-    run_git: impl FnOnce(&SqliteStore, &str, Instant) -> FG,
-    run_hub: impl FnOnce(&SqliteStore, &str, Instant) -> FH,
+    run_git: impl FnOnce(&SqliteStore, &str, Instant, GitDestination) -> FG,
+    run_hub: impl FnOnce(&SqliteStore, &str, Instant, HubDestination) -> FH,
 ) -> Result<bool>
 where
-    FG: std::future::Future<Output = Result<()>>,
-    FH: std::future::Future<Output = Result<()>>,
+    FG: Future<Output = Result<()>>,
+    FH: Future<Output = Result<()>>,
 {
-    let git_peer = super::plan_git::remote(Path::new(repo));
-    let hub_peer = match super::plan_hub::hub(store) {
-        Ok(Some(hub)) => store.repository_id(repo)?.map(|_| hub.id),
-        Ok(None) => None,
-        Err(error) => {
-            tracing::debug!(%repo, error = %format!("{error:#}"), "first read hub lookup failed");
-            None
-        }
+    let destinations = destinations(repo, Some(store));
+    let git_destination = destinations.git.unwrap_or_else(|error| {
+        tracing::debug!(%repo, %error, "first read Git destination lookup failed");
+        None
+    });
+    let hub_destination = destinations.hub.unwrap_or_else(|error| {
+        tracing::debug!(%repo, %error, "first read hub destination lookup failed");
+        None
+    });
+    let hub_destination = if store.repository_id(repo)?.is_some() {
+        hub_destination
+    } else {
+        None
     };
-    let carrier_scope = scope(repo);
-    let current_row = |carrier, peer: Option<&str>| -> Result<Option<PlanCarrier>> {
-        let Some(peer) = peer else {
-            return Ok(None);
-        };
-        Ok(store
-            .plan_carrier(repo, carrier)?
-            .filter(|held| held.peer == peer && held.scope == carrier_scope))
-    };
-    let git_row = current_row(Carrier::Git, git_peer.as_deref())?;
-    let hub_row = current_row(Carrier::Hub, hub_peer.as_ref().map(|id| id.as_str()))?;
-    let (has_git, has_hub) = (git_peer.is_some(), hub_peer.is_some());
+    let git_row = git_destination
+        .as_ref()
+        .map(|git| store.current_carrier(repo, &git.state))
+        .transpose()?
+        .flatten();
+    let hub_row = hub_destination
+        .as_ref()
+        .map(|hub| store.current_carrier(repo, &hub.state))
+        .transpose()?
+        .flatten();
+    let (has_git, has_hub) = (git_destination.is_some(), hub_destination.is_some());
 
     if (!has_git && !has_hub)
         || git_row.as_ref().is_some_and(PlanCarrier::has_read)
@@ -575,20 +651,8 @@ where
         }
     }
 
-    let git = async {
-        if has_git {
-            Some(run_git(store, repo, until).await)
-        } else {
-            None
-        }
-    };
-    let hub = async {
-        if has_hub {
-            Some(run_hub(store, repo, until).await)
-        } else {
-            None
-        }
-    };
+    let git = async { Some(run_git(store, repo, until, git_destination?).await) };
+    let hub = async { Some(run_hub(store, repo, until, hub_destination?).await) };
     let (git, hub) = tokio::join!(git, hub);
 
     let mut succeeded = false;
@@ -624,7 +688,7 @@ where
 /// The store for a repository with a remote or an existing local registry.
 fn carried_store(repo: &str) -> Result<Option<SqliteStore>> {
     let path = crate::store::default_db_path();
-    if !path.exists() && super::plan_git::remote(Path::new(repo)).is_none() {
+    if !path.exists() && plan_git::destination(Path::new(repo), resolved_scope(repo)?)?.is_none() {
         return Ok(None);
     }
     Ok(Some(crate::store::open_sqlite(&path)?))
@@ -894,21 +958,28 @@ mod tests {
                     &repo_str,
                     Poll::Owned(0),
                     now,
-                    has_hub,
-                    || {
+                    has_hub.then(|| {
+                        super::HubDestination::new(
+                            crate::store::machines::local_machine(&store_ref.sqlite).unwrap(),
+                            loopflow_storage::sqlite::plan_carriers::CarrierScope::Full,
+                        )
+                    }),
+                    |_, _| {
                         hub_calls.fetch_add(1, Ordering::SeqCst);
                         async { Ok(()) }
                     },
-                    || {
+                    |destination, now, only_new| {
                         git_calls.fetch_add(1, Ordering::SeqCst);
                         let sqlite = store_ref.sqlite.clone();
                         let repo_inner = repo_str.clone();
                         async move {
-                            super::super::plan_git::exchange_background_at(
+                            super::super::plan_git::exchange_background(
                                 &sqlite,
                                 &repo_inner,
-                                Some(Instant::now() + WAIT),
+                                &destination,
+                                Instant::now() + WAIT,
                                 now,
+                                only_new,
                             )
                         }
                     },

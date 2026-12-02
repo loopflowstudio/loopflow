@@ -479,6 +479,14 @@ struct ServerProtocolTests {
         #expect(named["expression"] == .string("task:INF-404"))
     }
 
+    @Test func aGitDestinationCanBeCheckingBeforeItHasAnUnsentCount() throws {
+        let json = #"{"tracker":null,"plan":{"git":{"remote":"origin","unsent":null,"records":[],"error":null,"failing_since":null,"not_taken":null},"hub":null}}"#
+        let reading = try JSONDecoder().decode(RepositoryPlan.self, from: Data(json.utf8))
+        let git = try #require(reading.plan?.git)
+        #expect(git.standing.unsent == nil)
+        #expect(reading.line == "Plan: Git origin, checking.")
+    }
+
     @Test func theMirrorSpeaksTheDescribedRevision() throws {
         let schema = try schema()
         #expect(schema["x-revision"] as? Int == ServerProtocol.revision)

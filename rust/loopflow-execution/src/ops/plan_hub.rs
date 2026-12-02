@@ -9,7 +9,9 @@ use anyhow::{anyhow, Context, Result};
 use crate::machine::client::Connection;
 use crate::machine::wire::{PlanApplied, PlanChanges, Secrets, Selection, Sender, ServerOperation};
 use loopflow_model::durable::{Machine, RepositoryId};
-use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken, PlanCarrier};
+use loopflow_storage::sqlite::plan_carriers::{
+    Carrier, CarrierDestination, CarrierScope, NotTaken, PlanCarrier,
+};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
 
@@ -30,6 +32,30 @@ pub fn hub(store: &SqliteStore) -> Result<Option<Machine>> {
     crate::store::machines::machine_by_id(store, &id)?
         .map(Some)
         .ok_or_else(|| anyhow!("hub {id} is not an added Machine; run `lf machine add` for it, or `lf machine hub --clear`"))
+}
+
+#[derive(Debug)]
+pub struct HubDestination {
+    pub machine: Machine,
+    pub state: CarrierDestination,
+}
+
+impl HubDestination {
+    pub(super) fn new(machine: Machine, scope: CarrierScope) -> Self {
+        let state = CarrierDestination {
+            carrier: Carrier::Hub,
+            peer: machine.id.to_string(),
+            scope,
+        };
+        Self { machine, state }
+    }
+}
+
+pub(super) fn destination(
+    store: &SqliteStore,
+    scope: CarrierScope,
+) -> Result<Option<HubDestination>> {
+    Ok(hub(store)?.map(|machine| HubDestination::new(machine, scope)))
 }
 
 /// `lf machine hub <machine>` and `--clear` (`None`). The plan stays on this
@@ -77,28 +103,50 @@ pub(super) enum Why {
 /// What the hub gave and this Machine could not write is the error, and the
 /// next exchange reads the hub from the same place.
 pub(super) fn exchange(store: &SqliteStore, repo: &str, why: Why) -> Result<()> {
-    exchange_with(store, repo, why, |hub, repository, until| {
-        let mut connection = open(store, repo, hub, repository, until)?;
-        Ok(move |operation| {
-            connection
-                .request_until(operation, until)
-                .map(|answer| answer.result)
-        })
-    })
+    let Some(destination) = destination(store, super::plan_carriers::resolved_scope(repo)?)? else {
+        return Ok(());
+    };
+    exchange_to(store, repo, &destination, why, false)
+}
+
+pub(super) fn exchange_to(
+    store: &SqliteStore,
+    repo: &str,
+    destination: &HubDestination,
+    why: Why,
+    only_new: bool,
+) -> Result<()> {
+    exchange_with(
+        store,
+        repo,
+        destination,
+        why,
+        only_new,
+        |hub, repository, until| {
+            let mut connection = open(store, repo, hub, repository, until)?;
+            Ok(move |operation| {
+                connection
+                    .request_until(operation, until)
+                    .map(|answer| answer.result)
+            })
+        },
+    )
 }
 
 fn exchange_with<F>(
     store: &SqliteStore,
     repo: &str,
+    destination: &HubDestination,
     why: Why,
+    only_new: bool,
     connect: impl FnOnce(&Machine, &RepositoryId, Option<Instant>) -> Result<F>,
 ) -> Result<()>
 where
     F: FnMut(ServerOperation) -> Result<serde_json::Value>,
 {
-    let Some(hub) = hub(store)? else {
+    if only_new && store.current_carrier(repo, &destination.state)?.is_some() {
         return Ok(());
-    };
+    }
     let Some(repository) = store.repository_id(repo)? else {
         return Ok(());
     };
@@ -107,20 +155,18 @@ where
         Why::Read(until) | Why::Save(until) => Some(until),
     };
     let _turn = super::plan_carriers::lock(store, "plan-hub", &repository, until, || Ok(false))?;
-    let held = store.select_scoped_carrier(
-        repo,
-        Carrier::Hub,
-        hub.id.as_str(),
-        super::plan_carriers::scope(repo),
-    )?;
+    if only_new && store.current_carrier(repo, &destination.state)?.is_some() {
+        return Ok(());
+    }
+    let held = store.select_destination(repo, &destination.state)?;
     if matches!(why, Why::Save(_))
         && held.has_read()
-        && store.plan_unsent(repo, Carrier::Hub, held.scope, 0)?.count == 0
+        && store.plan_unsent(repo, held.sent_seq, held.scope, 0)?.count == 0
     {
         return Ok(());
     }
     let result = (|| {
-        let mut call = connect(&hub, &repository, until)?;
+        let mut call = connect(&destination.machine, &repository, until)?;
         send(store, &mut call, repo, &repository, &held)?;
         let mut since = held.seen_seq;
         let mut records = Vec::new();
@@ -269,7 +315,7 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_here, changes_here, exchange_with, set_hub, Why};
+    use super::{apply_here, changes_here, exchange_with, set_hub, HubDestination, Why};
     use crate::machine::wire::ServerOperation;
     use crate::ops::plan_carriers::first_read_with;
     use anyhow::Result;
@@ -402,23 +448,31 @@ mod tests {
         store: &SqliteStore,
         repo: &str,
         until: Instant,
+        destination: &HubDestination,
     ) -> Result<()> {
-        exchange_with(store, repo, Why::Read(until), |_, _, _| {
-            Ok(|operation| match operation {
-                ServerOperation::PlanApply {
-                    repository,
-                    records,
-                } => Ok(serde_json::to_value(apply_here(
-                    hub_store,
-                    &repository,
-                    &records,
-                )?)?),
-                ServerOperation::PlanChanges { repository, since } => Ok(serde_json::to_value(
-                    changes_here(hub_store, &repository, since)?,
-                )?),
-                other => panic!("unexpected hub op: {other:?}"),
-            })
-        })
+        exchange_with(
+            store,
+            repo,
+            destination,
+            Why::Read(until),
+            false,
+            |_, _, _| {
+                Ok(|operation| match operation {
+                    ServerOperation::PlanApply {
+                        repository,
+                        records,
+                    } => Ok(serde_json::to_value(apply_here(
+                        hub_store,
+                        &repository,
+                        &records,
+                    )?)?),
+                    ServerOperation::PlanChanges { repository, since } => Ok(serde_json::to_value(
+                        changes_here(hub_store, &repository, since)?,
+                    )?),
+                    other => panic!("unexpected hub op: {other:?}"),
+                })
+            },
+        )
     }
 
     fn exchange_failing(
@@ -426,10 +480,20 @@ mod tests {
         repo: &str,
         until: Instant,
         message: &str,
+        destination: &HubDestination,
     ) -> Result<()> {
-        exchange_with(store, repo, Why::Read(until), |_, _, _| {
-            Err::<fn(ServerOperation) -> Result<serde_json::Value>, _>(anyhow::anyhow!("{message}"))
-        })
+        exchange_with(
+            store,
+            repo,
+            destination,
+            Why::Read(until),
+            false,
+            |_, _, _| {
+                Err::<fn(ServerOperation) -> Result<serde_json::Value>, _>(anyhow::anyhow!(
+                    "{message}"
+                ))
+            },
+        )
     }
 
     #[tokio::test]
@@ -446,10 +510,16 @@ mod tests {
                     &fixture.clone_repo,
                     until,
                     now,
-                    |_, _, _| async { panic!("hub-only clone must not run Git") },
-                    |store, repo, until| {
+                    |_, _, _, _| async { panic!("hub-only clone must not run Git") },
+                    |store, repo, until, destination| {
                         hub_calls.fetch_add(1, Ordering::SeqCst);
-                        let res = exchange_in_memory(&fixture.hub_store, store, repo, until);
+                        let res = exchange_in_memory(
+                            &fixture.hub_store,
+                            store,
+                            repo,
+                            until,
+                            &destination,
+                        );
                         async move { res }
                     },
                 )
@@ -490,18 +560,24 @@ mod tests {
                     &fixture.clone_repo,
                     until,
                     now,
-                    |store, repo, until| {
+                    |store, repo, until, destination| {
                         git_calls.fetch_add(1, Ordering::SeqCst);
-                        let res = super::super::plan_git::exchange(store, repo, Some(until));
+                        let res = super::super::plan_git::exchange_to(
+                            store,
+                            repo,
+                            &destination,
+                            Some(until),
+                        );
                         async move { res }
                     },
-                    |store, repo, until| {
+                    |store, repo, until, destination| {
                         hub_calls.fetch_add(1, Ordering::SeqCst);
                         let res = exchange_failing(
                             store,
                             repo,
                             until,
                             "hub does not know this repository id",
+                            &destination,
                         );
                         async move { res }
                     },
@@ -546,14 +622,20 @@ mod tests {
                     &fixture.clone_repo,
                     until,
                     now,
-                    |store, repo, until| {
+                    |store, repo, until, destination| {
                         git_calls.fetch_add(1, Ordering::SeqCst);
-                        let res = super::super::plan_git::exchange(store, repo, Some(until));
+                        let res = super::super::plan_git::exchange_to(
+                            store,
+                            repo,
+                            &destination,
+                            Some(until),
+                        );
                         async move { res }
                     },
-                    |store, repo, until| {
+                    |store, repo, until, destination| {
                         hub_calls.fetch_add(1, Ordering::SeqCst);
-                        let res = exchange_failing(store, repo, until, "hub unreachable");
+                        let res =
+                            exchange_failing(store, repo, until, "hub unreachable", &destination);
                         async move { res }
                     },
                 )
@@ -600,17 +682,23 @@ mod tests {
                     &fixture.clone_repo,
                     until,
                     now,
-                    |store, repo, until| {
+                    |store, repo, until, destination| {
                         git_calls.fetch_add(1, Ordering::SeqCst);
                         let res = if git_online.load(Ordering::SeqCst) {
-                            super::super::plan_git::exchange(store, repo, Some(until))
+                            super::super::plan_git::exchange_to(
+                                store,
+                                repo,
+                                &destination,
+                                Some(until),
+                            )
                         } else {
                             Err(anyhow::anyhow!("network is down"))
                         };
                         async move { res }
                     },
-                    |store, repo, until| {
-                        let res = exchange_failing(store, repo, until, "hub unreachable");
+                    |store, repo, until, destination| {
+                        let res =
+                            exchange_failing(store, repo, until, "hub unreachable", &destination);
                         async move { res }
                     },
                 )

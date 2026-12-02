@@ -855,12 +855,16 @@ Renaming the Wave keeps its memory attached.
   exchange retries pending records even after the last active note retires.
   Check `lf memory list` for unsent records and carrier errors. An unsent count
   of zero means the carrier took all local changes for transport. A follower
-  applies them on its own exchange. After a failed Git exchange, the next
+  applies them on its own exchange. A new remote, including a new URL under
+  the same name, gets its own check and reports `checking` until it answers.
+  Removing a remote clears its notices from Memory and the context delivered to Sessions. After a failed Git exchange, the next
   save fetches and applies peer notes as well as pushing local changes.
   Memory and `lf memory sync` report push failures. Incoming Git checks keep
   their usual cadence while a rejected push waits to retry. Memory and provider
   hooks show when an incoming check failed, has yet to finish, or left records
-  waiting to be applied. The hub sends before reading, so a failed hub
+  waiting to be applied. List, search and show include these notices in
+  `incoming_notices` with `--json`, including an empty search or missing entry.
+  The hub sends before reading, so a failed hub
   exchange can leave incoming notes unchecked.
 - **Entries arriving before their Work:** if another Machine writes memory for a
   Wave or Task your local store does not have yet, the entry stays stored and

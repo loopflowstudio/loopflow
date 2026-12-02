@@ -3380,26 +3380,31 @@ async fn synced(store: &Store, task: &loopflow_storage::work::task::TaskId) -> O
 /// What `lf task sync` prints without a tracker: what each carrier has yet
 /// to take of the repository's plan.
 fn carriers_synced(store: &Store, repo: &str, task: &Task) -> OpsResult<String> {
-    use loopflow_storage::sqlite::plan_carriers::Carrier;
+    let destinations = super::plan_carriers::destinations(repo, Some(&store.sqlite));
+    let git = destinations.git.map_err(task_error)?;
+    let hub = destinations.hub.map_err(task_error)?;
     let mut unsent = Vec::new();
-    for carrier in [Carrier::Git, Carrier::Hub] {
+    for (name, destination) in git
+        .as_ref()
+        .map(|git| (format!("Git {}", git.remote), &git.state))
+        .into_iter()
+        .chain(hub.as_ref().map(|hub| ("hub".into(), &hub.state)))
+    {
         let Some(held) = store
             .sqlite
-            .plan_carrier(repo, carrier)
+            .current_carrier(repo, destination)
             .map_err(task_error)?
         else {
+            unsent.push(format!("{name}, checking"));
             continue;
         };
         let count = store
             .sqlite
-            .plan_unsent(repo, carrier, held.scope, 0)
+            .plan_unsent(repo, held.sent_seq, held.scope, 0)
             .map_err(task_error)?
             .count;
         if count > 0 {
-            unsent.push(match carrier {
-                Carrier::Git => format!("Git {}, {count} unsent", held.peer),
-                Carrier::Hub => format!("hub, {count} unsent"),
-            });
+            unsent.push(format!("{name}, {count} unsent"));
         }
     }
     Ok(if unsent.is_empty() {

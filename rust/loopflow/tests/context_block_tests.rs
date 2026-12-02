@@ -167,9 +167,7 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
             "test",
         )
         .unwrap();
-    store
-        .select_carrier(repo_key, Carrier::Git, "origin")
-        .unwrap();
+    loopflow_execution::ops::plan_git::exchange(&store, repo_key, None).unwrap();
     store
         .settle_git_check(repo_key, Some("could not read peer ref"), 1)
         .unwrap();
@@ -205,7 +203,7 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
             }],
         )
         .unwrap();
-    store.begin_git_check(repo_key).unwrap();
+    store.begin_git_check(repo_key, None).unwrap();
     let interrupted = hook(&repo_path, home.path(), "compact");
     for notice in [
         "check failed",
@@ -224,7 +222,12 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
     assert!(!partial.contains("Local notes may be stale."), "{partial}");
     assert!(partial.contains("LOCAL_SAVED_MEMORY"), "{partial}");
     store.record_not_taken(repo_key, Carrier::Git, &[]).unwrap();
-    store.select_carrier(repo_key, Carrier::Hub, "hub").unwrap();
+    let hub = loopflow_model::durable::MachineId::new();
+    loopflow_execution::store::machines::add_machine(&store, &hub, "hub", "hub").unwrap();
+    loopflow_execution::ops::plan_hub::set_hub(&store, Some(&hub)).unwrap();
+    store
+        .select_carrier(repo_key, Carrier::Hub, hub.as_str())
+        .unwrap();
     store
         .record_carrier_exchange(repo_key, Carrier::Hub, Some("hub send failed"))
         .unwrap();
@@ -415,4 +418,124 @@ fn each_harness_reports_the_context_block_it_emits() {
         assert_eq!(emitted, &text, "{kind:?}");
         assert!(text.contains("The selected plan"), "{kind:?}");
     }
+}
+#[test]
+fn changing_the_git_remote_checks_and_sends_the_plan_inside_the_minute() {
+    let original = TestRepo::new();
+    let replacement = TestRepo::new();
+    let same_name_replacement = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let repo = original.path();
+    let git = |directory: &Path, args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(directory)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let read = |args: &[&str]| {
+        let output = lf_in(repo, home.path()).args(args).output().unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let refs = |bare: &Path| git(bare, &["for-each-ref", "refs/loopflow/plan/"]);
+    read(&["memory", "add", "Locally saved note", "--json"]);
+    let list = || read(&["memory", "list", "--json"]);
+    assert_eq!(list()["plan"]["git"]["unsent"], 0);
+    assert_eq!(refs(original.bare_path()).lines().count(), 1);
+
+    // A different remote name gets its own check while origin's check is fresh.
+    git(repo, &["remote", "remove", "origin"]);
+    git(
+        repo,
+        &[
+            "remote",
+            "add",
+            "replacement",
+            replacement.bare_path().to_str().unwrap(),
+        ],
+    );
+    assert!(refs(replacement.bare_path()).is_empty());
+    let changed = list();
+    assert_eq!(changed["plan"]["git"]["remote"], "replacement");
+    assert_eq!(changed["plan"]["git"]["unsent"], 0, "{changed}");
+    assert_eq!(refs(replacement.bare_path()).lines().count(), 1);
+
+    // Changing only the URL is also a destination change.
+    git(
+        repo,
+        &[
+            "remote",
+            "set-url",
+            "replacement",
+            same_name_replacement.bare_path().to_str().unwrap(),
+        ],
+    );
+    assert!(refs(same_name_replacement.bare_path()).is_empty());
+    let changed = list();
+    assert_eq!(changed["plan"]["git"]["remote"], "replacement");
+    assert_eq!(changed["plan"]["git"]["unsent"], 0, "{changed}");
+    assert_eq!(refs(same_name_replacement.bare_path()).lines().count(), 1);
+}
+
+#[test]
+fn removing_a_failed_remote_drops_its_notice_from_memory_and_the_hook() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let path = repo.path();
+    let run = |args: &[&str]| lf_in(path, home.path()).args(args).output().unwrap();
+    let json = |args: &[&str], success: bool| {
+        let output = run(args);
+        assert_eq!(output.status.success(), success, "{args:?}: {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    ContextDelivery {
+        identity: None,
+        capture_key: None,
+        repository: None,
+        repo: path.to_owned(),
+        scope: None,
+        skill_file: None,
+        references: Vec::new(),
+        submitted_docs: None,
+        launch_exchange_notice: None,
+        home: home.path().join("machine"),
+    }
+    .save(&path.join("delivery.json"))
+    .unwrap();
+    let note = json(&["memory", "add", "LOCAL_SAVED_NOTE", "--json"], true);
+    let id = note["id"].as_str().unwrap();
+    let away = repo.bare_path().with_extension("away");
+    fs::rename(repo.bare_path(), &away).unwrap();
+    let list = || json(&["memory", "list", "--json"], true);
+    let stale = "Local notes may be stale.";
+    let offline = list();
+    let notice = &offline["incoming_notices"];
+    assert!(notice.to_string().contains(stale), "{offline}");
+    let search = json(&["memory", "search", "no matches", "--json"], true);
+    assert_eq!(search["entries"], serde_json::json!([]));
+    assert_eq!(&search["incoming_notices"], notice);
+    let shown = json(&["memory", "show", id, "--json"], true);
+    assert_eq!(shown["body"], "LOCAL_SAVED_NOTE");
+    assert_eq!(&shown["incoming_notices"], notice);
+    let absent = json(&["memory", "show", "mem_missing", "--json"], false);
+    assert_eq!(&absent["incoming_notices"], notice);
+    let refresh = || hook(path, home.path(), "compact");
+    assert!(refresh().contains(stale));
+
+    let removed = Command::new("git")
+        .current_dir(path)
+        .args(["remote", "remove", "origin"])
+        .output()
+        .unwrap();
+    assert!(removed.status.success(), "{removed:?}");
+    let local = list();
+    assert_eq!(local["plan"]["git"], Value::Null);
+    assert_eq!(local["incoming_notices"], serde_json::json!([]));
+    assert_eq!(local["entries"][0]["id"], id);
+    let context = refresh();
+    assert!(context.contains("LOCAL_SAVED_NOTE"), "{context}");
+    assert!(!context.contains(stale), "{context}");
 }

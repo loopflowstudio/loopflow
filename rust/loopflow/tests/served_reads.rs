@@ -1343,6 +1343,19 @@ fn server_operations_match_their_lf_commands() {
             retired: false,
         },
     };
+    let note: Value = serde_json::from_str(&read(
+        repo.path(),
+        home.path(),
+        &[
+            "memory",
+            "add",
+            "--repository",
+            "Keep the receipt.",
+            "--json",
+        ],
+        None,
+    ))
+    .unwrap();
     // A new Read fails to compile here until it is compared too.
     let (reads, subscriptions) = match task_diff(None, None) {
         Read::SessionHistoryGet { .. }
@@ -1387,6 +1400,8 @@ fn server_operations_match_their_lf_commands() {
         | Read::PlanList { .. }
         | Read::RepoTracker { .. }
         | Read::MemoryList { .. }
+        | Read::MemorySearch { .. }
+        | Read::MemoryShow { .. }
         | Read::WorkResolve { .. }
         | Read::RepoPath { .. }
         | Read::WaveGraph { .. }
@@ -1401,6 +1416,16 @@ fn server_operations_match_their_lf_commands() {
             [
                 plans(),
                 memory(),
+                Read::MemorySearch {
+                    directory: repo.path().to_owned(),
+                    target: loopflow::lf::commands::memory::Target::Ambient,
+                    text: "receipt".into(),
+                    retired: false,
+                },
+                Read::MemoryShow {
+                    directory: repo.path().to_owned(),
+                    id: note["id"].as_str().unwrap().into(),
+                },
                 sessions(true),
                 task_pane(),
                 Read::TaskStatus {
@@ -1627,14 +1652,18 @@ fn server_operations_match_their_lf_commands() {
             ],
         ),
     };
-    // The server checks its owned Task's plan carriers as it starts. Carry the
-    // plan by Git first, so that check finds nothing new to record mid-read.
-    read(
-        repo.path(),
-        home.path(),
-        &["wave", "status", "task-pr-tests", "--sync", "--json"],
-        None,
-    );
+    // The read comparison checks store revisions across each request. Keep
+    // transport observations outside that measurement and retain the remote
+    // refs used by Git comparisons. The Memory watch tests exercise exchange.
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(repo.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+    };
+    git(&["config", "--remove-section", "remote.origin"]);
     let server = Server::start(repo.path(), home.path());
     let database = home.path().join("loopflow.db");
     // A server read changes no Work.
@@ -1692,6 +1721,13 @@ fn server_operations_match_their_lf_commands() {
         let printed = first_frame(repo.path(), home.path(), &argv);
         assert_eq!(without_clock(served), without_clock(printed), "{argv:?}");
     }
+
+    git(&[
+        "remote",
+        "add",
+        "origin",
+        repo.bare_path().to_str().unwrap(),
+    ]);
 
     let directory = repo.path().to_owned();
     let file_revision = || {

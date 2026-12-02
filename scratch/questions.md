@@ -28,3 +28,5 @@
 - A Session waiting on the Git lock can use a settled incoming result from the existing one-minute window, including a result recorded before launch while the same turn is still publishing.
 - Mini receives while its own sends are refused: incoming checks keep their one-minute pace; publish failure backs off publication only (review option 1a). Passed over 1b (pause both until the retry). Reversible; marked for ship-review.
 - CLI and served Memory reads use the bounded minute poll even when the repository has active Work. A failed incoming Git check keeps its existing exponential retry. A failed publication has its own retry.
+- Memory after switching to another Git remote, before its first check: show sharing status as being checked (review option 1a). Passed over 1b (full local queue as waiting until the remote answers). Reversible; marked for ship-review.
+- Search and show carry list's incoming status from the same local read.

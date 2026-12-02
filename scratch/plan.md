@@ -20,6 +20,23 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 10 `c9bd93da23` gives Memory and the Session hook one incoming status. A refused push backs off Git publication while the mini keeps receiving. Explicit sync retries both directions.
 
+## Next pass (11): one state per current destination
+
+From the pass 10 concept review (through `5d34c5ada0`). Observed with the branch CLI in temporary repositories and homes:
+
+- After the only remote failed and was then removed, `lf memory list` showed "Plan: this Machine." followed by "Local notes may be stale."
+- After replacing a working remote within the same minute, Memory showed the replacement with zero unsent records and no incoming notice while it held zero plan refs. `lf memory sync` then published there.
+
+Cause: exchange resets the carrier row on a new peer or scope, but a recent repository-wide attempt skips that selection; `IncomingPlan` reads every saved row for the repository; the carrier display gets the current name apart from the saved cursor.
+
+Build:
+
+1. Resolve each carrier's current destination (peer and carried scope) once and use it for scheduling, incoming status and the send cursor. Reuse the existing carrier row, its reset, the transport lock and settle-before-push. Tie the automatic Git attempt window to the selection so a new destination gets its first check inside the old one's window, including a different URL under the same Git remote name. A removed destination drops out of Memory and hook context; SQLite keeps the notes. Config lookup failure reads as unavailable. Same destination keeps its backoff.
+2. A configured destination with no matching check reads as "checking", not as caught up and not as the full local queue (review option 1a, recommended). Passed over 1b (show every local change as waiting until the remote answers): its count can drop once the replacement turns out to hold shared records. Reversible; marked for ship-review.
+3. `lf memory search` and `lf memory show` (and their served readings) carry the same incoming status as list from the same local read, so an empty search or missing ID reads in context.
+
+Replays: remove the only remote after a failure (no stale notice), replace a remote within the minute (first check runs, then sends), same-name URL swap, reconnect of the same remote (backoff kept, cleared on success), empty search while the remote is down and again after the note arrives. Check the destination-matched status reads with `EXPLAIN QUERY PLAN`.
+
 ## Ship review
 
 - The long-lived two-clone replay advanced the poll clock by 60 seconds and applied the next note while the refused push waited to retry. The served Memory reading and the CLI showed the send error and unsent records with no stale notice. Restoring push access and running `lf memory sync` cleared the send. Incoming failure, interruption and unapplied records can appear together. A hub failure still warns, and a partial first hub read reports unapplied records.
@@ -43,4 +60,4 @@ The Git plan ref stays the publication path for the mini. Retirement stops futur
 
 ## Deferred findings
 
-- **Read delivered memory from Session history.** `lf session usage --context` should read hook receipts. Needs: which recorded boundary the command describes (start vs compaction vs refresh), a receipt link per boundary (identical blocks share a receipt today), and separating inline, referenced and actually-read text. Counting `lf memory show`'s newest text would credit an earlier launch with later edits. Separate Task.
+- **Read delivered memory from Session history.** (Finding 3 of the pass 10 review repeats it.) `lf session usage --context` should read hook receipts. Needs: which recorded boundary the command describes (start vs compaction vs refresh), a receipt link per boundary (identical blocks share a receipt today), and separating inline, referenced and actually-read text. Counting `lf memory show`'s newest text would credit an earlier launch with later edits. Separate Task.

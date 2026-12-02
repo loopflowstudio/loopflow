@@ -37,6 +37,12 @@ from the record's location (this one line is all "legacy record" support),
 doc updates in `scripts/testing.md` and the crate-rebuild README. 46 tests
 in `test_build_cache.py` + `test_crate_test_loop.py` pass on macOS.
 
+## Docs (updated for chosen direction)
+
+- `scripts/testing.md`: nested `Cargo.lock` discovery with root `target/` fallback only when no lockfile is tracked, `status` / `status --json` `seed.target`, and cold-build removal for nested targets.
+- `scripts/benchmarks/crate-rebuild/README.md`: `cochange.py --path` (default `rust`) counting both squash PRs and merge commits with an example invocation.
+- `.lf/qa/build-cache.md`: `<target>/.loopflow-seed`, `seed     <target> from …`, nested-only root absence, and `_seed_sources(root, relative)` (completes review target 5).
+
 ## Review targets (next pass)
 
 From `scratch/concept-review.html` (reviewed before the build pass).

@@ -15,9 +15,17 @@ uv run python scripts/benchmarks/crate-rebuild/report.py --seed-probe ~/.cache/l
 [LOO-650 results](results/loo-650.html) compare one application crate with the
 storage and execution split. [LOO-923 results](results/loo-923.html) compare
 that split with `loopflow-harness` beside storage.
-`cochange.py --path managym` samples a repository whose Rust lives elsewhere.
 [LOO-921 results](results/loo-921.html) time a new worktree through a passing focused test.
 [LOO-922 results](results/loo-922.html) compare a seeded new worktree with a cold one.
+
+`cochange.py` samples first-parent commits touching `.rs` files under `--path`
+(default `rust`), counting both squash PRs and merge commits, and prints JSON
+with `rust_prs` and per-landing file touches:
+
+```bash
+# in a repository whose Rust lives under managym/
+python3 /path/to/loopflow/scripts/benchmarks/crate-rebuild/cochange.py --path managym --count 80
+```
 
 ## Edit-to-test loop
 

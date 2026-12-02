@@ -350,10 +350,13 @@ keeps its own target. `cargo test` shares registry dependencies and keeps
 incremental state for workspace crates. The application's `test-support`
 libraries embed checkout paths and also compile in each root.
 
-**New worktrees start warm.** The installed hook seeds the new worktree from
-a sibling's `target/debug`, and does the same for the `target/` beside each
-tracked `Cargo.lock` (`managym/target` in a repository whose workspace lives in
-`managym/`). `status` names the target it seeded. To see which crates Cargo
+**New worktrees start warm.** The installed hook finds tracked `Cargo.lock`
+files and seeds the `target/debug` beside each one (`target/` for a root
+workspace, `managym/target/` when the workspace lives in `managym/`). It falls
+back to the repository root's `target/` only when no `Cargo.lock` is tracked;
+in a repository whose lockfiles are all nested, root `target/` stays absent.
+`status` names the seeded target (`seed     managym/target from ../manabot.main at 42d8b45944`),
+and `status --json` reports it as `seed.target`. To see which crates Cargo
 reuses, run:
 
 ```bash
@@ -381,7 +384,8 @@ target (2.0 GiB cold). After a focused test about half the target still shared
 its original files. Incremental workspace libraries accounted for about 200
 CPU-seconds in a fresh test build.
 
-To build a new worktree cold, `rm -rf target` before the first build. A target
+To build a new worktree cold, remove its seeded target (`rm -rf target`, or
+`rm -rf managym/target` for a nested workspace) before the first build. A target
 that already exists is never replaced. `lf wt prune --builds` counts a seeded
 target at full size, so it reports more space freed than the disk gains back.
 

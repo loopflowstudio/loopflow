@@ -9,10 +9,15 @@
 //! replacement child in the same terminal.
 //! A conversation the server cannot reach hears it at its next boundary.
 //!
+//! Step lines are no wake: on the same readings the watcher sends each open
+//! work session whose harness logs them the current run's lines, busy or
+//! idle, and claims, records and starts nothing.
+//!
 //! A steer naming a stopped interactive Session starts it, once per steer,
 //! in a held terminal as `session.continue` does; the resumed conversation
 //! reads its steers as its first input.
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -22,7 +27,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::{anyhow, Context, Result};
 use serde_json::json;
 
-use loopflow_execution::steer::{self, IdleConversation, IdleReach, Inbox};
+use loopflow_execution::steer::{self, IdleConversation, Inbox, Reach};
 use loopflow_execution::transport::registry::{CycleReadiness, Registry};
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::SqliteStore;
@@ -53,6 +58,8 @@ pub(super) async fn after_boundary(
 pub(super) struct Watcher {
     seen: Option<(i64, i64)>,
     last_wake_pass: Option<SystemTime>,
+    /// The step counts each step log was last sent at, by agent.
+    posted: HashMap<loopflow_model::id::AgentProcessId, (i64, i64, i64)>,
 }
 
 impl Watcher {
@@ -94,8 +101,65 @@ impl Watcher {
             }
         }
         self.last_wake_pass = Some(now);
+        post_steps(store, &mut self.posted);
         wake_idle(store, None, terminals);
     }
+}
+
+/// Send each step log the current run's lines when its Task's steps moved
+/// since it was last sent them. A new server, or a newly opened conversation,
+/// sends the whole run once; the receiver drops the lines it holds. A
+/// conversation that does not take them hears the next step change.
+fn post_steps(
+    store: &SqliteStore,
+    posted: &mut HashMap<loopflow_model::id::AgentProcessId, (i64, i64, i64)>,
+) {
+    let logs = match steer::step_logs(store) {
+        Ok(logs) => logs,
+        Err(error) => {
+            tracing::warn!(%error, "step logs unread");
+            return;
+        }
+    };
+    posted.retain(|agent, _| {
+        logs.iter()
+            .any(|log| &log.adapter.agent_process_id == agent)
+    });
+    for log in logs {
+        let counts = match store.task_step_count(&log.task) {
+            Ok(counts) => counts,
+            Err(error) => {
+                tracing::warn!(task = %log.task, %error, "Task steps unread");
+                continue;
+            }
+        };
+        if posted.insert(log.adapter.agent_process_id.clone(), counts) == Some(counts) {
+            continue;
+        }
+        if let Err(error) = post(store, &log) {
+            tracing::warn!(session = %log.adapter.session, error = %format!("{error:#}"), "step lines not shown; the next step change sends them");
+        }
+    }
+}
+
+/// One JSON line naming the conversation and the current run's lines.
+fn post(store: &SqliteStore, log: &steer::StepLog) -> Result<()> {
+    let lines = loopflow_execution::harness::step_lines::current_run(store, &log.task)?;
+    if lines.is_empty() {
+        return Ok(());
+    }
+    let mut socket = open_socket(&log.socket)?;
+    socket.write_all(format!("{}\n", json!({"thread":log.thread,"steps":lines})).as_bytes())?;
+    socket.shutdown(std::net::Shutdown::Write)?;
+    let mut answer = String::new();
+    socket
+        .read_to_string(&mut answer)
+        .context("the conversation did not answer the step lines")?;
+    anyhow::ensure!(
+        answer.trim() == "posted",
+        "the conversation refused the step lines"
+    );
+    Ok(())
 }
 
 /// Start each stopped Session the steers saved since the last reading name,
@@ -191,27 +255,27 @@ fn wake(
     // Connect before claiming, so an unreachable conversation keeps its
     // news for its next boundary. Antigravity's launcher claims its own input.
     let (thread, reach) = match (reach, thread.as_deref()) {
-        (IdleReach::Terminal(terminal), _) => {
+        (Reach::Terminal(terminal), _) => {
             if let Some(terminals) = terminals {
                 cycle(store, adapter, terminals, terminal, *pid)?;
             }
             return Ok(());
         }
-        (IdleReach::AntigravityChat(socket), _) => {
+        (Reach::AntigravityChat(socket), _) => {
             let mut stream = open_socket(socket)?;
             stream.shutdown(std::net::Shutdown::Write)?;
             return read_turn_start(&mut stream, &["started", "cycling"]);
         }
-        (IdleReach::Inbox(Inbox::Claude(key)), Some(thread)) => {
+        (Reach::Inbox(Inbox::Claude(key)), Some(thread)) => {
             let Some((socket, token)) = open_inbox(key, thread)? else {
                 return Ok(());
             };
-            (thread, Reach::Claude(socket, token))
+            (thread, Connection::Claude(socket, token))
         }
-        (IdleReach::Inbox(Inbox::Socket(socket)), Some(thread)) => {
-            (thread, Reach::Socket(open_socket(socket)?))
+        (Reach::Inbox(Inbox::Socket(socket)), Some(thread)) => {
+            (thread, Connection::Socket(open_socket(socket)?))
         }
-        (IdleReach::Codex(endpoint), Some(thread)) => (thread, Reach::Codex(endpoint)),
+        (Reach::Codex(endpoint), Some(thread)) => (thread, Connection::Codex(endpoint)),
         (_, None) => return Ok(()),
     };
     let steers = if *chat {
@@ -221,9 +285,11 @@ fn wake(
     };
     let Some(steers) = steers else { return Ok(()) };
     match reach {
-        Reach::Claude(mut socket, token) => send_inbox(&mut socket, &token, thread, &steers.text)?,
-        Reach::Codex(endpoint) => start_codex_turn(endpoint, thread, &steers.text)?,
-        Reach::Socket(mut socket) => start_extension_turn(&mut socket, thread, &steers.text)?,
+        Connection::Claude(mut socket, token) => {
+            send_inbox(&mut socket, &token, thread, &steers.text)?
+        }
+        Connection::Codex(endpoint) => start_codex_turn(endpoint, thread, &steers.text)?,
+        Connection::Socket(mut socket) => start_extension_turn(&mut socket, thread, &steers.text)?,
     }
     store.record_woken(adapter)?;
     steer::delivered(store, session, &steers);
@@ -278,7 +344,7 @@ fn cycle(
     Ok(())
 }
 
-enum Reach<'a> {
+enum Connection<'a> {
     Claude(UnixStream, String),
     Codex(&'a Path),
     Socket(UnixStream),
@@ -773,7 +839,13 @@ mod tests {
                 let mut stream = stream.unwrap();
                 let mut wire = String::new();
                 stream.read_to_string(&mut wire).unwrap();
-                if taken.send(serde_json::from_str(&wire).unwrap()).is_err() {
+                let message: serde_json::Value = serde_json::from_str(&wire).unwrap();
+                let answer = if message.get("steps").is_some() {
+                    "posted\n"
+                } else {
+                    answer
+                };
+                if taken.send(message).is_err() {
                     return;
                 }
                 let _ = std::io::Write::write_all(&mut stream, answer.as_bytes());
@@ -1532,6 +1604,96 @@ mod tests {
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
         );
+    }
+
+    #[test]
+    fn a_pi_work_session_logs_each_step_and_wakes_once_when_the_run_settles() {
+        use loopflow_storage::graph_process::RunOwner;
+
+        let fixture = fixture("steps-pi");
+        let store = &fixture.store;
+        let session = &fixture.adapter.session;
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/wake')",
+                [fixture.task.as_str()],
+            )
+            .unwrap();
+        let socket = fixture.home.path().join("pi.sock");
+        fixture.settle("pi", &socket);
+        let messages = extension(&socket, "started\n", 4);
+        let wait = std::time::Duration::from_secs(5);
+        let texts = |message: &serde_json::Value| -> Vec<String> {
+            message["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|step| step["text"].as_str().unwrap().to_owned())
+                .collect()
+        };
+
+        let run = store.test_graph(
+            "feature",
+            "/wake",
+            &[("implement", Some("succeeded")), ("gate", None)],
+            None,
+        );
+        let mut watcher = Watcher::default();
+        watcher.read(store, None);
+        let first = messages.recv_timeout(wait).unwrap();
+        assert_eq!(first["thread"], "/pi/session.jsonl");
+        let identifier = store.task(&fixture.task).unwrap().unwrap().identifier;
+        let prefix = format!("{identifier} · feature ({run})");
+        assert_eq!(
+            texts(&first),
+            [
+                format!("{prefix} · implement started"),
+                format!("{prefix} · implement succeeded · 0s"),
+                format!("{prefix} · gate started"),
+            ]
+        );
+        assert!(
+            !store.has_undelivered_steers(session).unwrap(),
+            "mid-run quiet"
+        );
+
+        // The gate ends: the run's lines again, one more at the end.
+        let (_, graphs) = store.task_progress_records(&fixture.task).unwrap();
+        let gate = graphs.last().unwrap().steps[1].run.id.clone();
+        store
+            .finish_run(RunOwner::GraphStep, &gate, 20, Some(0), None)
+            .unwrap();
+        watcher.read(store, None);
+        let second = messages.recv_timeout(wait).unwrap();
+        assert_eq!(texts(&second)[..3], texts(&first)[..]);
+        assert!(texts(&second)[3].starts_with(&format!("{prefix} · gate succeeded · ")));
+        assert!(
+            !store.has_undelivered_steers(session).unwrap(),
+            "mid-run quiet"
+        );
+
+        // A restarted server sends the same keys; the extension drops them.
+        Watcher::default().read(store, None);
+        let resent = messages.recv_timeout(wait).unwrap();
+        assert_eq!(resent["steps"], second["steps"]);
+
+        // The run settles: no new step, one wake.
+        store
+            .finish_run(RunOwner::GraphRun, &run, 20, Some(0), None)
+            .unwrap();
+        watcher.read(store, None);
+        let woken = messages.recv_timeout(wait).unwrap();
+        assert!(woken.get("steps").is_none());
+        assert!(woken["text"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("Run feature ({run}) · succeeded")));
+        assert!(messages
+            .recv_timeout(std::time::Duration::from_millis(200))
+            .is_err());
     }
 
     /// A Task observation leaves a reachable chat idle until its next prompt.

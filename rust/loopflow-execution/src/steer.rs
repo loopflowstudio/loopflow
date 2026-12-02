@@ -200,13 +200,13 @@ pub struct IdleConversation {
     pub thread: Option<String>,
     /// The Session's working directory, where rendered steers are saved.
     pub cwd: std::path::PathBuf,
-    pub reach: IdleReach,
+    pub reach: Reach,
     pub pid: u32,
     pub chat: bool,
 }
 
 #[derive(Debug, Clone)]
-pub enum IdleReach {
+pub enum Reach {
     /// The Session's private app-server.
     Codex(std::path::PathBuf),
     /// What the provider's own code listens on.
@@ -217,14 +217,11 @@ pub enum IdleReach {
     AntigravityChat(std::path::PathBuf),
 }
 
-fn idle_reach(candidate: &IdleCandidate) -> Option<IdleReach> {
+fn reach(candidate: &ConversationCandidate) -> Option<Reach> {
     let kind = loopflow_harness::HarnessKind::parse(candidate.provider.as_deref()?)?;
-    let reach = crate::harness::launcher(kind).idle_reach(&candidate.endpoints)?;
+    let reach = crate::harness::launcher(kind).reach(&candidate.endpoints)?;
     if candidate.thread.is_none()
-        && !matches!(
-            reach,
-            IdleReach::Terminal(_) | IdleReach::AntigravityChat(_)
-        )
+        && !matches!(reach, Reach::Terminal(_) | Reach::AntigravityChat(_))
     {
         return None;
     }
@@ -242,7 +239,7 @@ pub fn is_idle_reachable(
         .iter()
         .any(|candidate| {
             candidate.adapter.agent_process_id == adapter.agent_process_id
-                && idle_reach(candidate).is_some()
+                && reach(candidate).is_some()
         }))
 }
 
@@ -264,7 +261,7 @@ pub fn idle_conversations(
         .filter_map(|candidate| {
             // Check the harness endpoint before querying the OS process table
             // so sessions without one cost no syscalls.
-            let reach = idle_reach(&candidate)?;
+            let reach = reach(&candidate)?;
             let (pid, started) = candidate.identity?;
             is_live(Some((pid, started))).then_some(IdleConversation {
                 adapter: candidate.adapter,
@@ -276,6 +273,53 @@ pub fn idle_conversations(
             })
         })
         .collect())
+}
+
+/// An open work session that keeps step lines in its transcript, busy or idle.
+#[derive(Debug, Clone)]
+pub struct StepLog {
+    pub adapter: SteerAdapter,
+    pub thread: String,
+    pub task: loopflow_model::durable::TaskId,
+    /// The socket its extension takes `post` messages on.
+    pub socket: std::path::PathBuf,
+}
+
+/// Every live work session whose harness logs step lines, with its Task.
+/// Chats get none, as they hear Task updates only at their next prompt.
+pub fn step_logs(
+    store: &loopflow_storage::sqlite::SqliteStore,
+) -> crate::store::StoreResult<Vec<StepLog>> {
+    let mut logs = Vec::new();
+    for candidate in store.open_conversation_candidates()? {
+        let Some(kind) = candidate
+            .provider
+            .as_deref()
+            .and_then(loopflow_harness::HarnessKind::parse)
+        else {
+            continue;
+        };
+        let crate::harness::StepDisplay::Log(socket) =
+            crate::harness::launcher(kind).step_display(&candidate.endpoints)
+        else {
+            continue;
+        };
+        let (Some(thread), Some(_)) = (candidate.thread, &candidate.endpoints.held_terminal) else {
+            continue;
+        };
+        let Some(task) = store.session_task(&candidate.adapter.session)? else {
+            continue;
+        };
+        if is_live(candidate.identity) {
+            logs.push(StepLog {
+                adapter: candidate.adapter,
+                thread,
+                task,
+                socket,
+            });
+        }
+    }
+    Ok(logs)
 }
 
 /// The stopped Sessions the steers saved since the server last read name,

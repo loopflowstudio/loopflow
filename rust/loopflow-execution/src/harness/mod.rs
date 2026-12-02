@@ -22,6 +22,7 @@ pub(crate) mod native_exit;
 pub mod native_session;
 pub mod opencode;
 pub mod pi;
+pub mod step_lines;
 pub mod task_updates;
 
 use anyhow::Result;
@@ -33,7 +34,7 @@ use loopflow_model::id::AgentSessionId;
 use tokio::sync::mpsc;
 
 use crate::agent::AgentConfig;
-use crate::steer::{IdleEndpoints, IdleReach};
+use crate::steer::{Endpoints, Reach};
 use crate::transcript::{Gap, Located, RetentionState};
 
 pub(crate) fn configure_vendor_std_env(command: &mut std::process::Command) -> Result<()> {
@@ -458,12 +459,24 @@ pub struct HookCallback {
     pub prompt: bool,
 }
 
+/// What a person sees of their Task's steps in an open work session, beside
+/// Desktop and `lf task status`, which show them for every harness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepDisplay {
+    /// Each line kept in the transcript and never sent to the model: the
+    /// socket its extension takes `post` messages on.
+    Log(std::path::PathBuf),
+    None,
+}
+
 /// Launching and driving a harness, and joining what it wrote to Loopflow's
 /// store and the process table.
 pub trait Launcher: Harness {
     fn capabilities(&self) -> Capabilities;
-    /// The published endpoint that accepts a turn for this idle harness.
-    fn idle_reach(&self, endpoints: &IdleEndpoints) -> Option<IdleReach>;
+    /// The published endpoint that accepts a turn for this harness.
+    fn reach(&self, endpoints: &Endpoints) -> Option<Reach>;
+    /// What a person sees of the Task's steps in this conversation.
+    fn step_display(&self, endpoints: &Endpoints) -> StepDisplay;
     /// What an error this harness's decoder reported says went wrong, for the
     /// failures the provider leaves to lf: a spent quota, a revoked login or
     /// an unserved model moves the run to the next agent in its order, and a

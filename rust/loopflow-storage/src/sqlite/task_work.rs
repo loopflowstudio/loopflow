@@ -669,6 +669,20 @@ impl SqliteStore {
         Ok((graph, graphs))
     }
 
+    /// How many steps the Task's Graph runs started and ended, and how many
+    /// runs it has: it moves exactly when a step line would.
+    pub fn task_step_count(&self, task: &TaskId) -> StoreResult<(i64, i64, i64)> {
+        Ok(self.conn.lock().expect("store mutex poisoned").query_row(
+            "SELECT (SELECT COUNT(*) FROM graph_processes WHERE task_id=?1),
+                    COUNT(gs.lf_process_id), COUNT(gs.ended_at)
+             FROM graph_processes g
+             JOIN graph_process_steps gs ON gs.graph_lf_process_id=g.lf_process_id
+             WHERE g.task_id=?1",
+            [task.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?)
+    }
+
     /// Read the Task's Sessions, Graph runs and Graph in one SQLite snapshot,
     /// including closed history.
     pub fn task_work_records(&self, task: &TaskId) -> StoreResult<TaskWorkRecords> {

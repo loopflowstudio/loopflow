@@ -45,7 +45,7 @@ Each harness file answers the rest:
 | method | answers |
 |---|---|
 | `capabilities()` | who names the thread, empty-thread replay, steer delivery on reopen, native skills, turn limit, output schema, respawn after crash, install hint |
-| `idle_reach(endpoints)` | which recorded endpoint can wake an idle conversation |
+| `reach(endpoints)` | which recorded endpoint can wake an idle conversation |
 | `classify_failure(code, message)` | what an error its decoder reported means for the run: next agent, retry, or nothing lf acts on |
 | `hook_callback(payload, declared, thread_file)` | what a hook callback from its provider means: the moment, and whether the conversation is one a person's input reached; Antigravity keeps the thread file on the conversation the person is in |
 | `hook_reply(event, delivery, moment, steers)` | the reply that puts text in front of the model, in the provider's shape |
@@ -306,14 +306,15 @@ context. Each launcher says what a person sees of them,
 
 | Harness | `StepDisplay` | What appears |
 |---|---|---|
-| Pi | `Log(Reach)` | a `loopflow-step` entry in the transcript (`appendEntry`, drawn by its entry renderer, never sent to the model) |
+| Pi | `Log(socket)` | a `loopflow-step` entry in the transcript (`appendEntry`, drawn by its entry renderer, never sent to the model) |
 | Claude | `Latest(path)` | the newest line in the status bar, after the person's own `statusLine` command |
 | Codex, OpenCode, Antigravity | `None` | Desktop and `lf task status` only |
 
 A `StepLine` is `{key, text}`, with `key` = run/step/phase and `text` from the
 same position sentence `lf task status` prints (`GraphStepProcess::position()`)
-plus started/ended and duration. On each move of the `task_updates` revision
-the server sends the current run's lines to every `Log` conversation; the
+plus started/ended and duration (`step_lines::current_run`). When the Task's
+step counts move the server sends the current run's lines to every `Log`
+conversation on its extension's wake socket; the
 receiver drops keys it already holds, so a restart or a reopened conversation
 replays the run without duplicates and no cursor is stored. For `Latest` the
 server writes the newest line to `step-line` in the conversation's capture

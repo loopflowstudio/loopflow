@@ -124,12 +124,14 @@ run with a Claude conversation open: its status bar ticks through
 
 ## Passes
 
-1. **Pi log end to end.** Rename `IdleReach`→`Reach` family; `StepLine`
-   renderer from `position()`; `StepDisplay` on `Launcher` with the
-   `HarnessKind::ALL` test; server sends the current run's lines on
-   revision moves; `context_pi.mjs` `post` handler with `appendEntry`,
-   entry renderer and key dedup. Teaches: whether Pi's entries render in
-   its TUI as documented, and the line's final wording.
+1. **Pi log end to end** — built (see commit "Show Graph step lines in Pi work
+   sessions"). `StepDisplay::Log(PathBuf)` carries the wake socket, not
+   `Log(Reach)`: only a socket takes posts. The server gates posts on
+   `task_step_count` per agent (in memory), on every watcher reading, so a newly
+   opened conversation gets the run within a minute without a revision move.
+   Real Pi 1.6.0 probe: an `appendEntry` + `registerEntryRenderer` line from a
+   `pi-tui` import draws in the live TUI with no turn. Line wording settled:
+   `<ID> · <graph> (<run id>) · <step[ · pass N]> started` / `… <outcome> · <dur>`.
 2. **Claude gauge + OpenCode probe.** Server writes the step file;
    `statusLine` in `claude_args` with the chained person's command.
    Probe OpenCode's TUI with a fixed synthetic post on an idle session

@@ -177,6 +177,10 @@ checks passed. The full Rust, Desktop, and iOS matrices stay with CI.
 
 The rollout from Git refs is in `release/unreleased/DECISIONS.md`.
 
+### Pass 5 (next): Flatten the carrier status to `hub`.
+
+Delivers review target 1. Teaches nothing new; it closes the last two-carrier remnant on the wire before anything released reads it. Then concept-review checks the target and the loop can advance.
+
 ### Ship-review changes complete
 
 The two-Machine test dropped the reply after the hub committed the laptop's
@@ -187,11 +191,20 @@ and averaged about 2 µs with 10,000 rows in each table.
 
 ## Review targets
 
-All five Pass 3/4 targets met at `4166a88fee` (finished-branch review, `scratch/concept-review.html`). Ship review selected the tagged Work reference and replay-safe uploads. The other choices stand.
+The ship-review-and-QA review (`scratch/concept-review.html`, at `852dde5ad3`) found the five earlier targets still met and raised one finding for this work (its finding 2, question 2 a, recommended). Pass 5 makes true:
+
+1. **`lf repo tracker --json` and the memory reading carry `hub` directly**, null without a hub; `PlanCarriers` is gone from Rust (`lf/commands/tracker.rs`, `lf/commands/memory.rs`) and Swift (`RepositoryPlan.swift`, `WorkMemory.swift`, `WorkMemoryView.swift`), with the DTO fixtures and each language's fixture test updated. Checkable: the JSON has no `plan` wrapper and a reader meets one null (`"hub": null`) for "no hub", beside the existing null for "no store". *Passed over:* leaving the wrapper for LOO-1206. The wrapper is the two-carrier design's remainder, and nothing released reads it, so moving it now costs one small diff instead of a compatibility round later. **Surface at ship-review** as a wire-shape choice.
+
+Settled by realign without a pass: `docs/work.md` now teaches the same bind direction as the hub's no-checkout error (bind mini's clone to the laptop's ID; the other way round only when mini already holds a plan), and `scratch/security-review.md` names the self-reported `sender_machine` that ship review added (note N).
 
 ## Deferred findings
 
-- **The Machine server pairs a repository with the hub** (finished-branch review finding 1 and question 2, recommended "file a Task"). Today the person clones on mini, runs `lf config repo`, and binds the laptop by hand (`docs/work.md:380-395`); deleting Git refs made this a step. A Task moved to the hub (`ops/session_move.rs:446`) and a rental (`lf/commands/rental.rs:945`) already clone and bind on their own. Would take: the worker recognizing the hub's no-checkout refusal (`server/plan_sync.rs:517`), reusing that preparation (clone if absent, bind to the laptop's id, never rebind a checkout that has an id), the hub line showing a failed clone, and three lines out of `docs/work.md`. No wire change. Replaces matching clones by `origin` URL, passed over for needing a wire field and a spelling rule.
+- **A page below the hub's saved sequence is answered "all taken"** (review note M, `plan_carriers.rs:649-655`): a spoke whose store went backwards (restored `~/.lf` backup, a home copied to a second running laptop) has those fields cleared from `plan_unsent` without a line anywhere. Would take: answering with a refusal so it shows on the hub line. Speculative for one laptop and one mini.
+- **`sender_machine` is self-reported** (note N): right over your own SSH login; LOO-1188's hosted hub must take it from the signed-in connection.
+- **Hub tables key a repository two ways**: `plan_carriers`, `plan_unsent`, `plan_changes` by checkout path; `plan_outgoing`, `plan_received` by repository id. The older three move with LOO-1199's storage collapse (note F).
+- **Tracker-owned refusal doesn't name the pull** (note L, met in QA): "this repository's tracker owns that record" could say to pull `.lf/config.yaml`. Docs carry the recovery.
+- **Mini's private server exited once without a log line during QA**; cause not found. Worth its own look before relying on an always-on hub.
+- **The Machine server pairs a repository with the hub** (review finding 1, question 1 a recommends filing it as its own Task; not filed yet, ship-review decides) (finished-branch review finding 1 and question 2, recommended "file a Task"). Today the person clones on mini, runs `lf config repo`, and binds the laptop by hand (`docs/work.md:380-395`); deleting Git refs made this a step. A Task moved to the hub (`ops/session_move.rs:446`) and a rental (`lf/commands/rental.rs:945`) already clone and bind on their own. Would take: the worker recognizing the hub's no-checkout refusal (`server/plan_sync.rs:517`), reusing that preparation (clone if absent, bind to the laptop's id, never rebind a checkout that has an id), the hub line showing a failed clone, and three lines out of `docs/work.md`. No wire change. Replaces matching clones by `origin` URL, passed over for needing a wire field and a spelling rule.
 - **`plan.sync` with a null directory means "reread the hub setting"** (note H). Dropping it deletes `plan_hub::wake`, the reload flag and a nullable field, at up to 15 s before the first exchange after `lf machine hub`. Local socket only.
 - **Hub standing is per repository** (note I): a hub outage shows once per repository under `lf repo tracker`; Desktop's tracker-connected line hides it. A Machine-wide answer from `lf machine hub` belongs with the pairing Task or LOO-1206.
 - **Launching on the hub needs the laptop's server** (note K, `lf/commands/ssh.rs:517`); it fails with the server-not-running message. Says how to fix it.

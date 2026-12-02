@@ -20,3 +20,6 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 13. The hub carries the existing status fields directly. The Rust and Swift wrappers for sharing those fields with Git were internal to this design. The JSON layout stays the same.
 
 14. If the hub and a spoke check out different tracker settings during a cutover, pull the shared configuration and use the existing `lf task sync <id>` to queue and send the local Task to the tracker.
+
+15. **Carrier status shape.** Taken (Pass 5): `hub` directly on `lf repo tracker --json` and the memory reading; `PlanCarriers` deleted in Rust and Swift. Alternative: keep `plan.hub` until LOO-1206.
+16. **Pairing repositories with the hub.** The review recommends filing a separate Task (the server clones and binds on the hub, as a move does). Not filed; ship-review decides.

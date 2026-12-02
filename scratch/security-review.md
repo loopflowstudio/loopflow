@@ -19,8 +19,12 @@ verifies the hub sequence and records stay unchanged.
 
 - The server's plan worker opens the existing SSH route and uses the saved
   destination Machine ID. No sender profile accompanies `plan.apply` or
-  `plan.changes`. The two-Machine relay checks this on both operations.
-  The existing SSH login and local socket trust the same OS user.
+  `plan.changes`. Since ship review, `plan.apply` carries a self-reported
+  `sender_machine` and sequence for replay; over your own SSH login that is
+  trusted, but a hosted hub (LOO-1188) must take the sender from the signed-in
+  connection, or a claimed id with a high sequence makes the hub ignore
+  another Machine's pages. The existing SSH login and local socket trust the
+  same OS user.
 - Requests carry a typed repository ID. The receiving store resolves that
   ID to its checkout, checks an existing record's repository, and checks
   known parent, owner and comment-Task references before writing. The

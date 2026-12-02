@@ -1,0 +1,27 @@
+at: 52924e4c7b1bd4ca0b639542517d39f442281141
+first:
+  - path: docs/work.md
+    why: Receipt examples by Task state
+  - path: docs/sessions.md
+  - path: rust/loopflow-storage/src/steer.rs
+    why: Reader and Task facts returned by storage
+  - path: rust/loopflow-storage/src/sqlite/steers.rs
+    why: Shared copy rule and the next Graph read
+  - path: rust/loopflow-execution/src/engine/steer.rs
+    why: Reader ordering, labels, and timing
+  - path: rust/loopflow-execution/src/engine/task.rs
+    why: Task and Session commands share the summary
+  - path: rust/loopflow-execution/src/engine/session.rs
+  - path: rust/loopflow-storage/src/sqlite/steers_tests.rs
+    why: Delivery eligibility and query-plan coverage
+  - path: rust/loopflow/src/server/wake.rs
+    why: Receipt wording at the wake boundary
+  - path: .lf/qa/steers.md
+    why: Repeat the CLI and hook walkthrough
+hide:
+  - path: scratch/concept-review.html
+    why: Compiled concept-review source
+  - path: scratch/qa.html
+    why: Compiled QA source
+  - path: scratch/ship-review.html
+    why: Compiled ship-review source

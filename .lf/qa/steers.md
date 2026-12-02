@@ -4,7 +4,8 @@ Read when the change touches `lf steer` receipts or when a running step reads a 
 
 Private Machine as in [server.md](server.md), branch `lf` copied out of
 `target/`, `default_agent: claude`, and one stand-in `claude` serving every
-reader:
+reader. Use a fixture environment free of credentials because the stand-in
+records its environment for the hook replay.
 
 ```sh
 #!/bin/sh
@@ -41,6 +42,6 @@ The shell prefix exits early when `$LF_STEER_SEEN` is newer than the steer
 markers; call `lf __context-block` directly to skip it. `lf session steers
 <session> --json` shows each steer's `delivered_at` and the `pending` count.
 
-The "between steps" receipt (`… reads it when it starts`) shows only while a
-step's Session exists before its agent is live; a stand-in that hangs on
-`--version` holds that state, real launches pass it in about a second.
+To hold the window after the step's Session exists and before its agent is
+live, have the stand-in block at `--version`. The window before a step's
+Session exists is covered by the execution receipt test.

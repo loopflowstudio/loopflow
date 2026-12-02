@@ -82,3 +82,16 @@ Publish:
     intelligence→flow, infrastructure→runtime, foundations added). Kept them
     in PR #2071 and named them in the body; dropping them would lose the
     renames. Alternative: move them to their own PR.
+
+Headless ship-review:
+
+22. The Wave renames are already in the checkout base tree, and GitHub's
+    changed-file list contains no Wave files. No split is needed. Correct the
+    historical note in the PR body at the next publication.
+23. Use the title of a starting worker once its current Graph step is
+    identifiable. Before that, use the Graph forecast. Put a live interactive
+    step ahead of its distinct future-worker forecast.
+24. Prefer the title alone when a steer directly names a Session ID. Leave
+    optional server summaries and the unmeasured recipient scan as they are.
+25. Filed the sender echo as LOO-1210 and the held-wake fixture failure as
+    LOO-1212. The paste teardown timeout is already tracked by LOO-1028.

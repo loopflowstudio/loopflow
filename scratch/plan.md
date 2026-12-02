@@ -207,7 +207,35 @@ Concept review of pass 6 (e6dc06cc30): every Task state's receipt matches
 `scopes()` delivery; "nothing in this area needs another code pass". Its one
 in-scope finding, `docs/work.md` still saying "names the Graph's step" and
 "step first", was fixed in realign ("the run (a Graph step or batch)",
-"the run first"). No implementation remains.
+"the run first"). That review closed the build findings. Live QA later
+found a launch-window issue.
+
+## Next pass after ship review
+
+PR #2071's isolated QA confirmed the running-worker receipt and the
+stopped-Graph forecast against the steers the real PostToolUse hook returned.
+Two receipt cases still need to match the Task brief and docs:
+
+1. A moving Graph with a current headless step already registered, but still
+   starting its provider, can name the same worker in the generic next-step
+   forecast and in a separate Session line. Show the current starting step
+   once by title and retain its real ID in `delivery.sessions`. Before the
+   worker has a Session, keep the generic forecast. Use the current Graph
+   step's recorded association for this distinction. An earlier stopped or
+   ended Session must never stand in for the next worker.
+2. A running interactive step leaves the next worker its own copy. Put the
+   live step first in the sentence and keep the next-step forecast and the
+   Task conversation. The current focused test encodes the opposite order.
+
+In the same receipt pass, check terminal rendering of titles that contain
+line breaks or control characters. The CLI now prints titles from the store
+as plaintext. Run `lf security-review` before delivery.
+
+Verify startup with the stand-in version probe from `.lf/qa/steers.md`
+and assert the receipt sentence and JSON IDs for both startup and a live
+interactive step. Retain the already-tested moving state with no step
+Session. This pass changes receipt presentation and leaves the copy rule
+and wire shape intact.
 
 ## Deferred findings
 
@@ -225,12 +253,9 @@ in-scope finding, `docs/work.md` still saying "names the Graph's step" and
   recommended "File Task"). LOO-1145's conversation `8900d84a…` stamped
   delivery of its own steer 1 s after saving. Would take: carrying the sending
   Session on the `steers` row (it has `author` only) and excluding it in
-  `scopes()` for every harness, with a test per `HarnessKind`. Proposed Task:
-  "A Session's own Task steer is not delivered back to it". Sixth review to
-  raise it (pass-6 review: seventh, "File this Task"; would take a nullable
-  `steers.sender_session` set from `LF_SESSION`); headless runs leave it for
-  ship-review to file or drop. Once pass 3 lands, the receipt's prediction follows a
-  `scopes()` change for free.
+  `scopes()` for every harness, with a test per `HarnessKind`. Filed as
+  LOO-1210 under the runtime steer-delivery work (LOO-1156). The receipt
+  follows the shared recipient rule when that work changes it.
 
 ## Operational note
 

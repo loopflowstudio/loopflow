@@ -73,10 +73,12 @@ concept-review reviews the plan before code; unchanged.
   comment `# sync/implement, compress, concept-review, realign, qa, publish PR`.
 - `docs/index.md:122`: `(sync → implement` inside `compress → concept-review →
   realign)`.
-- `rust/loopflow-definitions/src/builtins/task/skill/realign.md` iterate bullet:
-  "Name the next pass so `implement` makes the fix and `compress` and
-  `concept-review` go over it." Then regenerate goldens
+- `rust/loopflow-definitions/src/builtins/task/skill/realign.md` "Deciding a
+  loop": replace the `iterate` bullet and the "past ~3 review passes" clause
+  with the stopping rule below. Then regenerate goldens
   (`uv run python tests/goldens/update_goldens.py`; `builtin_realign.md` mirrors it).
+- `build.yaml` `description:` becomes the text shown in Design (today it says
+  "review the whole change, then simplify").
 - `ship-review.md`: says nothing about step order (checked); no change.
 - `scripts/evals/instruction_levels.json` `build_realign_small_code_fix`
   context: "Iterating repeats sync, implement, compress, concept-review and realign."
@@ -87,6 +89,35 @@ concept-review reviews the plan before code; unchanged.
 only asserts concept-review appears in plan and build; still holds.
 `graph/mod.rs:1552` and `runner.rs:548` use synthetic graphs; untouched.
 No Swift or wire type names build's steps.
+
+## Stopping rule (review for ship-review)
+
+LOO-1145 stopped at "loop 1 pass 4, loop 2 pass 21": realign's "~3 review
+passes" escalation never fired, and its "iterate for any remaining in-scope
+implementation fix" meets a concept-review built to read the change fresh,
+so every round finds something. The reorder removes one source of findings;
+it does not change what stops the loop (concept-review, 2026-12-02).
+
+Chosen (headless, recommended option (a) in `scratch/questions.md`): the exit
+condition is the plan, not the reviewer. realign's loop bullets become:
+
+- `iterate` when a behavior the plan promises is missing or broken, or the last
+  round's own change introduced a defect. Name the next pass so `implement`
+  makes the fix and `compress` and `concept-review` go over it.
+- `advance` otherwise. Every other in-scope finding goes to
+  `## Deferred findings`, which ship-review already reads.
+- `blocked` keeps its premise-collision and irreversible-choice cases; the
+  "~3 review passes" clause is deleted (the plan-based rule replaces it).
+
+Passed over: an engine iteration cap (a knob that stops a correct long build
+like a runaway one); reorder only (LOO-1145's 3.5k lines of sync hardening
+came from review findings compress would not have cut). realign's rule
+outranks `DECISION_CRITERIA` in `graph/output.rs` ("Follow the skill's rule"),
+so no engine change. If ship-review rejects (a), drop these bullets and file
+the rule as its own Task.
+
+`scripts/evals/instruction_levels.json` `build_realign_small_code_fix` still
+expects iterate (the fix is a promised behavior); only its context line changes.
 
 ## Acceptance check
 
@@ -104,5 +135,22 @@ during build shows the step sequence implement → compress → concept-review.
 
 ## Exclusions
 
-No change to compress, concept-review or implement skill bodies beyond the
-realign bullet; no change to how loops iterate.
+No change to compress, concept-review or implement skill bodies, and no engine
+change to how loops iterate.
+
+## Next pass
+
+One pass: everything under Changes plus the stopping rule, then the
+acceptance check. It teaches whether the realign golden and eval context are
+the only text tied to the old order.
+
+## Deferred findings
+
+- Loop naming in status: `loop_passes` (`rust/loopflow-storage/src/graph.rs`)
+  labels loops by flattened index ("loop 1 pass 4, loop 2 pass 21") and "pass"
+  means both a planned slice and a review round. Naming loops by their deciding
+  step ("realign round 21, implement pass 4") touches status rendering, the wire
+  text and docs: its own Task.
+- qa's own fixes reach the PR uncompressed and unreviewed (true before this
+  change); ship-review can send the Task back to build. Leave unless seen on a
+  real Task.

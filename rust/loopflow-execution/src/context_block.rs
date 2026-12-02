@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use loopflow_model::durable::MemoryOwner;
+use loopflow_storage::sqlite::plan_carriers::IncomingPlan;
 use loopflow_storage::sqlite::work_memories::{MemoryList, WorkContext};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -275,16 +276,20 @@ impl ContextDelivery {
                 notices.push("Work memory and registered Wave goals are unavailable.".to_owned());
             })
             .ok();
-        if launch_notice == Some(LaunchExchangeNotice::Pending) {
-            notices.push("Repository-wide: a check for shared notes is still running.".to_owned());
-        } else if launch_notice == Some(LaunchExchangeNotice::Failed)
-            || work.as_ref().is_some_and(|work| work.inbound_failed)
-        {
-            notices.push(
-                "Repository-wide: the last incoming plan check failed. Local notes may be stale."
-                    .to_owned(),
-            );
+        let mut incoming = work.as_ref().map(|work| work.incoming).unwrap_or_default();
+        match launch_notice {
+            Some(LaunchExchangeNotice::Pending) => {
+                incoming.unchecked = false;
+                notices
+                    .push("Repository-wide: a check for shared notes is still running.".to_owned());
+            }
+            Some(LaunchExchangeNotice::Failed) => {
+                incoming.unchecked = false;
+                incoming.failed = true;
+            }
+            None => {}
         }
+        notices.extend(incoming.notices().map(str::to_owned));
         let authored_wave = match (&self.scope, &work) {
             (Some(ContextScope::AuthoredWave(address)), Some(work))
                 if work.owner == MemoryOwner::Repository =>
@@ -305,12 +310,6 @@ impl ContextDelivery {
                     "Notes waiting for Work across this repository: {}.",
                     work.notes.unresolved
                 ));
-            }
-            if work.inbound_incomplete {
-                notices.push(
-                    "Some shared plan records are waiting to be applied on this Machine. Local notes may be incomplete."
-                        .to_owned(),
-                );
             }
             wave = work
                 .waves
@@ -386,8 +385,7 @@ impl ContextDelivery {
                 notes: MemoryList::empty(),
                 waves: Vec::new(),
                 work_missing: *selected != MemoryOwner::Repository,
-                inbound_failed: false,
-                inbound_incomplete: false,
+                incoming: IncomingPlan::default(),
             });
         };
         let repo = match &self.repository {

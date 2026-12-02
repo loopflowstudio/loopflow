@@ -85,6 +85,8 @@ struct ServerProtocolTests {
         #expect(notes.entries.first?.id == id)
         #expect(notes.entries.first?.title == nil)
         #expect(notes.plan?.git?.standing.unsent == 1)
+        #expect(notes.plan?.git?.standing.error == "failed to push")
+        #expect(notes.incomingNotices.isEmpty)
         #expect(notes.unresolved == 1 && notes.waitingFor.count == 1)
         #expect(try saved.decode([String: String].self) == ["id": id])
     }

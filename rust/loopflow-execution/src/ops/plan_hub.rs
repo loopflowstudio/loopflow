@@ -147,7 +147,7 @@ where
         )?;
         NotTaken::of(&skipped).map_or(Ok(()), |not_taken| Err(not_taken.into()))
     })();
-    let error = super::plan_carriers::carrier_error(&result);
+    let error = super::plan_carriers::carrier_error(result.as_ref().err());
     store.record_carrier_exchange(repo, Carrier::Hub, error.as_deref())?;
     result
 }
@@ -566,7 +566,7 @@ mod tests {
         assert_eq!(git_calls.load(Ordering::SeqCst), 1);
         assert_eq!(hub_calls.load(Ordering::SeqCst), 1);
         assert!(fixture.carrier(Carrier::Git).unwrap().has_read());
-        assert!(fixture.carrier(Carrier::Hub).unwrap().error.is_some());
+        assert!(fixture.carrier(Carrier::Hub).unwrap().error().is_some());
         assert_eq!(
             fixture
                 .clone_store
@@ -620,7 +620,7 @@ mod tests {
 
         // Offline: both fail, the cooldown starts, and the hub keeps its error.
         assert!(run(1_000).await.is_err());
-        assert!(fixture.carrier(Carrier::Hub).unwrap().error.is_some());
+        assert!(fixture.carrier(Carrier::Hub).unwrap().error().is_some());
 
         // Git is back with no error of its own; 25 s later the hub's error does
         // not keep it waiting out the minute.

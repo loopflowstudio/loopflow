@@ -82,11 +82,13 @@ public struct WorkMemoryReading: Decodable, Equatable, Sendable {
     public let unresolved: Int
     public let waitingFor: [String]
     public let owners: [String: String]
+    public let incomingNotices: [String]
     public let plan: PlanCarriers?
     public let planError: String?
 
     private enum CodingKeys: String, CodingKey {
         case entries, unresolved, owners, plan
+        case incomingNotices = "incoming_notices"
         case waitingFor = "waiting_for", planError = "plan_error"
     }
 
@@ -96,6 +98,7 @@ public struct WorkMemoryReading: Decodable, Equatable, Sendable {
         unresolved = try fields.decode(Int.self, forKey: .unresolved)
         waitingFor = try fields.decode([String].self, forKey: .waitingFor)
         owners = try fields.decode([String: String].self, forKey: .owners)
+        incomingNotices = try fields.decode([String].self, forKey: .incomingNotices)
         plan = try fields.decode(PlanCarriers?.self, forKey: .plan)
         planError = try fields.decode(String?.self, forKey: .planError)
     }

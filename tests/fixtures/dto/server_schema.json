@@ -4621,6 +4621,13 @@
           },
           "type": "array"
         },
+        "incoming_notices": {
+          "description": "Notices about the repository's incoming plan checks.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "owners": {
           "additionalProperties": {
             "type": "string"
@@ -4663,6 +4670,7 @@
         "unresolved",
         "waiting_for",
         "owners",
+        "incoming_notices",
         "plan",
         "plan_error"
       ],
@@ -7669,13 +7677,14 @@
                 "updated_at": 1794000000
               }
             ],
+            "incoming_notices": [],
             "owners": {
               "task_11111111111111111111111111111111": "LOO-1"
             },
             "plan": {
               "git": {
-                "error": null,
-                "failing_since": null,
+                "error": "failed to push",
+                "failing_since": 1794000000,
                 "not_taken": null,
                 "records": [
                   "memory mem_11111111111111111111111111111111"

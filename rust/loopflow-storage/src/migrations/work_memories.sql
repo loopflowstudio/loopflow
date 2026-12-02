@@ -48,10 +48,10 @@ SELECT repo,'waves',id FROM waves;
 ALTER TABLE plan_carriers ADD COLUMN scope TEXT NOT NULL DEFAULT 'full'
     CHECK(scope IN ('full','loopflow_only'));
 ALTER TABLE plan_carriers ADD COLUMN inbound_checked_at INTEGER;
-ALTER TABLE plan_carriers ADD COLUMN inbound_failed INTEGER NOT NULL DEFAULT 0
-    CHECK(inbound_failed IN (0,1));
+ALTER TABLE plan_carriers ADD COLUMN inbound_error TEXT;
 DELETE FROM plan_refs;
 UPDATE plan_carriers SET seen_seq=NULL, sent_seq=0;
+UPDATE plan_carriers SET error=NULL, failing_since=NULL WHERE carrier='git';
 
 CREATE TRIGGER store_revision_plan_changes_insert AFTER INSERT ON plan_changes
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
@@ -80,6 +80,6 @@ WHEN NEW.scope IS NOT OLD.scope OR NEW.repo IS NOT OLD.repo OR NEW.carrier IS NO
     NEW.seen_seq IS NOT OLD.seen_seq OR NEW.error IS NOT OLD.error OR
     NEW.failing_since IS NOT OLD.failing_since OR NEW.not_taken IS NOT OLD.not_taken OR
     NEW.not_taken_reason IS NOT OLD.not_taken_reason OR
-    NEW.inbound_failed IS NOT OLD.inbound_failed OR
+    NEW.inbound_error IS NOT OLD.inbound_error OR
     (NEW.inbound_checked_at IS NULL) IS NOT (OLD.inbound_checked_at IS NULL)
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;

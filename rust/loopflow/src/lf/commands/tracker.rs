@@ -266,7 +266,10 @@ pub(crate) fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
                 .iter()
                 .map(|(table, id)| record_name(store, table, id))
                 .collect::<Result<_>>()?,
-            error: failing_since.and(held.and_then(|held| held.error)),
+            error: held
+                .as_ref()
+                .and_then(|held| held.error())
+                .map(str::to_owned),
             failing_since,
             not_taken,
         })

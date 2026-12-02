@@ -5052,6 +5052,13 @@ mod tests {
             let store = home_store();
             plan_git::exchange(&store, repo, None).unwrap();
             assert!(!store.has_active_plan(repo).unwrap());
+            let output = std::process::Command::new("git")
+                .current_dir(&directory)
+                .args(["config", "remote.origin.pushurl"])
+                .arg(lab.path().join("unavailable.git"))
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
 
             let sender =
                 loopflow_execution::store::opening::open_ephemeral(&lab.path().join("primary.db"))
@@ -5087,10 +5094,12 @@ mod tests {
                 },
             )
             .await;
-            while frame["body"]["entries"].as_array().unwrap().is_empty() {
+            while frame["body"]["plan"]["git"]["error"].is_null() {
                 frame = reading(&mut watch, "notes").await;
             }
             assert_eq!(frame["body"]["entries"][0]["id"], note.as_str());
+            assert_eq!(frame["body"]["plan"]["git"]["unsent"], 1, "{frame}");
+            assert_eq!(frame["body"]["incoming_notices"], serde_json::json!([]));
             assert!(store.has_active_plan(repo).unwrap());
             assert!(store
                 .last_scope_attempt(&format!("plan-unowned:{repo}"))

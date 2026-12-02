@@ -1,5 +1,6 @@
 use std::collections::{hash_map::Entry, BTreeSet, HashMap};
 
+use super::plan_carriers::IncomingPlan;
 use super::{planning_write, SqliteStore};
 use crate::work::ancestry::WorkAncestry;
 use crate::work::edit::{MemoryText, TaskIssueLink, WorkEdit, WorkValue};
@@ -46,14 +47,19 @@ pub struct MemoryList {
 }
 
 #[derive(Debug)]
+pub struct MemoryReading {
+    pub notes: MemoryList,
+    pub incoming: IncomingPlan,
+}
+
+#[derive(Debug)]
 pub struct WorkContext {
     pub notes: MemoryList,
     pub owner: MemoryOwner,
     /// Current Wave addresses, from the selected Work out to its ancestors.
     pub waves: Vec<(WaveId, String)>,
     pub work_missing: bool,
-    pub inbound_failed: bool,
-    pub inbound_incomplete: bool,
+    pub incoming: IncomingPlan,
 }
 
 impl MemoryList {
@@ -204,8 +210,11 @@ impl SqliteStore {
         selected: &MemoryOwner,
         local: bool,
         retired: bool,
-    ) -> StoreResult<MemoryList> {
-        self.read_memory(
+    ) -> StoreResult<MemoryReading> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let notes = read_selected_memory(
+            &snapshot,
             repo,
             selected,
             MemoryFilter {
@@ -213,7 +222,9 @@ impl SqliteStore {
                 retired,
                 text: None,
             },
-        )
+        )?;
+        let incoming = IncomingPlan::read(&snapshot, repo)?;
+        Ok(MemoryReading { notes, incoming })
     }
 
     /// One local reading for a launch or a managed Session's current Work.
@@ -251,21 +262,13 @@ impl SqliteStore {
             }
         }
         let notes = read_memory(&snapshot, repo, &ancestry, chain, MemoryFilter::default())?;
-        let (inbound_failed, inbound_incomplete) = snapshot
-            .prepare_cached(
-                "SELECT COALESCE(MAX(CASE WHEN carrier='git' THEN inbound_failed
-                                          ELSE failing_since IS NOT NULL END),0),
-                        COALESCE(MAX(not_taken IS NOT NULL),0)
-                 FROM plan_carriers WHERE repo=?1",
-            )?
-            .query_row([repo], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let incoming = IncomingPlan::read(&snapshot, repo)?;
         Ok(WorkContext {
             notes,
             owner: selected.clone(),
             waves,
             work_missing,
-            inbound_failed,
-            inbound_incomplete,
+            incoming,
         })
     }
 
@@ -286,8 +289,11 @@ impl SqliteStore {
         text: &str,
         retired: bool,
     ) -> StoreResult<MemoryList> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
         if let Some(selected) = selected {
-            return self.read_memory(
+            return read_selected_memory(
+                &snapshot,
                 repo,
                 selected,
                 MemoryFilter {
@@ -297,8 +303,6 @@ impl SqliteStore {
                 },
             );
         }
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let snapshot = conn.savepoint()?;
         let ancestry = WorkAncestry::new(&snapshot, repo);
         let mut query = snapshot.prepare_cached(
             "SELECT id,title,body,source,created_at,updated_at,retired_at,owner_kind,owner_id
@@ -396,24 +400,22 @@ impl SqliteStore {
         tx.commit()?;
         Ok(entry.id)
     }
+}
 
-    fn read_memory(
-        &self,
-        repo: &str,
-        selected: &MemoryOwner,
-        filter: MemoryFilter<'_>,
-    ) -> StoreResult<MemoryList> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let snapshot = conn.savepoint()?;
-        let ancestry = WorkAncestry::new(&snapshot, repo);
-        if ancestry.resolve(selected)?.is_none() {
-            return Err(StoreError::InvalidData(
-                "memory owner is unresolved in this repository".into(),
-            ));
-        }
-        let chain = ancestry.ancestors(selected)?;
-        read_memory(&snapshot, repo, &ancestry, chain, filter)
+fn read_selected_memory(
+    conn: &Connection,
+    repo: &str,
+    selected: &MemoryOwner,
+    filter: MemoryFilter<'_>,
+) -> StoreResult<MemoryList> {
+    let ancestry = WorkAncestry::new(conn, repo);
+    if ancestry.resolve(selected)?.is_none() {
+        return Err(StoreError::InvalidData(
+            "memory owner is unresolved in this repository".into(),
+        ));
     }
+    let chain = ancestry.ancestors(selected)?;
+    read_memory(conn, repo, &ancestry, chain, filter)
 }
 
 fn read_memory(
@@ -621,6 +623,7 @@ mod tests {
                 follower
                     .list_memory("/follower", &selected, false, false)
                     .unwrap()
+                    .notes
             };
             assert_eq!(read().unresolved, 1);
             assert!(read().entries.is_empty());

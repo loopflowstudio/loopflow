@@ -29,7 +29,7 @@ const SEEN: &str = "refs/loopflow/plan-seen/";
 const REPOSITORY: &str = "repository";
 /// Bytes of records read from the store at a time while a commit is built.
 const PAGE: usize = 1 << 20;
-/// Base retry wait after a repository's background exchange fails; doubles up to an hour.
+/// The retry wait after a Git operation fails doubles from two minutes to an hour.
 const BACKOFF_BASE: Duration = Duration::from_secs(120);
 const BACKOFF_MAX: Duration = Duration::from_secs(60 * 60);
 /// Cap on cached verified `(commit_oid, repository_id)` pairs.
@@ -49,92 +49,100 @@ impl RepoBackoff {
 }
 
 #[derive(Default)]
-struct Backoffs(Mutex<HashMap<String, RepoBackoff>>);
+struct Backoff(Mutex<HashMap<String, RepoBackoff>>);
 
-impl Backoffs {
-    /// A failure waits out its delay only while the store still records the
-    /// Git carrier failing: a command in another process that exchanged
-    /// since then ends the wait here too.
-    fn is_backed_off(&self, store: &SqliteStore, repo: &str, now: SystemTime) -> bool {
-        let waiting = self
-            .0
+impl Backoff {
+    fn waiting(&self, repo: &str, now: SystemTime, failed: bool) -> bool {
+        let mut retries = self.0.lock().expect("plan-git backoff lock");
+        if !failed {
+            retries.remove(repo);
+            return false;
+        }
+        retries
+            .get(repo)
+            .is_some_and(|state| now < state.next_attempt)
+    }
+
+    fn has_wait(&self, repo: &str, now: SystemTime) -> bool {
+        self.0
             .lock()
             .expect("plan-git backoff lock")
             .get(repo)
-            .is_some_and(|state| now < state.next_attempt);
-        if !waiting {
-            return false;
-        }
-        let recovered = store
-            .plan_carrier(repo, Carrier::Git)
-            .ok()
-            .flatten()
-            .is_some_and(|held| held.error.is_none());
-        if recovered {
-            self.clear(repo);
-        }
-        !recovered
+            .is_some_and(|state| now < state.next_attempt)
     }
 
-    fn clear(&self, repo: &str) {
-        self.0.lock().expect("plan-git backoff lock").remove(repo);
-    }
-
-    fn run(
-        &self,
-        store: &SqliteStore,
-        repo: &str,
-        now: SystemTime,
-        op: impl FnOnce() -> Result<()>,
-    ) -> Result<()> {
-        if self.is_backed_off(store, repo, now) {
-            return Ok(());
-        }
-        let result = op();
-        let mut backoffs = self.0.lock().expect("plan-git backoff lock");
-        match &result {
-            Ok(()) => {
-                backoffs.remove(repo);
-            }
-            // A record the carrier brought that could not be written here is
-            // no failure of the carrier, and the next read may take it.
-            Err(error) if error.is::<NotTaken>() => {
-                backoffs.remove(repo);
-            }
-            Err(error) => {
-                let failures = backoffs
-                    .get(repo)
-                    .map_or(1, |state| state.failures.saturating_add(1));
-                let wait = RepoBackoff::delay(failures);
-                backoffs.insert(
-                    repo.to_owned(),
-                    RepoBackoff {
-                        failures,
-                        next_attempt: now + wait,
-                    },
-                );
-                tracing::debug!(
-                    %repo,
-                    failures,
-                    retry_in_secs = wait.as_secs(),
-                    error = %format!("{error:#}"),
-                    "Git plan exchange failed"
-                );
-            }
-        }
-        result
+    fn record(&self, repo: &str, now: SystemTime, error: Option<&str>) {
+        let mut retries = self.0.lock().expect("plan-git backoff lock");
+        let Some(error) = error else {
+            retries.remove(repo);
+            return;
+        };
+        let failures = retries
+            .get(repo)
+            .map_or(1, |state| state.failures.saturating_add(1));
+        let wait = RepoBackoff::delay(failures);
+        retries.insert(
+            repo.to_owned(),
+            RepoBackoff {
+                failures,
+                next_attempt: now + wait,
+            },
+        );
+        tracing::debug!(%repo, failures, retry_in_secs = wait.as_secs(), %error, "Git plan retry scheduled");
     }
 }
 
+#[derive(Default)]
+struct Backoffs {
+    incoming: Backoff,
+    publication: Backoff,
+}
+
 static BACKOFFS: LazyLock<Backoffs> = LazyLock::new(Backoffs::default);
+
+#[derive(Clone, Copy)]
+struct Retry<'a> {
+    backoffs: &'a Backoffs,
+    now: SystemTime,
+}
+
+impl Retry<'_> {
+    fn waiting_for_incoming(self, repo: &str, held: &PlanCarrier) -> bool {
+        self.backoffs
+            .incoming
+            .waiting(repo, self.now, held.inbound_error.is_some())
+    }
+
+    fn waiting_to_publish(self, repo: &str, held: &PlanCarrier) -> bool {
+        self.backoffs
+            .publication
+            .waiting(repo, self.now, held.exchange_error.is_some())
+    }
+}
 
 /// Immutable `(commit_oid, repository_id)` pairs whose `repository` blob has
 /// already been verified to match `repository_id`.
 static VERIFIED_TIP_REPOS: LazyLock<Mutex<HashSet<(String, String)>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
 
-pub(super) fn is_backed_off(store: &SqliteStore, repo: &str, now: SystemTime) -> bool {
-    BACKOFFS.is_backed_off(store, repo, now)
+pub(super) fn incoming_is_backed_off(store: &SqliteStore, repo: &str, now: SystemTime) -> bool {
+    let incoming = &BACKOFFS.incoming;
+    if !incoming.has_wait(repo, now) {
+        return false;
+    }
+    let current = store
+        .plan_carrier(repo, Carrier::Git)
+        .ok()
+        .flatten()
+        .filter(|held| {
+            remote(Path::new(repo)).as_deref() == Some(held.peer.as_str())
+                && super::plan_carriers::scope(repo) == held.scope
+        });
+    incoming.waiting(
+        repo,
+        now,
+        current.is_some_and(|held| held.inbound_error.is_some()),
+    )
 }
 
 /// The remote a repository's plan travels by: `origin`, else the first by
@@ -289,8 +297,8 @@ fn remote_by_git(remotes: Option<String>) -> Option<String> {
 }
 
 /// The minute exchange covers repositories with active Work or unsent Git
-/// records. The owner poll covers local claims. A failed exchange doubles its
-/// wait up to an hour.
+/// records. The owner poll covers local claims. Each direction backs off on
+/// its own failures.
 pub fn exchange_unowned(store: &SqliteStore) -> Result<()> {
     exchange_unowned_at(store, SystemTime::now(), &BACKOFFS, |turn| {
         turn.fetch_and_exchange()
@@ -313,7 +321,15 @@ pub(super) fn exchange_background_at(
     until: Option<Instant>,
     now: SystemTime,
 ) -> Result<()> {
-    BACKOFFS.run(store, repo, now, || exchange(store, repo, until))
+    exchange_with_retry(
+        store,
+        repo,
+        until,
+        Some(Retry {
+            backoffs: &BACKOFFS,
+            now,
+        }),
+    )
 }
 
 fn exchange_unowned_at(
@@ -370,7 +386,7 @@ fn poll_with(
             .last_scope_attempt(&key)?
             .is_some_and(|at| now_secs - at < window))
     };
-    if session.is_none() && (backoffs.is_backed_off(store, repo, now) || recently_attempted()?) {
+    if session.is_none() && recently_attempted()? {
         return Ok(());
     }
     let repository = crate::repository::location::ensure_repository(store, repo)?;
@@ -381,6 +397,7 @@ fn poll_with(
         repository,
         until,
         session.map(|(check, _)| check),
+        Some(Retry { backoffs, now }),
         |turn| {
             if let Some((check, active)) = session {
                 let settled = turn.held.inbound_checked_at;
@@ -399,11 +416,12 @@ fn poll_with(
             if until.is_some_and(|deadline| Instant::now() >= deadline) {
                 bail!("the plan check did not start in time");
             }
-            backoffs.run(store, repo, now, || {
-                store.begin_git_check(repo)?;
-                store.begin_scope_check(&key, now_secs, 0)?;
-                run_exchange(turn)
-            })
+            if turn.incoming_is_backed_off() {
+                return Ok(());
+            }
+            store.begin_git_check(repo)?;
+            store.begin_scope_check(&key, now_secs, 0)?;
+            run_exchange(turn)
         },
     )
 }
@@ -420,13 +438,34 @@ pub(super) fn unix_millis(time: SystemTime) -> i64 {
 /// carries what this one did not. A ref holding a record this Machine could
 /// not write is read from the same place next time, and that is the error.
 pub fn exchange(store: &SqliteStore, repo: &str, until: Option<Instant>) -> Result<()> {
+    exchange_with_retry(store, repo, until, None)
+}
+
+fn exchange_with_retry(
+    store: &SqliteStore,
+    repo: &str,
+    until: Option<Instant>,
+    retry: Option<Retry<'_>>,
+) -> Result<()> {
     let Some(remote) = remote(Path::new(repo)) else {
         return Ok(());
     };
     let repository = crate::repository::location::ensure_repository(store, repo)?;
-    turn(store, repo, &remote, repository, until, None, |turn| {
-        turn.exchange()
-    })
+    turn(
+        store,
+        repo,
+        &remote,
+        repository,
+        until,
+        None,
+        retry,
+        |turn| {
+            if turn.incoming_is_backed_off() {
+                return Ok(());
+            }
+            turn.exchange()
+        },
+    )
 }
 
 /// Fetch `remote`'s plan refs without opening a store, returning the fetched
@@ -472,6 +511,7 @@ pub(super) fn exchange_seen(
         repository,
         Some(until),
         session,
+        None,
         |turn| {
             store.begin_git_check(repo)?;
             turn.exchange_from(|| Ok(seen))
@@ -500,8 +540,9 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
         repository,
         Some(until),
         None,
+        None,
         |turn| {
-            if turn.held.error.is_some() || turn.held.not_taken.is_some() {
+            if turn.held.error().is_some() || turn.held.not_taken.is_some() {
                 return turn
                     .exchange()
                     .or_else(|error| error.downcast::<NotTaken>().map(drop));
@@ -520,7 +561,7 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
                     Some(until),
                 )
             })();
-            let error = super::plan_carriers::carrier_error(&result);
+            let error = super::plan_carriers::carrier_error(result.as_ref().err());
             store.record_carrier_exchange(repo, Carrier::Git, error.as_deref())?;
             result
         },
@@ -529,6 +570,7 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
 
 /// One Git exchange per repository at a time, its outcome recorded for
 /// `lf repo tracker`; the next reads what this one wrote.
+#[allow(clippy::too_many_arguments)]
 fn turn(
     store: &SqliteStore,
     repo: &str,
@@ -536,6 +578,7 @@ fn turn(
     repository: RepositoryId,
     until: Option<Instant>,
     session: Option<&SessionCheck>,
+    retry: Option<Retry<'_>>,
     carry: impl FnOnce(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
     let scope = super::plan_carriers::scope(repo);
@@ -571,6 +614,7 @@ fn turn(
         held,
         until,
         session,
+        retry,
     })
 }
 
@@ -582,9 +626,15 @@ struct GitTurn<'a> {
     held: PlanCarrier,
     until: Option<Instant>,
     session: Option<&'a SessionCheck>,
+    retry: Option<Retry<'a>>,
 }
 
 impl GitTurn<'_> {
+    fn incoming_is_backed_off(&self) -> bool {
+        self.retry
+            .is_some_and(|retry| retry.waiting_for_incoming(self.repo, &self.held))
+    }
+
     fn exchange(&self) -> Result<()> {
         self.store.begin_git_check(self.repo)?;
         self.fetch_and_exchange()
@@ -602,18 +652,26 @@ impl GitTurn<'_> {
             let mine = seen.get(me.as_str()).cloned();
             Ok::<_, anyhow::Error>((me, mine, gap))
         })();
-        let failed = match &incoming {
-            Ok((_, _, gap)) => gap.as_ref().is_some_and(|error| !error.is::<NotTaken>()),
-            Err(_) => true,
-        };
-        self.store
-            .settle_git_check(self.repo, failed, unix_millis(SystemTime::now()))?;
+        let incoming_error = super::plan_carriers::carrier_error(match &incoming {
+            Ok((_, _, gap)) => gap.as_ref(),
+            Err(error) => Some(error),
+        });
+        self.store.settle_git_check(
+            self.repo,
+            incoming_error.as_deref(),
+            unix_millis(SystemTime::now()),
+        )?;
+        self.record_retry(|backoffs| &backoffs.incoming, incoming_error.as_deref());
         if let Some(check) = self.session {
             check.git_settled();
         }
 
-        let result = incoming.and_then(|(me, mine, gap)| {
-            publish(
+        let (me, mine, gap) = incoming?;
+        if !self
+            .retry
+            .is_some_and(|retry| retry.waiting_to_publish(self.repo, &self.held))
+        {
+            let result = publish(
                 self.store,
                 Path::new(self.repo),
                 self.remote,
@@ -622,16 +680,24 @@ impl GitTurn<'_> {
                 &self.held,
                 mine.as_deref(),
                 self.until,
-            )?;
-            gap.map_or(Ok(()), Err)
-        });
-        let error = super::plan_carriers::carrier_error(&result);
-        self.store
-            .record_carrier_exchange(self.repo, Carrier::Git, error.as_deref())?;
-        if result.is_ok() {
-            BACKOFFS.clear(self.repo);
+            );
+            let error = super::plan_carriers::carrier_error(result.as_ref().err());
+            self.store
+                .record_carrier_exchange(self.repo, Carrier::Git, error.as_deref())?;
+            self.record_retry(|backoffs| &backoffs.publication, error.as_deref());
+            result?;
         }
-        result
+        gap.map_or(Ok(()), Err)
+    }
+
+    fn record_retry(&self, direction: impl FnOnce(&Backoffs) -> &Backoff, error: Option<&str>) {
+        match self.retry {
+            Some(retry) => direction(retry.backoffs).record(self.repo, retry.now, error),
+            None if error.is_none() => {
+                direction(&BACKOFFS).record(self.repo, SystemTime::now(), None)
+            }
+            None => {}
+        }
     }
 
     /// Apply fetched refs, allowing publication after a missed or rejected ref.
@@ -1205,7 +1271,7 @@ mod tests {
     use super::{exchange, remote, send};
     use crate::ops::plan_carriers::{first_read_at, UNOWNED_POLL_INTERVAL};
     use loopflow_model::durable::RepositoryId;
-    use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken};
+    use loopflow_storage::sqlite::plan_carriers::Carrier;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::work::task::{NewTask, TaskUpdate};
     use loopflow_test_support::TestRepo;
@@ -1401,6 +1467,7 @@ mod tests {
             mini.store
                 .list_memory(&mini.repo, &owner, false, false)
                 .unwrap()
+                .notes
                 .entries[0]
                 .id,
             note
@@ -1428,6 +1495,7 @@ mod tests {
             .store
             .list_memory(&mini.repo, &owner, false, false)
             .unwrap()
+            .notes
             .entries
             .is_empty());
         assert!(mini
@@ -1639,7 +1707,7 @@ mod tests {
             .unwrap();
         assert_eq!(held.peer, "origin");
         assert!(held.failing_since.is_some());
-        assert_eq!(held.error.as_deref(), Some(format!("{error:#}").as_str()));
+        assert_eq!(held.error(), Some(format!("{error:#}").as_str()));
         assert_eq!(laptop.unsent(), 1);
 
         std::fs::rename(&away, origin.bare_path()).unwrap();
@@ -1649,7 +1717,7 @@ mod tests {
             .plan_carrier(&laptop.repo, Carrier::Git)
             .unwrap()
             .unwrap();
-        assert_eq!((held.error, held.failing_since), (None, None));
+        assert_eq!((held.error(), held.failing_since), (None, None));
         assert_eq!(laptop.unsent(), 0);
         mini.exchange();
         assert_eq!(mini.title(&task).as_deref(), Some("made offline"));
@@ -1731,7 +1799,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
             // The remote itself worked.
-            assert_eq!((held.error, held.failing_since), (None, None));
+            assert_eq!((held.error(), held.failing_since), (None, None));
             held.not_taken
         };
         // The laptop's Wave, its Project and its Task, on the line and as
@@ -1801,7 +1869,7 @@ mod tests {
             .store
             .work_context(&mini.repo, &MemoryOwner::Repository, None)
             .unwrap();
-        assert!(context.inbound_failed);
+        assert!(context.incoming.failed);
     }
 
     #[test]
@@ -1961,57 +2029,118 @@ mod tests {
 
         // Success clears the backoff.
         let t2 = t1 + Duration::from_secs(240);
-        super::exchange_unowned_at(&repo.store, t2, &backoffs, |_| {
+        super::exchange_unowned_at(&repo.store, t2, &backoffs, |turn| {
             attempts += 1;
-            Ok(())
+            turn.fetch_and_exchange()
         })
         .unwrap();
         assert_eq!(attempts, 3);
-        assert!(backoffs.0.lock().unwrap().is_empty());
+        assert!(backoffs.incoming.0.lock().unwrap().is_empty());
     }
 
     #[test]
-    fn background_backoff_ends_when_another_process_exchanges_or_a_record_is_not_taken() {
-        use std::time::{Duration, SystemTime};
-        let (_root, _origin, _sender, repo) = machines();
-        repo.task("Work");
-        let (store, path) = (&repo.store, repo.repo.as_str());
-        store.select_carrier(path, Carrier::Git, "origin").unwrap();
-        let backoffs = super::Backoffs::default();
-        let t0 = SystemTime::now();
-        let mut attempts = 0usize;
-        let mut fail = |_: &super::GitTurn<'_>| {
-            attempts += 1;
-            store
-                .record_carrier_exchange(path, Carrier::Git, Some("offline"))
-                .unwrap();
-            anyhow::bail!("offline")
-        };
-        super::exchange_unowned_at(store, t0, &backoffs, &mut fail).unwrap();
-        super::exchange_unowned_at(store, t0 + Duration::from_secs(30), &backoffs, &mut fail)
-            .unwrap();
-        assert_eq!(attempts, 1, "a recorded failure backs off");
+    fn a_refused_push_waits_to_retry_while_the_next_minute_applies_new_notes() {
+        use std::os::unix::fs::PermissionsExt;
 
-        // `lf task sync` in another process exchanged and recorded success.
-        store
-            .record_carrier_exchange(path, Carrier::Git, None)
-            .unwrap();
-        let mut retried = 0usize;
-        let mut not_taken = |_: &super::GitTurn<'_>| {
-            retried += 1;
-            Err(NotTaken {
-                count: 1,
-                reason: "a Wave of that name exists here".into(),
-            }
-            .into())
+        use loopflow_model::durable::MemoryOwner;
+        use loopflow_storage::work::edit::MemoryText;
+
+        let (_root, origin, sender, mini) = machines();
+        let owner = MemoryOwner::Repository;
+        let save = |machine: &Machine, body: &str| {
+            crate::repository::location::ensure_repository(&machine.store, &machine.repo).unwrap();
+            machine
+                .store
+                .add_memory(
+                    &machine.repo,
+                    &owner,
+                    MemoryText {
+                        title: None,
+                        body: body.into(),
+                    },
+                    "test",
+                )
+                .unwrap()
         };
-        let t1 = t0 + Duration::from_secs(60);
-        super::exchange_unowned_at(store, t1, &backoffs, &mut not_taken).unwrap();
-        super::exchange_unowned_at(store, t1 + UNOWNED_POLL_INTERVAL, &backoffs, &mut not_taken)
-            .unwrap();
+        let local = save(&mini, "The mini's local note");
+        let first = save(&sender, "The first shared note");
+        sender.exchange();
+
+        // Refuse just the mini's plan ref so the sender can still publish.
+        let hooks = origin.bare_path().join("hooks");
+        let hook = hooks.join("pre-receive");
+        let machine = crate::store::machines::local_machine(&mini.store).unwrap();
+        std::fs::write(
+            &hook,
+            format!(
+                r#"#!/bin/sh
+while read -r old new ref; do
+    if [ "$ref" = "refs/loopflow/plan/{}" ]; then
+        echo push >> "$(dirname "$0")/mini-pushes"
+        exit 1
+    fi
+done
+"#,
+                machine.id
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let pushes = || std::fs::read_to_string(hooks.join("mini-pushes")).unwrap();
+        let reading = || {
+            mini.store
+                .list_memory(&mini.repo, &owner, false, false)
+                .unwrap()
+        };
+        let status = || {
+            mini.store
+                .plan_carrier(&mini.repo, Carrier::Git)
+                .unwrap()
+                .unwrap()
+        };
+        let poll = |now| {
+            super::exchange_unowned_at(&mini.store, now, &super::BACKOFFS, |turn| {
+                turn.fetch_and_exchange()
+            })
+            .unwrap()
+        };
+
+        let t0 = std::time::SystemTime::now();
+        poll(t0);
+        assert_eq!(pushes(), "push\n");
+        assert_eq!(mini.unsent(), 2);
+        let rejected = status().error().unwrap().to_owned();
+        assert!(rejected.contains("failed to push"), "{rejected}");
+        let received = reading();
+        assert!(received.notes.entries.iter().any(|note| note.id == first));
+        assert_eq!(received.incoming.notices().count(), 0);
+
+        let next = save(&sender, "The next shared note");
+        sender.exchange();
+        poll(t0 + UNOWNED_POLL_INTERVAL - std::time::Duration::from_secs(1));
+        assert!(!reading().notes.entries.iter().any(|note| note.id == next));
+
+        poll(t0 + UNOWNED_POLL_INTERVAL);
+        let received = reading();
+        assert!(received.notes.entries.iter().any(|note| note.id == next));
+        assert_eq!(received.incoming.notices().count(), 0);
+        assert_eq!(pushes(), "push\n");
+        assert_eq!(mini.unsent(), 3);
+        assert_eq!(status().error(), Some(rejected.as_str()));
+
+        // The explicit sync uses the same store before the retry is due.
+        std::fs::remove_file(hook).unwrap();
+        exchange(&mini.store, &mini.repo, None).unwrap();
+        assert_eq!(mini.unsent(), 0);
+        assert!(status().error().is_none());
+        sender.exchange();
         assert_eq!(
-            retried, 2,
-            "a read with records not taken is no carrier failure"
+            sender
+                .store
+                .show_memory(&sender.repo, local.as_str())
+                .unwrap()
+                .body,
+            "The mini's local note"
         );
     }
 
@@ -2203,7 +2332,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!held.has_read());
-        assert!(held.error.is_some());
+        assert!(held.error().is_some());
         assert_eq!(mini.store.last_scope_attempt(&scope).unwrap(), Some(1_000));
 
         // 1 s later: skipped without touching Git.

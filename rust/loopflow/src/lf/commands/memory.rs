@@ -103,6 +103,8 @@ pub(crate) struct MemoryReading {
     pub(crate) notes: MemoryList,
     /// Names of the Wave and Task owners in this list, keyed by ID.
     owners: BTreeMap<String, String>,
+    /// Notices about the repository's incoming plan checks.
+    incoming_notices: Vec<&'static str>,
     /// The repository's Git and hub delivery status, if a store exists.
     plan: Option<super::tracker::PlanCarriers>,
     /// Why the carrier status could not be read while the notes are available.
@@ -129,14 +131,16 @@ async fn list(
         return Ok(MemoryReading {
             notes: MemoryList::empty(),
             owners,
+            incoming_notices: Vec::new(),
             plan: None,
             plan_error: None,
         });
     };
     let owner = args.target.resolve(&store, directory, repo).await?;
-    let notes = store
+    let reading = store
         .sqlite
         .list_memory(repo, &owner, args.local, args.retired)?;
+    let notes = reading.notes;
     for entry in &notes.entries {
         let id = match &entry.owner {
             MemoryOwner::Repository => continue,
@@ -154,6 +158,7 @@ async fn list(
     Ok(MemoryReading {
         notes,
         owners,
+        incoming_notices: reading.incoming.notices().collect(),
         plan,
         plan_error,
     })
@@ -457,6 +462,9 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
             }
             if let Some(error) = &reading.plan_error {
                 eprintln!("Repository plan status unavailable. {error}");
+            }
+            for notice in reading.incoming_notices {
+                println!("{notice}");
             }
             return Ok(());
         }

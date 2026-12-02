@@ -112,7 +112,7 @@ where
     }
     let git_due = matches!(poll, Poll::Owned(_))
         && super::plan_git::remote(Path::new(repo)).is_some()
-        && !super::plan_git::is_backed_off(&store.sqlite, repo, now);
+        && !super::plan_git::incoming_is_backed_off(&store.sqlite, repo, now);
     if !has_hub && !git_due {
         return Ok(None);
     }
@@ -268,10 +268,8 @@ pub(crate) async fn look_first(store: &crate::store::Store, repo: &Path) {
 
 /// The carrier's own failure in `result`, for `lf repo tracker`. Records it
 /// brought that this Machine could not write are not one: the carrier worked.
-pub(super) fn carrier_error(result: &Result<()>) -> Option<String> {
-    result
-        .as_ref()
-        .err()
+pub(super) fn carrier_error(error: Option<&anyhow::Error>) -> Option<String> {
+    error
         .filter(|error| !error.is::<NotTaken>())
         .map(|error| format!("{error:#}"))
 }
@@ -322,7 +320,7 @@ pub async fn before_session_launch(directory: &Path) -> Option<LaunchExchangeNot
     let notice = if *check.git.borrow() == GitCheck::WaitingForTurn {
         Some(LaunchExchangeNotice::Pending)
     } else {
-        carrier_error(&result).map(|_| LaunchExchangeNotice::Failed)
+        carrier_error(result.as_ref().err()).map(|_| LaunchExchangeNotice::Failed)
     };
     went_on(&repo, result);
     notice
@@ -379,7 +377,7 @@ pub fn after_memory_read(directory: &Path) {
         return;
     };
     crate::runtime::handle().spawn(async move {
-        went_on(&repo, read_plan(&repo, ReadPlan::ServedMemory).await);
+        went_on(&repo, read_plan(&repo, ReadPlan::Memory).await);
     });
 }
 
@@ -387,7 +385,6 @@ pub fn after_memory_read(directory: &Path) {
 enum ReadPlan {
     First,
     Memory,
-    ServedMemory,
     Session(SessionCheck),
 }
 
@@ -441,25 +438,26 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
     }
     let (store, active) = {
         let repo = repo.to_owned();
-        let first = matches!(reading, ReadPlan::First);
+        let launching = reading.session().is_some();
         crate::journal::request::spawn_blocking(move || {
             let store = crate::store::open_sqlite(&path)?;
-            let active = first || store.has_active_plan(&repo)?;
+            let active = launching && store.has_active_plan(&repo)?;
             Ok::<_, anyhow::Error>((store, active))
         })
         .await??
     };
-    if !active || matches!(reading, ReadPlan::Session(_)) {
+    if !matches!(reading, ReadPlan::First) {
         let until = reading.deadline();
         let store = crate::store::Store { sqlite: store };
         let check = reading.session().cloned();
         let git = async {
+            let launch = check.clone();
             let git = on_thread(&store, repo, move |sqlite, repo| {
                 super::plan_git::poll_unowned(
                     sqlite,
                     repo,
                     until,
-                    reading.session().map(|check| (check, active)),
+                    launch.as_ref().map(|check| (check, active)),
                 )
             });
             match check {
@@ -475,10 +473,6 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
         };
         let (git, hub) = tokio::join!(git, hub);
         return git.and(hub);
-    }
-    if matches!(reading, ReadPlan::ServedMemory) {
-        after_repository_command(repo.to_owned(), false);
-        return Ok(());
     }
     first_read_at(
         &store,
@@ -571,8 +565,8 @@ where
     }
 
     let scope = format!("plan-first-read:{repo}");
-    let all_errored = (!has_git || git_row.as_ref().is_some_and(|held| held.error.is_some()))
-        && (!has_hub || hub_row.as_ref().is_some_and(|held| held.error.is_some()));
+    let all_errored = (!has_git || git_row.as_ref().is_some_and(|held| held.error().is_some()))
+        && (!has_hub || hub_row.as_ref().is_some_and(|held| held.error().is_some()));
     let mut stamped = false;
     if all_errored {
         match store.begin_scope_check(&scope, now, FIRST_READ_COOLDOWN_SECS)? {

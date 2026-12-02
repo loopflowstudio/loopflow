@@ -878,6 +878,7 @@ done
 
     let list = succeed(follower().args(["memory", "list", "--json"]));
     let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+    assert_eq!(list["incoming_notices"], serde_json::json!([]), "{list}");
     let git = &list["plan"]["git"];
     if hold_push {
         assert_eq!(git["unsent"], 0, "{git}");
@@ -888,6 +889,16 @@ done
             git["error"].as_str().unwrap().contains("failed to push"),
             "{git}"
         );
+        let text = succeed(follower().args(["memory", "list"]));
+        assert!(text.contains("failed to push"), "{text}");
+        assert!(!text.contains("Local notes may be stale."), "{text}");
+
+        fs::remove_file(hook).unwrap();
+        succeed(follower().args(["memory", "sync"]));
+        let list = succeed(follower().args(["memory", "list", "--json"]));
+        let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+        assert_eq!(list["plan"]["git"]["unsent"], 0, "{list}");
+        assert!(list["plan"]["git"]["error"].is_null(), "{list}");
     }
 }
 

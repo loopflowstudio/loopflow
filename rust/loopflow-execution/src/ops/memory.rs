@@ -70,5 +70,5 @@ pub fn for_context(cwd: &Path, task: Option<&str>, wave: Option<&str>) -> Result
     } else {
         MemoryOwner::Repository
     };
-    Ok(store.sqlite.list_memory(&repo, &owner, false, false)?)
+    Ok(store.sqlite.list_memory(&repo, &owner, false, false)?.notes)
 }

@@ -71,7 +71,9 @@ pub struct PlanCarrier {
     pub seen_seq: Option<i64>,
     /// Unix milliseconds when the last inbound Git check settled, including a failure.
     pub inbound_checked_at: Option<i64>,
-    pub error: Option<String>,
+    pub inbound_error: Option<String>,
+    /// Git publication or the hub exchange.
+    pub exchange_error: Option<String>,
     /// When the carrier stopped working, while it still doesn't.
     pub failing_since: Option<i64>,
     /// What its last read brought that could not be written here; `None`
@@ -80,9 +82,53 @@ pub struct PlanCarrier {
 }
 
 impl PlanCarrier {
+    pub fn error(&self) -> Option<&str> {
+        self.exchange_error
+            .as_deref()
+            .or(self.inbound_error.as_deref())
+    }
+
     /// Whether this Machine has read this carrier's peer at least once.
     pub fn has_read(&self) -> bool {
         self.seen_seq.is_some()
+    }
+}
+
+/// What the repository's recorded incoming checks say about its local notes.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct IncomingPlan {
+    pub failed: bool,
+    pub incomplete: bool,
+    pub unchecked: bool,
+}
+
+impl IncomingPlan {
+    pub(super) fn read(conn: &Connection, repo: &str) -> StoreResult<Self> {
+        Ok(conn
+            .prepare_cached(
+                "SELECT COALESCE(MAX(CASE carrier WHEN 'git' THEN inbound_error IS NOT NULL
+                                           ELSE error IS NOT NULL END),0),
+                    COALESCE(MAX(not_taken IS NOT NULL),0),
+                    COALESCE(MAX(CASE carrier WHEN 'git' THEN inbound_checked_at IS NULL
+                                           ELSE seen_seq IS NULL AND error IS NULL
+                                                AND not_taken IS NULL END),0)
+             FROM plan_carriers WHERE repo=?1",
+            )?
+            .query_row([repo], |row| {
+                Ok(Self {
+                    failed: row.get(0)?,
+                    incomplete: row.get(1)?,
+                    unchecked: row.get(2)?,
+                })
+            })?)
+    }
+
+    pub fn notices(&self) -> impl Iterator<Item = &'static str> {
+        [
+            self.failed.then_some("Repository-wide: the last incoming plan check failed. Local notes may be stale."),
+            self.unchecked.then_some("Repository-wide: an incoming plan check has yet to finish. Local notes may be stale."),
+            self.incomplete.then_some("Some shared plan records are waiting to be applied on this Machine. Local notes may be incomplete."),
+        ].into_iter().flatten()
     }
 }
 
@@ -192,7 +238,7 @@ fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Op
     Ok(conn
         .query_row(
             "SELECT peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope,
-                    inbound_checked_at
+                    inbound_checked_at,inbound_error
              FROM plan_carriers
              WHERE repo=?1 AND carrier=?2",
             params![repo, carrier.as_str()],
@@ -206,7 +252,8 @@ fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Op
                     sent_seq: row.get(1)?,
                     seen_seq: row.get(2)?,
                     inbound_checked_at: row.get(8)?,
-                    error: row.get(3)?,
+                    inbound_error: row.get(9)?,
+                    exchange_error: row.get(3)?,
                     failing_since: row.get(4)?,
                     not_taken: row.get::<_, Option<i64>>(5)?.zip(row.get(6)?).map(
                         |(count, reason)| NotTaken {
@@ -327,7 +374,7 @@ impl SqliteStore {
             "INSERT INTO plan_carriers(repo,carrier,peer,sent_seq,scope) VALUES(?1,?2,?3,0,?4)
              ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,
                 sent_seq=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,
-                not_taken_reason=NULL,inbound_checked_at=NULL,inbound_failed=0",
+                not_taken_reason=NULL,inbound_checked_at=NULL,inbound_error=NULL",
             params![repo, carrier.as_str(), peer, scope.as_str()],
         )?;
         if carrier == Carrier::Git {
@@ -405,7 +452,7 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// The carrier worked (`None`) or did not, and why.
+    /// The hub exchange or Git publication worked (`None`) or did not, and why.
     pub fn record_carrier_exchange(
         &self,
         repo: &str,
@@ -415,7 +462,8 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
             "UPDATE plan_carriers SET error=?3,
-                failing_since=CASE WHEN ?3 IS NOT NULL THEN COALESCE(failing_since,?4) END
+                failing_since=CASE WHEN ?3 IS NOT NULL OR inbound_error IS NOT NULL
+                                   THEN COALESCE(failing_since,?4) END
              WHERE repo=?1 AND carrier=?2",
             params![repo, carrier.as_str(), error, now_unix()],
         )?;
@@ -434,12 +482,14 @@ impl SqliteStore {
     }
 
     /// Record the incoming outcome before publishing anything from this turn.
-    pub fn settle_git_check(&self, repo: &str, failed: bool, at: i64) -> StoreResult<()> {
+    pub fn settle_git_check(&self, repo: &str, error: Option<&str>, at: i64) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE plan_carriers SET inbound_checked_at=?2,inbound_failed=?3
+            "UPDATE plan_carriers SET inbound_checked_at=?2,inbound_error=?3,
+                failing_since=CASE WHEN ?3 IS NOT NULL OR error IS NOT NULL
+                                   THEN COALESCE(failing_since,?4) END
              WHERE repo=?1 AND carrier='git'",
-            params![repo, at, failed],
+            params![repo, at, error, now_unix()],
         )?;
         Ok(())
     }

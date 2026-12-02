@@ -170,7 +170,9 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
     store
         .select_carrier(repo_key, Carrier::Git, "origin")
         .unwrap();
-    store.settle_git_check(repo_key, true, 1).unwrap();
+    store
+        .settle_git_check(repo_key, Some("could not read peer ref"), 1)
+        .unwrap();
     let connection = rusqlite::Connection::open(&db_path).unwrap();
     connection.execute(
         "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
@@ -193,7 +195,6 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
     assert!(local.contains("LOCAL_SAVED_MEMORY"), "{local}");
     assert!(!local.contains("WAITING_NOTE"), "{local}");
 
-    store.settle_git_check(repo_key, false, 2).unwrap();
     store
         .record_not_taken(
             repo_key,
@@ -204,9 +205,17 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
             }],
         )
         .unwrap();
-    store
-        .record_carrier_exchange(repo_key, Carrier::Git, None)
-        .unwrap();
+    store.begin_git_check(repo_key).unwrap();
+    let interrupted = hook(&repo_path, home.path(), "compact");
+    for notice in [
+        "check failed",
+        "has yet to finish",
+        "Local notes may be incomplete.",
+    ] {
+        assert!(interrupted.contains(notice), "{interrupted}");
+    }
+
+    store.settle_git_check(repo_key, None, 2).unwrap();
     let partial = hook(&repo_path, home.path(), "start");
     assert!(
         partial.contains("Local notes may be incomplete."),
@@ -215,11 +224,41 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
     assert!(!partial.contains("Local notes may be stale."), "{partial}");
     assert!(partial.contains("LOCAL_SAVED_MEMORY"), "{partial}");
     store.record_not_taken(repo_key, Carrier::Git, &[]).unwrap();
-    let complete = hook(&repo_path, home.path(), "compact");
+    store.select_carrier(repo_key, Carrier::Hub, "hub").unwrap();
+    store
+        .record_carrier_exchange(repo_key, Carrier::Hub, Some("hub send failed"))
+        .unwrap();
+    let hub_offline = hook(&repo_path, home.path(), "compact");
     assert!(
-        !complete.contains("Local notes may be incomplete."),
-        "{complete}"
+        hub_offline.contains("Local notes may be stale."),
+        "{hub_offline}"
     );
+    store
+        .record_carrier_exchange(repo_key, Carrier::Hub, None)
+        .unwrap();
+    store
+        .record_not_taken(
+            repo_key,
+            Carrier::Hub,
+            &[Skipped {
+                id: "hub-wave".into(),
+                reason: "Wave address is already in use".into(),
+            }],
+        )
+        .unwrap();
+    let hub_partial = hook(&repo_path, home.path(), "compact");
+    assert!(
+        hub_partial.contains("Local notes may be incomplete."),
+        "{hub_partial}"
+    );
+    assert!(
+        !hub_partial.contains("Local notes may be stale."),
+        "{hub_partial}"
+    );
+    store.record_not_taken(repo_key, Carrier::Hub, &[]).unwrap();
+    store.plan_read(repo_key, Carrier::Hub).unwrap();
+    let complete = hook(&repo_path, home.path(), "compact");
+    assert!(!complete.contains("Local notes may be"), "{complete}");
 }
 
 #[test]

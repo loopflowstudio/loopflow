@@ -507,17 +507,13 @@ fn scopes(filter: &str) -> String {
         AND NOT EXISTS(SELECT 1 FROM steers newer WHERE newer.source=p.source AND newer.seq>p.seq)
         -- A Task update (`update:<writer Session or ->:<key>`) is for the
         -- Task's interactive conversations, never the Session that caused it.
-        AND (p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%'
+        AND ({SHARED_SOURCE}
          OR ((SELECT interactive FROM agent_sessions WHERE id=?1)
              AND p.source NOT LIKE 'update:'||?1||':%'))
-        -- A shared steer saved before this Session started and already read
-        -- by another Session of its kind was read there; a later Session
-        -- starts past it. A Task conversation's reading leaves the next
-        -- worker its own copy, and a worker's leaves the conversation one.
+        -- A steer saved before this Session started and already read by
+        -- another Session of its kind was read there (`read_by_kind!`).
         AND (p.session_id=?1 OR p.created_at>=(SELECT created_at FROM agent_sessions WHERE id=?1)
-         OR NOT EXISTS(SELECT 1 FROM steer_delivered d JOIN agent_sessions o ON o.id=d.session_id
-            WHERE d.steer_id=p.id AND d.session_id!=?1 AND d.delivered_at IS NOT NULL
-            AND o.interactive=(SELECT interactive FROM agent_sessions WHERE id=?1)))
+         OR NOT {READ_BY_ITS_KIND})
         )",
         super::task_work::counts_for_task("s"))
 }
@@ -557,6 +553,36 @@ macro_rules! task_conversation {
     AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))"
     };
 }
+/// The steer is shared: not a Task update or notice, which only the Task's
+/// interactive conversations read.
+macro_rules! shared_source {
+    () => {
+        "(p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%')"
+    };
+}
+/// A Session whose `interactive` is `$kind` has read the steer. A later
+/// Session of that kind starts past it (`scopes`): a Task conversation's
+/// reading leaves the next worker its own copy, and a worker's leaves the
+/// conversation one.
+macro_rules! read_by_kind {
+    ($kind:literal $(, $and:literal)?) => {
+        concat!(
+            "EXISTS(SELECT 1 FROM steer_delivered d JOIN agent_sessions o ON o.id=d.session_id
+            WHERE d.steer_id=p.id AND d.delivered_at IS NOT NULL AND o.interactive=",
+            $kind,
+            $(" AND ", $and,)?
+            ")"
+        )
+    };
+}
+const SHARED_SOURCE: &str = shared_source!();
+/// Another Session of `?1`'s kind has read the steer.
+const READ_BY_ITS_KIND: &str = read_by_kind!(
+    "(SELECT interactive FROM agent_sessions WHERE id=?1)",
+    "d.session_id!=?1"
+);
+/// A worker has read the steer, so the Task's next worker starts past it.
+const READ_BY_A_WORKER: &str = read_by_kind!("0");
 const ADDRESSES_SESSION: &str = addresses_session!();
 const TASK_CONVERSATION: &str = task_conversation!();
 const NAMES_SESSION: &str = concat!("(", addresses_session!(), " OR ", task_conversation!(), ")");
@@ -732,15 +758,12 @@ impl SqliteStore {
                 readers.push(reader);
             }
         }
-        // A Task steer no worker has read waits for the Task's next worker
-        // (`scopes`), unless its Graph has ended.
+        // A Task steer no worker has read waits for the Task's next worker,
+        // by the copy rule `scopes` applies, unless its Graph has ended.
         let task = read
             .prepare_cached(&format!(
-                "SELECT t.id, {}, CASE WHEN p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%'
-                   AND g.step!='end'
-                   AND NOT EXISTS(SELECT 1 FROM steer_delivered d
-                     JOIN agent_sessions o ON o.id=d.session_id
-                     WHERE d.steer_id=p.id AND d.delivered_at IS NOT NULL AND o.interactive=0)
+                "SELECT t.id, {}, CASE WHEN {SHARED_SOURCE} AND g.step!='end'
+                   AND NOT {READ_BY_A_WORKER}
                    THEN json_extract(g.graph,'$.name') END
                  FROM steers p JOIN tasks t ON t.id=p.task_id
                  LEFT JOIN task_graphs g ON g.task_id=t.id

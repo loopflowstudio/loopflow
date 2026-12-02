@@ -90,7 +90,7 @@ impl SteerDelivery {
 
 /// Who reads a Task steer that no running step reads, by the Task's state.
 /// `None` when the readers already say it.
-fn unread(task: &SteerTask, no_readers: bool) -> Option<String> {
+fn next_reader(task: &SteerTask, no_readers: bool) -> Option<String> {
     let issue = &task.identifier;
     if task.state.is_terminal() {
         return no_readers.then(|| format!("{issue} is finished"));
@@ -136,7 +136,7 @@ impl SteerDeliveryContext<'_> {
             .iter()
             .any(|(role, ..)| matches!(role, Role::RunningStep(_)));
         let mut clauses: Vec<String> = match &task {
-            Some(task) if !step_running => unread(task, total == 0),
+            Some(task) if !step_running => next_reader(task, total == 0),
             Some(_) => None,
             None => (total == 0)
                 .then(|| "the next matching Session will read it when it runs".to_owned()),

@@ -147,9 +147,10 @@ with two extra unlabeled Task chats it still names both and counts
 `the code Graph's next step reads it when it starts`. Break the ordering, label or
 clause in your head: each fails.
 
-Run: `cargo test -p loopflow-storage --lib steers_tests::` and
-`cargo test -p loopflow-execution --lib transport::registry_tests::` (with
-`LF_*` unset, `< /dev/null`).
+Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
+`cargo test -p loopflow-execution --lib engine::steer::tests::` (with
+`LF_*` unset, `< /dev/null`; the module paths `steers_tests::` and
+`transport::registry_tests::` match nothing).
 
 ## Affected surfaces
 
@@ -186,26 +187,9 @@ Run: `cargo test -p loopflow-storage --lib steers_tests::` and
    labels/order/summary, tests.
 2. Done (0ed2de1cc1): state-aware clause with one owner, Graph wording,
    macro rename, docs.
-3. Next: one statement of the copy rule. No visible change.
-   - `rust/loopflow-storage/src/sqlite/steers.rs`: the rule "a later Session
-     starts past a shared steer a Session of its kind already read" is
-     written twice — in `scopes()` (~:510-519, kind from `?1`'s
-     `interactive`) and in the `next_graph` `CASE` in `steer_recipients`
-     (~:739-743, `interactive=0` hard-coded, plus its own
-     `NOT LIKE 'update:%' AND NOT LIKE 'notice:%'`). Add two `macro_rules!`
-     fragments beside `addresses_session!`/`task_conversation!`: one for a
-     shared source (not `update:`/`notice:`), one `read_by_kind!(<kind expr>)`
-     for the `EXISTS(steer_delivered JOIN agent_sessions … o.interactive=…)`
-     test (the `d.session_id!=?1` exclusion stays at the `scopes()` call
-     site). Use both in both places. **Made for review** (concept review Q1,
-     took (a)); passed over: evaluating `scopes()` for a hypothetical worker
-     (no Session ID to bind) and a comment (doesn't fail when the rule moves).
-   - `rust/loopflow-execution/src/engine/steer.rs:93`: rename `unread` to
-     `next_reader` (clashes with storage's `unread()` SQL builder).
-   - Check: `cargo test -p loopflow-storage --lib steers_tests::` and
-     `cargo test -p loopflow-execution --lib transport::registry_tests::`.
-     Expect no assertion changes. What it teaches: nothing new about
-     behavior; it closes the last in-scope review finding.
+3. Done: copy rule stated once (`shared_source!`, `read_by_kind!` in
+   `steers.rs`, used by `scopes()` and `next_graph`); `unread` →
+   `next_reader`. No assertion changed.
 
 ## Deferred findings
 

@@ -1,0 +1,17 @@
+at: a4ff14eabe01dfb793f97200004c1df9ae91c92f
+first:
+  - path: scripts/testing.md
+    why: Worktree seeding and the target shown in status
+  - path: scripts/build_cache.py
+    why: Discover targets, seed them and read the receipt
+  - path: scripts/benchmarks/crate-rebuild/README.md
+    why: Run the co-change report in a nested workspace
+  - path: scripts/benchmarks/crate-rebuild/cochange.py
+    why: Measure Rust changes against each landing's first parent
+  - path: python/tests/test_build_cache.py
+    why: Check hook, status and Cargo reuse together
+  - path: python/tests/test_crate_test_loop.py
+    why: Check the report on a merge-commit history
+hide:
+  - path: scratch/concept-review.html
+    why: Generated from the concept review source

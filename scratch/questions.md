@@ -4,6 +4,5 @@
    Task stop at "cold start on Linux observed, reflink arm not run" (taken,
    reversible), or should a second Linux box be found so both arms are
    observed? No Linux Machine in use is known to have such a volume.
-2. `cochange.py` now counts every first-parent landing touching Rust, not
-   only `(#NNN)` titles (taken; Loopflow's numbers unchanged). Alternative:
-   keep the filter and Manabot's receipt covers 2 of 80 commits.
+2. Count first-parent landings by the Rust files they touch (taken). Manabot
+   counted 44 with this rule and 2 with the PR-title filter at `08818c02`.

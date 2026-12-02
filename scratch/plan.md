@@ -192,7 +192,7 @@ Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
    `unread` → `next_reader`. No assertion changed.
 4. Done (21c68ff682): only a live worker step suppresses the next-step
    clause; test `an_interactive_running_step_still_names_the_graphs_next_step`.
-5. Done: any live headless member (Graph step or batch) suppresses the
+5. Done (0ba95a4a28): any live headless member (Graph step or batch) suppresses the
    next-step clause; test `a_live_batch_outside_the_graph_takes_the_next_steps_copy`.
    Passed over labeling non-Graph workers; the title already names them.
 

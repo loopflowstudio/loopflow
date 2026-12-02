@@ -280,9 +280,10 @@ transport. While this Machine owns open Tasks, the server and running Graph
 steps share one background attempt per
 repository every 30 s. The hub and Git run concurrently, each with a five-second
 deadline. The server fetches Git refs every minute for repositories with active
-Work or unsent Git records and no local claims. When the periodic selector
-skips a repository, a Memory read can run the same bounded poll. With an
-existing store, CLI and served reads share Git's `inbound_attempted_at` in
+Work or unsent Git records and no local claims. Each repository gets its own
+five seconds for the lock and transport. A Memory read can run the same bounded
+poll even when the periodic selector skips its checkout. With an existing store,
+CLI and served reads share each carrier's `inbound_attempted_at` in
 `plan_carriers`. The current peer and carried scope select that row for
 scheduling and status. Git fingerprints its selected remote name and
 effective fetch and push URLs. A changed peer or scope resets the row
@@ -312,8 +313,10 @@ every time; the wait applies only while every eligible carrier's row records an
 error, so a hub that is still off does not hold back a Git remote that came
 back. `lf task status <id>`, `lf task detail <id>` and `lf task show <id>` ask
 the plan when the Task is not in the store. A served read answers from the
-store and exchanges separately. Memory subscriptions start an exchange on
-open and get the resulting changes from the store. A provider exit reads the
+store and exchanges separately. Served and stdio Memory subscriptions keep one
+poll per open repository in their process. The poll starts an exchange on open,
+checks Git and the hub again each minute, and ends when the last watch closes.
+Subscriptions get the resulting changes from the store. A provider exit reads the
 hub only. Every exchange a command waits on without
 asking for it (a save, a claim, a first read, a read of the hub) is stopped at
 five seconds: Git is killed and the hub's answer is waited for until then, and

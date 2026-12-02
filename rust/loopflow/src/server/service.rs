@@ -5036,11 +5036,12 @@ mod tests {
     }
 
     #[test]
-    fn a_memory_watch_discovers_the_first_note_after_an_empty_sync() {
+    fn an_open_memory_watch_discovers_the_first_note_on_the_next_check() {
         with_empty_home(async {
             use crate::lf::commands::memory::{ListArgs, Target};
             use loopflow_execution::ops::plan_git;
             use loopflow_model::durable::MemoryOwner;
+            use loopflow_storage::sqlite::plan_carriers::Carrier;
             use loopflow_storage::work::edit::MemoryText;
 
             let primary = loopflow_test_support::TestRepo::new();
@@ -5072,22 +5073,10 @@ mod tests {
             let path = primary.path().canonicalize().unwrap();
             let path = path.to_str().unwrap();
             loopflow_execution::repository::location::ensure_repository(&sender, path).unwrap();
-            let note = sender
-                .add_memory(
-                    path,
-                    &MemoryOwner::Repository,
-                    MemoryText {
-                        title: None,
-                        body: "The repository's first note.".into(),
-                    },
-                    "test",
-                )
-                .unwrap();
-            plan_git::exchange(&sender, path, None).unwrap();
 
             let mut watch = Client::connect();
             watch.hello(REVISION, REVISION).await;
-            let mut frame = subscribe(
+            let initial = subscribe(
                 &mut watch,
                 "notes",
                 Read::MemoryList {
@@ -5100,19 +5089,53 @@ mod tests {
                 },
             )
             .await;
-            while frame["body"]["plan"]["git"]["error"].is_null() {
-                frame = reading(&mut watch, "notes").await;
-            }
+            assert_eq!(initial["body"]["entries"], serde_json::json!([]));
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    if store
+                        .plan_carrier(repo, Carrier::Git)
+                        .unwrap()
+                        .is_some_and(|held| {
+                            held.inbound_attempted_at.is_some() && held.inbound_checked_at.is_some()
+                        })
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .unwrap();
+            assert!(!store.has_active_plan(repo).unwrap());
+
+            let note = sender
+                .add_memory(
+                    path,
+                    &MemoryOwner::Repository,
+                    MemoryText {
+                        title: None,
+                        body: "The repository's first note.".into(),
+                    },
+                    "test",
+                )
+                .unwrap();
+            plan_git::exchange(&sender, path, None).unwrap();
+            let frame = tokio::time::timeout(Duration::from_secs(75), async {
+                loop {
+                    let message = watch.receive().await.unwrap();
+                    if let ServerMessage::Reading { frame, .. } = message {
+                        if !frame["body"]["plan"]["git"]["error"].is_null() {
+                            break frame;
+                        }
+                    }
+                }
+            })
+            .await
+            .expect("an open watch checks again on the next minute");
             assert_eq!(frame["body"]["entries"][0]["id"], note.as_str());
             assert_eq!(frame["body"]["plan"]["git"]["unsent"], 1, "{frame}");
             assert_eq!(frame["body"]["incoming_notices"], serde_json::json!([]));
             assert!(store.has_active_plan(repo).unwrap());
-            assert!(store
-                .plan_carrier(repo, loopflow_storage::sqlite::plan_carriers::Carrier::Git)
-                .unwrap()
-                .unwrap()
-                .inbound_attempted_at
-                .is_some());
         });
     }
 

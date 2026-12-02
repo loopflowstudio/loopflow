@@ -813,8 +813,9 @@ non-ancestor returns an error.
 
 Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
 the same notes. Use `lf memory list --subscribe --json` to watch that list from
-a terminal or another client. The text and JSON lists show the repository's
-carrier status. The JSON reading also includes owner names by ID.
+a terminal or another client. While the list stays open, it checks Git and any
+configured hub each minute, even in an empty clone. The text and JSON lists show
+the repository's carrier status. The JSON reading also includes owner names by ID.
 [Loopflow Desktop](surfaces.md#loopflow-desktop)
 
 ### How memory travels

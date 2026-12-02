@@ -119,7 +119,7 @@ pub struct PlanCarrier {
     pub seen_seq: Option<i64>,
     /// Unix milliseconds when the last incoming check settled, including a failure.
     pub inbound_checked_at: Option<i64>,
-    /// Unix seconds when the last automatic Git check started.
+    /// Unix seconds when the last automatic check started.
     pub inbound_attempted_at: Option<i64>,
     pub inbound_error: Option<String>,
     /// The last outgoing publication failure.

@@ -12,7 +12,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Result};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::watch;
+use tokio::task::AbortHandle;
 
 use crate::context_block::LaunchExchangeNotice;
 use loopflow_model::durable::{RepositoryId, TaskId};
@@ -85,7 +86,7 @@ pub fn destinations(repo: &str, store: Option<&SqliteStore>) -> Destinations {
 /// same turn. Git runs whether or not the hub answered; the first failure is
 /// returned. With `until`, both are over by then.
 fn exchange(store: &SqliteStore, repo: &str, until: Option<Instant>) -> Result<()> {
-    let why = until.map_or(Why::Asked, Why::read);
+    let why = until.map_or(Why::Asked, Why::Read);
     let by_hub = super::plan_hub::exchange(store, repo, why);
     super::plan_git::exchange(store, repo, until).and(by_hub)
 }
@@ -107,39 +108,20 @@ pub(super) async fn poll_owned(
     repo: &str,
     window: i64,
 ) -> Result<Option<i64>> {
-    poll(store, repo, Poll::Owned(window), Instant::now() + WAIT).await
-}
-
-/// Give Git its own deadline so an offline hub cannot starve it. Skip missing
-/// checkouts and those without a carrier due to run.
-async fn poll(
-    store: &crate::store::Store,
-    repo: &str,
-    poll: Poll,
-    until: Instant,
-) -> Result<Option<i64>> {
-    poll_with(
+    let until = Instant::now() + WAIT;
+    poll_owned_with(
         store,
         repo,
-        poll,
+        window,
         SystemTime::now(),
         plan_hub::destination(&store.sqlite, resolved_scope(repo)?).unwrap_or_else(|error| {
             tracing::debug!(%repo, %error, "plan hub lookup failed");
             None
         }),
-        |hub, only_new| async move {
-            let (settled, read) = oneshot::channel();
-            let why = Why::Read {
-                until,
-                settled: matches!(poll, Poll::UnownedHub { launch: true }).then_some(settled),
-            };
-            let exchange = on_thread(store, repo, move |sqlite, repo| {
-                plan_hub::exchange_to(sqlite, repo, &hub, why, only_new)
-            });
-            tokio::select! {
-                Ok(()) = read => Ok(()),
-                result = exchange => result,
-            }
+        |hub, only_new| {
+            on_thread(store, repo, move |sqlite, repo| {
+                plan_hub::exchange_to(sqlite, repo, &hub, Why::Owned(until), only_new)
+            })
         },
         |git, now, only_new| {
             on_thread(store, repo, move |sqlite, repo| {
@@ -150,10 +132,10 @@ async fn poll(
     .await
 }
 
-async fn poll_with<FH, FG>(
+async fn poll_owned_with<FH, FG>(
     store: &crate::store::Store,
     repo: &str,
-    poll: Poll,
+    window: i64,
     now: SystemTime,
     hub: Option<HubDestination>,
     run_hub: impl FnOnce(HubDestination, bool) -> FH,
@@ -167,13 +149,10 @@ where
         return Ok(None);
     }
     let scope = resolved_scope(repo)?;
-    let git = match poll {
-        Poll::Owned(_) => plan_git::destination(Path::new(repo), scope).unwrap_or_else(|error| {
-            tracing::debug!(%repo, %error, "Git plan remote lookup failed");
-            None
-        }),
-        Poll::UnownedHub { .. } => None,
-    };
+    let git = plan_git::destination(Path::new(repo), scope).unwrap_or_else(|error| {
+        tracing::debug!(%repo, %error, "Git plan remote lookup failed");
+        None
+    });
     let git_held = git
         .as_ref()
         .map(|git| store.sqlite.current_carrier(repo, &git.state))
@@ -190,7 +169,10 @@ where
     let now_ts = unix_secs(now);
     let check = {
         let (sqlite, repo) = (store.sqlite.clone(), repo.to_owned());
-        crate::journal::request::spawn_blocking(move || poll.begin(&sqlite, &repo, now)).await??
+        crate::journal::request::spawn_blocking(move || {
+            sqlite.begin_scope_check(&format!("plan:{repo}"), now_ts, window)
+        })
+        .await??
     };
     let only_new = matches!(check, ScopeCheck::Recent { .. });
     let hub = async {
@@ -210,9 +192,6 @@ where
     let (hub, git) = tokio::join!(hub, git);
     for result in [hub, git] {
         if let Err(error) = result {
-            if matches!(poll, Poll::UnownedHub { .. }) && !error.is::<NotTaken>() {
-                return Err(error);
-            }
             tracing::debug!(%repo, error = %format!("{error:#}"), "plan exchange pending");
         }
     }
@@ -224,27 +203,6 @@ where
 
 /// Cadence for repositories without a local claim.
 pub const UNOWNED_POLL_INTERVAL: Duration = Duration::from_secs(60);
-
-#[derive(Debug, Clone, Copy)]
-pub(super) enum Poll {
-    Owned(i64),
-    UnownedHub { launch: bool },
-}
-
-impl Poll {
-    pub(super) fn begin(
-        self,
-        store: &SqliteStore,
-        repo: &str,
-        now: SystemTime,
-    ) -> Result<ScopeCheck> {
-        let (kind, window) = match self {
-            Self::Owned(window) => ("plan", window),
-            Self::UnownedHub { .. } => ("plan-unowned-hub", UNOWNED_POLL_INTERVAL.as_secs() as i64),
-        };
-        Ok(store.begin_scope_check(&format!("{kind}:{repo}"), unix_secs(now), window)?)
-    }
-}
 
 /// Exchange the repository's carried records with Git and the hub.
 pub async fn sync(store: &crate::store::Store, repo: &str) -> Result<()> {
@@ -273,7 +231,7 @@ pub(crate) async fn read(store: &crate::store::Store, repo: &str) -> Result<()> 
 
 async fn read_until(store: &crate::store::Store, repo: &str, until: Instant) -> Result<()> {
     on_thread(store, repo, move |store, repo| {
-        super::plan_hub::exchange(store, repo, Why::read(until))
+        super::plan_hub::exchange(store, repo, Why::Read(until))
     })
     .await
 }
@@ -374,25 +332,21 @@ pub async fn before_memory_read(repo: &str) -> bool {
     failed
 }
 
-/// Discover shared Work and memory before a Session, joining a Git check
-/// that is already running within the same budget.
+/// Discover shared Work and memory before a Session, joining incoming checks
+/// that are already running within the same budget.
 pub async fn before_session_launch(directory: &Path) -> Option<LaunchExchangeNotice> {
     let Ok(repo) = crate::repository::discover(directory).map(|r| r.to_string()) else {
         return None;
     };
     let until = Instant::now() + WAIT;
-    let check = SessionCheck {
-        until,
-        requested_at: unix_millis(SystemTime::now()),
-        git: watch::channel(GitCheck::Checking).0,
-    };
+    let check = SessionCheck::new(until);
     let result = tokio::time::timeout_at(
         until.into(),
         read_plan(&repo, ReadPlan::Session(check.clone())),
     )
     .await
     .unwrap_or_else(|_| Err(anyhow!("the incoming plan check did not finish in time")));
-    let notice = if *check.git.borrow() == GitCheck::WaitingForTurn {
+    let notice = if check.git.pending() || check.hub.pending() {
         Some(LaunchExchangeNotice::Pending)
     } else {
         carrier_error(result.as_ref().err()).map(|_| LaunchExchangeNotice::Failed)
@@ -402,41 +356,69 @@ pub async fn before_session_launch(directory: &Path) -> Option<LaunchExchangeNot
 }
 
 #[derive(Clone)]
-pub(super) struct SessionCheck {
+struct SessionCheck {
     until: Instant,
-    pub(super) requested_at: i64,
-    git: watch::Sender<GitCheck>,
+    git: IncomingCheck,
+    hub: IncomingCheck,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum GitCheck {
+impl SessionCheck {
+    fn new(until: Instant) -> Self {
+        let now = unix_millis(SystemTime::now());
+        Self {
+            until,
+            git: IncomingCheck::new(now),
+            hub: IncomingCheck::new(now),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct IncomingCheck {
+    pub(super) requested_at: i64,
+    status: watch::Sender<CheckStatus>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CheckStatus {
     Checking,
     WaitingForTurn,
     Settled,
 }
 
-impl SessionCheck {
+impl IncomingCheck {
+    pub(super) fn new(requested_at: i64) -> Self {
+        Self {
+            requested_at,
+            status: watch::channel(CheckStatus::Checking).0,
+        }
+    }
+
+    pub(super) fn pending(&self) -> bool {
+        *self.status.borrow() == CheckStatus::WaitingForTurn
+    }
+
     pub(super) fn wait_for_turn(&self, repository: &RepositoryId) {
-        if *self.git.borrow() != GitCheck::WaitingForTurn {
-            self.git.send_replace(GitCheck::WaitingForTurn);
+        if !self.pending() {
+            self.status.send_replace(CheckStatus::WaitingForTurn);
             tracing::debug!(%repository, "waiting for the current plan check");
         }
     }
 
     pub(super) fn check_started(&self) {
-        self.git.send_replace(GitCheck::Checking);
+        self.status.send_replace(CheckStatus::Checking);
     }
 
-    pub(super) fn git_settled(&self) {
-        self.git.send_replace(GitCheck::Settled);
+    pub(super) fn settled(&self) {
+        self.status.send_replace(CheckStatus::Settled);
     }
 
-    async fn wait_for_git(&self, git: impl Future<Output = Result<()>>) -> Result<()> {
-        let mut status = self.git.subscribe();
+    pub(super) async fn wait(&self, exchange: impl Future<Output = Result<()>>) -> Result<()> {
+        let mut status = self.status.subscribe();
         tokio::select! {
-            _ = status.wait_for(|status| *status == GitCheck::Settled) => Ok(()),
-            result = git => {
-                if *self.git.borrow() == GitCheck::Settled {
+            _ = status.wait_for(|status| *status == CheckStatus::Settled) => Ok(()),
+            result = exchange => {
+                if *self.status.borrow() == CheckStatus::Settled {
                     Ok(())
                 } else {
                     result
@@ -454,6 +436,72 @@ pub fn after_memory_read(directory: &Path) {
     crate::runtime::handle().spawn(async move {
         went_on(&repo, read_plan(&repo, ReadPlan::Memory).await);
     });
+}
+
+/// Keep checking a repository while any local Memory list watches it.
+#[derive(Debug)]
+pub struct MemoryWatch {
+    repo: String,
+}
+
+#[derive(Debug)]
+struct MemoryPoll {
+    watches: usize,
+    task: AbortHandle,
+    initial: watch::Receiver<()>,
+}
+
+static MEMORY_POLLS: Mutex<BTreeMap<String, MemoryPoll>> = Mutex::new(BTreeMap::new());
+
+impl MemoryWatch {
+    pub fn open(repo: String) -> Self {
+        let mut polls = MEMORY_POLLS
+            .lock()
+            .expect("Memory polls are never poisoned");
+        let poll = polls.entry(repo.clone()).or_insert_with(|| {
+            let (initial, checked) = watch::channel(());
+            let repo = repo.clone();
+            let task = crate::runtime::handle().spawn(async move {
+                went_on(&repo, read_plan(&repo, ReadPlan::Memory).await);
+                drop(initial);
+                loop {
+                    tokio::time::sleep(UNOWNED_POLL_INTERVAL).await;
+                    went_on(&repo, read_plan(&repo, ReadPlan::Memory).await);
+                }
+            });
+            MemoryPoll {
+                watches: 0,
+                task: task.abort_handle(),
+                initial: checked,
+            }
+        });
+        poll.watches += 1;
+        Self { repo }
+    }
+
+    /// Stdio has always caught up before printing its first reading.
+    pub async fn wait_for_initial_check(&self) {
+        let mut initial = MEMORY_POLLS
+            .lock()
+            .expect("Memory polls are never poisoned")[&self.repo]
+            .initial
+            .clone();
+        let _ = initial.changed().await;
+    }
+}
+
+impl Drop for MemoryWatch {
+    fn drop(&mut self) {
+        let mut polls = MEMORY_POLLS
+            .lock()
+            .expect("Memory polls are never poisoned");
+        let poll = polls.get_mut(&self.repo).expect("an open watch has a poll");
+        poll.watches -= 1;
+        if poll.watches == 0 {
+            poll.task.abort();
+            polls.remove(&self.repo);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -483,7 +531,7 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
     let path = crate::store::default_db_path();
     if !path.exists() {
         let repo = repo.to_owned();
-        let check = reading.session().cloned();
+        let check = reading.session().map(|check| check.git.clone());
         let git = crate::journal::request::spawn_blocking(move || {
             let Some(destination) =
                 plan_git::destination(Path::new(&repo), resolved_scope(&repo)?)?
@@ -507,31 +555,37 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
                 &destination,
                 seen,
                 reading.deadline(),
-                reading.session(),
+                reading.session().map(|check| &check.git),
             )
         });
         let git = async { git.await? };
         return match check {
-            Some(check) => check.wait_for_git(git).await,
+            Some(check) => check.wait(git).await,
             None => git.await,
         };
     }
-    let (store, active) = {
+    let (store, active, hub) = {
         let repo = repo.to_owned();
         let launching = reading.session().is_some();
+        let polling = !matches!(reading, ReadPlan::First);
         crate::journal::request::spawn_blocking(move || {
             let store = crate::store::open_sqlite(&path)?;
             let active = launching && store.has_active_plan(&repo)?;
-            Ok::<_, anyhow::Error>((store, active))
+            let hub = if polling {
+                resolved_scope(&repo).and_then(|scope| plan_hub::destination(&store, scope))
+            } else {
+                Ok(None)
+            };
+            Ok::<_, anyhow::Error>((store, active, hub))
         })
         .await??
     };
     if !matches!(reading, ReadPlan::First) {
         let until = reading.deadline();
         let store = crate::store::Store { sqlite: store };
-        let check = reading.session().cloned();
+        let check = reading.session();
         let git = async {
-            let launch = check.clone();
+            let launch = check.map(|check| check.git.clone());
             let git = on_thread(&store, repo, move |sqlite, repo| {
                 super::plan_git::poll_unowned(
                     sqlite,
@@ -541,22 +595,31 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
                 )
             });
             match check {
-                Some(check) => check.wait_for_git(git).await,
+                Some(check) => check.git.wait(git).await,
                 None => git.await,
             }
         };
-        // The active-plan selector covers the Git minute poll. The hub still
-        // needs its own check for Memory reads and launches in this checkout.
-        let hub = poll(
-            &store,
-            repo,
-            Poll::UnownedHub {
-                launch: reading.session().is_some(),
-            },
-            until,
-        );
+        let hub = async {
+            let Some(destination) = hub? else {
+                return Ok(());
+            };
+            let session = check.map(|check| check.hub.clone());
+            let hub = on_thread(&store, repo, move |sqlite, repo| {
+                plan_hub::exchange_to(
+                    sqlite,
+                    repo,
+                    &destination,
+                    Why::Poll { until, session },
+                    false,
+                )
+            });
+            match check {
+                Some(check) => check.hub.wait(hub).await,
+                None => hub.await,
+            }
+        };
         let (git, hub) = tokio::join!(git, hub);
-        return git.and(hub.map(drop));
+        return git.and(hub);
     }
     first_read_at(
         &store,
@@ -603,7 +666,7 @@ pub(super) async fn first_read_at(
             let (store, repo) = (store.clone(), repo.to_owned());
             async move {
                 crate::journal::request::spawn_blocking(move || {
-                    plan_hub::exchange_to(&store, &repo, &hub, Why::read(until), false)
+                    plan_hub::exchange_to(&store, &repo, &hub, Why::Read(until), false)
                 })
                 .await?
             }
@@ -798,7 +861,7 @@ fn exchange_after_command(repo: &str) -> Result<()> {
     };
     loop {
         // Preserve the hub-to-Git relay and give each transport its own budget.
-        let hub = plan_hub::exchange(&store, repo, Why::read(Instant::now() + WAIT));
+        let hub = plan_hub::exchange(&store, repo, Why::Read(Instant::now() + WAIT));
         let result = plan_git::exchange(&store, repo, Some(Instant::now() + WAIT)).and(hub);
         let mut turns = TURNS.lock().expect("plan turns are never poisoned");
         let turn = turns.entry(repo.to_owned()).or_default();
@@ -860,7 +923,7 @@ pub(super) fn lock(
 
 #[cfg(test)]
 mod tests {
-    use super::{poll_owned, poll_with, Poll, WAIT};
+    use super::{poll_owned, poll_owned_with, WAIT};
     use loopflow_test_support::TestRepo;
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -879,6 +942,26 @@ mod tests {
             "git {args:?}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+
+    #[tokio::test]
+    async fn memory_watches_share_one_poll_until_the_last_watch_closes() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().to_str().unwrap().to_owned();
+        let first = super::MemoryWatch::open(repo.clone());
+        let second = super::MemoryWatch::open(repo.clone());
+        let task = || {
+            super::MEMORY_POLLS
+                .lock()
+                .unwrap()
+                .get(&repo)
+                .map(|poll| poll.task.id())
+        };
+        let running = task().unwrap();
+        drop(first);
+        assert_eq!(task(), Some(running));
+        drop(second);
+        assert_eq!(task(), None);
     }
 
     #[tokio::test]
@@ -985,10 +1068,10 @@ mod tests {
             let hub_calls = Arc::clone(&hub_calls);
             let git_calls = Arc::clone(&git_calls);
             async move {
-                poll_with(
+                poll_owned_with(
                     store_ref,
                     &repo_str,
-                    Poll::Owned(0),
+                    0,
                     now,
                     has_hub.then(|| {
                         super::HubDestination::new(

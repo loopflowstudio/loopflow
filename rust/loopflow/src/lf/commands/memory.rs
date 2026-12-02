@@ -191,13 +191,15 @@ pub(crate) fn subscribe_list(
     transport: Transport,
 ) -> Result<Option<Subscription>> {
     let repo = loopflow_execution::repository::discover(&directory)?.to_string();
+    let sharing = plan_carriers::MemoryWatch::open(repo.clone());
     if matches!(transport, Transport::Stdio) {
-        loopflow_execution::runtime::block_on(plan_carriers::before_memory_read(&repo));
+        loopflow_execution::runtime::block_on(sharing.wait_for_initial_check());
     }
     read_stream::start(
         Watch::Planning,
         args,
         move |store, args| {
+            let _watch = &sharing;
             let directory = directory.clone();
             let repo = repo.clone();
             async move { list(store, &directory, &repo, args).await }

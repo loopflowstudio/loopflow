@@ -21,7 +21,7 @@ use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
 use sha2::{Digest, Sha256};
 
-use super::plan_carriers::{unix_millis, SessionCheck, UNOWNED_POLL_INTERVAL};
+use super::plan_carriers::{unix_millis, IncomingCheck, UNOWNED_POLL_INTERVAL, WAIT};
 
 /// This Machine's ref, here and on the remote.
 const OWN: &str = "refs/loopflow/plan/";
@@ -418,7 +418,8 @@ fn exchange_unowned_at(
         if owned.contains(repo.as_ref()) {
             continue;
         }
-        let _ = poll_with(store, &repo, now, backoffs, None, None, &mut run_exchange);
+        let until = Instant::now() + WAIT;
+        let _ = poll_with(store, &repo, now, backoffs, until, None, &mut run_exchange);
     }
     Ok(())
 }
@@ -427,14 +428,14 @@ pub(super) fn poll_unowned(
     store: &SqliteStore,
     repo: &str,
     until: Instant,
-    session: Option<(&SessionCheck, bool)>,
+    session: Option<(&IncomingCheck, bool)>,
 ) -> Result<()> {
     poll_with(
         store,
         repo,
         SystemTime::now(),
         &BACKOFFS,
-        Some(until),
+        until,
         session,
         |turn| turn.fetch_and_exchange(),
     )
@@ -445,8 +446,8 @@ fn poll_with(
     repo: &str,
     now: SystemTime,
     backoffs: &Backoffs,
-    until: Option<Instant>,
-    session: Option<(&SessionCheck, bool)>,
+    until: Instant,
+    session: Option<(&IncomingCheck, bool)>,
     run_exchange: impl FnOnce(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
     let Some(destination) =
@@ -474,7 +475,7 @@ fn poll_with(
         repo,
         &destination,
         repository,
-        until,
+        Some(until),
         session.map(|(check, _)| check),
         Some(Retry { backoffs, now }),
         |turn| {
@@ -492,7 +493,7 @@ fn poll_with(
                 }
                 return Ok(());
             }
-            if until.is_some_and(|deadline| Instant::now() >= deadline) {
+            if Instant::now() >= until {
                 bail!("the plan check did not start in time");
             }
             if turn.incoming_is_backed_off() {
@@ -571,7 +572,7 @@ pub(super) fn exchange_seen(
     destination: &GitDestination,
     seen: HashMap<String, String>,
     until: Instant,
-    session: Option<&SessionCheck>,
+    session: Option<&IncomingCheck>,
 ) -> Result<()> {
     let repository = crate::repository::location::ensure_repository(store, repo)?;
     turn(
@@ -650,7 +651,7 @@ fn turn(
     destination: &GitDestination,
     repository: RepositoryId,
     until: Option<Instant>,
-    session: Option<&SessionCheck>,
+    session: Option<&IncomingCheck>,
     retry: Option<Retry<'_>>,
     carry: impl FnOnce(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
@@ -666,7 +667,7 @@ fn turn(
             .and_then(|held| held.inbound_checked_at)
             .is_some_and(|at| check.requested_at - at < UNOWNED_POLL_INTERVAL.as_millis() as i64);
         if settled {
-            check.git_settled();
+            check.settled();
         }
         Ok(settled)
     })?
@@ -705,7 +706,7 @@ struct GitTurn<'a> {
     held: PlanCarrier,
     replaced_destination: bool,
     until: Option<Instant>,
-    session: Option<&'a SessionCheck>,
+    session: Option<&'a IncomingCheck>,
     retry: Option<Retry<'a>>,
 }
 
@@ -748,7 +749,7 @@ impl GitTurn<'_> {
         )?;
         self.record_retry(|backoffs| &backoffs.incoming, incoming_error.as_deref());
         if let Some(check) = self.session {
-            check.git_settled();
+            check.settled();
         }
 
         let (me, mine, gap) = incoming?;
@@ -2073,6 +2074,82 @@ mod tests {
             attempted.is_empty(),
             "repo with only completed Tasks and retired Waves must be skipped: {attempted:?}"
         );
+    }
+
+    #[test]
+    fn minute_exchange_checks_the_next_repository_when_a_git_transport_stalls() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, SystemTime};
+
+        let (root, _origin, _sender, first) = machines();
+        let other = TestRepo::new();
+        let second = Machine {
+            store: first.store.clone(),
+            repo: other
+                .path()
+                .canonicalize()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned(),
+        };
+        let (first, second) = if first.repo < second.repo {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        first.task("First repository");
+        second.task("Second repository");
+
+        let upload_pack = root.path().join("upload-pack");
+        std::fs::write(
+            &upload_pack,
+            r#"#!/bin/sh
+touch "$0.entered"
+while [ ! -f "$0.release" ]; do
+    [ -f "$0" ] || exit 1
+    sleep 0.02
+done
+exec git upload-pack "$@"
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&upload_pack, std::fs::Permissions::from_mode(0o755)).unwrap();
+        git(
+            Path::new(&first.repo),
+            &[
+                "config",
+                "remote.origin.uploadpack",
+                upload_pack.to_str().unwrap(),
+            ],
+        );
+        let status = |repo: &Machine| {
+            repo.store
+                .plan_carrier(&repo.repo, Carrier::Git)
+                .unwrap()
+                .unwrap()
+        };
+        let now = SystemTime::now();
+        let backoffs = super::Backoffs::default();
+        let tick = |now| {
+            super::exchange_unowned_at(&first.store, now, &backoffs, |turn| {
+                // A missing deadline would leave the transport gate held.
+                assert!(turn.until.is_some());
+                turn.fetch_and_exchange()
+            })
+            .unwrap()
+        };
+        tick(now);
+        assert!(upload_pack.with_extension("entered").exists());
+        assert_eq!(
+            status(&first).inbound_error.as_deref(),
+            Some("git fetch did not answer in time")
+        );
+        assert!(status(&second).has_read());
+        std::fs::write(upload_pack.with_extension("release"), "").unwrap();
+        tick(now + Duration::from_secs(120));
+        assert!(status(&first).has_read());
+        assert!(status(&first).inbound_error.is_none());
     }
 
     #[test]

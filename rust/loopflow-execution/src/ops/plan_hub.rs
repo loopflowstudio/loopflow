@@ -4,8 +4,7 @@
 use std::path::Path;
 use std::time::{Instant, SystemTime};
 
-use anyhow::{anyhow, ensure, Context, Result};
-use tokio::sync::oneshot;
+use anyhow::{anyhow, bail, ensure, Context, Result};
 
 use crate::machine::client::Connection;
 use crate::machine::wire::{PlanApplied, PlanChanges, Secrets, Selection, Sender, ServerOperation};
@@ -16,7 +15,9 @@ use loopflow_storage::sqlite::plan_carriers::{
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
 
-use super::plan_carriers::{carrier_error, lock, unix_millis, UNOWNED_POLL_INTERVAL};
+use super::plan_carriers::{
+    carrier_error, lock, unix_millis, IncomingCheck, UNOWNED_POLL_INTERVAL,
+};
 
 /// About half a control message, so one request or answer never needs a
 /// ticketed connection.
@@ -93,21 +94,16 @@ pub(super) enum Why {
     /// Someone asked for the plan: as long as the hub takes.
     Asked,
     /// A read nobody asked for, over by then.
-    Read {
+    Read(Instant),
+    /// The owner poll already has a shared attempt window.
+    Owned(Instant),
+    /// Memory and Session checks share the destination's minute window.
+    Poll {
         until: Instant,
-        settled: Option<oneshot::Sender<()>>,
+        session: Option<IncomingCheck>,
     },
     /// After a save, catch up if needed and publish within the deadline.
     Save(Instant),
-}
-
-impl Why {
-    pub(super) fn read(until: Instant) -> Self {
-        Self::Read {
-            until,
-            settled: None,
-        }
-    }
 }
 
 /// Read the hub before publication and record the two outcomes separately.
@@ -154,40 +150,74 @@ fn exchange_with<F>(
 where
     F: FnMut(ServerOperation) -> Result<serde_json::Value>,
 {
-    if only_new && store.current_carrier(repo, &destination.state)?.is_some() {
-        return Ok(());
-    }
     let Some(repository) = store.repository_id(repo)? else {
         return Ok(());
     };
-    let until = match why {
-        Why::Asked => None,
-        Why::Read { until, .. } | Why::Save(until) => Some(until),
+    let (until, session) = match &why {
+        Why::Asked => (None, None),
+        Why::Read(until) | Why::Owned(until) | Why::Save(until) => (Some(*until), None),
+        Why::Poll { until, session } => (Some(*until), session.as_ref()),
     };
-    let reading_context = matches!(
-        why,
-        Why::Read {
-            settled: Some(_),
-            ..
-        }
-    );
+    let poll = matches!(why, Why::Poll { .. });
+    let now = unix_millis(SystemTime::now());
+    let requested_at = session.map_or(now, |check| check.requested_at);
+    let window = UNOWNED_POLL_INTERVAL.as_secs() as i64;
+    let attempted_recently = |held: &PlanCarrier| {
+        held.inbound_attempted_at
+            .is_some_and(|at| now / 1_000 - at < window)
+    };
+    let settled_recently = |held: &PlanCarrier| {
+        held.inbound_checked_at
+            .is_some_and(|at| requested_at - at < window * 1_000)
+    };
+    let current = || store.current_carrier(repo, &destination.state);
+    if (only_new || (poll && session.is_none()))
+        && current()?
+            .as_ref()
+            .is_some_and(|held| only_new || attempted_recently(held))
+    {
+        return Ok(());
+    }
     let Some(_turn) = lock(store, "plan-hub", &repository, until, || {
-        if !reading_context {
+        let Some(session) = session else {
             return Ok(false);
+        };
+        session.wait_for_turn(&repository);
+        let settled = current()?.as_ref().is_some_and(settled_recently);
+        if settled {
+            session.settled();
         }
-        let checked_at = store
-            .current_carrier(repo, &destination.state)?
-            .and_then(|held| held.inbound_checked_at);
-        let recent = unix_millis(SystemTime::now()) - UNOWNED_POLL_INTERVAL.as_millis() as i64;
-        Ok(checked_at.is_some_and(|at| at >= recent))
+        Ok(settled)
     })?
     else {
         return Ok(());
     };
-    if only_new && store.current_carrier(repo, &destination.state)?.is_some() {
-        return Ok(());
+    let held = current()?;
+    if let Some(held) = &held {
+        if only_new || (session.is_some() && settled_recently(held)) {
+            if let Some(session) = session {
+                session.settled();
+            }
+            return Ok(());
+        }
+        if poll && attempted_recently(held) {
+            if let Some(session) = session {
+                session.check_started();
+                bail!("the last incoming hub check did not finish");
+            }
+            return Ok(());
+        }
     }
-    let held = store.select_destination(repo, &destination.state)?;
+    if until.is_some_and(|deadline| Instant::now() >= deadline) {
+        bail!("the hub check did not start in time");
+    }
+    if let Some(session) = session {
+        session.check_started();
+    }
+    let held = match held {
+        Some(held) => held,
+        None => store.select_destination(repo, &destination.state)?,
+    };
     let read = !matches!(why, Why::Save(_))
         || held.inbound_checked_at.is_none()
         || held.inbound_error.is_some()
@@ -196,7 +226,9 @@ where
         return Ok(());
     }
     if read {
-        store.begin_incoming_check(repo, Carrier::Hub, None)?;
+        let automatic = poll || matches!(why, Why::Owned(_));
+        let attempted = automatic.then(|| unix_millis(SystemTime::now()) / 1_000);
+        store.begin_incoming_check(repo, Carrier::Hub, attempted)?;
     }
     let connection = connect(&destination.machine, &repository, until);
     let (mut call, incoming) = match connection {
@@ -218,14 +250,9 @@ where
             error.as_deref(),
             unix_millis(SystemTime::now()),
         )?;
-    }
-    let incoming_only = matches!(why, Why::Read { .. });
-    if let Why::Read {
-        settled: Some(settled),
-        ..
-    } = why
-    {
-        let _ = settled.send(());
+        if let Some(session) = session {
+            session.settled();
+        }
     }
     let Some(call) = call.as_mut() else {
         if !read {
@@ -241,7 +268,7 @@ where
     let publication = send(store, call, repo, &repository, &held);
     let error = carrier_error(publication.as_ref().err());
     store.record_publication(repo, Carrier::Hub, error.as_deref())?;
-    if incoming_only {
+    if !matches!(why, Why::Asked | Why::Save(_)) {
         if let Some(error) = error {
             tracing::debug!(%repo, %error, "hub publication pending");
         }
@@ -404,7 +431,7 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
 mod tests {
     use super::{apply_here, changes_here, exchange_with, set_hub, HubDestination, Why};
     use crate::machine::wire::{PlanApplied, ServerOperation};
-    use crate::ops::plan_carriers::{destinations, first_read_with};
+    use crate::ops::plan_carriers::{destinations, first_read_with, unix_millis, IncomingCheck};
     use anyhow::Result;
     use loopflow_model::durable::{MemoryOwner, RepositoryId};
     use loopflow_storage::sqlite::plan_carriers::{Carrier, CurrentPlan, PlanCarrier};
@@ -414,7 +441,7 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime};
 
     fn git(dir: &Path, args: &[&str]) {
         let output = std::process::Command::new("git")
@@ -542,7 +569,7 @@ mod tests {
             store,
             repo,
             destination,
-            Why::read(until),
+            Why::Read(until),
             false,
             |_, _, _| {
                 Ok(|operation| match operation {
@@ -574,7 +601,7 @@ mod tests {
             store,
             repo,
             destination,
-            Why::read(until),
+            Why::Read(until),
             false,
             |_, _, _| {
                 Err::<fn(ServerOperation) -> Result<serde_json::Value>, _>(anyhow::anyhow!(
@@ -696,20 +723,19 @@ mod tests {
         // A reader can use the settled incoming check while another turn
         // holds the hub lock to publish.
         let publishing = super::lock(store, "plan-hub", &repository, None, || Ok(false)).unwrap();
-        let (settled, _) = tokio::sync::oneshot::channel();
         exchange(
-            Why::Read {
+            Why::Poll {
                 until: Instant::now() + Duration::from_secs(5),
-                settled: Some(settled),
+                session: Some(IncomingCheck::new(unix_millis(SystemTime::now()))),
             },
-            true,
+            false,
         )
         .unwrap();
         assert_eq!(read(from_hub.as_str()).plan.incoming.notices().count(), 0);
         drop(publishing);
 
         let later = note(hub, &hub_repo, "Updated direction");
-        exchange(Why::read(Instant::now() + Duration::from_secs(5)), true).unwrap();
+        exchange(Why::Read(Instant::now() + Duration::from_secs(5)), true).unwrap();
         assert_eq!(
             read(later.as_str()).notes.unwrap().body,
             "Updated direction"
@@ -735,6 +761,159 @@ mod tests {
             .show_memory(&hub_repo, from_clone.as_str(), &CurrentPlan::default())
             .unwrap();
         assert_eq!(delivered.notes.unwrap().body, "Local direction");
+    }
+
+    #[tokio::test]
+    async fn launch_joins_an_existing_hub_check_and_leaves_its_publication_running() {
+        let (fixture, repository) = HubFixture::hub_only();
+        let fixture = Arc::new(fixture);
+        let store = &fixture.clone_store;
+        let repo = &fixture.clone_repo;
+        let hub = &fixture.hub_store;
+        let hub_repo = hub.repository_path(&repository).unwrap().unwrap();
+        let share = destinations(repo, Some(store));
+        let destination = share.hub.as_ref().unwrap().as_ref().unwrap();
+        let until = || Instant::now() + Duration::from_secs(5);
+        exchange_in_memory(hub, store, repo, until(), destination).unwrap();
+
+        let note = |store: &SqliteStore, repo: &str, body: &str| {
+            store
+                .add_memory(
+                    repo,
+                    &MemoryOwner::Repository,
+                    MemoryText {
+                        title: None,
+                        body: body.into(),
+                    },
+                    "test",
+                )
+                .unwrap()
+        };
+        let shared = note(hub, &hub_repo, "Read while a Session opens");
+        let local = note(store, repo, "Publish after the Session opens");
+
+        let (receiving, receive_entered) = tokio::sync::oneshot::channel();
+        let (publishing, publish_entered) = tokio::sync::oneshot::channel();
+        let (release_receive, receive) = std::sync::mpsc::channel();
+        let (release_publish, publish) = std::sync::mpsc::channel();
+        let turn = tokio::task::spawn_blocking({
+            let fixture = fixture.clone();
+            move || {
+                let repo = &fixture.clone_repo;
+                let store = &fixture.clone_store;
+                let share = destinations(repo, Some(store));
+                let destination = share.hub.as_ref().unwrap().as_ref().unwrap();
+                let mut receiving = Some(receiving);
+                let mut publishing = Some(publishing);
+                exchange_with(
+                    store,
+                    repo,
+                    destination,
+                    Why::Poll {
+                        until: until(),
+                        session: None,
+                    },
+                    false,
+                    |_, _, _| {
+                        Ok(|operation| match operation {
+                            ServerOperation::PlanChanges { repository, since } => {
+                                receiving.take().unwrap().send(()).unwrap();
+                                receive.recv_timeout(Duration::from_secs(5)).unwrap();
+                                Ok(serde_json::to_value(changes_here(
+                                    &fixture.hub_store,
+                                    &repository,
+                                    since,
+                                )?)?)
+                            }
+                            ServerOperation::PlanApply {
+                                repository,
+                                records,
+                            } => {
+                                publishing.take().unwrap().send(()).unwrap();
+                                publish.recv_timeout(Duration::from_secs(5)).unwrap();
+                                Ok(serde_json::to_value(apply_here(
+                                    &fixture.hub_store,
+                                    &repository,
+                                    &records,
+                                )?)?)
+                            }
+                            other => panic!("unexpected hub op: {other:?}"),
+                        })
+                    },
+                )
+            }
+        });
+        receive_entered.await.unwrap();
+
+        let launch = |check: &IncomingCheck, deadline| {
+            let fixture = fixture.clone();
+            let check = check.clone();
+            tokio::task::spawn_blocking(move || {
+                let store = &fixture.clone_store;
+                let repo = &fixture.clone_repo;
+                let share = destinations(repo, Some(store));
+                let destination = share.hub.as_ref().unwrap().as_ref().unwrap();
+                exchange_with(
+                    store,
+                    repo,
+                    destination,
+                    Why::Poll {
+                        until: deadline,
+                        session: Some(check),
+                    },
+                    false,
+                    |_, _, _| -> Result<fn(ServerOperation) -> Result<serde_json::Value>> {
+                        panic!("a launch must reuse the running hub exchange");
+                    },
+                )
+            })
+        };
+        let short = IncomingCheck::new(unix_millis(SystemTime::now()));
+        assert!(launch(&short, Instant::now() + Duration::from_millis(200))
+            .await
+            .unwrap()
+            .is_err());
+        assert!(short.pending());
+        assert!(store
+            .show_memory(repo, shared.as_str(), &share.current())
+            .unwrap()
+            .notes
+            .is_none());
+
+        let check = IncomingCheck::new(unix_millis(SystemTime::now()));
+        let incoming = launch(&check, until());
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !check.pending() {
+                assert!(!incoming.is_finished(), "launch skipped the unsettled hub");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        release_receive.send(()).unwrap();
+        publish_entered.await.unwrap();
+        check.wait(async { incoming.await? }).await.unwrap();
+        assert_eq!(
+            store
+                .show_memory(repo, shared.as_str(), &share.current())
+                .unwrap()
+                .notes
+                .unwrap()
+                .body,
+            "Read while a Session opens"
+        );
+        assert!(hub
+            .show_memory(&hub_repo, local.as_str(), &CurrentPlan::default())
+            .unwrap()
+            .notes
+            .is_none());
+        release_publish.send(()).unwrap();
+        turn.await.unwrap().unwrap();
+        assert!(hub
+            .show_memory(&hub_repo, local.as_str(), &CurrentPlan::default())
+            .unwrap()
+            .notes
+            .is_some());
     }
 
     #[tokio::test]

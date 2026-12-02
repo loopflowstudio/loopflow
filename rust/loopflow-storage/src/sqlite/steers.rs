@@ -5,7 +5,6 @@ use loopflow_model::durable::TaskId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::SqliteStore;
-use crate::execution::TaskState;
 use crate::process::SessionAttachment;
 use crate::steer::{
     IdleCandidate, IdleEndpoints, Inbox, NativeBoundary, SessionSteerPage, SessionSteerStatus,
@@ -553,13 +552,6 @@ macro_rules! task_conversation {
     AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))"
     };
 }
-/// The steer is shared: not a Task update or notice, which only the Task's
-/// interactive conversations read.
-macro_rules! shared_source {
-    () => {
-        "(p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%')"
-    };
-}
 /// A Session whose `interactive` is `$kind` has read the steer. A later
 /// Session of that kind starts past it (`scopes`): a Task conversation's
 /// reading leaves the next worker its own copy, and a worker's leaves the
@@ -575,7 +567,9 @@ macro_rules! read_by_kind {
         )
     };
 }
-const SHARED_SOURCE: &str = shared_source!();
+/// The steer is shared: not a Task update or notice, which only the Task's
+/// interactive conversations read.
+const SHARED_SOURCE: &str = "(p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%')";
 /// Another Session of `?1`'s kind has read the steer.
 const READ_BY_ITS_KIND: &str = read_by_kind!(
     "(SELECT interactive FROM agent_sessions WHERE id=?1)",
@@ -760,33 +754,25 @@ impl SqliteStore {
         // by the copy rule `scopes` applies, unless its Graph has ended.
         let task = read
             .prepare_cached(&format!(
-                "SELECT t.id, {}, CASE WHEN {SHARED_SOURCE} AND g.step!='end'
+                "SELECT p.task_id, CASE WHEN {SHARED_SOURCE} AND g.step!='end'
                    AND NOT {READ_BY_A_WORKER}
                    THEN json_extract(g.graph,'$.name') END
-                 FROM steers p JOIN tasks t ON t.id=p.task_id
-                 LEFT JOIN task_graphs g ON g.task_id=t.id
-                 WHERE p.id=?1",
-                super::durable::task_state_sql("t")
+                 FROM steers p LEFT JOIN task_graphs g ON g.task_id=p.task_id
+                 WHERE p.id=?1 AND p.task_id IS NOT NULL"
             ))?
             .query_row([steer], |row| {
-                Ok((
-                    TaskId::from_raw(row.get::<_, String>(0)?),
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ))
+                Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get(1)?))
             })
-            .optional()?;
-        let task = match task {
-            None => None,
-            Some((id, state, next_graph)) => Some(SteerTask {
-                identifier: super::children::short_task_id(&read, &id)?
-                    .ok_or(StoreError::NotFound)?,
-                state: TaskState::parse(&state).ok_or_else(|| {
-                    StoreError::InvalidData(format!("invalid Task state {state:?}"))
-                })?,
-                next_graph,
-            }),
-        };
+            .optional()?
+            .map(|(id, next_graph)| {
+                Ok::<_, StoreError>(SteerTask {
+                    identifier: super::children::short_task_id(&read, &id)?
+                        .ok_or(StoreError::NotFound)?,
+                    state: super::durable::task_state_in(&read, &id)?,
+                    next_graph,
+                })
+            })
+            .transpose()?;
         Ok(SteerRecipients { readers, task })
     }
 

@@ -414,8 +414,11 @@ mod tests {
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::test_fixture;
 
-    /// Task `task` (T-1) on Graph `code` with conversation `primary`.
-    fn task(store: &SqliteStore) {
+    /// A store holding Task `task` (T-1) on Graph `code` with conversation
+    /// `primary`.
+    fn task() -> (tempfile::TempDir, SqliteStore) {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&home.path().join("lf.db")).unwrap();
         store.test_session(
             "primary",
             &loopflow_storage::session_record::new_artifact_key(),
@@ -436,6 +439,7 @@ mod tests {
                  WHERE id='primary';",
             )
             .unwrap();
+        (home, store)
     }
 
     /// A Session with a recorded agent in the Task; live when it is this
@@ -477,9 +481,7 @@ mod tests {
 
     #[test]
     fn a_task_steer_receipt_names_the_running_step_first_then_the_task_conversation() {
-        let home = tempfile::tempdir().unwrap();
-        let store = test_fixture::open(&home.path().join("lf.db")).unwrap();
-        task(&store);
+        let (_home, store) = task();
         member(&store, "worker", true);
         test_fixture::capture_as_graph_step(&store.conn.lock().unwrap(), "worker");
         store
@@ -558,9 +560,7 @@ mod tests {
 
     #[test]
     fn an_interactive_running_step_still_names_the_graphs_next_step() {
-        let home = tempfile::tempdir().unwrap();
-        let store = test_fixture::open(&home.path().join("lf.db")).unwrap();
-        task(&store);
+        let (_home, store) = task();
         member(&store, "debugger", true);
         test_fixture::capture_as_graph_step(&store.conn.lock().unwrap(), "debugger");
         store
@@ -585,9 +585,7 @@ mod tests {
 
     #[test]
     fn a_live_batch_outside_the_graph_takes_the_next_steps_copy() {
-        let home = tempfile::tempdir().unwrap();
-        let store = test_fixture::open(&home.path().join("lf.db")).unwrap();
-        task(&store);
+        let (_home, store) = task();
         member(&store, "batch", true);
         store
             .conn
@@ -611,9 +609,7 @@ mod tests {
     /// On a busy Task the batch is the run: named first, never counted.
     #[test]
     fn a_live_batch_beside_other_chats_is_named_not_counted() {
-        let home = tempfile::tempdir().unwrap();
-        let store = test_fixture::open(&home.path().join("lf.db")).unwrap();
-        task(&store);
+        let (_home, store) = task();
         for chat in ["chat-a", "chat-b"] {
             member(&store, chat, false);
         }
@@ -640,25 +636,10 @@ mod tests {
 
     #[test]
     fn a_task_steer_nobody_reads_says_when_someone_will() {
-        let home = tempfile::tempdir().unwrap();
-        let store = test_fixture::open(&home.path().join("lf.db")).unwrap();
-        task(&store);
+        let (_home, store) = task();
         let next = |state: &str| {
             store.conn.lock().unwrap().execute_batch(state).unwrap();
-            let readers = SteerDeliveryContext::Offline
-                .read(
-                    &store,
-                    &store
-                        .save_steer(
-                            &WorkRef::Task(TaskId::from_raw("task")),
-                            &Author::Named("Author".into()),
-                            "Keep the API small",
-                        )
-                        .unwrap()
-                        .id,
-                )
-                .unwrap();
-            readers.summary.unwrap()
+            summary(&store).1
         };
         assert_eq!(
             next(

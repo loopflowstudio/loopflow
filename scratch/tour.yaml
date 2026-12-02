@@ -1,0 +1,9 @@
+at: a62a9cd87f88d810dad74cab8ac94873fdded335
+first:
+  - path: docs/work.md
+    why: Memory inheritance, cross-Machine sync, and Wave removal
+  - path: scratch/plan.md
+    why: Pass 1 reproduces memory leaking onto a replacement Wave
+  - path: scratch/questions.md
+    why: Registration decisions that shape the memory owner key
+hide: []

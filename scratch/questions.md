@@ -52,3 +52,4 @@
 - `lf context --wave` resolves name or ID like `lf memory`; an unknown selector with no authored Wave reports not found instead of repository notes.
 - `lf context --task` for a Task not placed on this Machine: show its notes and the repository checkout's goals now (pass 19 review option 1a). Passed over 1b (require a Task checkout). Reversible; marked for ship-review.
 - If the recorded Task checkout is gone or resolves outside its repository, context inspection reads files from the invoking checkout.
+- Unqualified `lf memory add` in a conversation bound to a Task from `main`: save to the Task, and ambient list/context read the bound Work (pass 20 review option 1a). Passed over 1b (checkout's Work). Reversible in code; marked for ship-review.

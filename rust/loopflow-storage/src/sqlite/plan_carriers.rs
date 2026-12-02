@@ -694,13 +694,13 @@ fn why_not_taken(
         )?;
         if held {
             return Ok(format!(
-                "wave {name} has the name of a Wave here; \
+                "another Wave is already named {name}; \
                  `lf wave rename {name} <new name>` on either Machine lets both arrive"
             ));
         }
     }
     Ok(format!(
-        "{:?} {} could not be written here: {error}",
+        "{:?} {} could not be written: {error}",
         record.kind, record.id
     ))
 }

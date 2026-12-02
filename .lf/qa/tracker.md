@@ -49,6 +49,25 @@ origin, an SSH stand-in, a hub outage and a lost apply reply.
   `of_two_claims_made_apart_the_first_holds_on_both_machines`. For imported
   direction, use `the_owner_server_picks_up_a_steer_from_its_hub`.
 
+Without the test, one stand-in `ssh` drives real `lf machine add mini`,
+`lf machine hub mini` and every exchange: route by the host argument
+(`mini`, `laptop`) to that home's `HOME` and a `~/.local/bin/lf` wrapper
+exporting its `LF_HOME` and `LF_BIN`, exit 255 when a `down-<host>` flag file
+exists, and `exec bash -c` the last argument. Log the caller
+(`ps -o command= -p $PPID`) to see that only `lf server run` dials. The
+remote command is several lines ending in `exec 'lf' 'server' 'connect'`;
+strip it before wrapping it in `{ …; }`, or a leading `;` line exits 2 and
+the laptop reports "mini runs lf …, which cannot take this operation". To
+skew the plan protocol, pipe the hub's stdin (or stdout) through
+`sed -u -e '/"plan.apply"/s/"protocol_version":1/"protocol_version":2/'`
+(and `"plan.changes"`, `"not_taken"`, `"more"`); a bare substitution also
+rewrites the connection handshake. A fresh hub with no bound checkout shows
+the `lf config repo --bind` step on the hub line; run it in mini's clone.
+A third Machine written by the installed `lf` (it pushes
+`refs/loopflow/plan/*`) joins the same way after `lf machine add mini`.
+A spoke whose clone lacks the hub's committed tracker setting sends Tasks the
+hub refuses ("this repository’s tracker owns that record") until it pulls.
+
 `lf repo tracker --subscribe --json` watches the local store. Stop a
 background subscription by its PID.
 

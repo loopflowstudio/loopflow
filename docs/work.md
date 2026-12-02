@@ -475,8 +475,11 @@ They drain automatically from the Machine server once the hub answers again.
 
   ```text
   $ lf repo tracker
-  Hub mini, 6 not taken.
-    wave design has the name of a Wave here; `lf wave rename design <new name>` on either Machine lets both arrive
+  Hub mini, 3 unsent, 5 not taken.
+    project design
+    0678e4
+    wave design
+    another Wave is already named design; `lf wave rename design <new name>` on either Machine lets both arrive
   ```
 
   ```bash

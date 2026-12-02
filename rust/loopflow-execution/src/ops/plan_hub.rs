@@ -58,8 +58,10 @@ pub fn sync(store: &SqliteStore, directory: &Path) -> Result<()> {
     }
     let socket = crate::machine::socket_path()?;
     Connection::open_at(&socket)
-        .context("Loopflow server is not running; only the Machine server syncs with a hub (run `lf server status` or `lf install server`)")?
-        .request(ServerOperation::PlanSync { directory: Some(directory.to_owned()) })?;
+        .context("only the Machine server syncs with a hub")?
+        .request(ServerOperation::PlanSync {
+            directory: Some(directory.to_owned()),
+        })?;
     Ok(())
 }
 

@@ -1951,7 +1951,8 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         let stopped = laptop(&sync);
         assert!(!stopped.status.success());
         assert!(
-            String::from_utf8_lossy(&stopped.stderr).contains("Loopflow server is not running"),
+            String::from_utf8_lossy(&stopped.stderr)
+                .contains("only the Machine server syncs with a hub: Loopflow server unavailable"),
             "{}",
             String::from_utf8_lossy(&stopped.stderr)
         );

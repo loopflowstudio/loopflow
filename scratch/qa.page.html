@@ -1,0 +1,72 @@
+<h1>LOO-1187 QA: plan exchange through your own hub</h1>
+
+<p>Branch <code>lf</code> (debug build) on three private Machines under <code>/tmp/lfq87</code>: <b>laptop</b> and <b>mini</b> on fresh homes, <b>old</b> on a home written by the installed <code>lf</code> (0.16.0+544205074). Each ran its own <code>lf server run</code>. A stand-in <code>ssh</code> routed <code>mini</code> to mini's home, logged every dial with its caller, and could take mini down or skew the plan protocol on the wire. All Machine setup went through real commands (<code>lf machine add</code>, <code>lf machine hub</code>, <code>lf config repo --bind</code>).</p>
+
+<h2>Scenarios</h2>
+
+<h3>1. Fresh install, naming a hub before binding</h3>
+<p>Laptop made a Wave, Task and note with no hub, then <code>lf machine hub mini</code>. The hub line explains the missing bind step:</p>
+<pre>$ lf repo tracker
+Hub mini, failing since Dec 2 14:41, 4 unsent.
+  project sync-demo
+  1293cc
+  wave sync-demo
+  memory mem_0e7444f39373468e8f07c95a8aec588d
+  the hub has no checkout of repository repo_0a90…; clone it there and run `lf config repo --bind repo_0a90…` in it, …</pre>
+<p>After running that bind in mini's clone, <code>lf task sync</code> took 0.46 s and mini listed the Wave, Task and note. A Task created on mini arrived on the laptop 10 s later through the background pull. <code>git for-each-ref refs/loopflow/</code> on the origin stayed empty.</p>
+
+<h3>2. Hub outage, same note edited on both Machines</h3>
+<pre>mini:   lf memory edit mem_0e74… "Hub edit"
+laptop: lf memory edit mem_0e74… "Laptop edit"      0.19 s
+laptop: lf task create --wave sync-demo "Offline task"   0.39 s
+laptop: lf graph offline-proof                        0.51 s, exit 0
+$ lf repo tracker
+Hub mini, failing since Dec 2 14:41, 2 unsent.
+  fd0939
+  memory mem_0e7444f39373468e8f07c95a8aec588d
+  machine "mini": unreachable: run `ssh -o ControlPath=none -- 'mini'` …</pre>
+<p>Every dial in the log came from <code>lf-branch server run</code>; no CLI opened SSH. <code>lf task sync</code> failed in 0.34 s naming the unreachable hub. With mini back, the unsent count drained in 4 s and both Machines read <b>Laptop edit</b>. Reverse order: a mini edit made after the laptop synced reached the laptop in 9 s.</p>
+
+<h3>3. Disjoint fields on one Task during an outage</h3>
+<p>Title changed on laptop, notes on mini. After reconnecting, both Machines read <code>Ship carrier boundary (laptop title) | Notes written on mini</code>.</p>
+
+<h3>4. Wave name collision (fixed)</h3>
+<p>Both Machines created <code>design</code> while apart. The unrelated Task made afterwards still arrived. The reason the hub wrote read "has the name of a Wave <b>here</b>", but the laptop shows it, so "here" pointed at the wrong Machine. Reworded to name no location; the docs sample now matches the real output:</p>
+<lf-diff path="rust/loopflow-storage/src/sqlite/plan_carriers.rs"></lf-diff>
+<pre>$ lf task sync
+Error: 2 not taken: another Wave is already named clash; `lf wave rename clash &lt;new name&gt;` on either Machine lets both arrive</pre>
+<p>After <code>lf wave rename</code> and a sync, both Machines hold both Waves.</p>
+
+<h3>5. Plan protocol mismatch</h3>
+<p>Rewriting <code>protocol_version</code> on plan messages only:</p>
+<pre>request says v2:  Error: hub speaks plan protocol v1, client speaks v2; upgrade the hub
+reply says v2:    Error: hub speaks plan protocol v2, client speaks v1; upgrade this Machine</pre>
+<p>The unsent Task stayed queued and went across on the next clean sync.</p>
+
+<h3>6. Returning user: a home written by the installed lf</h3>
+<p>The installed build showed <code>Plan: Git origin.</code>, emitted the old <code>{"owner_kind","owner_id"}</code> memory owner and pushed <code>refs/loopflow/plan/home_c796…</code>. The branch opened the same home: <code>Plan: this Machine.</code>, the note now as <code>{"kind":"wave","id":…}</code>, the Wave and Task intact. After <code>lf machine add mini</code>, a bind and <code>lf machine hub mini</code>, its <code>legacy</code> Wave and note reached mini and then the laptop, and it received everything the other two held. The old plan ref stays on the origin, as the release notes say.</p>
+
+<h3>7. Linear-connected repository beside the hub</h3>
+<p>With <code>repo.tracker.linear.team</code> committed and no Linear login, a new Wave and note reached mini through the hub; the Task stayed with the tracker (queued, "No Linear credential found"). <code>lf repo tracker</code> prints the tracker actions, then <code>Hub mini.</code>. The <code>lf machine hub</code> help and the <code>hub</code> setting said the hub serves only repositories <em>without</em> Linear or Asana; corrected:</p>
+<lf-diff path="rust/loopflow/src/lf/mod.rs"></lf-diff>
+<lf-diff path="rust/loopflow-execution/src/config/catalog.rs"></lf-diff>
+
+<h3>8. The Machine's own server stopped (fixed)</h3>
+<p>Local writes still took 0.3 s. The sync error repeated itself:</p>
+<lf-component name="before-after">
+<pre slot="before">Error: Loopflow server is not running; only the Machine server syncs with a hub (run `lf server status` or `lf install server`): Loopflow server unavailable; check `lf server status` and the selected installation: Connection refused (os error 61)</pre>
+<pre slot="after">Error: only the Machine server syncs with a hub: Loopflow server unavailable; check `lf server status` and the selected installation: Connection refused (os error 61)</pre>
+</lf-component>
+<lf-diff path="rust/loopflow-execution/src/ops/plan_hub.rs"></lf-diff>
+<p>The acceptance test's assertion moved with it, and <code>machine_commands::the_later_change_shows_on_both_machines_through_the_hub</code> passes. After restart, the queued Task drained.</p>
+
+<h2>Where things stand</h2>
+<p><b>Works:</b> two- and three-Machine exchange through the hub alone, zero new Git plan refs, hub-ordered convergence in both edit orders, disjoint fields, offline local work with no hub dial from the CLI, automatic drain, the bind hint, protocol mismatch in both directions, the WorkRef memory DTO, and upgrading a home written by the installed lf.</p>
+<p><b>Not reached:</b> skewed wall clocks between real Machines (both homes share this Mac's clock; the store tests cover it). A real Linear login (no stand-in for a release lf). Desktop (this change only touches its decoders).</p>
+<p><b>Still wrong or rough, worst first:</b></p>
+<ol>
+<li>A spoke whose clone lacks the hub's newly committed tracker setting sends Tasks the hub refuses ("this repository’s tracker owns that record"). After it pulls, the scope switches and the Task is no longer pending for the hub or queued for Linear on that Machine, so it sits only locally until it is saved again. The reason could name the fix (pull the tracker setting).</li>
+<li>Mini's private server (pid 63213) exited without a log line between 14:49:43 and 14:51:48, while the focused cargo test was running; the next spoke <code>server connect</code> started a new one. Cause not found.</li>
+<li><code>lf repo tracker</code> lists unsent records by bare identifier (<code>fd0939</code>) beside <code>wave sync-demo</code>; a Task's title would read better. The "N not taken" count includes records refused in both directions, so it can exceed the listed unsent records (documented in docs/work.md).</li>
+<li><code>lf memory list</code> in a repository with notes only on Waves prints nothing at all, no "no notes" line.</li>
+</ol>

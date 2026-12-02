@@ -3170,8 +3170,8 @@ pub enum MachineCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Exchange this Machine's plan with an added machine, live, for every
-    /// repository without Linear or Asana; bare, show which
+    /// Exchange this Machine's plan with an added machine, live (with Linear
+    /// or Asana, its Waves and memory); bare, show which
     Hub {
         machine: Option<String>,
         /// Stop exchanging with the hub; the plan stays on this Machine

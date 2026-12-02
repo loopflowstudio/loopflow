@@ -104,8 +104,9 @@ seeding, status or co-change concepts this Task owns.
   `prune_builds` finds Cargo targets the way the seeder does (tracked
   `Cargo.lock` → sibling `target`, root when none) and keeps the fixed list
   for non-Cargo directories. Rust in shipped `lf` with a release behind it.
-  Porting the seeder into `lf` was passed over as much larger. No Task filed
-  yet; ship-review files it.
+  Porting the seeder into `lf` was passed over as much larger.
+  Filed as [LOO-1207](https://linear.app/loopflow/issue/LOO-1207/prune-nested-cargo-targets-with-lf-wt-prune-builds)
+  under LOO-1162, Runtime's disk-reclamation work.
 
 - Sparse-checkout guard in `_seed_target` (`target.parent` missing → 
   `FileNotFoundError`). Neither repository sets `core.sparseCheckout`; the

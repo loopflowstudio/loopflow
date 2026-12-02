@@ -10,3 +10,8 @@
    Task), or hold this branch until it does?
 4. Treat seeding as a command. Its hook ignores the Python return value, and
    status and the benchmark read the receipt from disk.
+
+The headless ship-review advances with the measured Linux overlay fallback.
+A copy-on-write Linux volume would be needed to verify reflinks. Reinstall the
+Manabot hook after release. Pruning is LOO-1207 under Runtime's disk-reclamation
+Task because it changes the shipped `lf` cleanup command and its deletion checks.

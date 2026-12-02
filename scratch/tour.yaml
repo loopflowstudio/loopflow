@@ -1,4 +1,4 @@
-at: 2a8782df059eb73e0a406ebd72a8bfd507bfb1cf
+at: c9bd93da23b53e9acfa5b1bb833f338f004b25c5
 first:
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
@@ -7,7 +7,7 @@ first:
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
     why: Notes, issue links, retirement destinations and Git settlement
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Record inbound settlement separately from carrier delivery
+    why: Store and project the incoming check beside publication
   - path: rust/loopflow-storage/src/work/ancestry.rs
     why: Resolve owners and their current Wave addresses
   - path: rust/loopflow-storage/src/sqlite/work_memories.rs
@@ -15,31 +15,31 @@ first:
   - path: rust/loopflow-storage/src/sqlite/repositories.rs
     why: Share repository eligibility across polling and Memory reads
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs
-    why: Release Session startup when its incoming check settles
+    why: Share the minute poll and release settled launches
   - path: rust/loopflow-execution/src/ops/plan_git.rs
-    why: Apply incoming notes before the same turn publishes
+    why: Receive within one turn while publication backs off
   - path: rust/loopflow/src/bin/lf.rs
     why: Check the carrier before binding a direct Session
   - path: rust/loopflow-execution/src/ops/human_session.rs
     why: Check the executing checkout before opening a fresh thread
   - path: rust/loopflow/src/lf/commands/memory.rs
-    why: Read and write memory through both surfaces
+    why: Share notes and incoming notices across Memory surfaces
   - path: rust/loopflow/src/server/subscriptions.rs
     why: Start an exchange alongside the Memory watch
   - path: swift/LoopflowMac/Views/WorkMemoryView.swift
-    why: Curate notes and see repository delivery gaps
+    why: Curate notes and render the server's incoming notices
   - path: rust/loopflow-execution/src/context_block.rs
-    why: Read local context and report carrier gaps
+    why: Render the same incoming notices alongside Session context
   - path: rust/loopflow-execution/src/session_record.rs
     why: Retain emitted hook bytes and entry provenance
   - path: rust/loopflow/tests/context_block_tests.rs
     why: Verify failure, partial import and catch-up notices
   - path: rust/loopflow/tests/context_launch_tests.rs
-    why: Replay shared fetches and refused or held pushes
+    why: Replay shared fetches, refused pushes and explicit sync
   - path: rust/loopflow/tests/work/local_planning.rs
     why: Discover first notes and converge competing offline changes
   - path: rust/loopflow/src/server/service.rs
-    why: Verify first-note discovery and edits on live subscriptions
+    why: Verify live Memory discovers notes during a push failure
 hide:
   - path: rust/loopflow-storage/SCHEMA.md
     why: Generated schema inventory

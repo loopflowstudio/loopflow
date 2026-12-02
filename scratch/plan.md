@@ -18,19 +18,14 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 9 `2a8782df05`: the Git turn settles incoming records before publishing. Session startup uses that settlement and the existing retry window. Memory and explicit sync report outgoing failures.
 
-## Next: pass 10 — one meaning for an incoming check
-
-From the pass 9 concept review (finding 1). Built so far: Git stores the incoming settlement before publishing (`2a8782df05`), and hooks read it. Still wrong: Desktop's stale banner and the automatic Git retry read the combined exchange error, so a refused push shows a current copy as "Local notes may be stale" and its backoff (2 min, growing to an hour) can suppress the next incoming check.
-
-- One Rust projection of the stored incoming status (failed read, records waiting to apply, never checked or interrupted; these can coexist). Memory (CLI and the served live reading Swift displays) and the hook read it beside the notes, so both surfaces say the same thing. Publication shows through existing carrier diagnostics and the unsent count, never as staleness.
-- Incoming retry timing follows the fetch-and-apply result within the existing one-minute window. A publish-only failure backs off publication alone (`plan_git.rs`, `plan_carriers.rs`): the next permitted turn still fetches and applies, then publishes when due. `lf memory sync` bypasses both timers; a rejection leaves unsent changes and the send error visible.
-- Hub sends before reading; keep its warning when the hub could not read.
-- Teaches: in one long-lived process, past the minute window and before the send retry, a refused mini still applies the next note; restoring push access and `lf memory sync` clears the outstanding send. Swift shows no stale banner for a push-only failure.
-
-Mini receives while its own sends are refused: keep receiving at the usual pace (review option 1a). Passed over 1b (pause both until the retry): 1b saves remote calls but starts Sessions without newer shared notes. Reversible; marked for ship-review.
+- Pass 10 `c9bd93da23` gives Memory and the Session hook one incoming status. A refused push backs off Git publication while the mini keeps receiving. Explicit sync retries both directions.
 
 ## Ship review
 
+- The long-lived two-clone replay advanced the poll clock by 60 seconds and applied the next note while the refused push waited to retry. The served Memory reading and the CLI showed the send error and unsent records with no stale notice. Restoring push access and running `lf memory sync` cleared the send. Incoming failure, interruption and unapplied records can appear together. A hub failure still warns, and a partial first hub read reports unapplied records.
+- The incoming status read and both carrier writes use the primary key. The in-memory probe took 11.9 ms median for 10,000 status reads across 20,000 carrier rows.
+- Pass 10 passed 72 focused Rust tests, the Desktop Memory protocol fixture, migration validation and the architecture check.
+- Review keeping the mini's incoming checks on their usual cadence while its own push is refused (option 1a in the pass 9 concept review).
 - The refused-push replay put both notes in the first hook block without a stale notice. Memory listed two unsent records and the push error, and explicit sync failed while the remote refused it. The held-push replay opened the Session before the receive hook was released. A successful push still left a broken peer ref visible to the context reading. Pass 9 passed 42 focused Rust checks, the architecture check and migration validation. The carrier read and settlement used the primary key. On 20,000 synthetic carrier rows, 10,000 status reads took 11.1 ms median.
 - Review starting a Session once incoming notes are applied while the mini's own push continues (option 1a in the pass 9 concept review). Passed over 1b (wait for sending too within five seconds): the agent gets the same notes either way, and 1b only buys the push more time.
 

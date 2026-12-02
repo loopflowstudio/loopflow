@@ -95,3 +95,12 @@ Headless ship-review:
     optional server summaries and the unmeasured recipient scan as they are.
 25. Filed the sender echo as LOO-1210 and the held-wake fixture failure as
     LOO-1212. The paste teardown timeout is already tracked by LOO-1028.
+
+Receipt follow-up:
+
+26. Use `starting implement step "…"` while the latest worker's recorded
+    launcher is live and its provider has no PID. Quote titles with Rust's
+    string escaping so line breaks, controls and quotes remain legible.
+27. The QA probe runs an interactive Graph from the Task checkout with the
+    Task Graph stopped. Managed Task Graph steps use the headless Worker
+    launch kind even under `lf -i task run`.

@@ -134,14 +134,14 @@ Storage, beside
 `a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history`
 (`rust/loopflow-storage/src/sqlite/steers_tests.rs`):
 - the worker carries a Graph step (`graph_process_steps` row reached via its
-  `current_capture`) and a title; `steer_recipients` returns
-  `graph_step = Some("implement")` and the title for it, and
+  `current_capture`) and a title. `steer_recipients` returns
+  `graph_step = true`, `skill = Some("implement")` and the title for it, and
   `task_conversation = true`, `addressed = false` for the primary;
 - with a `task_graphs` row and no live worker, `next_step = Some("code")`;
   after a worker stamps `steer_delivered`, `None`;
 - `growing_scans` stays empty.
 
-Execution, beside `registry_tests.rs:1080`: `SteerDeliveryContext::Offline.read`
+Execution, in `engine/steer.rs`: `SteerDeliveryContext::Offline.read`
 on a Task steer with a primary and a live step returns the step first and a
 summary containing `running implement step "…"` and `Task conversation "…"`;
 with two extra unlabeled Task chats it still names both and counts
@@ -210,32 +210,26 @@ in-scope finding, `docs/work.md` still saying "names the Graph's step" and
 "the run first"). That review closed the build findings. Live QA later
 found a launch-window issue.
 
-## Next pass after ship review
+7. Done (7f9023f951). A starting worker appears once by title. A live
+   interactive step appears before the forecast, and display text escapes
+   embedded line breaks and terminal controls.
 
-PR #2071's isolated QA confirmed the running-worker receipt and the
-stopped-Graph forecast against the steers the real PostToolUse hook returned.
-Two receipt cases still need to match the Task brief and docs:
+## Receipt follow-up verification
 
-1. A moving Graph with a current headless step already registered, but still
-   starting its provider, can name the same worker in the generic next-step
-   forecast and in a separate Session line. Show the current starting step
-   once by title and retain its real ID in `delivery.sessions`. Before the
-   worker has a Session, keep the generic forecast. Use the current Graph
-   step's recorded association for this distinction. An earlier stopped or
-   ended Session must never stand in for the next worker.
-2. A running interactive step leaves the next worker its own copy. Put the
-   live step first in the sentence and keep the next-step forecast and the
-   Task conversation. The current focused test encodes the opposite order.
+PR #2071's first QA matched the running-worker and stopped-Graph receipts
+against the real PostToolUse hook deliveries. The follow-up private Machine
+held Claude at `--version` while the worker's Session was present. Its receipt
+listed the worker and Task conversation in order with their actual IDs.
+A live interactive Graph in the checkout kept that ordering and included the
+forecast after the interactive step. A renamed Session with ESC, C1 CSI,
+quotes and U+2028 appeared on one line in both output formats. See
+`.lf/qa/steers.md` and `scratch/security-review.md`.
 
-In the same receipt pass, check terminal rendering of titles that contain
-line breaks or control characters. The CLI now prints titles from the store
-as plaintext. Run `lf security-review` before delivery.
-
-Verify startup with the stand-in version probe from `.lf/qa/steers.md`
-and assert the receipt sentence and JSON IDs for both startup and a live
-interactive step. Retain the already-tested moving state with no step
-Session. This pass changes receipt presentation and leaves the copy rule
-and wire shape intact.
+All 25 focused Rust tests passed across execution, storage, and query plans.
+On a synthetic in-memory store with 10,000 Tasks, 20,000 Sessions, 300,000
+Session events and 500 candidate agents, the candidate query used indexed
+step and capture lookups before and after `ANALYZE`. The median was 0.43 ms
+after `ANALYZE`. The documented-command suite and full CI remain for delivery.
 
 ## Deferred findings
 

@@ -1,0 +1,29 @@
+at: 1f780996069f2770a44f0c1183c0c785c4837dbf
+first:
+  - path: docs/sessions.md
+    why: What appears in a Task conversation
+  - path: rust/loopflow-execution/src/harness/mod.rs
+    why: Each launcher declares how its conversations show steps
+  - path: rust/loopflow-execution/src/harness/step_lines.rs
+    why: Turn recorded Graph steps into ordered, keyed lines
+  - path: rust/loopflow-storage/src/sqlite/steers.rs
+    why: Read open conversations using the existing candidate query
+  - path: rust/loopflow-execution/src/steer.rs
+    why: Identify live Task work sessions eligible for step lines
+  - path: rust/loopflow/src/server/wake.rs
+    why: Deliver step lines alongside the separate settle wake
+  - path: rust/loopflow-execution/src/harness/server_connection.js
+    why: Carry a display-only post on the existing socket
+  - path: rust/loopflow-execution/src/harness/context_pi.mjs
+    why: Persist and render each Pi line once
+  - path: rust/loopflow-execution/src/harness/context.rs
+    why: Chain Claude's personal status line at launch
+  - path: rust/loopflow-execution/src/harness/conformance_tests.rs
+    why: Check the declared display for every harness
+  - path: .lf/qa/native-conversations.md
+    why: Reproduce the looping run in native clients
+hide:
+  - path: scratch/concept-review.html
+    why: Compiled from the adjacent page source
+  - path: scratch/qa.html
+    why: Compiled from the adjacent page source

@@ -49,3 +49,10 @@
   (c), which a server restart undoes.
 - A killed run's end line carries no duration (`unknown at gate`): its real
   end time is unknown until recovery writes `ended_at` (deferred).
+
+## Ship review choices
+
+- Ship the replay rule for a killed run. LOO-1001 owns recording its end.
+- On an automatic retry, keep the previous run's ending in Pi scrollback and
+  let Claude's bar follow the replacement run. LOO-1209 tracks that choice.
+  Both display choices are open for a person to revisit.

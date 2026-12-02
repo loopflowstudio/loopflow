@@ -268,8 +268,9 @@ picking up still counts as pending until delivery is recorded.
   ```
 
   A Pi conversation reopened mid-run shows the current run's lines from the
-  start, once each; one opened after the run ended shows none of it. Claude shows the newest line in its status bar, under
-  your own `statusLine` when you have one. Codex, OpenCode and Antigravity
+  start, once each. A recorded run end limits those lines to conversations
+  that were open during the run. Claude shows the newest line in its status bar,
+  under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
   show steps in Desktop and `lf task status` only. The run settling is still
   the one update that wakes the conversation.
 - **Stopped interactive Sessions** start in a held terminal when steered by

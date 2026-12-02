@@ -1,71 +1,37 @@
-at: 5b65f1d666a38ca3eb67b0477ce80f090774032d
+at: cb65dd9be607931a76bab192bdd4bac4fbddd995
 first:
   - path: docs/work.md
-    why: Save and read memory in the calling Session
-  - path: docs/config.md
-    why: Read goals in the checkout supplying them
-  - path: rust/loopflow-execution/src/ops/memory.rs
-    why: Match the calling Session to its checkout
-  - path: rust/loopflow-storage/src/sqlite/work_memories.rs
-    why: Read the saved binding and ancestor memory
-  - path: rust/loopflow/src/lf/commands/memory.rs
-    why: Scope CLI saves, searches, lists and watches
-  - path: rust/loopflow-execution/src/ops/context.rs
-    why: Select saved Work and the checkout supplying files
-  - path: rust/loopflow-execution/src/context_block.rs
-    why: Scope Wave selection and share hook snapshot reads
-  - path: rust/loopflow/src/lf/commands/context.rs
-    why: Report the selected checkout, goals and incoming status
-  - path: rust/loopflow/tests/context_block_tests.rs
-    why: Bind a Session and verify the follower's notes
-  - path: docs/dev/planning.md
-    why: Follow the deadlines, cursors and exchange order
+    why: What work memory is and how lf memory reads
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
-    why: Notes, issue links and saved Git retry state
-  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Match destinations and store each direction's outcome
+    why: Notes, Task issue links, carrier scope
+  - path: rust/loopflow-storage/src/sqlite/work_memories.rs
+    why: Add, edit, promote, retire and inherited reads
   - path: rust/loopflow-storage/src/work/ancestry.rs
-    why: Resolve owners and their current Wave addresses
-  - path: rust/loopflow-execution/src/prompt/mod.rs
-    why: Gather saved notes for context inspection
-  - path: rust/loopflow-storage/src/sqlite/repositories.rs
-    why: Find active checkouts and idle plans with records
-  - path: rust/loopflow-execution/src/ops/plan_carriers.rs
-    why: Relay from hub to Git and join incoming checks
+    why: Resolve owners and walk Task, Wave, repository
+  - path: rust/loopflow-storage/src/sqlite/planning_write.rs
+    why: Memory and issue links as stamped Work records
+  - path: rust/loopflow/src/lf/commands/memory.rs
+    why: The lf memory CLI and served reading
+  - path: rust/loopflow-execution/src/ops/memory.rs
+    why: Pick the owning Work from flags or checkout
+  - path: rust/loopflow-execution/src/context_block.rs
+    why: Memory in launch context and the start hook
+  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
+    why: Loopflow-only scope for tracker-connected repositories
   - path: rust/loopflow-execution/src/ops/plan_git.rs
-    why: Recheck origin under lock and pin the exchange URL
-  - path: rust/loopflow-execution/src/ops/plan_hub.rs
-    why: Recheck the Machine and publication eligibility under lock
-  - path: rust/loopflow-execution/src/observe.rs
-    why: Read current settings outside the saved reading
-  - path: rust/loopflow-execution/src/ops/plan_carriers/backoff.rs
-    why: Compute retry windows from saved carrier outcomes
-  - path: rust/loopflow/src/server/maintenance.rs
-    why: Replay first and replaced destinations on the clock
-  - path: rust/loopflow/src/bin/lf.rs
-    why: Check the carrier before binding a direct Session
-  - path: rust/loopflow-execution/src/ops/human_session.rs
-    why: Check the executing checkout before opening a fresh thread
+    why: Memory and issue-link files on the plan ref
+  - path: rust/loopflow-execution/src/ops/plan_carriers.rs
+    why: One send after a save
   - path: swift/LoopflowMac/Views/WorkMemoryView.swift
-    why: Curate notes and render the server's incoming notices
-  - path: rust/loopflow-execution/src/session_record.rs
-    why: Retain emitted hook bytes and entry provenance
-  - path: rust/loopflow/tests/context_launch_tests.rs
-    why: Replay shared fetches, refused pushes and explicit sync
+    why: Desktop Memory panel
   - path: rust/loopflow/tests/work/local_planning.rs
-    why: Replay offline edits and cross-process Git retries
-  - path: rust/loopflow/src/server/service.rs
-    why: Verify served browse, watch and save behavior
-  - path: rust/loopflow/tests/machine_commands.rs
-    why: Honor hub backoff across fresh CLI and server processes
-  - path: rust/loopflow-storage/src/query_plans.rs
-    why: Verify indexed retry selection at 10,000 Tasks
-  - path: rust/loopflow/tests/served_reads.rs
-    why: Compare search and show through server and CLI
+    why: Two clones converge on memory and Wave IDs
 hide:
-  - path: rust/loopflow-storage/SCHEMA.md
-    why: Generated schema inventory
   - path: tests/fixtures/dto/server_schema.json
     why: Generated from the served operation types
+  - path: rust/loopflow-storage/SCHEMA.md
+    why: Generated schema inventory
   - path: tests/goldens/
     why: Regenerated prompt snapshots follow the skill changes
+  - path: .lf/wave/
+    why: Wave renames made with lf, not code

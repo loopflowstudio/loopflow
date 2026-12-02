@@ -8,50 +8,9 @@
 - Search defaults to the repository. Scope flags select the same local and inherited entries as list.
 - Editing without a title keeps the current title. An empty title clears it.
 - Connected Task and Wave sync report carrier failures alongside the tracker result.
-- Promotion targets use `--to-task`, `--to-wave` and `--to-repository`.
-- Keep complete entries in the manifest and hook receipt. A later `lf memory show` can return edited text. Reuse a receipt when the hook emits the same block with the same entries again.
+- Promotion targets use `--to-task`, `--to-wave` and `--to-repository`; bare promote moves one step up.
+- Keep complete entries in the manifest and hook receipt. Reuse a receipt when the hook emits the same block with the same entries again.
 - Root-level `MEMORY.md` remains an authored repository document. Wave launch context reads its memory from SQLite.
-- `lf session usage --context` still reads assembled system and task assets. Folding in hook receipts needs a definition of which boundary to count when a launch compacts or refreshes its context.
-- The Desktop toolbar and Portfolio Wave detail open the same live panel. Search filters the active reading. Promote moves the selected note one step up from its owner. Carrier status describes the repository's shared plan.
-- Offline mini with a failed last exchange: show the gap in the Session and in Memory (review option 1a). Passed over 1b (Memory and receipt only). Reversible; marked for ship-review in the plan.
-- Context delivery binds Work by ID at launch; names are display-only. A missing authored goal file on a lagging checkout reads as unavailable.
-- An authored-only Wave keeps its checkout address for that launch. Registered Work refreshes from its bound IDs.
-- Catch-up after a failed exchange: the next save runs a full exchange within the save deadline (review option 1a). Passed over 1b (leave it to the next sync). Reversible; marked for ship-review.
-- A Memory read of a repository the periodic selector skips triggers the bounded exchange, sharing its throttle. Passed over polling every historical checkout.
-- Memory reads and the minute poll share the current Git carrier row’s `inbound_attempted_at`. The owner poll keeps `plan:<repo>` so a new claim can trigger its first poll immediately. With no store yet, the first read creates one only when Git carries a plan.
-- A Session launch in a checkout the minute poll skips runs the bounded Memory exchange first, waiting up to five seconds (review option 1a). Passed over 1b (start immediately, check in background). Reversible; marked for ship-review.
-- Memory and a Session opening together: the Session waits on the in-flight check within the five-second budget (review option 1a). Passed over 1b (start immediately with a pending notice). Reversible; marked for ship-review.
-- A Session in a checkout covered by the periodic poll reuses a settled Git check from the last minute. An empty manual sync in an unpolled checkout still leaves its first automatic Memory check due.
-- An interrupted Git check keeps its retry window and yields the stale notice. Git and hub keep separate retry stamps.
-- Fresh-store Git discovery probes the remote before creating the registry. The shared Git turn applies once the Machine has a store.
-- A Session waiting on the Git turn starts once incoming records are applied; the push continues and its failure shows in Memory, not as a stale-notes warning (review option 1a). Passed over 1b (wait for the push within five seconds). Reversible; marked for ship-review.
-- A Session waiting on the Git lock can use a settled incoming result from the existing one-minute window, including a result recorded before launch while the same turn is still publishing.
-- Mini receives while its own sends are refused: incoming checks keep their one-minute pace; publish failure backs off publication only (review option 1a). Passed over 1b (pause both until the retry). Reversible; marked for ship-review.
-- CLI and served Memory reads use the bounded minute poll even when the repository has active Work. A failed incoming Git check keeps its existing exponential retry. A failed publication has its own retry.
-- Memory after switching to another Git remote, before its first check: show sharing status as being checked (review option 1a). Passed over 1b (full local queue as waiting until the remote answers). Reversible; marked for ship-review.
-- Search and show carry list's incoming status from the same local read.
-- A missing ID prints the incoming notices with `lf memory show --json` and keeps the CLI’s unsuccessful exit status.
-- Desktop save after a healthy check: send at once and catch up only when needed (review option 1a). Passed over 1b (fresh incoming check before every Desktop send). Reversible; marked for ship-review.
-- Hub refusing the mini's sends: keep receiving and show the pending send (review option 2a). Passed over 2b (hold the local copy until the hub accepts). Reversible; marked for ship-review.
-- Give each carrier its own five seconds after other served commands, keeping the hub-to-Git relay in the same turn.
-- Memory reads and Session launches can check the hub even when Git's periodic poll covers the checkout. Release launch after the hub's incoming check settles, and let a CLI Memory read finish the bounded publication attempt before it exits.
-- Open Memory panel on the mini, first note added after it opened: appears on the next automatic check while the panel stays open (review option 1a). Passed over 1b (reopen Memory or sync). Reversible; marked for ship-review.
-- Memory watches share a poll within each process. Separate CLI and server processes share the saved destination attempt and the transport lock. Closing the last watch stops its timer.
-- Hub change queued after Memory closes: the maintenance tick retries it when the hub's cursor lags (review option 1a). Passed over 1b (wait for Memory or sync). Reversible; marked for ship-review.
-- The hub had no publication timer. Use Git's exponential delay for automatic hub sends, with separate retry state so incoming checks can still run.
-- Browsing other screens (Graph picker) does not request an automatic Git check; Memory, Session launch, the owned poll and the clock do (review option 1a). Passed over 1b (Graph picker also requests the next check). Reversible; marked for ship-review.
-- A Git checkout with no carrier row yet counts its cursor as zero for maintenance, matching the hub.
-- Replacing the Git remote of a finished, closed checkout: copy the plan on the next eligible background check (review option 1a). Passed over 1b (wait for a visible action). Reversible; marked for ship-review.
-- Git retry state lives on the destination's carrier row. Each direction keeps its attempt time and consecutive failure count, so a late poll keeps the same doubling as an on-time poll.
-- `origin` removed while another remote remains: pause Git sharing until `origin` returns (review option 1a). Passed over 1b (share with the remaining remote), which can publish notes to a code mirror irreversibly. Reversible in code; marked for ship-review.
-- Git plan reads and writes use `origin`'s fetch URL; a separate push URL is not used for plan refs.
-- Plan transport uses Git's direct-URL settings for the resolved endpoint. The checkout's fetch and push URLs resolved to the same address during pass 17.
-- Sharing address removed while a save waits on the transport lock: the note stays here until sharing resumes (pass 17 review option 1a). Passed over 1b (finish at the old address), which publishes irreversibly to a destination Memory already shows as stopped. Reversible in code; marked for ship-review.
-- A Session releases a skipped turn when the sharing destination changes under it. The hook reads the current destination's saved status, and the next exchange checks the new destination.
-- `lf context` on the mini: show saved notes and known sharing status immediately (pass 18 review option 1a). Passed over 1b (same five-second check as a Session launch). Reversible; marked for ship-review.
-- `lf context --wave` resolves name or ID like `lf memory`; an unknown selector with no authored Wave reports not found instead of repository notes.
-- `lf context --task` for a Task not placed on this Machine: show its notes and the repository checkout's goals now (pass 19 review option 1a). Passed over 1b (require a Task checkout). Reversible; marked for ship-review.
-- If the recorded Task checkout is gone or resolves outside its repository, context inspection reads files from the invoking checkout.
-- Unqualified `lf memory add` in a conversation bound to a Task from `main`: save to the Task, and ambient list/context read the bound Work (pass 20 review option 1a). Passed over 1b (checkout's Work). Reversible in code; marked for ship-review.
-- Scope unqualified search to the bound Work in the Session's checkout. Elsewhere keep the repository-wide search. A new note's source stores the calling Session ID.
-- Promotion names the receiving Work; a repeat at that destination succeeds without a new edit (pass 21 review option 1a). Passed over 1b (keep the parent shortcut, check the owner before retrying). The documented shortcut has not shipped. Reversible; marked for ship-review.
+- The Desktop toolbar and Portfolio Wave detail open the same live panel. Search filters the active reading. Carrier status describes the repository's shared plan.
+- Compress (2026-12-02): notes whose owner has not arrived are omitted from reads rather than counted as `unresolved`. Reversible; the rows stay stored.
+- Compress: reverted to the pass 4 code rather than trimming HEAD, so passes 5 and 19-21 (Work-ID refresh, context inspection, Session-bound ambient scope) are gone with the transport work. Unqualified `lf memory add` resolves from the checkout and the launch's Work.

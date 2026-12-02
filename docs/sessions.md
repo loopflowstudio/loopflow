@@ -257,6 +257,22 @@ picking up still counts as pending until delivery is recorded.
   [follow-ups filed from it](work.md#file-follow-ups-from-a-task) when one
   stops at an interactive step, fails, merges or closes, not at each step. A
   steer for a child stays with the child.
+- **Graph steps** show in a Task's open work sessions as the run moves, and
+  none of them takes a turn or a token. Leave a Pi conversation open over an
+  overnight loop and its transcript reads:
+
+  ```
+  LOO-1145 · build (lfp_3f…) · implement · pass 4 started
+  LOO-1145 · build (lfp_3f…) · implement · pass 4 succeeded · 18m
+  LOO-1145 · build (lfp_3f…) · loop-or-next · pass 4 started
+  ```
+
+  A Pi conversation reopened mid-run shows the current run's lines from the
+  start, once each. A recorded run end limits those lines to conversations
+  that were open during the run. Claude shows the newest line in its status bar,
+  under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
+  show steps in Desktop and `lf task status` only. The run settling is still
+  the one update that wakes the conversation.
 - **Stopped interactive Sessions** start in a held terminal when steered by
   name. A Task steer starts its stopped primary conversation and
   reaches each running Session on the Task; the next Graph step reads it too.

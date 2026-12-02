@@ -36,7 +36,7 @@ use crate::os_process::{
     agent_process_lifeline_path, hold_agent_process_lifeline, kill_process_group,
 };
 use crate::provider_auth::Provider;
-use crate::steer::{IdleEndpoints, IdleReach};
+use crate::steer::{Endpoints, Reach};
 use loopflow_harness::codex_decode::{self, CodexDecoder};
 use loopflow_harness::fact::{Decoded, ProviderFact};
 use loopflow_model::chat::types::ConversationEvent;
@@ -1090,8 +1090,13 @@ impl super::Launcher for loopflow_harness::Codex {
     fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure> {
         crate::agent::provider_failure(code, message)
     }
-    fn idle_reach(&self, endpoints: &IdleEndpoints) -> Option<IdleReach> {
-        endpoints.endpoint.clone().map(IdleReach::Codex)
+    fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {
+        endpoints.endpoint.clone().map(Reach::Codex)
+    }
+
+    fn step_display(&self, _endpoints: &Endpoints) -> super::StepDisplay {
+        // Items Codex injects reach the model, and it has no client code to drop lines it holds.
+        super::StepDisplay::None
     }
 
     fn capabilities(&self) -> super::Capabilities {

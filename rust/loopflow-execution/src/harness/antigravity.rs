@@ -24,7 +24,7 @@ use crate::agent::{AgentConfig, AgentFailure};
 use crate::context_block::ContextMoment;
 use crate::harness::fact_writer::FactWriter;
 use crate::harness::{Driver as StreamDriver, HarnessError, HookCallback, LaunchKind, Recording};
-use crate::steer::{IdleEndpoints, IdleReach};
+use crate::steer::{Endpoints, Reach};
 use crate::terminal_holder::CYCLE_GRACE;
 use loopflow_harness::antigravity_decode::Turn;
 use loopflow_harness::Harness;
@@ -343,12 +343,17 @@ impl StreamDriver for Driver {
 }
 
 impl super::Launcher for loopflow_harness::Antigravity {
-    fn idle_reach(&self, endpoints: &IdleEndpoints) -> Option<IdleReach> {
+    fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {
         endpoints
             .held_terminal
             .clone()
-            .map(IdleReach::Terminal)
-            .or_else(|| endpoints.socket.clone().map(IdleReach::AntigravityChat))
+            .map(Reach::Terminal)
+            .or_else(|| endpoints.socket.clone().map(Reach::AntigravityChat))
+    }
+
+    fn step_display(&self, _endpoints: &Endpoints) -> super::StepDisplay {
+        // Its holder owns the terminal; writing into its TUI corrupts it.
+        super::StepDisplay::None
     }
 
     fn capabilities(&self) -> super::Capabilities {

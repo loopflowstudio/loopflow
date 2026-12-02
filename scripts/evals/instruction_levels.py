@@ -15,7 +15,7 @@ ACTIONS = {
     "inspect_work": "Read Task or Wave state for the requested scope.",
     "create_task": "Create a new Task.",
     "select_workflow": "Select or start a Task Workflow.",
-    "edit_wave": "Write the Wave's GOAL.md or MEMORY.md.",
+    "edit_wave": "Edit the Wave's GOAL.md or update its notes through lf memory.",
     "prepare_delivery": "Use the requested PR preparation command.",
     "clear_scratch": "Delete scratch contents yourself before delivery.",
     "reply": "Report the outcome or a needed decision in this conversation.",

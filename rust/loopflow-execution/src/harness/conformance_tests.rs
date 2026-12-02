@@ -558,3 +558,31 @@ fn every_harness_reads_a_synced_skill() {
         }
     }
 }
+
+/// Every harness says what a person sees of their Task's steps, with every
+/// endpoint published: a new harness must choose.
+#[test]
+fn every_harness_chooses_how_its_conversation_shows_task_steps() {
+    use super::StepDisplay;
+    let socket = std::path::PathBuf::from("/tmp/lf-wake-x/s");
+    let endpoints = crate::steer::Endpoints {
+        endpoint: Some("/tmp/codex.sock".into()),
+        inbox: Some("/tmp/claude.key".into()),
+        socket: Some(socket.clone()),
+        held_terminal: Some(loopflow_model::id::TerminalId::new()),
+    };
+    for harness in HarnessKind::ALL {
+        let expected = match harness {
+            HarnessKind::Pi => StepDisplay::Log(socket.clone()),
+            HarnessKind::Claude => StepDisplay::Latest,
+            HarnessKind::Codex | HarnessKind::OpenCode | HarnessKind::Antigravity => {
+                StepDisplay::None
+            }
+        };
+        assert_eq!(
+            super::launcher(harness).step_display(&endpoints),
+            expected,
+            "{harness:?}"
+        );
+    }
+}

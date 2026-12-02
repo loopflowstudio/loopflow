@@ -8,6 +8,8 @@ pub const PROVIDER_CONTEXT_ENV: &str = "LF_PROVIDER_CONTEXT";
 pub const BARE_STEER_ENV: &str = "LF_BARE_STEER";
 /// The provider process's seen marker; see [`loopflow_storage::steer_markers::latest_marker`].
 pub const STEER_SEEN_ENV: &str = "LF_STEER_SEEN";
+/// The provider process's step line file; see [`crate::harness::step_lines::file`].
+pub const STEP_LINE_ENV: &str = "LF_STEP_LINE";
 
 /// The Session's own marker and, when it belongs to exactly one Task, that
 /// Task's; see [`loopflow_storage::steer_markers::latest_marker`].
@@ -200,13 +202,13 @@ pub struct IdleConversation {
     pub thread: Option<String>,
     /// The Session's working directory, where rendered steers are saved.
     pub cwd: std::path::PathBuf,
-    pub reach: IdleReach,
+    pub reach: Reach,
     pub pid: u32,
     pub chat: bool,
 }
 
 #[derive(Debug, Clone)]
-pub enum IdleReach {
+pub enum Reach {
     /// The Session's private app-server.
     Codex(std::path::PathBuf),
     /// What the provider's own code listens on.
@@ -217,14 +219,11 @@ pub enum IdleReach {
     AntigravityChat(std::path::PathBuf),
 }
 
-fn idle_reach(candidate: &IdleCandidate) -> Option<IdleReach> {
+fn reach(candidate: &ConversationCandidate) -> Option<Reach> {
     let kind = loopflow_harness::HarnessKind::parse(candidate.provider.as_deref()?)?;
-    let reach = crate::harness::launcher(kind).idle_reach(&candidate.endpoints)?;
+    let reach = crate::harness::launcher(kind).reach(&candidate.endpoints)?;
     if candidate.thread.is_none()
-        && !matches!(
-            reach,
-            IdleReach::Terminal(_) | IdleReach::AntigravityChat(_)
-        )
+        && !matches!(reach, Reach::Terminal(_) | Reach::AntigravityChat(_))
     {
         return None;
     }
@@ -242,7 +241,7 @@ pub fn is_idle_reachable(
         .iter()
         .any(|candidate| {
             candidate.adapter.agent_process_id == adapter.agent_process_id
-                && idle_reach(candidate).is_some()
+                && reach(candidate).is_some()
         }))
 }
 
@@ -264,7 +263,7 @@ pub fn idle_conversations(
         .filter_map(|candidate| {
             // Check the harness endpoint before querying the OS process table
             // so sessions without one cost no syscalls.
-            let reach = idle_reach(&candidate)?;
+            let reach = reach(&candidate)?;
             let (pid, started) = candidate.identity?;
             is_live(Some((pid, started))).then_some(IdleConversation {
                 adapter: candidate.adapter,
@@ -276,6 +275,59 @@ pub fn idle_conversations(
             })
         })
         .collect())
+}
+
+/// An open work session that shows its Task's step lines, busy or idle.
+#[derive(Debug, Clone)]
+pub struct StepConversation {
+    pub adapter: SteerAdapter,
+    pub thread: String,
+    pub task: loopflow_model::durable::TaskId,
+    /// When its provider process started: a run that ended before then is
+    /// not this conversation's to show.
+    pub started_at: i64,
+    /// `Log` or `Latest`, never `None`.
+    pub display: crate::harness::StepDisplay,
+}
+
+/// Every live work session whose harness shows step lines, with its Task.
+/// Chats get none, as they hear Task updates only at their next prompt.
+pub fn step_conversations(
+    store: &loopflow_storage::sqlite::SqliteStore,
+) -> crate::store::StoreResult<Vec<StepConversation>> {
+    let mut conversations = Vec::new();
+    for candidate in store.open_conversation_candidates()? {
+        let Some(kind) = candidate
+            .provider
+            .as_deref()
+            .and_then(loopflow_harness::HarnessKind::parse)
+        else {
+            continue;
+        };
+        let display = crate::harness::launcher(kind).step_display(&candidate.endpoints);
+        if display == crate::harness::StepDisplay::None {
+            continue;
+        }
+        let (Some(thread), Some(_)) = (candidate.thread, &candidate.endpoints.held_terminal) else {
+            continue;
+        };
+        let Some(task) = store.session_task(&candidate.adapter.session)? else {
+            continue;
+        };
+        let Some(identity @ (_, started_at)) = candidate.identity else {
+            continue;
+        };
+        if is_live(Some(identity)) {
+            conversations.push(StepConversation {
+                adapter: candidate.adapter,
+                thread,
+                task,
+                started_at,
+                display,
+            });
+        }
+    }
+    Ok(conversations)
 }
 
 /// The stopped Sessions the steers saved since the server last read name,

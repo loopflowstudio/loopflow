@@ -16,7 +16,7 @@ def main() -> None:
     parser.add_argument("--count", type=int, default=80)
     parser.add_argument("--path", default="rust", help="directory holding the Rust sources")
     args = parser.parse_args()
-    rows = []
+    landings = []
     for line in _git(
         "log", "--first-parent", f"-{args.count}", "--format=%H %s", args.revision
     ).splitlines():
@@ -42,7 +42,7 @@ def main() -> None:
         if not files:
             continue
         # Keep broad changes visible; they are not automatically formatting.
-        rows.append(
+        landings.append(
             {
                 "sha": sha,
                 "title": title,
@@ -51,11 +51,11 @@ def main() -> None:
             }
         )
     application_modules = collections.Counter()
-    for row in rows:
+    for landing in landings:
         application_modules.update(
             {
                 f["path"].split("/")[3].removesuffix(".rs")
-                for f in row["files"]
+                for f in landing["files"]
                 if f["path"].startswith("rust/loopflow/src/")
             }
         )
@@ -64,9 +64,9 @@ def main() -> None:
             {
                 "revision": _git("rev-parse", args.revision).strip(),
                 "first_parent_commits": args.count,
-                "rust_prs": len(rows),
+                "rust_landings": len(landings),
                 "application_module_touches": application_modules,
-                "prs": rows,
+                "landings": landings,
             },
             indent=2,
         )

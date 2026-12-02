@@ -47,8 +47,8 @@ def test_cochange_counts_first_parent_landings_under_the_selected_path(tmp_path)
         (["--path", "managym"], [("Merge feature", "managym/landed.rs")]),
     ):
         receipt = json.loads(subprocess.check_output([sys.executable, script, *args], cwd=tmp_path))
-        assert receipt["rust_prs"] == len(expected)
-        assert [(row["title"], row["files"]) for row in receipt["prs"]] == [
+        assert receipt["rust_landings"] == len(expected)
+        assert [(landing["title"], landing["files"]) for landing in receipt["landings"]] == [
             (title, [{"path": path, "lines": 1}]) for title, path in expected
         ]
 

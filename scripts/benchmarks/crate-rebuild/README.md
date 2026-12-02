@@ -18,9 +18,10 @@ that split with `loopflow-harness` beside storage.
 [LOO-921 results](results/loo-921.html) time a new worktree through a passing focused test.
 [LOO-922 results](results/loo-922.html) compare a seeded new worktree with a cold one.
 
-`cochange.py` samples first-parent commits touching `.rs` files under `--path`
-(default `rust`), counting both squash PRs and merge commits, and prints JSON
-with `rust_prs` and per-landing file touches:
+`cochange.py` samples first-parent commits and counts those touching `.rs` files
+under `--path` (default `rust`). The JSON reports the count as `rust_landings`
+and lists the files touched by each commit in `landings`. The sample includes
+direct commits, squash merges, and merge commits.
 
 ```bash
 # in a repository whose Rust lives under managym/

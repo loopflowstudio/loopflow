@@ -498,10 +498,12 @@ mod tests {
         let repo = loopflow_test_support::TestRepo::new();
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
-        let parent_dir = repo.path().join(".lf/wave/tools");
-        std::fs::create_dir_all(&parent_dir).unwrap();
-        let blocked = parent_dir.join("parser");
-        std::fs::write(&blocked, "a file at a directory address").unwrap();
+        let child_dir = repo.path().join(".lf/wave/tools/parser");
+        let blocked = child_dir.join("GOAL.md");
+        std::fs::create_dir_all(&blocked).unwrap();
+        // Read the child's identity from config.yaml so the failure happens during seeding.
+        let child = WaveId::new();
+        std::fs::write(child_dir.join("config.yaml"), format!("id: {child}\n")).unwrap();
         assert!(super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").is_err());
         let canonical = crate::repository::discover(repo.path())
             .unwrap()
@@ -512,9 +514,11 @@ mod tests {
             .unwrap()
             .id
             .unwrap();
-        std::fs::remove_file(blocked).unwrap();
-        let child =
-            super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").unwrap();
+        std::fs::remove_dir(blocked).unwrap();
+        assert_eq!(
+            super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").unwrap(),
+            child
+        );
         assert_eq!(
             store.get_wave(&child).unwrap().unwrap().parent_wave_id(),
             Some(&parent)

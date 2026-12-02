@@ -57,6 +57,15 @@ const AUTHORED_CONTEXT: &[&[&str]] = &[&["context"]];
 /// ambient Wave. `session_launch_contract` covers both forms and their effects.
 const SESSION_TARGETS: &[&[&str]] = &[&["session", "resume"], &["session", "new"], &["open"]];
 
+/// Memory can select a Task, Wave or repository. Add and list default to the
+/// current Work, search to the repository, and promote to the note's parent.
+const MEMORY_TARGETS: &[&[&str]] = &[
+    &["memory", "add"],
+    &["memory", "list"],
+    &["memory", "search"],
+    &["memory", "promote"],
+];
+
 /// Membership changes name an explicit destination and preserve execution context.
 /// `lf set` and `lf unset` take only the typed root `--wave`, else apply to the
 /// checkout's repository; `wave_setup_tests::settings_scope_by_the_typed_wave_only`
@@ -509,6 +518,7 @@ fn registry_is_complete() {
         .chain(ISSUE_OWNED)
         .chain(AUTHORED_CONTEXT)
         .chain(SESSION_TARGETS)
+        .chain(MEMORY_TARGETS)
         .chain(MEMBERSHIP_TARGETS)
         .chain(EXCHANGE_FIRST)
         .map(|path| path.iter().map(|s| s.to_string()).collect())
@@ -532,6 +542,7 @@ fn registry_is_complete() {
         .chain(ISSUE_OWNED)
         .chain(AUTHORED_CONTEXT)
         .chain(SESSION_TARGETS)
+        .chain(MEMORY_TARGETS)
         .chain(MEMBERSHIP_TARGETS)
         .chain(EXCHANGE_FIRST)
     {

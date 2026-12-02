@@ -225,6 +225,13 @@ struct ServerProtocolTests {
         #expect(answer["waiting"] == .bool(false))
     }
 
+    @Test func sessionSteersUsesTheSharedRequest() throws {
+        let request = ServerClientMessage.request(id: "steers-1", operation: .sessionSteers(
+            session: "session_5e55105e000040008000000000000001", after: 0, limit: 32),
+            select: nil, requestID: nil)
+        #expect(try encoded(request) == value("session_steers"))
+    }
+
     @Test func primarySessionSelectionUsesTheSharedViewPlanRead() throws {
         let request = ServerClientMessage.request(id: "view-1", operation: .read(
             .desktopViewGet(directory: "/repo", expression: "task:INF-123")), select: nil, requestID: nil)
@@ -342,10 +349,23 @@ struct ServerProtocolTests {
             Issue.record("Missing task.auto.off result"); return
         }
         #expect(autoOff["was_on"] == .bool(true))
-        guard case .response(_, _, .object(let steered)) = try answer("session_steered") else {
+        guard case .response(_, _, let steered, _) = try message("session_steered") else {
             Issue.record("Missing session.steer result"); return
         }
-        #expect(steered["text"] == .string("Ship the smallest slice first"))
+        let steer = try steered.decode(JSONValue.self)
+        guard case .object(let fields) = steer, case .object(let delivery) = fields["delivery"],
+              case .array(let readers) = delivery["sessions"],
+              case .string(let sentence) = delivery["sentence"] else {
+            Issue.record("Missing steer delivery"); return
+        }
+        #expect(fields["identifier"] == .null)
+        #expect(delivery["runs_on"] == .null)
+        let reader = try #require(readers.first)
+        #expect(reader["session"] == .string("session_11111111111111111111111111111111"))
+        guard case .string(let readerSentence) = reader["sentence"] else {
+            Issue.record("Missing Session delivery sentence"); return
+        }
+        #expect(sentence.contains(readerSentence))
         guard case .response(_, _, .array(let connected)) = try answer("wave_plan_connected") else {
             Issue.record("Missing wave.plan.connect result"); return
         }

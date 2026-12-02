@@ -79,18 +79,25 @@ lf steer INF-123 "keep the public API"                # every Session on the Tas
 lf steer SESSION "skip the vendored code"             # one Session
 lf --wave parser steer "tokenizer first"              # every Session on the Wave
 lf --repo . steer "hold merges"                       # every Session in the repository
-lf session steers SESSION --json                      # pending vs. delivered
+lf session steers SESSION --json                      # deliveries and reasons for waiting
 lf task interrupt INF-123                             # stop its running Graph; stay in Working
 lf task pause INF-123                                 # hold the Graph and keep its conversation open
 lf task unpause INF-123 --run                         # lift pause and continue from the interrupted step
 ```
 
-Running Sessions read steers after their next tool call; idle work sessions
-wake automatically. A steer naming a stopped interactive Session starts it in
-a held terminal. A Task steer also starts its stopped primary conversation,
+Running Sessions read steers after a tool call or on their next turn. Idle
+work sessions wake automatically, and steering an idle chat directly
+(`lf steer SESSION`) wakes it in its terminal while `lf server` is running.
+Wave and repository steers wait for a chat's next turn. The line `lf steer`
+prints is available in `delivery.sentence` with `--json`. It gives counts
+when three or more Sessions are reached. `delivery.sessions` has every
+Session's line. `lf session steers SESSION --json` has a `waiting` field
+that explains why the Session's pending steers are waiting. Its value is
+`null` when there are none. A steer naming a stopped interactive Session
+starts it in a held terminal. A Task steer also starts its stopped primary conversation,
 including while the Graph is [paused](work.md#pause-a-task). If the harness
-is missing or has no login here, `lf session list` shows
-`could not start: <why>` and the next steer tries again.
+is missing or has no login here, `lf session steers SESSION` and
+`lf session list` show why. The next steer queues another start.
 
 A paused Task refuses `lf task run` and `lf task auto on` until
 `lf task unpause INF-123`.

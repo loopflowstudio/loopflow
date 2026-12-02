@@ -19,6 +19,7 @@ pub mod repo;
 pub mod select;
 pub mod session;
 pub mod skill;
+pub mod steer;
 pub mod task;
 pub mod wave;
 

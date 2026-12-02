@@ -3,9 +3,12 @@
 //! reads one message and exits; `agy` names the conversation in its first
 //! line, and the next turn continues it with `--conversation`. A terminal is
 //! `agy -i <prompt>`, whose first hook callback names the conversation.
+use std::io::Write;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -22,6 +25,7 @@ use crate::context_block::ContextMoment;
 use crate::harness::fact_writer::FactWriter;
 use crate::harness::{Driver as StreamDriver, HarnessError, HookCallback, LaunchKind, Recording};
 use crate::steer::{IdleEndpoints, IdleReach};
+use crate::terminal_holder::CYCLE_GRACE;
 use loopflow_harness::antigravity_decode::Turn;
 use loopflow_harness::Harness;
 use loopflow_model::chat::types::ConversationEvent;
@@ -193,7 +197,7 @@ fn launch_folder(config: &AgentConfig, kind: LaunchKind) -> Result<Option<PathBu
 }
 
 /// The hooks lf declares. `PreInvocation` runs before every model call, so
-/// it is the start hook, the prompt hook and the after-a-tool hook; a managed
+/// it is the start hook, the prompt hook and the after-a-tool hook; a reporting
 /// launch also reports its turn ends. Nothing else is declared: a
 /// `PreToolUse` handler that answers `{}` denies every tool.
 fn hooks(script: &Path, kind: LaunchKind) -> Value {
@@ -203,11 +207,10 @@ fn hooks(script: &Path, kind: LaunchKind) -> Value {
             crate::os_process::shell_escape(&script.to_string_lossy()),
         )}])
     };
-    // A managed prompt is a boundary the server records.
-    let managed = kind.is_managed();
+    let reports = kind.reports_turns();
     let mut hooks =
-        serde_json::json!({"PreInvocation": run(if managed { "tool" } else { "steer" })});
-    if managed {
+        serde_json::json!({"PreInvocation": run(if reports { "tool" } else { "steer" })});
+    if reports {
         hooks["Stop"] = run("stop");
     }
     serde_json::json!({"loopflow": hooks})
@@ -344,10 +347,8 @@ impl super::Launcher for loopflow_harness::Antigravity {
         endpoints
             .held_terminal
             .clone()
-            .map(|terminal| IdleReach::Terminal {
-                terminal,
-                prompt_ready,
-            })
+            .map(IdleReach::Terminal)
+            .or_else(|| endpoints.socket.clone().map(IdleReach::AntigravityChat))
     }
 
     fn capabilities(&self) -> super::Capabilities {
@@ -357,7 +358,6 @@ impl super::Launcher for loopflow_harness::Antigravity {
                 managed: super::ThreadName::Reported,
             },
             initial_prompt_on_resume: false,
-            reopen_steers: super::ReopenSteers::PromptHook,
             native_skills: None,
             installed_skills: super::InstalledSkills {
                 // agy 1.5.14 ignores `~/` paths in this file; sync writes the
@@ -426,14 +426,30 @@ impl super::Launcher for loopflow_harness::Antigravity {
             moment,
             payload: serde_json::json!({
                 "session_id": conversation,
+                "provider": "agy",
+                "fullyIdle": payload["fullyIdle"],
                 "hook_event_name": event,
                 "source": if resumed { "resume" } else { "startup" },
             }),
             prompt: moment == ContextMoment::Start,
         })
     }
-    fn hook_reply(&self, _event: &str, text: &str) -> Value {
-        serde_json::json!({"injectSteps": [{"systemMessage": {"systemMessage": text}}]})
+    fn hook_reply(
+        &self,
+        _event: &str,
+        delivery: &crate::context_block::ContextDelivery,
+        moment: ContextMoment,
+        steers: &str,
+    ) -> Result<Value> {
+        let mut steps = Vec::new();
+        if matches!(moment, ContextMoment::Start | ContextMoment::Compact) {
+            let text = delivery.block(moment)?.text;
+            steps.push(serde_json::json!({"systemMessage": {"systemMessage": text}}));
+        }
+        if !steers.is_empty() {
+            steps.push(serde_json::json!({"userMessage": steers}));
+        }
+        Ok(serde_json::json!({"injectSteps": steps}))
     }
     fn recognizes(&self, process: &crate::process::OsProcess) -> bool {
         // `agy` execs a process named `antigravity`.
@@ -488,14 +504,53 @@ impl super::Launcher for loopflow_harness::Antigravity {
         if let Some(trust) = cwd.and_then(trust) {
             args.extend(["--settings".into(), trust]);
         }
+        let context = launch.config.conversation_context.as_ref();
+        let recording = launch.recording;
+        let opening = match launch.config.env.get(crate::steer::WAKE_STEERS_ENV) {
+            Some(encoded) => Some(serde_json::from_str::<crate::steer::ClaimedSteers>(
+                encoded,
+            )?),
+            None if launch.kind == LaunchKind::WorkSession
+                && context.is_some()
+                && input.as_deref().is_none_or(str::is_empty) =>
+            {
+                let claim = || {
+                    super::task_updates::write(&recording.store, &recording.session)?;
+                    let adapter = recording
+                        .store
+                        .reserve_steer_adapter(&recording.session, &recording.attachment)?;
+                    Ok::<_, anyhow::Error>(
+                        crate::steer::claim_launch(
+                            &recording.store,
+                            cwd.unwrap_or_else(|| Path::new(".")),
+                            &adapter,
+                            false,
+                        )?
+                        .map(|(steers, _)| steers),
+                    )
+                };
+                claim().unwrap_or_else(|error| {
+                    tracing::warn!(%error, session = %recording.session, "steers unread at Antigravity launch");
+                    None
+                })
+            }
+            None => None,
+        };
+        client.process.env_remove(crate::steer::WAKE_STEERS_ENV);
+        // Only the IDs need to reach the hook. The text is the opening prompt.
+        if let Some(opening) = &opening {
+            client.process.env(
+                crate::steer::LAUNCH_STEERS_ENV,
+                serde_json::to_string(&opening.steers)?,
+            );
+        }
+        let input = opening.map(|steers| steers.text).or(input);
         if let Some(input) = input.filter(|input| !input.is_empty()) {
             crate::agent::validate_terminal_turn(&input)?;
             args.extend(["-i".into(), input]);
-        } else if launch.kind.is_managed() {
-            // `agy` runs no start hook until a turn begins, so a work session
-            // opened without `-i` records itself idle here; the held terminal's
-            // VT guard waits until `agy` draws its empty prompt before waking.
-            let recording = launch.recording;
+        } else if launch.kind.reports_turns() {
+            // No hook runs until a turn begins. Publish the opening idle
+            // state so even a conversation without a native ID can wake.
             let recorded = recording
                 .store
                 .reserve_steer_adapter(&recording.session, &recording.attachment)
@@ -508,14 +563,133 @@ impl super::Launcher for loopflow_harness::Antigravity {
                 );
             }
         }
-        if let Some(context) = &launch.config.conversation_context {
+        if let Some(context) = context {
             let delivery = context.configure_hooks(&mut client.process)?;
             // Hook callbacks keep the conversation the person is in there:
             // a new one, or one `/new`, `/fork` or `/resume` switched to.
             client.reported_thread = Some(crate::context_block::reported_thread_path(&delivery));
+            if launch.kind == LaunchKind::Chat
+                && !launch
+                    .config
+                    .env
+                    .contains_key(crate::steer::WAKE_STEERS_ENV)
+                && crate::transport::current().is_none()
+            {
+                client.chat_wake = ChatWake::listen()
+                    .map_err(|error| {
+                        tracing::warn!(%error, "Antigravity chat wake socket unavailable");
+                    })
+                    .ok();
+            }
         }
         client.process.args(args);
         Ok(client)
+    }
+}
+
+/// The chat's own lf listens beside the provider. The socket only asks it to
+/// check the store; it carries neither input nor authority to kill a process.
+#[derive(Debug)]
+pub(super) struct ChatWake {
+    listener: UnixListener,
+    directory: tempfile::TempDir,
+}
+
+pub(super) struct ChatWakeRequest {
+    pub thread: Option<AgentSessionId>,
+    pub steers: crate::steer::ClaimedSteers,
+    reply: Option<UnixStream>,
+    kill_at: Option<Instant>,
+}
+
+impl ChatWakeRequest {
+    pub fn started(&self) {
+        if let Some(mut reply) = self.reply.as_ref() {
+            let _ = reply.write_all(b"started\n");
+            let _ = reply.shutdown(std::net::Shutdown::Write);
+        }
+    }
+
+    fn expire(&mut self, pid: u32, now: Instant) {
+        let Some(kill_at) = self.kill_at else { return };
+        if now >= kill_at - CYCLE_GRACE {
+            if let Some(mut reply) = self.reply.take() {
+                let _ = reply.write_all(b"cycling\n");
+            }
+        }
+        if now >= kill_at {
+            self.kill_at = None;
+            crate::os_process::kill_process_group(pid);
+        }
+    }
+}
+
+impl ChatWake {
+    fn listen() -> Result<Self> {
+        let directory = tempfile::Builder::new()
+            .prefix("agy-")
+            .tempdir_in(crate::transport::private_directory()?)?;
+        let listener = UnixListener::bind(directory.path().join("s"))?;
+        listener.set_nonblocking(true)?;
+        Ok(Self {
+            listener,
+            directory,
+        })
+    }
+
+    pub fn publish(&self, owner: &Recording) -> Result<crate::steer::SteerAdapter> {
+        let adapter = owner
+            .store
+            .reserve_steer_adapter(&owner.session, &owner.attachment)?;
+        owner.store.record_agent_inbox(
+            &adapter,
+            &crate::steer::Inbox::Socket(self.directory.path().join("s")),
+        )?;
+        Ok(adapter)
+    }
+
+    pub fn poll(
+        &self,
+        owner: &Recording,
+        adapter: &crate::steer::SteerAdapter,
+        cwd: &Path,
+        child: u32,
+        replacement: &mut Option<ChatWakeRequest>,
+    ) -> Result<()> {
+        if let Some(request) = replacement {
+            request.expire(child, Instant::now());
+        }
+        let mut reply = match self.listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        if replacement.is_some() {
+            reply.write_all(b"cycling\n")?;
+            return Ok(());
+        }
+        let thread = owner.store.session_thread(&owner.session)?;
+        let Some(steers) = crate::steer::claim_chat_wake(
+            &owner.store,
+            cwd,
+            adapter,
+            thread.as_ref().map(AgentSessionId::as_str),
+        )?
+        else {
+            return Ok(());
+        };
+        crate::agent::validate_terminal_turn(&steers.text)?;
+        // SAFETY: child is this parent's own unreaped provider.
+        if unsafe { libc::kill(child as libc::pid_t, libc::SIGTERM) } < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        *replacement = Some(ChatWakeRequest {
+            thread,
+            steers,
+            reply: Some(reply),
+            kill_at: Some(Instant::now() + 2 * CYCLE_GRACE),
+        });
+        Ok(())
     }
 }
 
@@ -531,72 +705,6 @@ fn main_git_dir(cwd: &Path) -> Option<PathBuf> {
     let main = crate::agent::workspace_add_dirs(cwd).pop()?;
     let git = main.join(".git").canonicalize().ok()?;
     (git.as_os_str() > cwd.canonicalize().ok()?.as_os_str()).then_some(git)
-}
-
-/// Whether `terminal` shows Antigravity's empty top-level prompt box and no
-/// running turn, dialog, picker, or typed draft.
-///
-/// Checked against the retained `libghostty-vt` screen right before pasting a
-/// wake prompt, so drafts and modals survive server restarts and adoptions
-/// without relying on keystroke history alone.
-pub(crate) fn prompt_ready(terminal: &loopflow_terminal::ghostty_vt::Terminal) -> bool {
-    use loopflow_model::program_status::State;
-    if terminal.alternate_screen() || !terminal.bracketed_paste() || !terminal.at_ground() {
-        return false;
-    }
-    if terminal
-        .program_status()
-        .records
-        .iter()
-        .any(|report| matches!(report.state, State::Working | State::Blocked))
-    {
-        return false;
-    }
-    let Ok(screen) = terminal.text() else {
-        return false;
-    };
-    let lines: Vec<&str> = screen.lines().collect();
-    let is_rule = |line: &&str| {
-        let trimmed = line.trim();
-        trimmed.chars().count() >= 10 && trimmed.chars().all(|ch| ch == '─')
-    };
-    let Some(bottom) = lines.iter().rposition(is_rule) else {
-        return false;
-    };
-    let Some(top) = lines[..bottom].iter().rposition(is_rule) else {
-        return false;
-    };
-    // Empty single-line prompt box: `───` / `>` / `───`.
-    if bottom != top + 2 || !prompt_empty(lines[top + 1], top + 1, terminal.cursor()) {
-        return false;
-    }
-    let footer = &lines[bottom + 1..];
-    let blocked = [
-        "esc to cancel",
-        "↑/↓ Navigate",
-        "esc Go Back",
-        "enter Confirm",
-        "enter Select",
-    ];
-    footer.iter().any(|line| line.contains("? for shortcuts"))
-        && !footer
-            .iter()
-            .any(|line| blocked.iter().any(|marker| line.contains(marker)))
-}
-
-/// An empty input line is a bare `>`, or `> ` followed by the dim mode hint
-/// `agy` 1.5.17 draws there ("Auto mode: … (shift+tab to cycle)") with the
-/// cursor parked before it. Typed text moves the cursor and replaces the hint.
-fn prompt_empty(line: &str, row: usize, (cursor_x, cursor_y): (u16, u16)) -> bool {
-    let Some(input) = line.trim_end().strip_prefix('>') else {
-        return false;
-    };
-    let input = input.trim();
-    let cursor_in_prompt = usize::from(cursor_y) == row;
-    if input.is_empty() {
-        return !cursor_in_prompt || cursor_x <= 2;
-    }
-    cursor_in_prompt && cursor_x == 2 && input.ends_with("(shift+tab to cycle)")
 }
 
 /// Settings for one session that let the TUI start in a worktree lf created
@@ -1066,96 +1174,6 @@ mod tests {
         // Any other handler would have to answer, and `{}` denies a tool.
         assert_eq!(managed["loopflow"].as_object().unwrap().len(), 2);
     }
-
-    #[test]
-    fn prompt_ready_accepts_only_empty_idle_prompt() {
-        use loopflow_terminal::ghostty_vt::Terminal;
-
-        let render = |bytes: &[u8]| {
-            let mut terminal = Terminal::new(80, 24).unwrap();
-            terminal.write(bytes);
-            terminal
-        };
-        let rule = "─".repeat(80);
-        let idle = format!(
-            "\x1b[?2004h\x1b[2J\x1b[H  Antigravity CLI 1.5.17\r\n\r\n{rule}\r\n\x1b[94m>\x1b[m\r\n{rule}\r\n? for shortcuts                                 auto · Gemini 4 Neon · high\r\n"
-        );
-        assert!(super::prompt_ready(&render(idle.as_bytes())));
-
-        // The mode hint agy draws in an empty prompt, cursor parked before it.
-        let hinted = format!(
-            "\x1b[?2004h\x1b[2J\x1b[H{rule}\r\n\x1b[94m>\x1b[m \x1b[90mAuto mode: edits & safe commands auto-approved (shift+tab to cycle)\x1b[m\r\n{rule}\r\n? for shortcuts   auto · Gemini 4 Neon · high\x1b[2;3H"
-        );
-        assert!(super::prompt_ready(&render(hinted.as_bytes())));
-
-        // The same words typed as a draft leave the cursor after them.
-        let typed_hint = hinted.replace("\x1b[2;3H", "\x1b[2;70H");
-        assert!(!super::prompt_ready(&render(typed_hint.as_bytes())));
-
-        // Without bracketed paste mode enabled, never inject.
-        let no_paste = idle.replacen("\x1b[?2004h", "", 1);
-        assert!(!super::prompt_ready(&render(no_paste.as_bytes())));
-
-        // Alternate screen (sign-in, trust dialog, full-screen UI).
-        let alt = format!("\x1b[?1049h{idle}");
-        assert!(!super::prompt_ready(&render(alt.as_bytes())));
-
-        // Typed draft (even with no prior keystroke history after adoption).
-        let draft = format!(
-            "\x1b[?2004h\x1b[2J\x1b[H{rule}\r\n> finish this thought\r\n{rule}\r\nauto · Gemini 4 Neon · high\r\n"
-        );
-        assert!(!super::prompt_ready(&render(draft.as_bytes())));
-
-        // Draft even if footer still showed `? for shortcuts`.
-        let draft_with_footer = format!(
-            "\x1b[?2004h\x1b[2J\x1b[H{rule}\r\n> x\r\n{rule}\r\n? for shortcuts   auto · Gemini 4 Neon · high\r\n"
-        );
-        assert!(!super::prompt_ready(&render(draft_with_footer.as_bytes())));
-
-        // The screen trims trailing spaces, but a whitespace draft moves
-        // the cursor beyond the empty prompt.
-        let spaces = format!(
-            "\x1b[?2004h\x1b[2J\x1b[H{rule}\r\n>    \r\n{rule}\r\n? for shortcuts\x1b[2;6H"
-        );
-        assert!(!super::prompt_ready(&render(spaces.as_bytes())));
-
-        // Multiline pasted draft.
-        let multiline = format!(
-            "\x1b[?2004h\x1b[2J\x1b[H{rule}\r\n> line1\r\n  line2\r\n{rule}\r\n? for shortcuts   auto · Gemini 4 Neon · high\r\n"
-        );
-        assert!(!super::prompt_ready(&render(multiline.as_bytes())));
-
-        // Trust dialog (no prompt box, navigate/confirm footer).
-        let trust = "\x1b[?2004h\x1b[2J\x1b[HDo you trust the contents of this project?\r\n> Yes, I trust this folder\r\n  No, exit\r\n  ↑/↓ Navigate · enter Confirm\r\n";
-        assert!(!super::prompt_ready(&render(trust.as_bytes())));
-
-        // Slash menu.
-        let slash = format!(
-            "\x1b[?2004h\x1b[2J\x1b[H{rule}\r\n> /\r\n{rule}\r\n> /add-dir    Add a directory\r\n  ↑/↓ Navigate · enter Select · tab Complete\r\n? for shortcuts\r\n"
-        );
-        assert!(!super::prompt_ready(&render(slash.as_bytes())));
-
-        // Model picker.
-        let model = "\x1b[?2004h\x1b[2J\x1b[HSelect Model\r\n> Gemini 4 Neon\r\n  Keyboard: ↑/↓ Navigate · enter Select · esc Go Back\r\nesc to cancel\r\n";
-        assert!(!super::prompt_ready(&render(model.as_bytes())));
-
-        // Running turn (`Generating...`, `esc to cancel` in footer).
-        let running = format!(
-            "\x1b[?2004h\x1b[2J\x1b[H⣷  Generating...\r\n{rule}\r\n>\r\n{rule}\r\nesc to cancel   auto · Gemini 4 Neon · high\r\n"
-        );
-        assert!(!super::prompt_ready(&render(running.as_bytes())));
-
-        // Running turn even if `? for shortcuts` wasn't erased yet.
-        let running_mixed = format!(
-            "\x1b[?2004h\x1b[2J\x1b[H{rule}\r\n>\r\n{rule}\r\n? for shortcuts   esc to cancel\r\n"
-        );
-        assert!(!super::prompt_ready(&render(running_mixed.as_bytes())));
-
-        // OSC 7501 working status blocks injection.
-        let working_status = format!("{idle}\x1b]7501;state=working\x07");
-        assert!(!super::prompt_ready(&render(working_status.as_bytes())));
-    }
-
     /// Needs `agy` on PATH, signed in:
     ///   cargo test -p loopflow-execution --lib antigravity::tests::live_ -- --ignored --nocapture
     #[tokio::test]

@@ -525,7 +525,7 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `session.history` | `lf session history` (`lf history`) | read |
 | `session.retention` | `lf session retention` | read |
 | `session.rename`, `.bind`, `.resume`, `.new` | `lf session <verb>`, `lf resume` | write |
-| `session.steer` | `lf [--wave <wave>] steer [<id>] <message>` | write; `engine::session::steer` |
+| `session.steer` | `lf [--wave <wave>] steer [<id>] <message>` | write; the saved steer ID and delivery receipt |
 | `session.boundary` | none; provider hooks through `lf __context-block` ([Turn and tool boundaries](#turn-and-tool-boundaries)) | server |
 | `plan.changes`, `plan.apply` | none; another Machine whose hub this is (`lf machine hub`), over `lf server connect` | server; stamped records in both directions, `ops::plan_hub::changes_here`, `apply_here` (revision 9); `plan.apply` answers how many records the hub could not write, which the sender keeps unsent |
 | `session.status` | `lf session observe-status <id> --terminal <terminal> --stream <stream> --sequence <n>`, the snapshot on stdin | write; one Program Status reading from the terminal showing a Session. A stream's first reading replaces any earlier stream; a late reading never replaces a newer one |
@@ -667,7 +667,10 @@ the phone's `view.select` Task list and its creation destinations all read it.
   otherwise stops before the next one. A null `agent` uses each step's
   configured harness. `lf task run <issue> --json` and `lf task auto on --json`
   print the same value. `task.auto.off {directory, issue, reason}` turns auto off (`{issue, was_on}`); only `task.auto.on` turns it on. `task.report {message}` returns the updated thread. `task.steer`
-  returns the identifier, steer ID and delivery receipt. `task.interrupt` returns its receipt.
+  and `session.steer` return `SteerReceipt`. Its `identifier` names the Task
+  for a Task steer and is null for other scopes. `delivery.sessions` carries one
+  Rust-written sentence per reader. `delivery.sentence` is what the CLI and
+  review pages display. `task.interrupt` returns its receipt.
 - A write uses the shared `Write` shape. `Write::run` calls the shared Rust
   function its CLI handler calls and returns the typed value; the CLI prints
   that value with `--json` and renders it as text otherwise. Nothing parses
@@ -887,7 +890,7 @@ takes messages while idle, and names which kind it is. From Claude it is
 `{"claude": key}`, the key file the conversation publishes for peers of its
 cross-session inbox, `sessions/<pid>.<sha256 of socket>.key` in its
 configuration directory, found from the `CLAUDE_CODE_MESSAGING_SOCKET` Claude
-gives its children. From an OpenCode or Pi work session it is `{"socket": path}`, the Unix socket
+gives its children. From an interactive OpenCode or Pi launch it is `{"socket": path}`, the Unix socket
 its plugin or extension listens on. It is null from Codex, Antigravity, and
 workers.
 
@@ -932,12 +935,10 @@ be lost. `lf session steers <session>` shows each steer `delivered` or
 `pending`. A store the hook cannot read is a
 line in `logs/lf.log`; the tool goes on and the next boundary asks again.
 
-The launch carries its capability as `LF_PROVIDER_CONTEXT` when the server
-records its boundaries and as `LF_BARE_STEER` when no one does. For chats and
-batches, tool and prompt hooks run only `--moment steer`, which reports
-nothing. A chat idle at its prompt reads a steer when its person next types.
-When the server can wake a work session, its start hook leaves waiting steers
-for the server to deliver as a turn.
+Work sessions, workers and chats carry `LF_PROVIDER_CONTEXT` for turn reports.
+Batches carry `LF_BARE_STEER` and use `--moment steer` in both tool and prompt
+hooks. When the server can wake a conversation, its start hook leaves waiting
+steers for the server to deliver as a turn.
 
 Every tool hook first compares files and starts `lf` only when a steer may be
 waiting. Saving a steer touches one marker under `steers/` inside the write:
@@ -945,53 +946,69 @@ waiting. Saving a steer touches one marker under `steers/` inside the write:
 Wave's or repository's. A launch names its Session's marker and its Task's
 (`LF_STEER_SESSION`, `LF_STEER_TASK`); its hook exits while `LF_STEER_SEEN`,
 touched at each check, is newer than all three. So a comment on one Task
-starts `lf` only in that Task's conversations. A managed launch's prompt hook
-always runs, which reaches a Session bound to a Task after launch. For chats
-and batches, prompt hooks are gated like tool hooks.
+starts `lf` only in that Task's conversations. A reporting launch's prompt
+hook always runs, which reaches a Session bound to a Task after launch.
 
 ### Waking an idle conversation
 
 The server keeps no list of conversations (`wake.rs`); it reads them from the
-store. A work session is idle when its last recorded native turn yielded
+store. A conversation is idle when its last recorded native turn yielded
 (`session_activity`) and its AgentProcess is live. Its launcher selects the
 recorded endpoint for its provider. Codex uses its app-server in
 `agent_sessions.agent_endpoint`, Claude the inbox key in `agent_sessions.agent_inbox`, where
 `sessions/<pid>.json` beside the key names the socket and must still name the
 conversation. OpenCode and Pi use the socket their plugin or extension
-publishes in `agent_sessions.agent_socket`. One
-server thread waits on the store's change signal (`store::changes`) and reads
-the `task_updates` revision and the newest steer at start and whenever either
-moves; every idle conversation with news gets its unread steers, Task updates
-among them, in one message, and is recorded as in a turn until its next Stop.
-One with no news is not connected to. A turn end checks
-its own conversation the same way. The steers are claimed as a hook claims
-them and stamped once the message is sent, so a failed send leaves a claim
-that lapses for the next boundary:
+publishes in `agent_sessions.agent_socket`.
+
+One server thread reads the `task_updates` revision and newest steer together
+at startup and on store changes. A work session wakes for applicable steers
+and Task updates. A chat wakes for a steer naming it, or its Task when it is
+the primary conversation. Task updates, Wave steers and repository steers
+reach a chat during its next turn.
+
+A turn end checks its own conversation for waiting input. The server
+connects only when there is news. Each provider takes claimed steers through
+its own endpoint. A failed delivery leaves the claim to lapse.
 
 - Claude: a message in its cross-session inbox, from `loopflow`, which Claude
-  runs as the conversation's next turn. Managed Claude launches set
+  runs as the conversation's next turn. Claude launches that report turns set
   `crossSessionInbound` to `accept`: lf has no permission mode to attest, and
   a session that bypasses permission prompts otherwise holds the message for
-  review. Bare launches keep Claude's default.
+  review.
 - Codex: a `turn/start` on the Session's private app-server whose tool output
   is the message.
 - OpenCode and Pi: one JSON line, `{"thread", "text"}`, on the socket the
-  plugin or extension opened under `/tmp/lf-wake-…/` when its work session
+  plugin or extension opened under `/tmp/lf-wake-…/` when its conversation
   started. It asks its provider for a turn (`session.synthetic`; Pi's
   `sendMessage` with `triggerTurn`) and answers `started`. One that runs
   another conversation, or whose provider refuses, closes without answering.
   A turn already running takes the message as a steer. OpenCode's TUI shows
   the answer but not the message that caused it.
-- Antigravity: its held terminal (`agent_sessions.held_terminal_id`). When the
-  held terminal's retained `libghostty-vt` screen shows `agy`'s empty idle
-  prompt (`───` / `>` / `───` with `? for shortcuts`, bracketed paste enabled,
-  main screen, no `esc to cancel` or navigation menu) and no recent user
-  keystrokes or open paste, the server injects the trigger prompt via bracketed
-  paste (`ESC[200~ … ESC[201~\r`) and marks the conversation woken without
-  claiming steers; `PreInvocation` claims and stamps them once `agy` starts the
-  turn. The relay reads waiting viewer input and provider output before
-  checking readiness. A draft, menu, dialog, or holder still being adopted
-  defers the wake for a retry.
+- Antigravity uses its held terminal (`agent_sessions.held_terminal_id`).
+  The server waits for `Stop` with `fullyIdle: true` when background work
+  is running. The holder replaces `agy` in the same PTY and starts it with
+  the claimed steers in `-i`. Its first `PreInvocation` confirms delivery.
+  The relay checks for edits since the last turn boundary before cycling.
+  A draft waits for the person's next submit. Holders without cycle status
+  deliver steers at the next provider boundary. If the holder skips a
+  cycle before sending SIGTERM, the next hook can claim the steers. A
+  holder that is still waiting after ten seconds reports the wake as pending.
+  The watcher leaves the armed replacement to open with its original steers.
+  At twenty seconds the holder kills the outgoing child's process group and
+  starts the replacement in the same PTY.
+- An Antigravity chat publishes its parent lf's socket in
+  `agent_sessions.agent_socket`. The parent claims the named steers, reaps
+  its child and starts the same conversation in the existing terminal with
+  the claimed steers in `-i`. The provider's first `PreInvocation` confirms
+  them. The parent reports a pending wake after ten seconds and kills the
+  outgoing child's process group at twenty seconds if it is still running.
+  Ctrl+C, a terminal hangup, or a move ends the chat even when a wake is
+  armed. An unsent draft disappears when the child restarts.
+
+`steer.delivery` and `session.steers` use the same readiness reading. The
+former returns a summary and each recipient's line. The latter reads a
+bounded page and explains its pending steers in `waiting`. The CLI can read
+the page from the store when the server is offline.
 
 A reopened work session takes steers saved while it was closed as a turn
 before anyone types. Without a steer or an opening prompt, it waits for input.
@@ -1003,15 +1020,22 @@ app-server holds the conversation. If Codex has an opening prompt, lf reports
 the prompt before starting its turn. OpenCode names its socket when the plugin
 loads, and Pi names its socket at `session_start`. Antigravity opens with `-i`
 when news is waiting and records its opening idle state when opened without
-`-i`, so steers arriving while it sits idle wake its held terminal as soon as
-its prompt is ready. The next boundary claims any steers the server could not
-deliver.
+`-i`, so it can wake before its provider has a conversation ID.
+During a turn, `PreInvocation` delivers waiting steers as inline messages.
 
 A server that restarts reads the same conversations again. An unreachable
 Claude inbox, extension socket, or busy held terminal leaves its news
 unclaimed. After a failed send the steers arrive again. One watcher serves
 every Session, with a 60 s fallback for a missed checkpoint, a Machine's sleep,
-or a steer that arrived during launch. Deferred terminal wakes retry within 2 s.
+or a steer that arrived during launch.
+
+The sender's receipt uses the same idle endpoints, chat naming rule, and held
+terminal draft check. A receipt can record that the steer was claimed or
+delivered by the time it answers. A queued wake represents the action the
+watcher can take. Check `lf session steers <session>` for actual delivery.
+The CLI saves with the caller's Session attribution and asks the local server
+for the delivery reading. A saved steer remains pending when the Machine
+server is down.
 
 ### Starting a stopped conversation
 
@@ -1036,13 +1060,11 @@ Still nothing, and the launch fails before the agent starts:
 Loopflow server is not running, and Task and Wave work needs it (…); run `lf install server`, then `lf server status`
 ```
 
-A chat or batch, here or through `lf --machine`, runs without a server.
-It prints the context block from checkout files at session start and compaction. Those
-two callbacks make no request and log no gap, and the run reports no turn
-boundary; whoever started it reads its output. Its steer check reads the
-store directly. On Pi the extension still guards bash tools, which ends a
-tool's process group with its provider. A chat in a Desktop shell has the
-same hooks.
+A chat or batch, here or through `lf --machine`, can run without a server.
+Both render context from checkout files and read steers directly from the
+store. Chat hooks attempt to report turn boundaries and log a gap when the
+server is unavailable. On Pi the extension still guards bash tools, which
+ends a tool's process group with its provider.
 
 The hook resolves the server at its fixed path on every call; no address is
 put in the agent's environment. Connecting, `hello` and the answer share a

@@ -32,6 +32,14 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
         let stamp = || row["created_at"].as_str().map(str::to_owned);
         let text = |key: &str| row[key].as_str().unwrap_or_default();
         match row["type"].as_str() {
+            Some("USER_INPUT") if row["source"] == "SYSTEM_SDK" => {
+                turns.current();
+                turns.request(
+                    stamp(),
+                    request(text("content")).to_owned(),
+                    RequestSource::Injected,
+                );
+            }
             Some("USER_INPUT") => {
                 let text = request(text("content"));
                 let from = if Launch::parse(text).is_some() || text.contains("<lf:") {
@@ -237,6 +245,20 @@ mod tests {
             }
         ));
         assert_eq!(turns[1].requests().next().unwrap().text, "stop");
+    }
+
+    #[test]
+    fn an_inline_steer_belongs_to_the_open_turn() {
+        let mut rows = conversation();
+        rows[4]["type"] = "USER_INPUT".into();
+        rows[4]["content"] = "use the existing helper".into();
+        let turns = read(&rows);
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0].id.as_deref(), Some("step-0"));
+        let requests = turns[0].requests().collect::<Vec<_>>();
+        assert_eq!(requests[1].text, "use the existing helper");
+        assert_eq!(requests[1].from, RequestSource::Injected);
+        assert_eq!(last_message(&turns[0]), Some("`echo hi` printed hi."));
     }
 
     /// A subagent's report arrives as a system message after the model has

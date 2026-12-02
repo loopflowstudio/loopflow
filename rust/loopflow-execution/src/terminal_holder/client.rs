@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 
-use super::wire::{self, Answer, Decoder, Held, Request, Start};
+use super::wire::{self, Answer, Decoder, Held, Launch, Request, Start};
 use super::Place;
 
 /// How long one request waits for its answer line.
@@ -24,6 +24,13 @@ pub struct Welcome {
     pub revision: u32,
     pub build: String,
     pub pid: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CycleOutcome {
+    Started(u32),
+    Pending,
+    Skipped,
 }
 
 /// One request connection to a holder.
@@ -131,6 +138,34 @@ impl Client {
             Answer::Started { pid } => Ok(pid),
             Answer::Error { message } => bail!("Holder could not start: {message}"),
             other => bail!("Holder answered start with {other:?}"),
+        }
+    }
+
+    pub fn cycle_state(mut self, terminal: &str, pid: u32) -> Result<wire::CycleState> {
+        match self.request(&Request::CycleState {
+            terminal: terminal.to_owned(),
+            pid,
+        })? {
+            Answer::CycleState { state } => Ok(state),
+            other => bail!("Holder answered cycle state with {other:?}"),
+        }
+    }
+
+    /// Replace the child the caller selected while keeping the PTY.
+    pub fn cycle(mut self, terminal: &str, pid: u32, launch: Launch) -> Result<CycleOutcome> {
+        self.socket
+            .get_ref()
+            .set_read_timeout(Some(super::CYCLE_GRACE + Duration::from_secs(2)))?;
+        match self.request(&Request::Cycle {
+            terminal: terminal.to_owned(),
+            pid,
+            launch,
+        })? {
+            Answer::Started { pid } => Ok(CycleOutcome::Started(pid)),
+            Answer::CyclePending => Ok(CycleOutcome::Pending),
+            Answer::CycleSkipped => Ok(CycleOutcome::Skipped),
+            Answer::Error { message } => bail!("Holder could not cycle: {message}"),
+            other => bail!("Holder answered cycle with {other:?}"),
         }
     }
 

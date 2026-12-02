@@ -210,12 +210,6 @@ coverage; this source path does not establish configured resume acceptance.
 
 ## Connect and transfer attachment
 
-A bare Codex launch is plain `codex [OPTIONS] -- <prompt>` (`codex resume -- <thread>
-<prompt>` to reopen) in the calling terminal, with lf's instructions, writable
-roots, two context hooks and its steer check as options: no app-server, `--remote` client or
-observer. Its start hook leaves the thread it started beside the launch's delivery
-file, and lf records it when Codex exits. What follows is a held Codex Session.
-
 The Codex terminal talks to its app-server directly, on the private Unix WebSocket
 the AgentProcess opened; lf carries none of its bytes. lf's instructions, hooks,
 shell policy and writable roots are `-c` overrides on that private `codex app-server`,
@@ -223,18 +217,19 @@ so every thread on it has them, including one the person starts with `/new` or
 `/fork`; they extend what native provider configuration and a wrapper already
 give it, read first from a short-lived stdio app-server started the same way. The
 launcher starts or resumes the thread, names a new thread so it has a rollout to
-resume (Codex 0.166.0 has none until a first turn or a name), then execs into
-`codex --remote <endpoint> resume <thread>`. The app-server's
-lifeline writer crosses the exec, so the client holds the provider alive and no lf
-process has to. The Machine server settles the client's exit from a `NativeExit`
-marked as a client, which leaves the AgentProcess's own exit to attachment close.
+resume (Codex 0.166.0 has none until a first turn or a name), then opens
+`codex --remote <endpoint> resume <thread>`. In a chat, lf waits for this client
+in the calling terminal. In a held work session, the launcher execs into the
+client and passes along the app-server's lifeline. The Machine server settles
+a held client's exit from a `NativeExit` marked as a client.
 
 Nothing of lf's subscribes beside the client. lf sends the launch's first turn
 on the app-server before the client starts, recorded as lf's input; Codex
 replays a pending approval to a client that joins mid-turn. The app-server's
 hooks reach the Machine server like Claude's: at a turn end the server reads the
-thread's turns from the app-server into the Session's history, and an idle
-Session with a Task update gets a `turn/start` whose tool output is the update.
+thread's turns from the app-server into the Session's history. An idle work
+session wakes for Task updates. An idle chat wakes for named steers. Both use
+`turn/start` with the message as its tool output.
 A store or server that is unavailable is a recording gap; history recovery fills
 it at the next turn end or launch. The app-server carries the launch's context
 delivery file in its environment, so a conversation the person starts with

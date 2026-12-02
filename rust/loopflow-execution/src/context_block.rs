@@ -313,7 +313,7 @@ impl ContextDelivery {
     /// The provider hooks of one launch. Every launch prints its context
     /// block at session start and after a compaction, and reads its own
     /// steers and Task update from the store after a tool call and at a
-    /// prompt. A managed launch also reports its starts, prompts and turn
+    /// prompt. Work launches and chats also report starts, prompts and turn
     /// ends to the server for recording.
     pub fn hook_settings(
         &self,
@@ -328,14 +328,14 @@ impl ContextDelivery {
             {"matcher": "compact", "hooks": [context("compact")]},
         ]);
         let steer = hook(format!("{gate} {command} steer"));
-        if !kind.is_managed() {
+        if !kind.reports_turns() {
             return Ok(serde_json::json!({
                 "PostToolUse": steer,
                 "UserPromptSubmit": steer,
                 "SessionStart": start,
             }));
         }
-        // A managed prompt hook always runs: the server records the turn it starts.
+        // The prompt hook always runs when reporting turns.
         Ok(serde_json::json!({
             "Stop": hook(format!("{command} stop")),
             "PostToolUse": steer,
@@ -346,8 +346,8 @@ impl ContextDelivery {
 }
 
 /// Where a launch's start hook leaves the provider thread it started, beside
-/// the launch's delivery file. Only a bare Codex needs it, so lf creates the
-/// file for that launch alone: it names every other bare thread before launch.
+/// the launch's delivery file. Antigravity keeps it on the conversation the
+/// person is in.
 pub fn reported_thread_path(delivery: &Path) -> PathBuf {
     delivery.with_extension("thread")
 }

@@ -22,8 +22,9 @@ terminal, a child of `lf holder run`. Both are on Antigravity when `-a` says so.
 What to read afterwards:
 
 - `agy`'s own record: `~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript_full.jsonl`.
-  `SYSTEM_MESSAGE` rows hold what lf's hook injected (context block,
-  `<lf:steers>`); the conversation id is `agent_sessions.provider_thread`.
+  `SYSTEM_MESSAGE` rows hold the context block. Steers are `USER_INPUT`
+  rows with source `USER_EXPLICIT` for an opening prompt or `SYSTEM_SDK`
+  for a hook reply. The conversation ID is `agent_sessions.provider_thread`.
 - Which thread an input can resume: `session_events.provider_thread` where
   `kind='captured'`. `lf resume` reads that, not `agent_sessions`.
 - What the hooks saw: the launch folder is
@@ -110,54 +111,50 @@ demo`) with `-a agy`; its conversation's first turn reports status. Quit it
 from a view (Esc, ctrl+c twice), then save direction that names no
 conversation: `lf --repo . steer '<ask for one word>'`. Nothing starts and
 `lf session steers <session>` shows it pending. `lf resume --task <id>` then
-starts `agy --conversation <id> … -i Read the waiting steers and Task updates
-for this Session.`; the screen shows that line as a turn and the one-word
-answer before anything is typed, and the steer reads `delivered`. A second
-reopen with nothing waiting has no `-i` and adds no `USER_INPUT` row. Wait
-for the answer line before Esc: an Esc while the model still reads the steer
-file interrupts the turn, and the steer still reads `delivered`. `lf comment <task>` names the Task,
-so the server starts the closed conversation itself with the same line.
+starts `agy --conversation <id> … -i <steer text>`. The conversation shows
+the steer as its turn input and the one-word answer before anything is typed.
+The steer reads `delivered` once `PreInvocation` runs. A second reopen with
+nothing waiting has no `-i` and adds no `USER_INPUT` row. `lf comment <task>`
+names the Task, so the server starts the closed conversation itself.
 
 # Waking an open, idle conversation
 
-`lf task checkout <id> -a agy` starts the Task's conversation in a held
-terminal; attach a PTY viewer that keeps running and takes keys from a file it
-tails (answer `ESC[5n` with `ESC[0n` as well as `ESC[6n`). Once
-`session_activity.yielded` is 1, `lf steer <id> 'reply with one word X'`
-pastes "Read the waiting steers and Task updates for this Session." into the
-terminal within a few seconds, viewed or not; `lf task run <id>` settling at
-an interactive step wakes it the same way. Each wake is one `USER_INPUT` row.
+Run `lf task checkout <id> -a agy` (it prints "--agent has no effect", yet
+the holder starts the Task's conversation on agy and runs its status turn),
+wait about 25 s for `session_activity.yielded=1` with `open_tools=0`, then
+run:
 
-After the first turn agy 1.5.17 draws a dim mode hint in the empty prompt
-(`> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)`),
-cursor parked before it; later idle prompts are a bare `>`. Steer while the
-hint shows: an earlier build read it as a draft and never woke.
+```bash
+lf steer <id> 'Reply with only the word PELICAN.'
+lf session steers <session>
+```
 
-To check the guards, type into the view before steering: a draft (`my draft`),
-`/` (the slash menu), or `/model` then Esc (leaves `/model` as a draft). The
-steer stays `pending` in `lf session steers`; backspacing the prompt empty
-delivers it about 5 s later (2 s keystroke quiet plus the 2 s retry). Enter
-written by the driver did not select from the slash menu, so the model picker
-itself was checked only through the fixture.
+Keep the viewer detached. Within 15 seconds the steer should read
+`delivered`. The transcript has one new `USER_INPUT` containing the steer
+and an answer of PELICAN. The holder keeps the TerminalId, agy gets a fresh
+PID, and the native conversation keeps its ID. An idle terminal that's
+never taken a turn starts without `--conversation`.
 
-A second steer sent while the woken turn runs (have the first ask for
-`sleep 15`) must not paste again: it arrives at a tool boundary and the
-transcript gains one `USER_INPUT` row for both. A fresh `LF_HOME`'s first
-`lf server run` spends about 16 s migrating, so the first `lf server status`
-can report the 10 s readiness timeout; check again before treating it as down.
+Repeat with a PTY viewer attached and Esc pressed after the last turn.
+Check that the viewer stays open and displays the next answer. Use
+`lf task run <id>` with a Graph that stops at an interactive step to test
+an update-only wake. The turn input should show the Task update.
 
-# Checking inline steer display
+Type a draft and steer again. The original PID and the pending steer
+should remain. Submit the draft and look for the steer inline, with
+`USER_INPUT` and `source: SYSTEM_SDK` in the native transcript. The
+context block remains a `SYSTEM_MESSAGE`.
 
-Give a disposable hook two different markers, one in the model text and one
-in the display text. Ask for the model marker and inspect the terminal above
-the reply for the display marker. Check the native transcript for the step
-type and source. A delivered receipt means lf printed the reply.
-
-On `agy` 1.5.16 and 1.5.17, a string at `systemMessage.metadata.user_markdown`
-made the hook parser discard the whole reply. The turn still completed.
-`systemMessage.renderInfo.markdown` delivered the model text with no inline
-display on either version. A 1.5.17 `userMessage` did appear in the terminal
-and wrote a `USER_INPUT` row with source `SYSTEM_SDK`.
+Open `lf -a agy : 'Reply with only the word OK.'` in a plain terminal on
+the private Machine and take one turn. In a folder agy has not trusted (the
+main checkout of a fresh repository; worktrees lf creates are trusted by
+flag) the screen stays on "Do you trust the contents of this project?" while
+turns run beneath it, and Esc there exits agy: send Enter first. To find
+the chat, poll for the newest `agent_sessions` row with `task_id` NULL and
+`session_activity.yielded=1`. Send the same steer to its Session ID from a second terminal. The
+chat stays in the original terminal, the conversation ID stays the same,
+and the transcript records one opening `USER_EXPLICIT` with the steer.
+Repeat with an unsent draft to see it discarded when `agy` restarts.
 
 # Failures on demand
 

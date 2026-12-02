@@ -353,11 +353,6 @@ impl Terminal {
         self.mode(ffi::MODE_FOCUS_EVENT)
     }
 
-    /// Whether the program enabled bracketed paste mode (DEC mode 2004).
-    pub fn bracketed_paste(&self) -> bool {
-        self.mode(ffi::MODE_BRACKETED_PASTE)
-    }
-
     fn mode(&self, mode: u16) -> bool {
         let mut query = ffi::ModeConfig { mode, value: false };
         // SAFETY: query is the mode configuration the mode data key documents.
@@ -719,8 +714,6 @@ mod ffi {
     pub const DATA_MODE: i32 = 37;
     /// DEC private mode 1004: a mode value with the ANSI bit clear.
     pub const MODE_FOCUS_EVENT: u16 = 1004;
-    /// DEC private mode 2004: bracketed paste mode.
-    pub const MODE_BRACKETED_PASTE: u16 = 2004;
 
     /// `GhosttyTerminalModeConfig`, a frozen layout.
     #[repr(C)]
@@ -972,16 +965,13 @@ mod tests {
     }
 
     #[test]
-    fn focus_reporting_and_bracketed_paste_follow_the_programs_modes() {
+    fn focus_reporting_follows_the_programs_mode() {
         let mut terminal = Terminal::new(80, 24).unwrap();
         assert!(!terminal.focus_reporting());
-        assert!(!terminal.bracketed_paste());
-        terminal.write(b"\x1b[?1004h\x1b[?2004h");
+        terminal.write(b"\x1b[?1004h");
         assert!(terminal.focus_reporting());
-        assert!(terminal.bracketed_paste());
-        terminal.write(b"\x1b[?1004l\x1b[?2004l");
+        terminal.write(b"\x1b[?1004l");
         assert!(!terminal.focus_reporting());
-        assert!(!terminal.bracketed_paste());
     }
 
     #[test]

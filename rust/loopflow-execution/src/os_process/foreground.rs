@@ -68,16 +68,6 @@ impl Foreground {
         LEADER.store(child, Ordering::Release);
     }
 
-    /// Whether the provider ended because its terminal or lf was signaled:
-    /// Ctrl+C, a closed terminal or a `kill`, as it would end started alone.
-    pub fn interrupted(&self, status: &ExitStatus) -> bool {
-        SIGNALED.load(Ordering::Acquire)
-            || matches!(
-                status.signal(),
-                Some(libc::SIGINT | libc::SIGHUP | libc::SIGTERM)
-            )
-    }
-
     /// A provider suspended with Ctrl+Z suspends lf with it, so the shell gets
     /// its terminal back as for the provider alone; `fg` continues both.
     /// Polled while lf waits for `child`.
@@ -95,6 +85,16 @@ impl Foreground {
         // SAFETY: continues only the provider's own process group.
         unsafe { libc::kill(-group, libc::SIGCONT) };
     }
+}
+
+/// Whether the provider ended because its terminal or lf was signaled. A
+/// signal sent by the wake itself is expected, but a signal to lf still counts.
+pub(crate) fn interrupted(status: &ExitStatus, expected_signal: Option<i32>) -> bool {
+    SIGNALED.load(Ordering::Acquire)
+        || status.signal().is_some_and(|signal| {
+            Some(signal) != expected_signal
+                && matches!(signal, libc::SIGINT | libc::SIGHUP | libc::SIGTERM)
+        })
 }
 
 impl Drop for Foreground {

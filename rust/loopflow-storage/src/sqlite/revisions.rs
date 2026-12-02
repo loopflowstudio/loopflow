@@ -84,12 +84,13 @@ impl SqliteStore {
         )?)
     }
 
-    /// Moves whenever a steer is saved, in any scope.
-    pub fn steer_revision(&self) -> StoreResult<i64> {
+    /// The wake watcher's Task update revision and newest saved steer.
+    pub fn wake_revisions(&self) -> StoreResult<(i64, i64)> {
         Ok(self.conn.lock().expect("store mutex poisoned").query_row(
-            "SELECT COALESCE(MAX(seq),0) FROM steers",
+            "SELECT revision, (SELECT COALESCE(MAX(seq),0) FROM steers)
+             FROM store_revisions WHERE domain='task_updates'",
             [],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )?)
     }
 

@@ -118,15 +118,37 @@ fn report_length(bytes: &[u8]) -> Option<usize> {
     }
 }
 
-/// Whether `bytes` contains any real user keystroke (ignoring terminal query
-/// replies, focus reports, and mouse events).
-pub(super) fn has_user_keystroke(mut bytes: &[u8]) -> bool {
-    while !bytes.is_empty() {
+/// Whether input could edit or submit the current draft.
+pub(super) fn edits_prompt(mut bytes: &[u8]) -> bool {
+    while let Some((&key, tail)) = bytes.split_first() {
         if let Some(length) = report_length(bytes).or_else(|| mouse_event_length(bytes)) {
             bytes = &bytes[length..];
             continue;
         }
-        return true;
+        match bytes {
+            [0x1b, b'[', body @ ..] => {
+                let at = csi_params_len(body);
+                match body.get(at) {
+                    // Cursor navigation and Shift+Tab.
+                    Some(b'A' | b'B' | b'C' | b'D' | b'F' | b'H' | b'Z') => {}
+                    // Delete, bracketed paste, and extended keyboard input.
+                    Some(b'~') if matches!(&body[..at], b"3" | b"200" | b"201") => return true,
+                    Some(b'u') => return true,
+                    _ => {}
+                }
+                bytes = body.get(at + 1..).unwrap_or_default();
+                continue;
+            }
+            [0x1b, b'O', b'A' | b'B' | b'C' | b'D' | b'F' | b'H', rest @ ..] => {
+                bytes = rest;
+                continue;
+            }
+            _ => {}
+        }
+        match key {
+            b' '..=255 | b'\r' | b'\n' | 0x08 | 0x0b | 0x15 | 0x17 => return true,
+            _ => bytes = tail,
+        }
     }
     false
 }
@@ -199,10 +221,10 @@ impl PendingInput {
 mod tests {
     use std::io::{self, Write};
 
-    use super::{has_user_keystroke, keys, Paste, PendingInput};
+    use super::{edits_prompt, keys, Paste, PendingInput};
 
     #[test]
-    fn mouse_focus_and_query_reports_are_not_user_keystrokes() {
+    fn only_prompt_editing_input_marks_a_draft() {
         for ignored in [
             b"\x1b[I".as_slice(),
             b"\x1b[O",
@@ -214,19 +236,24 @@ mod tests {
             b"\x1b[M !#",
             b"\x1b[32;10;20M",
             b"\x1b[I\x1b[<65;1;2M\x1b[O",
+            b"\x1b",
+            b"\x1b[A",
+            b"\x1b[1;5D",
+            b"\x1b[Z",
+            b"\x1bOD",
         ] {
-            assert!(!has_user_keystroke(ignored), "{ignored:?}");
+            assert!(!edits_prompt(ignored), "{ignored:?}");
         }
         for typed in [
             b"a".as_slice(),
             b"\r",
             b"\x7f",
-            b"\x1b",
-            b"\x1b[A",
+            b"\x1b[3~",
+            b"\x1b[A/",
             b"\x1b[<64;10;20Mhello",
             b"\x1b[200~pasted\x1b[201~",
         ] {
-            assert!(has_user_keystroke(typed), "{typed:?}");
+            assert!(edits_prompt(typed), "{typed:?}");
         }
     }
 

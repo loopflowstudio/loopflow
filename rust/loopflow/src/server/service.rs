@@ -35,7 +35,8 @@ use super::wire::{
 };
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
-use loopflow_execution::transport::registry::Registry;
+use loopflow_execution::terminal_holder::wire::Launch;
+use loopflow_execution::transport::registry::{Registry, Start as TerminalStart};
 use loopflow_model::durable::RepositoryId;
 
 /// How long a connection has to send its first message.
@@ -131,7 +132,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Carrier for Messages<S> {
 pub(super) struct LocalAuthority {
     pub(super) remote: mpsc::Sender<Control>,
     pub(super) loopback: Result<Arc<super::loopback::Handle>, String>,
-    waker: super::wake::Waker,
 }
 
 /// State shared by every carrier for one running server.
@@ -379,10 +379,10 @@ pub(super) async fn run() -> Result<()> {
             None
         }
     };
+    super::recovery::start(terminals.clone());
     let local_authority = LocalAuthority {
         remote: remote_control,
         loopback: loopback_handle,
-        waker: super::recovery::start(terminals.clone()),
     };
     let server = Server::new(instance.clone(), executable_sha256, terminals);
     tokio::spawn(server.identity.clone().read_until_known(|| {
@@ -1073,15 +1073,17 @@ pub(super) async fn session<C: Carrier>(
                 None,
                 _,
             ) => {
-                let start = loopflow_execution::transport::registry::Start {
+                let start = TerminalStart {
                     session,
                     request,
-                    argv,
-                    cwd,
-                    env,
+                    launch: Launch {
+                        argv,
+                        cwd,
+                        env,
+                        placement,
+                    },
                     rows,
                     cols,
-                    placement,
                 };
                 let (request_id, outgoing, terminals, uploaded_reservation) = (
                     id.clone(),
@@ -1378,6 +1380,7 @@ pub(super) async fn session<C: Carrier>(
                     local_authority.clone(),
                 );
                 let uploaded_reservation = uploaded_reservation.take();
+                let terminals = terminals.clone();
                 let task = tasks.spawn(async move {
                     let Some(reservation) =
                         reserve_answer(&outgoing, uploaded_reservation, (slot, write)).await
@@ -1394,6 +1397,7 @@ pub(super) async fn session<C: Carrier>(
                         outgoing,
                         reservation,
                         local_authority,
+                        terminals,
                     )
                     .await;
                 });
@@ -1430,7 +1434,7 @@ async fn reserve_answer(
 async fn start_held(
     id: String,
     terminals: Option<Arc<Registry>>,
-    start: Result<loopflow_execution::transport::registry::Start, Error>,
+    start: Result<TerminalStart, Error>,
 ) -> ServerMessage {
     let Some(terminals) = terminals else {
         return ServerMessage::error(Some(id), no_held_terminals());
@@ -1469,7 +1473,32 @@ pub(super) fn continuing(
     rows: u16,
     cols: u16,
     agent: Option<String>,
-) -> Result<loopflow_execution::transport::registry::Start, Error> {
+) -> Result<TerminalStart, Error> {
+    let launch = resume_launch(&session, agent, None)?;
+    Ok(TerminalStart {
+        session: Some(session),
+        request,
+        launch,
+        rows,
+        cols,
+    })
+}
+
+/// Only server-initiated recovery forwards its request ID to the child.
+/// The resume uses it to count automatic starts separately from a person's.
+pub(super) fn recovery_launch(
+    session: &loopflow_model::id::LfSessionId,
+    request: &str,
+) -> anyhow::Result<Launch> {
+    resume_launch(session, None, Some(request))
+        .map_err(|error| anyhow::anyhow!("{}", error.message))
+}
+
+fn resume_launch(
+    session: &loopflow_model::id::LfSessionId,
+    agent: Option<String>,
+    recovery_request: Option<&str>,
+) -> Result<Launch, Error> {
     let registry = loopflow_execution::store::read_existing_registry()
         .map_err(unavailable)?
         .ok_or_else(|| {
@@ -1507,20 +1536,15 @@ pub(super) fn continuing(
     if let Some(agent) = agent {
         argv.extend(["--agent".into(), agent]);
     }
-    argv.extend([
-        "session".into(),
-        "resume".into(),
-        "--".into(),
-        session.to_string(),
-    ]);
-    Ok(loopflow_execution::transport::registry::Start {
+    argv.extend(["session".into(), "resume".into()]);
+    if let Some(request) = recovery_request {
+        argv.extend(["--request-id".into(), request.into()]);
+    }
+    argv.extend(["--".into(), session.to_string()]);
+    Ok(Launch {
         argv,
         cwd,
-        session: Some(session),
-        request,
         env,
-        rows,
-        cols,
         placement: None,
     })
 }
@@ -2089,6 +2113,7 @@ async fn request(
     outgoing: Outbox,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
+    terminals: Option<Arc<Registry>>,
 ) {
     #[cfg(test)]
     let completion = tests::take_request_completion(&id);
@@ -2102,8 +2127,8 @@ async fn request(
     let trace_id = loopflow_model::id::TraceId::default();
     let answer = match operation {
         Operation::Server(ServerOperation::SessionBoundary(boundary)) => {
-            let waker = local_authority.map(|local| local.waker).unwrap_or_default();
-            Answer::read(session_boundary(boundary, reservation.clone(), waker).await)
+            let local_terminals = local_authority.and(terminals);
+            Answer::read(session_boundary(boundary, reservation.clone(), local_terminals).await)
         }
         operation => {
             operate(
@@ -2115,6 +2140,7 @@ async fn request(
                 &trace_id,
                 reservation.clone(),
                 local_authority,
+                terminals,
             )
             .await
         }
@@ -2184,6 +2210,7 @@ async fn operate(
     trace_id: &loopflow_model::id::TraceId,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
+    terminals: Option<Arc<Registry>>,
 ) -> Answer {
     let measured = matches!(&operation, Operation::Measured(_));
     let remembered = request_id
@@ -2206,11 +2233,14 @@ async fn operate(
                 measured,
                 move || {
                     let _held = reservation;
+                    use loopflow_execution::engine::steer::SteerDeliveryContext;
+                    let steering = SteerDeliveryContext::Server(terminals.as_deref());
                     Ok(serde_json::to_value(match origin {
-                        Origin::Local(peers) => change.run_with(|machine, sender, write| {
-                            peers.save(machine, sender, write, request_id)
-                        })?,
-                        Origin::Machine(sender) => change.run_here(&sender)?,
+                        Origin::Local(peers) => change
+                            .run_with(steering, |machine, sender, write| {
+                                peers.save(machine, sender, write, request_id)
+                            })?,
+                        Origin::Machine(sender) => change.run_here(&sender, steering)?,
                     })?)
                 },
             )
@@ -2218,7 +2248,17 @@ async fn operate(
         }
         operation => operation,
     };
-    Answer::read(served(operation, origin, measured, reservation, local_authority).await)
+    Answer::read(
+        served(
+            operation,
+            origin,
+            measured,
+            reservation,
+            local_authority,
+            terminals,
+        )
+        .await,
+    )
 }
 
 /// A read or a server operation; writes answer through `effect`.
@@ -2228,6 +2268,7 @@ async fn served(
     measured: bool,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
+    terminals: Option<Arc<Registry>>,
 ) -> Result<serde_json::Value, Error> {
     match operation {
         Operation::Server(ServerOperation::MobileStatus) => {
@@ -2317,11 +2358,33 @@ async fn served(
         Operation::Server(ServerOperation::SessionBoundary(_)) => {
             unreachable!("request dispatches boundaries")
         }
+        Operation::Server(ServerOperation::SteerDelivery { steer }) => {
+            with_machine_store(reservation, move |store| {
+                use loopflow_execution::engine::steer::SteerDeliveryContext;
+                let context = SteerDeliveryContext::Server(terminals.as_deref());
+                Ok(serde_json::to_value(context.read(store, &steer)?)?)
+            })
+            .await
+        }
+        Operation::Server(ServerOperation::SessionSteers {
+            session,
+            after,
+            limit,
+        }) => {
+            with_machine_store(reservation, move |store| {
+                use loopflow_execution::engine::steer::SteerDeliveryContext;
+                let context = SteerDeliveryContext::Server(terminals.as_deref());
+                Ok(serde_json::to_value(
+                    context.page(store, &session, after, limit)?,
+                )?)
+            })
+            .await
+        }
         Operation::Server(ServerOperation::PlanApply {
             repository,
             records,
         }) => {
-            plan_here(reservation, move |store| {
+            with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(
                     loopflow_execution::ops::plan_hub::apply_here(store, &repository, &records)?,
                 )?)
@@ -2329,7 +2392,7 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::PlanChanges { repository, since }) => {
-            plan_here(reservation, move |store| {
+            with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(
                     loopflow_execution::ops::plan_hub::changes_here(store, &repository, since)?,
                 )?)
@@ -2410,8 +2473,8 @@ async fn mobile_control(
     Ok(())
 }
 
-/// The hub's answer to another Machine's plan exchange, from this Machine's store.
-async fn plan_here(
+/// Read or write the Machine store without opening provider or planning clients.
+async fn with_machine_store(
     reservation: Arc<Reservation>,
     answer: impl FnOnce(&loopflow_execution::store::sqlite::SqliteStore) -> Result<serde_json::Value>
         + Send
@@ -2436,15 +2499,16 @@ async fn plan_here(
 async fn session_boundary(
     boundary: super::wire::SessionBoundary,
     reservation: Arc<Reservation>,
-    waker: super::wake::Waker,
+    terminals: Option<Arc<Registry>>,
 ) -> Result<serde_json::Value, Error> {
+    let at_boundary = terminals.clone();
     let (answer, after) = tokio::task::spawn_blocking(move || {
         let _held = reservation;
         loopflow_execution::journal::request::isolate(|| {
             let path = loopflow_execution::store::default_db_path();
             anyhow::ensure!(path.exists(), "Machine registry is absent");
             let store = loopflow_execution::store::open_sqlite(&path)?;
-            super::boundary::answer(&store, &boundary)
+            super::boundary::answer_with(&store, &boundary, at_boundary.as_deref())
         })
     })
     .await
@@ -2452,7 +2516,9 @@ async fn session_boundary(
     .map_err(unavailable)?;
     if let Some(after) = after {
         tokio::task::spawn_blocking(move || {
-            loopflow_execution::journal::request::isolate(|| super::boundary::after(after, waker))
+            loopflow_execution::journal::request::isolate(|| {
+                super::boundary::after(after, terminals)
+            })
         });
     }
     serde_json::to_value(answer).map_err(unavailable)
@@ -2823,7 +2889,6 @@ mod tests {
             super::LocalAuthority {
                 remote: remote_control,
                 loopback: Ok(loopback_handle),
-                waker: crate::server::wake::Waker::default(),
             },
             Arc::new(tokio::sync::Notify::new()),
         );
@@ -4845,20 +4910,21 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-            assert_eq!(std::path::Path::new(&start.argv[0]), binary);
+            let launch = start.launch;
+            assert_eq!(std::path::Path::new(&launch.argv[0]), binary);
             assert_eq!(
-                start.argv[1..],
+                launch.argv[1..],
                 ["session", "resume", "--", session.id.as_str()]
             );
-            assert_eq!(start.cwd, session.cwd);
+            assert_eq!(launch.cwd, session.cwd);
             assert_eq!(start.session.as_ref(), Some(&session.id));
             assert_eq!(
                 (start.request.as_str(), start.rows, start.cols),
                 ("phone-continue", 40, 60)
             );
-            assert!(start.env.iter().any(|(name, value)| name == "LF_HOME"
+            assert!(launch.env.iter().any(|(name, value)| name == "LF_HOME"
                 && std::path::Path::new(value) == loopflow_execution::store::lf_home_dir()));
-            assert!(start
+            assert!(launch
                 .env
                 .iter()
                 .any(|(name, value)| name == "LF_BIN" && std::path::Path::new(value) == binary));

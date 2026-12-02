@@ -1313,11 +1313,13 @@ fn send_frame(socket: &mut impl Write, tag: Tag, payload: &[u8]) -> Result<()> {
 
 /// This viewer's terminal device, named to others when it takes ownership.
 pub(crate) fn tty_name(fd: RawFd) -> Option<String> {
-    // SAFETY: ttyname returns null or a pointer to a static NUL-terminated name.
-    unsafe {
-        let name = libc::ttyname(fd);
-        (!name.is_null()).then(|| CStr::from_ptr(name).to_string_lossy().into_owned())
-    }
+    let mut name = [0; libc::PATH_MAX as usize];
+    // SAFETY: ttyname_r writes a NUL-terminated name into the supplied buffer.
+    (unsafe { libc::ttyname_r(fd, name.as_mut_ptr(), name.len()) } == 0).then(|| {
+        unsafe { CStr::from_ptr(name.as_ptr()) }
+            .to_string_lossy()
+            .into_owned()
+    })
 }
 
 /// Attach this terminal as one more view: every view types, and other views

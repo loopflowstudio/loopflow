@@ -9,7 +9,6 @@ import os
 import select
 import socket
 import struct
-import subprocess
 import sys
 import threading
 import time
@@ -222,44 +221,6 @@ def _overrides(args: list[str]) -> dict:
             key, value = pair.split("=", 1)
             overrides[key] = _inline_toml(value)
     return overrides
-
-
-def _start_hooks(args: list[str]) -> None:
-    """Like Codex, a bare terminal tells its SessionStart hooks its thread."""
-    resumed = "resume" in args
-    thread = args[args.index("resume") + 2] if resumed else str(uuid.uuid4())
-    event = json.dumps({
-        "hook_event_name": "SessionStart",
-        "session_id": thread,
-        "source": "resume" if resumed else "startup",
-        "cwd": os.getcwd(),
-    })
-    hooks = _overrides(args).get("hooks", {})
-    for group in hooks.get("SessionStart", []):
-        for hook in group["hooks"]:
-            subprocess.run(
-                ["/bin/sh", "-c", hook["command"]],
-                input=event.encode(),
-                stdout=subprocess.DEVNULL,
-                check=True,
-            )
-    return thread
-
-
-def _record_rollout(home: Path, args: list[str], thread: str) -> None:
-    """A bare first prompt leaves a rollout an app-server can resume."""
-    if "resume" in args or "--" not in args or args[-1] == "--":
-        return
-    _write_rollout(thread, os.getcwd())
-    prompt = args[args.index("--") + 1]
-    (home / "native-thread").write_text(thread)
-    turn = {
-        "id": "turn-0",
-        "status": "completed",
-        "items": [{"id": "user-0", "type": "userMessage",
-                   "content": [{"type": "text", "text": prompt}]}],
-    }
-    (home / "native-turns.json").write_text(json.dumps([turn]))
 
 
 def _write_rollout(thread: str, cwd: "str | None") -> None:
@@ -475,13 +436,8 @@ def main() -> None:
     elif "app-server" in args:
         _stdio(home)
     else:
-        # A bare launch is plain `codex` in its terminal, configured by argv.
-        if (home / "fail-terminal").exists():
-            raise SystemExit(24)
-        print("\n".join(args), flush=True)
-        _record_rollout(home, args, _start_hooks(args))
-        with (home / "launched").open("a") as file:
-            file.write(os.environ.get("LF_CAPTURE_KEY", "") + "\n")
+        assert args == ["--version"], args
+        print("codex fixture")
 
 
 if __name__ == "__main__":

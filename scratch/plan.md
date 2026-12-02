@@ -1,25 +1,25 @@
 # LOO-757: Stop carrying `reader_floor` forward in the migration ledger
 
-## BLOCKED — Release window has not closed
+## BLOCKED — release window has not closed
 
-> **Do not implement, open a PR, or merge yet.**
-> Downstream Graph steps (`implement`, `realign`) should return `blocked` until the gate below is cleared or explicitly overridden.
+> Do not implement, open a PR or merge yet. `implement` and loop `realign` return `blocked` until the gate below clears or someone overrides it.
 
-The Task brief sets a hard start-date constraint:
+Task brief: "Delete the reader_floor write in insert_applied_migration …, its ledger_has_reader_floor column check, its test and the MIGRATIONS.md sentence, 30 days after the release carrying 337044 ships." "Do not start before that date: an older process may still be running."
 
-> "Delete the reader_floor write in insert_applied_migration (rust/loopflow/src/store/migrations.rs), its ledger_has_reader_floor column check, its test and the MIGRATIONS.md sentence, 30 days after the release carrying 337044 ships."
-> "Do not start before that date: an older process may still be running."
+Facts (checked 2026-12-02 UTC, `gh release list`, `git grep admitted_newer_floor`):
 
-Verified against git history and GitHub releases on **2026-12-02 UTC**:
+- Task `337044` = PR #1830 (`545fa6dc8a`), merged `2026-11-05T20:07:05Z`.
+- First release carrying it: `v0.15.2`, published `2026-11-08T04:51:34Z`. `admitted_newer_floor` is in `v0.15.1`, gone in `v0.15.2`.
+- Brief's date: **`2026-12-08T04:51:34Z`**.
+- GitHub `Latest` (the `stable` stream `lf install` selects) is still **`v0.15.1`**; `v0.15.2`, `v0.15.3`, `v0.16.0` are published without it. So today a normal stable install still lands a build that this change would lock out.
 
-1. **Task `337044` commit:** `545fa6dc8ad822ca7b3cff341d56249435857e59` ("Let older lf keep opening a newer store: delete the reader floor (#1830)") merged to `origin/main` on **`2026-11-05T20:07:05Z`**.
-2. **First release carrying `337044`:** `v0.15.2` (commit `4c22f33fc31cc8637aea91d87b62a741f3a1bd3a`, tag created `2026-11-08T03:51:53Z`, GitHub release `publishedAt: 2026-11-08T04:51:34Z`).
-   - Verified with `git grep admitted_newer_floor`: present in `v0.15.1` (`rust/loopflow/src/store/migrations.rs:192,1155,1192,1268,1442`), absent in `v0.15.2`.
-3. **30 days after `v0.15.2` ships is `2026-12-08`** (`2026-12-08T04:51:34Z`) — **6 days from now** (23 days 22 hours elapsed). Even counted from PR #1830's merge date (`2026-11-05`), 30 days is `2026-12-05` (3 days away).
-4. **Additional active hazard — `v0.15.1` is still GitHub's `Latest` (`stable` stream):**
-   `gh release list` shows `v0.15.1` marked `Latest`, while `v0.15.2`, `v0.15.3`, and `v0.16.0` are published without the `Latest` marker (`lf release issues` reports `No open regressions`). Every Machine on `stable` (`lf install` default) still installs and runs `v0.15.1`, which runs `admitted_newer_floor` and will refuse to open a store once a newer build writes `reader_floor = NULL` on the next additive migration.
+**Gate (recommended by the concept review, not yet decided):**
 
-**Unblock condition:** Wait until **after `2026-12-08`** and confirm whether to also wait for `v0.15.2+` to be promoted to `Latest` (`stable`), or receive an explicit override to proceed now.
+1. Past `2026-12-08T04:51:34Z`, and
+2. `stable` (`Latest`) serves `v0.15.2` or later, and
+3. Option **1a**: process inventory on the Machines in scope shows no pre-`v0.15.2` `lf` still running. Alternative **1b**: wait 30 days from the stable promotion instead. 1a goes sooner where inventory exists; 1b covers Machines outside the inventory. Open decision — `scratch/questions.md` Q1.
+
+Promoting a release to `Latest` is outside this Task.
 
 ---
 
@@ -59,7 +59,7 @@ When `lf` applies a new SQLite schema migration, the new row in `schema_migratio
 
 - **Pre-`0.14.11` schema during historical replay** (before `reader_floor` exists on `schema_migrations`): `insert_applied_migration` never names `reader_floor`, so replay succeeds without a `pragma_table_info` probe.
 - **Existing stores with historical `reader_floor` values:** existing rows keep their values untouched; newly applied rows write `NULL`.
-- **Pre-`v0.15.2` builds (`v0.15.1` and earlier):** refused by their `admitted_newer_floor` check on the first additive migration after this lands (the reason for the 30-day + `stable` gate above).
+- **Pre-`v0.15.2` builds (`v0.15.1` and earlier):** `admitted_newer_floor` resolves a NULL floor to that row's own version and checks only the **newest** row's floor against its catalog. With every new row NULL, the newest row always names a version beyond an old catalog, so `v0.15.1` refuses the next validated open after any migration it doesn't know. Recovery after commit: launch a `v0.15.2+` build (it opens the store; `lf resume` reopens the Session once the old client exits). Reinstalling the old executable can't repair it, and restoring a pre-upgrade backup drops later writes. This is why the gate above exists.
 
 ### Operational boundary
 
@@ -73,7 +73,7 @@ None — internal SQLite ledger metadata only. `lf security-review` is not neede
 ### Exclusions
 
 - Dropping `schema_migrations.reader_floor` (explicitly out of scope: "The column stays; dropping it is a separate contract migration if anyone wants it").
-- Promoting `v0.15.2+` / `v0.16.0` to `Latest` (`stable` stream).
+- Promoting `v0.15.2+` to `Latest` (`stable` stream).
 
 ### What goes
 
@@ -114,6 +114,17 @@ One pass, after the release-window block is lifted:
 
 ### Done when
 
-- The release-window gate (`>= 2026-12-08` and `v0.15.1` `Latest` disposition) is cleared.
+- The release-window gate above is cleared (date, stable promotion, Q1 decision).
 - Applying new migrations leaves `schema_migrations.reader_floor` as `NULL` without probing or updating the column, while preserving the column and historical values.
 - `MIGRATIONS.md` and `.lf/wave/infrastructure/MEMORY.md` reflect that `reader_floor` is neither read nor written.
+
+## Review notes (concept review, `scratch/concept-review.html`)
+
+- Gate: calendar age alone misses both the stable pointer and live old processes → folded into the gate above.
+- Refusal mechanics: the old comment's "one NULL there refuses them" is imprecise; only the newest row's floor matters → corrected under Absent and error states. The deleted doc comment goes with the code, so nothing else to fix.
+- Regression test must seed a non-null historical floor, or it would pass with the old writer too → already the plan's `new_migrations_leave_reader_floor_null`. Keep the frozen SQL, the column and receipt fields.
+- Code references re-checked 2026-12-02: `migration_runner.rs:1005,1013,1026`, tests `:3637-3692`, `MIGRATIONS.md:194-197`, `.lf/wave/infrastructure/MEMORY.md:697-698` all still match.
+
+## Deferred findings
+
+- **Show when a retired reader can be dropped.** A release or retirement report listing, per compatibility shim, the first release carrying the reader change, the current `stable` pointer and observed old processes. Distinct from `check_migrations.py`'s `STAGING_DAYS` clock (expand merge → column drop). Would take: a small `lf release` report reading `gh release list` plus process inventory; keep the store's open path free of release checks. Its own Task.

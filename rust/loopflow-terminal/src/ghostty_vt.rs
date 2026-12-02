@@ -714,7 +714,6 @@ mod ffi {
     pub const DATA_MODE: i32 = 37;
     /// DEC private mode 1004: a mode value with the ANSI bit clear.
     pub const MODE_FOCUS_EVENT: u16 = 1004;
-    /// DEC private mode 2004: bracketed paste mode.
 
     /// `GhosttyTerminalModeConfig`, a frozen layout.
     #[repr(C)]

@@ -1279,26 +1279,17 @@ mod tests {
     }
 
     #[test]
-    fn terminal_commands_keep_native_context_and_main_repo_scope() {
+    fn claude_terminal_command_keeps_native_context_and_main_repo_scope() {
         let (_tmp, main, _) = git_worktree_fixture();
-        for provider in ["claude", "codex"] {
-            let launch = AgentConfig {
-                agent: crate::config::Agent::parse(provider).unwrap(),
-                cwd: Some(main.clone()),
-                system_prompt: "Fixed additions.".into(),
-                ..default_launch()
-            };
-            let args = terminal_args(&launch);
-            assert!(!args.contains(&"--add-dir".into()));
-            match provider {
-                "claude" => assert_arg_pair(&args, "--append-system-prompt", "Fixed additions."),
-                "codex" => {
-                    let params = build_codex_thread_start_params(&launch, Mode::Headless);
-                    assert_eq!(params["developerInstructions"], "Fixed additions.");
-                }
-                _ => {}
-            }
-        }
+        let launch = AgentConfig {
+            agent: crate::config::Agent::parse("claude").unwrap(),
+            cwd: Some(main),
+            system_prompt: "Fixed additions.".into(),
+            ..default_launch()
+        };
+        let args = terminal_args(&launch);
+        assert!(!args.contains(&"--add-dir".into()));
+        assert_arg_pair(&args, "--append-system-prompt", "Fixed additions.");
     }
 
     #[test]

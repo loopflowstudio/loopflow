@@ -196,3 +196,10 @@ tests.
 
 The installed `lf` on this Machine (`ba86d2e29`) lacks #2064; `lf install`
 after this lands gives operators the full receipt.
+
+## Docs (written ahead of the build)
+
+- `docs/work.md` — "Steer work in flight": running-step and next-step
+  examples, the always-name rule, `delivery.sessions` order.
+- `docs/sessions.md` — "Steer and wake idle conversations": Task-steer
+  examples now show `Task conversation "…"`; reader labels and counting rule.

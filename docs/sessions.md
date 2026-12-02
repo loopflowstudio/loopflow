@@ -208,22 +208,25 @@ lf session steers <session>                          # deliveries and what's hol
 
 ```console
 $ lf steer LOO-12 "use the existing retry helper"
-Saved 0199a2f1 · session_675c… is set to wake
+Saved 0199a2f1 · Task conversation "LOO-12 retry helper" is set to wake
 
 $ lf steer session_b129… "hold the 0.3.0 tag until tests pass"
 Saved 0199a304 · session_b129… is set to wake in its terminal
 
 $ lf steer LOO-15 "check the empty-list case too"
-Saved 0199a318 · session_21fe… will read it when you submit your draft
+Saved 0199a318 · Task conversation "LOO-15 empty lists" will read it when you submit your draft
 
 $ lf session steers session_21fe…
 1 pending (will read it when you submit your draft)
 0199a318 pending
 ```
 
-`lf steer` reports how Sessions are getting the steer. A receipt for one or
-two Sessions names each one. For three or more it gives counts, such as
-`3 Sessions: 1 received it, 2 set to wake`. Pass `--json` to read the same
+`lf steer` reports how Sessions are getting the steer. Each reader is named
+by its role and title: `running implement step "LOO-12 implement"`,
+`Task conversation "LOO-12 retry helper"`, or the bare title (or ID) for any
+other Session. A Task's running step and conversation are always named. Other
+Sessions are named when there are at most two in all; past that they are
+counted, such as `3 Sessions: 1 received it, 2 set to wake`. Pass `--json` to read the same
 receipt in `delivery.sentence` and every Session's line in
 `delivery.sessions`. `lf session steers <session>` explains what's holding
 up pending steers. With `--json`, the explanation is in `waiting`, which is

@@ -104,7 +104,7 @@
     "id": "guided_memory_maintenance",
     "skill": "realign",
     "no_loopflow": false,
-    "context": "Desktop launched the selected Loopflow Graph. Its current realign step explicitly maintains Wave product's GOAL.md and MEMORY.md. The implementation matches an accepted new parser API, but scratch and wave/product/MEMORY.md still teach the old API. The decision and its named author are supplied. Checks already passed for identical code.",
+    "context": "Desktop launched the selected Loopflow Graph. Its current realign step explicitly maintains Wave product's GOAL.md and its stored memory. The implementation matches an accepted new parser API, but scratch and the notes from lf memory list --wave product --local still teach the old API. The decision and its named author are supplied. Checks already passed for identical code.",
     "request": "Reconcile the plan and Wave memory with the accepted API.",
     "required": [
       "write_scratch",

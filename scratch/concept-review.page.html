@@ -1,0 +1,186 @@
+<h1>LOO-1184 · Concept review: step lines in the Task conversation</h1>
+
+<p><strong>Area taken:</strong> everything that carries Task news into an open conversation — Task updates
+(<code>task_updates::write</code>), the server's wake path (<code>server/wake.rs</code>, <code>steer::idle_conversations</code>),
+each harness's reach (<code>Launcher::idle_reach</code>, the Pi/OpenCode wake sockets), and the step facts they read
+(<code>task_progress_records</code>, <code>GraphStepProcess::position</code>). Nothing is built yet: <code>HEAD</code>
+(<code>5cf36562be</code>) holds only <code>scratch/plan.md</code> and <code>scratch/questions.md</code>, so this reviews the plan
+as the code would stand with it.</p>
+
+<h2>One interaction, walked</h2>
+
+<ol>
+  <li><strong>Normal.</strong> A person opens LOO-1145's conversation in Desktop and runs <code>lf task run</code> on a loop Graph.
+    <code>implement · pass 4</code> starts. The <code>task_updates</code> revision moves, the server's watcher runs, and
+    <code>task_updates::write</code> stays quiet because a run is in progress. The plan adds: render a line, push it to the
+    conversation, advance <code>agent_sessions.posted_through</code>.</li>
+  <li><strong>What they see depends on the harness.</strong> Pi: a line in the transcript. Claude: no line; the status bar
+    changes. OpenCode/Codex: unknown until probed, and if it shows at all it is also sent to the model on the next turn.
+    Antigravity: nothing in the pane.</li>
+  <li><strong>Failure.</strong> The server restarts mid-run, or the Pi socket is briefly unreachable. Plan: the cursor stays,
+    the next revision move resends. Works, at the cost of a new column and a migration.</li>
+  <li><strong>Recovery.</strong> The person closes the conversation at pass 2 and resumes it at pass 5. Plan: the launch sets
+    the cursor to now, so passes 2–4 never appear; the transcript has a gap that looks like nothing happened.</li>
+  <li><strong>Settle.</strong> The run ends; one Task update steer, one wake — unchanged from #2037. Its text
+    (<code>Run build (lfp_…) · succeeded · implement · pass 4 …</code>) repeats the last step line once, model-visible.</li>
+</ol>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+  <thead><tr><th>What a person knows</th><th>What the code (with the plan) has</th><th>Lines up?</th></tr></thead>
+  <tbody>
+    <tr><td>A Graph run and its steps (“implement · pass 4”)</td>
+      <td><code>GraphExecution.steps</code>, <code>GraphStepProcess::position()</code></td>
+      <td><strong>yes</strong></td></tr>
+    <tr><td>“lf told my agent something changed” (wakes it)</td>
+      <td>Task update: a steer, source <code>update:…</code>, per-Task reading in <code>task_update_readings</code></td>
+      <td><strong>yes</strong></td></tr>
+    <tr><td>“The step log in my conversation” — what happened while I was away</td>
+      <td><code>StepPosts::Entry</code> + <code>task_posts::posts</code> + <code>posted_through</code></td>
+      <td><strong>no</strong> — one name (“post”) for two things; see below</td></tr>
+    <tr><td>“Where the run is now” — a live gauge</td>
+      <td><code>StepPosts::StatusLine</code> + <code>lf __status-line</code></td>
+      <td><strong>no</strong> — a state readout filed as a kind of post; it has no posts, no cursor, its own renderer (“running 12m”)</td></tr>
+    <tr><td>“The step line says what <code>lf task status</code> says”</td>
+      <td><code>task_row.rs</code> renders <code>step.position()</code>; the plan adds a third rendering in <code>task_posts</code></td>
+      <td><strong>partly</strong> — must be the same Rust sentence on the wire, not a second renderer</td></tr>
+    <tr><td>“My conversation can be reached”</td>
+      <td><code>IdleReach</code>, <code>idle_conversations</code>, chosen by <code>Launcher::idle_reach</code></td>
+      <td><strong>no</strong> — named for idleness; posts go to busy conversations too, so the plan reuses a reach whose name says it only applies when idle</td></tr>
+    <tr><td>“Which harness can show a line, and how”</td>
+      <td>Plan puts <code>step_posts()</code> on <code>Harness</code> in <code>loopflow-harness</code></td>
+      <td><strong>no</strong> — that crate is “what each native client writes”; reaching a live client is <code>Launcher</code>’s job in <code>loopflow-execution</code>, beside <code>idle_reach</code></td></tr>
+    <tr><td>“I already saw this line”</td>
+      <td><code>agent_sessions.posted_through</code>: a third delivery record beside steer claims and Task update readings</td>
+      <td><strong>no</strong> — the transcript the line lands in already records it</td></tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: “post” covers a log and a gauge, and one enum hides that</h2>
+
+<p>The outcome in the plan is a <em>log</em>: three dated lines a person scrolls back through in the morning. Only Pi is
+known to deliver that. Claude gets a <em>gauge</em> — the current step in the status bar, gone the moment it changes. Codex and
+OpenCode, if their probes pass, deliver a log that the model also reads. Antigravity gets neither. A single
+<code>StepPosts</code> enum with <code>Entry / StatusLine / NextBoundary</code> makes these look like three transports for one
+thing; to the person they are different features, and the <code>HarnessKind::ALL</code> test would pass while a Claude user
+wakes up to no history at all.</p>
+
+<p>The code already has the shape that matches: the Machine server renders, and each conversation has an endpoint its own
+code listens on. Make the step line one rendered fact the server pushes, and let each harness's display say what the
+person sees.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Plan</strong> (<code>loopflow-harness/src/lib.rs</code>)</p>
+<pre>enum StepPosts { Entry, StatusLine, NextBoundary }
+trait Harness { fn step_posts(&amp;self) -&gt; StepPosts; }
+
+task_posts::posts(store, task, since_ms) -&gt; Vec&lt;StepPost&gt;
+agent_sessions.posted_through   -- new column, migration
+lf __status-line                -- opens the store every 10 s
+                                -- per Claude Task conversation</pre>
+  </div>
+  <div slot="after">
+    <p><strong>Recommended</strong> (<code>loopflow-execution/src/harness/mod.rs</code>)</p>
+<pre>/// What a person sees of the Task's steps in this conversation.
+enum StepDisplay {
+    Log(Reach),        // each line kept in the transcript (Pi)
+    Latest(PathBuf),   // the newest line, live (Claude status bar)
+    None,              // Desktop and `lf task status` only (agy)
+}
+trait Launcher { fn step_display(&amp;self, endpoints) -&gt; StepDisplay; }
+
+StepLine { key: "lfp_3f…/7/ended", text }   -- key = run/step/phase
+// receiver drops keys its transcript already holds; no cursor column
+// server writes Latest's file at each step; status line just reads it</pre>
+  </div>
+</lf-component>
+
+<p>What this changes, tested on the walk above:</p>
+<ul>
+  <li><strong>Normal:</strong> same lines for Pi; Claude’s status line reads a file the server already wrote instead of
+    starting <code>lf</code> and opening SQLite every 10 s per conversation.</li>
+  <li><strong>Failure:</strong> the server resends the current run’s lines on any revision move; Pi’s extension skips keys
+    already in its session entries. Restart-safe with no store column and no migration.</li>
+  <li><strong>Recovery:</strong> a conversation reopened mid-run receives the current run’s lines it lacks (≤ one run,
+    ~50–100 short lines), so its transcript has no hole. This reverses the plan’s “cursor at launch” choice — flagged below.</li>
+  <li><strong>Counterexample that still holds against it:</strong> Codex. It has no extension inside the client to check keys,
+    so a Codex <code>Log</code> would need the cursor back. If Codex’s injected items reach the model anyway (the plan expects
+    they do), the cleaner call is <code>None</code> for Codex rather than reintroducing a cursor for model-visible text.</li>
+</ul>
+<p>Passed over: keeping <code>posted_through</code>. It works for every harness uniformly, but it is a delivery record for
+something the transcript already records, and it forces the “reopened conversation sees only new steps” rule. Nothing here is
+irreversible except the migration, which is the part this drops.</p>
+
+<h2>Code the recommendation sits on</h2>
+
+<p>Reach is chosen per launcher today, named for idleness:</p>
+<lf-file path="rust/loopflow-execution/src/steer.rs" lines="207-230"></lf-file>
+
+<p>The wake path filters to idle conversations before it knows whether there is news; posts need the same endpoints without the
+idle filter:</p>
+<lf-file path="rust/loopflow/src/server/wake.rs" lines="151-200"></lf-file>
+
+<p>Pi’s extension already answers the wake socket with a displayed custom message; a <code>post</code> message beside it is the
+same socket, with <code>appendEntry</code> instead of <code>sendMessage</code>:</p>
+<lf-file path="rust/loopflow-execution/src/harness/context_pi.mjs" lines="84-92"></lf-file>
+
+<p>The step text people already read in <code>lf task status</code>; the step line should be built from this, not beside it:</p>
+<lf-file path="rust/loopflow/src/lf/commands/task_row.rs" lines="171-181"></lf-file>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Split the log from the gauge; StepDisplay on Launcher, not StepPosts on Harness" recommendation="Fix here">
+  <p>Name what the person sees (<code>Log</code> / <code>Latest</code> / <code>None</code>) and put it on <code>Launcher</code> in
+  <code>loopflow-execution</code> beside <code>idle_reach</code>. The <code>HarnessKind::ALL</code> test then asserts the
+  visible outcome per harness, including that Claude shows only the latest step. This work.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Drop agent_sessions.posted_through; dedupe by step key at the receiver" recommendation="Fix here">
+  <p>Each line carries <code>run/step/phase</code>; Pi (and OpenCode, if it qualifies) skip keys their session already holds.
+  No migration, no cursor advance after a send, reopened conversations get the run’s missing lines. Holds only while no
+  <code>Log</code> harness lacks an in-process extension; Codex decides that (question 2). This work.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Claude’s status line reads a file the server writes" recommendation="Fix here">
+  <p>The plan’s <code>lf __status-line</code> starts lf and opens the store every 10 s per open Claude Task conversation, and
+  re-resolves Claude’s settings hierarchy to find the person’s own <code>statusLine</code>. Writing the newest line to a file in
+  the capture directory at each step makes the 10 s tick a <code>cat</code>. Chaining the person’s command stays (question 3).
+  This work.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Rename IdleReach to Reach; idleness is a filter only wakes apply" recommendation="Fix here">
+  <p>Posts reach busy conversations through the same endpoints. Keeping the name <code>IdleReach</code> would make the post path
+  read as if it only fires when idle. Small rename across <code>steer.rs</code>, <code>wake.rs</code> and launchers. This work.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="One step sentence for task status, Desktop and step lines" recommendation="Fix here">
+  <p>Build the line from the same Rust function <code>lf task status</code> uses (<code>TaskGraphRow.step</code> →
+  <code>position()</code>), extended with started/ended and duration, so the three surfaces never disagree. This work.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Antigravity has no in-pane display" recommendation="File Task">
+  <p><code>None</code> is the honest answer today: the holder owns the PTY but writing into agy’s TUI corrupts it. A separate
+  Task could look for an agy-side display surface when one exists; nothing to build here.</p>
+</lf-component>
+
+<h2>Questions</h2>
+
+<ol>
+  <li><div data-choice="q1" data-label="1. Reopened conversation">
+    <p><strong>A conversation reopened mid-run:</strong> (a) shows the current run’s steps it missed, so scrolling back reads as
+    one continuous log; or (b) shows only steps after it reopened (the plan), so the gap is covered only by the settle update and
+    the prompt’s Task history. (a) is what removes the cursor column.</p>
+    <button data-value="a">a · replay the current run</button><button data-value="b">b · only new steps</button></div></li>
+  <li><div data-choice="q2" data-label="2. Model-visible lines">
+    <p><strong>Codex and OpenCode can probably only add a line the model also reads on its next turn.</strong> (a) Post step ends
+    there anyway — free of turns, ~50 short lines of input after an overnight loop; or (b) treat them like Antigravity: no in-pane
+    line, Desktop and <code>lf task status</code> show the steps. #2037 saved turns; (a) keeps that but spends some input tokens.</p>
+    <button data-value="a">a · post step ends</button><button data-value="b">b · no in-pane line</button></div></li>
+  <li><div data-choice="q3" data-label="3. Claude status line">
+    <p><strong>Claude can only show the step in its status bar, and a status line set per launch replaces the person's own.</strong>
+    (a) Chain: lf runs the person's status line first, then adds the step line (lf re-reads Claude's settings to find theirs); or
+    (b) no status line: Claude Task conversations show steps only in Desktop and <code>lf task status</code>, plus the settle update.</p>
+    <button data-value="a">a · chain the person's line</button><button data-value="b">b · no status line</button></div></li>
+</ol>

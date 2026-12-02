@@ -138,6 +138,12 @@ during build shows the step sequence implement → compress → concept-review.
 No change to compress, concept-review or implement skill bodies, and no engine
 change to how loops iterate.
 
+## Docs written
+
+`docs/orchestration.md` (Loops section: prose, yaml, stopping rule, feature
+comment) and `docs/index.md:122` already describe the new order; implement
+leaves them alone unless behavior differs.
+
 ## Next pass
 
 One pass: everything under Changes plus the stopping rule, then the

@@ -119,7 +119,7 @@ lf resume                                  # return to this checkout's conversat
   steps move to the next agent in your `agents` list, or wait and try again.
 - **Workflows are files in your repository.** Skills are Markdown and Graphs
   are YAML under `.lf/`, reviewed like code. A Graph can loop
-  (`sync → implement` inside `concept-review → realign`), branch (`xor`), write the docs before the
+  (`sync → implement` inside `compress → concept-review → realign`), branch (`xor`), write the docs before the
   code (`write-docs`), keep QA playbooks (`.lf/qa/`), and stop for you with
   one summary page (`ship-review`).
 - **Your team keeps its tools.** Teammates review PRs on GitHub and comment in

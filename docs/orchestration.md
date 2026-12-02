@@ -141,8 +141,10 @@ Mix Skills and mechanical `cmd:` steps:
 ### Loops (`loop:`)
 
 A `loop:` block repeats when its final step returns `iterate`. The built-in
-`build` Graph puts implementation in an inner loop and design review in an
-outer loop, then runs `compress` and `qa` once after the design settles.
+`build` Graph puts implementation in an inner loop and `compress` plus design
+review in an outer loop, then runs `qa` once after the design settles. Review
+always reads the simplified change, so plumbing `compress` would cut never
+becomes a finding.
 
 ```yaml
 # build (builtin)
@@ -150,9 +152,9 @@ outer loop, then runs `compress` and `qa` once after the design settles.
     - loop:
         - cmd: sync
         - implement        # decides: another planned pass (iterate) or ready for review (advance)
-    - concept-review       # read-only: writes scratch/concept-review.html
-    - realign              # iterate if implementation work remains
-- compress                 # simplify what the branch touched
+    - compress             # simplify what the passes built
+    - concept-review       # read-only: reviews the compressed change, writes scratch/concept-review.html
+    - realign              # iterate if a promised behavior is missing or broken
 - qa                       # exercise the real change end to end
 - pr-publish
 ```
@@ -171,11 +173,13 @@ and advances so review can replan.
 
 `concept-review` writes its findings in `scratch/concept-review.html`.
 `realign` fixes clear user-docs mismatches in `docs/` or a `README.md` and
-updates `scratch/plan.md`. Separate outcomes go under `## Deferred findings`.
-Every in-scope code or test fix goes into the next implementation pass.
+updates `scratch/plan.md`. The plan decides when the loop stops, not the
+reviewer: `realign` iterates when a behavior the plan promises is missing or
+broken, or the last round's own change introduced a defect. Every other
+finding goes under `## Deferred findings`, where `ship-review` picks it up.
 In `build`, even one small fix sends the loop back through `sync`, `implement`,
-and `concept-review` so the review page covers the correction before
-`compress`. Outside a loop, `realign` reports what remains.
+`compress` and `concept-review`, so the review page covers the corrected,
+compressed change before `qa`. Outside a loop, `realign` reports what remains.
 
 Aim for one diff a person can review in a sitting. Around 2,000 lines of
 non-test change is a soft ceiling.
@@ -247,7 +251,7 @@ headless. Built-in `feature` puts you in the loop at two high-leverage moments:
 - interactive: explore      # choose what to build
 - graph: plan               # kickoff, concept-review, realign, write-docs
 - loop:
-    - graph: build          # sync/implement, concept-review, realign, compress, qa, publish PR
+    - graph: build          # sync/implement, compress, concept-review, realign, qa, publish PR
     - interactive: ship-review  # read one summary page; iterate sends feedback back to build
 - graph: deliver            # reflect, land --wait-and-fix
 ```

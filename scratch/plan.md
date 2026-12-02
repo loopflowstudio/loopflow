@@ -93,7 +93,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 ## Operational boundary
 
 - **Local write & launch latency:** 0 ms hub I/O on CLI writes, reads, hooks, and agent launches.
-- **Sync wake latency:** Server's `StoreChanges` watcher wakes within ~50 ms of any local `planning` commit; periodic pull runs every 15 s when a hub is configured and healthy, one hub connection per tick covering only repositories with unsent fields or open Work, so an idle server stays near idle (#2051).
+- **Sync wake latency:** Server's `StoreChanges` watcher wakes within ~50 ms of any local `planning` commit; periodic pull runs every 15 s when a hub is configured and healthy, one hub connection per tick covering bound repositories. Bound checkouts also pull while empty so they can receive their first Work. A planning wake checks each selected binding for unsent fields through the outbox primary key.
 - **Backoff:** Exponential per-hub (on transport failure) and per-repository (on repository-level error): 2 s -> 4 s -> 8 s -> 16 s -> 32 s -> 60 s cap; cleared immediately on explicit `plan.sync` or successful exchange.
 - **Message budget:** `BUDGET = MAX_MESSAGE / 2` (512 KiB) per `plan.apply` / `plan.changes` page, staying inside control-connection limits without upload tickets.
 - **Scale:** Designed for 10,000+ recorded Tasks and hundreds of concurrent agents sharing one SQLite WAL lock. `plan_unsent` has at most 1 row per `(record, field)`, keyed by `(repo, owner_table, owner_id, field)`. All new queries are verified in `query_plans.rs` (`EXPLAIN QUERY PLAN`).
@@ -160,21 +160,15 @@ supplied for this shallow checkout. In two SQLite probes at 10,000 plan records,
 pending field lookup used the primary key and a 100-record pending page took
 under 4 ms. The full Desktop suite stays with CI.
 
-### Pass 3: Server-only sync worker
+### Pass 3 complete (`7a235d76fa`): The Machine server owns hub exchange, wakes on saves, polls bound repositories, and retries; explicit sync uses the local socket.
 
-Move the hub communication into the Machine server.
-- Add `rust/loopflow/src/server/plan_sync.rs`: single server background worker started in `server::service::run()`, watching `StoreChanges` for local `planning` writes, pulling periodically (15 s) with per-hub and per-repo exponential backoff (2 s -> 60 s), and serving `ServerOperation::PlanSync { directory }` on demand.
-- Route explicit sync (`lf task sync`, `session_move` / `--machine`) through the local server's `plan.sync`; delete `lf memory sync`; have `lf machine hub` wake the local server best-effort. Remove `before_first_read` and all direct hub/carrier network calls from CLI writes/reads, hooks (`check_directory`), and Graph processes (`watch_owned_work`).
-- Delete with the callers everything that existed to give each command its own deadline: `plan_hub::Why::{Asked, Read, Save}`, `plan_carriers::WAIT`, `QUIET`, `TURNS`, `FIRST_READ_COOLDOWN_SECS`, and the cross-process lock under `locks/plan-hub/`. `plan_carriers.rs` keeps only `scope`. The review counted 30 call sites: `lf memory` (6), wave listings and status (5), `lf repo tracker` (2), `lf task sync` (2), claims (3), Wave create (1), tracker save path (3), remote Task saves (1), the Graph's owned-work poll (1), Session moves (1), the server after each command (2), `lf wave sync` (2). A claim made while another Machine's claim is in flight is settled by first-wins ordering, as two offline claims are today.
-- `lf wave sync` on a repository without a tracker calls `plan.sync` (choice 8); `ops/mod.rs:489` stops calling `tracker::refresh` directly for the hub.
-- Finish removing the Git carrier from `plan_carriers` in `work_plan_carrier.sql`: mark `-- leaving: plan_carriers.sent_seq LOO-1187` and stop inserting it (`sqlite/plan_carriers.rs:331`); say in the migration that `carrier='git'` rows go with `plan_refs` at the contract step; add both marks to `rust/loopflow-storage/SCHEMA.md`.
-- **Proves:** Local writes, reads, and launches never contact the hub; stopping the hub causes zero local failures or delays; unsent records drain automatically when the hub returns; no `refs/loopflow/plan/*` refs are written or fetched.
+The two-Machine outage and lost-reply check passed, as did the hub steer, independent claims, and move to an unbound hub checkout. The pending-field probe used its primary key and averaged 0.14 ms across 100 repositories and 10,000 pending fields. The hub protocol, CLI parser, schema, and documented-command checks passed.
 
 ### Pass 4: End-to-end acceptance, docs reconciliation, and security review
 
 Verify the full multi-Machine boundary and leave docs accurate.
 - Update integration tests in `rust/loopflow/tests/machine_commands.rs` (`the_later_change_shows_on_both_machines_through_the_hub`, `of_two_claims_made_apart_the_first_holds_on_both_machines`, `the_owner_server_picks_up_a_steer_from_its_hub`) and `rust/loopflow/tests/work/local_planning.rs` to prove the complete Done-when scenario over real `lf server run` + `ssh ... lf server connect`.
-- Reconcile `docs/dev/planning.md`, `docs/dev/reference.md`, `rust/loopflow/src/server/README.md`, and the pre-written user docs (`docs/work.md`, `docs/agent-api.md`, `docs/ops.md`, `docs/glossary.md`, `docs/security.md`, `docs/config.md`, `README.md`, `docs/index.md`) against the built behavior.
+- Reconcile `docs/dev/planning.md`, `docs/dev/reference.md`, `rust/loopflow/src/server/README.md`, and the pre-written user docs (`docs/work.md`, `docs/agent-api.md`, `docs/ops.md`, `docs/glossary.md`, `docs/security.md`, `docs/config.md`, `README.md`, `docs/index.md`) against the built behavior. Plan operations carry their repository ID without a sender profile. The memory reading still has a legacy Git delivery description in `lf/commands/memory.rs` and the generated schema.
 
 - `docs/dev/wire.md`: give run receipts a field table and say claims are ordered by the writing Machine's clock (review note D). `docs/work.md`: `lf wave sync` without a tracker exchanges with the hub too.
 - Release notes: the two steps from choice 11, deleting leftover `refs/loopflow/plan/*` and `refs/loopflow/plan-seen/*`, and that Git-ref sync needs `lf machine hub` or a tracker.

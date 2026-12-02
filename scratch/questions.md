@@ -14,3 +14,5 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 
 9. **`lf wave sync` without a tracker.** Taken: it asks the local server's `plan.sync`, like `lf task sync`. Alternative: only `lf task sync` reaches the hub.
 10. **Moving from Git refs to a hub.** Taken: two release-note steps (exchange on the old build, install, name the hub at once), no code; the old upgrade section is dropped because no released lf has a hub cursor. Alternative: record edits before any hub is named.
+11. **Poll an empty bound checkout.** A repository can receive its first remote record long after an empty first exchange. The worker polls selected repository bindings every 15 seconds and looks for pending fields on planning commits. It reuses one SSH connection for the repositories due in a background pass.
+12. **An omitted Task selector exchanges the repository plan.** `lf task sync` works from a bound checkout without a Task. With a selector, it keeps the existing Task receipt and tracker behavior. Lost-field answer flags still require a Task.

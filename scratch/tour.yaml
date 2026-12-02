@@ -1,11 +1,13 @@
-at: ffdbeb2ab6026502464103cf823d03060d4df8ad
+at: 8ccdfb455b0b11f07303b63e301ef2dd3ee821aa
 first:
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
   - path: docs/config.md
     why: Work IDs select refreshed notes and Wave goals
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
-    why: Notes, issue links and retirement destinations
+    why: Notes, issue links, retirement destinations and Git settlement
+  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
+    why: Record inbound settlement separately from carrier delivery
   - path: rust/loopflow-storage/src/work/ancestry.rs
     why: Resolve owners and their current Wave addresses
   - path: rust/loopflow-storage/src/sqlite/work_memories.rs
@@ -14,12 +16,12 @@ first:
     why: Share repository eligibility across polling and Memory reads
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs
     why: Bound the shared exchange before first reads and launches
+  - path: rust/loopflow-execution/src/ops/plan_git.rs
+    why: Share the Git turn and recover missed edits
   - path: rust/loopflow/src/bin/lf.rs
     why: Check the carrier before binding a direct Session
   - path: rust/loopflow-execution/src/ops/human_session.rs
     why: Check the executing checkout before opening a fresh thread
-  - path: rust/loopflow-execution/src/ops/plan_git.rs
-    why: Fetch missed peer edits during the next save
   - path: rust/loopflow/src/lf/commands/memory.rs
     why: Read and write memory through both surfaces
   - path: rust/loopflow/src/server/subscriptions.rs
@@ -33,7 +35,7 @@ first:
   - path: rust/loopflow/tests/context_block_tests.rs
     why: Verify failure, partial import and catch-up notices
   - path: rust/loopflow/tests/context_launch_tests.rs
-    why: Verify first-launch discovery, offline launch and refreshed Wave context
+    why: Check shared fetches, launch notices and refreshed Wave context
   - path: rust/loopflow/tests/work/local_planning.rs
     why: Discover first notes and converge competing offline changes
   - path: rust/loopflow/src/server/service.rs

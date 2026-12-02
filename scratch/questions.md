@@ -13,3 +13,5 @@
 - Root-level `MEMORY.md` remains an authored repository document. Wave launch context reads its memory from SQLite.
 - `lf session usage --context` still reads assembled system and task assets. Folding in hook receipts needs a definition of which boundary to count when a launch compacts or refreshes its context.
 - The Desktop toolbar and Portfolio Wave detail open the same live panel. Search filters the active reading. Promote moves the selected note one step up from its owner. Carrier status describes the repository's shared plan.
+- Offline mini with a failed last exchange: show the gap in the Session and in Memory (review option 1a). Passed over 1b (Memory and receipt only). Reversible; marked for ship-review in the plan.
+- Context delivery binds Work by ID at launch; names are display-only. A missing authored goal file on a lagging checkout reads as unavailable.

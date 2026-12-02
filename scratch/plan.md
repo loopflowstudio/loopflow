@@ -107,14 +107,13 @@ the "always name labeled readers" rule — all text, reversible. Concept review
 questions 1–3 recommended (a); this headless run took them. Passed over: a
 structured `role` field on `SessionDelivery` (nothing reads it).
 
-## Steps for implement
+## Built
 
-1. Storage: split `named`; add `graph_step`, `title` to `read_recipient`;
-   next-step read in `steer_recipients`. Update `query_plans.rs:495`
-   (`.named`) to the new field.
-2. Execution: labels, ordering, summary rule, next-step clause in
-   `SteerDeliveryContext::read`.
-3. Tests below; fix any sentence assertions that change.
+- Pass 1 (b10d5e15df): storage fields + next-step read, execution labels,
+  order, summary, tests. `agent_sessions.title` is NOT NULL, so `title` is a
+  `String`; the ID shows only for an empty title (fixtures' "Retained" titles
+  now appear in `server::wake` assertions). A single other Session is named
+  rather than counted as "1 other Sessions"; docs say so.
 
 ## Acceptance check
 

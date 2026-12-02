@@ -9,3 +9,14 @@ reversible text choices, flagged for ship-review:
    implement"`). Alternatives: role and ID; role only.
 3. Sender reading its own steer: took (a) leave it out of both, in a separate
    Task (listed under Deferred findings in plan.md, not filed).
+
+Implement pass 1:
+
+4. One unlabeled reader beside labeled ones on a 3+ reader steer: named, not
+   counted as "1 other Sessions". Docs updated to match.
+5. Unrelated intermittent: `server::wake::tests::a_slow_held_wake_keeps_its_original_steer_after_the_claim_expires`
+   failed once in a module run (at the held-terminal `Place::of` /
+   fixture `UPDATE`), passed alone twice and in a full module rerun. Not filed.
+6. This checkout is a shallow clone: storage's build script needs
+   `LOOPFLOW_MIGRATION_ORDER` (first-parent `git log --diff-filter=A` of both
+   migration directories) to build locally.

@@ -1,0 +1,245 @@
+<h1>LOO-1142 concept review: warm starts for a new worktree</h1>
+
+<p>
+  <strong>Area taken:</strong> everything between <code>git worktree add</code> and the first
+  <code>cargo build</code> in the new checkout: which <code>target/</code> gets seeded, what
+  <code>build_cache.py status</code> says about it, and the two riders in the Task (the
+  <code>cochange.py --path</code> flag and the Linux check folded from LOO-1074).
+  <strong>Use it serves:</strong> one Mac running many sibling worktrees of two repositories,
+  Loopflow (workspace at the root) and Manabot (workspace in <code>managym/</code>), plus rented
+  Linux Machines. Reviewed before the build pass: commit <code>60a0d78dbd</code> is on the branch,
+  everything in the plan's Pass 1 and Pass 2 is still proposed.
+</p>
+
+<p>
+  The shape is right. One rule, "a workspace is where a tracked <code>Cargo.lock</code> is, and
+  its target sits beside it", replaces a hardcoded path, and nothing new is stored. The findings
+  below are about what the plan adds around that rule: three of its five additions defend
+  against states that do not exist on this Machine, and one rider does not yet do what the Task
+  wants it for.
+</p>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+  <thead>
+    <tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is off</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>My Cargo workspace, and the <code>target/</code> Cargo builds into</td>
+      <td><code>_targets(root)</code>: beside each tracked <code>Cargo.lock</code>, <em>plus</em> root <code>target</code> always</td>
+      <td>no</td>
+      <td>The root entry is a target with no workspace behind it in Manabot. The plan's fix (root only when no lockfile is tracked) closes it. Finding 1.</td>
+    </tr>
+    <tr>
+      <td>A new worktree starts warm from a built sibling</td>
+      <td><code>seed_target</code> → <code>_seed_target(root, relative)</code> per target</td>
+      <td>yes</td>
+      <td>Same ranking, locking and mtime check as before, now relative to each target.</td>
+    </tr>
+    <tr>
+      <td>Where the warmth came from (<code>status</code> seed line)</td>
+      <td><code>&lt;target&gt;/.loopflow-seed</code>, read by <code>seed_record(root)</code>, one <code>seed</code> on the wire</td>
+      <td>yes</td>
+      <td>One record per checkout is true for both repositories: each tracks exactly one <code>Cargo.lock</code>. A <code>seeds</code> list would model a repository nobody has; the plan is right to leave it out.</td>
+    </tr>
+    <tr>
+      <td>Which target that was</td>
+      <td><code>"target"</code> written into the record, and overwritten from the record's own location on read</td>
+      <td>yes, twice</td>
+      <td>The field in the file is never trusted by Loopflow. It stays because Manabot's benchmark reads the file directly (note A).</td>
+    </tr>
+    <tr>
+      <td>A checkout seeded by the older hook</td>
+      <td>The same read: <code>{**record, "target": relative}</code></td>
+      <td>yes</td>
+      <td>No separate "legacy" path exists, so it needs no separate concept. One assertion covers it.</td>
+    </tr>
+    <tr>
+      <td>Manabot's co-change receipt</td>
+      <td><code>cochange.py --path managym</code></td>
+      <td>no</td>
+      <td>The flag runs and reports 2 PRs from 80 commits. The path was never what stopped Manabot. Finding 2, the biggest mismatch.</td>
+    </tr>
+    <tr>
+      <td>"Seeding works on Linux"</td>
+      <td>Pass 2: two filesystems, a rental, possibly a second box</td>
+      <td>partly</td>
+      <td>The Task asks for a check. The plan also commits to acquiring whatever hardware covers a reflink volume. Finding 4.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>The biggest mismatch: <code>--path</code> does not produce Manabot's receipt</h2>
+
+<p>
+  The Task adds the flag "so Manabot can produce its receipt". Run today from
+  <code>~/src/manabot</code>:
+</p>
+
+<pre><code>$ python3 scripts/benchmarks/crate-rebuild/cochange.py --path managym --count 80
+{'first_parent_commits': 80, 'rust_prs': 2, 'application_module_touches': {}, 'prs': 2}</code></pre>
+
+<p>
+  72 of Manabot's last 80 first-parent commits are <code>Merge commit '…'</code> with no
+  <code>(#NNN)</code> in the title, and the script skips every one. The plan saw this and left
+  it "unless Manabot asks". The Task is that ask.
+</p>
+
+<lf-file path="scripts/benchmarks/crate-rebuild/cochange.py" lines="20-36"></lf-file>
+
+<lf-component name="before-after">
+  <slot name="before">
+    <p><strong>Plan as written.</strong> Keep the <code>(#</code> title filter, add a test that
+    <code>--path</code> selects a directory. Manabot gets a receipt built from 2 commits.</p>
+  </slot>
+  <slot name="after">
+    <p><strong>Recommended.</strong> Delete the two-line title filter. A first-parent commit on
+    the main branch is the landed change, whatever its title; the existing
+    <code>if not files: continue</code> already drops commits that touch no Rust. Loopflow's
+    output does not move: all of the last 80 first-parent commits on <code>origin/main</code>
+    carry <code>(#</code>. The test then asserts on a merge-commit history, which is the case
+    that was broken.</p>
+  </slot>
+</lf-component>
+
+<p>
+  Passed over: a <code>--all-commits</code> flag (a second knob for one idea) and leaving it for
+  Manabot (the flag would ship advertising a receipt it cannot make). Left alone:
+  <code>application_module_touches</code> is hardcoded to <code>rust/loopflow/src/</code> and is
+  simply empty elsewhere, which is honest output.
+</p>
+
+<h2>What the branch has, and the one line that changes</h2>
+
+<lf-diff path="scripts/build_cache.py" lines="165-171">
+  <lf-note line="171">Root <code>target</code> is added unconditionally so a lockfile-less test
+  fixture keeps passing. Plan: <code>sorted(d / "target" for d in locks) or [Path("target")]</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="scripts/build_cache.py" lines="262-269">
+  <lf-note line="268">This line is the whole of "legacy record" support, and it also makes the
+  stored field redundant.</lf-note>
+</lf-diff>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Root target only when no lockfile is tracked: keep the fix, drop the stale-root tests" recommendation="Fix here">
+  <p>
+    The fallback-only <code>_targets()</code> is the truer rule and saves a scan of Manabot's
+    ~95 worktrees on every checkout. Do it.
+  </p>
+  <p>
+    The plan's reason for it does not hold, though, and two tests rest on that reason. It says
+    an older hook left stale <code>target/.loopflow-seed</code> files at Manabot's root. The
+    older hook could only seed root <code>target/</code> from a sibling that had a built root
+    <code>target/debug</code>, and Cargo never built there. On this Machine: 0 of 106 Manabot
+    checkouts have a root <code>target/</code>; 9 have <code>managym/target</code>. With the
+    fallback-only rule the root is never read in a nested repository, so "a nested name that
+    sorts after <code>target</code>" cannot be spelled either.
+  </p>
+  <p>
+    Drop the planned stale-root and sort-order tests. The existing nested test already asserts
+    <code>not (tree / "target").exists()</code>; that is the visible outcome.
+  </p>
+  <p>
+    Passed over: seeding <em>only</em> beside tracked lockfiles, with no root fallback. It is one
+    rule instead of one and a half, but it takes seeding away from a root workspace that
+    gitignores <code>Cargo.lock</code>, which works today. Not worth four tokens.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Delete cochange.py's PR-title filter so Manabot's receipt is real" recommendation="Fix here">
+  <p>Shown above. Two lines out; the Task's stated purpose for the flag then holds.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Sparse-checkout guard and test" recommendation="Drop">
+  <p>
+    Neither repository uses sparse checkout (<code>core.sparseCheckout</code> is unset in both).
+    The failure also needs two tracked workspaces, one of them excluded, and its effect is that
+    the other is not seeded and the hook's <code>|| :</code> swallows the error. Nobody has this
+    setup; the guard is a precondition added for a hypothetical one.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Linux: check what a rental has; do not acquire hardware for the other arm" recommendation="Fix here">
+  <p>
+    The Task says: on a rented Linux Machine, install, add a sibling worktree, read the seed
+    line and the <code>Compiling</code> count. The plan turns that into "both arms, on a
+    real-kernel box if the rental cannot mount btrfs/XFS, rather than skipping either half".
+  </p>
+  <p>
+    Rentals are containers on overlay storage, so the arm they actually run is the cold
+    fallback, and that is the one worth observing end to end (CI's ext4 job already runs the
+    non-clone tests, and <code>test_a_failed_clone_leaves_no_target</code> covers the cleanup).
+    No Linux Machine in use is known to have reflink storage. Recommended: run the check on one
+    rental; try a loopback btrfs there for the reflink arm; if the container refuses, record
+    "reflink arm not run: no Linux Machine in use has one" in the PR and stop. The
+    <code>ps</code> and <code>/proc/&lt;pid&gt;/exe</code> fixes stay conditional on being seen,
+    as the plan already says.
+  </p>
+  <p>
+    This relaxes one of the plan's Done-when lines, so it is question 1 below.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Tests worth keeping from the plan" recommendation="Fix here">
+  <p>
+    Three, each tied to something a person would see break: root repository reports
+    <code>seed.target == "target"</code> and the <code>seed     target from …</code> line (one
+    added assertion in the existing test); a record without <code>"target"</code> still prints
+    (existing Loopflow worktrees have these, and the status line would otherwise raise
+    <code>KeyError</code>); and the <code>cochange.py</code> test from finding 2. Plus the QA
+    note corrections in <code>.lf/qa/build-cache.md</code>.
+  </p>
+</lf-component>
+
+<h2>Notes</h2>
+
+<ul>
+  <li>
+    <strong>A. The receipt file is now a cross-repository format.</strong> Manabot's
+    <code>bench_card_rebuild.py</code> (MTG-587 branch) reads
+    <code>managym/target/.loopflow-seed</code> directly and compares it for equality with
+    <code>status --json</code>'s <code>seed</code>. That pins the file's three keys, not just the
+    status output. It is why the redundant <code>"target"</code> stays in the file. Any later
+    key added to one side breaks Manabot's equality check.
+  </li>
+  <li>
+    <strong>B. Speculative, not a fix:</strong> a repository that sets
+    <code>CARGO_TARGET_DIR</code> or <code>build.target-dir</code> builds somewhere this rule
+    does not look. Neither repository does.
+  </li>
+  <li>
+    <strong>C. Left outside the repository:</strong> after release, reinstall the hook in
+    <code>~/src/manabot/.git/hooks</code>. There are no stale root targets to clean up.
+  </li>
+  <li>
+    <strong>D. Three outcomes ride in one Task</strong> (nested targets, the co-change flag, the
+    Linux check). They share no code. They are small enough to ship together; if the Linux
+    rental stalls, the first two should not wait on it.
+  </li>
+</ul>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. Linux reflink arm">
+  <p>
+    1. If the rented Linux Machine cannot provide a copy-on-write volume, should this Task stop
+    at "cold start on Linux observed, reflink arm not run", or go find a second Linux box so
+    both are observed? No Linux Machine you use today is known to have such a volume.
+  </p>
+  <button data-value="a">1a. Stop and record it (recommended)</button>
+  <button data-value="b">1b. Get a second box; both arms are required</button>
+</div>
+
+<div data-choice="q2" data-label="2. Co-change sample">
+  <p>
+    2. The co-change report currently counts only commits whose title has a PR number. Manabot
+    lands with merge commits, so its report covers 2 changes out of 80. Count every landed
+    change instead? Loopflow's own numbers stay the same.
+  </p>
+  <button data-value="a">2a. Count every landed change (recommended)</button>
+  <button data-value="b">2b. Keep PR-numbered only; Manabot's report stays thin</button>
+</div>

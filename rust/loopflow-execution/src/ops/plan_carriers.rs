@@ -446,7 +446,8 @@ fn went_on(repo: &str, exchanged: Result<()>) {
 /// After a command on this Machine's server answers: one exchange for its
 /// repository. Commands arriving while one runs, or within [`QUIET`] of the
 /// last, are debounced *before* spawning a task or opening a store.
-pub fn after_command(directory: PathBuf) {
+/// A saved note must be sent even if a read just finished exchanging this plan.
+pub fn after_command(directory: PathBuf, saved_memory: bool) {
     let Ok(repo) = crate::repository::discover(&directory).map(|r| r.to_string()) else {
         return;
     };
@@ -457,7 +458,7 @@ pub fn after_command(directory: PathBuf) {
             turn.again = true;
             return;
         }
-        if turn.finished.is_some_and(|at| at.elapsed() < QUIET) {
+        if !saved_memory && turn.finished.is_some_and(|at| at.elapsed() < QUIET) {
             return;
         }
         turn.running = true;

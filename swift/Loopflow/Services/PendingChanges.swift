@@ -30,13 +30,14 @@ public enum PendingCommand: Equatable, Sendable {
     /// has no preview, but the Machine can still resolve its drop.
     case reorder(machine: String?, member: WorkWorkspaceKey, target: String, side: DropSide?)
     case renameSession(session: String, title: String)
+    case memory(id: String?, retiring: Bool)
 
     public var task: String? {
         switch self {
         case .complete(let task), .abandon(let task), .reopen(let task), .claim(let task, _), .unassign(let task),
              .move(let task, _), .pause(let task), .unpause(let task), .auto(let task, _), .run(let task),
              .interrupt(let task): task
-        case .renameSession, .reorder: nil
+        case .renameSession, .reorder, .memory: nil
         }
     }
 }
@@ -299,6 +300,14 @@ public final class PendingChanges {
         }
     }
 
+    /// The entry's pending mutation and whether to hide it while retirement is confirmed.
+    public func memoryChange(id: String, readAt: Revisions?) -> Bool? {
+        for change in patches(at: readAt).reversed() {
+            if case .memory(let entry, let retiring) = change.command, entry == id { return retiring }
+        }
+        return nil
+    }
+
     /// `reading` as it looks with this Machine's changes made. `wave` is the
     /// Wave the list is filtered to; nil lists every Wave. `identifier` names a
     /// row's Task as commands do, for rows the reading left unnamed.
@@ -369,7 +378,7 @@ public final class PendingChanges {
                     && contents[index].workingGroup == .active {
                     contents[index].workingGroup = .shipping
                 }
-            case .run, .interrupt, .renameSession, .reorder:
+            case .run, .interrupt, .renameSession, .reorder, .memory:
                 break
             }
             contents.removeAll { gone.contains($0.work) }
@@ -433,7 +442,7 @@ public final class PendingChanges {
             case .auto(_, let on):
                 if on { tasks[index].selectionStates.insert(.auto) } else { tasks[index].selectionStates.remove(.auto) }
                 if on, tasks[index].workingGroup == .active { tasks[index].workingGroup = .shipping }
-            case .run, .interrupt, .renameSession, .reorder:
+            case .run, .interrupt, .renameSession, .reorder, .memory:
                 break
             }
         }

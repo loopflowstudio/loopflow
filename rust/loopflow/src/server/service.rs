@@ -2118,6 +2118,7 @@ async fn request(
     #[cfg(test)]
     let completion = tests::take_request_completion(&id);
     let write = operation.is_write();
+    let send_memory = matches!(&operation, Operation::Write(change) if change.changes_memory());
     let mut operation = operation;
     // A command run here is followed by one exchange by each plan carrier.
     let planned = matches!(origin, Origin::Local(_))
@@ -2162,7 +2163,10 @@ async fn request(
         }
     };
     if let Some(directory) = planned {
-        loopflow_execution::ops::plan_carriers::after_command(directory);
+        loopflow_execution::ops::plan_carriers::after_command(
+            directory,
+            send_memory && matches!(message, ServerMessage::Response { .. }),
+        );
     }
     // A closed connection drops the answer; the effect stands.
     if let Err(failure) = outgoing.deliver(message, reservation).await {
@@ -5018,6 +5022,140 @@ mod tests {
                 "{changed}"
             );
         });
+    }
+
+    #[test]
+    fn a_memory_watch_follows_served_edits_promotions_and_retirement() {
+        with_empty_home(async {
+            use crate::lf::commands::memory::{ListArgs, Target};
+            use crate::lf::commands::write::Write;
+
+            let store = home_store();
+            let repo = loopflow_test_support::TestRepo::new();
+            let directory = repo.path().canonicalize().unwrap();
+            let task = create_task(&store, &repo, "Has memory");
+            let query = Read::MemoryList {
+                directory: directory.clone(),
+                args: ListArgs {
+                    target: Target::Task(task.id.to_string()),
+                    local: false,
+                    retired: false,
+                },
+            };
+            let mut watch = Client::connect();
+            watch.hello(REVISION, REVISION).await;
+            let initial = subscribe(&mut watch, "notes", query.clone()).await;
+            assert_eq!(
+                initial["body"]["entries"],
+                serde_json::json!([]),
+                "{initial}"
+            );
+            let mut writes = Client::connect();
+            writes.hello(REVISION, REVISION).await;
+            let id = write_memory(
+                &mut writes,
+                "add",
+                Write::MemoryAdd {
+                    directory: directory.clone(),
+                    target: Target::Task(task.id.to_string()),
+                    title: None,
+                    body: "Keep the receipt.".into(),
+                },
+            )
+            .await;
+            let added = reading(&mut watch, "notes").await;
+            let entry = &added["body"]["entries"][0];
+            assert_eq!(entry["id"], id);
+            assert_eq!(entry["relation"], "local");
+            assert_eq!(entry["body"], "Keep the receipt.");
+            assert_eq!(added["body"]["owners"][task.id.as_str()], task.identifier);
+            assert_eq!(request(&mut writes, "list", query).await, added["body"]);
+
+            assert_eq!(
+                write_memory(
+                    &mut writes,
+                    "edit",
+                    Write::MemoryEdit {
+                        directory: directory.clone(),
+                        id: id.clone(),
+                        title: Some("Receipt".into()),
+                        body: "Keep the immutable receipt.".into(),
+                    },
+                )
+                .await,
+                id
+            );
+            let edited = reading(&mut watch, "notes").await;
+            assert_eq!(edited["body"]["entries"][0]["title"], "Receipt");
+            assert_eq!(
+                edited["body"]["entries"][0]["body"],
+                "Keep the immutable receipt."
+            );
+
+            assert_eq!(
+                write_memory(
+                    &mut writes,
+                    "promote",
+                    Write::MemoryPromote {
+                        directory: directory.clone(),
+                        id: id.clone(),
+                        destination: None
+                    },
+                )
+                .await,
+                id
+            );
+            let promoted = reading(&mut watch, "notes").await;
+            assert_eq!(promoted["body"]["entries"][0]["id"], id);
+            assert_eq!(promoted["body"]["entries"][0]["relation"], "inherited");
+            assert_eq!(
+                promoted["body"]["entries"][0]["owner"]["owner_kind"],
+                "repository"
+            );
+
+            assert_eq!(
+                write_memory(
+                    &mut writes,
+                    "retire",
+                    Write::MemoryRetire {
+                        directory,
+                        id: id.clone()
+                    }
+                )
+                .await,
+                id
+            );
+            let retired = reading(&mut watch, "notes").await;
+            assert_eq!(retired["body"]["entries"], serde_json::json!([]));
+        });
+    }
+
+    async fn write_memory(
+        client: &mut Client,
+        id: &str,
+        change: crate::lf::commands::write::Write,
+    ) -> String {
+        client
+            .send(&ClientMessage::Request {
+                id: id.into(),
+                operation: Operation::Write(change),
+                select: None,
+                sender: None,
+                request_id: Some(format!("memory-test-{id}")),
+            })
+            .await;
+        match client.receive().await.unwrap() {
+            ServerMessage::Response {
+                id: of,
+                result,
+                revisions,
+                ..
+            } if of == id => {
+                assert!(revisions.unwrap().0.contains_key("planning"));
+                result["id"].as_str().unwrap().to_owned()
+            }
+            other => panic!("expected a saved note: {other:?}"),
+        }
     }
 
     #[test]

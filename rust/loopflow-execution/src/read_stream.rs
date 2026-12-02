@@ -115,6 +115,8 @@ pub fn require_store(store: Option<SharedStore>) -> Result<SharedStore> {
 pub enum Watch {
     /// Observed files only; the reading needs no Work database.
     Files,
+    /// Work membership, records and their carriers.
+    Planning,
     /// State in `loopflow.db` only.
     State,
     /// State, Session history and turns.
@@ -126,6 +128,7 @@ pub enum Watch {
 fn changed(watch: Watch, old: StoreRevisions, new: StoreRevisions) -> bool {
     match watch {
         Watch::Files => false,
+        Watch::Planning => old.planning != new.planning,
         Watch::History => old != new,
         Watch::State => {
             StoreRevisions { history: 0, ..old } != StoreRevisions { history: 0, ..new }

@@ -242,7 +242,7 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     })
 }
 
-fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
+pub(crate) fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
     use loopflow_execution::store::sqlite::plan_carriers::Carrier;
     let scope = loopflow_execution::ops::plan_carriers::scope(repo);
     let standing = |carrier| -> Result<CarrierStanding> {

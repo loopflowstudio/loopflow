@@ -77,7 +77,7 @@ prefixed_uuid_id!(
     DurableDataError::InvalidId
 );
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "owner_kind", content = "owner_id", rename_all = "snake_case")]
 pub enum MemoryOwner {
     Repository,

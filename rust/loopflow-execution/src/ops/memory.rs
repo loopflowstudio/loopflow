@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::Result;
-use loopflow_model::durable::{MemoryOwner, WorkRef};
+use loopflow_model::durable::MemoryOwner;
 use loopflow_storage::sqlite::work_memories::MemoryList;
 
 use crate::store::{children::resolve_task_id, SharedStore};
@@ -9,36 +9,31 @@ use crate::store::{children::resolve_task_id, SharedStore};
 pub async fn select_owner(
     store: &SharedStore,
     cwd: &Path,
+    repo: &str,
     task: Option<&str>,
     wave: Option<&str>,
-    repository: bool,
 ) -> Result<MemoryOwner> {
-    let repo = crate::repository::discover(cwd)?.to_string();
     if let Some(task) = task {
-        let id = resolve_task_id(&store.sqlite, task, Some(&repo))?
+        let id = resolve_task_id(&store.sqlite, task, Some(repo))?
             .ok_or_else(|| anyhow::anyhow!("Task {task} is not registered"))?;
         return Ok(MemoryOwner::Task(id));
     }
     if let Some(wave) = wave {
-        let binding = super::resolve_work_binding(store, cwd, &format!("wave:{wave}")).await?;
-        if let WorkRef::Wave(id) = binding.work {
-            return Ok(MemoryOwner::Wave(id));
+        let wave = super::run::resolve_wave(store, cwd, wave.trim()).await?;
+        return Ok(MemoryOwner::Wave(wave.id().clone()));
+    }
+    if let Some(selected) = super::run::select_execution_work(store, cwd).await? {
+        if let Some(task) = selected.task {
+            return Ok(MemoryOwner::Task(task.id));
+        }
+        if let Some(wave) = selected.wave {
+            return Ok(MemoryOwner::Wave(wave.id().clone()));
         }
     }
-    if !repository {
-        if let Some(selected) = super::run::select_execution_work(store, cwd).await? {
-            if let Some(task) = selected.task {
-                return Ok(MemoryOwner::Task(task.id));
-            }
-            if let Some(wave) = selected.wave {
-                return Ok(MemoryOwner::Wave(wave.id().clone()));
-            }
-        }
-        if let Some(wave) = crate::work::wave::context::resolve_ambient_wave_name() {
-            let locator = crate::work::wave::discover(cwd, &wave)?;
-            if let Some(wave) = store.sqlite.get_wave_at(&locator)? {
-                return Ok(MemoryOwner::Wave(wave.id().clone()));
-            }
+    if let Some(wave) = crate::work::wave::context::resolve_ambient_wave_name() {
+        let locator = crate::work::wave::discover(cwd, &wave)?;
+        if let Some(wave) = store.sqlite.get_wave_at(&locator)? {
+            return Ok(MemoryOwner::Wave(wave.id().clone()));
         }
     }
     Ok(MemoryOwner::Repository)

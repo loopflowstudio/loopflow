@@ -4146,6 +4146,26 @@
         }
       ]
     },
+    "ListArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "local": {
+          "type": "boolean"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        }
+      },
+      "required": [
+        "target",
+        "local",
+        "retired"
+      ],
+      "type": "object"
+    },
     "LocalProgressEvidence": {
       "description": "The one definition of unsettled local Task progress. Every constituent is\nexplicit so a popover can explain the fold without running Git again.",
       "properties": {
@@ -4490,6 +4510,179 @@
       "required": [
         "source",
         "work"
+      ],
+      "type": "object"
+    },
+    "MemoryEntry": {
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "owner": {
+          "$ref": "#/$defs/MemoryOwner"
+        },
+        "relation": {
+          "$ref": "#/$defs/MemoryRelation"
+        },
+        "retired_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "owner",
+        "relation",
+        "title",
+        "body",
+        "source",
+        "created_at",
+        "updated_at",
+        "retired_at"
+      ],
+      "type": "object"
+    },
+    "MemoryOwner": {
+      "oneOf": [
+        {
+          "properties": {
+            "owner_kind": {
+              "const": "repository",
+              "type": "string"
+            }
+          },
+          "required": [
+            "owner_kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "owner_id": {
+              "$ref": "#/$defs/WaveId"
+            },
+            "owner_kind": {
+              "const": "wave",
+              "type": "string"
+            }
+          },
+          "required": [
+            "owner_kind",
+            "owner_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "owner_id": {
+              "type": "string"
+            },
+            "owner_kind": {
+              "const": "task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "owner_kind",
+            "owner_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MemoryReading": {
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/MemoryEntry"
+          },
+          "type": "array"
+        },
+        "owners": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Names of the Wave and Task owners in this list, keyed by ID.",
+          "type": "object"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlanCarriers"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The repository's Git and hub delivery status, if a store exists."
+        },
+        "plan_error": {
+          "description": "Why the carrier status could not be read while the notes are available.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unresolved": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "waiting_for": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entries",
+        "unresolved",
+        "waiting_for",
+        "owners",
+        "plan",
+        "plan_error"
+      ],
+      "type": "object"
+    },
+    "MemoryRelation": {
+      "enum": [
+        "local",
+        "inherited"
+      ],
+      "type": "string"
+    },
+    "MemorySaved": {
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
       ],
       "type": "object"
     },
@@ -7406,6 +7599,97 @@
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/TrackerStatus"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf memory list`: active or historical notes on this Work and its ancestors.",
+          "examples": [
+            {
+              "args": {
+                "local": false,
+                "retired": false,
+                "target": {
+                  "id": "task_11111111111111111111111111111111",
+                  "kind": "task"
+                }
+              },
+              "directory": "/repo",
+              "kind": "memory.list"
+            }
+          ],
+          "properties": {
+            "args": {
+              "$ref": "#/$defs/ListArgs"
+            },
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "memory.list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "args"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/MemoryReading"
+          },
+          "x-result-example": {
+            "entries": [
+              {
+                "body": "Keep the receipt.",
+                "created_at": 1794000000,
+                "id": "mem_11111111111111111111111111111111",
+                "owner": {
+                  "owner_id": "task_11111111111111111111111111111111",
+                  "owner_kind": "task"
+                },
+                "relation": "local",
+                "retired_at": null,
+                "source": "server",
+                "title": null,
+                "updated_at": 1794000000
+              },
+              {
+                "body": "Read the saved context.",
+                "created_at": 1794000000,
+                "id": "mem_22222222222222222222222222222222",
+                "owner": {
+                  "owner_kind": "repository"
+                },
+                "relation": "inherited",
+                "retired_at": null,
+                "source": "server",
+                "title": "Scope",
+                "updated_at": 1794000000
+              }
+            ],
+            "owners": {
+              "task_11111111111111111111111111111111": "LOO-1"
+            },
+            "plan": {
+              "git": {
+                "error": null,
+                "failing_since": null,
+                "not_taken": null,
+                "records": [
+                  "memory mem_11111111111111111111111111111111"
+                ],
+                "remote": "origin",
+                "unsent": 1
+              },
+              "hub": null
+            },
+            "plan_error": null,
+            "unresolved": 1,
+            "waiting_for": [
+              "Wave 1b848d18-1ee5-4ba1-928a-7683f148c976 awaits registration"
+            ]
           }
         },
         {
@@ -12408,6 +12692,71 @@
       ],
       "type": "object"
     },
+    "Target": {
+      "description": "Which Work owns or inherits the note. Ambient scope follows the checkout.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "ambient",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "repository",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "wave",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Task": {
       "properties": {
         "assignee": {
@@ -17255,6 +17604,178 @@
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/TaskCreated"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf memory add`: save a note on this Work for its descendants.",
+          "examples": [
+            {
+              "body": "Keep the receipt.",
+              "directory": "/repo",
+              "kind": "memory.add",
+              "target": {
+                "id": "task_11111111111111111111111111111111",
+                "kind": "task"
+              },
+              "title": null
+            }
+          ],
+          "properties": {
+            "body": {
+              "type": "string"
+            },
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "memory.add",
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/$defs/Target"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "target",
+            "title",
+            "body"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/MemorySaved"
+          },
+          "x-result-example": {
+            "id": "mem_11111111111111111111111111111111"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf memory edit`: replace a note's text; a null title keeps the current title.",
+          "examples": [
+            {
+              "body": "Keep the immutable receipt.",
+              "directory": "/repo",
+              "id": "mem_11111111111111111111111111111111",
+              "kind": "memory.edit",
+              "title": "Receipt"
+            }
+          ],
+          "properties": {
+            "body": {
+              "type": "string"
+            },
+            "directory": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "memory.edit",
+              "type": "string"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "id",
+            "title",
+            "body"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/MemorySaved"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf memory promote`: move a note up to its parent Work or a named ancestor.",
+          "examples": [
+            {
+              "destination": null,
+              "directory": "/repo",
+              "id": "mem_11111111111111111111111111111111",
+              "kind": "memory.promote"
+            }
+          ],
+          "properties": {
+            "destination": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Target"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "directory": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "memory.promote",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "id",
+            "destination"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/MemorySaved"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf memory retire`: stop including a note in default reads and launches.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "id": "mem_11111111111111111111111111111111",
+              "kind": "memory.retire"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "memory.retire",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "id"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/MemorySaved"
           }
         },
         {

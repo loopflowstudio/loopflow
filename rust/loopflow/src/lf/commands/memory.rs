@@ -1,3 +1,4 @@
+use std::collections::{btree_map::Entry, BTreeMap};
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -5,13 +6,15 @@ use std::sync::Arc;
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
 use loopflow_execution::ops::{memory, plan_carriers, planning_sync};
+use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::{SharedStore, Store};
 use loopflow_model::durable::{MemoryId, MemoryOwner};
 use loopflow_storage::sqlite::work_memories::{MemoryEntry, MemoryList, MemoryRelation};
 use loopflow_storage::work::edit::MemoryText;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Args)]
-pub struct Target {
+pub struct TargetArgs {
     /// Select a Task by ID or issue identifier.
     #[arg(long, conflicts_with_all = ["wave", "repository"])]
     task: Option<String>,
@@ -23,21 +26,251 @@ pub struct Target {
     repository: bool,
 }
 
+impl TargetArgs {
+    fn target(&self) -> Target {
+        Target::from_flags(self.task.as_deref(), self.wave.as_deref(), self.repository)
+    }
+}
+
+/// Which Work owns or inherits the note. Ambient scope follows the checkout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(
+    tag = "kind",
+    content = "id",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum Target {
+    Ambient,
+    Repository,
+    Wave(String),
+    Task(String),
+}
+
 impl Target {
-    async fn resolve(&self, store: &SharedStore, directory: &Path) -> Result<MemoryOwner> {
-        memory::select_owner(
-            store,
-            directory,
-            self.task.as_deref(),
-            self.wave.as_deref(),
-            self.repository,
-        )
-        .await
+    fn from_flags(task: Option<&str>, wave: Option<&str>, repository: bool) -> Self {
+        if let Some(task) = task {
+            Self::Task(task.into())
+        } else if let Some(wave) = wave {
+            Self::Wave(wave.into())
+        } else if repository {
+            Self::Repository
+        } else {
+            Self::Ambient
+        }
     }
 
-    fn explicit(&self) -> bool {
-        self.task.is_some() || self.wave.is_some() || self.repository
+    pub fn flags(&self) -> Vec<String> {
+        match self {
+            Self::Ambient => vec![],
+            Self::Repository => vec!["--repository".into()],
+            Self::Wave(wave) => vec!["--wave".into(), wave.clone()],
+            Self::Task(task) => vec!["--task".into(), task.clone()],
+        }
     }
+
+    async fn resolve(
+        &self,
+        store: &SharedStore,
+        directory: &Path,
+        repo: &str,
+    ) -> Result<MemoryOwner> {
+        let (task, wave) = match self {
+            Self::Ambient => (None, None),
+            Self::Repository => return Ok(MemoryOwner::Repository),
+            Self::Wave(wave) => (None, Some(wave.as_str())),
+            Self::Task(task) => (Some(task.as_str()), None),
+        };
+        memory::select_owner(store, directory, repo, task, wave).await
+    }
+
+    fn requires_store(&self) -> bool {
+        matches!(self, Self::Wave(_) | Self::Task(_))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListArgs {
+    pub target: Target,
+    pub local: bool,
+    pub retired: bool,
+}
+
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub(crate) struct MemoryReading {
+    #[serde(flatten)]
+    pub(crate) notes: MemoryList,
+    /// Names of the Wave and Task owners in this list, keyed by ID.
+    owners: BTreeMap<String, String>,
+    /// The repository's Git and hub delivery status, if a store exists.
+    plan: Option<super::tracker::PlanCarriers>,
+    /// Why the carrier status could not be read while the notes are available.
+    plan_error: Option<String>,
+}
+
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub(crate) struct MemorySaved {
+    pub(crate) id: MemoryId,
+}
+
+/// The same store projection for one-shot CLI, served reads and live watches.
+async fn list(
+    store: Option<SharedStore>,
+    directory: &Path,
+    repo: &str,
+    args: ListArgs,
+) -> Result<MemoryReading> {
+    let mut owners = BTreeMap::new();
+    let Some(store) = store else {
+        if args.target.requires_store() {
+            bail!("No Work is registered in this checkout");
+        }
+        return Ok(MemoryReading {
+            notes: MemoryList::empty(),
+            owners,
+            plan: None,
+            plan_error: None,
+        });
+    };
+    let owner = args.target.resolve(&store, directory, repo).await?;
+    let notes = store
+        .sqlite
+        .list_memory(repo, &owner, args.local, args.retired)?;
+    for entry in &notes.entries {
+        let id = match &entry.owner {
+            MemoryOwner::Repository => continue,
+            MemoryOwner::Wave(id) => id.as_str(),
+            MemoryOwner::Task(id) => id.as_str(),
+        };
+        if let Entry::Vacant(name) = owners.entry(id.to_owned()) {
+            name.insert(owner_name(&store, &entry.owner)?);
+        }
+    }
+    let (plan, plan_error) = match super::tracker::plan_carriers(&store, repo) {
+        Ok(plan) => (Some(plan), None),
+        Err(error) => (None, Some(format!("{error:#}"))),
+    };
+    Ok(MemoryReading {
+        notes,
+        owners,
+        plan,
+        plan_error,
+    })
+}
+
+pub(crate) fn read_list(directory: &Path, args: ListArgs) -> Result<MemoryReading> {
+    let repo = loopflow_execution::repository::discover(directory)?.to_string();
+    loopflow_execution::runtime::block_on(async {
+        plan_carriers::before_first_read(directory).await;
+        let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
+        list(store, directory, &repo, args).await
+    })
+}
+
+pub(crate) fn subscribe_list(
+    directory: PathBuf,
+    args: ListArgs,
+    transport: Transport,
+) -> Result<Option<Subscription>> {
+    let repo = loopflow_execution::repository::discover(&directory)?.to_string();
+    if matches!(transport, Transport::Stdio) {
+        loopflow_execution::runtime::block_on(plan_carriers::before_first_read(&directory));
+    }
+    read_stream::start(
+        Watch::Planning,
+        args,
+        move |store, args| {
+            let directory = directory.clone();
+            let repo = repo.clone();
+            async move { list(store, &directory, &repo, args).await }
+        },
+        transport,
+    )
+}
+
+#[derive(Debug)]
+pub(crate) enum Change<'a> {
+    Add {
+        target: &'a Target,
+        text: MemoryText,
+        source: &'a str,
+    },
+    Edit {
+        id: &'a str,
+        text: MemoryText,
+    },
+    Retire {
+        id: &'a str,
+    },
+    Promote {
+        id: &'a str,
+        destination: Option<&'a Target>,
+    },
+}
+
+impl Change<'_> {
+    fn id(&self) -> Option<&str> {
+        match self {
+            Self::Add { .. } => None,
+            Self::Edit { id, .. } | Self::Retire { id } | Self::Promote { id, .. } => Some(id),
+        }
+    }
+}
+
+async fn save(
+    store: &SharedStore,
+    directory: &Path,
+    repo: &str,
+    change: Change<'_>,
+) -> Result<MemorySaved> {
+    let sqlite = &store.sqlite;
+    let id = match change {
+        Change::Add {
+            target,
+            text,
+            source,
+        } => {
+            let owner = target.resolve(store, directory, repo).await?;
+            loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
+            sqlite.add_memory(repo, &owner, text, source)?
+        }
+        Change::Edit { id, text } => sqlite.edit_memory(repo, id, text)?,
+        Change::Retire { id } => sqlite.retire_memory(repo, id)?,
+        Change::Promote { id, destination } => {
+            let destination = match destination {
+                None | Some(Target::Ambient) => None,
+                Some(target) => Some(target.resolve(store, directory, repo).await?),
+            };
+            sqlite.promote_memory(repo, id, destination.as_ref())?
+        }
+    };
+    Ok(MemorySaved { id })
+}
+
+pub(crate) fn write(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
+    change_memory(directory, change, false)
+}
+
+fn change_memory(directory: &Path, change: Change<'_>, send: bool) -> Result<MemorySaved> {
+    let repo = loopflow_execution::repository::discover(directory)?.to_string();
+    loopflow_execution::runtime::block_on(async {
+        let store = match change.id() {
+            Some(id) => loopflow_execution::store::open_existing_store()
+                .await?
+                .with_context(|| format!("No memory entry {id} in this repository"))?,
+            None => planning_sync::planning_store().await?,
+        };
+        let store = Arc::new(store);
+        let saved = save(&store, directory, &repo, change).await?;
+        if send {
+            if let Err(error) = plan_carriers::send(&store, &repo).await {
+                tracing::debug!(%error, "memory exchange pending after save");
+                eprintln!("Saved locally. Memory sync is pending. See `lf repo tracker`.");
+            }
+        }
+        Ok(saved)
+    })
 }
 
 #[derive(Debug, Args)]
@@ -66,9 +299,6 @@ impl Note {
                 body
             }
         };
-        if body.trim().is_empty() {
-            bail!("Memory body is empty");
-        }
         Ok(MemoryText {
             title: self.title.clone(),
             body,
@@ -81,7 +311,7 @@ pub enum MemoryCommand {
     /// Save a note for this Work and its descendants.
     Add {
         #[command(flatten)]
-        target: Target,
+        target: TargetArgs,
         #[command(flatten)]
         note: Note,
         #[arg(long)]
@@ -90,7 +320,7 @@ pub enum MemoryCommand {
     /// Read notes from this Work and its ancestors.
     List {
         #[command(flatten)]
-        target: Target,
+        target: TargetArgs,
         /// Include only notes on the selected Work.
         #[arg(long)]
         local: bool,
@@ -99,6 +329,9 @@ pub enum MemoryCommand {
         retired: bool,
         #[arg(long)]
         json: bool,
+        /// Print a JSON line now and each time memory changes, until stdin closes.
+        #[arg(short = 's', long, requires = "json")]
+        subscribe: bool,
     },
     /// Read a full entry by ID or unique prefix.
     Show {
@@ -110,7 +343,7 @@ pub enum MemoryCommand {
     Search {
         text: String,
         #[command(flatten)]
-        target: Target,
+        target: TargetArgs,
         /// Include retired notes.
         #[arg(long)]
         retired: bool,
@@ -157,141 +390,131 @@ impl MemoryCommand {
 }
 
 pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
-    let repo = loopflow_execution::repository::discover(directory)?.to_string();
-    let text = match cmd {
-        MemoryCommand::Add { note, .. } | MemoryCommand::Edit { note, .. } => {
-            Some(note.read(directory)?)
+    let source;
+    let selected;
+    let (change, json) = match cmd {
+        MemoryCommand::Add { target, note, json } => {
+            source = memory::source();
+            selected = target.target();
+            (
+                Change::Add {
+                    target: &selected,
+                    text: note.read(directory)?,
+                    source: &source,
+                },
+                json,
+            )
         }
-        _ => None,
-    };
-    loopflow_execution::runtime::block_on(async {
-        if !cmd.changes_work() {
-            plan_carriers::before_first_read(directory).await;
-        }
-        let store = if matches!(cmd, MemoryCommand::Add { .. } | MemoryCommand::Sync) {
-            Some(planning_sync::planning_store().await?)
-        } else {
-            loopflow_execution::store::open_existing_store().await?
-        };
-        let Some(store) = store.map(Arc::new) else {
-            return match cmd {
-                MemoryCommand::List { target, json, .. }
-                | MemoryCommand::Search { target, json, .. }
-                    if target.task.is_none() && target.wave.is_none() =>
-                {
-                    print_list(None, MemoryList::empty(), *json)
-                }
-                MemoryCommand::Show { id, .. }
-                | MemoryCommand::Edit { id, .. }
-                | MemoryCommand::Retire { id, .. }
-                | MemoryCommand::Promote { id, .. } => {
-                    bail!("No memory entry {id} in this repository")
-                }
-                _ => bail!("No Work is registered in this checkout"),
-            };
-        };
-        let sqlite = &store.sqlite;
-        let (id, json) = match cmd {
-            MemoryCommand::Add { target, json, .. } => {
-                let owner = target.resolve(&store, directory).await?;
-                loopflow_execution::repository::location::ensure_repository(sqlite, &repo)?;
-                (
-                    sqlite.add_memory(
-                        &repo,
-                        &owner,
-                        text.context("read the memory entry")?,
-                        &memory::source(),
-                    )?,
-                    *json,
-                )
-            }
-            MemoryCommand::Edit { id, json, .. } => (
-                sqlite.edit_memory(&repo, id, text.context("read the memory entry")?)?,
-                *json,
-            ),
-            MemoryCommand::Retire { id, json } => (sqlite.retire_memory(&repo, id)?, *json),
-            MemoryCommand::Promote {
+        MemoryCommand::Edit { id, note, json } => (
+            Change::Edit {
                 id,
-                to_task,
-                to_wave,
-                to_repository,
-                json,
-            } => {
-                let target = Target {
-                    task: to_task.clone(),
-                    wave: to_wave.clone(),
-                    repository: *to_repository,
-                };
-                let destination = if target.explicit() {
-                    Some(target.resolve(&store, directory).await?)
-                } else {
-                    None
-                };
-                (
-                    sqlite.promote_memory(&repo, id, destination.as_ref())?,
-                    *json,
-                )
+                text: note.read(directory)?,
+            },
+            json,
+        ),
+        MemoryCommand::Retire { id, json } => (Change::Retire { id }, json),
+        MemoryCommand::Promote {
+            id,
+            to_task,
+            to_wave,
+            to_repository,
+            json,
+        } => {
+            selected = Target::from_flags(to_task.as_deref(), to_wave.as_deref(), *to_repository);
+            let destination = (selected != Target::Ambient).then_some(&selected);
+            (Change::Promote { id, destination }, json)
+        }
+        MemoryCommand::List {
+            target,
+            local,
+            retired,
+            json,
+            subscribe,
+        } => {
+            let args = ListArgs {
+                target: target.target(),
+                local: *local,
+                retired: *retired,
+            };
+            if *subscribe {
+                return subscribe_list(directory.to_owned(), args, Transport::Stdio).map(drop);
             }
-            MemoryCommand::List {
-                target,
-                local,
-                retired,
-                json,
-            } => {
-                let owner = target.resolve(&store, directory).await?;
-                return print_list(
-                    Some(&store),
-                    sqlite.list_memory(&repo, &owner, *local, *retired)?,
-                    *json,
-                );
-            }
-            MemoryCommand::Search {
-                text,
-                target,
-                retired,
-                json,
-            } => {
-                let owner = if target.explicit() {
-                    Some(target.resolve(&store, directory).await?)
-                } else {
-                    None
-                };
-                return print_list(
-                    Some(&store),
-                    sqlite.search_memory(&repo, owner.as_ref(), text, *retired)?,
-                    *json,
-                );
-            }
-            MemoryCommand::Show { id, json } => {
-                return print_entry(&store, &sqlite.show_memory(&repo, id)?, *json);
-            }
-            MemoryCommand::Sync => {
-                plan_carriers::sync(&store, &repo).await?;
-                println!("Memory sync finished. See `lf repo tracker` for carrier status.");
+            let reading = read_list(directory, args)?;
+            if *json {
+                println!("{}", read_stream::selected_answer(&reading)?);
                 return Ok(());
             }
-        };
-        print_saved(&store, &repo, id, json).await;
-        Ok(())
-    })
-}
-
-async fn print_saved(store: &Store, repo: &str, id: MemoryId, json: bool) {
-    if let Err(error) = plan_carriers::send(store, repo).await {
-        tracing::debug!(%error, "memory exchange pending after save");
-        eprintln!("Saved locally. Memory sync is pending. See `lf repo tracker`.");
-    }
-    if json {
-        println!("{}", serde_json::json!({ "id": id }));
-    } else {
-        println!("{id}");
-    }
-}
-
-fn owner_name(store: Option<&Store>, owner: &MemoryOwner) -> Result<String> {
-    let Some(store) = store else {
-        return Ok("repository".into());
+            return print_list(reading.notes, |owner| {
+                let id = match owner {
+                    MemoryOwner::Repository => return Ok("repository".into()),
+                    MemoryOwner::Wave(id) => id.as_str(),
+                    MemoryOwner::Task(id) => id.as_str(),
+                };
+                Ok(reading.owners[id].clone())
+            });
+        }
+        MemoryCommand::Search {
+            text,
+            target,
+            retired,
+            json,
+        } => {
+            let target = target.target();
+            return loopflow_execution::runtime::block_on(async {
+                let repo = loopflow_execution::repository::discover(directory)?.to_string();
+                plan_carriers::before_first_read(directory).await;
+                let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
+                let reading = if let Some(store) = &store {
+                    let owner = if target == Target::Ambient {
+                        None
+                    } else {
+                        Some(target.resolve(store, directory, &repo).await?)
+                    };
+                    store
+                        .sqlite
+                        .search_memory(&repo, owner.as_ref(), text, *retired)?
+                } else if target.requires_store() {
+                    bail!("No Work is registered in this checkout")
+                } else {
+                    MemoryList::empty()
+                };
+                if *json {
+                    println!("{}", serde_json::to_string_pretty(&reading)?);
+                    return Ok(());
+                }
+                print_list(reading, |owner| match &store {
+                    Some(store) => owner_name(store, owner),
+                    None => Ok("repository".into()),
+                })
+            });
+        }
+        MemoryCommand::Show { id, json } => {
+            let repo = loopflow_execution::repository::discover(directory)?.to_string();
+            loopflow_execution::runtime::block_on(plan_carriers::before_first_read(directory));
+            let store = loopflow_execution::store::read_existing_registry()?
+                .with_context(|| format!("No memory entry {id} in this repository"))?;
+            return print_entry(&store, &store.sqlite.show_memory(&repo, id)?, *json);
+        }
+        MemoryCommand::Sync => {
+            let repo = loopflow_execution::repository::discover(directory)?.to_string();
+            loopflow_execution::runtime::block_on(async {
+                let store = planning_sync::planning_store().await?;
+                plan_carriers::sync(&store, &repo).await
+            })?;
+            println!("Memory sync finished. See `lf repo tracker` for carrier status.");
+            return Ok(());
+        }
     };
+    let saved = change_memory(directory, change, true)?;
+    if *json {
+        println!("{}", serde_json::to_string(&saved)?);
+    } else {
+        println!("{}", saved.id);
+    }
+    Ok(())
+}
+
+fn owner_name(store: &Store, owner: &MemoryOwner) -> Result<String> {
     Ok(match owner {
         MemoryOwner::Repository => "repository".into(),
         MemoryOwner::Wave(id) => store
@@ -305,11 +528,7 @@ fn owner_name(store: Option<&Store>, owner: &MemoryOwner) -> Result<String> {
     })
 }
 
-fn print_list(store: Option<&Store>, reading: MemoryList, json: bool) -> Result<()> {
-    if json {
-        println!("{}", serde_json::to_string_pretty(&reading)?);
-        return Ok(());
-    }
+fn print_list(reading: MemoryList, name: impl Fn(&MemoryOwner) -> Result<String>) -> Result<()> {
     for entry in reading.entries {
         let relation = match entry.relation {
             MemoryRelation::Local => "local",
@@ -323,7 +542,7 @@ fn print_list(store: Option<&Store>, reading: MemoryList, json: bool) -> Result<
         println!(
             "{}  {relation}{status}  {}  {}  {}",
             entry.id,
-            owner_name(store, &entry.owner)?,
+            name(&entry.owner)?,
             entry.title.as_deref().unwrap_or("—"),
             entry.body
         );
@@ -343,7 +562,7 @@ fn print_entry(store: &Store, entry: &MemoryEntry, json: bool) -> Result<()> {
         return Ok(());
     }
     println!("{}", entry.id);
-    println!("Owner: {}", owner_name(Some(store), &entry.owner)?);
+    println!("Owner: {}", owner_name(store, &entry.owner)?);
     println!("Source: {}", entry.source);
     println!(
         "Created: {}",

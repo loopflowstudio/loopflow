@@ -808,9 +808,10 @@ ancestor with `--to-task`, `--to-wave`, or `--to-repository`), keeping its
 `mem_…` ID and original source. Promoting at repository scope or to a
 non-ancestor returns an error.
 
-In Loopflow Desktop, Repository, Wave, and Task views show the same local and
-inherited entries live with add, edit, retire, and promote controls
-([Loopflow Desktop](surfaces.md#loopflow-desktop)).
+Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
+the same notes. Use `lf memory list --subscribe --json` to watch that list from
+a terminal or another client. The JSON reading includes owner names by ID and
+the repository's carrier status. [Loopflow Desktop](surfaces.md#loopflow-desktop)
 
 ### How memory travels
 

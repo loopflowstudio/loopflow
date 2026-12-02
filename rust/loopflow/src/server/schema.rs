@@ -76,6 +76,11 @@ fn add_examples(schema: &mut Value) {
 /// Recorded requests, embedded so `describe` needs no source tree. Each
 /// names its operation; a test fails when a request fixture is missing here.
 pub(super) const REQUESTS: &[&str] = &[
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_list.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_add.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_edit.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_promote.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_retire.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_write.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_read.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/attach.json"),
@@ -132,6 +137,16 @@ pub(super) const REQUESTS: &[&str] = &[
 /// Recorded answers and the operation each answers. A new `response`
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
+    (
+        "memory_reading",
+        "memory.list",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_reading.json"),
+    ),
+    (
+        "memory_saved",
+        "memory.add",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_saved.json"),
+    ),
     (
         "checkout_committed",
         "checkout.commit",
@@ -456,6 +471,29 @@ mod tests {
             }
         }
         assert!(failed.is_empty(), "{failed:#?}");
+    }
+
+    #[test]
+    fn the_memory_reading_keeps_nullable_entry_fields_and_owner_identities() {
+        use loopflow_model::durable::MemoryOwner;
+        use loopflow_storage::sqlite::work_memories::{MemoryList, MemoryRelation};
+
+        let fixtures = fixtures();
+        let result = &fixtures["memory_reading"]["result"];
+        let reading: MemoryList = serde_json::from_value(result.clone()).unwrap();
+        assert!(matches!(&reading.entries[0].owner, MemoryOwner::Task(id)
+            if result["owners"][id.as_str()] == "LOO-1"));
+        assert_eq!(reading.entries[1].owner, MemoryOwner::Repository);
+        assert_eq!(reading.entries[1].relation, MemoryRelation::Inherited);
+        let round_trip = serde_json::to_value(reading).unwrap();
+        assert_eq!(round_trip["entries"], result["entries"]);
+        assert_eq!(round_trip["waiting_for"], result["waiting_for"]);
+        let mut incomplete = round_trip;
+        incomplete["entries"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("title");
+        assert!(serde_json::from_value::<MemoryList>(incomplete).is_err());
     }
 
     #[test]

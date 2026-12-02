@@ -1,0 +1,1 @@
+{"type":"request","id":"memory_list","operation":{"kind":"memory.list","directory":"/repo","args":{"target":{"kind":"task","id":"task_11111111111111111111111111111111"},"local":false,"retired":false}},"select":null,"sender":null,"request_id":null}

@@ -7,22 +7,24 @@ use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MemoryId, MemoryOwner, TaskId};
 use loopflow_model::id::WaveId;
 use rusqlite::{params, Connection, Row, TransactionBehavior};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct MemoryEntry {
     pub id: MemoryId,
     pub owner: MemoryOwner,
     pub relation: MemoryRelation,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub title: Option<String>,
     pub body: String,
     pub source: String,
     pub created_at: i64,
     pub updated_at: i64,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub retired_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryRelation {
     Local,
@@ -36,7 +38,7 @@ struct MemoryFilter<'a> {
     text: Option<&'a str>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct MemoryList {
     pub entries: Vec<MemoryEntry>,
     pub unresolved: usize,
@@ -160,6 +162,7 @@ impl SqliteStore {
         text: MemoryText,
         source: &str,
     ) -> StoreResult<MemoryId> {
+        require_body(&text)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if WorkAncestry::new(&tx, repo).resolve(owner)?.is_none() {
@@ -268,6 +271,7 @@ impl SqliteStore {
     }
 
     pub fn edit_memory(&self, repo: &str, prefix: &str, text: MemoryText) -> StoreResult<MemoryId> {
+        require_body(&text)?;
         self.change_memory(repo, prefix, |entry, _| {
             require_active(entry)?;
             Ok(Some(WorkValue::MemoryText(MemoryText {
@@ -395,6 +399,13 @@ impl SqliteStore {
         sort_entries(&mut reading.entries);
         Ok(reading)
     }
+}
+
+fn require_body(text: &MemoryText) -> StoreResult<()> {
+    if text.body.trim().is_empty() {
+        return Err(StoreError::InvalidData("Memory body is empty".into()));
+    }
+    Ok(())
 }
 
 fn require_active(entry: &MemoryEntry) -> StoreResult<()> {

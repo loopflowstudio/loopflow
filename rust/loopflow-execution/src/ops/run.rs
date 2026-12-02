@@ -296,7 +296,7 @@ pub(crate) async fn select_execution_work(
     }
 }
 
-async fn resolve_wave(store: &SharedStore, repo: &Path, value: &str) -> OpsResult<Wave> {
+pub(super) async fn resolve_wave(store: &SharedStore, repo: &Path, value: &str) -> OpsResult<Wave> {
     let wave = if let Ok(id) = WaveId::parse(value) {
         store.get_wave(&id).await.map_err(run_error)?
     } else {

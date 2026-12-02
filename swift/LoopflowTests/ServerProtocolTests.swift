@@ -59,6 +59,36 @@ struct ServerProtocolTests {
         }
     }
 
+    @Test func workMemoryReadsAndWritesUseTheSharedFixtures() throws {
+        let directory = "/repo"
+        let id = "mem_11111111111111111111111111111111"
+        let task = MemoryTarget.task("task_11111111111111111111111111111111")
+        let args = MemoryListArgs(target: task, local: false, retired: false)
+        let operations: [(String, ServerOperation)] = [
+            ("memory_list", .read(.memoryList(directory: directory, args: args))),
+            ("memory_add", .command(.memoryAdd(directory: directory, target: task, title: nil, body: "Keep the receipt."))),
+            ("memory_edit", .command(.memoryEdit(directory: directory, id: id, title: "Receipt", body: "Keep the immutable receipt."))),
+            ("memory_promote", .command(.memoryPromote(directory: directory, id: id, destination: nil))),
+            ("memory_retire", .command(.memoryRetire(directory: directory, id: id))),
+        ]
+        for (name, operation) in operations {
+            #expect(try encoded(.request(id: name, operation: operation, select: nil, requestID: nil)) == value(name))
+        }
+        guard case .response("memory_list", _, let result, _) = try message("memory_reading"),
+              case .response("memory_add", _, let saved, _) = try message("memory_saved") else {
+            Issue.record("Missing memory answers")
+            return
+        }
+        let notes = try result.decode(WorkMemoryReading.self)
+        #expect(notes.entries.map(\.relation) == [.local, .inherited])
+        #expect(notes.entries.map(notes.ownerName) == ["LOO-1", "Repository"])
+        #expect(notes.entries.first?.id == id)
+        #expect(notes.entries.first?.title == nil)
+        #expect(notes.plan?.git?.standing.unsent == 1)
+        #expect(notes.unresolved == 1 && notes.waitingFor.count == 1)
+        #expect(try saved.decode([String: String].self) == ["id": id])
+    }
+
     @Test func helloAndWelcomeNegotiateTheRevision() throws {
         let hello = ServerClientMessage.hello(ServerHello(revision: ServerProtocol.revision, minRevision: ServerProtocol.minRevision, client: ServerClientIdentity(
             kind: "desktop", platform: "macos", name: "Loopflow", version: "0.15.1")))

@@ -1335,6 +1335,14 @@ fn server_operations_match_their_lf_commands() {
     let plans = || Read::DesktopViewList {
         directory: repo.path().to_owned(),
     };
+    let memory = || Read::MemoryList {
+        directory: repo.path().to_owned(),
+        args: loopflow::lf::commands::memory::ListArgs {
+            target: loopflow::lf::commands::memory::Target::Task("INF-123".into()),
+            local: false,
+            retired: false,
+        },
+    };
     // A new Read fails to compile here until it is compared too.
     let (reads, subscriptions) = match task_diff(None, None) {
         Read::SessionHistoryGet { .. }
@@ -1378,6 +1386,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::SessionHistory(_)
         | Read::PlanList { .. }
         | Read::RepoTracker { .. }
+        | Read::MemoryList { .. }
         | Read::WorkResolve { .. }
         | Read::RepoPath { .. }
         | Read::WaveGraph { .. }
@@ -1391,6 +1400,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::TaskWait { .. } => (
             [
                 plans(),
+                memory(),
                 sessions(true),
                 task_pane(),
                 Read::TaskStatus {
@@ -1603,6 +1613,7 @@ fn server_operations_match_their_lf_commands() {
                     expression: Some("kind:task state:open".into()),
                 },
                 plans(),
+                memory(),
                 sessions(false),
                 sessions(true),
                 Read::RepoTracker {
@@ -1730,8 +1741,14 @@ fn server_operations_match_their_lf_commands() {
         directory: directory.clone(),
         issue: "INF-123".into(),
     }) {
+        // Memory creates a fresh ID and promotion moves it up one edge.
+        // a_memory_watch_follows_served_edits_promotions_and_retirement follows the same note.
+        Write::MemoryAdd { .. }
+        | Write::MemoryEdit { .. }
+        | Write::MemoryPromote { .. }
+        | Write::MemoryRetire { .. }
         // Creation has its own two-order comparison in served_session_adoption_matches_cli_without_new_execution.
-        Write::TaskCreate { .. }
+        | Write::TaskCreate { .. }
         | Write::TaskComplete { .. }
         | Write::TaskReopen { .. }
         | Write::TaskAbandon { .. }
@@ -2550,6 +2567,51 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
     use loopflow_execution::portfolio::PortfolioCommand;
     let path = |path: &Path| path.display().to_string();
     let (directory, words): (String, Vec<String>) = match write {
+        Write::MemoryAdd {
+            directory,
+            target,
+            title,
+            body,
+        } => {
+            let mut args = words(&["memory", "add", "--json"]);
+            args.extend(target.flags());
+            if let Some(title) = title {
+                args.push(format!("--title={title}"));
+            }
+            args.extend(words(&["--", body]));
+            (path(directory), args)
+        }
+        Write::MemoryEdit {
+            directory,
+            id,
+            title,
+            body,
+        } => {
+            let mut args = words(&["memory", "edit", id, "--json"]);
+            if let Some(title) = title {
+                args.push(format!("--title={title}"));
+            }
+            args.extend(words(&["--", body]));
+            (path(directory), args)
+        }
+        Write::MemoryRetire { directory, id } => {
+            (path(directory), words(&["memory", "retire", id, "--json"]))
+        }
+        Write::MemoryPromote {
+            directory,
+            id,
+            destination,
+        } => {
+            let mut args = words(&["memory", "promote", id, "--json"]);
+            if let Some(destination) = destination {
+                let mut flags = destination.flags();
+                if let Some(flag) = flags.first_mut() {
+                    *flag = flag.replacen("--", "--to-", 1);
+                }
+                args.extend(flags);
+            }
+            (path(directory), args)
+        }
         Write::TaskCreate {
             directory,
             request_id,

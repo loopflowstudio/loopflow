@@ -69,6 +69,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionHistory(since: String, limit: Int, wave: String?, project: String?, task: String?)
     case planList(directory: String, wave: String?, task: String?, all: Bool)
     case repoTracker(directory: String)
+    case memoryList(directory: String, args: MemoryListArgs)
     case workResolve(directory: String, url: String)
     case repoPath(id: String)
     case waveGraph(directory: String, wave: String?)
@@ -175,6 +176,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .planList(_, let wave, let task, let all):
             return ["plan", "list"] + (wave.map { [$0] } ?? []) + (task.map { ["--task", $0] } ?? [])
                 + (all ? ["--all"] : []) + ["--json"]
+        case .memoryList(_, let args):
+            return ["memory", "list", "--json"] + args.target.flags
+                + (args.local ? ["--local"] : []) + (args.retired ? ["--retired"] : [])
         case .repoTracker:
             return ["repo", "tracker", "--json"]
         case .workResolve(_, let url):
@@ -277,6 +281,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .planList(let directory, let wave, let task, let all):
             TaggedFields("plan.list", ["directory": directory, "wave": wave, "task": task, "all": all])
         case .repoTracker(let directory): TaggedFields("repo.tracker", ["directory": directory])
+        case .memoryList(let directory, let args):
+            TaggedFields("memory.list", ["directory": directory, "args": args])
         case .workResolve(let directory, let url):
             TaggedFields("work.resolve", ["directory": directory, "url": url])
         case .repoPath(let id): TaggedFields("repo.path", ["id": id])
@@ -321,6 +327,10 @@ public enum TaskChildPolicy: String, Equatable, Sendable {
 /// `argv` does in `cwd`, given `input` on stdin. Served requests retain their
 /// own trace without recording an OS Process.
 public enum ServedWrite: Equatable, Sendable, Encodable {
+    case memoryAdd(directory: String, target: MemoryTarget, title: String?, body: String)
+    case memoryEdit(directory: String, id: String, title: String?, body: String)
+    case memoryPromote(directory: String, id: String, destination: MemoryTarget?)
+    case memoryRetire(directory: String, id: String)
     case taskCreate(directory: String, requestID: String, title: String?, request: String?, wave: String?, parent: String?, graph: String?, session: String?, run: Bool)
     /// `children` nil refuses while the Task has open children.
     case taskComplete(directory: String, issue: String, children: TaskChildPolicy?)
@@ -409,6 +419,16 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// The equivalent `lf` command, without its `--cwd`.
     public var argv: [String] {
         switch self {
+        case .memoryAdd(_, let target, let title, _):
+            return ["memory", "add", "--json"] + target.flags + (title.map { ["--title=\($0)"] } ?? [])
+        case .memoryEdit(_, let id, let title, _):
+            return ["memory", "edit", id, "--json"] + (title.map { ["--title=\($0)"] } ?? [])
+        case .memoryPromote(_, let id, let destination):
+            var flags = destination?.flags ?? []
+            if !flags.isEmpty { flags[0] = "--to-" + flags[0].dropFirst(2) }
+            return ["memory", "promote", id, "--json"] + flags
+        case .memoryRetire(_, let id):
+            return ["memory", "retire", id, "--json"]
         case .prPublish, .prOpen, .prSubmit, .prArm, .prLand, .prAbandon, .prReconcile, .prRequestReview: return prArgv
         case .graphRun(_, let name, let message, let agent):
             return ["--batch"] + argument("--agent", agent) + ["graph", name] + argument(nil, message)
@@ -583,6 +603,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
 
     public var input: String? {
         switch self {
+        case .memoryAdd(_, _, _, let body), .memoryEdit(_, _, _, let body): body
         case .taskSave(_, _, _, _, let content): content
         case .sessionStatus(_, _, _, _, _, _, let records):
             (try? JSONEncoder().encode(records)).map { String(decoding: $0, as: UTF8.self) }
@@ -593,6 +614,14 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
 
     private var tagged: TaggedFields {
         switch self {
+        case .memoryAdd(let directory, let target, let title, let body):
+            TaggedFields("memory.add", ["directory": directory, "target": target, "title": title, "body": body])
+        case .memoryEdit(let directory, let id, let title, let body):
+            TaggedFields("memory.edit", ["directory": directory, "id": id, "title": title, "body": body])
+        case .memoryPromote(let directory, let id, let destination):
+            TaggedFields("memory.promote", ["directory": directory, "id": id, "destination": destination])
+        case .memoryRetire(let directory, let id):
+            TaggedFields("memory.retire", ["directory": directory, "id": id])
         case .taskCreate(let directory, let requestID, let title, let request, let wave, let parent, let graph, let session, let run):
             TaggedFields("task.create", ["directory": directory, "request_id": requestID, "title": title,
                 "request": request, "wave": wave, "parent": parent, "graph": graph, "session": session, "run": run])
@@ -1050,8 +1079,12 @@ public struct RegistryQuery: Sendable {
         try subscribe(.taskFilesWatch(issue: issue))
     }
 
+    public func watchMemory(directory: String, args: MemoryListArgs) throws -> LineSubscription {
+        try subscribe(.memoryList(directory: directory, args: args))
+    }
+
     private func subscribe(_ read: ServedRead) throws -> LineSubscription {
-        guard let observeRead else { throw RegistryQueryError("Live Task observation is unavailable on this transport") }
+        guard let observeRead else { throw RegistryQueryError("Live observation is unavailable on this transport") }
         return observeRead(read)
     }
 

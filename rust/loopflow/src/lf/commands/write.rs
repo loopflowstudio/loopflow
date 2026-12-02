@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use super::desktop::TileEdit;
+use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryTarget};
 use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -15,6 +16,7 @@ use loopflow_execution::engine::steer::{
 };
 use loopflow_execution::engine::task;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
+use loopflow_storage::work::edit::MemoryText;
 
 /// Moving a Task changes its Wave membership or its Machine ownership.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -126,6 +128,52 @@ writes! {
     )?;
     super::task_create::answer(request_id, created.receipt, created.session)?
     },
+
+    /// `lf memory add`: save a note on this Work for its descendants.
+    #[serde(rename = "memory.add")]
+    MemoryAdd {
+        directory: PathBuf,
+        target: MemoryTarget,
+        #[serde(deserialize_with = "Option::deserialize")]
+        title: Option<String>,
+        body: String,
+    } => MemorySaved;
+    { target, title, body, .. } => memory::write(directory, MemoryChange::Add {
+        target,
+        text: MemoryText { title: title.clone(), body: body.clone() },
+        source: "server",
+    })?,
+
+    /// `lf memory edit`: replace a note's text; a null title keeps the current title.
+    #[serde(rename = "memory.edit")]
+    MemoryEdit {
+        directory: PathBuf,
+        id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        title: Option<String>,
+        body: String,
+    } => MemorySaved;
+    { id, title, body, .. } => memory::write(directory, MemoryChange::Edit {
+        id,
+        text: MemoryText { title: title.clone(), body: body.clone() },
+    })?,
+
+    /// `lf memory promote`: move a note up to its parent Work or a named ancestor.
+    #[serde(rename = "memory.promote")]
+    MemoryPromote {
+        directory: PathBuf,
+        id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        destination: Option<MemoryTarget>,
+    } => MemorySaved;
+    { id, destination, .. } => memory::write(directory, MemoryChange::Promote {
+        id, destination: destination.as_ref(),
+    })?,
+
+    /// `lf memory retire`: stop including a note in default reads and launches.
+    #[serde(rename = "memory.retire")]
+    MemoryRetire { directory: PathBuf, id: String } => MemorySaved;
+    { id, .. } => memory::write(directory, MemoryChange::Retire { id })?,
 
     /// `lf task complete <issue> [--children rehome|abandon]`.
     #[serde(rename = "task.complete")]
@@ -1133,6 +1181,10 @@ macro_rules! directory_of {
     ($write:expr) => {
         match $write {
             Write::TaskCreate { directory, .. }
+            | Write::MemoryAdd { directory, .. }
+            | Write::MemoryEdit { directory, .. }
+            | Write::MemoryPromote { directory, .. }
+            | Write::MemoryRetire { directory, .. }
             | Write::TaskComplete { directory, .. }
             | Write::TaskReopen { directory, .. }
             | Write::TaskAbandon { directory, .. }
@@ -1200,6 +1252,16 @@ macro_rules! directory_of {
 }
 
 impl Write {
+    pub(crate) fn changes_memory(&self) -> bool {
+        matches!(
+            self,
+            Self::MemoryAdd { .. }
+                | Self::MemoryEdit { .. }
+                | Self::MemoryPromote { .. }
+                | Self::MemoryRetire { .. }
+        )
+    }
+
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
         self.run_with(SteerDeliveryContext::Offline, Remote::request)
     }

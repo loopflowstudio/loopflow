@@ -1,21 +1,21 @@
-at: 069105f7ad98a3de22c3641b2944fa0ddb6535fe
+at: 1269630c50e60dd83cbf74a75743565b10c59e58
 first:
   - path: docs/work.md
-    why: Save and inherit memory across Machines
+    why: Curate and exchange memory across Machines
+  - path: rust/loopflow/src/lf/commands/memory.rs
+    why: Read, edit, retire, promote and sync notes
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
     why: Durable notes, issue links and retirement destinations
   - path: rust/loopflow-storage/src/work/ancestry.rs
     why: Resolve owners and read their ancestors
   - path: rust/loopflow-storage/src/sqlite/work_memories.rs
-    why: Save notes and read indexed owner scopes
-  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Apply one carrier scope to reads and writes
-  - path: rust/loopflow/src/lf/commands/memory.rs
-    why: Add and list notes from the CLI
+    why: Stamp text, ownership and retirement independently
+  - path: rust/loopflow/src/lf/commands/tracker.rs
+    why: Report carrier delivery alongside tracker status
   - path: rust/loopflow-execution/src/context_block.rs
     why: Deliver complete notes within the hook budget
   - path: rust/loopflow/tests/work/local_planning.rs
-    why: Exercise the Linear follower and sibling checkout
+    why: Exchange competing offline changes between Linear clones
 hide:
   - path: rust/loopflow-storage/SCHEMA.md
     why: Generated schema inventory

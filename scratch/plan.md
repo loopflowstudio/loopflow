@@ -10,7 +10,7 @@ Built in `069105f7ad`. A fresh Linear follower received nested Wave registration
 
 ## Pass 2
 
-Add `show`, `search`, `edit`, `retire`, `promote` and `sync`. Search defaults to all entries in the repository. Title and body are one stamped field. Owner and retirement change independently. Verify concurrent adds, edits, promotions and retirement. Show carrier status for connected repositories and exchange memory beside tracker sync. Expose the memory destination in the Wave removal preview.
+Built in `1269630c50`. Two Linear-configured clones converged after offline adds, competing text edits, promotion and retirement. Memory, Wave and Task sync exchanged the notes, including when Task publication stayed pending. Carrier status and the Wave removal preview passed focused checks.
 
 ## Pass 3
 

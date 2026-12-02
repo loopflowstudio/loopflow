@@ -54,3 +54,4 @@
 - If the recorded Task checkout is gone or resolves outside its repository, context inspection reads files from the invoking checkout.
 - Unqualified `lf memory add` in a conversation bound to a Task from `main`: save to the Task, and ambient list/context read the bound Work (pass 20 review option 1a). Passed over 1b (checkout's Work). Reversible in code; marked for ship-review.
 - Scope unqualified search to the bound Work in the Session's checkout. Elsewhere keep the repository-wide search. A new note's source stores the calling Session ID.
+- Promotion names the receiving Work; a repeat at that destination succeeds without a new edit (pass 21 review option 1a). Passed over 1b (keep the parent shortcut, check the owner before retrying). The documented shortcut has not shipped. Reversible; marked for ship-review.

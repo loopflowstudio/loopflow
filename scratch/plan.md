@@ -90,6 +90,21 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 - In the isolated CLI replay, the text list reported one unsent retirement while Git was offline and cleared it after exchange. Pass 6 passed 37 focused Rust tests and the architecture check. The stalled-transport replay returned in 5.11 seconds, then 83 ms on the next list with one Git transport launch across both. The eligibility query took 1.09 ms median with 10,000 completed Tasks and 10,000 retired notes in the selected repository, and 0.003 ms for an empty repository beside it.
 - Live Desktop and the physical mini replay remain for ship review. The served subscription and two-clone hook replay passed headlessly.
 
+## Next: pass 22 — promotion names its destination; replies name their Work
+
+From the pass 21 concept review (`scratch/concept-review.html`). Pass 21 delivered what it planned (bound-Session scope, `5b65f1d666`, replay `7a7fe1a670`).
+
+1. **Promotion requires the receiving Work (review option 1a, headless choice; marked for ship-review).** Replay: after a promotion's reply was lost (CLI stopped after local commit, push refused), repeating bare `lf memory promote <id>` moved the note again, Billing → repository; a repeated `--to-wave billing` failed with "Promotion must move memory to an ancestor." Change:
+   - CLI: one of `--to-task`, `--to-wave`, `--to-repository` is required (`rust/loopflow/src/lf/commands/memory.rs`); `promote_memory` takes a `&MemoryOwner`, not `Option` (`rust/loopflow-storage/src/sqlite/work_memories.rs`).
+   - Store: if the destination already owns the active note, return the current result with no new edit; if the note has moved past the destination (destination is a descendant of the current owner), report the current owner without writing; else apply the move if the destination is an ancestor. Retired notes stay retired.
+   - Desktop/served `memory.promote`: each promotable row carries its owner's next ancestor from `WorkAncestry`; the action is labelled "Promote to <parent>" and sends that owner. Inherited rows on a Task panel use the note owner's parent, not the panel's.
+   - Docs: `docs/work.md` (~776), `docs/agent-api.md` (~198), `docs/surfaces.md` (~161) drop the bare shortcut.
+   - Tests: normal promotion; repeat at destination is a no-op success; repeat after a further move reports current owner and leaves it; retired note; Desktop row destination for an inherited note.
+   - Passed over 1b (keep the parent shortcut, check owner before retrying): a relative command stays open to the double move after any lost reply.
+2. **Replies name their Work.** Replay: `lf memory list --wave billing` and `--repository` returned identical empty JSON; a save returned only `id`. Add the resolved selection (owner) to `MemoryReading` even when empty, and the effective owner to `MemorySaved`; update DTO fixtures under `rust/loopflow-execution/tests/fixtures/dto/server/` and the Swift/Rust fixture tests. Desktop's panel heading reads the same label.
+
+The pass teaches whether one explicit destination removes the retry ambiguity without making Desktop's one-click promote worse.
+
 ## Publication
 
 The Git plan ref stays the publication path for the mini. Retirement stops future prompt inclusion after exchange; it cannot recall a revision already in Git history, on a peer, or in a Session receipt.

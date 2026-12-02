@@ -377,20 +377,26 @@ lf task unassign LOO-12            # clear ownership; history stays intact
 
 ### Through a hub Machine
 
-Name an always-on Machine as your hub over SSH, and bind each repository you
-want to share to the same repository ID on both Machines:
+Name an always-on Machine as your hub over SSH, and bind the hub's clone of
+each repository you want to share to your laptop's repository ID:
 
 ```text
-# On the hub (mini): print this repository's ID
-mini$ lf config repo
+# On your laptop: print this repository's ID
+laptop$ lf config repo
 repo_6f9a2c40…
 
-# On your laptop: bind the clone, register mini once, and name it as hub
-laptop$ lf config repo --bind repo_6f9a2c40…
+# On the hub (mini): bind its clone to that ID
+mini$ lf config repo --bind repo_6f9a2c40…
 repo_6f9a2c40…
+
+# On your laptop: register mini once and name it as hub
 laptop$ lf machine add mini        # once, if mini isn't saved yet
 laptop$ lf machine hub mini        # this Machine exchanges its plan with mini
 ```
+
+If mini already holds a plan for the repository under its own ID, bind the
+other way round: run `lf config repo` on mini and `lf config repo --bind` with
+that ID on the laptop.
 
 Without a tracker, Waves, Projects, Tasks, comments, ordering, and
 [work memory](#memory) created or edited on either Machine appear on the

@@ -1,4 +1,4 @@
-//! A plan without Linear or Asana travels by a hub ([`super::plan_hub`]), a
+//! Work travels by a hub ([`super::plan_hub`]), a
 //! Git remote ([`super::plan_git`]) or both. This is when the two run
 //! together. [`send`] follows a save: the hub sends and reads, Git pushes
 //! and reads only while something it brought was not taken.
@@ -13,11 +13,21 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{anyhow, bail, Result};
 
 use loopflow_model::durable::{RepositoryId, TaskId};
-use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken, PlanCarrier};
+use loopflow_storage::sqlite::plan_carriers::{Carrier, CarrierScope, NotTaken, PlanCarrier};
 use loopflow_storage::sqlite::planning_scope_checks::ScopeCheck;
 use loopflow_storage::sqlite::SqliteStore;
 
 use super::plan_hub::Why;
+
+pub fn scope(repo: &str) -> CarrierScope {
+    use crate::config::TrackerConfig;
+    match crate::config::load_planning_transport(Path::new(repo)) {
+        Ok(Some(TrackerConfig::Linear { .. } | TrackerConfig::Asana { .. })) | Err(_) => {
+            CarrierScope::LoopflowOnly
+        }
+        Ok(_) => CarrierScope::Full,
+    }
+}
 
 /// One exchange for `repo` by each carrier it has: the hub first, since it
 /// answers in less time than a fetch and what it gives goes out by Git in the
@@ -43,7 +53,7 @@ pub(super) fn owned_repositories(store: &SqliteStore) -> Result<BTreeSet<String>
 /// Background exchanges share an attempt across the server and all Graphs in
 /// this checkout. Give Git its own deadline so an offline hub cannot starve it.
 /// Returns `Ok(None)` without writing `planning_scope_checks` when the
-/// repository directory is missing, connected to a tracker, has no carrier, or
+/// repository directory is missing, has no carrier, or
 /// its only carrier (Git) is currently backed off.
 pub(super) async fn poll_owned(
     store: &crate::store::Store,
@@ -87,7 +97,7 @@ where
     FH: std::future::Future<Output = Result<()>>,
     FG: std::future::Future<Output = Result<()>>,
 {
-    if !Path::new(repo).is_dir() || crate::ops::tracker::connected(repo) {
+    if !Path::new(repo).is_dir() {
         return Ok(None);
     }
     let git_due = super::plan_git::remote(Path::new(repo)).is_some()
@@ -126,10 +136,18 @@ where
     Ok(Some(now_ts))
 }
 
-/// [`exchange`] for `repo`, when it has no Linear or Asana, for as long as
-/// the carriers take.
+/// Exchange the repository's carried records with Git and the hub.
 pub async fn sync(store: &crate::store::Store, repo: &str) -> Result<()> {
     sync_until(store, repo, None).await
+}
+
+/// Report a carrier failure alongside the tracker command's own result.
+pub fn report_pending(exchange: Result<()>) {
+    if let Err(error) = exchange {
+        crate::journal::request::diagnostic(format_args!(
+            "Plan carrier sync is pending. See `lf repo tracker`. {error:#}"
+        ));
+    }
 }
 
 async fn sync_until(store: &crate::store::Store, repo: &str, until: Option<Instant>) -> Result<()> {
@@ -147,25 +165,22 @@ pub(crate) async fn read(store: &crate::store::Store, repo: &str) -> Result<()> 
     .await
 }
 
-/// `carry` for `repo` on a blocking thread, when it has no Linear or Asana.
+/// Run a carrier exchange on a blocking thread.
 pub(super) async fn on_thread(
     store: &crate::store::Store,
     repo: &str,
     carry: impl FnOnce(&SqliteStore, &str) -> Result<()> + Send + 'static,
 ) -> Result<()> {
-    if crate::ops::tracker::connected(repo) {
-        return Ok(());
-    }
     let (sqlite, repo) = (store.sqlite.clone(), repo.to_owned());
     crate::journal::request::spawn_blocking(move || carry(&sqlite, &repo)).await?
 }
 
-/// After a save in `repo`, which has no Linear or Asana: each carrier takes
+/// After a save in `repo`, each carrier takes
 /// the records past its cursor, the two at once and for [`WAIT`] at most.
 /// The hub reads as it sends; Git reads only while something it brought was
 /// not taken. A carrier that fails or runs out of time keeps its
 /// records unsent for the next [`sync`]; the first failure is returned.
-pub(crate) async fn send(store: &crate::store::Store, repo: &str) -> Result<()> {
+pub async fn send(store: &crate::store::Store, repo: &str) -> Result<()> {
     let until = Instant::now() + WAIT;
     let hub = {
         let (sqlite, repo) = (store.sqlite.clone(), repo.to_owned());
@@ -235,9 +250,6 @@ pub async fn before_first_read(directory: &Path) {
     let Ok(repo) = crate::repository::discover(directory).map(|r| r.to_string()) else {
         return;
     };
-    if crate::ops::tracker::connected(&repo) {
-        return;
-    }
     let path = crate::store::default_db_path();
     if !path.exists() {
         let Some(remote) = super::plan_git::remote(Path::new(&repo)) else {
@@ -338,13 +350,14 @@ where
             None
         }
     };
+    let carrier_scope = scope(repo);
     let current_row = |carrier, peer: Option<&str>| -> Result<Option<PlanCarrier>> {
         let Some(peer) = peer else {
             return Ok(None);
         };
         Ok(store
             .plan_carrier(repo, carrier)?
-            .filter(|held| held.peer == peer))
+            .filter(|held| held.peer == peer && held.scope == carrier_scope))
     };
     let git_row = current_row(Carrier::Git, git_peer.as_deref())?;
     let hub_row = current_row(Carrier::Hub, hub_peer.as_ref().map(|id| id.as_str()))?;
@@ -414,13 +427,10 @@ where
     Err(first_error.expect("at least one carrier ran"))
 }
 
-/// The store for `repo` when the repository has no Linear or Asana and
-/// something carries its plan: a Git remote, or a store that may name a hub.
+/// The store for a repository with a remote or an existing local registry.
 fn carried_store(repo: &str) -> Result<Option<SqliteStore>> {
     let path = crate::store::default_db_path();
-    if crate::ops::tracker::connected(repo)
-        || (!path.exists() && super::plan_git::remote(Path::new(repo)).is_none())
-    {
+    if !path.exists() && super::plan_git::remote(Path::new(repo)).is_none() {
         return Ok(None);
     }
     Ok(Some(crate::store::open_sqlite(&path)?))
@@ -436,7 +446,8 @@ fn went_on(repo: &str, exchanged: Result<()>) {
 /// After a command on this Machine's server answers: one exchange for its
 /// repository. Commands arriving while one runs, or within [`QUIET`] of the
 /// last, are debounced *before* spawning a task or opening a store.
-pub fn after_command(directory: PathBuf) {
+/// A saved note must be sent even if a read just finished exchanging this plan.
+pub fn after_command(directory: PathBuf, saved_memory: bool) {
     let Ok(repo) = crate::repository::discover(&directory).map(|r| r.to_string()) else {
         return;
     };
@@ -447,7 +458,7 @@ pub fn after_command(directory: PathBuf) {
             turn.again = true;
             return;
         }
-        if turn.finished.is_some_and(|at| at.elapsed() < QUIET) {
+        if !saved_memory && turn.finished.is_some_and(|at| at.elapsed() < QUIET) {
             return;
         }
         turn.running = true;

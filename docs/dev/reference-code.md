@@ -78,9 +78,9 @@ payload remains idempotent. Metric names and UUID punctuation retain their bytes
 | Location | Contents | Write pattern |
 | --- | --- | --- |
 | `.lf/skills/`, `.lf/graphs/`, `.lf/config.yaml` | Repository-owned execution definitions | Authored and reviewed with code |
-| `.lf/wave/<name>/GOAL.md`, `MEMORY.md`, `metrics/` | Wave intent, curated memory, metric contracts | Authored and reviewed with code |
+| `.lf/wave/<name>/GOAL.md`, `metrics/` | Wave intent and metric contracts | Authored and reviewed with code |
 | `.lf/releases/<tag>/<commit>-<run>/` | Prepared release bytes and their candidate receipt | Replace one exact candidate atomically; retain through retry, remove after publication |
-| `$LF_HOME/runs/<prefix>/<artifact-key>/` | Session capture manifest, event streams, terminal receipt | Publish once, append streams, settle once |
+| `$LF_HOME/runs/<prefix>/<artifact-key>/` | Session capture manifest, hook context, event streams, terminal receipt | Publish once, append hook receipts and streams, settle once |
 | Machine provider directories | Provider-native login and resume state | Owned by provider adapters |
 | Git directory `loopflow/` receipts | writer/sync/PR mutation coordination | Kernel-locked receipt files |
 | installation root | Versioned artifact sets and switch receipts | Stage immutably, select atomically |

@@ -3317,37 +3317,48 @@ pub fn task_sync(repo: &Path, issue: &str, answer: Option<LostAnswer>) -> OpsRes
                 .map_err(|error| task_error(format!("{error:#}")))?;
             return carriers_synced(&store, &repo, &task);
         };
-        let project = task.project_id.clone().map(ActionOwner::Project);
-        let owner = ActionOwner::Task(task.id.clone());
-        for owner in project.iter().chain([&owner]) {
-            super::tracker::drain::drain_repository(
-                &store,
-                &repo,
-                super::tracker::drain::Scope::Only(owner),
-                super::tracker::drain::Bound::NOW,
-            )
-            .await?;
-        }
-        let saved = store
-            .get_task(&task.id)
-            .await
-            .map_err(task_error)?
-            .ok_or_else(|| task_error("Task is missing"))?;
-        if saved.tracker_id.is_none() {
-            let sync = store.task_tracker_sync(&saved.id).map_err(task_error)?;
-            let reason = sync
-                .actions
-                .iter()
-                .find_map(|action| action.error.as_deref())
-                .map(|error| format!(": {error}"))
-                .unwrap_or_default();
-            return Err(task_error(format!(
-                "Task publication to {} remains pending{reason}",
-                tracker.display_name()
-            )));
-        }
-        synced(&store, &task.id).await
+        let tracked = sync_tracked_task(&store, &repo, &task, tracker).await;
+        super::plan_carriers::report_pending(super::plan_carriers::sync(&store, &repo).await);
+        tracked
     })
+}
+
+async fn sync_tracked_task(
+    store: &Store,
+    repo: &str,
+    task: &Task,
+    tracker: loopflow_storage::planning_sync::TrackerKind,
+) -> OpsResult<String> {
+    let project = task.project_id.clone().map(ActionOwner::Project);
+    let owner = ActionOwner::Task(task.id.clone());
+    for owner in project.iter().chain([&owner]) {
+        super::tracker::drain::drain_repository(
+            store,
+            repo,
+            super::tracker::drain::Scope::Only(owner),
+            super::tracker::drain::Bound::NOW,
+        )
+        .await?;
+    }
+    let saved = store
+        .get_task(&task.id)
+        .await
+        .map_err(task_error)?
+        .ok_or_else(|| task_error("Task is missing"))?;
+    if saved.tracker_id.is_none() {
+        let sync = store.task_tracker_sync(&saved.id).map_err(task_error)?;
+        let reason = sync
+            .actions
+            .iter()
+            .find_map(|action| action.error.as_deref())
+            .map(|error| format!(": {error}"))
+            .unwrap_or_default();
+        return Err(task_error(format!(
+            "Task publication to {} remains pending{reason}",
+            tracker.display_name()
+        )));
+    }
+    synced(store, &task.id).await
 }
 
 /// What `lf task sync` prints once the exchange ran: each open and lost line, else
@@ -3381,7 +3392,7 @@ fn carriers_synced(store: &Store, repo: &str, task: &Task) -> OpsResult<String> 
         };
         let count = store
             .sqlite
-            .plan_unsent(repo, carrier, 0)
+            .plan_unsent(repo, carrier, held.scope, 0)
             .map_err(task_error)?
             .count;
         if count > 0 {

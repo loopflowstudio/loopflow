@@ -14,7 +14,7 @@ is driving is moving, so leave it alone.
 ## Read the Wave
 
 Operate the Wave the invocation names or the conversation is bound to; if it is
-missing or ambiguous, say so and stop. Read its goal and memory, then
+missing or ambiguous, say so and stop. Read its goal and `lf memory list --wave <wave>`, then
 `lf wave status <wave> --json` and `lf wave show <wave> --json`, then
 `lf task status <issue> --json` for the Tasks that need a closer look. Follow a
 summary to its source only where a claim, conflict or missing fact matters.

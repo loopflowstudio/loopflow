@@ -119,12 +119,13 @@ fn removing_an_empty_wave_retires_it_and_removes_its_files_on_main() {
     let preview = lab.lf(&["wave", "remove", "research", "--preview", "--json"]);
     assert_eq!(preview["summary"][0], "research has no Tasks or Sessions.");
     assert_eq!(preview["uncommitted"][0], ".lf/wave/research/GOAL.md");
+    assert_eq!(preview["summary"][1], "Work memory follows the repository.");
     assert_eq!(
-        preview["summary"][1],
+        preview["summary"][2],
         ".lf/wave/research is deleted on the main checkout; Git history keeps its committed files."
     );
     assert_eq!(
-        preview["summary"][2],
+        preview["summary"][3],
         "Uncommitted edits in .lf/wave/research are deleted with it: .lf/wave/research/GOAL.md."
     );
     assert!(
@@ -212,13 +213,20 @@ fn removing_a_wave_with_work_moves_open_tasks_and_keeps_history() {
 }
 
 #[test]
-fn removing_a_child_wave_moves_tasks_to_its_parent_and_folds_memory() {
+fn removing_a_child_wave_moves_tasks_and_memory_to_its_parent() {
     let lab = Lab::new();
     let product = lab.lf(&["wave", "add", "product", "--json"]);
     lab.lf(&["wave", "add", "product/desktop", "--json"]);
     lab.lf(&["wave", "add", "product/cli", "--json"]);
     let child = lab.path().join(".lf/wave/product/desktop");
-    std::fs::write(child.join("MEMORY.md"), "Keep sidebars narrow.\n").unwrap();
+    let saved = lab.lf(&[
+        "memory",
+        "add",
+        "--wave",
+        "product/desktop",
+        "Keep sidebars narrow.",
+        "--json",
+    ]);
     std::fs::write(
         child.join("config.yaml"),
         format!(
@@ -228,21 +236,24 @@ fn removing_a_child_wave_moves_tasks_to_its_parent_and_folds_memory() {
     )
     .unwrap();
     let task = lab.task("product/desktop", "Sidebar");
-    // Folding into product must not commit its other documents or sibling Waves.
-    let unrelated = [".lf/wave/product/GOAL.md", ".lf/wave/product/cli/MEMORY.md"];
+    // Removal must leave edits to other authored files in place.
+    let unrelated = [".lf/wave/product/GOAL.md", ".lf/wave/product/cli/GOAL.md"];
     for path in unrelated {
         std::fs::write(lab.path().join(path), "An unrelated edit.\n").unwrap();
     }
 
+    let preview = lab.lf(&["wave", "remove", "product/desktop", "--preview", "--json"]);
+    assert_eq!(preview["destination"], "product");
+    assert!(preview["summary"]
+        .as_array()
+        .unwrap()
+        .contains(&serde_json::json!("Work memory follows product.")));
     let removed = lab.lf(&["wave", "remove", "product/desktop", "--json"]);
     assert_eq!(removed["destination"], "product");
     assert_eq!(lab.wave_of(&task), product["id"]);
-    let memory = std::fs::read_to_string(lab.path().join(".lf/wave/product/MEMORY.md")).unwrap();
-    assert!(
-        memory.contains("## From product/desktop (removed "),
-        "{memory}"
-    );
-    assert!(memory.contains("Keep sidebars narrow."), "{memory}");
+    let memory = lab.lf(&["memory", "list", "--wave", "product", "--local", "--json"]);
+    assert_eq!(memory["entries"][0]["id"], saved["id"]);
+    assert_eq!(memory["entries"][0]["body"], "Keep sidebars narrow.");
     let config = std::fs::read_to_string(lab.path().join(".lf/wave/product/config.yaml")).unwrap();
     assert!(config.contains("graph: feature"), "{config}");
     assert!(!child.exists());
@@ -276,7 +287,7 @@ fn rename_keeps_identity_moves_files_on_main_and_refuses_a_taken_name() {
     let added = lab.lf(&["wave", "add", "product", "--json"]);
     lab.lf(&["wave", "add", "ops", "--json"]);
     std::fs::write(
-        lab.path().join(".lf/wave/ops/MEMORY.md"),
+        lab.path().join(".lf/wave/ops/GOAL.md"),
         "See .lf/wave/product/GOAL.md; product owns Desktop.\n",
     )
     .unwrap();
@@ -297,7 +308,7 @@ fn rename_keeps_identity_moves_files_on_main_and_refuses_a_taken_name() {
     assert!(!lab.path().join(".lf/wave/product").exists());
     assert_eq!(lab.wave_of(&task), added["id"]);
     assert_eq!(
-        std::fs::read_to_string(lab.path().join(".lf/wave/ops/MEMORY.md")).unwrap(),
+        std::fs::read_to_string(lab.path().join(".lf/wave/ops/GOAL.md")).unwrap(),
         "See .lf/wave/prod/GOAL.md; product owns Desktop.\n",
         "paths follow; prose stays word for word"
     );
@@ -402,7 +413,7 @@ fn lifecycle_retry_reconciles_index_after_commit_preserving_later_edits() {
         let lab = Lab::new();
         lab.lf(&["wave", "add", "research", "--json"]);
         lab.lf(&["wave", "add", "notes", "--json"]);
-        let memory = ".lf/wave/notes/MEMORY.md";
+        let memory = ".lf/wave/notes/GOAL.md";
         std::fs::write(lab.path().join(memory), "See .lf/wave/research/GOAL.md\n").unwrap();
         std::fs::write(lab.path().join("unrelated.txt"), "Keep staged.\n").unwrap();
         git(&lab, &["add", "unrelated.txt"]);
@@ -415,7 +426,7 @@ fn lifecycle_retry_reconciles_index_after_commit_preserving_later_edits() {
                 .lines()
                 .filter(|line| line.starts_with("AD "))
                 .count(),
-            3
+            2
         );
         // Even a second reset failure must leave the operation retryable.
         fail_index_reset(&lab, &args);
@@ -452,7 +463,7 @@ fn lifecycle_retry_reconciles_index_without_touching_replacement_waves() {
         let lab = Lab::new();
         let original = lab.lf(&["wave", "add", "research", "--json"]);
         lab.lf(&["wave", "add", "notes", "--json"]);
-        let memory = ".lf/wave/notes/MEMORY.md";
+        let memory = ".lf/wave/notes/GOAL.md";
         std::fs::write(lab.path().join(memory), "See .lf/wave/research/GOAL.md\n").unwrap();
         fail_index_reset(&lab, &args);
 
@@ -495,17 +506,20 @@ fn lifecycle_retry_reconciles_index_without_touching_replacement_waves() {
 }
 
 #[test]
-fn removal_retry_commits_saved_folds_and_references_preserving_later_edits() {
+fn removal_retry_finishes_references_without_moving_memory_twice() {
     let lab = Lab::new();
     lab.lf(&["wave", "add", "parent/child", "--json"]);
     lab.lf(&["wave", "add", "notes", "--json"]);
+    let saved = lab.lf(&[
+        "memory",
+        "add",
+        "--wave",
+        "parent/child",
+        "Remember this once.",
+        "--json",
+    ]);
     std::fs::write(
-        lab.path().join(".lf/wave/parent/child/MEMORY.md"),
-        "Remember this once.\n",
-    )
-    .unwrap();
-    std::fs::write(
-        lab.path().join(".lf/wave/notes/MEMORY.md"),
+        lab.path().join(".lf/wave/notes/GOAL.md"),
         "See .lf/wave/parent/child/GOAL.md\n",
     )
     .unwrap();
@@ -513,25 +527,17 @@ fn removal_retry_commits_saved_folds_and_references_preserving_later_edits() {
     git(&lab, &["checkout", "--detach"]);
     let first = lab.lf(&["wave", "remove", "parent/child", "--json"]);
     assert_eq!(first["files"]["state"], "uncommitted");
-    let memory_path = ".lf/wave/parent/MEMORY.md";
-    let folded = std::fs::read_to_string(lab.path().join(memory_path)).unwrap();
-    assert_eq!(folded.matches("Remember this once.").count(), 1);
-    std::fs::write(
-        lab.path().join(memory_path),
-        format!("{folded}\nLater staged thought.\n"),
-    )
-    .unwrap();
-    git(&lab, &["add", memory_path]);
+    let memory = || lab.lf(&["memory", "list", "--wave", "parent", "--local", "--json"]);
+    assert_eq!(memory()["entries"][0]["id"], saved["id"]);
     std::fs::write(lab.path().join("unrelated.txt"), "Leave staged.\n").unwrap();
     git(&lab, &["add", "unrelated.txt"]);
     git(&lab, &["checkout", branch.trim()]);
     let again = lab.lf(&["wave", "remove", "parent/child", "--json"]);
     assert_eq!(again["files"]["state"], "committed", "{again}");
-    assert_eq!(git(&lab, &["show", &format!("HEAD:{memory_path}")]), folded);
-    assert!(git(&lab, &["diff", "--cached"]).contains("Later staged thought."));
+    assert_eq!(memory()["entries"].as_array().unwrap().len(), 1);
     assert!(git(&lab, &["diff", "--cached", "--name-only"]).contains("unrelated.txt"));
     assert_eq!(
-        git(&lab, &["show", "HEAD:.lf/wave/notes/MEMORY.md"]),
+        git(&lab, &["show", "HEAD:.lf/wave/notes/GOAL.md"]),
         "See .lf/wave/parent/GOAL.md\n"
     );
     assert!(!lab.committed(".lf/wave/parent/child/config.yaml"));
@@ -547,7 +553,7 @@ fn rename_retry_finishes_saved_move_and_rejects_an_unrelated_target() {
     let original = lab.lf(&["wave", "add", "research", "--json"]);
     lab.lf(&["wave", "add", "notes", "--json"]);
     std::fs::write(
-        lab.path().join(".lf/wave/notes/MEMORY.md"),
+        lab.path().join(".lf/wave/notes/GOAL.md"),
         "See .lf/wave/research/GOAL.md\n",
     )
     .unwrap();
@@ -568,7 +574,7 @@ fn rename_retry_finishes_saved_move_and_rejects_an_unrelated_target() {
     assert_eq!(git(&lab, &["show", "HEAD:.lf/wave/ops/GOAL.md"]), goal);
     assert!(git(&lab, &["diff"]).contains("Later edit."));
     assert_eq!(
-        git(&lab, &["show", "HEAD:.lf/wave/notes/MEMORY.md"]),
+        git(&lab, &["show", "HEAD:.lf/wave/notes/GOAL.md"]),
         "See .lf/wave/ops/GOAL.md\n"
     );
     let unrelated = lab.run(&["wave", "rename", "never-existed", "ops", "--json"]);

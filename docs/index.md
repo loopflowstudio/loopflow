@@ -18,8 +18,8 @@ to use `lf`, so you can just ask it: *"Split the auth cleanup into Tasks and run
 them with lf."* [What the skill teaches](https://github.com/loopflowstudio/loopflow/blob/main/skills/loopflow/README.md).
 
 Run Tasks in parallel, each in its own worktree and branch. Nothing is hosted:
-conversations stay on your machine, and only the plan travels, through a Git
-ref by default or two-way with Linear or Asana.
+conversations stay on your machine, and only the plan and work memory travel,
+through a Git ref by default or two-way with Linear or Asana.
 
 **1. A Task is a conversation with a workflow behind it.**
 
@@ -83,7 +83,7 @@ the box and are templates you can customize (`lf graph customize feature`).
 Extend built-in or repository Skills with `extends: lf:<name>` or `extends: <name>` instead of forking them.
 
 **3. Organize Tasks into Waves.** A Wave is an area of work with its own goal
-(`GOAL.md`), memory (`MEMORY.md`) and plan, and its own setup for every Task in
+(`GOAL.md`), memory (`lf memory`) and plan, and its own setup for every Task in
 it: the Graph, the agent, and the machine where it runs. Your repository is the
 Wave for Tasks without one.
 
@@ -173,17 +173,17 @@ Each page picks up where the previous one leaves off:
   components/             # Custom <lf-component> templates for review pages
   theme.css               # Optional CSS custom properties for review pages
   qa/                     # Repo QA playbooks, updated by `qa`
-  wave/<name>/            # Wave GOAL.md, MEMORY.md, and config.yaml
+  wave/<name>/            # Wave GOAL.md and config.yaml
 scratch/                  # Temporary working notes (added files cleared on submit/land)
 ~/.lf/                    # Global config, skills, and local SQLite stores
-  loopflow.db             # Active state: Tasks, Sessions, running Processes
+  loopflow.db             # Active state: Tasks, work memory, Sessions, running Processes
   history.db              # Turns (kept) and Session history (90 days)
 ```
 
 ## Context at a glance
 
 Providers load `AGENTS.md` natively; Loopflow adds `LOOPFLOW.md` (the operating
-contract), `scratch/`, and `.lf/wave/` automatically. Pull in more context when
+contract), `scratch/`, work memory, and `.lf/wave/` goals automatically. Pull in more context when
 you need it:
 
 ```bash

@@ -45,11 +45,10 @@ pub(crate) fn status_repository(directory: &Path) -> Result<std::path::PathBuf> 
     )
 }
 
-/// `lf wave status --sync` in a repository without Linear or Asana: one
-/// exchange by each carrier its plan has.
+/// One exchange by each carrier the repository has.
 pub(super) fn refresh(repo: &Path) -> Result<()> {
     loopflow_execution::runtime::block_on(async {
-        let store = open_store().await?;
+        let store = loopflow_execution::ops::planning_sync::planning_store().await?;
         loopflow_execution::ops::plan_carriers::sync(&store, &repo.to_string_lossy()).await
     })
 }
@@ -117,13 +116,12 @@ pub(crate) fn subscribe_status(
     )
 }
 
-/// What `repo.tracker` answers: the tracker, or for a repository without
-/// one how its plan travels, and every open and lost tracker action.
+/// The tracker, Git and hub delivery status, and every open and lost tracker action.
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct TrackerStatus {
     /// `linear` or `asana`; `null` when the plan is in Loopflow's store.
     tracker: Option<String>,
-    /// How a plan without a tracker travels; `null` with a tracker.
+    /// How Loopflow's records travel; `null` when there is no store.
     plan: Option<PlanCarriers>,
     /// What the tracker has yet to confirm (open: `queued`, `sent`), in send
     /// order, and each value it kept over a local one (lost: `conflicted`)
@@ -131,8 +129,7 @@ pub(crate) struct TrackerStatus {
     actions: Vec<TrackerActionStatus>,
 }
 
-/// The ways a plan without a tracker reaches other Machines. Every Machine
-/// holds the whole plan; with none of these it stays on this one.
+/// How Loopflow's records reach other Machines.
 #[derive(Debug, serde::Serialize, schemars::JsonSchema)]
 pub(crate) struct PlanCarriers {
     /// The repository's remote; `null` without one.
@@ -234,25 +231,26 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
             actions: Vec::new(),
         });
     };
-    if let Some(tracker) = tracker {
-        return Ok(TrackerStatus {
-            tracker: Some(tracker.as_str().to_owned()),
-            plan: None,
-            actions: store.sqlite.repository_tracker_actions(repo)?,
-        });
-    }
     Ok(TrackerStatus {
-        tracker: None,
+        tracker: tracker.map(|tracker| tracker.as_str().to_owned()),
         plan: Some(plan_carriers(store, repo)?),
-        actions: Vec::new(),
+        actions: if tracker.is_some() {
+            store.sqlite.repository_tracker_actions(repo)?
+        } else {
+            Vec::new()
+        },
     })
 }
 
-fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
+pub(crate) fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
     use loopflow_execution::store::sqlite::plan_carriers::Carrier;
+    let scope = loopflow_execution::ops::plan_carriers::scope(repo);
     let standing = |carrier| -> Result<CarrierStanding> {
-        let held = store.sqlite.plan_carrier(repo, carrier)?;
-        let unsent = store.sqlite.plan_unsent(repo, carrier, NAMED)?;
+        let held = store
+            .sqlite
+            .plan_carrier(repo, carrier)?
+            .filter(|held| held.scope == scope);
+        let unsent = store.sqlite.plan_unsent(repo, carrier, scope, NAMED)?;
         let failing_since = held.as_ref().and_then(|held| held.failing_since);
         let not_taken = held
             .as_ref()
@@ -302,26 +300,26 @@ async fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
         );
         return Ok(());
     }
+    if let Some(tracker) = status.tracker {
+        let mut actions = status.actions;
+        let open = actions
+            .iter()
+            .filter(|action| action.phase != ActionPhase::Conflicted)
+            .count();
+        let lost = actions.len() - open;
+        if actions.is_empty() {
+            println!("Tracker: {tracker}. Nothing open.");
+        } else {
+            println!("Tracker: {tracker}. {open} open · {lost} lost.");
+            // Open lines in send order, then lost ones.
+            actions.sort_by_key(|action| action.phase == ActionPhase::Conflicted);
+            print_actions(store, &actions)?;
+        }
+    }
     if let Some(plan) = status.plan {
         print_plan(&plan);
-        return Ok(());
     }
-    let tracker = status.tracker.unwrap_or_default();
-    let actions = status.actions;
-    let open = actions
-        .iter()
-        .filter(|action| action.phase != ActionPhase::Conflicted)
-        .count();
-    let lost = actions.len() - open;
-    if actions.is_empty() {
-        println!("Tracker: {tracker}. Nothing open.");
-        return Ok(());
-    }
-    println!("Tracker: {tracker}. {open} open · {lost} lost.");
-    // Open lines in send order, then lost ones.
-    let mut actions = actions;
-    actions.sort_by_key(|action| action.phase == ActionPhase::Conflicted);
-    print_actions(store, &actions)
+    Ok(())
 }
 
 /// One line per carrier, `Plan: Git origin.` and `Hub mini.`, each with its
@@ -387,6 +385,7 @@ fn record_name(store: &Store, table: &str, id: &str) -> Result<String> {
                 .project(&loopflow_model::durable::ProjectId::from_raw(id))?
                 .map_or_else(|| id.to_owned(), |project| project.name)
         ),
+        "work_memories" => format!("memory {id}"),
         _ => format!("comment {}", short_id(id)),
     })
 }

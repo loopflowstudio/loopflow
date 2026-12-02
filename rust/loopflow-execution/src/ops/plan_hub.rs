@@ -9,7 +9,7 @@ use anyhow::{anyhow, Context, Result};
 use crate::machine::client::Connection;
 use crate::machine::wire::{PlanApplied, PlanChanges, Secrets, Selection, Sender, ServerOperation};
 use loopflow_model::durable::{Machine, RepositoryId};
-use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken};
+use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken, PlanCarrier};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
 
@@ -107,16 +107,21 @@ where
         Why::Read(until) | Why::Save(until) => Some(until),
     };
     let _turn = super::plan_carriers::lock(store, "plan-hub", &repository, until)?;
-    let held = store.select_carrier(repo, Carrier::Hub, hub.id.as_str())?;
+    let held = store.select_scoped_carrier(
+        repo,
+        Carrier::Hub,
+        hub.id.as_str(),
+        super::plan_carriers::scope(repo),
+    )?;
     if matches!(why, Why::Save(_))
         && held.has_read()
-        && store.plan_unsent(repo, Carrier::Hub, 0)?.count == 0
+        && store.plan_unsent(repo, Carrier::Hub, held.scope, 0)?.count == 0
     {
         return Ok(());
     }
     let result = (|| {
         let mut call = connect(&hub, &repository, until)?;
-        send(store, &mut call, repo, &repository, held.sent_seq)?;
+        send(store, &mut call, repo, &repository, &held)?;
         let mut since = held.seen_seq;
         let mut records = Vec::new();
         loop {
@@ -133,11 +138,12 @@ where
                 break;
             }
         }
-        let skipped = store.apply_plan_records(
+        let skipped = store.apply_scoped_plan_records(
             repo,
             &records,
             Some((Carrier::Hub, since.unwrap_or(0))),
             &crate::store::ownership::machine_names(store)?,
+            held.scope,
         )?;
         NotTaken::of(&skipped).map_or(Ok(()), |not_taken| Err(not_taken.into()))
     })();
@@ -185,11 +191,12 @@ fn send(
     call: &mut impl FnMut(ServerOperation) -> Result<serde_json::Value>,
     repo: &str,
     repository: &RepositoryId,
-    mut sent_seq: i64,
+    held: &PlanCarrier,
 ) -> Result<()> {
+    let mut sent_seq = held.sent_seq;
     let mut taken = true;
     loop {
-        let page = store.plan_records_since(repo, sent_seq, BUDGET)?;
+        let page = store.scoped_plan_records_since(repo, sent_seq, BUDGET, held.scope)?;
         if !page.records.is_empty() {
             let applied: PlanApplied = request(
                 call,
@@ -218,11 +225,13 @@ pub fn apply_here(
     repository: &RepositoryId,
     records: &[StampedRecord],
 ) -> Result<PlanApplied> {
-    let skipped = store.apply_plan_records(
-        &checkout(store, repository)?,
+    let repo = checkout(store, repository)?;
+    let skipped = store.apply_scoped_plan_records(
+        &repo,
         records,
         None,
         &crate::store::ownership::machine_names(store)?,
+        super::plan_carriers::scope(&repo),
     )?;
     Ok(PlanApplied {
         not_taken: skipped.len(),
@@ -235,8 +244,13 @@ pub fn changes_here(
     repository: &RepositoryId,
     since: Option<i64>,
 ) -> Result<PlanChanges> {
-    let page =
-        store.plan_records_since(&checkout(store, repository)?, since.unwrap_or(0), BUDGET)?;
+    let repo = checkout(store, repository)?;
+    let page = store.scoped_plan_records_since(
+        &repo,
+        since.unwrap_or(0),
+        BUDGET,
+        super::plan_carriers::scope(&repo),
+    )?;
     Ok(PlanChanges {
         records: page.records,
         seq: page.seq,

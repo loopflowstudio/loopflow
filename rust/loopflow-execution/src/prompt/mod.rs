@@ -33,6 +33,7 @@ pub enum DocumentSource {
     Scratch,
     Wave,
     RepoMemory,
+    WorkMemory,
     Docs,
     Summary,
     Diff,
@@ -74,6 +75,7 @@ pub struct GatherSpec {
     pub include_files: bool,
     /// Wave name for .lf/wave/ scoping.
     pub wave: Option<String>,
+    pub task: Option<String>,
     /// Related repos resolved from the edge graph.
     pub related_repos: Vec<RelatedRepoContext>,
 }
@@ -120,6 +122,7 @@ impl GatherContextOpts {
             files: self.files.clone(),
             include_files: self.include_diff_files,
             wave: self.wave.clone(),
+            task: None,
             related_repos: self.related_repos.clone(),
         }
     }
@@ -299,7 +302,8 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
             DocumentSource::Docs
             | DocumentSource::Scratch
             | DocumentSource::Wave
-            | DocumentSource::RepoMemory => docs.push(doc),
+            | DocumentSource::RepoMemory
+            | DocumentSource::WorkMemory => docs.push(doc),
             DocumentSource::Summary => summaries.push(doc),
             DocumentSource::Diff => diff_files.push(doc),
             DocumentSource::Skill | DocumentSource::Clipboard => {}
@@ -353,19 +357,9 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
 
 /// Gather all requested document sources in stable prompt order.
 pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
-    let mut docs = Vec::new();
-
-    // Preserve ambient ordering: scratch -> inherited context -> explicit docs.
-    docs.extend(gather_scratch_docs(&spec.repo_root)?);
-    let repo_memory = spec.repo_root.join("MEMORY.md");
-    if !repo_memory.is_symlink() && repo_memory.is_file() {
-        docs.push(Document {
-            path: "MEMORY.md".into(),
-            content: fs::read_to_string(repo_memory)?,
-            source: DocumentSource::RepoMemory,
-        });
-    }
-    docs.extend(gather_wave_docs(&spec.repo_root, spec.wave.as_deref())?);
+    let mut docs = gather_checkout_documents(&spec.repo_root, spec.wave.as_deref())?;
+    let memory = gather_work_memory(&spec.repo_root, spec.task.as_deref(), spec.wave.as_deref());
+    docs.extend(memory.iter().flatten().map(memory_document));
     if !spec.docs.is_empty() {
         let explicit_docs = gather_doc_targets(&spec.repo_root, &spec.docs, &spec.related_repos)?;
         if explicit_docs.len() > MAX_EXPLICIT_DOC_FILES {
@@ -388,6 +382,60 @@ pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
     }
 
     Ok(docs)
+}
+
+pub(crate) fn gather_checkout_documents(
+    repo_root: &Path,
+    wave: Option<&str>,
+) -> Result<Vec<Document>, CoreError> {
+    let mut docs = gather_scratch_docs(repo_root)?;
+    let repo_memory = repo_root.join("MEMORY.md");
+    if !repo_memory.is_symlink() && repo_memory.is_file() {
+        docs.push(Document {
+            path: "MEMORY.md".into(),
+            content: fs::read_to_string(repo_memory)?,
+            source: DocumentSource::RepoMemory,
+        });
+    }
+    docs.extend(gather_wave_docs(repo_root, wave)?);
+    Ok(docs)
+}
+
+pub(crate) fn gather_work_memory(
+    repo_root: &Path,
+    task: Option<&str>,
+    wave: Option<&str>,
+) -> Option<Vec<loopflow_storage::sqlite::work_memories::MemoryEntry>> {
+    match crate::ops::memory::for_context(repo_root, task, wave) {
+        Ok(entries) => Some(entries),
+        Err(error) => {
+            tracing::warn!(%error, "work memory could not be read for context");
+            None
+        }
+    }
+}
+
+fn memory_document(entry: &loopflow_storage::sqlite::work_memories::MemoryEntry) -> Document {
+    Document {
+        path: entry.id.to_string(),
+        content: render_memory(entry),
+        source: DocumentSource::WorkMemory,
+    }
+}
+
+pub(crate) fn render_memory(
+    entry: &loopflow_storage::sqlite::work_memories::MemoryEntry,
+) -> String {
+    use loopflow_model::durable::MemoryOwner;
+    let kind = match &entry.owner {
+        MemoryOwner::Repository => "",
+        MemoryOwner::Wave(_) => "Wave ",
+        MemoryOwner::Task(_) => "Task ",
+    };
+    format!(
+        "Memory ({kind}{}, source {})\n\n{}",
+        entry.owner_name, entry.source, entry.body
+    )
 }
 
 fn gather_scratch_docs(repo_root: &Path) -> Result<Vec<Document>, CoreError> {

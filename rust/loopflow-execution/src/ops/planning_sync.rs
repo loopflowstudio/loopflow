@@ -82,19 +82,22 @@ where
 
 pub(crate) async fn sync_saved(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
     let attempt = async {
-        if !super::tracker::connected(repo) {
-            return super::plan_carriers::send(store, repo)
-                .await
-                .map_err(|error| message(format!("{error:#}")));
-        }
-        super::tracker::drain::drain_repository(
-            store,
-            repo,
-            saved.map_or(Scope::All, Scope::First),
-            super::tracker::drain::Bound::PASS,
-        )
-        .await?;
-        Ok(())
+        let tracked = if super::tracker::connected(repo) {
+            super::tracker::drain::drain_repository(
+                store,
+                repo,
+                saved.map_or(Scope::All, Scope::First),
+                super::tracker::drain::Bound::PASS,
+            )
+            .await
+            .map(drop)
+        } else {
+            Ok(())
+        };
+        super::plan_carriers::send(store, repo)
+            .await
+            .map_err(|error| message(format!("{error:#}")))
+            .and(tracked)
     };
     if let Err(error) = attempt.await {
         tracing::debug!(%error, "planning synchronization pending after local save");
@@ -156,14 +159,13 @@ pub(crate) fn check_directory(directory: &Path) -> OpsResult<()> {
         .to_string();
     crate::runtime::block_on(async {
         let store = planning_store().await?;
-        if !super::tracker::connected(&repo) {
-            // Nobody asked for this read, so it fetches nothing.
-            return super::plan_carriers::read(&store, &repo)
-                .await
-                .map_err(message);
+        if super::tracker::connected(&repo) {
+            super::tracker_events::sync_repository(&store, &repo).await;
         }
-        super::tracker_events::sync_repository(&store, &repo).await;
-        Ok(())
+        // A provider exit refreshes the hub without fetching Git.
+        super::plan_carriers::read(&store, &repo)
+            .await
+            .map_err(message)
     })
 }
 

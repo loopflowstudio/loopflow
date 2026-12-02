@@ -593,7 +593,7 @@ fn an_offline_comment_reaches_the_open_task_status() {
 }
 
 #[test]
-fn the_plan_s_home_follows_the_tracker_setting_in_an_open_watch() {
+fn changing_the_tracker_keeps_plan_carrier_status_in_an_open_watch() {
     let home = Machine::new();
     let subscription = home.subscribe(&["planning", "status"]);
     let repo = home.wave.repo();
@@ -611,15 +611,15 @@ fn the_plan_s_home_follows_the_tracker_setting_in_an_open_watch() {
     )
     .unwrap();
     let linear = read(&|body| body["tracker"] == "linear");
-    assert_eq!(linear["plan"], serde_json::Value::Null);
+    assert_eq!(linear["plan"], here["plan"]);
     // The released `provider: git` reads as no tracker.
     std::fs::write(
         config_dir.join("config.yaml"),
         "planning: {provider: git, shared: team}\n",
     )
     .unwrap();
-    let released = read(&|body| body["plan"].is_object());
-    assert_eq!(released["tracker"], serde_json::Value::Null);
+    let released = read(&|body| body["tracker"].is_null());
+    assert_eq!(released["plan"], here["plan"]);
 }
 
 /// The `git` commands one `lf wave show --all --json` runs, recorded by a shim

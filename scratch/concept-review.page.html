@@ -1,75 +1,80 @@
 <h1>LOO-1145 · Work memory</h1>
-<p>This review follows a note from a save on this Machine through the mini’s Memory panel and first Session turn. It covers the whole Task from <code>84790ee6d7</code> through <code>5d34c5ada0</code>, including ownership, local storage, exchange and context delivery.</p>
+<p>This review follows a note from a save on this Machine to the mini’s Memory panel and first Session turn. It compares the whole change at <code>b285f95dde</code> with its base at <code>582f3586f9</code>, when Wave memory was an authored checkout file.</p>
 <blockquote>“dont worry about old data” and “we just have this machine and my mac mini and the mini can just follow us” (Jack, 2026-12-01).</blockquote>
-<p><strong>The note and its Work owner line up. Delivery status can refer to the wrong destination.</strong> Pass 10 lets the mini keep receiving when its own push is refused. A saved check can still make a repository with no remote look stale, or make an empty replacement remote appear to have taken every local note.</p>
+<p><strong>The note has one identity. Saving it still has two sharing behaviors.</strong> A CLI save can publish directly. A save through Desktop starts a full exchange with no deadline, so a stalled fetch can hold up both publication and later checks. Both surfaces save the note locally first.</p>
 
 <h2>Do the concepts line up?</h2>
 <table>
   <thead><tr><th scope="col">What you work with</th><th scope="col">What lf uses</th><th scope="col">Match</th></tr></thead>
   <tbody>
-    <tr><th scope="row">A note you can edit or refer to</th><td><code>MemoryId</code>, a <code>work_memories</code> row and a stamped <code>MemoryText</code>.</td><td><strong>Yes.</strong> Edits keep the ID and original source. Competing edits converge on a whole title and body. Independent additions both survive.</td></tr>
-    <tr><th scope="row">Where a note belongs and who inherits it</th><td><code>MemoryOwner</code> and <code>WorkAncestry</code> follow Task and Wave parents to the repository. A carried Task issue link resolves the owner on the mini.</td><td><strong>Yes.</strong> Promotion moves the same note to an ancestor. An early note is stored and enters the selected Work’s list once its owner resolves.</td></tr>
-    <tr><th scope="row">The same Wave after a rename</th><td>The plan carries the Wave ID and address. A bound Session resolves that ID when it refreshes.</td><td><strong>Yes.</strong> The renamed Wave keeps its notes when its old name is reused. Its goal still comes from the executing checkout.</td></tr>
-    <tr><th scope="row">Retirement and Wave removal</th><td>A note has a retirement stamp. A removed Wave records where its notes go. Unsent Git records keep a repository in the retry poll even after the last note retires.</td><td><strong>Yes.</strong> Late edits leave retirement in effect. Notes from a removed Wave follow the surviving parent or repository.</td></tr>
-    <tr><th scope="row">Saved here, shared later</th><td>SQLite commits the note before exchange. Git and the hub advance their own send cursors. The mini applies changes on its incoming check.</td><td><strong>Yes.</strong> A save survives an outage. A send cursor measures carrier acceptance. The mini can be behind a successful send.</td></tr>
-    <tr><th scope="row">What is shared through the repository’s current destinations?</th><td><code>PlanCarrier</code> records a peer and scope. The scheduler can reuse a repository-wide attempt. <code>IncomingPlan</code> reads stored rows by repository. Outgoing status can use an old cursor under the new destination’s name.</td><td><strong>No.</strong> The check, timer and cursor can describe different destinations.</td></tr>
-    <tr><th scope="row">Can I rely on the notes I just read?</th><td><code>lf memory list</code> and Desktop Memory render incoming notices. <code>lf memory search</code> and <code>show</code> run the same opportunistic check and return their own narrower readings.</td><td><strong>No.</strong> A search can come back empty while the list warns that shared notes may be missing.</td></tr>
-    <tr><th scope="row">Notes available to a Session now</th><td><code>ContextDelivery</code> reads the bound Work and its notes. Its hook fits inline text in 10,000 bytes or references a complete manifest.</td><td><strong>Yes.</strong> The Session can start once Git imports the available notes while the push continues. A local snapshot remains available if the check fails or outlasts the launch budget.</td></tr>
-    <tr><th scope="row">Notes an earlier turn received</th><td>The hook saves emitted text, manifest and note revisions. Identical output can reuse its receipt. <code>lf session usage --context</code> reads assembled assets.</td><td><strong>No.</strong> The stored block has no link to the individual boundary the report would describe.</td></tr>
+    <tr><th scope="row">A note you can edit or refer to</th><td><code>MemoryId</code>, a <code>work_memories</code> row and a stamped <code>MemoryText</code>.</td><td><strong>Yes.</strong> Edits keep the ID and source. Competing edits converge on a whole title and body. Independent additions both survive.</td></tr>
+    <tr><th scope="row">Which Work sees the note</th><td><code>MemoryOwner</code> and <code>WorkAncestry</code>. A carried Task issue link resolves a Task owner on a follower.</td><td><strong>Yes.</strong> A Task sees notes on its ancestors. Promotion moves the same note up the chain. A note that arrives early becomes visible under its owner once that Work arrives.</td></tr>
+    <tr><th scope="row">The same Wave after a rename</th><td>The plan carries the Wave’s ID and address. A bound Session resolves that ID again when it refreshes.</td><td><strong>Yes.</strong> The note follows the Wave even when its old name is reused. The Wave’s goal comes from the executing checkout.</td></tr>
+    <tr><th scope="row">Retire a note or remove a Wave</th><td>A retirement stamp on the note and a destination on a removed Wave. Pending records keep a repository eligible for retry.</td><td><strong>Yes.</strong> A late edit leaves retirement in effect. Active notes on a removed Wave follow its surviving parent or the repository. Even the last note’s retirement goes out.</td></tr>
+    <tr><th scope="row">Save now and share with the mini</th><td>One SQLite write. The direct CLI calls the bounded <code>plan_carriers::send</code>. A served write schedules the general after-command exchange.</td><td><strong>No.</strong> The screen used to save determines whether a fresh fetch must finish before a working push can start and how long that turn can hold the exchange lock.</td></tr>
+    <tr><th scope="row">What the current destination has taken</th><td><code>CarrierDestination</code> matches the saved check, attempt and send cursor to the Git fingerprint or hub Machine and its carried scope.</td><td><strong>Yes.</strong> A replacement gets its own check and the removed destination drops out of the reading. A send cursor shows what the carrier took. The mini applies it on a later check.</td></tr>
+    <tr><th scope="row">Whether the local copy could be missing shared notes</th><td><code>IncomingPlan</code> feeds list, search, show and the Session hook. Git settles incoming work before its push. The hub stores one exchange error.</td><td><strong>Yes for Git. No for the hub.</strong> Empty search and missing IDs carry the same incoming notices. A hub send error can prevent an incoming check and leave the two directions with one status.</td></tr>
+    <tr><th scope="row">Notes a Session can use when it opens or refreshes</th><td><code>ContextDelivery</code> reads the bound Work, notes and incoming status from one local snapshot. The hook includes the notes inline or points to the complete manifest.</td><td><strong>Yes.</strong> Launch checks for up to five seconds and can proceed when Git finishes applying incoming records. A failed or unfinished check leaves local notes usable with a notice.</td></tr>
+    <tr><th scope="row">Notes a particular turn received earlier</th><td>Hook receipts retain emitted text, note revisions and the manifest reference. Identical blocks share a receipt. <code>lf session usage --context</code> reads assembled assets.</td><td><strong>No.</strong> A receipt has the hook moment and provider thread. It lacks the individual occurrence link needed to answer for one particular turn.</td></tr>
   </tbody>
 </table>
 
-<h2>A check belongs to the destination it checked</h2>
-<p>Save a Wave note here and open Memory on the mini. The current Git destination has an incoming check and a record of what it accepted for sharing. The hub has its own state when configured. If the mini loses access, keep showing the local notes and the gap. If you replace the remote, check the replacement within the usual budget. If you remove the only destination, the notes stay available locally and the old exchange no longer describes them.</p>
+<h2>One save should have one sharing rule</h2>
+<p>Save a note in Memory and keep working. The note is immediately available in sibling worktrees. If the saved Git state is usable, send the change. When an earlier exchange failed, records were left unapplied, or the destination changed, catch up and send within the save budget. If the turn runs out of time, keep the note and let the existing retry carry it. The mini’s next incoming check can apply whatever reached Git.</p>
 
 <lf-component name="before-after">
   <slot name="before">
-    <h3>Built · The saved result can outlive its destination</h3>
-    <p>Exchange resets its row when it selects a different peer or scope. A recent repository-wide attempt can skip that selection. Memory and hooks derive incoming status from every saved row for the repository. The carrier display gets the current name separately from the saved cursor.</p>
-    <lf-diff path="rust/loopflow-storage/src/sqlite/plan_carriers.rs" lines="105-123">
-      <lf-note line="115">This query can include a failed Git row after the remote has been removed.</lf-note>
-    </lf-diff>
-    <lf-file path="rust/loopflow-execution/src/ops/plan_git.rs" lines="378-392"></lf-file>
-    <lf-file path="rust/loopflow/src/lf/commands/tracker.rs" lines="245-255"></lf-file>
+    <h3>Built · The save path depends on the surface</h3>
+    <p>Desktop shares the SQLite write and then takes the server’s general after-command path. The saved-memory flag bypasses the debounce. The background exchange has no deadline and runs the hub before Git. Git holds its turn lock through fetch, apply and push.</p>
+    <lf-diff path="rust/loopflow/src/server/service.rs" lines="2171-2179"></lf-diff>
+    <lf-file path="rust/loopflow-execution/src/ops/plan_carriers.rs" lines="766-778"></lf-file>
   </slot>
   <slot name="after">
-    <h3>Proposed · Resolve the current destinations once</h3>
-    <p>Use one resolved destination per carrier for scheduling and status. Match the saved state to the current peer and carried scope before using the attempt time, incoming result or send cursor. Keep Git’s display name for the UI and account for a transport destination changing under the same name. Treat configuration lookup failure as unavailable status. A configured destination without a matching check starts unchecked. A removed destination drops out of the reading while SQLite retains the notes.</p>
-    <lf-file path="rust/loopflow-storage/src/sqlite/plan_carriers.rs" lines="359-385"></lf-file>
-    <p>Reuse the existing carrier row and its reset on a new selection. Tie the automatic Git attempt window to that selection so a different destination gets its first check. Memory and the provider hook use the same incoming projection. Outgoing status uses the matching send cursor, with no carried-over acknowledgement while the new destination is being checked. Use the existing transport lock and keep the settlement before push.</p>
+    <h3>Proposed · Use the existing bounded save exchange</h3>
+    <p>Run the same save exchange after either local commit. Desktop can return the saved ID immediately and let its subscription show sharing progress. The CLI can still wait briefly and report a pending send. Reuse the destination, carry cursor and lock. Cap the transport and lock waits of automatic after-command exchanges too, since an earlier background turn can hold the same lock.</p>
+    <lf-file path="rust/loopflow-execution/src/ops/plan_carriers.rs" lines="282-305"></lf-file>
+    <p>Use the carrier’s acknowledgement cursor over <code>plan_changes</code> to track pending saves. A note saved during another turn still needs a send. Coalesce the follow-up and let the next turn read the committed changes past the cursor. Keep explicit sync available to retry immediately.</p>
   </slot>
 </lf-component>
 
-<h2>Save, lose the remote, recover</h2>
+<h2>Save here, lose a connection, recover</h2>
 <table>
-  <thead><tr><th scope="col">What happens</th><th scope="col">What the branch does</th><th scope="col">What the recommendation must do</th></tr></thead>
+  <thead><tr><th scope="col">What happens</th><th scope="col">What the branch does</th><th scope="col">What the proposal must preserve</th></tr></thead>
   <tbody>
-    <tr><th scope="row">The mini opens Memory and starts a Session while the shared note is arriving.</th><td>The launch replay joins the fetch and receives the note in the first hook block when the check settles within five seconds.</td><td>Keep one check and that deadline. A fresh follower can receive the Wave registration before the Session binds.</td></tr>
-    <tr><th scope="row">The mini can fetch, and its push is refused.</th><td>Pass 10’s replay gets the next shared note on the usual poll while publication waits to retry. Memory reports unsent records and the push error. Explicit sync retries the push.</td><td>Keep receiving at that pace. If the fetch also fails or leaves records unapplied, show that gap alongside the last local notes. Keep the hub warning when its exchange never reached the read.</td></tr>
-    <tr><th scope="row">The only remote fails, then you remove it.</th><td>In an isolated CLI replay, the saved note survived the failure. After removing the remote, <code>lf memory list</code> showed “Plan: this Machine.” followed by “Local notes may be stale.”</td><td>Show the local note. Drop the old remote’s warning from both Memory and Session context. If a destination is still configured and unreachable, keep the warning.</td></tr>
-    <tr><th scope="row">You replace a working remote within the same minute.</th><td>In an isolated CLI replay, Memory showed the replacement with zero unsent records and no incoming notice. The replacement held zero plan refs. <code>lf memory sync</code> published a ref there.</td><td>Allow the first check of the replacement even inside the old peer’s window. Show the new check and publication state. A successful exchange clears the gap. An empty remote is a successful read and may still need the local notes sent to it.</td></tr>
-    <tr><th scope="row">The same remote returns after a temporary outage.</th><td>The saved attempt and backoff limit automatic retries. An explicit sync can recover immediately.</td><td>Keep backoff for the same destination. Clear the failed check after a successful fetch and apply. Distinguish a successful fetch from an outstanding push.</td></tr>
+    <tr><th scope="row">Save a Wave note and start a Session on the mini</th><td>SQLite makes it available here immediately. Git carries the Wave registration and note. The mini can apply both before the first turn, and a later rename keeps the same owner.</td><td>Use the same note and Work IDs end to end. Allow one shared incoming check to serve Memory and launch inside the five-second window.</td></tr>
+    <tr><th scope="row">Git can take pushes, but fetching stalls</th><td>An isolated replay used a healthy saved cursor and held the same remote’s fetch helper. The direct CLI sent in 0.21 s without fetching. The Desktop protocol acknowledged its save immediately, then fetched and held the turn. A concurrent CLI list returned the local note with an unfinished-check notice in 5.14 s. The remote received the Desktop note after the fetch was released.</td><td>A save with a healthy exchange can send through either surface. If a check was already necessary and stalls, the automatic turn gives up within its budget. The local note is still available and its change stays queued.</td></tr>
+    <tr><th scope="row">A second note is saved during a send, or the last note is retired while offline</th><td>The store journals the new record after the prior cursor. The Git poll can retry pending records after retirement.</td><td>The budget applies to each attempt. Releasing the lock or coalescing requests must leave any later edit or retirement eligible for the next send. Recovery clears the pending count only after carrier acknowledgement.</td></tr>
+    <tr><th scope="row">The mini can fetch, but its own Git push is refused</th><td>Git applies the incoming note and releases Session launch. Memory shows the push error and unsent records. The next incoming check follows its usual cadence. An explicit sync retries the push.</td><td>Keep incoming and outgoing outcomes independent. A pending local save must still be visible when shared notes are current.</td></tr>
+    <tr><th scope="row">Replace, remove or reconnect the destination</th><td>Pass 11 replays covered replacement within the old retry window, including the same remote name with a new URL. Removal clears the old notice and keeps the local note. The same remote retains its retry window through an outage and recovers on a later check.</td><td>Keep matching status to the destination. A replacement gets its own first check and queue. The same remote keeps its retry state. Removing the remote leaves the local note available.</td></tr>
   </tbody>
 </table>
 
 <h2>Findings</h2>
-<h3>1. This work · Give the current destination one state</h3>
-<p>Use the same destination for the exchange decision and the reading that describes it. Filtering the warning alone would still let an old timestamp skip a check and an old cursor understate what needs sending. A separate memory exchange would duplicate scheduling and acknowledgements for the same plan refs. Reuse the existing selection, reset and lock. Replay removal, replacement and reconnect, including a replacement under the same Git name. The two removal and replacement observations above were checked with the branch CLI in temporary repositories and Machine homes. The live Desktop and physical mini were outside this review.</p>
+<h3>1. This work · Give saves the same bounded exchange</h3>
+<p>Reuse the CLI’s save exchange for served memory writes and bound the generic after-command exchange that shares its lock. A timeout alone would still make Desktop fetch before sending on the healthy path. A separate Desktop queue would duplicate the existing planning journal. Replay a held fetch and a held push through the served write, then release each and check that the mini gets the note. The observed replay used the Desktop protocol and temporary Git repositories. The live Desktop panel and physical mini remain unverified.</p>
 
-<h3>2. This work · Carry the incoming gap into searches and lookups</h3>
-<p>Search and lookup should qualify their answers when the shared copy could be incomplete. Keep the existing search scopes and ID lookup. Reuse the list’s incoming status from the same local read so an empty result or missing ID can be read in context. Check an empty search while the configured remote is down, then check the same search after the note arrives.</p>
-<lf-file path="rust/loopflow/src/lf/commands/memory.rs" lines="477-511"></lf-file>
+<h3>2. This work · Give hub reads and sends their own outcomes</h3>
+<p>The branch documents that the hub sends first. A failed send request exits before <code>PlanChanges</code>, even if the hub could answer that read. Give the incoming read the first opportunity within its budget and record its outcome separately from sending. Share the same Memory notices as Git. Keep a failed send queued and let explicit sync report that failure. Merely swapping the calls would still leave one error doing two jobs. Reusing one combined request would retain the dependency unless that request could report partial success.</p>
+<lf-file path="rust/loopflow-execution/src/ops/plan_hub.rs" lines="168-197"></lf-file>
+<p>This finding follows from the call order. Replay a hub that answers the read while refusing an outgoing write, then accepts that same write on retry. A disconnected hub still leaves the incoming check unfinished or failed. The core model reference also needs to point to the checkout for goals and SQLite for notes.</p>
+<lf-file path="docs/dev/reference-models.md" lines="205-207"></lf-file>
 
 <h3>3. Separate outcome · Read delivered memory from Session history</h3>
-<p>Link each recorded start, compaction or refresh boundary to its receipt. Show the emitted inline text and references from that receipt, and report manifest reads where observed. Looking up the current note by ID could credit an earlier turn with a revision it never saw.</p>
-<lf-diff path="rust/loopflow-execution/src/session_record.rs" lines="607-629"></lf-diff>
+<p>Link each recorded start, compaction or refresh occurrence to its existing receipt. Let the history reader show what was inline and what was available through the manifest, with manifest reads reported where observed. An ID lookup in current Memory can return a later edit. Test by editing or retiring a note after a Session receives it, then inspecting that turn’s context.</p>
+<lf-diff path="rust/loopflow-execution/src/session_record.rs" lines="607-638"></lf-diff>
 
-<p>The mini follows the Git plan ref. Published revisions can remain in Git history, peer stores and Session receipts. Retirement stops future inclusion after exchange.</p>
+<p>Both sync changes are reversible. A published note revision can remain in Git history, peer stores and Session receipts. Retirement stops future inclusion after peers apply it.</p>
 
-<h2>Open question</h2>
-<div data-choice="q1" data-label="1. What Memory shows before the first check of a replacement remote">
-  <p>1. You switch this repository to another Git remote and open Memory while it makes its first check. Should Memory show that sharing status is still being checked, or show all local changes as waiting to send until the remote answers?</p>
-  <button data-value="1a">1a · Show that sharing status is being checked (recommended)</button>
-  <button data-value="1b">1b · Show the full local queue until the remote answers</button>
+<h2>Open questions</h2>
+<div data-choice="q1" data-label="1. Should Desktop refresh shared notes on every save?">
+  <p>1. You just checked Memory and then save another note in Desktop. Should Desktop try to send the note immediately, as the CLI does, or wait for a fresh check of what the other Machine has sent?</p>
+  <button data-value="1a">1a · Send after a healthy check and catch up when needed (recommended)</button>
+  <button data-value="1b">1b · Check for incoming notes before every Desktop send</button>
 </div>
-<p>1a avoids a count that could change when the replacement already holds shared records. 1b gives you a count immediately and treats every local change as pending until the first exchange.</p>
+<p>1a lets a working push proceed if a fresh fetch would stall. 1b can bring newly arrived notes into Memory during a save, at the cost of making publication wait for the read.</p>
+<div data-choice="q2" data-label="2. Should a refused hub send hold up incoming notes?">
+  <p>2. If the hub can give the mini shared notes but refuses the mini’s own changes, should the mini still receive the shared notes and show that its changes are waiting to send?</p>
+  <button data-value="2a">2a · Keep receiving and show the pending send (recommended)</button>
+  <button data-value="2b">2b · Keep the last local copy until the hub accepts a send</button>
+</div>
+<p>2a keeps the mini useful during a send failure, as Git already does. 2b keeps one hub exchange outcome and delays shared notes that are available to read.</p>

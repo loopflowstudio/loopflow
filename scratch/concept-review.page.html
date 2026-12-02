@@ -1,115 +1,120 @@
-<h1>LOO-1183 concept review: who a Task steer reaches</h1>
+<h1>LOO-1183 concept review: what a Task steer receipt promises</h1>
 
-<p><strong>Area taken:</strong> the whole answer to <code>lf steer &lt;Task&gt; '…'</code> — how a Task comment becomes a steer, which Sessions the store derives as its readers, and how the receipt names them. Not only the receipt's text: the plan's question is "did the run get it?", and that question also covers the run that hasn't started yet. Reviewed against <code>HEAD</code> (plan only; nothing built yet).</p>
+<p><strong>Area taken:</strong> everything that answers <code>lf steer &lt;Task&gt; '…'</code> with the built change in it (pass 1, <code data-no-check>b10d5e15df</code>), reviewed against <code data-no-check>582f3586f9</code> (origin/main). That covers which Sessions the store counts as readers (<code>steer_recipients</code>), how execution labels and orders them (<code>SteerDeliveryContext::read</code>), and the fallback sentence the Task command adds when nobody reads it (<code>engine::task::steer</code>). The person's question is "will the run see it?", so the review follows the steer from the moment it is saved until some Session reads it, including when nothing is running.</p>
 
-<h2>One interaction, three states</h2>
+<p><strong>What changed since the first review:</strong> the plan's three questions were taken as recommended and built. Readers now carry <code>graph_step</code>, <code>title</code>, <code>addressed</code> and <code>task_conversation</code>; <code>named</code> is a method over the last two. Running steps sort first, then the Task conversation. A new <code>next_step</code> clause names the Graph whose next step will take the steer. Docs match the built text.</p>
 
-<p>On LOO-1145 the person was in the Task conversation and typed <code>lf steer LOO-1145 '…'</code> while the <code>implement</code> step ran headless. They wanted to know whether the run would see it. Three situations come up every day:</p>
+<h2>One interaction, five Task states</h2>
+
+<p>Same steer, <code>lf steer LOO-1145 'keep the API small'</code>, in each derived Task state (<code>task_state_sql</code>). "Truth" is what happens to the steer if nobody else acts.</p>
 
 <table>
-<thead><tr><th>Task state when steered</th><th>Who really reads it (store rule)</th><th>Receipt on main</th><th>Receipt after the plan</th></tr></thead>
+<thead><tr><th>Task state</th><th>Truth</th><th>Receipt on main</th><th>Receipt at HEAD</th><th>Matches?</th></tr></thead>
 <tbody>
-<tr><td>Step running</td><td>running worker; Task conversation</td><td><code data-no-check>8900d84a… will read it… · session_d816… will read it…</code> (sorted by ID)</td><td><code data-no-check>running implement step (session_d816…) will read it… · Task conversation (8900d84a…) will read it…</code></td></tr>
-<tr><td>Graph waiting at an interactive step, or between steps</td><td>Task conversation; <strong>the next worker</strong>, when it starts (no worker read it yet: <code>scopes()</code> "leaves the next worker its own copy")</td><td><code>Task conversation…</code> only — reads as "the run won't get it"</td><td>same: next step is invisible</td></tr>
-<tr><td>Nothing open, Task not finished</td><td>next conversation or worker to start</td><td><code>nothing reads it until LOO-1145 runs</code></td><td>unchanged</td></tr>
+<tr><td><code>moving</code>, step running</td><td>the worker reads it at its next boundary; Task conversation too</td><td><code data-no-check>8900d84a… will read it… · session_d816… will read it…</code></td><td><code>running implement step "LOO-1145 implement" will read it… · Task conversation "LOO-1145 memory store" will read it…</code></td><td>yes</td></tr>
+<tr><td><code>moving</code>, between steps</td><td>the next worker reads it when the Graph starts it</td><td>conversation only</td><td><code>the next code step reads it when it starts · Task conversation …</code></td><td>yes</td></tr>
+<tr><td><code>active</code> (waiting at an interactive step)</td><td>the conversation reads it; the next worker reads it only after someone runs the Task (or auto is on)</td><td>conversation only</td><td><code>the next code step reads it when it starts · Task conversation …</code></td><td>half: "when it starts" hides that a person starts it</td></tr>
+<tr><td><code>idle</code> after a stopped Graph, or before the first run (<code>step='start'</code>)</td><td>nothing reads it until <code>lf task run</code></td><td><code>nothing reads it until LOO-1145 runs</code></td><td><code>the next code step reads it when it starts</code></td><td><strong>no</strong>: was right, now reads as if a step is coming</td></tr>
+<tr><td><code>paused</code></td><td>nothing reads it until unpaused and run</td><td><code>nothing reads it until LOO-1145 runs</code></td><td><code>the next code step reads it when it starts</code></td><td><strong>no</strong></td></tr>
 </tbody>
 </table>
 
-<p>Row one is what the plan fixes. Row two is the same mistake LOO-1145 made — the operator wrote the direction into <code>scratch/plan.md</code> by hand because the receipt didn't promise the run would see it — and the plan leaves it in place.</p>
+<p>The plan wrote "nothing open: unchanged" and accepted one miss: "if the Graph stops instead of advancing, the clause was wrong". The built query is wider than that. It names a next step for every open Task whose <code>task_graphs</code> row isn't at <code>end</code>, including Graphs that have already stopped, Graphs that never started, and paused Tasks. The store knows all three apart: <code>task_state_sql</code> derives <code>moving</code>, <code>active</code>, <code>idle</code> and <code>paused</code> from the same row.</p>
 
-<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="511-518"></lf-file>
-
-<h2>Do the person's concepts and the code's line up?</h2>
+<h2>Do the concepts line up?</h2>
 
 <table>
-<thead><tr><th>What the person knows</th><th>Code concept</th><th>Lines up?</th><th>What's wrong</th></tr></thead>
+<thead><tr><th>What a person knows</th><th>Code behind it</th><th>Lines up?</th><th>Where it doesn't</th></tr></thead>
 <tbody>
-<tr><td>"I steered the Task"</td><td>Task comment → <code>steers</code> row with <code>source='comment:…'</code>, <code>task_id</code></td><td>yes</td><td>One action, one owner: <code>engine::task::steer</code>.</td></tr>
-<tr><td>The running step (<code>lf task status</code>: "Step … is running implement")</td><td>Session whose <code>current_capture</code> was recorded by a <code>graph_process_steps</code> row (<code>SESSION_GRAPH</code>); glossary word <strong>worker</strong></td><td>no (today)</td><td>The store knows it — <code>finished_batch()</code> already tests <code>SESSION_GRAPH</code> — but <code>SteerRecipient</code> drops it. The plan adds <code>graph_step</code>; right.</td></tr>
-<tr><td>The Task conversation (status: "Conversation: running")</td><td><code>task_primary_sessions</code>; on the recipient already as <code>named</code> via <code>NAMES_SESSION</code></td><td><strong>one idea, two fields</strong> (planned)</td><td>The plan adds <code>task_conversation: bool</code> beside <code>named</code>, which for a Task steer is exactly "this reader is the Task's primary". See finding 2.</td></tr>
-<tr><td>The next step that will run</td><td>Derived by the <code>applicable</code> rule for a worker not yet started; no recipient row exists</td><td><strong>no</strong></td><td>The receipt lists only Sessions that exist. The store's own rule promises the next worker a copy; nobody says so. Biggest mismatch — see below.</td></tr>
-<tr><td>A Session, by name ("LOO-1145 implement", "LOO-1145 memory store")</td><td><code>agent_sessions.title</code>; receipt prints <code>LfSessionId</code></td><td>no</td><td>Desktop and <code>lf task status</code> show titles; the receipt shows IDs. The plan's label adds role words but keeps the ID as the only identity. See finding 3.</td></tr>
-<tr><td>"It will read it after a tool call"</td><td><code>Delivery</code> enum → <code>sentence()</code> / <code>summary()</code></td><td>yes</td><td>Written once in Rust, carried on the wire; Desktop decodes the same <code>SteerReceipt</code>.</td></tr>
-<tr><td>Me, the sender</td><td>no concept: the sending Session is an ordinary recipient</td><td>no</td><td>LOO-1145's conversation stamped delivery of its own steer 1 s later. Already in <code>questions.md</code>; finding 4.</td></tr>
+<tr><td>The steer is saved</td><td><code>steers</code> row, <code>SteerDelivery::saved</code></td><td>yes</td><td></td></tr>
+<tr><td>The running step</td><td><code>SteerRecipient.graph_step</code> (skill when <code>SESSION_GRAPH</code> is set) + <code>is_live</code> → <code>Role::RunningStep</code></td><td>yes</td><td>Labeled by skill (<code>implement</code>); <code>lf task status</code> says <code>in build at implement</code>. Same thing, readable either way.</td></tr>
+<tr><td>The Task conversation</td><td><code>task_conversation</code> field, <code>conducts_task!</code> SQL, <code>task_primary_sessions</code> table</td><td>mostly</td><td>One idea, three names in code. Docs use "Task conversation" 26 times; the SQL macro should be <code>task_conversation!</code> too.</td></tr>
+<tr><td>"The steer is for this Session" (server starts it)</td><td><code>SteerRecipient::named()</code> = <code>addressed || task_conversation</code></td><td>yes</td><td>The split removed a field that drifted; one method now owns the rule.</td></tr>
+<tr><td><strong>What happens when nobody is reading</strong></td><td><code>SteerRecipients.next_step</code> (storage, rendered in <code>steer.rs</code>) <em>and</em> <code>otherwise</code> in <code>engine/task.rs</code> (reads <code>task_state</code> again)</td><td><strong>no</strong></td><td>One promise, two owners, two reads of Task state. The new owner ignores whether anything will start the step; the old owner knew, and is now overridden whenever a Graph row exists.</td></tr>
+<tr><td>A Session's name</td><td><code>title</code>, else ID; ID stays in <code>sessions[].session</code></td><td>yes</td><td>Titles aren't unique (wake tests show three <code>"Retained"</code> rows). Among live readers of one steer that is rare; the ID is one <code>--json</code> away.</td></tr>
+<tr><td>"N other Sessions"</td><td><code>count_others = total &gt; 2 &amp;&amp; others &gt; 1</code></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the receipt answers "which Sessions exist", the person asks "will the run see it"</h2>
+<h2>Biggest mismatch: the "who reads it next" promise has two owners</h2>
 
-<p>The plan orders and labels the readers that exist. But the reader the person cares most about is often a worker that doesn't exist yet: the Graph is waiting at <code>plan</code> or <code>ship-review</code>, or a step just finished and the next hasn't launched. The store already guarantees that worker a copy. The receipt should say so, and it can from facts on hand: the Task has a current Graph that isn't finished, and no worker has read the steer.</p>
+<p>Storage answers "which Graph's next step takes it", ignoring whether that step is coming:</p>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="733-748">
+<lf-note line="742">Open Task and not at <code>end</code> covers <code>idle</code>, <code>paused</code> and the never-run <code>start</code> row: none of them starts a step by itself.</lf-note>
+</lf-diff>
+
+<p>Execution renders it unconditionally as "reads it when it starts":</p>
+
+<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="108-118"></lf-diff>
+
+<p>Meanwhile the Task command still owns the old answer, reading Task state separately. It is only used when the summary is empty, which now happens only when there is no Graph row:</p>
+
+<lf-file path="rust/loopflow-execution/src/engine/task.rs" lines="172-182"></lf-file>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>Plan as written</strong>, Graph waiting at <code>ship-review</code>:</p>
-<pre>Saved a593787a-… · Task conversation (8900d84a…) will read it after a tool call or on its next turn</pre>
-<p>Step running:</p>
-<pre>Saved a593787a-… · running implement step (session_d816…) will read it after a tool call or on its next turn · Task conversation (8900d84a…) will read it after a tool call or on its next turn</pre>
+<p><strong>HEAD.</strong> <code>next_step: Option&lt;String&gt;</code> from storage, rendered in <code>steer.rs</code>; <code>otherwise</code> in <code>task.rs</code> from a second <code>task_state</code> read.</p>
+<pre>idle, stopped Graph:
+Saved 0199… · the next code step reads it when it starts
+
+paused:
+Saved 0199… · the next code step reads it when it starts</pre>
 </div>
 <div slot="after">
-<p><strong>Recommended</strong>, Graph waiting at <code>ship-review</code>:</p>
-<pre>Saved a593787a-… · the next code step reads it when it starts · Task conversation "LOO-1145 memory store" will read it after a tool call or on its next turn</pre>
-<p>Step running:</p>
-<pre>Saved a593787a-… · running implement step "LOO-1145 implement" will read it after a tool call or on its next turn · Task conversation "LOO-1145 memory store" will read it after a tool call or on its next turn</pre>
+<p><strong>Proposed.</strong> Storage returns the Task's derived state beside the Graph name, read in the same savepoint (<code>task_state_sql</code>, already one indexed row). <code>steer.rs</code> owns the whole "nobody is reading yet" clause; <code>task.rs</code> drops <code>otherwise</code>, and <code>SteerDelivery::saved</code> keeps only the "unavailable" fallback.</p>
+<pre>moving:          the next code step reads it when it starts
+active / idle:   the next code step reads it when LOO-1145 runs
+paused:          the next code step reads it when LOO-1145 is unpaused and runs
+no Graph row:    nothing reads it until LOO-1145 runs
+done/abandoned:  LOO-1145 is finished</pre>
 </div>
 </lf-component>
 
-<p>How it traces through:</p>
-<ul>
-<li><strong>Storage.</strong> <code>steer_recipients</code> returns the readers it does today plus each one's <code>graph_step: Option&lt;String&gt;</code> (skill) and <code>title</code>. A separate small read on the steer's Task answers "a Graph is current and no worker has a <code>steer_delivered</code> row for this steer" — one indexed lookup on <code>task_id</code>, not a recipient.</li>
-<li><strong>Execution.</strong> <code>SteerReaders</code> gets the next-step clause as part of <code>summary</code> only. <code>sessions[]</code> stays a list of real Sessions, so no wire shape changes and no fake Session ID appears.</li>
-<li><strong>Recovery.</strong> If the next worker starts past the steer because another worker already read it, the clause was false — but that's exactly the condition the clause checks, so it can't print in that case.</li>
-<li><strong>Counterexample kept:</strong> a Graph that stops instead of advancing (person abandons it). The clause said "reads it when it starts" and nothing starts. Acceptable: same promise as today's <code>nothing reads it until LOO-… runs</code>.</li>
-</ul>
-<p><em>Passed over:</em> a synthetic <code>SessionDelivery</code> for the future worker (no Session ID to give it; Desktop would render a row it can't open). Nothing here is irreversible: the sentence is text, not wire shape.</p>
+<p>Passed over: narrowing the query to <code>moving</code> only and letting <code>task.rs</code> keep <code>otherwise</code>. Smaller diff, but it keeps two owners reading Task state for one sentence, which is how the two drifted here. All of this is receipt text and a non-wire struct: nothing here is hard to undo after it ships.</p>
 
-<h2>Where the plan's code lands</h2>
-
-<lf-file path="rust/loopflow-execution/src/engine/steer.rs" lines="88-122"></lf-file>
-<p>The plan's ordering and labeling go here; the stable sort and the "always name labeled readers, count the rest" rule are a clean change to the <code>match sessions.len()</code> arm.</p>
-
-<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="545-580"></lf-file>
-<p><code>NAMES_SESSION</code> already answers "is this the Task's conversation" for a Task steer; <code>finished_batch()</code> already reads <code>SESSION_GRAPH</code>. Both new fields come from expressions this file has.</p>
+<p>Test this as the plan's acceptance test does: the existing execution test already ends the worker and reads the clause; add a stopped-Graph row (<code>lf_process_id</code> set, no <code>run_pid</code>) and assert <code>when T-1 runs</code>. Break the state branch in your head and the assertion fails.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. The receipt omits the next worker the store promises a copy to" recommendation="Fix here">
-<p>Waiting-at-interactive-step and between-steps are everyday states, and the receipt then reads as "the run won't see it" — the LOO-1145 failure in another form. Add the next-step clause to the summary (above). Same Task, same files; about one storage read and one sentence branch, plus a test row for "Graph current, no worker live".</p>
+<lf-component name="decision" id="f1" title="1. A stopped, paused or never-run Graph is reported as about to read the steer" recommendation="Fix here">
+<p>For <code>idle</code> and <code>paused</code> Tasks with a Graph row, the receipt went from the true <code>nothing reads it until LOO-1145 runs</code> to <code>the next code step reads it when it starts</code>. This is the case where an operator most needs the receipt to say "you have to run it". Fix: one owner for the clause, verb chosen by derived Task state (above). Work: storage returns <code>(graph, state)</code>; <code>steer.rs</code> renders all five cases; <code>task.rs</code> loses <code>otherwise</code>; one test row per state that changes the verb. Docs in <code>docs/work.md</code> gain the "when LOO-12 runs" example.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. task_conversation duplicates named" recommendation="Fix here">
-<p><code>SteerRecipient.named</code> comes from <code>NAMES_SESSION</code>: "the steer targets this Session, or this Session is the primary of the steer's Task". For the Task steers this Task is about, that is the Task conversation. Derive the label from <code>named &amp;&amp; steer is Task-scoped</code> (or rename <code>named</code> and split it) instead of adding a second column computed from the same table. Passed over: keeping both — two fields that agree today and drift when <code>NAMES_SESSION</code> changes.</p>
+<lf-component name="decision" id="f2" title="2. The next-step clause names a Graph as if it were a step" recommendation="Fix here">
+<p><code>the next code step</code> puts the Graph name (<code>code</code>) where <code>running implement step</code> puts a skill. A reader sees two "steps" qualified by different kinds of thing. <code>lf task status</code> already says <code>Graph code</code>. Suggested text: <code>the code Graph's next step reads it …</code>. Text-only, reversible; pairs with finding 1's rewrite.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. Name Sessions by title, keep the ID out of prose" recommendation="Fix here">
-<p><code>agent_sessions.title</code> is what Desktop and <code>lf task status</code> show ("LOO-1145 implement"). The ID in parentheses is for machines and is already in <code>sessions[].session</code>. Use the title when present, ID otherwise. Cheap: one more column in <code>READER_COLUMNS</code>.</p>
+<lf-component name="decision" id="f3" title="3. conducts_task! names the Task conversation a third way" recommendation="Fix here">
+<p>The field is <code>task_conversation</code>, the docs say "Task conversation", the SQL macro and constant say <code>conducts_task</code>/<code>CONDUCTS_TASK</code>. Rename to <code>task_conversation!</code>/<code>TASK_CONVERSATION</code>. Five references.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. The sender is listed as its own reader" recommendation="File Task">
-<p>A Task conversation that steers its own Task receives its own words back at the next boundary. Changing who receives a steer is outside this Task's exclusions and touches delivery for every harness; file it as "A Session's own Task steer is not delivered back to it", carrying the sending Session on the steer row (<code>steers</code> has <code>author</code>, not the sending Session).</p>
+<lf-component name="decision" id="f4" title="4. The sender reads its own Task steer" recommendation="File Task">
+<p>Unchanged from the first review and still deferred in <code>scratch/plan.md</code>: LOO-1145's conversation stamped delivery of its own steer one second after saving it, so the receipt still lists the sender as a reader. Would take: recording the sending Session on the <code>steers</code> row and excluding it in <code>scopes()</code> for every harness. Proposed Task: "A Session's own Task steer is not delivered back to it". Not filed from this headless run.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="5. Candidate scan visits every live agent on the Machine" recommendation="Drop">
-<p>For a Task steer the first <code>UNION</code> arm in <code>steer_recipients</code> lists every unended agent Session, then runs the per-row recipient query (with the <code>applicable</code> CTE) for each. With hundreds of agents that's hundreds of correlated reads per <code>lf steer</code>; the plan adds two subqueries to each. It predates this work and runs once per steer, so it isn't worth widening scope — noted so the plan's "a handful per steer" isn't taken as measured.</p>
+<lf-component name="decision" id="f5" title="5. The recipient scan visits every unended Session on the Machine" recommendation="Drop">
+<p>Unchanged and pre-existing: <code>steer_recipients</code> runs its row query per candidate. This change adds columns and one <code>task_graphs</code> lookup, not candidates. Under the stated load (hundreds of live agents) it is a per-steer cost, not a per-turn one. Measure before filing.</p>
 </lf-component>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Next-step clause">
-<p>1. When a Task is waiting at an interactive step, should <code>lf steer</code> say the next step will see your message?</p>
-<button data-value="a">a. Yes: "the next code step reads it when it starts" (recommended)</button>
-<button data-value="b">b. No: list only conversations that exist now</button>
+<div data-choice="q1" data-label="1. When a Task's Graph has stopped or is paused, what should the receipt say?">
+<p>1. Someone steers a Task whose last run failed (or that is paused). What should they read?</p>
+<button data-value="a">a. "the code Graph's next step reads it when LOO-1145 runs" — names who will read it and what it waits on (recommended)</button>
+<button data-value="b">b. "nothing reads it until LOO-1145 runs" — today's main text; no Graph named</button>
+<button data-value="c">c. Keep HEAD's "the next code step reads it when it starts" for every open Graph</button>
 </div>
 
-<div data-choice="q2" data-label="2. How Sessions are named">
-<p>2. In the receipt, how should each reader be named?</p>
-<button data-value="a">a. Role and title: <code>running implement step "LOO-1145 implement"</code> (recommended)</button>
-<button data-value="b">b. Role and ID, as the plan has it: <code data-no-check>running implement step (session_d816…)</code></button>
-<button data-value="c">c. Role only: <code>the running implement step</code></button>
+<div data-choice="q2" data-label="2. How should the receipt name the step that hasn't started?">
+<p>2. The running step is named by its skill ("running implement step"). The not-yet-started step has no skill to show without guessing the Graph's route. Which wording?</p>
+<button data-value="a">a. "the code Graph's next step" (recommended)</button>
+<button data-value="b">b. "the next code step" (HEAD)</button>
+<button data-value="c">c. "the next step" — drop the Graph name</button>
 </div>
 
-<div data-choice="q3" data-label="3. Your own conversation">
-<p>3. When you steer the Task from its own conversation, should that conversation show up (and get the message back)?</p>
-<button data-value="a">a. Leave it out of both, in a separate Task (recommended)</button>
-<button data-value="b">b. Leave it out of the receipt only, here</button>
-<button data-value="c">c. Keep it as is</button>
+<div data-choice="q3" data-label="3. File the self-delivery Task?">
+<p>3. When you steer from the Task conversation, the receipt lists that same conversation as a reader, and it reads its own steer back a second later. Fix it in its own Task?</p>
+<button data-value="a">a. File "A Session's own Task steer is not delivered back to it" (recommended)</button>
+<button data-value="b">b. Leave it; the echo is harmless</button>
 </div>

@@ -151,7 +151,7 @@ outer loop, then runs `compress` and `qa` once after the design settles.
         - cmd: sync
         - implement        # decides: another planned pass (iterate) or ready for review (advance)
     - concept-review       # read-only: writes scratch/concept-review.html
-    - realign              # iterate if implementation work remains
+    - realign              # iterate until "Done when" holds and review targets pass
 - compress                 # simplify what the branch touched
 - qa                       # exercise the real change end to end
 - pr-publish
@@ -169,13 +169,17 @@ collapses the finished pass in `scratch/plan.md` to one line with its commit and
 names the next pass; if a counterexample breaks the plan, it notes what broke
 and advances so review can replan.
 
-`concept-review` writes its findings in `scratch/concept-review.html`.
-`realign` fixes clear user-docs mismatches in `docs/` or a `README.md` and
-updates `scratch/plan.md`. Separate outcomes go under `## Deferred findings`.
-Every in-scope code or test fix goes into the next implementation pass.
-In `build`, even one small fix sends the loop back through `sync`, `implement`,
-and `concept-review` so the review page covers the correction before
-`compress`. Outside a loop, `realign` reports what remains.
+`concept-review` simplifies: it judges the work against the common case as
+people actually use it and writes its findings in
+`scratch/concept-review.html`. A speculative failure case is a note, not a fix.
+`realign` turns the review into `## Review targets` in `scratch/plan.md`, what
+the next pass must make true for the next review to pass, and `concept-review`
+checks those first. A finding goes into the next pass only when it blocks the
+brief's "Done when", contradicts recorded direction, or shows the model wrong
+in the area; everything else goes under `## Deferred findings`, where
+`ship-review` puts it in front of a person. The outer loop advances once "Done
+when" holds and the targets are met. Outside a loop, `realign` reports what
+remains.
 
 Aim for one diff a person can review in a sitting. Around 2,000 lines of
 non-test change is a soft ceiling.

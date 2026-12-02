@@ -57,7 +57,15 @@ fixture `.lf/graphs/<name>.yaml` of `- realign` followed by the build loop
 commit fixes the README, queues the code fix and defers the separate outcome,
 with code and tests untouched. A `- loop:` of `cmd: sync` and `realign`
 shows its `iterate` verdict; without `implement` it keeps iterating, so stop
-it after pass 1. Standalone `lf -b realign` and `lf graph refresh --batch`
+it after pass 1 (kill the `lf … graph` PID once its first `"decision"` appears
+in the jsonl; it exits 130). A bare `--batch` preloads no scratch: the prompt is
+the skill and the message alone, so a seeded review reaches `realign` only if
+the skill tells it to open the file. Under a `- loop:` of `cmd: sync` and
+`realign`, a plan with a "Done when" and a review of only speculative findings
+advanced in one pass with them under `## Deferred findings`; one real mismatch
+iterated with `## Review targets` written (2026-12-02, sonnet, about a minute
+each). Give each scenario its own branch: two fixture clones on one branch sync
+each other's seeds. Standalone `lf -b realign` and `lf graph refresh --batch`
 from the same seed show the no-verdict path.
 
 The `--batch` brief reaches every step as `<lf:message>`: "…and finish it"

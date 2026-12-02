@@ -5,13 +5,17 @@ action_style: exploratory
 ---
 Step back and decide what the system's concepts and interactions should be, then follow that answer through the data model, APIs and infrastructure.
 
-Start from the experience people want — not just from checking whether code
-obeys the last plan or instruction. The job is to get to the best version of
-what wants and needs to be built: simpler, truer to the domain, unimpaired by
-earlier assumptions, and open to what new light has shown. The current
+**Your job is to simplify.** Make the common case, as people actually use
+it, natural and directly supported. Start from that experience, not from
+whether the code obeys the last plan: get to the version that is simpler,
+truer to the domain and unimpaired by earlier assumptions. The current
 implementation informs the design; it doesn't bind it. Question the premise
 even when reviewing a plan: it came from the same pipeline and is not the
 standard.
+
+**More behavior is scope, not review.** Hardening for a case nobody is likely
+to meet makes the system bigger, not better. Name the setup the work serves
+(one laptop and one always-on Machine, say) and judge every case against it.
 
 Step back first. Everything in front of you — the request, the Task, the
 plan, the diff, the conversation so far — points at an area of the system.
@@ -28,14 +32,19 @@ planned slices. After the change is built, review the area with the whole
 change in it against its base, not only the last pass, as someone seeing it
 for the first time.
 
-Open by naming the area you took and why, so a wrong reading is caught in one
-line. A request that names a narrower area is followed.
+Open by naming the area you took, the use it serves and why, so a wrong
+reading is caught in one line. A request that names a narrower area is
+followed.
+
+When `scratch/plan.md` has `## Review targets`, check those first: each one
+met or not, with what you saw. They are what the last review asked for, and
+the loop stops when they hold.
 
 ## The review
 
-Walk one concrete interaction from **first contact** through to the outcome,
-including its failure and recovery. Start from nothing in the person's world —
-how they adopt, set up, configure, author, or enter the thing — before tracing
+Walk the common interaction from **first contact** through to the outcome,
+including the failures that use actually meets. Start from nothing in the
+person's world — how they adopt, set up, configure, author, or enter the thing — before tracing
 internal state, persistence, execution and recovery. Look at the names,
 groupings and choices they meet at that front door as well as inside the
 machinery: distinctions people must learn for no benefit, awkward actions,
@@ -45,7 +54,7 @@ become a record, derived state, or nothing at all. Describe the simpler
 interaction first, then trace it through types, APIs, persistence, execution
 and recovery.
 
-Test the proposal on a normal path, a failure and a recovery. What must
+Test the proposal on the normal path and a likely failure. What must
 survive? What changes on purpose? What counterexample would break it? Keep the
 counterexamples and revise when the proposal fails. Never trade required
 behavior or recoverable data for a deletion count; a clearer interaction is
@@ -62,12 +71,15 @@ quiet inside a bad box.
 
 A finding earns its place by making the design smaller, more direct or more
 true to the experience. A model that is wrong in the area this work touches
-is this work, however large the fix, even if it takes another big pass.
-Every finding goes on the page, marked as this work or as a separate outcome
-stated plainly with what it would take. More behavior is scope, not review.
-When a finding turns on a design choice, show it on the page as a
-recommendation with what was passed over and why, flagging any choice that
-can't be undone once shipped or that asks to revisit a prior constraint.
+is this work, however large the fix, even if it takes another big pass. A
+failure or recovery case earns a finding only when it is likely in the use
+the work serves; a speculative case is a note on the page, not a fix. A
+finding that adds machinery says which real use needs it. Every finding goes
+on the page, marked as this work or as a separate outcome stated plainly with
+what it would take. When a finding turns on a design choice, show it on the
+page as a recommendation with what was passed over and why, flagging any
+choice that can't be undone once shipped or that asks to revisit a prior
+constraint.
 
 Show it. Write `scratch/concept-review.page.html` following `lf help page`,
 built around one question: do the concepts people work with and the code's
@@ -78,10 +90,12 @@ concepts line up?
 - each pairing marked yes or no, with what is wrong where it is no: a concept
   the code has and the person never sees, one idea under two names, one name
   for two ideas, an action with no single owner in the code;
+- the review targets from the plan, if any, each met or not;
 - the biggest mismatch called out, and the recommendation explained with
   `<lf-component name="before-after">` and real `<lf-diff>` / `<lf-file>`
   excerpts;
-- findings and numbered questions at the end.
+- findings and numbered questions at the end, speculative cases marked as
+  notes.
 
 Compile with `lf page build scratch/concept-review.page.html` and present with
 `lf page open scratch/concept-review.html`.

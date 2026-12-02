@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1187 concept review: the plan before it is built</title>
+<title>LOO-1187 concept review: the branch after Pass 2</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,200 +847,263 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1187 concept review: the plan before it is built</h1>
+<h1>LOO-1187 concept review: the branch after Pass 2</h1>
 
-<p><strong>Area taken:</strong> how the plan (Waves, Projects, Tasks, comments, memory notes) on one
-person's laptop reaches their always-on Machine and comes back, and the name a piece of Work has
-when it travels. <strong>Use served:</strong> one person, a laptop, one always-on Machine named as hub,
-occasional rentals. No teammates, no hosted service. Nothing is built yet: the branch holds
-<code>scratch/plan.md</code> on top of the unmerged LOO-1145 stack, so this reviews the plan against
-the code it will change.</p>
+<p><strong>Area taken:</strong> how one person's plan (Waves, Projects, Tasks, comments, memory notes)
+travels between their laptop and their always-on Machine, the name a piece of Work has when it
+travels, and what happens to a Machine that already syncs when this lands.
+<strong>Use served:</strong> one person, a laptop, one always-on Machine named as hub, occasional
+rentals. No teammates, no hosted service.</p>
 
-<p><code>scratch/plan.md</code> has no <code>## Review targets</code> section, so there are none to check.</p>
+<p><strong>What is built and committed</strong> (through <code>4a0f63c2a2</code>): Pass 1 (one
+<code>WorkRef</code>, one <code>WorkValue</code>, the wire page) and Pass 2 (hub-ordered fields, the
+versioned <code>plan.apply</code> / <code>plan.changes</code>, <code>plan_git.rs</code> deleted).
+<strong>What waits:</strong> Pass 3 (only the Machine server talks to the hub) and Pass 4. The plan
+stops Pass 3 on an "upgrade decision". This page reads the tests and code; it ran none of them.</p>
 
-<p><strong>What holds.</strong> The direction is sound for this use and the plan follows it: the hub
-orders writes, only the Machine server talks to it, local work never waits on it, and
-<code>plan_git.rs</code> (1,973 lines) with <code>plan_stamps</code> and <code>plan_refs</code> goes.
-Stamps could have stayed and given retry safety for free, but stamps on the wire would make every
-later hub trust a client's clock; keeping them off the wire is the part worth locking. The findings
-below are about the plan building more than that direction needs, and three places where the first
-contact gets worse without the plan saying so.</p>
+<h2>Review targets</h2>
+
+<table>
+<thead><tr><th>#</th><th>Target</th><th>Met</th><th>What is there</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>WorkRef</code> is the one Work enum with four kinds; <code>MemoryOwner</code> gone; <code>WorkAncestry</code> public and the only walker</td>
+<td>yes, with a note</td>
+<td><code>WorkRef</code> has repository, wave, project, task. <code>MemoryOwner</code> survives only as the field name <code>memory_owner</code>. Memory reads through <code>WorkAncestry</code>. One older walk remains: <code>scope_defaults.rs:52-61</code> follows Wave parents to the repository for Machine defaults. The brief asks only that new features call the one walker. Note C.</td></tr>
+<tr><td>2</td><td><code>WorkValue</code> once, in <code>loopflow-model</code>; none of <code>PlanField</code>, <code>PlanMutation</code>, <code>hub_applied_changes</code>, a <code>value_json</code> copy, <code>RunReceipt</code>, <code>lf memory sync</code></td>
+<td>no, one item</td>
+<td>All gone except <code>lf memory sync</code>, still at <code>lf/commands/memory.rs:374</code> with help text that names the Git remote. It goes with Pass 3.</td></tr>
+<tr><td>3</td><td>Disjoint fields edited offline both survive; the same field ends in hub arrival order whatever the clocks say</td>
+<td>yes</td>
+<td><code>the_hub_keeps_disjoint_edits_and_acknowledges_only_the_value_sent</code>, <code>the_edit_reaching_the_hub_last_wins_on_both_machines</code>, <code>an_edit_made_after_seeing_another_beats_it_whatever_the_clock_says</code> in <code>sqlite/plan_carriers.rs</code>.</td></tr>
+<tr><td>4</td><td>Naming a hub on a Machine holding a differing copy leaves the hub's copy on both</td>
+<td>yes</td>
+<td>The first read lists every local record as possibly missing, imports the hub's page over them, and sends what is left. <code>a_stale_laptop_meeting_the_hub_for_the_first_time_takes_the_newer_value</code>.</td></tr>
+<tr><td>5</td><td>No CLI, hook or Graph path opens a hub connection</td>
+<td>no</td>
+<td>Not built. 30 call sites outside the carrier modules still exchange with the hub. This is the biggest mismatch, below.</td></tr>
+<tr><td>6</td><td><code>lf repo tracker</code> shows the hub's no-checkout error with the bind step; <code>docs/work.md</code> lists the bind as setup</td>
+<td>yes</td>
+<td>The error at <code>plan_hub.rs:337</code> now says which clone to run the bind in, which answers the wording question left by <code>write-docs</code>. <code>docs/work.md:380-389</code> has the setup step.</td></tr>
+<tr><td>7</td><td><code>docs/dev/wire.md</code> covers three planes, defines run receipts, names claims as the clock-ordered exception</td>
+<td>yes, thinly</td>
+<td>Receipts are one paragraph of "planned fields". Claims are ordered "by claim time", which does not say the time is the writer's clock. Note D.</td></tr>
+</tbody>
+</table>
 
 <h2>Do the concepts line up?</h2>
 
 <table>
-<thead><tr><th>What a person knows</th><th>What the plan builds</th><th>Match</th><th>What is wrong</th></tr></thead>
+<thead><tr><th>What a person knows</th><th>What the code has at HEAD</th><th>Match</th><th>What is wrong</th></tr></thead>
 <tbody>
-<tr><td>A piece of Work (the repository, a Wave, a Task)</td>
-<td><code>WorkId</code> (bare string) and <code>WorkRef</code> (<code>{kind,id}</code>) with a lossless conversion between them</td>
-<td>no</td>
-<td>One idea under two names. The plan also gives <code>WorkRef</code> the kinds repository, wave, task while today's <code>WorkRef</code> and Swift's <code>WorkReference</code> are wave, project, task, and the ancestry walk passes through a Project. Whether a Project is a Work is not said. Finding 2.</td></tr>
-<tr><td>A field of the plan (a title, a note's text)</td>
-<td>New <code>PlanField</code> in <code>loopflow-model</code>, beside the existing <code>WorkValue</code> in storage</td>
-<td>no</td>
-<td>One idea under two names: 34 typed fields, written twice, kept in step by hand. Finding 1.</td></tr>
-<tr><td>A change not yet sent (<code>2 unsent</code> in <code>lf repo tracker</code>)</td>
-<td><code>plan_local_writes(seq, repo, owner_table, owner_id, field, value_json)</code></td>
-<td>yes, with a trim</td>
-<td><code>value_json</code> is a second copy of a value the row already holds. Finding 1.</td></tr>
+<tr><td>A piece of Work: the repository, a Wave, a Project, a Task</td>
+<td><code>WorkRef</code>, <code>{"kind","id"}</code>, in memory JSON, work status and Swift's <code>WorkReference</code></td>
+<td>yes</td><td></td></tr>
 <tr><td>(nothing a person sees)</td>
-<td><code>hub_applied_changes</code>, one row per repository, Machine and record</td>
+<td><code>WorkId</code>, a bare string, with a strict parser and a round-trip test</td>
 <td>no</td>
-<td>A concept the code has and the person never meets, guarding a case this use is unlikely to hit. Finding 1.</td></tr>
-<tr><td>"Two edits end in the hub's order"</td>
-<td>Hub's <code>plan_changes.seq</code>; spokes write what the hub sends</td>
+<td>A second name for the same idea, with no caller outside its own test. Question 1.</td></tr>
+<tr><td>A field of the plan: a title, a note's text</td>
+<td><code>WorkValue</code>, once, used by local writes, tracker events and the wire</td>
 <td>yes</td><td></td></tr>
-<tr><td>Naming a hub (<code>lf machine hub mini</code>)</td>
-<td>Global <code>hub:</code> setting; server worker starts exchanging</td>
-<td>no</td>
-<td>The plan does not say what the first exchange does. Today "a new hub is sent all of it once", which is safe only because stamps decide. Finding 3.</td></tr>
-<tr><td>"These two clones are the same repository"</td>
-<td><code>RepositoryId</code>, matched by hand with <code>lf config repo --bind &lt;id&gt;</code></td>
-<td>no</td>
-<td>Git plan refs told clones this today. With them gone, a step that was a footnote for repositories without a remote becomes part of every setup. Finding 4.</td></tr>
-<tr><td>Sharing a plan with a teammate, no tracker</td>
-<td>Deleted with the Git refs</td>
-<td>no</td>
-<td>Shipped and documented in <code>docs/work.md</code>; the plan's reasoning names only "users with no always-on Machine". Question 1.</td></tr>
-<tr><td>"Sync now"</td>
-<td><code>lf task sync</code>, <code>lf memory sync</code>, <code>lf wave status --sync</code>, all calling the server's <code>plan.sync</code></td>
-<td>no</td>
-<td>Three doors to one action the server already takes within 50 ms of a save. Finding 5.</td></tr>
-<tr><td>A run's cost receipt</td>
-<td><code>RunReceipt</code>, <code>RunReceiptId</code> Rust types with no writer or reader</td>
-<td>no</td>
-<td>The brief asks for the definition on the wire page; the types are dead code until LOO-1198. Finding 6.</td></tr>
-<tr><td>A hub on a different <code>lf</code></td>
-<td><code>protocol_version</code> on <code>plan.apply</code> / <code>plan.changes</code>; error names the side to upgrade</td>
+<tr><td>A change the hub has not taken (<code>2 unsent</code>)</td>
+<td><code>plan_unsent(repo, owner_table, owner_id, field)</code>, no value copy</td>
 <td>yes</td>
-<td>The server <code>REVISION</code> bump is for the memory DTO change Desktop reads, a different fact.</td></tr>
-<tr><td>Hub status</td>
-<td><code>lf repo tracker</code>: <code>Hub mini.</code> / <code>Plan: this Machine.</code></td>
+<td>An empty <code>field</code> means "the whole record". Note A.</td></tr>
+<tr><td>"Two edits end in the hub's order"</td>
+<td>The hub's <code>plan_changes.seq</code>; a spoke keeps its unsent fields while importing</td>
 <td>yes</td><td></td></tr>
-<tr><td>Who holds a Task when two Machines claim it</td>
-<td>Ownership entries keep <code>order</code> from the writer's clock and <code>seen</code></td>
+<tr><td>"Only my Machine server talks to the hub; nothing I run waits on it"</td>
+<td><code>before_first_read</code>, <code>before_claim</code>, <code>look_first</code>, <code>send</code>, <code>read</code>, <code>poll_owned</code>, <code>after_command</code>, a cross-process file lock, three deadlines</td>
+<td>no</td>
+<td>An action with no single owner. Every listing, save, claim, Wave create and Graph poll dials the hub and waits up to 5 s. Finding 1.</td></tr>
+<tr><td>"Sync now"</td>
+<td><code>lf task sync</code>, <code>lf memory sync</code>, <code>lf wave sync</code>, each exchanging in its own process</td>
+<td>no</td>
+<td>Three doors, none of them the server. Finding 1, question 2.</td></tr>
+<tr><td>Naming a hub (<code>lf machine hub mini</code>)</td>
+<td>Global <code>hub:</code> setting; <code>plan_carriers.bootstrapped</code> marks the first read done</td>
+<td>yes</td><td></td></tr>
+<tr><td>"These two clones are the same repository"</td>
+<td><code>RepositoryId</code>, paired by hand with <code>lf config repo --bind</code>, documented as hub setup</td>
+<td>yes</td><td></td></tr>
+<tr><td>A hub on a different <code>lf</code></td>
+<td><code>protocol_version</code> on both operations, plus <code>server_revision &lt; 12</code> checked at connect</td>
 <td>yes, with a note</td>
-<td>The one place a wall clock still decides. Note A.</td></tr>
+<td>Two version facts guard one error. Note B.</td></tr>
+<tr><td>Upgrading a Machine that already syncs</td>
+<td>The plan's "Upgrade decision before server-only sync", which holds Pass 3</td>
+<td>no</td>
+<td>A question about a Machine nobody has. Finding 2.</td></tr>
+<tr><td>The plan used to travel by Git</td>
+<td><code>plan_git.rs</code> deleted; <code>plan_stamps</code>, <code>plan_refs</code> marked leaving</td>
+<td>yes, with leftovers</td>
+<td><code>plan_carriers.sent_seq</code> is written as 0 and never read, and <code>carrier='git'</code> rows stay. Finding 3.</td></tr>
+<tr><td>Who holds a Task when two Machines claim it</td>
+<td>Ownership entries ordered by the writer's clock and what it had seen</td>
+<td>yes</td><td>Named on the wire page as the exception.</td></tr>
+<tr><td>A run's cost receipt</td>
+<td>A paragraph in <code>docs/dev/wire.md</code>; no Rust type</td>
+<td>yes</td><td></td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: a second record model beside the one that exists</h2>
+<h2>Biggest mismatch: syncing has thirty owners, and the pass that gives it one is held on a case nobody has</h2>
 
-<p>The store already has the portable record. <code>WorkValue</code> is the typed field, tagged
-<code>field</code>/<code>value</code> on the wire, and <code>docs/dev/planning.md</code> says it
-"defines portable content". <code>StampedRecord</code> is a record's id and its fields, each with a stamp.</p>
+<p>The direction says only the Machine server syncs. At HEAD the hub ordering is in, and every
+command still carries its own exchange. The reason an exchange runs is a type, because each caller
+needs a different deadline:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/work/edit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/work/edit.rs:46-69</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>/// One field of a record, with when and where its value was written. The</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>/// newest stamp is the field&#39;s value on every Machine: `at` first, then the</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>/// Machine&#39;s id.</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>pub struct StampedValue {</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>    #[serde(flatten)]</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>    pub value: WorkValue,</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>    /// Milliseconds, never behind a stamp its writer had seen.</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    pub at: i64,</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    pub machine: String,</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td></td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>/// A Wave, Project, Task or comment as it travels between Machines: every</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>/// field it has, each with its stamp. A hub exchange and a plan ref carry</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>/// exactly this. A field this build does not know, from a Machine on another</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>/// build, is skipped and logged; the rest of the record still reads.</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>pub struct StampedRecord {</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>    /// `waves`, `projects`, `tasks` or `task_comments`.</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    pub table: String,</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>    pub id: String,</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    #[serde(deserialize_with = &quot;known_fields&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>    pub fields: Vec&lt;StampedValue&gt;,</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_hub.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_hub.rs:64-74</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>/// Why an exchange runs, which is how long it may take.</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>#[derive(Debug, Clone, Copy)]</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>pub(super) enum Why {</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    /// Someone asked for the plan: as long as the hub takes.</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>    Asked,</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>    /// A read nobody asked for, over by then.</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>    Read(Instant),</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>    /// After a save, over by then. A repository with nothing unsent that has</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>    /// read the hub before asks it nothing.</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    Save(Instant),</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>}</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/work/edit.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/work/edit.rs:132-142</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>work_values! {</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>    (WaveName, &quot;wave_name&quot;, String),</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    (WaveParent, &quot;wave_parent&quot;, Option&lt;String&gt;),</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>    // Captured only once a Wave is removed, so live Waves exchange as before.</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>    (WaveRetired, &quot;wave_retired&quot;, Option&lt;i64&gt;),</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    (MemoryOwner, &quot;memory_owner&quot;, loopflow_model::durable::MemoryOwner),</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>    // A note is its text; its first line reads as the heading.</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>    (MemoryText, &quot;memory_text&quot;, String),</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>    (MemoryRetiredAt, &quot;memory_retired_at&quot;, Option&lt;i64&gt;),</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>    (MemorySource, &quot;memory_source&quot;, String),</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>    (MemoryCreatedAt, &quot;memory_created_at&quot;, i64),</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_carriers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_carriers.rs:110-131</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>/// the carriers.</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>pub(super) const WAIT: Duration = Duration::from_secs(5);</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td></td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>/// Before this Machine claims `task`, which nobody owns as far as it has</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>/// seen: [`look_first`], so a claim already made elsewhere is read. Whichever</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>/// claim was first holds once they meet.</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>pub(crate) async fn before_claim(store: &amp;crate::store::Store, repo: &amp;Path, task: &amp;TaskId) {</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    if matches!(store.sqlite.task_owned(task), Ok(false)) {</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>        look_first(store, repo).await;</td></tr>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td></td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>/// Before this Machine makes something another may have made already (a</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>/// claim, a Wave of some name): one exchange by each carrier, so theirs is</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>/// read first. A carrier that fails or is stopped at [`WAIT`] leaves the</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>/// command to go ahead.</td></tr>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>pub(crate) async fn look_first(store: &amp;crate::store::Store, repo: &amp;Path) {</td></tr>
+<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>    let repo = repo.to_string_lossy();</td></tr>
+<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>    went_on(</td></tr>
+<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>        &amp;repo,</td></tr>
+<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>        sync_until(store, &amp;repo, Some(Instant::now() + WAIT)).await,</td></tr>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>    );</td></tr>
 </tbody></table></div></div>
 
-<p>The plan removes the stamps by replacing the whole model with six new wire types and two tables:</p>
-
-<div class="lf-codeblock" data-path="scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scratch/plan.md:47-48</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>- **Unsent local mutations (spoke):** New `plan_local_writes(seq, repo, owner_table, owner_id, field, value_json)` table (`UNIQUE(owner_table, owner_id, field)`), written only on local saves (`WriteOrigin::Local`) and never on hub imports. Bounded to at most one row per `(record, field)`.</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>- **Hub idempotency:** New `hub_applied_changes(repo, machine_id, owner_table, owner_id, last_client_seq)` table (`PRIMARY KEY(repo, machine_id, owner_table, owner_id) WITHOUT ROWID`) so retried `plan.apply` pages after a dropped reply never re-apply stale values or clobber later hub writes.</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scratch/plan.md:72</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>- **`loopflow-model`** (`rust/loopflow-model/src/durable.rs`, new `plan.rs`): `WorkId`, `WorkRef::Repository(RepositoryId)`, removal of `MemoryOwner`, `ProjectStatus` / `Disposition` / `CommentContent` moved from `loopflow-storage`, `PLAN_PROTOCOL_VERSION`, `PlanApplyRequest` / `PlanApplyResponse`, `PlanChangesRequest` / `PlanChangesResponse`, `PlanMutation`, `PlanRecord`, `PlanRecordKind`, `PlanField`, `NotTakenRecord`, `RunReceiptId`, `RunReceipt`.</td></tr>
-</tbody></table></div></div>
+<p>Callers today: <code>lf memory</code> (6), <code>lf wave</code> listings and status (5),
+<code>lf repo tracker</code> (2), <code>lf task sync</code> (2), claims (3), Wave create (1), the
+tracker save path (3), remote Task saves (1), the Graph's owned-work poll (1), Session moves (1),
+the server after each command (2), <code>lf wave sync</code> (2). Because they run in separate
+processes they share a file lock under <code>locks/plan-hub/</code>.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>As planned</strong></p>
+<p><strong>At HEAD</strong></p>
 <ul>
-<li><code>PlanField</code>: a second 34-variant enum mirroring <code>WorkValue</code>, which stays in storage for local writes and tracker events.</li>
-<li><code>PlanMutation</code>, <code>PlanRecord</code>, <code>PlanRecordKind</code>, <code>NotTakenRecord</code>.</li>
-<li><code>plan_local_writes</code> with a JSON copy of each unsent value and its own <code>seq</code>.</li>
-<li><code>hub_applied_changes</code>: on the hub, a row per repository × Machine × record, so a retried page is skipped.</li>
+<li>A listing on a Machine whose hub is down waits up to 5 s once, then every 60 s.</li>
+<li>A claim or <code>lf wave create</code> reads the hub first, up to 5 s.</li>
+<li><code>Why::{Asked, Read, Save}</code>, <code>WAIT</code>, <code>QUIET</code>, <code>TURNS</code>, <code>FIRST_READ_COOLDOWN_SECS</code>, the file lock.</li>
+<li><code>docs/work.md</code> already describes the server doing this, which it does not yet.</li>
 </ul>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed</strong></p>
+<p><strong>Pass 3 as planned (not built)</strong></p>
 <ul>
-<li>Move <code>WorkValue</code> (with <code>ProjectStatus</code>, <code>Disposition</code>, <code>CommentContent</code>) into <code>loopflow-model</code>. One enum; local writes, tracker events and the wire all use it.</li>
-<li>The wire record is <code>StampedRecord</code> without the stamps: <code>{kind, id, fields: [WorkValue]}</code>.</li>
-<li>One spoke table, the set of unsent fields: <code>(repo, record, field)</code>. The value is read from the row when the page is built; the hub's seq orders it.</li>
-<li>No hub-side table. A retried page writes the same values again; a write that changes nothing bumps nothing, as today.</li>
+<li>One worker in the server wakes on a local save, reads every 15 s, backs off per hub and per repository.</li>
+<li>Commands never open a hub connection. The three sync verbs ask the local server.</li>
+<li>All of <code>plan_carriers.rs</code> except <code>scope</code> goes, with <code>Why</code> and the file lock: one process, one worker, nothing to serialize against.</li>
+<li>A claim made while another Machine's claim is in flight is settled by first-wins ordering, as two offline claims are today.</li>
 </ul>
 
   </div>
 </div>
 
 
-<p><strong>Normal path.</strong> Laptop retitles a Task: the title field joins the unsent set, the
-server sends it, the hub writes it and bumps its seq, the laptop clears the field when the hub
-answers and later reads its own write back unchanged.</p>
+<p>Pass 3 is the right next slice and nothing in this review changes its shape. What holds it is this:</p>
 
-<p><strong>Likely failure: the laptop was offline.</strong> Title edited on the laptop, description
-edited on the mini. The laptop sends only <code>task_title</code>; the description survives. A field
-edited again while a page is in flight stays in the set (clear only if the row still holds the value
-sent). This is why the set is per field, and it is the part of the plan's design that must stay.</p>
+<div class="lf-codeblock" data-path="scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scratch/plan.md:149-166</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>## Upgrade decision before server-only sync</td></tr>
+<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td></td></tr>
+<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>The first versioned read currently uses the first-join rule for an already</td></tr>
+<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>configured hub. Replayed a pre-`work_memories.sql` store where the laptop had</td></tr>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>changed a shared Task title offline: its record was at sequence 2, with</td></tr>
+<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>sent and seen cursors at 1. After `work_memories.sql` and</td></tr>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>`work_plan_carrier.sql`, the title still read “offline edit”, but the cursors</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>were 0 and NULL, `bootstrapped` was 0, and `plan_unsent` was empty. If the hub</td></tr>
+<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>still has the old title, the first v1 import adopts it and clears the record’s</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>pending creation. The offline title never makes it to the hub.</td></tr>
+<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td></td></tr>
+<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>The previous carrier kept one sent cursor per record stream and one stamp per</td></tr>
+<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>field. The merged memory migration reset the cursors, and even the old</td></tr>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>cursor alone cannot identify which fields changed after its last successful</td></tr>
+<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>send. Decide how to bring existing spokes across with offline edits before</td></tr>
+<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>starting Pass 3. The first-join rule for a newly named hub is covered on fresh</td></tr>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>stores. Automatic sync would apply that same rule to existing spokes as soon</td></tr>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>as their servers start.</td></tr>
+</tbody></table></div></div>
 
-<p><strong>Counterexample kept:</strong> the hub commits a page and the reply is lost; before the
-retry, another Machine changes the same field; the retry puts the laptop's value back on top. Every
-Machine still ends on the hub's order: the laptop's edit simply arrived later than it first did.
-With one person and two Machines this needs a dropped reply and a same-field edit inside one retry
-window. <code>hub_applied_changes</code> prevents it at the cost of a hub table that grows with every
-record every Machine ever sent. Comments and created records are keyed by id, so repeating them is
-already harmless.</p>
+<p>The Machine in that replay is a spoke that named a hub on an older <code>lf</code> and edited a
+shared Task while the hub was away. Checked against what exists:</p>
+
+<ul>
+<li>The hub carrier and Git plan refs both arrived in <code>504e20b42e</code> (#1983, Nov 20). The
+latest release tag, <code>v0.16.0</code>, is Nov 15 and contains neither. No released
+<code>lf</code> has spoken to a hub or pushed a plan ref. Only Machines running builds from
+<code>main</code> have either.</li>
+<li>On this Machine, <code>lf machine hub</code> prints <code>No hub.</code> Its store holds 15
+<code>plan_carriers</code> rows, all <code>git</code>, none <code>hub</code>, with 10,022 stamps and
+4 plan refs. It syncs by Git refs today.</li>
+</ul>
+
+<p>So the spoke with a legacy hub cursor is not a Machine anyone has, and the plan's choice 1
+overstates what deleting Git refs removes: it is merged behavior, never released. The upgrade that
+does happen is this laptop and its always-on Machine moving from Git refs to a hub, once.</p>
+
+<p><strong>Normal path for that move.</strong> Both Machines exchange by Git refs on the old build
+and hold the same plan. Install on both, run <code>lf machine hub mini</code> on the laptop. The
+first read finds every record on both, the hub's copy stands, nothing is sent, and from then on
+only edits travel. The existing clones already share a <code>RepositoryId</code>, because the Git
+refs carried it; no bind is needed for them.</p>
+
+<p><strong>Likely failure.</strong> After installing, sync has stopped and
+<code>lf repo tracker</code> reads <code>Plan: this Machine.</code> Edits made on the laptop to
+records the always-on Machine also holds, between installing and naming the hub, are replaced by
+the hub's copy at the first read. New records made in that window are sent. The window is as long
+as it takes to run one command. Question 3.</p>
+
+<p><strong>Counterexample kept.</strong> <code>lf machine hub --clear</code> followed later by
+naming a hub again reopens the same window: unsent fields are recorded only while a hub has been
+read (<code>plan_carriers.rs:176-181</code>). A note, not a fix: nobody is likely to unname their
+only hub and keep editing.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. One field type, one unsent set, no hub idempotency table</span>
+    <span class="lf-decision-title">1. Build Pass 3 as planned; delete the callers, the deadlines and the lock with it</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>This work. Move <code>WorkValue</code> to <code>loopflow-model</code> instead of adding <code>PlanField</code>;
-make <code>plan_local_writes</code> a set of unsent fields without <code>value_json</code>; drop
-<code>hub_applied_changes</code> and the dropped-reply test that exists for it. Passed over: the plan's
-version, which is safer against one unlikely interleaving and costs a duplicated enum and a hub table.
-The wire shape (<code>field</code>/<code>value</code> pairs under a record id) is the same either way,
-so this does not change what gets locked.</p>
+<p>This work, and already in the plan. Two details the plan leaves open:</p>
+<ul>
+<li><strong><code>lf wave sync</code> without a tracker.</strong> Recommended: it asks the local
+server's <code>plan.sync</code>, the same call <code>lf task sync</code> makes. One owner in the
+code; neither verb teaches a person that it is the sync that does not sync. Passed over: dropping
+the hub from <code>lf wave sync</code>, which leaves a command that does nothing on a repository
+with no tracker. Question 2.</li>
+<li><strong><code>lf memory sync</code></strong> goes, as review target 2 says. It merged in #2069
+and is in no release.</li>
+</ul>
+<p>The hub error wording question from <code>write-docs</code> is settled by the text now at
+<code>plan_hub.rs:337</code>.</p>
 </div>
-  <div data-choice="f1" data-label="1. One field type, one unsent set, no hub idempotency table">
+  <div data-choice="f1" data-label="1. Build Pass 3 as planned; delete the callers, the deadlines and the lock with it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1050,50 +1113,27 @@ so this does not change what gets locked.</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Say what a Work is on the wire: one type, and whether a Project is one</span>
+    <span class="lf-decision-title">2. Drop the upgrade decision; the first-read rule already covers every Machine that exists</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>This work, and hard to change once Desktop and a hub decode it.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/durable.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-model/src/durable.rs:80-108</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>#[serde(tag = &quot;owner_kind&quot;, content = &quot;owner_id&quot;, rename_all = &quot;snake_case&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>pub enum MemoryOwner {</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    Repository,</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>    Wave(WaveId),</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>    Task(TaskId),</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td></td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>impl TaskId {</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>    /// Linear UUIDs are also the creation UUID used by locally authored Tasks.</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    pub fn from_issue(id: &amp;str) -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        let uuid = uuid::Uuid::parse_str(id).unwrap_or_else(|_| {</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>            uuid::Uuid::new_v5(</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>                &amp;uuid::Uuid::NAMESPACE_URL,</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>                format!(&quot;https://linear.app/issue/{id}&quot;).as_bytes(),</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>            )</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>        });</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>        Self(format!(&quot;task_{}&quot;, uuid.simple()))</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td></td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>#[serde(tag = &quot;kind&quot;, content = &quot;id&quot;, rename_all = &quot;snake_case&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>pub enum WorkRef {</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>    Wave(WaveId),</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>    Project(ProjectId),</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>    Task(TaskId),</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td></td></tr>
+<p>This work, as a deletion from the plan and one release-note line. No released <code>lf</code>
+has a hub cursor to bring across, and this Machine names no hub. The migration already resets any
+hub row so its next exchange is a first read:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migrations/work_plan_carrier.sql"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/migrations/work_plan_carrier.sql:28-32</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>-- Legacy hub cursors used a different protocol. Reconcile their local plan</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>-- against the hub once before sending again.</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>UPDATE plan_carriers SET seen_seq=NULL,not_taken=NULL,not_taken_reason=NULL</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>WHERE carrier=&#39;hub&#39;;</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>ALTER TABLE plan_carriers ADD COLUMN bootstrapped INTEGER NOT NULL DEFAULT 0;</td></tr>
 </tbody></table></div></div>
-<p>Recommended: add <code>Repository(RepositoryId)</code> to the existing <code>WorkRef</code> and keep
-<code>Project</code>, so memory ownership, work status and ancestry share one enum and Swift's
-<code>WorkReference</code> gains one case instead of trading one. Do not add <code>WorkId</code> now:
-nothing in the plan stores or sends a bare id, and "anything without a prefix is a Wave" is a parsing
-rule waiting to break. LOO-1199 collapses the kinds into one table; that is when a bare
-<code>WorkId</code> has a job. This departs from the brief, which names both types (question 2).</p>
+<p>Recommended: keep that, remove the section from <code>scratch/plan.md</code>, start Pass 3, and
+put the two steps in the release notes: let both Machines exchange on the old build, then name the
+hub right after installing. Passed over: carrying old stamps or cursors across, which keeps code
+this Task deletes alive for a Machine that does not exist. The plan's choice 1 and
+<code>scratch/questions.md</code> item 1 should say "merged, unreleased" where they say "shipped".</p>
 </div>
-  <div data-choice="f2" data-label="2. Say what a Work is on the wire: one type, and whether a Project is one">
+  <div data-choice="f2" data-label="2. Drop the upgrade decision; the first-read rule already covers every Machine that exists">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1103,152 +1143,89 @@ rule waiting to break. LOO-1199 collapses the kinds into one table; that is when
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Naming a hub: the first exchange is undefined</span>
+    <span class="lf-decision-title">3. Finish removing the Git carrier from plan_carriers</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>This work; every person meets it once per Machine, and so does every Machine that syncs by Git
-refs today. With stamps, sending the whole plan was safe. With arrival order, a laptop that sends
-everything puts its copy of every field on top of the hub's, stale ones included. Recommended rule:
-a Machine joining a hub reads first; for a record both hold, the hub's copy stands; the Machine
-sends the records the hub lacks, and from then on only what it changes. Passed over: one last merge
-by the old stamps, which keeps the code this Task deletes alive for a single use.</p>
-</div>
-  <div data-choice="f3" data-label="3. Naming a hub: the first exchange is undefined">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Every clone now needs a hand-copied repository id</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p>This work, as wording at least. Git plan refs carried the repository id, so clones of one remote
-recognised each other. After the deletion the only route is the one the hub's error already names:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_hub.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_hub.rs:261-268</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>fn checkout(store: &amp;SqliteStore, repository: &amp;RepositoryId) -&gt; Result&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>    store</td></tr>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>        .repository_path(repository)</td></tr>
-<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td>        .context(&quot;read the repository&#39;s checkout&quot;)?</td></tr>
-<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>        .ok_or_else(|| {</td></tr>
-<tr class="lf-code-row" data-line="266"><td class="lf-ln lf-ln-single">266</td><td>            anyhow!(&quot;the hub has no checkout of repository {repository}; clone it there and run `lf config repo --bind {repository}` in it, or when the hub already holds this plan, run `lf config repo --bind &lt;id&gt;` here with the id `lf config repo` prints in the hub&#39;s checkout&quot;)</td></tr>
-<tr class="lf-code-row" data-line="267"><td class="lf-ln lf-ln-single">267</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="268"><td class="lf-ln lf-ln-single">268</td><td>}</td></tr>
-</tbody></table></div></div>
-<p>The plan's demo quietly depends on it ("each holding a clone bound to the same
-<code>RepositoryId</code>"). At minimum <code>docs/work.md</code> moves the bind from the no-remote
-footnote into the hub setup, and <code>lf repo tracker</code> shows this error on the hub line.
-Whether the hub should match clones itself is question 3.</p>
-</div>
-  <div data-choice="f4" data-label="4. Every clone now needs a hand-copied repository id">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. One way to ask for a sync</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p>This work. The server sends within 50 ms of a save and reads every 15 s, so an explicit sync is
-for "I can't wait 15 seconds". <code>lf memory sync</code> came in with LOO-1145, which has not
-merged; drop it and let <code>lf task sync</code> stay the one command (it already carries memory
-through the hub on tracker-connected repositories). Nothing shipped is lost.</p>
-</div>
-  <div data-choice="f5" data-label="5. One way to ask for a sync">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Run receipts: on the wire page, not in Rust</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p>This work. Define the receipt in <code>docs/dev/wire.md</code> as the brief asks and leave
-<code>RunReceipt</code> / <code>RunReceiptId</code> for LOO-1198, which writes and reads them. Types
-with no caller cannot be tested and will be reshaped by their first user.</p>
-</div>
-  <div data-choice="f6" data-label="6. Run receipts: on the wire page, not in Rust">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<h3>Notes (speculative or small; not fixes)</h3>
+<p>This work; small. <code>plan_carriers</code> was "one row per repository and way its plan
+travels". With one way left:</p>
 <ul>
-<li><strong>A. Claims still order by the writer's clock.</strong> <code>next_order_in</code> keeps
-wall-clock milliseconds while the plan's outcome says "never wall-clock comparison". Two Machines
-claiming one Task offline still converge on one holder, and the entry format is shared with tracker
-comments, so this works; the wire page should say claims are the exception.</li>
-<li><strong>B. A 15-second read per repository, forever.</strong> #2051 made an idle server do no
-work. One connection per hub per tick covering every repository, and only repositories with open
-Work, keeps that true. A held connection that the hub pushes on would be live and is a later choice.</li>
-<li><strong>C. Wave name collisions get slightly likelier.</strong> <code>lf wave create</code> no
-longer reads the hub first, so a name taken elsewhere in the last 15 seconds collides and shows as
-"not taken". Same outcome as the offline case today.</li>
-<li><strong>D. Steps left outside the repository.</strong> <code>refs/loopflow/plan/*</code> on each
-remote and <code>refs/loopflow/plan-seen/*</code> in each clone stay behind after the deletion;
-the plan's "What goes" should name them. A Machine that synced by Git and names no hub reads
-<code>Plan: this Machine.</code> with no hint that sync stopped; the release notes should say it.</li>
+<li><code>sent_seq</code> is inserted as 0 (<code>sqlite/plan_carriers.rs:331</code>) and read
+nowhere. Mark it <code>-- leaving: plan_carriers.sent_seq LOO-1187</code>.</li>
+<li><code>carrier='git'</code> rows (15 on this Machine) are read by nothing. Say in the migration
+that they go with <code>plan_refs</code> at the contract step.</li>
+<li><code>SCHEMA.md</code> lists the table without either mark.</li>
+</ul>
+</div>
+  <div data-choice="f3" data-label="3. Finish removing the Git carrier from plan_carriers">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<h3>Notes (not fixes)</h3>
+<ul>
+<li><strong>A. The unsent count before the first read is the whole plan.</strong>
+<code>plan_unsent()</code> counts every record in <code>plan_changes</code> until
+<code>bootstrapped</code> is set, so <code>lf repo tracker</code> can read "9,000 unsent" for a
+moment and then send nothing. It lasts one exchange. The empty-<code>field</code> row meaning
+"whole record" is the same mechanism and reads fine once you know it; the migration comment says so.</li>
+<li><strong>B. Two version checks.</strong> <code>SshPlanCarrier::open</code> refuses a hub whose
+server revision is under 12, and each answer carries <code>protocol_version</code>. The first
+exists so a hub on a November <code>main</code> build gets "upgrade the hub" in place of an
+unknown-field error. It can go when <code>MIN_REVISION</code> passes 12; a hosted hub never needs it.</li>
+<li><strong>C. Machine defaults walk Wave parents themselves</strong>
+(<code>scope_defaults.rs:52-61</code>) and name their scope with <code>DefaultScope</code>, a
+Wave-or-repository pair shaped like <code>WorkRef</code>. The narrower type says something true (a
+Task or Project cannot hold a default), so it is not a duplicate name. The walk is a duplicate and
+folds into <code>WorkAncestry</code> when LOO-1199 gives Work one parent relation.</li>
+<li><strong>D. The wire page is thin in two places.</strong> Run receipts have no field table, and
+"claim time" should say it is the writing Machine's clock. Pass 4 reconciles docs.</li>
+<li><strong>E. The parent relation has four field names on the wire</strong>
+(<code>wave_parent</code>, <code>project_wave</code>, <code>task_project</code>,
+<code>task_parent</code>), each a bare id string. LOO-1199 makes them one. Because both ends must
+match versions exactly and both are yours, that is a version bump with an "upgrade" error, not a
+migration. It gets expensive only once a hosted hub exists, so LOO-1199 should land before LOO-1188.</li>
+<li><strong>F. The hub must hold a clone of every repository it carries</strong>, because the
+store keys plan rows by checkout path. Fine for an always-on Machine that runs the Tasks; a hosted
+hub cannot work this way. Outside this Task (storage collapse).</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Teammates without a tracker">
-<p><strong>1. Two people who share a plan through the Git remote alone lose that when this lands.</strong>
-Today a teammate's Wave or Task appears on your Machine through <code>git fetch</code>, with no Linear,
-Asana or hub (<code>docs/work.md</code>, shipped in #2053). After this, they would each see only
-their own plan unless both can SSH to one hub Machine, until the hosted hub (LOO-1188, parked)
-exists. Shipped behavior removed, and not undone cheaply once the refs code is gone. Recommended: a,
-as the brief leans.</p>
-<button data-value="a">a. Delete it; a shared SSH hub or a tracker is the answer for now</button>
-<button data-value="b">b. Keep Git refs only where no hub is named</button>
+<div data-choice="q1" data-label="1. A bare Work id nobody uses yet">
+<p><strong>1. Nothing you see changes either way.</strong> A Work appears as
+<code>{"kind":"wave","id":"…"}</code> everywhere. The brief also names a bare-string
+<code>WorkId</code>; as built it has a parser and a test and no caller, and its rule "no prefix
+means a Wave" is the kind that breaks when a fifth kind arrives. Recommended: a.</p>
+<button data-value="a">a. Remove it; the one Work table (LOO-1199) adds it when it has a job</button>
+<button data-value="b">b. Keep it as built, because the brief names it</button>
 </div>
 
-<div data-choice="q2" data-label="2. One name or two for a Work">
-<p><strong>2. In <code>lf memory list --json</code> and on the hub wire, a Work appears as
-<code>{"kind":"wave","id":"…"}</code>.</strong> The brief also asks for a bare <code>WorkId</code>
-string. Nothing a person sees uses the bare form yet. Recommended: a.</p>
-<button data-value="a">a. Ship the tagged form only; add the bare id with the one Work tree (LOO-1199)</button>
-<button data-value="b">b. Ship both now, as the brief says</button>
+<div data-choice="q2" data-label="2. lf wave sync with a hub and no tracker">
+<p><strong>2. You run <code>lf wave sync</code> in a repository that has a hub and no Linear or
+Asana.</strong> With a, it asks your Machine server to exchange with the hub now, exactly as
+<code>lf task sync</code> does. With b, it prints nothing and does nothing; only
+<code>lf task sync</code> reaches the hub. Recommended: a.</p>
+<button data-value="a">a. Both verbs exchange now</button>
+<button data-value="b">b. Only <code>lf task sync</code> does</button>
 </div>
 
-<div data-choice="q3" data-label="3. Matching clones across Machines">
-<p><strong>3. Setting up a hub for a repository.</strong> With a, you run <code>lf config repo</code>
-on one Machine, copy the id, and run <code>lf config repo --bind &lt;id&gt;</code> in the clone on the
-other, once per repository; until then <code>lf repo tracker</code> shows the hub's error telling you
-to. With b, the laptop sends its <code>origin</code> URL and a hub holding exactly one clone of that
-remote pairs them itself; it needs a rule for <code>git@</code> and <code>https://</code> spellings of
-one remote, and adds a field to the wire. Recommended: a for this Task, with the docs changed.</p>
-<button data-value="a">a. Keep the hand bind, documented as a setup step</button>
-<button data-value="b">b. The hub matches clones by remote</button>
-</div>
-
-<div data-choice="q4" data-label="4. First exchange with a new hub">
-<p><strong>4. You name <code>mini</code> as hub and both Machines already hold the plan, with a Task
-titled differently on each.</strong> With a, the laptop ends up with the mini's title. With b, the
-mini ends up with the laptop's, for every field of every record the laptop holds. Recommended: a.</p>
-<button data-value="a">a. The hub's copy stands; the joining Machine adds only what the hub lacks</button>
-<button data-value="b">b. The joining Machine's copy goes on top</button>
+<div data-choice="q3" data-label="3. Moving this laptop from Git refs to a hub">
+<p><strong>3. Your two Machines share 15 repositories' plans by Git refs today. Installing this
+stops that.</strong> If you retitle an existing Task on the laptop after installing and before
+running <code>lf machine hub mini</code>, the first exchange puts the always-on Machine's title
+back. With a, nothing is built: you let both Machines sync on the old build, install, and name the
+hub straight away. With b, the laptop remembers which fields you edit from the moment it is
+installed, hub or no hub, and sends them at the first exchange; this is new code that serves this
+one move and the rare case of unnaming a hub. Recommended: a.</p>
+<button data-value="a">a. Two release-note steps, no code</button>
+<button data-value="b">b. Record edits before a hub is named</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1187"},"directory":"/Users/jack/src/loopflow.loo-1187-one-work-identity","base":"3ebbbed75b7e7011106c76010d74dea24a5228f7","head":"e350763368","path":"scratch/concept-review.html","build_id":"9cef75482c6903ae","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1187"},"directory":"/Users/jack/src/loopflow.loo-1187-one-work-identity","base":"7a43c889632fba622e447158e5c052d52b5860b3","head":"4a0f63c2a2","path":"scratch/concept-review.html","build_id":"c8f5f76ea4036808","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

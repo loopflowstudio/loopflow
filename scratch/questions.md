@@ -75,3 +75,10 @@ Concept review of pass 6 (taken headless):
     in realign.
 20. Sender reads its own Task steer: seventh review recommending "File Task";
     left in plan.md Deferred findings for ship-review.
+
+Publish:
+
+21. The branch carries `lf wave` rename/add commits (product→apps,
+    intelligence→flow, infrastructure→runtime, foundations added). Kept them
+    in PR #2071 and named them in the body; dropping them would lose the
+    renames. Alternative: move them to their own PR.

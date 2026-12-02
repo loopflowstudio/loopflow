@@ -38,3 +38,4 @@
 - Open Memory panel on the mini, first note added after it opened: appears on the next automatic check while the panel stays open (review option 1a). Passed over 1b (reopen Memory or sync). Reversible; marked for ship-review.
 - Memory watches share a poll within each process. Separate CLI and server processes share the saved destination attempt and the transport lock. Closing the last watch stops its timer.
 - Hub change queued after Memory closes: the maintenance tick retries it when the hub's cursor lags (review option 1a). Passed over 1b (wait for Memory or sync). Reversible; marked for ship-review.
+- The hub had no publication timer. Use Git's exponential delay for automatic hub sends, with separate retry state so incoming checks can still run.

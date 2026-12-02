@@ -1,4 +1,4 @@
-at: 403ba8f4213bee232f9398d4c28da21923d8a9d6
+at: 1be76c90f84d4f24bff1974268d04184d408a4c9
 first:
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
@@ -9,7 +9,7 @@ first:
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
     why: Notes, issue links and carrier status
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Match retry, incoming status and delivery to one destination
+    why: Match status and find changes beyond each cursor
   - path: rust/loopflow-storage/src/work/ancestry.rs
     why: Resolve owners and their current Wave addresses
   - path: rust/loopflow-storage/src/sqlite/work_memories.rs
@@ -19,7 +19,11 @@ first:
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs
     why: Share poll demand and join incoming checks
   - path: rust/loopflow-execution/src/ops/plan_hub.rs
-    why: Share the hub window and settle incoming before publishing
+    why: Retry pending sends and settle incoming before publishing
+  - path: rust/loopflow-execution/src/ops/plan_carriers/backoff.rs
+    why: Share retry delays between independent carrier directions
+  - path: rust/loopflow/src/server/maintenance.rs
+    why: Retry the saved hub queue on the Machine clock
   - path: rust/loopflow-execution/src/ops/plan_git.rs
     why: Bound each automatic Git turn and reuse destination state
   - path: rust/loopflow/src/bin/lf.rs
@@ -42,6 +46,10 @@ first:
     why: Discover first notes and converge competing offline changes
   - path: rust/loopflow/src/server/service.rs
     why: Verify the next watch tick and bounded saves
+  - path: rust/loopflow/tests/machine_commands.rs
+    why: Deliver a retirement after the last watch closes
+  - path: rust/loopflow-storage/src/query_plans.rs
+    why: Verify indexed retry selection at 10,000 Tasks
   - path: rust/loopflow/tests/served_reads.rs
     why: Compare search and show through server and CLI
 hide:

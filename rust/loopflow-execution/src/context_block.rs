@@ -201,6 +201,11 @@ impl ContextDelivery {
         let mut documents = gather_documents(&GatherSpec {
             repo_root: self.repo.clone(),
             wave: self.wave.clone(),
+            task: self
+                .identity
+                .as_ref()
+                .and_then(|identity| identity.task.as_ref())
+                .map(|(id, _)| id.clone()),
             ..Default::default()
         })?;
         documents.retain(|doc| {
@@ -211,7 +216,7 @@ impl ContextDelivery {
                 .as_ref()
                 .is_some_and(|submitted| submitted.contains(&path))
         });
-        order_documents(&mut documents, wave, &|doc| {
+        order_documents(&mut documents, &|doc| {
             std::fs::metadata(self.repo.join(&doc.path))
                 .and_then(|metadata| metadata.modified())
                 .ok()
@@ -376,16 +381,14 @@ pub struct ContextBlock {
 /// The plan a step builds from, where kickoff and design write it.
 const PLAN: &str = "scratch/plan.md";
 
-/// The selected Wave's memory, then the plan, then scratch with the most
+/// Work memory, then the plan, then scratch with the most
 /// recently edited first: the files work is touching now, not the smallest.
 fn order_documents(
     documents: &mut [Document],
-    wave: Option<&str>,
     modified: &dyn Fn(&Document) -> Option<std::time::SystemTime>,
 ) {
-    let memory = wave.map(|wave| format!(".lf/wave/{wave}/MEMORY.md"));
     let priority = |doc: &Document| {
-        if memory.as_deref() == Some(doc.path.as_str()) {
+        if matches!(doc.source, DocumentSource::WorkMemory(_)) {
             0
         } else if doc.path == PLAN {
             1
@@ -431,6 +434,9 @@ fn render_block(
     prefix: &str,
 ) -> Result<ContextBlock, CoreError> {
     let mut files = Vec::new();
+    let (memories, documents): (Vec<_>, Vec<_>) = documents
+        .into_iter()
+        .partition(|doc| matches!(doc.source, DocumentSource::WorkMemory(_)));
     for doc in &documents {
         files.push(ContextFile {
             source: doc.path.clone(),
@@ -471,14 +477,23 @@ fn render_block(
         }
         _ => None,
     };
-    // Serialize the metadata once: the inline listing and overflow file describe
-    // exactly the same sources, including the scratch/Wave roots and saved skill.
-    let manifest = serde_json::to_string_pretty(&serde_json::json!({
+    // The manifest also carries the memory bodies that can exceed the hook budget.
+    let listing = serde_json::json!({
         "scratch": repo_root.join("scratch"),
         "wave": wave.map(|wave| repo_root.join(".lf/wave").join(wave)),
         "files": files,
-    }))
-    .expect("context manifest is JSON serializable");
+    });
+    let inline_listing = serde_json::to_string_pretty(&listing).expect("listing serializes");
+    let mut manifest = listing;
+    if !memories.is_empty() {
+        manifest["memory"] = serde_json::json!(memories
+            .iter()
+            .map(|doc| serde_json::json!({
+                "id": doc.path, "text": doc.content,
+            }))
+            .collect::<Vec<_>>());
+    }
+    let manifest = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
     let manifest_path = write_manifest(repo_root, &manifest)?;
     // A repository-relative pointer leaves room for context even with long roots.
     let pointer = manifest_path
@@ -511,9 +526,22 @@ fn render_block(
         &mut text,
         &format!(
             "\nComplete file listing (UTF-8 bytes):\n{}\n",
-            render_reference(&manifest)
+            render_reference(&inline_listing)
         ),
     );
+    let memory = memories
+        .iter()
+        .map(|doc| {
+            let source = serde_json::to_string(&doc.path).expect("memory id serializes");
+            format!("\n<lf:file source={source}>\n{}\n</lf:file>\n", doc.content)
+        })
+        .collect::<String>();
+    if !append_whole(&mut text, &render_reference(&memory)) {
+        append_whole(
+            &mut text,
+            "Read Work memory in the complete context listing.\n",
+        );
+    }
     let mut omitted = Vec::new();
     for doc in documents {
         let source = serde_json::to_string(&doc.path).expect("document path serializes");
@@ -680,7 +708,7 @@ mod tests {
         let repo = tempdir().unwrap();
         fs::create_dir_all(repo.path().join(".lf/wave/parent/child")).unwrap();
         fs::write(repo.path().join(".lf/wave/parent/GOAL.md"), "Ancestor goal").unwrap();
-        let memory = repo.path().join(".lf/wave/parent/child/MEMORY.md");
+        let memory = repo.path().join(".lf/wave/parent/child/NOTES.md");
         fs::write(&memory, "Initial memory").unwrap();
         let delivery = ContextDelivery::prepare(&crate::prompt::PromptComponents {
             repo_root: repo.path().display().to_string(),
@@ -701,7 +729,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|file| file["source"] == ".lf/wave/parent/child/MEMORY.md")
+            .find(|file| file["source"] == ".lf/wave/parent/child/NOTES.md")
             .unwrap();
         assert_eq!(
             Path::new(file["path"].as_str().unwrap()),
@@ -799,13 +827,13 @@ mod tests {
     fn context_block_prioritizes_selected_memory_then_the_plan_then_recent_scratch() {
         let mut docs = vec![
             document("scratch/b.md", "four", DocumentSource::Scratch),
-            document(".lf/wave/parent/MEMORY.md", "p", DocumentSource::Wave),
+            document(".lf/wave/parent/NOTES.md", "p", DocumentSource::Wave),
             document("scratch/a.md", "one", DocumentSource::Scratch),
             document("scratch/plan.md", "the plan", DocumentSource::Scratch),
             document(
-                ".lf/wave/parent/child/MEMORY.md",
+                "mem_selected",
                 "selected memory",
-                DocumentSource::Wave,
+                DocumentSource::WorkMemory(crate::trace::ContextScope::Wave),
             ),
         ];
         // The longer, later-edited note outranks the shorter, older one.
@@ -813,15 +841,15 @@ mod tests {
             let seconds = if doc.path == "scratch/b.md" { 20 } else { 10 };
             Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
         };
-        order_documents(&mut docs, Some("parent/child"), &edited);
+        order_documents(&mut docs, &edited);
         assert_eq!(
             docs.iter().map(|doc| doc.path.as_str()).collect::<Vec<_>>(),
             [
-                ".lf/wave/parent/child/MEMORY.md",
+                "mem_selected",
                 "scratch/plan.md",
                 "scratch/b.md",
                 "scratch/a.md",
-                ".lf/wave/parent/MEMORY.md",
+                ".lf/wave/parent/NOTES.md",
             ]
         );
     }

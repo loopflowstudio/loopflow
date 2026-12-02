@@ -733,7 +733,7 @@ mod tests {
                 format!("## Objective\n\n{name} objective\n"),
             )
             .unwrap();
-            std::fs::write(dir.join("MEMORY.md"), memory).unwrap();
+            std::fs::write(dir.join("NOTES.md"), memory).unwrap();
         }
         let release =
             crate::work::wave::ensure_wave_row(&store, repo.path(), "infrastructure/release")

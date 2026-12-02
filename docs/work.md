@@ -770,7 +770,7 @@ any unique prefix:
 
 ```bash
 lf memory show mem_4d8b                     # full text, owner, source, and timestamps
-lf memory search --task LOO-14 "idempotency" # search titles and bodies in scope
+lf memory search "idempotency"             # search titles and bodies across the repository
 lf memory edit mem_4d8b --title "Tax rounding" "Round each line item before summing taxes."
 lf memory promote mem_9a1c                  # Task -> Wave billing (keeps ID and original source)
 lf memory promote mem_9a1c --to-repository  # jump straight to an ancestor scope
@@ -793,10 +793,9 @@ Memory inherits up the chain:
 `lf memory list` shows both local and inherited active entries, each labelled
 with its owning Work (`--local` shows only the selected node). Every agent
 launched on a Task, Wave, or repository receives active memory along that same
-chain. When active memory outgrows the launch hook's 10,000-byte limit,
-Loopflow puts the complete index (`id`, owner, `title`, size, `updated_at`) and
-`lf memory show` / `lf memory search` commands in the overflow manifest so
-nothing is dropped or ranked ([Context budgets and assembly](config.md#context-budgets-and-assembly)).
+chain. The context manifest carries the complete entries when active memory
+outgrows the launch hook's 10,000-byte limit
+([Context budgets and assembly](config.md#context-budgets-and-assembly)).
 
 Completing a Task leaves its memory on that Task until you promote what lasts.
 `lf memory promote <id>` moves an entry one step up the chain (or directly to an
@@ -818,13 +817,10 @@ Across Machines, memory travels over `refs/loopflow/plan/<machine id>` on
 `origin` and any configured [hub](#seconds-not-a-minute-a-hub)—on **both**
 trackerless and Linear/Asana-connected repositories—without touching `main`,
 your working tree, or your tracker. On a Linear- or Asana-connected repository,
-only memory entries, Wave registrations and each Task's issue link travel on
-that Git ref (Tasks, Projects, and comments stay in the tracker; a connected
-repository with no memory writes no plan ref). A Wave keeps one ID across
-Machines. When two Machines registered the same Wave separately, its notes wait
-as a pending match, even if the name is now free, until someone confirms the
-pair once with `lf wave match <id> <wave>` or keeps it as its own Wave with
-`lf wave match <id> --distinct <name>`.
+the plan ref carries memory entries, Wave registrations and Task issue links.
+The tracker carries Projects, Tasks and comments. The Machine that creates a
+Wave publishes its ID and address, and the follower uses that same ID.
+Renaming the Wave keeps its memory attached.
 
 - **Immediate visibility and sync:** saves push in the background (up to five
   seconds on the CLI). On a fresh clone, the first `lf memory list` or
@@ -846,37 +842,6 @@ pair once with `lf wave match <id> <wave>` or keeps it as its own Wave with
   configured hub and enters descendant agents' prompts. Earlier revisions can
   remain in Git ref history and on peer Machines; retiring an entry stops future
   inclusion without erasing history. Never write secrets into memory.
-
-### Import existing `MEMORY.md` files
-
-Repositories with committed `.lf/wave/<name>/MEMORY.md` or root `MEMORY.md`
-files can preview and import them into SQLite per scope:
-
-```bash
-lf memory import --dry-run
-lf memory import
-```
-
-```text
-$ lf memory import --dry-run
-.lf/wave/billing/MEMORY.md    -> wave billing     (6 sections)
-MEMORY.md                     -> repository       (3 sections)
-.lf/wave/infra/release/MEMORY.md -> unresolved    (no registered Wave; file kept)
-```
-
-- **Before import:** for any scope not yet imported, `lf memory list`,
-  `lf memory search`, and agent launches read its `MEMORY.md` alongside SQLite
-  entries without duplicating already-imported sections.
-- **After import:** Loopflow records cutover for each imported scope and stops
-  reading that `MEMORY.md`. Deterministic IDs mean teammates running
-  `lf memory import` on the same committed file produce the same `mem_…`
-  entries with no duplicates. Once your team has upgraded, delete the old
-  `MEMORY.md` files in a normal PR.
-- **Later edits to `MEMORY.md`:** if a branch commits a change to a `MEMORY.md`
-  after cutover, `lf memory list` and `lf memory import --dry-run` flag it.
-  Running `lf memory import` again inserts only missing sections and never
-  overwrites entries you edited or retired in SQLite. Any file whose path
-  matches no registered Wave is reported and kept readable.
 
 ## Reference
 

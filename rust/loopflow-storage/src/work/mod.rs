@@ -1,5 +1,6 @@
 //! Saved Work records and their pure operations.
 
+pub(crate) mod ancestry;
 pub mod edit;
 pub mod project;
 pub mod selection;

@@ -105,7 +105,7 @@ pub fn attributed_context(
         let kind = if document.source == DocumentSource::Scratch {
             Kind::Scratch
         } else if document.source == DocumentSource::RepoMemory
-            || (document.source == DocumentSource::Wave && document.path.ends_with("/MEMORY.md"))
+            || matches!(document.source, DocumentSource::WorkMemory(_))
         {
             Kind::Memory
         } else if document.path.ends_with("AGENTS.md") || document.path.ends_with("CLAUDE.md") {
@@ -121,17 +121,18 @@ pub fn attributed_context(
         push(
             &content,
             kind,
-            if document.source == DocumentSource::Wave {
-                Scope::Wave
-            } else {
-                Scope::Repo
+            match document.source {
+                DocumentSource::Wave => Scope::Wave,
+                DocumentSource::WorkMemory(scope) => scope,
+                _ => Scope::Repo,
             },
             document.path.clone(),
-            Some(document.path.clone()),
-            if document.source == DocumentSource::Wave {
-                "wave"
-            } else {
-                "docs"
+            (!matches!(document.source, DocumentSource::WorkMemory(_)))
+                .then(|| document.path.clone()),
+            match document.source {
+                DocumentSource::Wave => "wave",
+                DocumentSource::WorkMemory(_) => "memory",
+                _ => "docs",
             },
         );
     }
@@ -317,7 +318,7 @@ mod tests {
                     source: DocumentSource::Scratch,
                 },
                 Document {
-                    path: ".lf/wave/product/MEMORY.md".into(),
+                    path: ".lf/wave/product/NOTES.md".into(),
                     content: "Earlier $design".into(),
                     source: DocumentSource::Wave,
                 },
@@ -346,9 +347,9 @@ mod tests {
     fn attributed_context_keeps_nested_message_and_repeated_channel_sources() {
         let components = PromptComponents {
             docs: vec![Document {
-                path: ".lf/wave/product/MEMORY.md".to_string(),
+                path: "mem_fixture".to_string(),
                 content: "MEMORY".to_string(),
-                source: DocumentSource::Wave,
+                source: DocumentSource::WorkMemory(ContextScope::Wave),
             }],
             message: Some("outer MEMORY remainder".to_string()),
             message_context: Some((ContextAssetKind::Goal, ContextScope::Step)),

@@ -70,6 +70,21 @@ impl ProjectId {
     }
 }
 
+prefixed_uuid_id!(
+    MemoryId,
+    "mem_",
+    DurableDataError,
+    DurableDataError::InvalidId
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "owner_kind", content = "owner_id", rename_all = "snake_case")]
+pub enum MemoryOwner {
+    Repository,
+    Wave(WaveId),
+    Task(TaskId),
+}
+
 impl TaskId {
     /// Linear UUIDs are also the creation UUID used by locally authored Tasks.
     pub fn from_issue(id: &str) -> Self {

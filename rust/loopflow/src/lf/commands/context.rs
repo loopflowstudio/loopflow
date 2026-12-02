@@ -24,6 +24,13 @@ struct ContextReport {
     wave: Option<String>,
     task: Option<String>,
     context: ContextBudgetReport,
+    memory: Vec<MemoryContext>,
+}
+
+#[derive(Debug, Serialize)]
+struct MemoryContext {
+    id: String,
+    text: String,
 }
 
 pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
@@ -70,6 +77,7 @@ pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
     let docs = gather_documents(&GatherSpec {
         repo_root: repo.clone(),
         wave: wave.clone(),
+        task: task.clone(),
         ..Default::default()
     })?;
     let report = ContextReport {
@@ -77,6 +85,19 @@ pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
         wave,
         task,
         context: measure_context(&docs, budgets),
+        memory: docs
+            .into_iter()
+            .filter(|doc| {
+                matches!(
+                    doc.source,
+                    loopflow_execution::prompt::DocumentSource::WorkMemory(_)
+                )
+            })
+            .map(|doc| MemoryContext {
+                id: doc.path,
+                text: doc.content,
+            })
+            .collect(),
     };
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);

@@ -379,14 +379,10 @@ What enters a launch:
 - Loopflow adds `LOOPFLOW.md` (the operating contract), `scratch/` Markdown,
   the active Wave's `GOAL.md` (plus ancestor Waves), and active
   [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
-  Waves → repository` in a refreshed block that survives compaction (any
-  unimported legacy `MEMORY.md` enters alongside SQLite entries until
-  `lf memory import` completes for that scope).
-- When all active memory entries fit inside the 10,000-byte hook limit after
-  `scratch/plan.md`, Loopflow inlines every entry. When they exceed that space,
-  Loopflow puts the complete index (`id`, owner, `title`, size, `updated_at`)
-  and `lf memory show <id>` / `lf memory search <query>` commands in the
-  overflow manifest so nothing is cut or ranked. `lf context` and
+  Waves → repository` in a refreshed block that survives compaction.
+- When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
+  The context manifest carries the complete entries for larger scopes.
+  `lf context` and
   `lf session usage --context` still count all assembled memory against
   `memory_tokens` and `memory_bytes`.
 - `--docs` / `context.docs` enter as complete UTF-8 bodies. `-c` appends the clipboard.

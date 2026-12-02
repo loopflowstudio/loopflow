@@ -117,6 +117,16 @@ impl SqliteStore {
     /// carries the removal. Rows, Projects, Tasks and Sessions stay readable;
     /// an already retired Wave keeps its original retirement.
     pub fn retire_waves(&self, waves: &[WaveId], reason: &str) -> StoreResult<()> {
+        self.retire_waves_into(waves, reason, None)
+    }
+
+    /// Retire a subtree and keep its surviving memory destination with each Wave.
+    pub fn retire_waves_into(
+        &self,
+        waves: &[WaveId],
+        reason: &str,
+        destination: Option<&WaveId>,
+    ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let at = crate::rows::now_unix();
@@ -133,7 +143,10 @@ impl SqliteStore {
                 &tx,
                 &crate::work::edit::WorkEdit::for_target(
                     wave.as_str(),
-                    &[Edit::WaveRetired(Some(at))],
+                    &[
+                        Edit::WaveRetired(Some(at)),
+                        Edit::WaveRetiredInto(destination.map(ToString::to_string)),
+                    ],
                 ),
             )?;
             tx.execute(

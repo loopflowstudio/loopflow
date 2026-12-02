@@ -511,7 +511,7 @@ fn terminal_context_refreshes_without_replacing_instructions_or_losing_failed_se
     repo.create_file("scratch/large.md", &large);
     repo.create_file("scratch/small.md", "CURRENT_SCRATCH");
     let harness = "claude";
-    repo.create_file(".lf/wave/fixture/MEMORY.md", "CURRENT_WAVE_MEMORY");
+    repo.create_file(".lf/wave/fixture/NOTES.md", "CURRENT_WAVE_MEMORY");
     let home = tempfile::tempdir().unwrap();
     let _server = loopflow_test_support::MachineServer::start(
         env!("CARGO_BIN_EXE_lf"),
@@ -662,7 +662,7 @@ exit 23
     assert!(first.contains("source=\"scratch/large.md\" excerpt=\"start\""));
     assert!(!first.contains(&large));
     repo.create_file("scratch/small.md", "FRESH_SCRATCH");
-    repo.create_file(".lf/wave/fixture/MEMORY.md", "FRESH_WAVE_MEMORY");
+    repo.create_file(".lf/wave/fixture/NOTES.md", "FRESH_WAVE_MEMORY");
     let compact = invoke("compact");
     assert!(compact.starts_with(&identity), "{compact}");
     assert!(compact.contains("FRESH_WAVE_MEMORY"));

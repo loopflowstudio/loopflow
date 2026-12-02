@@ -33,6 +33,7 @@ pub enum DocumentSource {
     Scratch,
     Wave,
     RepoMemory,
+    WorkMemory(crate::trace::ContextScope),
     Docs,
     Summary,
     Diff,
@@ -74,6 +75,7 @@ pub struct GatherSpec {
     pub include_files: bool,
     /// Wave name for .lf/wave/ scoping.
     pub wave: Option<String>,
+    pub task: Option<String>,
     /// Related repos resolved from the edge graph.
     pub related_repos: Vec<RelatedRepoContext>,
 }
@@ -120,6 +122,7 @@ impl GatherContextOpts {
             files: self.files.clone(),
             include_files: self.include_diff_files,
             wave: self.wave.clone(),
+            task: None,
             related_repos: self.related_repos.clone(),
         }
     }
@@ -299,7 +302,8 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
             DocumentSource::Docs
             | DocumentSource::Scratch
             | DocumentSource::Wave
-            | DocumentSource::RepoMemory => docs.push(doc),
+            | DocumentSource::RepoMemory
+            | DocumentSource::WorkMemory(_) => docs.push(doc),
             DocumentSource::Summary => summaries.push(doc),
             DocumentSource::Diff => diff_files.push(doc),
             DocumentSource::Skill | DocumentSource::Clipboard => {}
@@ -366,6 +370,14 @@ pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
         });
     }
     docs.extend(gather_wave_docs(&spec.repo_root, spec.wave.as_deref())?);
+    match crate::ops::memory::for_context(
+        &spec.repo_root,
+        spec.task.as_deref(),
+        spec.wave.as_deref(),
+    ) {
+        Ok(reading) => docs.extend(reading.entries.into_iter().map(memory_document)),
+        Err(error) => tracing::warn!(%error, "work memory could not be read for context"),
+    }
     if !spec.docs.is_empty() {
         let explicit_docs = gather_doc_targets(&spec.repo_root, &spec.docs, &spec.related_repos)?;
         if explicit_docs.len() > MAX_EXPLICIT_DOC_FILES {
@@ -388,6 +400,25 @@ pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
     }
 
     Ok(docs)
+}
+
+fn memory_document(entry: loopflow_storage::sqlite::work_memories::MemoryEntry) -> Document {
+    use crate::trace::ContextScope;
+    use loopflow_model::durable::MemoryOwner;
+    let (owner, scope) = match entry.owner {
+        MemoryOwner::Repository => ("repository".to_owned(), ContextScope::Repo),
+        MemoryOwner::Wave(id) => (format!("Wave {id}"), ContextScope::Wave),
+        MemoryOwner::Task(id) => (format!("Task {id}"), ContextScope::Task),
+    };
+    let title = entry.title.as_deref().unwrap_or("Memory");
+    Document {
+        path: entry.id.to_string(),
+        content: format!(
+            "{title} ({owner}, source {})\n\n{}",
+            entry.source, entry.body
+        ),
+        source: DocumentSource::WorkMemory(scope),
+    }
 }
 
 fn gather_scratch_docs(repo_root: &Path) -> Result<Vec<Document>, CoreError> {
@@ -507,6 +538,9 @@ fn gather_wave_docs(repo_root: &Path, wave: Option<&str>) -> Result<Vec<Document
                 .file_name()
                 .expect("document has a name")
                 .to_string_lossy();
+            if name == "MEMORY.md" {
+                continue;
+            }
             let content = std::fs::read_to_string(&path)?;
             docs.push(Document {
                 path: format!(".lf/wave/{prefix}/{name}"),
@@ -1555,9 +1589,9 @@ mod tests {
         let parent = repo.path().join(".lf/wave/tools");
         let child = parent.join("parser");
         std::fs::create_dir_all(&child).unwrap();
-        std::fs::write(parent.join("MEMORY.md"), "Inherited decision").unwrap();
+        std::fs::write(parent.join("NOTES.md"), "Inherited decision").unwrap();
         std::fs::write(child.join("GOAL.md"), "Parse tokens").unwrap();
-        std::fs::write(child.join("MEMORY.md"), "First decision").unwrap();
+        std::fs::write(child.join("NOTES.md"), "First decision").unwrap();
         std::fs::write(child.join("README.md"), "Additional context").unwrap();
         let first = gather_wave_docs(repo.path(), Some("tools/parser")).unwrap();
         assert_eq!(
@@ -1572,10 +1606,10 @@ mod tests {
                 "Additional context"
             ]
         );
-        std::fs::write(child.join("MEMORY.md"), "Edited decision λ").unwrap();
+        std::fs::write(child.join("NOTES.md"), "Edited decision λ").unwrap();
         let next = gather_wave_docs(repo.path(), Some("tools/parser")).unwrap();
         assert_eq!(next[2].content, "Edited decision λ");
-        std::fs::remove_file(child.join("MEMORY.md")).unwrap();
+        std::fs::remove_file(child.join("NOTES.md")).unwrap();
         let absent = gather_wave_docs(repo.path(), Some("tools/parser")).unwrap();
         assert_eq!(absent.len(), 3);
         assert!(!absent.iter().any(|doc| doc.content.contains("decision λ")));

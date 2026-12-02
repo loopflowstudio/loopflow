@@ -139,6 +139,11 @@ impl SqliteStore {
             "agent_sessions",
             "tracker_projects",
             "tracker_items",
+            "work_memories",
+            "task_issue_links",
+            "plan_changes",
+            "plan_carriers",
+            "plan_refs",
         ] {
             tx.execute(
                 &format!("UPDATE {table} SET repo=?2 WHERE repo=?1"),
@@ -358,7 +363,9 @@ impl SqliteStore {
              UNION
              SELECT DISTINCT w.repo FROM waves w
              WHERE w.retired_at IS NULL
-               AND EXISTS (SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1)",
+               AND EXISTS (SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1)
+             UNION SELECT r.repo FROM repository_plans r WHERE r.selected=1 AND EXISTS(
+                 SELECT 1 FROM work_memories m WHERE m.repo=r.repo AND m.retired_at IS NULL)",
         )?;
         let paths = query
             .query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?

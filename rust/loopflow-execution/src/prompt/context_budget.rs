@@ -170,7 +170,7 @@ pub fn measure_context(docs: &[Document], budgets: ContextBudgets) -> ContextBud
         .iter()
         .filter(|doc| {
             doc.source == DocumentSource::RepoMemory
-                || (doc.source == DocumentSource::Wave && doc.path.ends_with("/MEMORY.md"))
+                || matches!(doc.source, DocumentSource::WorkMemory(_))
         })
         .collect();
     let usage = (!memories.is_empty())

@@ -4,7 +4,8 @@
 //! save here changes, records which record changed last for carriers to send,
 //! and queues each value a local write changed for the tracker.
 use crate::work::edit::{
-    CommentContent, Disposition, StampedRecord, StampedValue, WorkEdit, WorkValue,
+    CommentContent, Disposition, MemoryText, StampedRecord, StampedValue, TaskIssueLink, WorkEdit,
+    WorkValue,
 };
 use crate::{StoreError, StoreResult};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -21,13 +22,29 @@ pub enum WriteOrigin {
     Import,
 }
 
-pub(crate) const WORK_TABLES: [&str; 4] = ["waves", "projects", "tasks", "task_comments"];
+pub(crate) const WORK_TABLES: [&str; 6] = [
+    "waves",
+    "projects",
+    "tasks",
+    "task_comments",
+    "task_issue_links",
+    "work_memories",
+];
 
 // SQL ownership is private to the writer. Callers address fields by their
 // typed variant and target, without another public object/kind model.
 pub(crate) fn table(value: &WorkValue) -> &'static str {
     match value {
-        WorkValue::WaveName(_) | WorkValue::WaveParent(_) | WorkValue::WaveRetired(_) => "waves",
+        WorkValue::WaveName(_)
+        | WorkValue::WaveParent(_)
+        | WorkValue::WaveRetired(_)
+        | WorkValue::WaveRetiredInto(_) => "waves",
+        WorkValue::TaskIssueLink(_) => "task_issue_links",
+        WorkValue::MemoryOwner(_)
+        | WorkValue::MemoryText(_)
+        | WorkValue::MemorySource(_)
+        | WorkValue::MemoryCreatedAt(_)
+        | WorkValue::MemoryRetiredAt(_) => "work_memories",
         WorkValue::ProjectWave(_)
         | WorkValue::ProjectLinearId(_)
         | WorkValue::ProjectSlug(_)
@@ -60,7 +77,10 @@ fn column(value: &WorkValue) -> &'static str {
     match value {
         WorkValue::WaveName(_) => "name",
         WorkValue::WaveParent(_) => "parent_wave_id",
-        WorkValue::WaveRetired(_) => "retired_at",
+        WorkValue::WaveRetired(_) | WorkValue::MemoryRetiredAt(_) => "retired_at",
+        WorkValue::WaveRetiredInto(_) => "retired_into",
+        WorkValue::MemorySource(_) => "source",
+        WorkValue::MemoryCreatedAt(_) => "created_at",
         WorkValue::ProjectWave(_) => "wave_id",
         WorkValue::ProjectLinearId(_) => "external_project_id",
         WorkValue::ProjectSlug(_) => "project_slug",
@@ -86,20 +106,27 @@ fn column(value: &WorkValue) -> &'static str {
         WorkValue::TaskTeam(_) => "planning_team_id",
         WorkValue::CommentTask(_) => "task_id",
         WorkValue::Disposition(_) => "disposition",
-        WorkValue::CommentContent(_) => "content",
+        WorkValue::CommentContent(_)
+        | WorkValue::MemoryOwner(_)
+        | WorkValue::MemoryText(_)
+        | WorkValue::TaskIssueLink(_) => unreachable!("compound fields"),
     }
 }
 
 pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<WorkValue>> {
     let values = match table {
-        "waves" => read_record(conn, "SELECT name,parent_wave_id,retired_at FROM waves WHERE id=?1", id, |row| {
+        "waves" => read_record(conn, "SELECT name,parent_wave_id,retired_at,retired_into FROM waves WHERE id=?1", id, |row| {
                     let retired: Option<i64> = row.get(2)?;
+                    let destination: Option<String> = row.get(3)?;
                     Ok([
                         WorkValue::WaveName(row.get(0)?),
                         WorkValue::WaveParent(row.get(1)?),
                     ]
                     .into_iter()
-                    .chain(retired.map(|at| WorkValue::WaveRetired(Some(at))))
+                    .chain(retired.into_iter().flat_map(|at| [
+                        WorkValue::WaveRetired(Some(at)),
+                        WorkValue::WaveRetiredInto(destination.clone()),
+                    ]))
                     .collect())
         }),
         "projects" => read_record(conn, "SELECT wave_id,external_project_id,project_slug,project_name,project_summary,description,status,planning_rank,planning_initiatives,planning_teams FROM projects WHERE id=?1", id, |row| {
@@ -151,6 +178,19 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                             created_at: row.get(3)?,
                         }),
                     ])
+        }),
+        "work_memories" => read_record(conn, "SELECT owner_kind,owner_id,title,body,source,created_at,retired_at FROM work_memories WHERE id=?1", id, |row| {
+            let owner = super::work_memories::decode_owner(row.get(0)?, row.get(1)?)?;
+            Ok(vec![
+                WorkValue::MemoryOwner(owner),
+                WorkValue::MemoryText(MemoryText { title: row.get(2)?, body: row.get(3)? }),
+                WorkValue::MemorySource(row.get(4)?),
+                WorkValue::MemoryCreatedAt(row.get(5)?),
+                WorkValue::MemoryRetiredAt(row.get(6)?),
+            ])
+        }),
+        "task_issue_links" => read_record(conn, "SELECT tracker,issue_id FROM task_issue_links WHERE id=?1", id, |row| {
+            Ok(vec![WorkValue::TaskIssueLink(TaskIssueLink { tracker: row.get(0)?, issue_id: row.get(1)? })])
         }),
         _ => Err(StoreError::InvalidData("unknown Work table".into())),
     }?;
@@ -215,7 +255,14 @@ fn write_record(
                     disposition.planning_completed_at.clone().into(),
                 );
             }
-            WorkValue::CommentContent(_) => {
+            WorkValue::MemoryOwner(owner) => {
+                let (kind, id) = super::work_memories::owner_columns(owner);
+                columns.insert("owner_kind".into(), kind.into());
+                columns.insert("owner_id".into(), id.into());
+            }
+            WorkValue::CommentContent(_)
+            | WorkValue::MemoryText(_)
+            | WorkValue::TaskIssueLink(_) => {
                 columns.extend(value.as_object().expect("typed fields").clone());
             }
             _ => {
@@ -264,7 +311,7 @@ fn write_record(
             for field in written {
                 stamp(conn, id, field, at, &machine)?;
             }
-            super::plan_carriers::changed(conn, table, id)?;
+            record_changed(conn, table, id)?;
         }
     }
     if origin == WriteOrigin::Local && queue {
@@ -382,8 +429,13 @@ pub(crate) fn apply(
     let local = local_machine(conn)?;
     let mut won = Vec::new();
     for record in records {
-        if !WORK_TABLES.contains(&record.table.as_str()) {
-            return Err(StoreError::InvalidData("unknown Work table".into()));
+        if !WORK_TABLES.contains(&record.table.as_str()) || record.fields.is_empty() {
+            return Err(StoreError::InvalidData("unknown Work record".into()));
+        }
+        if owner_belongs_elsewhere(conn, repo, record)? {
+            return Err(StoreError::InvalidData(
+                "Work belongs to another repository".into(),
+            ));
         }
         let mut held = None;
         for field in &record.fields {
@@ -424,9 +476,19 @@ pub(crate) fn apply(
         changed.insert((table(&edit.change), edit.target.as_str()));
     }
     for (table, id) in changed {
-        super::plan_carriers::changed(conn, table, id)?;
+        record_changed(conn, table, id)?;
     }
     Ok(edits)
+}
+
+fn record_changed(conn: &Connection, table: &str, id: &str) -> StoreResult<()> {
+    if table == "work_memories" {
+        conn.execute(
+            "UPDATE work_memories SET updated_at=MAX(created_at,(SELECT MAX(at)/1000 FROM plan_stamps WHERE owner_id=?1)) WHERE id=?1",
+            [id],
+        )?;
+    }
+    super::plan_carriers::changed(conn, table, id)
 }
 
 /// Registration is acquired by the application before the command transaction.
@@ -435,6 +497,17 @@ fn registered_repository_in(
     repo: &str,
 ) -> StoreResult<loopflow_model::durable::RepositoryId> {
     super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)
+}
+
+fn owner_belongs_elsewhere(
+    conn: &Connection,
+    repo: &str,
+    record: &StampedRecord,
+) -> StoreResult<bool> {
+    Ok(
+        super::plan_carriers::owner_repo(conn, &record.table, &record.id)?
+            .is_some_and(|held| held != repo),
+    )
 }
 
 pub(crate) fn ensure_record(
@@ -469,7 +542,12 @@ pub(crate) fn ensure_record(
             registered_repository_in(conn, repo)?;
             let name = last!(WaveName).ok_or_else(missing)?;
             let parent = last!(WaveParent).and_then(Option::as_deref);
-            conn.execute("INSERT INTO waves(id,name,repo,created_at,parent_wave_id) VALUES(?1,?2,?3,unixepoch(),?4)",params![id,name,repo,parent])?;
+            let retired = last!(WaveRetired).copied().flatten();
+            conn.execute(
+                "INSERT INTO waves(id,name,repo,created_at,parent_wave_id,retired_at)
+                          VALUES(?1,?2,?3,unixepoch(),?4,?5)",
+                params![id, name, repo, parent, retired],
+            )?;
         }
         "projects" => {
             let wave = last!(ProjectWave).ok_or_else(missing)?;
@@ -488,6 +566,24 @@ pub(crate) fn ensure_record(
             let task = last!(CommentTask).ok_or_else(missing)?;
             let content = last!(CommentContent).ok_or_else(missing)?;
             conn.execute("INSERT INTO task_comments(id,task_id,body,author,created_at) VALUES(?1,?2,?3,?4,?5)",params![id,task,content.body,serde_json::to_string(&content.author)?,content.created_at])?;
+        }
+        "work_memories" => {
+            let owner = last!(MemoryOwner).ok_or_else(missing)?;
+            let (kind, owner_id) = super::work_memories::owner_columns(owner);
+            let text = last!(MemoryText).ok_or_else(missing)?;
+            let source = last!(MemorySource).ok_or_else(missing)?;
+            let created_at = last!(MemoryCreatedAt).ok_or_else(missing)?;
+            let retired = last!(MemoryRetiredAt).copied().flatten();
+            conn.execute("INSERT INTO work_memories(id,repo,owner_kind,owner_id,title,body,source,created_at,updated_at,retired_at)
+                          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9)",
+                         params![id,repo,kind,owner_id,text.title,text.body,source,created_at,retired])?;
+        }
+        "task_issue_links" => {
+            let link = last!(TaskIssueLink).ok_or_else(missing)?;
+            conn.execute(
+                "INSERT INTO task_issue_links(id,repo,tracker,issue_id) VALUES(?1,?2,?3,?4)",
+                params![id, repo, link.tracker, link.issue_id],
+            )?;
         }
         _ => return Err(StoreError::InvalidData("unknown Work table".into())),
     }

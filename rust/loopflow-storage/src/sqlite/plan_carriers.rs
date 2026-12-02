@@ -1,9 +1,8 @@
-//! How the plan of a repository without Linear or Asana travels between
-//! Machines. Every Machine holds the whole plan and records which record
+//! How Work travels between Machines. Each Machine records which record
 //! changed last (`plan_changes`). A carrier (a hub, a Git remote) sends the
 //! stamped records past its cursor (`plan_carriers.sent_seq`) and hands
 //! arriving ones to the one import, where the newest stamp wins.
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -35,11 +34,35 @@ impl Carrier {
     }
 }
 
+/// Which records belong to Loopflow given the repository's planning authority.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CarrierScope {
+    Full,
+    LoopflowOnly,
+}
+
+impl CarrierScope {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::LoopflowOnly => "loopflow_only",
+        }
+    }
+
+    fn tables(self) -> &'static [&'static str] {
+        match self {
+            Self::Full => &planning_write::WORK_TABLES,
+            Self::LoopflowOnly => &["waves", "work_memories", "task_issue_links"],
+        }
+    }
+}
+
 /// Where one carrier stands for one repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanCarrier {
     /// The remote's name, or the hub's Machine id.
     pub peer: String,
+    pub scope: CarrierScope,
     /// How far into this Machine's `plan_changes` the carrier has taken.
     pub sent_seq: i64,
     /// Whether this Machine has read the peer: the hub's own change watermark
@@ -133,9 +156,11 @@ pub struct Unsent {
     pub first: Vec<(String, String)>,
 }
 
-fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResult<Option<String>> {
+pub(super) fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResult<Option<String>> {
     let sql = match table {
         "waves" => "SELECT repo FROM waves WHERE id=?1",
+        "work_memories" => "SELECT repo FROM work_memories WHERE id=?1",
+        "task_issue_links" => "SELECT repo FROM task_issue_links WHERE id=?1",
         "projects" => "SELECT w.repo FROM projects p JOIN waves w ON w.id=p.wave_id WHERE p.id=?1",
         "tasks" => "SELECT r.repo FROM tasks t JOIN repository_plans r ON r.id=t.repository_id WHERE t.id=?1",
         "task_comments" => "SELECT r.repo FROM task_comments c JOIN tasks t ON t.id=c.task_id
@@ -164,13 +189,17 @@ pub(crate) fn changed(conn: &Connection, table: &str, id: &str) -> StoreResult<(
 fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Option<PlanCarrier>> {
     Ok(conn
         .query_row(
-            "SELECT peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason
+            "SELECT peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope
              FROM plan_carriers
              WHERE repo=?1 AND carrier=?2",
             params![repo, carrier.as_str()],
             |row| {
                 Ok(PlanCarrier {
                     peer: row.get(0)?,
+                    scope: match row.get::<_, String>(7)?.as_str() {
+                        "loopflow_only" => CarrierScope::LoopflowOnly,
+                        _ => CarrierScope::Full,
+                    },
                     sent_seq: row.get(1)?,
                     seen_seq: row.get(2)?,
                     error: row.get(3)?,
@@ -187,10 +216,21 @@ fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Op
         .optional()?)
 }
 
-fn unsent_count(conn: &Connection, repo: &str, sent_seq: i64) -> StoreResult<usize> {
+fn unsent_count(
+    conn: &Connection,
+    repo: &str,
+    sent_seq: i64,
+    scope: CarrierScope,
+) -> StoreResult<usize> {
     Ok(conn
-        .prepare_cached("SELECT COUNT(*) FROM plan_changes WHERE repo=?1 AND seq>?2")?
-        .query_row(params![repo, sent_seq], |row| row.get::<_, i64>(0))? as usize)
+        .prepare_cached(
+            "SELECT COUNT(*) FROM plan_changes INDEXED BY plan_changes_scope WHERE repo=?1 AND seq>?2
+                         AND owner_table IN (SELECT value FROM json_each(?3))",
+        )?
+        .query_row(
+            params![repo, sent_seq, serde_json::to_string(scope.tables())?],
+            |row| row.get::<_, i64>(0),
+        )? as usize)
 }
 
 /// What a record cannot be written without: a comment's Task, a Task's
@@ -204,7 +244,8 @@ fn needs(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<(String, S
              UNION ALL SELECT 'tasks',p.id FROM tasks t JOIN tasks p ON p.id=t.parent_task_id
                  AND p.repository_id=t.repository_id WHERE t.id=?1"
         }
-        _ => "SELECT 'tasks',task_id FROM task_comments WHERE id=?1",
+        "task_comments" => "SELECT 'tasks',task_id FROM task_comments WHERE id=?1",
+        _ => return Ok(Vec::new()),
     };
     let mut query = conn.prepare_cached(sql)?;
     let mut needed = Vec::new();
@@ -220,11 +261,11 @@ fn needs(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<(String, S
 fn push_record(
     conn: &Connection,
     page: &mut Vec<StampedRecord>,
-    held: &mut BTreeSet<String>,
+    held: &mut BTreeSet<(String, String)>,
     table: &str,
     id: &str,
 ) -> StoreResult<usize> {
-    if !held.insert(id.to_owned()) {
+    if !held.insert((table.to_owned(), id.to_owned())) {
         return Ok(0);
     }
     let mut bytes = 0;
@@ -254,23 +295,42 @@ impl SqliteStore {
 
     /// Carry `repo`'s plan to `peer` from now on. A peer new to this
     /// repository is sent the whole plan and read from its start.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn select_carrier(
         &self,
         repo: &str,
         carrier: Carrier,
         peer: &str,
     ) -> StoreResult<PlanCarrier> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        if let Some(held) = carrier_in(&conn, repo, carrier)?.filter(|held| held.peer == peer) {
+        self.select_scoped_carrier(repo, carrier, peer, CarrierScope::Full)
+    }
+
+    pub fn select_scoped_carrier(
+        &self,
+        repo: &str,
+        carrier: Carrier,
+        peer: &str,
+        scope: CarrierScope,
+    ) -> StoreResult<PlanCarrier> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        if let Some(held) = carrier_in(&conn, repo, carrier)?
+            .filter(|held| held.peer == peer && held.scope == scope)
+        {
             return Ok(held);
         }
-        conn.execute(
-            "INSERT INTO plan_carriers(repo,carrier,peer,sent_seq) VALUES(?1,?2,?3,0)
-             ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,sent_seq=0,seen_seq=NULL,
-                error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL",
-            params![repo, carrier.as_str(), peer],
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO plan_carriers(repo,carrier,peer,sent_seq,scope) VALUES(?1,?2,?3,0,?4)
+             ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,
+                sent_seq=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL",
+            params![repo, carrier.as_str(), peer, scope.as_str()],
         )?;
-        carrier_in(&conn, repo, carrier)?.ok_or(StoreError::NotFound)
+        if carrier == Carrier::Git {
+            tx.execute("DELETE FROM plan_refs WHERE repo=?1", [repo])?;
+        }
+        let held = carrier_in(&tx, repo, carrier)?.ok_or(StoreError::NotFound)?;
+        tx.commit()?;
+        Ok(held)
     }
 
     /// Stop carrying every repository's plan by `carrier`. The plan stays.
@@ -287,18 +347,25 @@ impl SqliteStore {
     pub fn plan_unsent(&self, repo: &str, carrier: Carrier, limit: usize) -> StoreResult<Unsent> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let sent_seq = carrier_in(&snapshot, repo, carrier)?.map_or(0, |held| held.sent_seq);
+        let (sent_seq, scope) = carrier_in(&snapshot, repo, carrier)?
+            .map_or((0, CarrierScope::Full), |held| (held.sent_seq, held.scope));
         let mut query = snapshot.prepare_cached(
             "SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1 AND seq>?2
-             ORDER BY seq LIMIT ?3",
+             AND owner_table IN (SELECT value FROM json_each(?4)) ORDER BY seq LIMIT ?3",
         )?;
         let first = query
-            .query_map(params![repo, sent_seq, limit as i64], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?
+            .query_map(
+                params![
+                    repo,
+                    sent_seq,
+                    limit as i64,
+                    serde_json::to_string(scope.tables())?
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?
             .collect::<Result<_, _>>()?;
         Ok(Unsent {
-            count: unsent_count(&snapshot, repo, sent_seq)?,
+            count: unsent_count(&snapshot, repo, sent_seq, scope)?,
             first,
         })
     }
@@ -393,18 +460,30 @@ impl SqliteStore {
 
     /// The records of `repo` changed after `since`, in change order, each
     /// behind the records it needs, until about `budget` bytes.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn plan_records_since(
         &self,
         repo: &str,
         since: i64,
         budget: usize,
     ) -> StoreResult<PlanPage> {
+        self.scoped_plan_records_since(repo, since, budget, CarrierScope::Full)
+    }
+
+    pub fn scoped_plan_records_since(
+        &self,
+        repo: &str,
+        since: i64,
+        budget: usize,
+        scope: CarrierScope,
+    ) -> StoreResult<PlanPage> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let mut query = snapshot.prepare_cached(
-            "SELECT seq,owner_table,owner_id FROM plan_changes WHERE repo=?1 AND seq>?2 ORDER BY seq",
+            "SELECT seq,owner_table,owner_id FROM plan_changes WHERE repo=?1 AND seq>?2
+             AND owner_table IN (SELECT value FROM json_each(?3)) ORDER BY seq",
         )?;
-        let mut rows = query.query(params![repo, since])?;
+        let mut rows = query.query(params![repo, since, serde_json::to_string(scope.tables())?])?;
         let mut page = PlanPage {
             records: Vec::new(),
             seq: since,
@@ -433,6 +512,7 @@ impl SqliteStore {
     /// carrier in `from` keeps the watermark it held, so its next read brings
     /// them again, and its `not_taken` says so; a read that takes everything
     /// clears it.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn apply_plan_records(
         &self,
         repo: &str,
@@ -440,18 +520,47 @@ impl SqliteStore {
         from: Option<(Carrier, i64)>,
         names: &MachineNames,
     ) -> StoreResult<Vec<Skipped>> {
+        self.apply_scoped_plan_records(repo, records, from, names, CarrierScope::Full)
+    }
+
+    pub fn apply_scoped_plan_records(
+        &self,
+        repo: &str,
+        records: &[StampedRecord],
+        from: Option<(Carrier, i64)>,
+        names: &MachineNames,
+        scope: CarrierScope,
+    ) -> StoreResult<Vec<Skipped>> {
+        let eligible: Vec<_> = records
+            .iter()
+            .filter(|record| scope.tables().contains(&record.table.as_str()))
+            .cloned()
+            .collect();
+        let mut skipped = Vec::new();
+        for record in records {
+            if !planning_write::WORK_TABLES.contains(&record.table.as_str()) {
+                skipped.push(Skipped {
+                    id: record.id.clone(),
+                    reason: format!("unknown plan table {}", record.table),
+                });
+            }
+        }
+        let records = eligible.as_slice();
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let caught_up = match from {
             Some((carrier, _)) => {
                 let held = carrier_in(&tx, repo, carrier)?.ok_or(StoreError::NotFound)?;
-                unsent_count(&tx, repo, held.sent_seq)? == 0
+                unsent_count(&tx, repo, held.sent_seq, scope)? == 0
             }
             None => false,
         };
         let arriving = new_comments(&tx, records)?;
-        let (written, skipped) = apply_each(&mut tx, repo, records, names)?;
-        comments_arrived(&tx, &written, &arriving, names)?;
+        let (written, refused) = apply_each(&mut tx, repo, records, names)?;
+        skipped.extend(refused);
+        if scope == CarrierScope::Full {
+            comments_arrived(&tx, &written, &arriving, names)?;
+        }
         if let Some((carrier, seen_seq)) = from {
             if skipped.is_empty() {
                 tx.execute(
@@ -523,6 +632,29 @@ fn why_not_taken(
 /// name another Wave already holds, a comment whose Task is missing), take
 /// them a record at a time, parents first, skip and log what fails, so the
 /// rest of the plan still arrives. Apply a Wave with its incoming Project records.
+fn waves_before_children(records: &[StampedRecord]) -> Vec<&StampedRecord> {
+    let waves: BTreeMap<_, _> = records
+        .iter()
+        .filter(|record| record.table == "waves")
+        .map(|record| (record.id.as_str(), record))
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut ordered = Vec::new();
+    for wave in waves.values() {
+        let mut current = Some(*wave);
+        let mut ancestors = Vec::new();
+        while let Some(record) = current.filter(|record| seen.insert(record.id.as_str())) {
+            ancestors.push(record);
+            current = record.fields.iter().find_map(|field| match &field.value {
+                WorkValue::WaveParent(Some(parent)) => waves.get(parent.as_str()).copied(),
+                _ => None,
+            });
+        }
+        ordered.extend(ancestors.into_iter().rev());
+    }
+    ordered
+}
+
 fn apply_each(
     tx: &mut rusqlite::Transaction<'_>,
     repo: &str,
@@ -548,7 +680,15 @@ fn apply_each(
         .collect::<BTreeSet<_>>();
     let mut units = Vec::<Vec<StampedRecord>>::new();
     for table in planning_write::WORK_TABLES {
-        for record in records.iter().filter(|record| record.table == table) {
+        let ordered = if table == "waves" {
+            waves_before_children(records)
+        } else {
+            records
+                .iter()
+                .filter(|record| record.table == table)
+                .collect()
+        };
+        for record in ordered {
             match table {
                 "waves" => units.push(
                     std::iter::once(record)

@@ -697,9 +697,19 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     assert_eq!(wave["tasks"]["items"].as_array().unwrap().len(), 2);
     assert_eq!(wave["project"]["value"]["name"], "inbox");
     let goal = repo.path().join(".lf/wave/inbox/GOAL.md");
-    let memory = repo.path().join(".lf/wave/inbox/MEMORY.md");
     std::fs::write(&goal, "## Objective\n\nKeep private parser work local.\n").unwrap();
-    std::fs::write(&memory, "Retain the escaped quote.").unwrap();
+    let memory = lf(
+        repo.path(),
+        home.path(),
+        &[
+            "memory",
+            "add",
+            "--wave",
+            "inbox",
+            "Retain the escaped quote.",
+            "--json",
+        ],
+    );
     let context = lf(
         repo.path(),
         home.path(),
@@ -709,9 +719,9 @@ fn public_local_planning_survives_restart_with_generated_identity() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|entry| entry["source"] == ".lf/wave/inbox/MEMORY.md")
+        .find(|entry| entry["source"] == memory["id"])
         .unwrap();
-    assert_eq!(memory_usage["bytes"], 25);
+    assert!(memory_usage["bytes"].as_u64().unwrap() >= 25);
     let edited_wave = lf(
         repo.path(),
         home.path(),
@@ -811,7 +821,7 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     // Task creation committed the new Wave's files; only this test's own edits remain.
     assert_eq!(
         String::from_utf8_lossy(&changed.stdout),
-        ".lf/wave/inbox/GOAL.md\n.lf/wave/inbox/MEMORY.md\n"
+        ".lf/wave/inbox/GOAL.md\n"
     );
 }
 
@@ -1797,7 +1807,7 @@ fn wave_documents_and_graphs_follow_files() {
         std::fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
         let goal = format!("---\nid: {wave_id}\n---\n## Objective\n\nKeep parsing.\n");
         std::fs::write(root.join("GOAL.md"), &goal).unwrap();
-        std::fs::write(root.join("MEMORY.md"), "Inherited decisions.\n").unwrap();
+
         std::fs::write(
             root.join("parser/GOAL.md"),
             "## Objective\n\nPreserve tokens.\n",
@@ -1843,15 +1853,37 @@ fn wave_documents_and_graphs_follow_files() {
             home.path(),
             &["--wave", "tools/parser", "set", "graph", "finish"],
         );
-        std::fs::write(root.join("parser/MEMORY.md"), "Edited child memory λ.\n").unwrap();
+        let parent_note = lf(
+            repo.path(),
+            home.path(),
+            &[
+                "memory",
+                "add",
+                "--wave",
+                "tools",
+                "Inherited decisions.",
+                "--json",
+            ],
+        );
+        let child_note = lf(
+            repo.path(),
+            home.path(),
+            &[
+                "memory",
+                "add",
+                "--wave",
+                "tools/parser",
+                "Parser decision.",
+                "--json",
+            ],
+        );
         let context = lf(
             repo.path(),
             home.path(),
             &["context", "--wave", "tools/parser", "--json"],
         );
-        let text = context.to_string();
-        assert!(text.contains(".lf/wave/tools/MEMORY.md"), "{text}");
-        assert!(text.contains(".lf/wave/tools/parser/MEMORY.md"), "{text}");
+        assert_eq!(context["memory"][0]["id"], child_note["id"]);
+        assert_eq!(context["memory"][1]["id"], parent_note["id"]);
         assert_eq!(std::fs::read_to_string(root.join("GOAL.md")).unwrap(), goal);
         std::fs::rename(
             repo.path().join(".lf/wave"),
@@ -1864,9 +1896,8 @@ fn wave_documents_and_graphs_follow_files() {
             home.path(),
             &["context", "--wave", "tools/parser", "--json"],
         );
-        assert!(!absent
-            .to_string()
-            .contains(".lf/wave/tools/parser/MEMORY.md"));
+        assert_eq!(absent["memory"], context["memory"]);
+
         // A Wave keeps only the name; its definition follows the file.
         let missing = command(
             repo.path(),
@@ -2406,10 +2437,20 @@ fn wave_add_commits_on_main_and_checkout_edits_reach_status() {
     assert_eq!(listing.as_array().unwrap().len(), 1);
 
     let goal = checkout.join(".lf/wave/local/GOAL.md");
-    let memory = checkout.join(".lf/wave/local/MEMORY.md");
     std::fs::create_dir_all(goal.parent().unwrap()).unwrap();
     std::fs::write(&goal, "## Objective\n\nThe checkout objective.\n").unwrap();
-    std::fs::write(&memory, "A freshly edited decision.").unwrap();
+    let memory = lf(
+        &checkout,
+        home.path(),
+        &[
+            "memory",
+            "add",
+            "--wave",
+            "local",
+            "A freshly saved decision.",
+            "--json",
+        ],
+    );
     let status = lf(
         &checkout,
         home.path(),
@@ -2432,31 +2473,13 @@ fn wave_add_commits_on_main_and_checkout_edits_reach_status() {
         home.path(),
         &["context", "--wave", "local", "--json"],
     );
-    let usage = context["context"]["usage"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|entry| entry["source"] == ".lf/wave/local/MEMORY.md")
-        .unwrap();
-    assert_eq!(usage["bytes"], "A freshly edited decision.".len());
-    let removed = command(
-        &checkout,
+    assert_eq!(context["memory"][0]["id"], memory["id"]);
+    let main_context = lf(
+        repo.path(),
         home.path(),
-        &[
-            "wave",
-            "edit",
-            "local",
-            "--memory",
-            memory.to_str().unwrap(),
-        ],
-    )
-    .output()
-    .unwrap();
-    assert!(!removed.status.success());
-    assert_eq!(
-        std::fs::read_to_string(memory).unwrap(),
-        "A freshly edited decision."
+        &["context", "--wave", "local", "--json"],
     );
+    assert_eq!(context["memory"], main_context["memory"]);
 }
 
 #[test]
@@ -3144,4 +3167,144 @@ fn fresh_clone_task_detail_and_show_find_remote_task() {
     let pane = lf(&clone_b, home_c.path(), &["task", "show", id, "--json"]);
     assert_eq!(pane["task"]["id"], id);
     assert_eq!(pane["task"]["title"], "From A");
+}
+
+#[test]
+fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
+    let primary = TestRepo::new();
+    let lab = tempfile::tempdir().unwrap();
+    let follower = lab.path().join("follower");
+    let sibling = lab.path().join("sibling");
+    let primary_home = tempfile::tempdir().unwrap();
+    let follower_home = tempfile::tempdir().unwrap();
+    let git = |directory: &Path, arguments: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(directory)
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    git(
+        lab.path(),
+        &[
+            "clone",
+            primary.bare_path().to_str().unwrap(),
+            follower.to_str().unwrap(),
+        ],
+    );
+    primary.create_file(
+        ".lf/wave/flow/config.yaml",
+        "id: f0000000-0000-4000-8000-000000000001\n",
+    );
+    primary.create_file(
+        ".lf/wave/flow/parser/config.yaml",
+        "id: 10000000-0000-4000-8000-000000000001\n",
+    );
+    lf(
+        primary.path(),
+        primary_home.path(),
+        &["wave", "add", "flow/parser", "--json"],
+    );
+    let wave_id = "f0000000-0000-4000-8000-000000000001";
+    let head = git(primary.path(), &["rev-parse", "HEAD"]);
+    for clone in [primary.path(), &follower] {
+        std::fs::create_dir_all(clone.join(".lf")).unwrap();
+        std::fs::write(
+            clone.join(".lf/config.yaml"),
+            "tracker: {linear: {team: '50000000-0000-4000-8000-000000000001'}}\n",
+        )
+        .unwrap();
+    }
+    git(
+        primary.path(),
+        &["worktree", "add", "--detach", sibling.to_str().unwrap()],
+    );
+    let status = git(primary.path(), &["status", "--porcelain"]);
+    let saved = lf(
+        primary.path(),
+        primary_home.path(),
+        &[
+            "memory",
+            "add",
+            "--wave",
+            "flow",
+            "--title",
+            "Retain byte order",
+            "Keep all bytes in the follower.",
+            "--json",
+        ],
+    );
+    assert_eq!(git(primary.path(), &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(primary.path(), &["status", "--porcelain"]), status);
+    let sibling_notes = lf(
+        &sibling,
+        primary_home.path(),
+        &["memory", "list", "--wave", "flow", "--json"],
+    );
+    let notes = lf(
+        &follower,
+        follower_home.path(),
+        &["memory", "list", "--wave", "flow", "--json"],
+    );
+    assert_eq!(notes, sibling_notes);
+    assert_eq!(notes["unresolved"], 0);
+    assert_eq!(notes["entries"][0]["id"], saved["id"]);
+    assert_eq!(notes["entries"][0]["owner"]["owner_id"], wave_id);
+    assert_eq!(notes["entries"][0]["source"], "cli");
+
+    let child = lf(
+        &follower,
+        follower_home.path(),
+        &[
+            "task",
+            "create",
+            "--wave",
+            "flow/parser",
+            "--title",
+            "Follower child",
+            "--json",
+        ],
+    );
+    let id = child["task"]["id"].as_str().unwrap();
+    git(&follower, &["config", "user.name", "Fixture"]);
+    git(
+        &follower,
+        &["config", "user.email", "fixture@example.invalid"],
+    );
+    lf(&follower, follower_home.path(), &["checkout", id, "--json"]);
+    let context = lf(
+        &follower,
+        follower_home.path(),
+        &["context", "--task", id, "--json"],
+    );
+    assert_eq!(context["memory"][0]["id"], saved["id"]);
+    assert!(context["memory"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("source cli"));
+
+    let refs = git(
+        primary.bare_path(),
+        &["for-each-ref", "--format=%(refname)", "refs/loopflow/plan"],
+    );
+    assert!(!refs.trim().is_empty());
+    for reference in refs.lines() {
+        let files = git(
+            primary.bare_path(),
+            &["ls-tree", "-r", "--name-only", reference],
+        );
+        assert!(
+            files.lines().all(|path| path == "repository"
+                || path.starts_with("waves/")
+                || path.starts_with("memories/")
+                || path.starts_with("task-links/")),
+            "{files}"
+        );
+    }
 }

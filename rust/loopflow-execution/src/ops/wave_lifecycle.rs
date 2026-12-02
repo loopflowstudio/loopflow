@@ -490,7 +490,7 @@ pub fn remove(
     if subtree.iter().any(|wave| !wave.is_retired()) {
         store
             .sqlite
-            .retire_waves(&ids, "removed")
+            .retire_waves_into(&ids, "removed", operation.destination.as_ref())
             .map_err(lifecycle_error)?;
         crate::runtime::block_on(super::planning_sync::sync_after_save(
             &store, &repo_key, None,
@@ -532,12 +532,11 @@ fn uncommitted_edits(main: &Path, path: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Prepare removal on the private authored copy, folding into the parent first.
+/// Prepare removal on the private authored copy.
 fn remove_authored(main: &Path, slug: &str, parent: Option<&str>) -> OpsResult<()> {
     let directory = main.join(authored_path(slug));
     if let Some(parent) = parent {
         let parent_dir = main.join(authored_path(parent));
-        fold_memory(&directory, slug, &parent_dir.join("MEMORY.md"))?;
         fold_config(
             &directory.join("config.yaml"),
             &parent_dir.join("config.yaml"),
@@ -546,43 +545,6 @@ fn remove_authored(main: &Path, slug: &str, parent: Option<&str>) -> OpsResult<(
     }
     std::fs::remove_dir_all(&directory)
         .map_err(|error| lifecycle_error(format!("{}: {error}", directory.display())))
-}
-
-/// Append each removed Wave's curated memory (the Wave and its children) to the parent's.
-fn fold_memory(directory: &Path, slug: &str, parent_memory: &Path) -> OpsResult<()> {
-    let date = time::OffsetDateTime::now_utc().date();
-    let mut folded = String::new();
-    let memories = directories(directory, None)
-        .into_iter()
-        .map(|dir| dir.join("MEMORY.md"))
-        .filter(|memory| memory.is_file());
-    for memory in memories {
-        let relative = memory
-            .parent()
-            .and_then(|dir| dir.strip_prefix(directory).ok())
-            .map(|rest| rest.to_string_lossy().to_string())
-            .filter(|rest| !rest.is_empty());
-        let name = relative.map_or_else(|| slug.to_string(), |rest| format!("{slug}/{rest}"));
-        let body = std::fs::read_to_string(&memory).unwrap_or_default();
-        let body = body
-            .trim()
-            .strip_prefix(&format!("# {name} wave memory"))
-            .unwrap_or(body.trim())
-            .trim();
-        if !body.is_empty() {
-            folded.push_str(&format!("\n## From {name} (removed {date})\n\n{body}\n"));
-        }
-    }
-    if folded.is_empty() {
-        return Ok(());
-    }
-    let mut existing = std::fs::read_to_string(parent_memory).unwrap_or_default();
-    if !existing.is_empty() && !existing.ends_with('\n') {
-        existing.push('\n');
-    }
-    existing.push_str(&folded);
-    std::fs::write(parent_memory, existing)
-        .map_err(|error| lifecycle_error(format!("{}: {error}", parent_memory.display())))
 }
 
 /// `root` and every directory beneath it except `skip`'s subtree, sorted.
@@ -642,7 +604,7 @@ fn wave_documents(main: &Path, slug: &str) -> Vec<PathBuf> {
     let root = main.join(".lf/wave");
     directories(&root, Some(&root.join(slug)))
         .into_iter()
-        .flat_map(|dir| [dir.join("GOAL.md"), dir.join("MEMORY.md")])
+        .map(|dir| dir.join("GOAL.md"))
         .filter(|document| document.is_file())
         .collect()
 }
@@ -757,16 +719,17 @@ fn removal_summary(removal: &WaveRemoval) -> Vec<String> {
             n => format!("{n} Wave conversations stay in history."),
         });
     }
+    if removal.preview {
+        let destination = removal.destination.as_deref().unwrap_or("the repository");
+        lines.push(format!("Work memory follows {destination}."));
+    }
     if removal.has_files {
         let pending = matches!(removal.files, Some(AuthoredFiles::Uncommitted { .. }));
         lines.push(match &removal.destination {
-            Some(parent) if removal.preview => format!(
-                ".lf/wave/{name} folds its memory into {parent} and is deleted on the main checkout."
-            ),
-            None if removal.preview && removal.uncommitted.is_empty() => {
+            _ if removal.preview && removal.uncommitted.is_empty() => {
                 format!(".lf/wave/{name} is deleted on the main checkout; Git history keeps it.")
             }
-            None if removal.preview => format!(
+            _ if removal.preview => format!(
                 ".lf/wave/{name} is deleted on the main checkout; Git history keeps its committed files."
             ),
             _ if pending => format!("Authored changes for .lf/wave/{name} remain pending on the main checkout."),

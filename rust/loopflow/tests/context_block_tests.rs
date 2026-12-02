@@ -50,12 +50,12 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
     let repo_path = repo.path().canonicalize().unwrap();
     fs::create_dir_all(repo.path().join(".lf/wave/parent/child")).unwrap();
     fs::write(
-        repo.path().join(".lf/wave/parent/child/MEMORY.md"),
+        repo.path().join(".lf/wave/parent/child/NOTES.md"),
         "Current checkout memory",
     )
     .unwrap();
     fs::write(
-        repo.path().join(".lf/wave/parent/MEMORY.md"),
+        repo.path().join(".lf/wave/parent/NOTES.md"),
         "Inherited checkout direction",
     )
     .unwrap();
@@ -90,12 +90,12 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
     assert!(!start.contains("Saved active skill\n"));
 
     fs::write(
-        repo.path().join(".lf/wave/parent/MEMORY.md"),
+        repo.path().join(".lf/wave/parent/NOTES.md"),
         "Fresh inherited direction",
     )
     .unwrap();
     fs::write(
-        repo.path().join(".lf/wave/parent/child/MEMORY.md"),
+        repo.path().join(".lf/wave/parent/child/NOTES.md"),
         "Fresh child memory",
     )
     .unwrap();

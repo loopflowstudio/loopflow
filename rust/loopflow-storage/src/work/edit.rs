@@ -29,6 +29,10 @@ impl WorkEdit {
             "waves" | "task_comments" => loopflow_model::id::canonical_uuid(&edit.target),
             "projects" => loopflow_model::id::canonical_prefixed(&edit.target, "proj_"),
             "tasks" => loopflow_model::id::canonical_prefixed(&edit.target, "task_"),
+            "task_issue_links" => loopflow_model::id::canonical_prefixed(&edit.target, "task_"),
+            "work_memories" => loopflow_model::durable::MemoryId::parse(&edit.target)
+                .map_err(|error| StoreError::InvalidData(error.to_string()))?
+                .to_string(),
             _ => unreachable!("Work tables are exhaustive"),
         };
         edit.change.canonicalize()?;
@@ -103,6 +107,18 @@ pub struct CommentContent {
     pub created_at: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryText {
+    pub title: Option<String>,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskIssueLink {
+    pub tracker: String,
+    pub issue_id: String,
+}
+
 macro_rules! work_values {
     ($(($variant:ident, $field:literal, $value:ty)),* $(,)?) => {
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -131,6 +147,13 @@ work_values! {
     (WaveParent, "wave_parent", Option<String>),
     // Captured only once a Wave is removed, so live Waves exchange as before.
     (WaveRetired, "wave_retired", Option<i64>),
+    (WaveRetiredInto, "wave_retired_into", Option<String>),
+    (TaskIssueLink, "task_issue_link", TaskIssueLink),
+    (MemoryOwner, "memory_owner", loopflow_model::durable::MemoryOwner),
+    (MemoryText, "memory_text", MemoryText),
+    (MemoryRetiredAt, "memory_retired_at", Option<i64>),
+    (MemorySource, "memory_source", String),
+    (MemoryCreatedAt, "memory_created_at", i64),
     (ProjectWave, "project_wave", String),
     (ProjectLinearId, "project_linear_id", Option<String>),
     (ProjectSlug, "project_slug", Option<String>),
@@ -165,6 +188,7 @@ impl WorkValue {
         use loopflow_model::id::{canonical_prefixed, canonical_task_identifier, canonical_uuid};
         match self {
             Self::WaveParent(v)
+            | Self::WaveRetiredInto(v)
             | Self::ProjectLinearId(v)
             | Self::TaskLinearId(v)
             | Self::TaskAssignee(v)
@@ -198,6 +222,9 @@ impl WorkValue {
 
     pub fn validate(&self) -> StoreResult<()> {
         match self {
+            Self::MemoryText(text) if text.body.trim().is_empty() => {
+                return Err(StoreError::InvalidData("memory body is empty".into()))
+            }
             Self::Disposition(v) if !matches!(v.planning_completed, 0 | 1) => {
                 return Err(StoreError::InvalidData("invalid completion value".into()))
             }

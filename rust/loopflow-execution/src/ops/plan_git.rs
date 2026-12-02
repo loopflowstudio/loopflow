@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{anyhow, bail, Context, Result};
 
 use loopflow_model::durable::RepositoryId;
-use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken};
+use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken, PlanCarrier};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
 
@@ -324,8 +324,7 @@ fn exchange_unowned_at(
     let owned = super::plan_carriers::owned_repositories(store)?;
     for path in store.active_plan_repository_paths()? {
         let repo = path.to_string_lossy();
-        if owned.contains(repo.as_ref()) || !path.is_dir() || crate::ops::tracker::connected(&repo)
-        {
+        if owned.contains(repo.as_ref()) || !path.is_dir() {
             continue;
         }
         let _ = backoffs.run(store, &repo, now, || run_exchange(&repo));
@@ -345,8 +344,8 @@ pub fn exchange(store: &SqliteStore, repo: &str, until: Option<Instant>) -> Resu
     };
     // A clone that has saved nothing still reads the plan its remote carries.
     let repository = crate::repository::location::ensure_repository(store, repo)?;
-    turn(store, repo, &remote, &repository, until, |sent_seq| {
-        exchange_with(store, repo, &remote, &repository, sent_seq, until)
+    turn(store, repo, &remote, &repository, until, |held| {
+        exchange_with(store, repo, &remote, &repository, held, until)
     })
 }
 
@@ -385,8 +384,8 @@ pub(super) fn exchange_seen(
     until: Option<Instant>,
 ) -> Result<()> {
     let repository = crate::repository::location::ensure_repository(store, repo)?;
-    turn(store, repo, remote, &repository, until, |sent_seq| {
-        exchange_with_seen(store, repo, remote, &repository, sent_seq, seen, until)
+    turn(store, repo, remote, &repository, until, |held| {
+        exchange_with_seen(store, repo, remote, &repository, held, seen, until)
     })
 }
 
@@ -404,12 +403,9 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
     let Some(repository) = store.repository_id(repo)? else {
         return Ok(());
     };
-    turn(store, repo, &remote, &repository, Some(until), |sent_seq| {
-        let waiting = store
-            .plan_carrier(repo, Carrier::Git)?
-            .is_some_and(|held| held.not_taken.is_some());
-        if waiting {
-            return exchange_with(store, repo, &remote, &repository, sent_seq, Some(until))
+    turn(store, repo, &remote, &repository, Some(until), |held| {
+        if held.not_taken.is_some() {
+            return exchange_with(store, repo, &remote, &repository, held, Some(until))
                 .or_else(|error| error.downcast::<NotTaken>().map(drop));
         }
         let me = crate::store::machines::local_machine(store)?.id;
@@ -420,7 +416,7 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
             &remote,
             me.as_str(),
             &repository,
-            sent_seq,
+            held,
             mine.as_deref(),
             Some(until),
         )
@@ -435,11 +431,16 @@ fn turn(
     remote: &str,
     repository: &RepositoryId,
     until: Option<Instant>,
-    carry: impl FnOnce(i64) -> Result<()>,
+    carry: impl FnOnce(&PlanCarrier) -> Result<()>,
 ) -> Result<()> {
     let _turn = super::plan_carriers::lock(store, "plan-git", repository, until)?;
-    let sent_seq = store.select_carrier(repo, Carrier::Git, remote)?.sent_seq;
-    let result = carry(sent_seq);
+    let held = store.select_scoped_carrier(
+        repo,
+        Carrier::Git,
+        remote,
+        super::plan_carriers::scope(repo),
+    )?;
+    let result = carry(&held);
     if result.is_ok() {
         BACKOFFS.clear(repo);
     }
@@ -453,11 +454,11 @@ fn exchange_with(
     repo: &str,
     remote: &str,
     repository: &RepositoryId,
-    sent_seq: i64,
+    held: &PlanCarrier,
     until: Option<Instant>,
 ) -> Result<()> {
     let seen = fetch_seen(Path::new(repo), remote, until)?;
-    exchange_with_seen(store, repo, remote, repository, sent_seq, &seen, until)
+    exchange_with_seen(store, repo, remote, repository, held, &seen, until)
 }
 
 fn exchange_with_seen(
@@ -465,7 +466,7 @@ fn exchange_with_seen(
     repo: &str,
     remote: &str,
     repository: &RepositoryId,
-    sent_seq: i64,
+    held: &PlanCarrier,
     seen: &HashMap<String, String>,
     until: Option<Instant>,
 ) -> Result<()> {
@@ -488,7 +489,8 @@ fn exchange_with_seen(
                 .filter(|base| commit_exists(path, base, until))
                 .or(mine);
             let (records, theirs) = changed_records(path, base.map(String::as_str), tip, until)?;
-            let skipped = store.apply_plan_records(repo, &records, None, &names)?;
+            let skipped =
+                store.apply_scoped_plan_records(repo, &records, None, &names, held.scope)?;
             // A ref with anything not taken is read from the same place again.
             if skipped.is_empty() {
                 store.record_plan_ref(repo, machine, tip)?;
@@ -521,7 +523,7 @@ fn exchange_with_seen(
         remote,
         me.as_str(),
         repository,
-        sent_seq,
+        held,
         mine.map(String::as_str),
         until,
     )?;
@@ -690,6 +692,8 @@ fn record_path(record: &StampedRecord) -> Option<String> {
         "projects" => format!("projects/{id}.json"),
         "tasks" => format!("tasks/{shard}/{id}.json"),
         "task_comments" => format!("comments/{shard}/{id}.json"),
+        "work_memories" => format!("memories/{shard}/{id}.json"),
+        "task_issue_links" => format!("task-links/{shard}/{id}.json"),
         _ => return None,
     })
 }
@@ -736,15 +740,15 @@ fn publish(
     remote: &str,
     me: &str,
     repository: &RepositoryId,
-    sent_seq: i64,
+    held: &PlanCarrier,
     mine: Option<&str>,
     until: Option<Instant>,
 ) -> Result<()> {
     let key = repo.to_string_lossy();
-    let mut since = if mine.is_some() { sent_seq } else { 0 };
+    let mut since = if mine.is_some() { held.sent_seq } else { 0 };
     let mut files = Vec::new();
     loop {
-        let page = store.plan_records_since(&key, since, PAGE)?;
+        let page = store.scoped_plan_records_since(&key, since, PAGE, held.scope)?;
         for record in &page.records {
             let Some(path) = record_path(record) else {
                 tracing::warn!(id = %record.id, "a record whose id cannot name a file stays out of the plan ref");
@@ -757,7 +761,10 @@ fn publish(
             break;
         }
     }
-    if files.is_empty() && mine.is_none_or(|tip| tip_names_repository(repo, tip, repository, until))
+    if files.is_empty()
+        && (mine.is_none()
+            || (held.sent_seq != 0
+                && mine.is_some_and(|tip| tip_names_repository(repo, tip, repository, until))))
     {
         store.plan_sent(&key, Carrier::Git, since)?;
         return Ok(());
@@ -770,6 +777,9 @@ fn publish(
     .into_bytes();
     if let Some(mine) = mine {
         stream.extend_from_slice(format!("from {mine}\n").as_bytes());
+    }
+    if held.sent_seq == 0 {
+        stream.extend_from_slice(b"deleteall\n");
     }
     file(&mut stream, REPOSITORY, repository.as_str().as_bytes());
     stream.extend_from_slice(&files);

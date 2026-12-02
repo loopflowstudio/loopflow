@@ -47,3 +47,4 @@
 - Git plan reads and writes use `origin`'s fetch URL; a separate push URL is not used for plan refs.
 - Plan transport uses Git's direct-URL settings for the resolved endpoint. The checkout's fetch and push URLs resolved to the same address during pass 17.
 - Sharing address removed while a save waits on the transport lock: the note stays here until sharing resumes (pass 17 review option 1a). Passed over 1b (finish at the old address), which publishes irreversibly to a destination Memory already shows as stopped. Reversible in code; marked for ship-review.
+- A Session releases a skipped turn when the sharing destination changes under it. The hook reads the current destination's saved status, and the next exchange checks the new destination.

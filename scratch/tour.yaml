@@ -1,4 +1,4 @@
-at: 24bc20dc77ba93654fe4da1850bd69da73d61b02
+at: bf2729c6318aacc1ffdb33b186c37148059b7834
 first:
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
@@ -19,9 +19,11 @@ first:
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs
     why: Relay from hub to Git and join incoming checks
   - path: rust/loopflow-execution/src/ops/plan_git.rs
-    why: Pin both directions to origin's effective fetch URL
+    why: Recheck origin under lock and pin the exchange URL
   - path: rust/loopflow-execution/src/ops/plan_hub.rs
-    why: Recheck saved publication eligibility under the hub lock
+    why: Recheck the Machine and publication eligibility under lock
+  - path: rust/loopflow-execution/src/observe.rs
+    why: Read current settings outside the saved reading
   - path: rust/loopflow-execution/src/ops/plan_carriers/backoff.rs
     why: Compute retry windows from saved carrier outcomes
   - path: rust/loopflow/src/server/maintenance.rs
@@ -39,7 +41,7 @@ first:
   - path: rust/loopflow-execution/src/session_record.rs
     why: Retain emitted hook bytes and entry provenance
   - path: rust/loopflow/tests/context_block_tests.rs
-    why: Replay split URLs, mirror isolation and retirement delivery
+    why: Replay origin removal during a save and subsequent sync
   - path: rust/loopflow/tests/context_launch_tests.rs
     why: Replay shared fetches, refused pushes and explicit sync
   - path: rust/loopflow/tests/work/local_planning.rs

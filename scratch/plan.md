@@ -34,22 +34,12 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 17 `24bc20dc77` pins Git plan reads and writes to `origin`'s effective fetch URL and shares the saved hub publication schedule across processes.
 
-## Pass 18: the locked exchange rechecks its destination
-
-Pass 17 concept review (`scratch/concept-review.html`, finding 1): a save resolved `origin`, waited on the Git transport lock, and pushed its note to the old ref after `origin` was removed. The remaining mirror stayed empty until it became `origin` and synced. Cause: `plan_git::turn` rechecks the destination after the lock only when `automatic_at` is set; `send` and explicit `exchange` pass none. `plan_hub::exchange_with` rechecks only inside the `pending` branch.
-
-Recommended 1a, marked for ship-review: a waiting send that finds its destination removed or changed leaves the note and its plan sequence in SQLite. Passed over 1b (let waiting sends finish at the old address): publication there can't be recalled, and Memory already reports that Git sharing stopped.
-
-- Git: in `turn`, after taking the lock, re-resolve `destination` and compare `state` for every trigger (save, sync, launch, poll, `exchange_seen`). On mismatch, run nothing and record nothing on the old carrier row. A launch's `IncomingCheck` must still settle or report pending so the Session doesn't wait out its five seconds.
-- Hub: move the destination comparison out of the `pending` condition so every locked hub turn rechecks; keep the due check where it is.
-- An admitted turn keeps its pinned URL so its reads and acknowledgement refer to one copy. A transfer already running finishes.
-- `lf memory sync` after a destination change while queued: the next call resolves the current destination and sends under its own cursor; the skipped turn returns without error.
-- Test the replay: hold `plan-git`, start a save, remove `origin`, release; the old ref keeps only the first note, the note lists locally, and after setting the mirror as `origin` and syncing a fresh clone reads both. Same shape for a hub replaced while a save waits.
-- Docs: `docs/work.md` and `docs/dev/planning.md` say a queued send follows the current destination.
+- Pass 18 `bf2729c631` rechecks Git and hub destinations and scope under every transport lock, leaves skipped records queued in SQLite, and releases a waiting Session to read current status.
 
 ## Ship review
 
 - Review keeping a waiting note here when its destination is removed (pass 17 concept review, option 1a).
+- The pass 18 CLI replay held the Git lock, removed `origin` after the save resolved it, then released the lock. The old ref and cursor held steady, the note was readable locally, and a fresh clone read both notes after explicit sync to the mirror promoted to `origin`. A second Git test changed the URL after the fresh-store fetch and confirmed the old records stayed out of the store. The hub replay held its lock through replacement, then delivered both notes on sync to the replacement store. All 43 focused Rust checks, formatting and architecture validation passed. An explicit Git exchange now makes one extra local URL lookup under the lock.
 - Pass 17's private clones delivered through the fetch endpoint with split URLs and Git rewrites. Removing `origin` left the code mirror empty. A fresh clone read the retirement after the URL changed. A fresh CLI received from the hub during the saved send delay, and a fresh server delivered the retirement on its next tick (62 seconds total). The checkout's own fetch and push URLs resolved to the same address. All 49 focused Rust checks and architecture validation passed with the shallow checkout's first-parent migration order.
 
 - Review pausing Git sharing when `origin` is removed (pass 16 concept review, option 1a).

@@ -52,3 +52,11 @@ Concept review of pass 3 (taken headless):
     only the person's step.
 14. Sender reads its own Task steer: still recommended "File Task"; left in
     plan.md Deferred findings for ship-review.
+
+Concept review of pass 4 (taken headless):
+
+15. Live non-Graph worker (batch) on a Task with a Graph row: took (a) drop
+    the next-step clause whenever any live headless member exists (pass 5).
+    Alternative: only a Graph step suppresses it.
+16. Sender reads its own Task steer: fifth review recommending "File Task";
+    left in plan.md Deferred findings for ship-review.

@@ -190,8 +190,22 @@ Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
 3. Done (90fc1a5ce9): copy rule stated once (`shared_source!`,
    `read_by_kind!` in `steers.rs`, used by `scopes()` and `next_graph`);
    `unread` → `next_reader`. No assertion changed.
-4. Done (this commit): only a live worker step suppresses the next-step
+4. Done (21c68ff682): only a live worker step suppresses the next-step
    clause; test `an_interactive_running_step_still_names_the_graphs_next_step`.
+5. Next: the suppression asks kind, not role (pass-4 concept review finding
+   1). A live headless member that is not a Graph step (`lf -b implement
+   --task`, ci-fix, sync-conflicts batches: 1,861 such Task Sessions in 14
+   days beside 6,738 Graph steps) reads the steer, `read_by_kind!("0")` then
+   holds, and the next step starts past it; the receipt still says "the code
+   Graph's next step reads it when LOO-… runs". Replace `step_running`
+   (`engine/steer.rs:137`) with `worker_running = read.iter().any(|(_, _, r)|
+   !r.interactive && steer::is_live(r.identity))` (or the equivalent liveness
+   call there); add a test in `engine::steer::tests::`: Task with a Graph row
+   and a live headless member with no Graph step → summary lacks "the code
+   Graph's next step". Same pass: `loopflow-storage/src/steer.rs:144` doc
+   "no step has read it yet" → "no worker has read it yet". **Made for
+   review:** passed over labeling non-Graph workers (`implement batch "…"`);
+   the title already names them, and the bug is the forecast.
 
 ## Deferred findings
 
@@ -210,7 +224,7 @@ Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
   delivery of its own steer 1 s after saving. Would take: carrying the sending
   Session on the `steers` row (it has `author` only) and excluding it in
   `scopes()` for every harness, with a test per `HarnessKind`. Proposed Task:
-  "A Session's own Task steer is not delivered back to it". Fourth review to
+  "A Session's own Task steer is not delivered back to it". Fifth review to
   raise it (Q2 recommends filing); headless runs leave it for ship-review to
   file or drop. Once pass 3 lands, the receipt's prediction follows a
   `scopes()` change for free.

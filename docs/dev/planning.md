@@ -21,7 +21,7 @@ other implementation and proof gaps.
 | plan | the shared Waves, Projects and Tasks | |
 | Project | the group containing all of a Wave's Tasks, with a name, summary and status | |
 | tracker | where the plan is mirrored: Linear or Asana; `tracker:` in `.lf/config.yaml`, shown by `lf repo tracker` | bridge, planning provider; provider means the agent's provider |
-| carrier | the transport for versioned plan operations | |
+| carrier | the transport for versioned plan operations; the hub is the only one. Not the process carrying a Task elsewhere | |
 | hub | the Machine that assigns plan order, selected by `lf machine hub` | |
 | unsent | local fields waiting for the hub, counted by record | |
 | action | one outgoing change for Linear or Asana in `tracker_actions`, never for a carrier: queued or sent (open), then confirmed, conflicted (lost, until answered) or retired. Prose near Desktop says "tracker action": Desktop's actions are buttons | effect, receipt, delivery, export |

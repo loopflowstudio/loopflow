@@ -584,7 +584,7 @@ replaces the one Loopflow made while none of the Wave's Tasks is in Linear yet.
 A Task in no Wave goes to Linear right away, as a team issue.
 
 When a [hub](#through-a-hub-machine) is configured, `lf repo tracker` also shows
-the hub carrier line (`Hub mini.`) with any unsent entries or errors for Wave
+the hub line (`Hub mini.`) with any unsent entries or errors for Wave
 registrations and [work memory](#memory), which travel through the hub even when
 Linear or Asana carries Tasks and Projects.
 
@@ -794,7 +794,7 @@ Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
 the same notes. Use `lf memory list --subscribe --json` to watch that list from
 a terminal or another client. The JSON reading identifies `selected` and each
 entry's `owner` with a `WorkRef` (`{"kind": "repository" | "wave" | "project" | "task", "id": "…"}`),
-and carries the repository's hub carrier status. An unregistered repository
+and carries the repository's hub status. An unregistered repository
 returns an empty list with `selected: null`. [Loopflow Desktop](surfaces.md#loopflow-desktop)
 
 ### How memory travels

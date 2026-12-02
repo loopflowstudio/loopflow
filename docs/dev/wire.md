@@ -13,7 +13,8 @@ Wave, Project, or Task across Machines.
 ```
 
 Waves use UUIDs. Repositories, Projects, and Tasks use `repo_`, `proj_`, and
-`task_` IDs. `WorkId` is the bare ID used by the model. The Machine resolves
+`task_` IDs. `WorkId` is the bare spelling of a reference; nothing stores or
+sends it yet. The Machine resolves
 old repository locators to the selected repository ID. Task memory
 follows parent Tasks, the Project, its Wave, parent Waves, and the repository.
 Memory on a retired Wave follows its nearest surviving ancestor.

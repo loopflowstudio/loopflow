@@ -2,7 +2,7 @@
 
 Move work memory out of `.lf/wave/<name>/MEMORY.md` on `main` into discrete SQLite entries attached to a portable Work identity and synced via `plan_carriers` (`refs/loopflow/plan/<machine>` + hub) on both Linear/Asana-connected and trackerless repositories, exposed through `lf memory`, launch context, server RPCs and Desktop.
 
-Fresh concept review (`scratch/concept-review.html`, b3dcd2bd99) replaced the memory-specific identity rows with shared Wave registration. Pass 1 is ready to implement against the design below; nothing at runtime has changed yet.
+The concept review (`scratch/concept-review.html`, b3dcd2bd99) replaced the memory-specific identity rows with shared Wave registration. A two-store SQLite replay during Pass 1 found that the proposed receipt rule still lets an old Wave take a reused name. Resolve the receipt rule before fixing the stored owner format. The runtime and schema are unchanged.
 
 ## User-visible outcome
 
@@ -196,12 +196,21 @@ The removal transaction in `ops/wave_lifecycle.rs:477-505`, after open Tasks are
 
 ### Pass 1 — A lesson lands on the right Wave on another Machine
 
+**Replan the registration receipt.** B independently registered and removed its original `flow` while A still held its own unconfirmed ID for that lifetime. With the proposed live-only collision rule, B accepts A's late live registration at the now-vacant address. `wave_lifecycle::add_local` checks the carriers before reusing an empty address, and `bootstrap::ensure_wave_inner` reuses the live ID it then finds. B's add therefore picks up A's old Wave and its late note, with no match prompt. A two-store SQLite replay of the planned receipt and the existing active-address lookup returned:
+
+| Order on B | ID selected for `flow` | A's old note |
+|---|---|---|
+| Remove, reuse, receive | B's fresh ID | Pending |
+| Remove, receive, reuse | A's old ID | Visible on B's `flow` |
+
+The wire record and B's freed address also fit a genuinely new Wave created by A offline. They contain no ID relationship that distinguishes the two histories. Add the second arrival order to the two-store acceptance check and decide how a retired address handles an unconfirmed registration before building. See `scratch/questions.md` for the receipt choice. `superseded_by_wave_id` cannot store the proposed match between live Waves as it stands. The table CHECK requires its source to be retired, and an existing fixture uses it for relocation.
+
 Delivers: migration (`work_memories`, `memory_imports`, `waves` extensions, `plan_changes` CHECK, one-time tip reset); `waves` registration carried in `LoopflowOnly`; pending match + confirm-once command; `retired_into` written in the removal transaction (needed here: it decides where the first late note goes); resolver and ancestor walk at the Work boundary; `CarrierScope` as one eligibility rule across export/import/counts/acks, unknown records retryable, scope-change re-read; `lf memory add` and `lf memory list`; child-Task context reading through the same resolver.
 
 Verification, two stores on a Linear-connected repo through the commands:
 - Existing pair with independently registered `flow` IDs: note pending on B, no inheritance by B's `flow` until `match`; then same ID and source on B and in a child Task's `lf context`.
 - New Wave registered after the change: one shared ID, no match needed.
-- Remove, reuse, recover: deliver A's first note for the original `flow` after B removed and reused the name, plus a first note from a peer of the replacement. The first resolves to the surviving parent or repository, the second to the replacement. Replaying the registration and renaming the replacement keep both note IDs.
+- Remove, reuse, recover: replay A's first registration and note for the original `flow` in both orders, just before and just after B reuses the name. Deliver a first note from a peer of the replacement too. After resolving the owners, the old note reaches the surviving parent or repository and the new note reaches the replacement. Replaying the registration and renaming the replacement keep both note IDs.
 - Offline collision keeps both IDs. Task linked after a note was attached still resolves.
 - Branch and tracker tables unchanged; plan ref holds only `repository`, Wave registrations, memories; a repo that already published trackerless records switching scope with an unchanged peer tip; `check_migrations.py`, `store_revisions_cover_every_table`, `query_plans`.
 

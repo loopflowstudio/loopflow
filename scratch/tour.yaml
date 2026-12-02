@@ -1,9 +1,9 @@
-at: a62a9cd87f88d810dad74cab8ac94873fdded335
+at: a4b9484b9e9847878f941c6950346e68de3a26cc
 first:
+  - path: scratch/plan.md
+    why: A late registration can reclaim a retired Wave address
+  - path: scratch/questions.md
+    why: Receipt and confirmation choices for the next pass
   - path: docs/work.md
     why: Memory inheritance, cross-Machine sync, and Wave removal
-  - path: scratch/plan.md
-    why: Pass 1 reproduces memory leaking onto a replacement Wave
-  - path: scratch/questions.md
-    why: Registration decisions that shape the memory owner key
 hide: []

@@ -8,6 +8,12 @@ Alternative passed over: keep both Waves separate (answer B); memory-specific `w
 
 Decision wanted before Pass 1 ships: confirm-once (A) or keep both (B); and whether shared registration ships inside LOO-1145 or as its own stacked Task under it.
 
+## Registration after removal
+
+Pass 1's SQLite replay found that a late registration can land between removal and reuse. The proposed live-only check gives that registration the vacant address and the next Wave add reuses it. See the two arrival orders in `scratch/plan.md`.
+
+Candidate for review: keep an unconfirmed ID pending when the local address has retired history, even while it is vacant. A shared lifetime or a successor tied to known history can resolve by ID. When neither is available, decide how to confirm the retired match or make the incoming ID a distinct Wave. A fresh peer with no history at the address can still take a new shared registration.
+
 ## Reversible before release (answered by recommendation)
 
 1. Wave removal: carry active notes to the surviving parent.

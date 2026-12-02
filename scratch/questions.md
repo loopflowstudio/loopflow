@@ -35,3 +35,4 @@
 - Hub refusing the mini's sends: keep receiving and show the pending send (review option 2a). Passed over 2b (hold the local copy until the hub accepts). Reversible; marked for ship-review.
 - Give each carrier its own five seconds after other served commands, keeping the hub-to-Git relay in the same turn.
 - Memory reads and Session launches can check the hub even when Git's periodic poll covers the checkout. Release launch after the hub's incoming check settles, and let a CLI Memory read finish the bounded publication attempt before it exits.
+- Open Memory panel on the mini, first note added after it opened: appears on the next automatic check while the panel stays open (review option 1a). Passed over 1b (reopen Memory or sync). Reversible; marked for ship-review.

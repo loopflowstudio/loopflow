@@ -24,6 +24,16 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 12 `4e83194d10`: served memory saves share the CLI deadline. Hub reads settle before publication, and refusals stay queued for the next sync.
 
+## Next: pass 13 (concept review at `e06ffdb9d3`)
+
+The review found no concept mismatch in notes, owners, retirement, saves or destinations. Three timing gaps remain, all in this Task:
+
+1. **An open Memory watch keeps its repository polled.** Today the served `MemoryList` subscription requests one exchange on setup; the minute Git poll then selects repositories only by active Work, active notes or unsent Git records. Served replay: the follower's first check settled with zero notes, the primary published one, and after 66 seconds the follower still had zero notes with an unmoved check stamp; `lf memory sync` delivered it to the same subscription. Fix: count open watches as poll demand, coalesced per repository across scopes and clients (served and stdio), dropped when the last watch closes; give the configured hub the same demand. No database row. Reuse the Memory read's bounded two-carrier path, per-destination lock and retry window. Test: hold one watch open, publish after its initial check settles, observe the note on a later tick without a second command; close it and the repository leaves the selector unless Work or unsent records still qualify. Review choice: option 1a (next automatic check while open) over 1b (reopen or sync), because 1b leaves an open panel stale.
+2. **Automatic Git turns get a finite budget.** The maintenance pass runs each repository in sequence under the Git turn with no deadline, so a stalled transport blocks later repositories and the foreground wait budget. Pass a deadline through the automatic lock and transport, as the served after-command path does. Test: two repositories, held transport on the first, the second still gets its check; release and the first recovers on its next eligible tick.
+3. **A Session joins a running hub check.** The hub poll stamps its attempt before the exchange, so an overlapping launch reads `only_new` and skips the carrier before settlement. Reuse a settled check from the minute; join a running one for the rest of the five seconds and release on the incoming result; on timeout deliver the local copy with the pending notice. Never wait for publication. Test: existing hub destination, held incoming response, optional held send after it.
+
+What it teaches: whether the poll, the Memory read and launch now share one bounded per-destination check, so the remaining open items are only Desktop rendering and the physical mini.
+
 ## Ship review
 
 - Pass 12 held Git push and the automatic fetch until they reached their deadlines. Both served saves returned local IDs, and explicit retry delivered both notes to a follower clone. The hub fixture read new notes while publication was refused and delivered the queued note on explicit retry. Review the background save and independent hub results on Desktop and the physical mini.

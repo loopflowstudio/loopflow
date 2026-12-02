@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1145 · Work Memory</title>
+<title>LOO-1145 · Work memory</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,166 +847,102 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1145 · Work Memory</h1>
-<p>This review follows a saved note from its Work to the mini and into a Session. It compares committed <code>7f5208b624</code> with Task base <code>84790ee6d7</code>, where Wave memory was Markdown in the checkout. Pass 16 fixed the previous review’s two Git scheduling gaps. The clock now considers the current destination, and the CLI and server share its saved retry windows.</p>
+<h1>LOO-1145 · Work memory</h1>
+<p>This review follows a note from its Work to the Mac mini and into a Session. It compares committed <code>95dd5f3e84</code> with the Task base <code>84790ee6d7</code>, where Wave memory lived in checkout Markdown. Pass 17 puts Git reads and writes on one endpoint and saves the hub’s publication backoff across processes.</p>
 <blockquote>“dont worry about old data” and “we just have this machine and my mac mini and the mini can just follow us” (Jack, 2026-12-01).</blockquote>
-<p><strong>The note belongs to the right Work. Git can still send it to the wrong repository.</strong> The sender can show zero unsent records while the mini reads an empty plan. Removing <code>origin</code> can also send previously saved notes to a second remote. Both come from using an ordinary Git remote’s routing as the definition of where Work is shared.</p>
+<p><strong>Removing a sharing destination can leave a queued send pointed at it.</strong> Memory treats sharing as a property of the current configuration. Some exchanges treat the configuration they read before waiting for a lock as permission to send later. In a private replay, the old <code>origin</code> received a new note after its removal.</p>
 
 <h2>Do the concepts line up?</h2>
 <table>
   <thead><tr><th scope="col">What you work with</th><th scope="col">What lf uses</th><th scope="col">Match</th></tr></thead>
   <tbody>
-    <tr><th scope="row">A note you can edit or refer to by ID</th><td><code>MemoryId</code>, a <code>work_memories</code> row and a stamped <code>MemoryText</code> pair.</td><td><strong>Yes.</strong> Concurrent additions keep both notes. Competing edits settle on one whole title and body.</td></tr>
-    <tr><th scope="row">The Work a note belongs to and who inherits it</th><td><code>MemoryOwner</code> and <code>WorkAncestry</code>. The plan carries Wave registrations and Task issue links.</td><td><strong>Yes.</strong> The mini takes the same Wave ID. A tracker issue link resolves its local Task. Memory and Sessions read along the same ancestor chain. A note can wait locally for its Work to arrive.</td></tr>
-    <tr><th scope="row">Promote or retire a note, finish a Task, remove a Wave</th><td>Stamped owner and retirement fields and the surviving destination recorded on Wave removal.</td><td><strong>Yes.</strong> Promotion keeps the note’s ID and source. Completing a Task keeps its notes attached. Active notes on removed Waves follow the surviving parent or repository. A late edit leaves a retired note retired.</td></tr>
-    <tr><th scope="row">Save here and see it in another worktree</th><td>One SQLite transaction writes the note and its plan change. CLI and Desktop use the same mutations.</td><td><strong>Yes.</strong> Local receipt comes from the database. Desktop shares in the background. The CLI waits for a bounded sharing attempt.</td></tr>
-    <tr><th scope="row">Choose where the mini gets the shared plan</th><td><code>GitDestination</code> hashes a remote name and separate fetch and push URLs. The plan turn fetches and pushes by that name. The hub names a Machine by ID.</td><td><strong>No.</strong> One Git destination and one sent cursor can cover different repositories. With no <code>origin</code>, the first remaining remote becomes the destination automatically.</td></tr>
-    <tr><th scope="row">Leave Memory open and watch shared notes arrive</th><td><code>MemoryWatch</code> drives checks. The subscription observes SQLite revisions. <code>MemoryReading</code> reads notes and carrier status in one snapshot.</td><td><strong>Yes.</strong> An open list can receive the first note. A refused send leaves the local revision visible. The follower applies incoming records on its own exchange.</td></tr>
-    <tr><th scope="row">Let sharing recover while you work, or run Sync now</th><td>Saved cursors, incoming outcomes and per-direction failures in <code>PlanCarrier</code>. Git reads the saved failure count. The hub reads a process-local <code>Backoff</code> for publication.</td><td><strong>No.</strong> Git keeps the publication schedule across processes. Two processes can give the same hub refusal different retry times.</td></tr>
-    <tr><th scope="row">Start a Session with the best notes available</th><td><code>ContextDelivery</code> reads by Work ID. Launch can join incoming checks within five seconds. The hook emits the notes or a manifest reference.</td><td><strong>Yes.</strong> Launch can use incoming records as soon as they are applied. If a check is pending, failed or partial, the hook can say so and include the notes available here.</td></tr>
-    <tr><th scope="row">See which notes an earlier Session received</th><td>Content-addressed hook receipts retain the exact block and complete entries. The context usage report reads assembled launch assets and provider turn measurements.</td><td><strong>No.</strong> A receipt has the text but no link from each occurrence that emitted it.</td></tr>
+    <tr><th scope="row">One note with an ID and editable text</th><td><code>MemoryId</code>, a <code>work_memories</code> row and a stamped <code>MemoryText</code> title and body.</td><td><strong>Yes.</strong> Concurrent additions keep both entries. Competing edits settle on one whole revision.</td></tr>
+    <tr><th scope="row">The Task, Wave or repository that owns a note</th><td><code>MemoryOwner</code>, <code>WorkAncestry</code>, carried Wave registrations and Task issue links.</td><td><strong>Yes.</strong> The mini follows the same Wave ID. An issue link resolves a local Task. Memory and Session context read along the same ancestry. A note can wait locally for its Work to arrive.</td></tr>
+    <tr><th scope="row">Promote, retire or keep a note after its Work finishes</th><td>Stamped owner and retirement fields, plus the surviving destination recorded on Wave removal.</td><td><strong>Yes.</strong> Promotion keeps the ID and source. Completing a Task keeps its notes attached. Removing a Wave moves its active notes to surviving Work. A late edit leaves a retired note retired.</td></tr>
+    <tr><th scope="row">Save here and read from a sibling worktree</th><td>One SQLite write records the note and its plan change. CLI and Desktop share the mutations.</td><td><strong>Yes.</strong> The saved note is available on the Machine immediately. Desktop attempts sharing in the background. The CLI waits for a bounded attempt.</td></tr>
+    <tr><th scope="row">The shared plan the mini follows</th><td><code>GitDestination</code> resolves the effective <code>origin</code> fetch URL for both directions. <code>HubDestination</code> identifies a configured Machine. <code>CarrierDestination</code> matches the saved state to the peer and scope.</td><td><strong>Yes.</strong> Each acknowledgement applies to the copy that was sent the record. A separate code push URL leaves the plan endpoint alone.</td></tr>
+    <tr><th scope="row">Pause sharing or switch where notes go</th><td>Memory projects the current destinations. The transport locks serialize exchanges, and selected exchange paths revalidate their destinations after waiting.</td><td><strong>No.</strong> A queued save can use an earlier destination while Memory reports the current one.</td></tr>
+    <tr><th scope="row">Leave Memory open, recover after an outage or Sync now</th><td><code>MemoryWatch</code>, SQLite revision subscriptions, and a saved <code>PlanCarrier</code> with independent incoming outcomes and publication retries.</td><td><strong>Yes.</strong> A watch can discover its first note. A refused send leaves the local revision visible while later incoming checks continue. Git and the hub keep their saved publication schedules across processes. Sync can try immediately.</td></tr>
+    <tr><th scope="row">Open a Session with the best notes available</th><td><code>ContextDelivery</code> reads bound Work IDs. Launch joins incoming checks for up to five seconds. The hook emits notes inline or makes them available through the manifest.</td><td><strong>Yes.</strong> A Session can start once incoming records are applied while publication continues. Pending, failed or partial incoming checks appear alongside the local notes.</td></tr>
+    <tr><th scope="row">See which notes an earlier Session received</th><td>Content-addressed hook receipts retain the block and complete entries. The usage report reads assembled launch assets and provider turn measurements.</td><td><strong>No.</strong> The recorded block has the original text. Session history lacks a link from each occurrence that emitted it.</td></tr>
   </tbody>
 </table>
 
-<h2>The Git repository that holds the shared copy</h2>
-<p>You save a Wave decision here. The mini reads it from the repository holding the plan. When you replace <code>origin</code>, the current plan travels to the replacement on the next eligible check. When you remove <code>origin</code>, Git sharing stops and the local note remains available. A configured hub continues to share it.</p>
+<h2>Where a waiting save goes</h2>
+<p>Save a Wave decision here and open the same Wave on the mini. While sharing is paused, saved notes stay available here and through any other configured carrier. A queued exchange should do the same when it reaches the front of the queue. Once sharing resumes, the current destination gets the outstanding plan, including a retirement.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h3>Built · A remote name can read and write different copies</h3>
-    <p>The fingerprint detects configuration changes. It includes all configured push URLs, even though <code>sent_seq</code> records one acknowledgement. The outgoing commit takes its parent from the copy last fetched.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_git.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_git.rs:62-92</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -27,112 +34,69 @@ const SEEN: &amp;str = &quot;refs/loopflow/plan-seen/&quot;;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="62"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .is_some_and(|state| now &lt; state.next_attempt);</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="63"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if !waiting {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="64"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            return false;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="65"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="66"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let recovered = store</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="67"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .plan_carrier(repo, Carrier::Git)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="68"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .ok()</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="69"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .flatten()</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="70"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .is_some_and(|held| held.error.is_none());</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="71"><td class="lf-ln lf-ln-old">71</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if recovered {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="72"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            self.clear(repo);</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="73"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="74"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        !recovered</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="75"><td class="lf-ln lf-ln-old">75</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="76" data-line="61"><td class="lf-ln lf-ln-old">76</td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-del lf-code-row" data-old-line="77"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    fn clear(&amp;self, repo: &amp;str) {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="78"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        self.0.lock().expect(&quot;plan-git backoff lock&quot;).remove(repo);</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="79"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td>#[derive(Debug)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>pub struct GitDestination {</td></tr>
-<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>    pub remote: String,</td></tr>
-<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>    pub state: CarrierDestination,</td></tr>
-<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="80" data-line="67"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-del lf-code-row" data-old-line="81"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    fn run(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="82"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        &amp;self,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="83"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        store: &amp;SqliteStore,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="84"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        repo: &amp;str,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="85"><td class="lf-ln lf-ln-old">85</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        now: SystemTime,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="86"><td class="lf-ln lf-ln-old">86</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        op: impl FnOnce() -&gt; Result&lt;()&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="87"><td class="lf-ln lf-ln-old">87</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    ) -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="88"><td class="lf-ln lf-ln-old">88</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if self.is_backed_off(store, repo, now) {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="89"><td class="lf-ln lf-ln-old">89</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            return Ok(());</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="90"><td class="lf-ln lf-ln-old">90</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="91"><td class="lf-ln lf-ln-old">91</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let result = op();</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="92"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let mut backoffs = self.0.lock().expect(&quot;plan-git backoff lock&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>pub(super) fn destination(repo: &amp;Path, scope: CarrierScope) -&gt; Result&lt;Option&lt;GitDestination&gt;&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>    let Some(remote) = remote(repo)? else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>        return Ok(None);</td></tr>
-<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>    // Git expands configured URL rewrites and honors push URLs. Store only a</td></tr>
-<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>    // digest: URLs can contain credentials.</td></tr>
-<tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td>    let fetch = remote_url(repo, &amp;[&quot;remote&quot;, &quot;get-url&quot;, &quot;--&quot;, &amp;remote])?;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Reads resolve the remote’s fetch URL.</td></tr>
-<tr class="lf-add lf-code-row" data-line="75"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign">+</td><td>    let push = remote_url(</td></tr>
-<tr class="lf-add lf-code-row" data-line="76"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign">+</td><td>        repo,</td></tr>
-<tr class="lf-add lf-code-row" data-line="77"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign">+</td><td>        &amp;[&quot;remote&quot;, &quot;get-url&quot;, &quot;--push&quot;, &quot;--all&quot;, &quot;--&quot;, &amp;remote],</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Writes may go to a different repository or to several.</td></tr>
-<tr class="lf-add lf-code-row" data-line="78"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign">+</td><td>    )?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="79"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign">+</td><td>    let mut identity = Sha256::new();</td></tr>
-<tr class="lf-add lf-code-row" data-line="80"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign">+</td><td>    for part in [remote.as_bytes(), &amp;fetch, &amp;push] {</td></tr>
-<tr class="lf-add lf-code-row" data-line="81"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign">+</td><td>        identity.update((part.len() as u64).to_be_bytes());</td></tr>
-<tr class="lf-add lf-code-row" data-line="82"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign">+</td><td>        identity.update(part);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="124" data-line="83"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="84"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign">+</td><td>    Ok(Some(GitDestination {</td></tr>
-<tr class="lf-add lf-code-row" data-line="85"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign">+</td><td>        remote,</td></tr>
-<tr class="lf-add lf-code-row" data-line="86"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign">+</td><td>        state: CarrierDestination {</td></tr>
-<tr class="lf-add lf-code-row" data-line="87"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign">+</td><td>            carrier: Carrier::Git,</td></tr>
-<tr class="lf-add lf-code-row" data-line="88"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign">+</td><td>            peer: format!(&quot;{:x}&quot;, identity.finalize()),</td></tr>
-<tr class="lf-add lf-code-row" data-line="89"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign">+</td><td>            scope,</td></tr>
-<tr class="lf-add lf-code-row" data-line="90"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign">+</td><td>        },</td></tr>
-<tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>    }))</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="125" data-line="92"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td>}</td></tr>
+    <h3>Built · Save can keep a removed address</h3>
+    <p>Git resolves the endpoint before taking the repository’s transport lock. The save passes no automatic timestamp, so it skips the recheck after the lock. The existing transport faithfully pushes to the pinned URL.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_git.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_git.rs:479-495</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="479"><td class="lf-ln lf-ln-single">479</td><td>pub fn send(store: &amp;SqliteStore, repo: &amp;str, until: Instant) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="480"><td class="lf-ln lf-ln-single">480</td><td>    let path = Path::new(repo);</td></tr>
+<tr class="lf-code-row" data-line="481"><td class="lf-ln lf-ln-single">481</td><td>    let Some(destination) = destination(path, super::plan_carriers::resolved_scope(repo)?)? else {</td></tr>
+<tr class="lf-code-row" data-line="482"><td class="lf-ln lf-ln-single">482</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="483"><td class="lf-ln lf-ln-single">483</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="484"><td class="lf-ln lf-ln-single">484</td><td>    let Some(repository) = store.repository_id(repo)? else {</td></tr>
+<tr class="lf-code-row" data-line="485"><td class="lf-ln lf-ln-single">485</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="486"><td class="lf-ln lf-ln-single">486</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="487"><td class="lf-ln lf-ln-single">487</td><td>    turn(</td></tr>
+<tr class="lf-code-row" data-line="488"><td class="lf-ln lf-ln-single">488</td><td>        store,</td></tr>
+<tr class="lf-code-row" data-line="489"><td class="lf-ln lf-ln-single">489</td><td>        repo,</td></tr>
+<tr class="lf-code-row" data-line="490"><td class="lf-ln lf-ln-single">490</td><td>        &amp;destination,</td></tr>
+<tr class="lf-code-row" data-line="491"><td class="lf-ln lf-ln-single">491</td><td>        repository,</td></tr>
+<tr class="lf-code-row" data-line="492"><td class="lf-ln lf-ln-single">492</td><td>        Some(until),</td></tr>
+<tr class="lf-code-row" data-line="493"><td class="lf-ln lf-ln-single">493</td><td>        None,</td></tr>
+<tr class="lf-code-row" data-line="494"><td class="lf-ln lf-ln-single">494</td><td>        None,</td></tr>
+<tr class="lf-code-row" data-line="495"><td class="lf-ln lf-ln-single">495</td><td>        |turn| {</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_git.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_git.rs:1023-1047</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1023"><td class="lf-ln lf-ln-single">1023</td><td>    let changed = match mine {</td></tr>
-<tr class="lf-code-row" data-line="1024"><td class="lf-ln lf-ln-single">1024</td><td>        Some(mine) =&gt; tree(mine)? != tree(&amp;own)?,</td></tr>
-<tr class="lf-code-row" data-line="1025"><td class="lf-ln lf-ln-single">1025</td><td>        None =&gt; true,</td></tr>
-<tr class="lf-code-row" data-line="1026"><td class="lf-ln lf-ln-single">1026</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="1027"><td class="lf-ln lf-ln-single">1027</td><td>    if changed || held.sent_seq == 0 {</td></tr>
-<tr class="lf-code-row" data-line="1028"><td class="lf-ln lf-ln-single">1028</td><td>        git_until(</td></tr>
-<tr class="lf-code-row" data-line="1029"><td class="lf-ln lf-ln-single">1029</td><td>            repo,</td></tr>
-<tr class="lf-code-row" data-line="1030"><td class="lf-ln lf-ln-single">1030</td><td>            &amp;[</td></tr>
-<tr class="lf-code-row" data-line="1031"><td class="lf-ln lf-ln-single">1031</td><td>                &quot;push&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1032"><td class="lf-ln lf-ln-single">1032</td><td>                &quot;--quiet&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1033"><td class="lf-ln lf-ln-single">1033</td><td>                &quot;--no-verify&quot;,</td></tr>
-<tr class="lf-code-row" data-line="1034"><td class="lf-ln lf-ln-single">1034</td><td>                remote,</td></tr>
-<tr class="lf-code-row" data-line="1035"><td class="lf-ln lf-ln-single">1035</td><td>                &amp;format!(&quot;{own}:{own}&quot;),</td></tr>
-<tr class="lf-code-row" data-line="1036"><td class="lf-ln lf-ln-single">1036</td><td>            ],</td></tr>
-<tr class="lf-code-row" data-line="1037"><td class="lf-ln lf-ln-single">1037</td><td>            None,</td></tr>
-<tr class="lf-code-row" data-line="1038"><td class="lf-ln lf-ln-single">1038</td><td>            until,</td></tr>
-<tr class="lf-code-row" data-line="1039"><td class="lf-ln lf-ln-single">1039</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="1040"><td class="lf-ln lf-ln-single">1040</td><td>        git_until(</td></tr>
-<tr class="lf-code-row" data-line="1041"><td class="lf-ln lf-ln-single">1041</td><td>            repo,</td></tr>
-<tr class="lf-code-row" data-line="1042"><td class="lf-ln lf-ln-single">1042</td><td>            &amp;[&quot;update-ref&quot;, &amp;format!(&quot;{SEEN}{me}&quot;), &amp;own],</td></tr>
-<tr class="lf-code-row" data-line="1043"><td class="lf-ln lf-ln-single">1043</td><td>            None,</td></tr>
-<tr class="lf-code-row" data-line="1044"><td class="lf-ln lf-ln-single">1044</td><td>            until,</td></tr>
-<tr class="lf-code-row" data-line="1045"><td class="lf-ln lf-ln-single">1045</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="1046"><td class="lf-ln lf-ln-single">1046</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1047"><td class="lf-ln lf-ln-single">1047</td><td>    store.plan_sent(&amp;key, Carrier::Git, since)?;</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_git.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_git.rs:550-561</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -380,153 +452,275 @@ pub(super) fn fetch_seen(</td></tr>
+<tr class="lf-add lf-code-row" data-line="550"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">550</td><td class="lf-sign">+</td><td>        Ok(settled)</td></tr>
+<tr class="lf-add lf-code-row" data-line="551"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">551</td><td class="lf-sign">+</td><td>    })?</td></tr>
+<tr class="lf-add lf-code-row" data-line="552"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">552</td><td class="lf-sign">+</td><td>    else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="553"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">553</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="554"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">554</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="555"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">555</td><td class="lf-sign">+</td><td>    if automatic_at.is_some()</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The check depends on how the exchange was scheduled.</td></tr>
+<tr class="lf-add lf-code-row" data-line="556"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">556</td><td class="lf-sign">+</td><td>        &amp;&amp; self::destination(Path::new(repo), super::plan_carriers::resolved_scope(repo)?)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="557"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">557</td><td class="lf-sign">+</td><td>            .is_none_or(|current| current.state != destination.state)</td></tr>
+<tr class="lf-add lf-code-row" data-line="558"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">558</td><td class="lf-sign">+</td><td>    {</td></tr>
+<tr class="lf-add lf-code-row" data-line="559"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">559</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="560"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">560</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="561"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">561</td><td class="lf-sign">+</td><td>    if let Some(check) = session {</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h3>Proposed · Read and write the same plan copy</h3>
-    <p>Use the effective <code>origin</code> fetch URL for plan reads and writes, resolved once for the turn. Pin that endpoint for both operations, including when Git has a push rewrite. A code push URL or another named remote can keep serving ordinary Git commands. If the plan URL cannot accept a write, surface the refusal in Memory and leave the local change queued.</p>
-    <p>Keep one <code>CarrierDestination</code> and one <code>sent_seq</code> for that copy. Scope and the resolved plan URL identify the saved state. The clock, Memory, Session launch, Save and Sync all use that identity. A replacement starts from zero so it gets the in-scope plan, including retirements. The existing transport commands and lock can carry it without a second cursor or a plan-ref format change.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/plan_carriers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/plan_carriers.rs:478-505</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="478"><td class="lf-ln lf-ln-single">478</td><td>    pub fn select_destination(</td></tr>
-<tr class="lf-code-row" data-line="479"><td class="lf-ln lf-ln-single">479</td><td>        &amp;self,</td></tr>
-<tr class="lf-code-row" data-line="480"><td class="lf-ln lf-ln-single">480</td><td>        repo: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="481"><td class="lf-ln lf-ln-single">481</td><td>        destination: &amp;CarrierDestination,</td></tr>
-<tr class="lf-code-row" data-line="482"><td class="lf-ln lf-ln-single">482</td><td>    ) -&gt; StoreResult&lt;PlanCarrier&gt; {</td></tr>
-<tr class="lf-code-row" data-line="483"><td class="lf-ln lf-ln-single">483</td><td>        let mut conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="484"><td class="lf-ln lf-ln-single">484</td><td>        if let Some(held) = destination.read(&amp;conn, repo)? {</td></tr>
-<tr class="lf-code-row" data-line="485"><td class="lf-ln lf-ln-single">485</td><td>            return Ok(held);</td></tr>
-<tr class="lf-code-row" data-line="486"><td class="lf-ln lf-ln-single">486</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="487"><td class="lf-ln lf-ln-single">487</td><td>        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;</td></tr>
-<tr class="lf-code-row" data-line="488"><td class="lf-ln lf-ln-single">488</td><td>        tx.execute(</td></tr>
-<tr class="lf-code-row" data-line="489"><td class="lf-ln lf-ln-single">489</td><td>            &quot;INSERT INTO plan_carriers(repo,carrier,peer,sent_seq,scope) VALUES(?1,?2,?3,0,?4)</td></tr>
-<tr class="lf-code-row" data-line="490"><td class="lf-ln lf-ln-single">490</td><td>             ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,</td></tr>
-<tr class="lf-code-row" data-line="491"><td class="lf-ln lf-ln-single">491</td><td>                sent_seq=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,</td></tr>
-<tr class="lf-code-row" data-line="492"><td class="lf-ln lf-ln-single">492</td><td>                not_taken_reason=NULL,inbound_checked_at=NULL,inbound_error=NULL,</td></tr>
-<tr class="lf-code-row" data-line="493"><td class="lf-ln lf-ln-single">493</td><td>                inbound_attempted_at=NULL,inbound_failing_since=NULL,inbound_failures=0,</td></tr>
-<tr class="lf-code-row" data-line="494"><td class="lf-ln lf-ln-single">494</td><td>                publication_attempted_at=NULL,publication_failures=0&quot;,</td></tr>
-<tr class="lf-code-row" data-line="495"><td class="lf-ln lf-ln-single">495</td><td>            params![</td></tr>
-<tr class="lf-code-row" data-line="496"><td class="lf-ln lf-ln-single">496</td><td>                repo,</td></tr>
-<tr class="lf-code-row" data-line="497"><td class="lf-ln lf-ln-single">497</td><td>                destination.carrier.as_str(),</td></tr>
-<tr class="lf-code-row" data-line="498"><td class="lf-ln lf-ln-single">498</td><td>                destination.peer,</td></tr>
-<tr class="lf-code-row" data-line="499"><td class="lf-ln lf-ln-single">499</td><td>                destination.scope.as_str()</td></tr>
-<tr class="lf-code-row" data-line="500"><td class="lf-ln lf-ln-single">500</td><td>            ],</td></tr>
-<tr class="lf-code-row" data-line="501"><td class="lf-ln lf-ln-single">501</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="502"><td class="lf-ln lf-ln-single">502</td><td>        if destination.carrier == Carrier::Git {</td></tr>
-<tr class="lf-code-row" data-line="503"><td class="lf-ln lf-ln-single">503</td><td>            tx.execute(&quot;DELETE FROM plan_refs WHERE repo=?1&quot;, [repo])?;</td></tr>
-<tr class="lf-code-row" data-line="504"><td class="lf-ln lf-ln-single">504</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="505"><td class="lf-ln lf-ln-single">505</td><td>        let held = destination.read(&amp;tx, repo)?.ok_or(StoreError::NotFound)?;</td></tr>
+    <h3>Proposed · The current destination owns the next send</h3>
+    <p>Make the check belong to the locked exchange regardless of its trigger. If the queued destination disappeared or changed while waiting, leave the note and its plan sequence in SQLite. An eligible turn for the current destination can pick it up under that destination’s own cursor and incoming check. Keep the URL pinned for the admitted exchange so its reads and acknowledgement refer to one copy.</p>
+    <p>Use the same rule for the hub. Its maintenance path already rechecks the destination under the lock. Move that part outside the scheduling branch and keep the due check where it is.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_hub.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_hub.rs:241-262</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>    let Some(_turn) = lock(store, &quot;plan-hub&quot;, &amp;repository, until, || {</td></tr>
+<tr class="lf-code-row" data-line="242"><td class="lf-ln lf-ln-single">242</td><td>        let Some(session) = session else {</td></tr>
+<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>            return Ok(false);</td></tr>
+<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>        session.wait_for_turn(&amp;repository);</td></tr>
+<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>        let settled = current()?.as_ref().is_some_and(settled_recently);</td></tr>
+<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td>        if settled {</td></tr>
+<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>            session.settled();</td></tr>
+<tr class="lf-code-row" data-line="249"><td class="lf-ln lf-ln-single">249</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="250"><td class="lf-ln lf-ln-single">250</td><td>        Ok(settled)</td></tr>
+<tr class="lf-code-row" data-line="251"><td class="lf-ln lf-ln-single">251</td><td>    })?</td></tr>
+<tr class="lf-code-row" data-line="252"><td class="lf-ln lf-ln-single">252</td><td>    else {</td></tr>
+<tr class="lf-code-row" data-line="253"><td class="lf-ln lf-ln-single">253</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>    let held = current()?;</td></tr>
+<tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>    if pending</td></tr>
+<tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>        &amp;&amp; (self::destination(store, super::plan_carriers::resolved_scope(repo)?)?</td></tr>
+<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>            .is_none_or(|current| current.state != destination.state)</td></tr>
+<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>            || !publication_due(held.as_ref())?)</td></tr>
+<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>    }</td></tr>
 </tbody></table></div></div>
   
   </div>
@@ -1015,94 +951,24 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <h2>Walk the note to the mini</h2>
 <table>
-  <thead><tr><th scope="col">Interaction</th><th scope="col">Result to keep</th></tr></thead>
+  <thead><tr><th scope="col">Interaction</th><th scope="col">Result</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Save and share while online</th><td>The saved ID is visible immediately. The mini applies the same note and Wave registration. An open Memory view updates, and a new in-scope Session uses the note through its bound Work ID. At the hook limit the complete revision is available in the manifest.</td></tr>
-    <tr><th scope="row">The shared endpoint refuses the next edit</th><td>The edit and its ID survive here, with an unsent record and a send error. Incoming checks still settle independently. A Session can use what arrived while publication waits.</td></tr>
-    <tr><th scope="row">Access returns after a restart</th><td>The next eligible attempt or Sync sends the queued edit. The mini reads the new text under the original note ID. A lost acknowledgement can replay the same stamped record. A retirement remains effective after a late edit.</td></tr>
-    <tr><th scope="row">Retire the last note and replace <code>origin</code></th><td>The clock resolves the replacement before checking its cursor. The replacement receives the retirement. When <code>origin</code> is removed, an auxiliary code remote receives no plan refs under the proposed rule.</td></tr>
-    <tr><th scope="row">The fetch URL is read-only and SSH writes to the same repository</th><td>Using the fetch URL for both directions would leave that Machine’s Git sends queued. This checkout uses the same URL for both today. If separate authentication is needed in practice, carry it as another route to the same plan copy and cover it with a follower replay.</td></tr>
+    <tr><th scope="row">Save while sharing is healthy</th><td>The sender gets a note ID from SQLite. Git publishes to the same copy the mini reads. The registered Wave keeps its ID. An open Memory view updates and a new Session uses the in-scope revision.</td></tr>
+    <tr><th scope="row">Publication is refused</th><td>The saved ID and edit survive. Memory shows the queued record and the publication error. The mini can still apply incoming changes. Launch can proceed once its incoming check settles.</td></tr>
+    <tr><th scope="row">Remove <code>origin</code> while a save waits for another exchange</th><td>In the replay, the old plan ref advanced after removal and contained the waiting note. The remaining mirror stayed empty. Under the proposed rule the queued send would leave both refs alone, and the note would still be readable here.</td></tr>
+    <tr><th scope="row">Set a replacement and sync</th><td>In the replay a fresh independent clone read both notes from the replacement. With the proposed rule, a new turn still starts with the replacement’s own cursor. The same recovery carries a retirement and retains its original note ID.</td></tr>
+    <tr><th scope="row">Change the address after a push has already started</th><td>The remote may already have taken the record. A turn waiting for the lock is still local. The check covers those waiting turns. Removing the address or retiring the note cannot recall a copy already sent.</td></tr>
   </tbody>
 </table>
 
 <h2>Findings</h2>
 
-<h3>1. This work · Keep Git’s acknowledgement tied to the copy the mini reads</h3>
-<p>In a private two-clone replay with one shared <code>origin</code>, the mini read the same note ID. When the remote refused an edit, the sender kept the new text and reported one unsent record. Restoring writes and running Sync carried the edit to the mini under the original ID.</p>
-<p>With fetch and push URLs pointing to different local bare repositories, the first save landed only on the push repository. The sender’s Memory reported zero unsent records and no error. The mini’s search returned nothing. A later Sync was refused because its push was built from the other repository’s fetched state. Pointing both URLs at the shared repository and syncing delivered both notes. In a separate replay, removing <code>origin</code> and opening Memory copied an existing note to the remaining <code>code-only</code> remote.</p>
-<p>Use the documented <code>origin</code> as the Git sharing address, with one endpoint for both directions. Keeping ordinary Git routing and tracking a cursor for each push mirror would add states without giving the mini one copy to follow. A new plan-remote setting would be another choice for a two-Machine setup that already shares <code>origin</code>. Where a note is published is irreversible once the other repository holds a copy. Retirement leaves Git history, peer copies and earlier Session receipts intact.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_git.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_git.rs:197-208</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>        if let Some(name) = current_remote {</td></tr>
-<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>            remotes.insert(name);</td></tr>
-<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td></td></tr>
-<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>    let selected = if remotes.contains(&quot;origin&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>        Some(&quot;origin&quot;.to_owned())</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>    } else {</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>        remotes.into_iter().next().map(str::to_owned)</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>    ConfigRemotes::Parsed(selected)</td></tr>
-<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>}</td></tr>
-</tbody></table></div></div>
+<h3>1. This work · Revalidate the sharing destination after waiting</h3>
+<p>I used the branch CLI with two local bare repositories and isolated Machine state. I saved a first note, held the Git exchange lock, then started a second save. After the second save resolved <code>origin</code> and while the original ref still held only the first note, I removed <code>origin</code> and released the lock. The old ref acquired the second note. Memory still showed it locally. The remaining remote received it only after it was set as <code>origin</code> and synced, and a fresh clone read both notes.</p>
+<p>Use the existing destination recheck for every locked Git and hub exchange, including Save, Sync and the incoming paths that can publish after receiving. The hub has the analogous scheduling split in the code. I exercised the race on Git. Keeping the address from the start of the save would let the queued command finish sooner, at the cost of sending to a destination already removed. Publication to that remote is irreversible once it has the record. Already-running transfers can complete under either choice.</p>
 
-<h3>2. This work · Read the hub’s publication schedule from the saved carrier</h3>
-<p>The hub already writes the publication timestamp and failure count to SQLite. Its eligibility check reads the time from <code>PUBLICATION_BACKOFF</code>, a map local to the process. A fresh CLI read or a restarted server can try again on its first otherwise eligible check while a resident process would still wait. This follows from the scheduling code. The two-clone replay exercised Git.</p>
-<p>Use the same saved publication retry calculation for Git and the hub, rechecking it under the existing transport lock. Keep the hub’s incoming checks independent and keep Save and Sync able to try immediately. This removes the process-local map. Reusing the map across processes would duplicate the time and count the carrier row already holds.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_hub.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_hub.rs:221-240</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -59,91 +92,319 @@ pub async fn sync(store: &amp;crate::store::Store, repo: &amp;str) -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="221"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">221</td><td class="lf-sign">+</td><td>    let current = || store.current_carrier(repo, &amp;destination.state);</td></tr>
-<tr class="lf-add lf-code-row" data-line="222"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">222</td><td class="lf-sign">+</td><td>    let waiting_to_publish = |held: &amp;PlanCarrier| {</td></tr>
-<tr class="lf-add lf-code-row" data-line="223"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">223</td><td class="lf-sign">+</td><td>        !explicit</td></tr>
-<tr class="lf-add lf-code-row" data-line="224"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">224</td><td class="lf-sign">+</td><td>            &amp;&amp; PUBLICATION_BACKOFF.waiting(</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Eligibility consults process-local state.</td></tr>
-<tr class="lf-add lf-code-row" data-line="225"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">225</td><td class="lf-sign">+</td><td>                repo,</td></tr>
-<tr class="lf-add lf-code-row" data-line="226"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">226</td><td class="lf-sign">+</td><td>                &amp;destination.state,</td></tr>
-<tr class="lf-add lf-code-row" data-line="227"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">227</td><td class="lf-sign">+</td><td>                requested,</td></tr>
-<tr class="lf-add lf-code-row" data-line="228"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">228</td><td class="lf-sign">+</td><td>                held.publication_error.is_some(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="229"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">229</td><td class="lf-sign">+</td><td>            )</td></tr>
-<tr class="lf-add lf-code-row" data-line="230"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">230</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="231"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">231</td><td class="lf-sign">+</td><td>    let publication_due = |held: Option&lt;&amp;PlanCarrier&gt;| {</td></tr>
-<tr class="lf-add lf-code-row" data-line="232"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">232</td><td class="lf-sign">+</td><td>        if held.is_some_and(waiting_to_publish) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="233"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">233</td><td class="lf-sign">+</td><td>            return Ok(false);</td></tr>
-<tr class="lf-add lf-code-row" data-line="234"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">234</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="235"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">235</td><td class="lf-sign">+</td><td>        store.has_unsent_plan(</td></tr>
-<tr class="lf-add lf-code-row" data-line="236"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">236</td><td class="lf-sign">+</td><td>            repo,</td></tr>
-<tr class="lf-add lf-code-row" data-line="237"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">237</td><td class="lf-sign">+</td><td>            held.map_or(0, |held| held.sent_seq),</td></tr>
-<tr class="lf-add lf-code-row" data-line="238"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">238</td><td class="lf-sign">+</td><td>            destination.state.scope,</td></tr>
-<tr class="lf-add lf-code-row" data-line="239"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">239</td><td class="lf-sign">+</td><td>        )</td></tr>
-<tr class="lf-add lf-code-row" data-line="240"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">240</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -218,11 +481,13 @@ pub fn apply_here(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="221"><td class="lf-ln lf-ln-old">221</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let skipped = store.apply_plan_records(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="222"><td class="lf-ln lf-ln-old">222</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        &amp;checkout(store, repository)?,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="223" data-line="487"><td class="lf-ln lf-ln-old">223</td><td class="lf-ln lf-ln-new">487</td><td class="lf-sign"> </td><td>        records,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="224" data-line="488"><td class="lf-ln lf-ln-old">224</td><td class="lf-ln lf-ln-new">488</td><td class="lf-sign"> </td><td>        None,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="225" data-line="489"><td class="lf-ln lf-ln-old">225</td><td class="lf-ln lf-ln-new">489</td><td class="lf-sign"> </td><td>        &amp;crate::store::ownership::machine_names(store)?,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="226" data-line="491"><td class="lf-ln lf-ln-old">226</td><td class="lf-ln lf-ln-new">491</td><td class="lf-sign"> </td><td>    )?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="227" data-line="492"><td class="lf-ln lf-ln-old">227</td><td class="lf-ln lf-ln-new">492</td><td class="lf-sign"> </td><td>    Ok(PlanApplied {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="228" data-line="493"><td class="lf-ln lf-ln-old">228</td><td class="lf-ln lf-ln-new">493</td><td class="lf-sign"> </td><td>        not_taken: skipped.len(),</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -235,8 +500,13 @@ pub fn changes_here(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="235" data-line="500"><td class="lf-ln lf-ln-old">235</td><td class="lf-ln lf-ln-new">500</td><td class="lf-sign"> </td><td>    repository: &amp;RepositoryId,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="236" data-line="501"><td class="lf-ln lf-ln-old">236</td><td class="lf-ln lf-ln-new">501</td><td class="lf-sign"> </td><td>    since: Option&lt;i64&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="237" data-line="502"><td class="lf-ln lf-ln-old">237</td><td class="lf-ln lf-ln-new">502</td><td class="lf-sign"> </td><td>) -&gt; Result&lt;PlanChanges&gt; {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="238"><td class="lf-ln lf-ln-old">238</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let page =</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="239"><td class="lf-ln lf-ln-old">239</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        store.plan_records_since(&amp;checkout(store, repository)?, since.unwrap_or(0), BUDGET)?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="240" data-line="510"><td class="lf-ln lf-ln-old">240</td><td class="lf-ln lf-ln-new">510</td><td class="lf-sign"> </td><td>    Ok(PlanChanges {</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_hub.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_hub.rs:341-349</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>    let record_publication = |error: Option&lt;&amp;str&gt;| -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>        store.record_publication(repo, Carrier::Hub, error, now / 1_000)?;</td></tr>
-<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>        PUBLICATION_BACKOFF.record(</td></tr>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>            repo,</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>            &amp;destination.state,</td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>            tick.unwrap_or_else(SystemTime::now),</td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>            error,</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>        );</td></tr>
-<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>        Ok(())</td></tr>
-</tbody></table></div></div>
-
-<h3>3. Separate outcome · Open the notes a Session was given</h3>
-<p>Link each start, compaction or refresh occurrence to the receipt it emitted. Keep identical blocks deduplicated. Show inline notes and notes made available by reference, and count the reference as read when retained tool activity shows that it was opened. The reading would still show the original revision after an edit or retirement. This belongs with Session history and context attribution.</p>
+<h3>2. Separate outcome · Open the notes a Session was given</h3>
+<p>Link each start, compaction or refresh occurrence to its recorded hook receipt. Keep identical blocks deduplicated. Show which notes were inline and which were made available by reference. A retained tool read can establish that a reference was opened. The Session would still show the original revision after an edit or retirement. This work belongs with Session history and context attribution.</p>
 <div class="lf-codeblock" data-path="rust/loopflow-execution/src/session_record.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/session_record.rs:620-638</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -604,6 +604,41 @@ pub(crate) fn capture_dir(key: &amp;str) -&gt; StoreResult&lt;PathBuf&gt; {</td></tr>
 <tr class="lf-add lf-code-row" data-line="620"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">620</td><td class="lf-sign">+</td><td>    let bytes = serde_json::to_vec_pretty(&amp;serde_json::json!({</td></tr>
@@ -1125,7 +991,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-add lf-code-row" data-line="637"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">637</td><td class="lf-sign">+</td><td>        }</td></tr>
 <tr class="lf-add lf-code-row" data-line="638"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">638</td><td class="lf-sign">+</td><td>    }</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/context_usage.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/context_usage.rs:299-307</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/context_usage.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/context_usage.rs:299-311</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>fn read_capture(dir: &amp;Path) -&gt; Measured {</td></tr>
 <tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>    let mut measured = Measured::default();</td></tr>
 <tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>    match read_context_artifact(dir) {</td></tr>
@@ -1135,19 +1001,23 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>            .push(&quot;no context.json: assembled sources were not captured&quot;.to_string()),</td></tr>
 <tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>        Err(error) =&gt; measured</td></tr>
 <tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>            .gaps</td></tr>
+<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>            .push(format!(&quot;context.json is unreadable: {error}&quot;)),</td></tr>
+<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>    measured</td></tr>
+<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>}</td></tr>
 </tbody></table></div></div>
 
-<p>The replays used the checkout’s existing development binary and isolated local Git repositories. Native Desktop and the physical mini remain for ship review.</p>
+<p>The overlap replay used the existing branch build. Native Desktop and the physical mini remain for ship review.</p>
 
 <h2>Open question</h2>
-<div data-choice="q1" data-label="1. Where should notes go after origin is removed?">
-  <p>1. You remove <code>origin</code> but keep an upstream or a code mirror. What should happen to Git sharing for Work memory?</p>
-  <button data-value="1a">1a · Pause Git sharing until origin is set again (recommended)</button>
-  <button data-value="1b">1b · Share with the remaining remote automatically</button>
+<div data-choice="q1" data-label="1. What happens to a save waiting when sharing is turned off?">
+  <p>1. You remove the repository’s sharing address while a note is saved here and still waiting to send. Should that note reach the old address?</p>
+  <button data-value="1a">1a · Keep it here until sharing resumes (recommended)</button>
+  <button data-value="1b">1b · Let waiting sends finish at the old address</button>
 </div>
-<p>1a keeps the saved notes here and on any configured hub. A checkout that deliberately uses a shared remote with another name would need to set <code>origin</code> to keep sharing through Git. 1b keeps Git sharing moving and can send existing notes to a repository originally added for code.</p>
+<p>With 1a, removing the address stops waiting sends and a configured hub can still carry the note. With 1b, a note may reach the old repository after Memory shows Git sharing has stopped. Copies already sent remain in either case.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1145"},"directory":"/Users/jack/src/loopflow.loo-1145-store-work-memory","base":"84790ee6d7","head":"7f5208b624","path":"scratch/concept-review.html","build_id":"b412617d0eece624","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1145"},"directory":"/Users/jack/src/loopflow.loo-1145-store-work-memory","base":"84790ee6d7","head":"95dd5f3e84","path":"scratch/concept-review.html","build_id":"49bdfafe60ff1055","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

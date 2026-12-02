@@ -1,0 +1,92 @@
+<h1>LOO-1145 QA: work memory</h1>
+
+<p>Branch <code>lf</code> (debug build), two private Machines A (laptop) and B (mini) on one bare origin, stand-in <code>claude</code> running the real start hook. Desktop was not driven.</p>
+
+<h2>1. First visit on A: add, list, show, search</h2>
+<pre>$ lf memory add --repository --title Build 'Run cargo with LOOPFLOW_MIGRATION_ORDER in shallow checkouts.'
+mem_e6bbfa226f33444c88cb24d077ef2fb9
+$ lf memory add --wave design 'Login uses passkeys first; passwords are a fallback.'
+$ echo 'The OAuth callback must be idempotent.' | lf memory add --task task_6dfa… --title Callback
+$ lf memory list --task task_6dfa…
+mem_445a…  local  6dfa84  Callback  The OAuth callback must be idempotent.
+                                                                   &lt;- blank line here (bug, fixed)
+mem_15313…  inherited  repository  —  Unqualified note from main checkout
+mem_6c18a…  inherited  design  —  Login uses passkeys first; passwords are a fallback.
+mem_e6bbf…  inherited  repository  Build  Run cargo with LOOPFLOW_MIGRATION_ORDER in shallow checkouts.</pre>
+<p>Bad input: empty or whitespace body, unknown Wave, two scopes, ambiguous and missing IDs all refuse with a message and nonzero exit. Every save pushed <code>refs/loopflow/plan/home_304d…</code>, one <code>memories/&lt;2 hex&gt;/&lt;id&gt;.json</code> per note.</p>
+
+<h2>2. Second Machine reads with no sync</h2>
+<pre>B$ lf memory list --task 6dfa84
+mem_445a…  local  6dfa84  Callback  The OAuth callback must be idempotent.
+mem_15313…  inherited  repository  —  Unqualified note from main checkout
+mem_6c18a…  inherited  design  —  Login uses passkeys first; passwords are a fallback.
+mem_e6bbf…  inherited  repository  Build  Run cargo with …</pre>
+
+<h2>3. Concurrent writes from both Machines</h2>
+<p>Simultaneous <code>add</code> on A and B: both notes on both after <code>lf memory sync</code>. Conflicting edits: A set <code>--title Auth</code>, B edited the body a second later without a title; both converge to B's text with no title. Retire on A while B edits: both read <code>retired</code> with B's text; further edits and promotes refuse with "is retired".</p>
+
+<h2>4. Second worktree, promote, Wave removal</h2>
+<p>A note added from a second worktree of the same repository is in the main checkout's <code>search</code> at once. <code>promote</code> moves Task → Wave → repository, then refuses ("already belongs to the repository"); <code>--to-task</code> down refuses. Removing <code>design/mobile</code>:</p>
+<pre>$ lf wave remove design/mobile --preview
+design/mobile has no Tasks or Sessions.
+Work memory follows design.
+$ lf wave remove design/mobile
+Removed Wave design/mobile.
+$ lf memory show mem_8bfc…        # on A, and on B after sync
+Owner: design</pre>
+
+<h2>5. Linear-connected repository</h2>
+<p>With <code>repo.tracker.linear.team</code> set in the shared config and no Linear login, the Wave and two notes reached B's fresh clone through the Git ref:</p>
+<pre>B$ lf memory list --wave auth
+mem_ee4a…  local  auth  —  Linear repo wave note
+mem_dc89…  inherited  repository  —  Linear repo note</pre>
+
+<h2>6. What a Task launch hands the agent</h2>
+<p><code>lf -b -a claude default probe</code> in the Task checkout; the stand-in ran the installed <code>SessionStart</code> hook. Memory arrives inline in <code>additionalContext</code>:</p>
+<pre>&lt;lf:file source="mem_445a…"&gt;
+Callback (repository, source cli)
+
+The OAuth callback must be idempotent.
+                                         &lt;- piped newline leaked (fixed)
+&lt;/lf:file&gt;
+
+&lt;lf:file source="mem_6c18…"&gt;
+Memory (Wave 2dbc6cfd-9309-4273-9311-b1ae0c333e0c, source cli)
+…</pre>
+
+<h2>7. Live watch and returning user</h2>
+<p><code>lf memory list --json --subscribe</code> emitted one frame, then a second holding "Watched note" after an add elsewhere. A home first written by the installed <code>lf</code> 0.16.0 opened under the branch and took memory; its old <code>.lf/wave/old/MEMORY.md</code> is neither imported nor read.</p>
+
+<h2>Fixed</h2>
+<lf-diff path="rust/loopflow-storage/src/sqlite/work_memories.rs" lines="377-390">
+  <lf-note line="379">Piped input ended every note with a newline: a blank line in <code>list</code> and in launch context. Surrounding newlines are dropped at save; spaces stay.</lf-note>
+</lf-diff>
+<lf-diff path="rust/loopflow/src/lf/commands/memory.rs" lines="264-272">
+  <lf-note line="268">The second promote in run 4 printed "Memory sync is pending" and the reason went to debug only. It did not reproduce in six tries; the next one leaves its reason in <code>lf.log</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/memory.rs" lines="540-556">
+  <lf-note line="543">A <code>--file</code> note spanning lines broke the one-line list. List shows the first line and <code>…</code>; <code>show</code> prints the rest. Docs in <code>docs/work.md</code> say so.</lf-note>
+</lf-diff>
+<pre>$ lf memory list --wave design --local
+mem_5029…  local  design  —  Piped note with newline
+mem_dbf3…  local  design  Release  Release checklist …</pre>
+
+<h2>Works now</h2>
+<p>Add, list, show, search, edit, retire, promote and sync on both Machines; immediate visibility across worktrees and to a second Machine, also in a Linear-connected repository; concurrent adds without conflict; Wave removal moves notes to the parent; launch context carries the inherited chain; live watch.</p>
+
+<h2>Not reached</h2>
+<ul>
+  <li><b>Desktop Memory panel.</b> Not built or driven: this headless run has no screen control. Still unreviewed, as the plan already says.</li>
+  <li><b>A hub (mini as <code>lf machine hub</code>).</b> Only the Git origin carrier was exercised.</li>
+  <li><b>Physical mini.</b> Machine B is a second home on this Mac.</li>
+</ul>
+
+<h2>Still wrong, worst first</h2>
+<ol>
+  <li><b>Launch context names Wave and Task owners by raw ID</b> (<code data-no-check>Memory (Wave 2dbc6cfd-…)</code>) while <code>lf memory list</code> says <code>design</code>. An agent can't tie the note to its Wave without another command. Fixing it changes the serialized entries that <code>context_launch_tests</code> compares whole, so it is left for a decision.</li>
+  <li><b>An edit without <code>--title</code> can erase another Machine's title.</b> Title and body are one last-writer-wins field; B's body edit wrote back B's stale (empty) title over A's <code>Auth</code>.</li>
+  <li><b>Search labels every hit <code>local</code></b>, including notes on a Wave found from the repository scope.</li>
+  <li><b>Promote flags have no help text</b> (<code>--to-task</code>, <code>--to-wave</code>, <code>--to-repository</code>), and errors carry a storage prefix (<code>invalid data: Memory body is empty</code>).</li>
+  <li>Bare <code>promote</code> moving one step can double-move on a retried lost reply (already in the plan's ship review).</li>
+</ol>

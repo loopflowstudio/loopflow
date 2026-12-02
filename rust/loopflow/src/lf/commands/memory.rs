@@ -265,7 +265,7 @@ fn change_memory(directory: &Path, change: Change<'_>, send: bool) -> Result<Mem
         let saved = save(&store, directory, &repo, change).await?;
         if send {
             if let Err(error) = plan_carriers::send(&store, &repo).await {
-                tracing::debug!(%error, "memory exchange pending after save");
+                tracing::warn!(%error, "memory exchange pending after save");
                 eprintln!("Saved locally. Memory sync is pending. See `lf repo tracker`.");
             }
         }
@@ -539,12 +539,15 @@ fn print_list(reading: MemoryList, name: impl Fn(&MemoryOwner) -> Result<String>
         } else {
             ""
         };
+        // One line per note; `lf memory show` prints the whole body.
+        let mut lines = entry.body.lines().filter(|line| !line.trim().is_empty());
+        let first = lines.next().unwrap_or_default().trim();
+        let more = if lines.next().is_some() { " …" } else { "" };
         println!(
-            "{}  {relation}{status}  {}  {}  {}",
+            "{}  {relation}{status}  {}  {}  {first}{more}",
             entry.id,
             name(&entry.owner)?,
             entry.title.as_deref().unwrap_or("—"),
-            entry.body
         );
     }
     Ok(())

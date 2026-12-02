@@ -159,7 +159,7 @@ impl SqliteStore {
         text: MemoryText,
         source: &str,
     ) -> StoreResult<MemoryId> {
-        require_body(&text)?;
+        let text = require_body(text)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if WorkAncestry::new(&tx, repo).resolve(owner)?.is_none() {
@@ -261,7 +261,7 @@ impl SqliteStore {
     }
 
     pub fn edit_memory(&self, repo: &str, prefix: &str, text: MemoryText) -> StoreResult<MemoryId> {
-        require_body(&text)?;
+        let text = require_body(text)?;
         self.change_memory(repo, prefix, |entry, _| {
             require_active(entry)?;
             Ok(Some(WorkValue::MemoryText(MemoryText {
@@ -374,11 +374,16 @@ impl SqliteStore {
     }
 }
 
-fn require_body(text: &MemoryText) -> StoreResult<()> {
-    if text.body.trim().is_empty() {
+/// Drops the newlines around a body, such as the one piped input ends with.
+fn require_body(text: MemoryText) -> StoreResult<MemoryText> {
+    let body = text.body.trim_matches(['\n', '\r']);
+    if body.trim().is_empty() {
         return Err(StoreError::InvalidData("Memory body is empty".into()));
     }
-    Ok(())
+    Ok(MemoryText {
+        title: text.title,
+        body: body.to_owned(),
+    })
 }
 
 fn require_active(entry: &MemoryEntry) -> StoreResult<()> {
@@ -414,6 +419,31 @@ mod tests {
                 description: String::new(),
             })
             .unwrap();
+    }
+
+    #[test]
+    fn saved_notes_drop_the_blank_lines_piped_input_brings() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
+        crate::test_fixture::repository(&store, "/repo");
+        let text = |body: &str| MemoryText {
+            title: None,
+            body: body.into(),
+        };
+        let id = store
+            .add_memory(
+                "/repo",
+                &MemoryOwner::Repository,
+                text("\n    indented first line\nsecond \n\n"),
+                "cli",
+            )
+            .unwrap();
+        let read = || store.show_memory("/repo", id.as_str()).unwrap().body;
+        assert_eq!(read(), "    indented first line\nsecond ");
+        store
+            .edit_memory("/repo", id.as_str(), text("edited\n"))
+            .unwrap();
+        assert_eq!(read(), "edited");
     }
 
     #[test]

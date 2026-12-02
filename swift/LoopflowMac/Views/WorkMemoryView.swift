@@ -25,12 +25,10 @@ struct WorkMemoryButton: View {
 struct WorkMemoryView: View {
     private struct Draft {
         let entryID: String?
-        var title: String
         var body: String
 
         init(_ entry: WorkMemoryEntry? = nil) {
             entryID = entry?.id
-            title = entry?.title ?? ""
             body = entry?.body ?? ""
         }
     }
@@ -177,10 +175,6 @@ struct WorkMemoryView: View {
 
     private func editor(_ editing: Binding<Draft>, plan: PlanCarriers?) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            TextField("Title (optional)", text: editing.title)
-                .textFieldStyle(.plain)
-                .padding(Spacing.sm)
-                .background(fieldBackground)
             TextEditor(text: editing.body)
                 .font(Typography.text)
                 .scrollContentBackground(.hidden)
@@ -210,8 +204,7 @@ struct WorkMemoryView: View {
         let text = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         let entries = value.entries.filter { entry in
             pending.memoryChange(id: entry.id, readAt: reading.readAt) != true &&
-                (text.isEmpty || entry.body.localizedCaseInsensitiveContains(text)
-                    || entry.title?.localizedCaseInsensitiveContains(text) == true)
+                (text.isEmpty || entry.body.localizedCaseInsensitiveContains(text))
         }
         if entries.isEmpty {
             Text(text.isEmpty ? "No notes on this Work or its ancestors." : "No matching notes.").emptyLine()
@@ -220,7 +213,7 @@ struct WorkMemoryView: View {
             ForEach(entries) { entry in
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     HStack {
-                        Text("\(entry.relation == .local ? "Local" : "Inherited") · \(value.ownerName(entry))")
+                        Text("\(value.isLocal(entry) ? "Local" : "Inherited") · \(entry.ownerName)")
                             .font(Typography.meta)
                             .foregroundStyle(palette.textSecondary)
                         Spacer()
@@ -228,7 +221,7 @@ struct WorkMemoryView: View {
                             Button("Edit") { draft = Draft(entry) }
                             if entry.owner != .repository {
                                 Button("Promote to parent") {
-                                    write(.memoryPromote(directory: directory, id: entry.id, destination: nil),
+                                    write(.memoryPromote(directory: directory, id: entry.id, target: .ambient),
                                           id: entry.id, verb: "promoted")
                                 }
                             }
@@ -241,9 +234,8 @@ struct WorkMemoryView: View {
                         .fixedSize()
                         .disabled(!canWrite || saving || draft != nil ||
                                   pending.memoryChange(id: entry.id, readAt: reading.readAt) != nil)
-                        .accessibilityLabel("Actions for \(entry.title ?? value.ownerName(entry) + " note")")
+                        .accessibilityLabel("Actions for \(entry.ownerName) note")
                     }
-                    if let title = entry.title, !title.isEmpty { Text(title).font(Typography.textStrong).textSelection(.enabled) }
                     Text(entry.body).font(Typography.text).textSelection(.enabled)
                     Divider()
                 }
@@ -255,10 +247,9 @@ struct WorkMemoryView: View {
     private func submit(_ submitted: Draft) {
         let update: ServedWrite
         if let id = submitted.entryID {
-            update = .memoryEdit(directory: directory, id: id, title: submitted.title, body: submitted.body)
+            update = .memoryEdit(directory: directory, id: id, body: submitted.body)
         } else {
-            update = .memoryAdd(directory: directory, target: target,
-                                title: submitted.title.isEmpty ? nil : submitted.title, body: submitted.body)
+            update = .memoryAdd(directory: directory, target: target, body: submitted.body)
         }
         saving = true
         draft = nil

@@ -407,7 +407,7 @@ pub(crate) fn gather_work_memory(
     wave: Option<&str>,
 ) -> Option<Vec<loopflow_storage::sqlite::work_memories::MemoryEntry>> {
     match crate::ops::memory::for_context(repo_root, task, wave) {
-        Ok(reading) => Some(reading.entries),
+        Ok(entries) => Some(entries),
         Err(error) => {
             tracing::warn!(%error, "work memory could not be read for context");
             None
@@ -427,15 +427,14 @@ pub(crate) fn render_memory(
     entry: &loopflow_storage::sqlite::work_memories::MemoryEntry,
 ) -> String {
     use loopflow_model::durable::MemoryOwner;
-    let owner = match &entry.owner {
-        MemoryOwner::Repository => "repository".to_owned(),
-        MemoryOwner::Wave(id) => format!("Wave {id}"),
-        MemoryOwner::Task(id) => format!("Task {id}"),
+    let kind = match &entry.owner {
+        MemoryOwner::Repository => "",
+        MemoryOwner::Wave(_) => "Wave ",
+        MemoryOwner::Task(_) => "Task ",
     };
-    let title = entry.title.as_deref().unwrap_or("Memory");
     format!(
-        "{title} ({owner}, source {})\n\n{}",
-        entry.source, entry.body
+        "Memory ({kind}{}, source {})\n\n{}",
+        entry.owner_name, entry.source, entry.body
     )
 }
 
@@ -556,9 +555,6 @@ fn gather_wave_docs(repo_root: &Path, wave: Option<&str>) -> Result<Vec<Document
                 .file_name()
                 .expect("document has a name")
                 .to_string_lossy();
-            if name == "MEMORY.md" {
-                continue;
-            }
             let content = std::fs::read_to_string(&path)?;
             docs.push(Document {
                 path: format!(".lf/wave/{prefix}/{name}"),
@@ -1607,9 +1603,9 @@ mod tests {
         let parent = repo.path().join(".lf/wave/tools");
         let child = parent.join("parser");
         std::fs::create_dir_all(&child).unwrap();
-        std::fs::write(parent.join("NOTES.md"), "Inherited decision").unwrap();
+        std::fs::write(parent.join("MEMORY.md"), "Inherited decision").unwrap();
         std::fs::write(child.join("GOAL.md"), "Parse tokens").unwrap();
-        std::fs::write(child.join("NOTES.md"), "First decision").unwrap();
+        std::fs::write(child.join("MEMORY.md"), "First decision").unwrap();
         std::fs::write(child.join("README.md"), "Additional context").unwrap();
         let first = gather_wave_docs(repo.path(), Some("tools/parser")).unwrap();
         assert_eq!(
@@ -1624,10 +1620,10 @@ mod tests {
                 "Additional context"
             ]
         );
-        std::fs::write(child.join("NOTES.md"), "Edited decision λ").unwrap();
+        std::fs::write(child.join("MEMORY.md"), "Edited decision λ").unwrap();
         let next = gather_wave_docs(repo.path(), Some("tools/parser")).unwrap();
         assert_eq!(next[2].content, "Edited decision λ");
-        std::fs::remove_file(child.join("NOTES.md")).unwrap();
+        std::fs::remove_file(child.join("MEMORY.md")).unwrap();
         let absent = gather_wave_docs(repo.path(), Some("tools/parser")).unwrap();
         assert_eq!(absent.len(), 3);
         assert!(!absent.iter().any(|doc| doc.content.contains("decision λ")));

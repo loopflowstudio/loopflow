@@ -165,7 +165,6 @@ fn every_harness_runs_all_four_launch_kinds() {
                         task_prompt: "say hi".into(),
                         conversation_context: Some(crate::context_block::ContextDelivery {
                             identity: None,
-                            capture_key: None,
                             repository: None,
                             repo: home.into(),
                             home: home.into(),
@@ -461,7 +460,6 @@ fn antigravity_follows_the_conversation_a_person_switches_to() {
                 task_prompt: "say hi".into(),
                 conversation_context: Some(crate::context_block::ContextDelivery {
                     identity: None,
-                    capture_key: None,
                     repository: None,
                     repo: home.into(),
                     home: home.into(),

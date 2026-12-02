@@ -3,8 +3,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use loopflow_execution::context_block::{ContextDelivery, ContextMoment, SessionIdentity};
-use loopflow_harness::HarnessKind;
+use loopflow_execution::context_block::{ContextDelivery, SessionIdentity};
 use loopflow_test_support::{env_lock, TestRepo};
 use serde_json::Value;
 
@@ -51,12 +50,12 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
     let repo_path = repo.path().canonicalize().unwrap();
     fs::create_dir_all(repo.path().join(".lf/wave/parent/child")).unwrap();
     fs::write(
-        repo.path().join(".lf/wave/parent/child/NOTES.md"),
+        repo.path().join(".lf/wave/parent/child/MEMORY.md"),
         "Current checkout memory",
     )
     .unwrap();
     fs::write(
-        repo.path().join(".lf/wave/parent/NOTES.md"),
+        repo.path().join(".lf/wave/parent/MEMORY.md"),
         "Inherited checkout direction",
     )
     .unwrap();
@@ -68,7 +67,6 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
             session: "session_bare".into(),
             task: Some(("LOO-828".into(), "Tell agents who they are".into())),
         }),
-        capture_key: None,
         repository: None,
         repo: repo_path,
         wave: Some("parent/child".into()),
@@ -92,12 +90,12 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
     assert!(!start.contains("Saved active skill\n"));
 
     fs::write(
-        repo.path().join(".lf/wave/parent/NOTES.md"),
+        repo.path().join(".lf/wave/parent/MEMORY.md"),
         "Fresh inherited direction",
     )
     .unwrap();
     fs::write(
-        repo.path().join(".lf/wave/parent/child/NOTES.md"),
+        repo.path().join(".lf/wave/parent/child/MEMORY.md"),
         "Fresh child memory",
     )
     .unwrap();
@@ -154,41 +152,5 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
             fs::read(path).unwrap().len() as u64,
             file["bytes"].as_u64().unwrap()
         );
-    }
-}
-
-#[test]
-fn each_harness_reports_the_context_block_it_emits() {
-    let _lock = env_lock().lock().unwrap();
-    let repo = TestRepo::new();
-    repo.create_file("scratch/plan.md", "The selected plan");
-    let home = tempfile::tempdir().unwrap();
-    let delivery = ContextDelivery {
-        identity: None,
-        capture_key: None,
-        repository: None,
-        repo: repo.path().canonicalize().unwrap(),
-        wave: None,
-        skill_file: None,
-        references: Vec::new(),
-        submitted_docs: None,
-        home: home.path().to_path_buf(),
-    };
-    for kind in HarnessKind::ALL {
-        let (reply, block) = loopflow_execution::harness::launcher(kind)
-            .hook_reply(
-                "SessionStart",
-                &delivery,
-                ContextMoment::Start,
-                "A new steer",
-            )
-            .unwrap();
-        let emitted = match kind {
-            HarnessKind::Antigravity => &reply["injectSteps"][0]["systemMessage"]["systemMessage"],
-            _ => &reply["hookSpecificOutput"]["additionalContext"],
-        };
-        let text = block.unwrap().text;
-        assert_eq!(emitted, &text, "{kind:?}");
-        assert!(text.contains("The selected plan"), "{kind:?}");
     }
 }

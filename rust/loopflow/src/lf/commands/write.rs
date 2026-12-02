@@ -16,7 +16,6 @@ use loopflow_execution::engine::steer::{
 };
 use loopflow_execution::engine::task;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
-use loopflow_storage::work::edit::MemoryText;
 
 /// Moving a Task changes its Wave membership or its Machine ownership.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -134,41 +133,31 @@ writes! {
     MemoryAdd {
         directory: PathBuf,
         target: MemoryTarget,
-        #[serde(deserialize_with = "Option::deserialize")]
-        title: Option<String>,
         body: String,
     } => MemorySaved;
-    { target, title, body, .. } => memory::write(directory, MemoryChange::Add {
+    { target, body, .. } => memory::write(directory, MemoryChange::Add {
         target,
-        text: MemoryText { title: title.clone(), body: body.clone() },
+        text: body,
         source: "server",
     })?,
 
-    /// `lf memory edit`: replace a note's text; a null title keeps the current title.
+    /// `lf memory edit`: replace a note's text.
     #[serde(rename = "memory.edit")]
     MemoryEdit {
         directory: PathBuf,
         id: String,
-        #[serde(deserialize_with = "Option::deserialize")]
-        title: Option<String>,
         body: String,
     } => MemorySaved;
-    { id, title, body, .. } => memory::write(directory, MemoryChange::Edit {
-        id,
-        text: MemoryText { title: title.clone(), body: body.clone() },
-    })?,
+    { id, body, .. } => memory::write(directory, MemoryChange::Edit { id, text: body })?,
 
-    /// `lf memory promote`: move a note up to its parent Work or a named ancestor.
+    /// `lf memory promote`: move a note to the selected ancestor; ambient moves it one step up.
     #[serde(rename = "memory.promote")]
     MemoryPromote {
         directory: PathBuf,
         id: String,
-        #[serde(deserialize_with = "Option::deserialize")]
-        destination: Option<MemoryTarget>,
+        target: MemoryTarget,
     } => MemorySaved;
-    { id, destination, .. } => memory::write(directory, MemoryChange::Promote {
-        id, destination: destination.as_ref(),
-    })?,
+    { id, target, .. } => memory::write(directory, MemoryChange::Promote { id, target })?,
 
     /// `lf memory retire`: stop including a note in default reads and launches.
     #[serde(rename = "memory.retire")]

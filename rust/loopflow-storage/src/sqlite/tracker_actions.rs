@@ -753,26 +753,6 @@ pub(crate) fn resolve_in(
             params![id, reason],
         )?,
     };
-    if changed == 1 {
-        if let Resolution::Confirmed {
-            remote_id: Some(issue),
-            ..
-        } = resolution
-        {
-            let task: Option<(String, String, String)> = conn
-                .query_row(
-                    "SELECT t.id,r.repo,a.tracker FROM tracker_actions a
-                 JOIN tasks t ON t.id=a.task_id JOIN repository_plans r ON r.id=t.repository_id
-                 WHERE a.id=?1 AND a.kind='create'",
-                    [id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
-                .optional()?;
-            if let Some((task, repo, tracker)) = task {
-                super::work_memories::link_task_issue(conn, &repo, &task, &tracker, issue)?;
-            }
-        }
-    }
     Ok(changed == 1)
 }
 
@@ -1270,11 +1250,8 @@ impl SqliteStore {
     }
 
     pub fn resolve_tracker_action(&self, id: &str, resolution: &Resolution) -> StoreResult<bool> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let changed = resolve_in(&tx, id, resolution)?;
-        tx.commit()?;
-        Ok(changed)
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        resolve_in(&conn, id, resolution)
     }
 }
 

@@ -1,1 +1,1 @@
-{"type":"request","id":"memory_add","operation":{"kind":"memory.add","directory":"/repo","target":{"kind":"task","id":"task_11111111111111111111111111111111"},"title":null,"body":"Keep the receipt."},"select":null,"sender":null,"request_id":null}
+{"type":"request","id":"memory_add","operation":{"kind":"memory.add","directory":"/repo","target":{"kind":"task","id":"task_11111111111111111111111111111111"},"body":"Keep the receipt."},"select":null,"sender":null,"request_id":null}

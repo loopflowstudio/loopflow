@@ -34,41 +34,29 @@ public enum MemoryTarget: Hashable, Sendable, Encodable {
     }
 }
 
+/// One note. Its text is its body; the first line reads as its heading.
 public struct WorkMemoryEntry: Decodable, Equatable, Identifiable, Sendable {
-    public enum Relation: String, Decodable, Equatable, Sendable { case local, inherited }
-
     public let id: String
     public let owner: MemoryTarget
-    public let relation: Relation
-    public let title: String?
+    /// `repository`, the Wave's address or the Task's identifier.
+    public let ownerName: String
     public let body: String
     public let source: String
     public let createdAt: Int64
     public let updatedAt: Int64
     public let retiredAt: Int64?
 
-    private enum OwnerKind: String, Decodable { case repository, wave, task }
-
     private enum CodingKeys: String, CodingKey {
-        case id, owner, relation, title, body, source
+        case id, owner, body, source
+        case ownerName = "owner_name"
         case createdAt = "created_at", updatedAt = "updated_at", retiredAt = "retired_at"
-    }
-
-    private enum OwnerKeys: String, CodingKey {
-        case kind = "owner_kind", id = "owner_id"
     }
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
-        let ownership = try fields.nestedContainer(keyedBy: OwnerKeys.self, forKey: .owner)
-        owner = switch try ownership.decode(OwnerKind.self, forKey: .kind) {
-        case .repository: .repository
-        case .wave: .wave(try ownership.decode(String.self, forKey: .id))
-        case .task: .task(try ownership.decode(String.self, forKey: .id))
-        }
-        relation = try fields.decode(Relation.self, forKey: .relation)
-        title = try fields.decode(String?.self, forKey: .title)
+        owner = try fields.decode(MemoryOwner.self, forKey: .owner).target
+        ownerName = try fields.decode(String.self, forKey: .ownerName)
         body = try fields.decode(String.self, forKey: .body)
         source = try fields.decode(String.self, forKey: .source)
         createdAt = try fields.decode(Int64.self, forKey: .createdAt)
@@ -77,29 +65,48 @@ public struct WorkMemoryEntry: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// A memory owner as the store writes it: `{"owner_kind": …, "owner_id": …}`.
+private struct MemoryOwner: Decodable {
+    let target: MemoryTarget
+
+    private enum Kind: String, Decodable { case repository, wave, task }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind = "owner_kind", id = "owner_id"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        target = switch try fields.decode(Kind.self, forKey: .kind) {
+        case .repository: .repository
+        case .wave: .wave(try fields.decode(String.self, forKey: .id))
+        case .task: .task(try fields.decode(String.self, forKey: .id))
+        }
+    }
+}
+
 public struct WorkMemoryReading: Decodable, Equatable, Sendable {
+    /// The selected Work as it resolves on the Machine; its own notes come first.
+    public let selected: MemoryTarget
     public let entries: [WorkMemoryEntry]
-    public let owners: [String: String]
     public let plan: PlanCarriers?
     public let planError: String?
 
     private enum CodingKeys: String, CodingKey {
-        case entries, owners, plan
+        case selected, entries, plan
         case planError = "plan_error"
     }
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
+        selected = try fields.decode(MemoryOwner.self, forKey: .selected).target
         entries = try fields.decode([WorkMemoryEntry].self, forKey: .entries)
-        owners = try fields.decode([String: String].self, forKey: .owners)
         plan = try fields.decode(PlanCarriers?.self, forKey: .plan)
         planError = try fields.decode(String?.self, forKey: .planError)
     }
 
-    public func ownerName(_ entry: WorkMemoryEntry) -> String {
-        guard let id = entry.owner.id else { return "Repository" }
-        return owners[id] ?? id
-    }
+    /// Whether the note belongs to the selected Work rather than an ancestor.
+    public func isLocal(_ entry: WorkMemoryEntry) -> Bool { entry.owner == selected }
 }
 
 public struct MemoryListArgs: Encodable, Equatable, Sendable {

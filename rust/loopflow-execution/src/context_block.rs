@@ -22,8 +22,7 @@ pub const CONTEXT_DELIVERY_ENV: &str = "LF_CONTEXT_DELIVERY";
 
 const HOOK_CONTEXT_BYTES: usize = 10_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum ContextMoment {
     Start,
     Compact,
@@ -44,8 +43,6 @@ pub enum ContextMoment {
 pub struct ContextDelivery {
     /// Captured before launch; managed start/compact boundaries refresh it.
     pub identity: Option<SessionIdentity>,
-    /// Launch capture for a native thread whose hooks run in a shared app-server.
-    pub capture_key: Option<String>,
     /// Durable identity and canonical main-checkout address captured at launch.
     pub repository: Option<(loopflow_model::durable::RepositoryId, PathBuf)>,
     pub repo: PathBuf,
@@ -118,7 +115,6 @@ impl ContextDelivery {
             .flatten();
         Ok(Self {
             identity: None,
-            capture_key: None,
             repository,
             repo: repo.clone(),
             wave: components.wave.clone(),
@@ -370,20 +366,6 @@ struct ContextFile {
 pub struct ContextBlock {
     pub text: String,
     pub manifest_path: PathBuf,
-    pub(crate) memory: Option<ContextMemory>,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct ContextMemory {
-    delivery: MemoryDelivery,
-    entries: Vec<MemoryEntry>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum MemoryDelivery {
-    Inline,
-    Referenced,
 }
 
 /// The plan a step builds from, where kickoff and design write it.
@@ -516,35 +498,22 @@ fn render_block(
             );
         }
     }
-    let memory = memory.map(|entries| {
-        let body_bytes: usize = entries
-            .iter()
-            .map(|entry| entry.body.len() + entry.title.as_ref().map_or(0, String::len))
-            .sum();
+    if let Some(entries) = &memory {
+        let body_bytes: usize = entries.iter().map(|entry| entry.body.len()).sum();
         let inline = body_bytes <= HOOK_CONTEXT_BYTES - text.len() && {
             let rendered = entries
                 .iter()
-                .map(|entry| {
-                    let source = serde_json::to_string(&entry.id).expect("memory id serializes");
-                    format!(
-                        "\n<lf:file source={source}>\n{}\n</lf:file>\n",
-                        render_memory(entry)
-                    )
-                })
+                .map(|entry| format!("\n{}\n", render_memory(entry)))
                 .collect::<String>();
             append_whole(&mut text, &render_reference(&rendered))
         };
-        let delivery = if inline {
-            MemoryDelivery::Inline
-        } else {
+        if !inline {
             append_whole(
                 &mut text,
                 "Read work memory in the complete context listing.\n",
             );
-            MemoryDelivery::Referenced
-        };
-        ContextMemory { delivery, entries }
-    });
+        }
+    }
     append_whole(
         &mut text,
         &format!(
@@ -570,7 +539,6 @@ fn render_block(
     Ok(ContextBlock {
         text,
         manifest_path,
-        memory,
     })
 }
 
@@ -624,7 +592,6 @@ mod tests {
     fn delivery(repo: &Path) -> ContextDelivery {
         ContextDelivery {
             identity: None,
-            capture_key: None,
             repository: None,
             repo: repo.canonicalize().unwrap(),
             wave: None,
@@ -720,7 +687,7 @@ mod tests {
         let repo = tempdir().unwrap();
         fs::create_dir_all(repo.path().join(".lf/wave/parent/child")).unwrap();
         fs::write(repo.path().join(".lf/wave/parent/GOAL.md"), "Ancestor goal").unwrap();
-        let memory = repo.path().join(".lf/wave/parent/child/NOTES.md");
+        let memory = repo.path().join(".lf/wave/parent/child/MEMORY.md");
         fs::write(&memory, "Initial memory").unwrap();
         let delivery = ContextDelivery::prepare(&crate::prompt::PromptComponents {
             repo_root: repo.path().display().to_string(),
@@ -741,7 +708,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|file| file["source"] == ".lf/wave/parent/child/NOTES.md")
+            .find(|file| file["source"] == ".lf/wave/parent/child/MEMORY.md")
             .unwrap();
         assert_eq!(
             Path::new(file["path"].as_str().unwrap()),
@@ -839,7 +806,7 @@ mod tests {
     fn context_block_prioritizes_the_plan_then_recent_scratch() {
         let mut docs = vec![
             document("scratch/b.md", "four", DocumentSource::Scratch),
-            document(".lf/wave/parent/NOTES.md", "p", DocumentSource::Wave),
+            document(".lf/wave/parent/MEMORY.md", "p", DocumentSource::Wave),
             document("scratch/a.md", "one", DocumentSource::Scratch),
             document("scratch/plan.md", "the plan", DocumentSource::Scratch),
         ];
@@ -855,7 +822,7 @@ mod tests {
                 "scratch/plan.md",
                 "scratch/b.md",
                 "scratch/a.md",
-                ".lf/wave/parent/NOTES.md",
+                ".lf/wave/parent/MEMORY.md",
             ]
         );
     }

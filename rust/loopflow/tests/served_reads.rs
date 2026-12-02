@@ -2570,46 +2570,31 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         Write::MemoryAdd {
             directory,
             target,
-            title,
             body,
         } => {
             let mut args = words(&["memory", "add", "--json"]);
             args.extend(target.flags());
-            if let Some(title) = title {
-                args.push(format!("--title={title}"));
-            }
             args.extend(words(&["--", body]));
             (path(directory), args)
         }
         Write::MemoryEdit {
             directory,
             id,
-            title,
             body,
-        } => {
-            let mut args = words(&["memory", "edit", id, "--json"]);
-            if let Some(title) = title {
-                args.push(format!("--title={title}"));
-            }
-            args.extend(words(&["--", body]));
-            (path(directory), args)
-        }
+        } => (
+            path(directory),
+            words(&["memory", "edit", id, "--json", "--", body]),
+        ),
         Write::MemoryRetire { directory, id } => {
             (path(directory), words(&["memory", "retire", id, "--json"]))
         }
         Write::MemoryPromote {
             directory,
             id,
-            destination,
+            target,
         } => {
             let mut args = words(&["memory", "promote", id, "--json"]);
-            if let Some(destination) = destination {
-                let mut flags = destination.flags();
-                if let Some(flag) = flags.first_mut() {
-                    *flag = flag.replacen("--", "--to-", 1);
-                }
-                args.extend(flags);
-            }
+            args.extend(target.flags());
             (path(directory), args)
         }
         Write::TaskCreate {

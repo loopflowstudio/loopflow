@@ -617,7 +617,7 @@ starts with that context.
 ```bash
 lf wave create billing                          # registers it and commits .lf/wave/billing/ on main
 $EDITOR .lf/wave/billing/GOAL.md                # who benefits and what improves
-lf memory add --wave billing --title "Rounding" "Round line items to minor units before summing taxes."
+lf memory add --wave billing "Round line items to minor units before summing taxes."
 lf task create --wave billing --title "Meter usage events"
 ```
 
@@ -752,17 +752,16 @@ Record decisions, constraints, and dead ends on any work node—a repository,
 Wave, sub-Wave, or Task—with `lf memory`:
 
 ```bash
-lf memory add --wave billing --title "Invoice rounding" \
-  "Round line items to minor units before summing taxes."
+lf memory add --wave billing "Round line items to minor units before summing taxes."
 lf memory add --task LOO-14 "Stripe webhook retries use the same idempotency key for 24h."
 lf memory list --task LOO-14
 ```
 
 ```text
 $ lf memory list --task LOO-14
-mem_9a1c4f02  local      LOO-14      —                 Stripe webhook retries use the same idempotency key for 24h.
-mem_4d8b10e7  inherited  billing     Invoice rounding  Round line items to minor units before summing taxes.
-mem_2f0e6b11  inherited  repository  Test isolation    Run payment fixtures against the local mock port.
+mem_9a1c4f02  local  LOO-14  Stripe webhook retries use the same idempotency key for 24h.
+mem_4d8b10e7  inherited  billing  Round line items to minor units before summing taxes.
+mem_2f0e6b11  inherited  repository  Run payment fixtures against the local mock port.
 ```
 
 Read, search, update, promote, or retire entries using their full `mem_…` ID or
@@ -770,10 +769,10 @@ any unique prefix:
 
 ```bash
 lf memory show mem_4d8b                     # full text, owner, source, and timestamps
-lf memory search "idempotency"             # search titles and bodies across the repository
-lf memory edit mem_4d8b --title "Tax rounding" "Round each line item before summing taxes."
+lf memory search "idempotency"             # search notes across the repository
+lf memory edit mem_4d8b "Round each line item before summing taxes."
 lf memory promote mem_9a1c                  # Task -> Wave billing (keeps ID and original source)
-lf memory promote mem_9a1c --to-repository  # jump straight to an ancestor scope
+lf memory promote mem_9a1c --repository     # jump straight to an ancestor scope
 lf memory retire mem_9a1c                   # stop including in default reads and launches
 lf memory list --wave billing --local       # only entries owned directly by billing
 lf memory list --wave billing --retired     # include retired entries
@@ -781,8 +780,8 @@ lf memory list --wave billing --retired     # include retired entries
 
 `lf memory add` and `lf memory edit` also read from `--file <path>` or piped
 stdin (with no text and an open terminal stdin, they exit with a usage error
-instead of waiting). Omit `--title` when editing to keep the current title, or
-pass `--title ""` to clear it. Editing and promotion require active entries.
+instead of waiting). A note is its text; its first line reads as the heading.
+Editing and promotion require active entries.
 `lf memory show` also reads retired entries.
 
 ### Scopes and inheritance
@@ -805,14 +804,14 @@ With a scope flag, search reads the same local and inherited entries as
 
 Completing a Task leaves its memory on that Task until you promote what lasts.
 `lf memory promote <id>` moves an entry one step up the chain (or directly to an
-ancestor with `--to-task`, `--to-wave`, or `--to-repository`), keeping its
+ancestor with `--task`, `--wave`, or `--repository`), keeping its
 `mem_…` ID and original source. Promoting at repository scope or to a
 non-ancestor returns an error.
 
 Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
 the same notes. Use `lf memory list --subscribe --json` to watch that list from
-a terminal or another client. The JSON reading includes owner names by ID and
-the repository's carrier status. [Loopflow Desktop](surfaces.md#loopflow-desktop)
+a terminal or another client. The JSON reading names the selected Work and each
+entry's owner, and carries the repository's carrier status. [Loopflow Desktop](surfaces.md#loopflow-desktop)
 
 ### How memory travels
 
@@ -824,8 +823,9 @@ Across Machines, memory travels over `refs/loopflow/plan/<machine id>` on
 `origin` and any configured [hub](#seconds-not-a-minute-a-hub)—on **both**
 trackerless and Linear/Asana-connected repositories—without touching `main`,
 your working tree, or your tracker. On a Linear- or Asana-connected repository,
-the plan ref carries memory entries, Wave registrations and Task issue links.
-The tracker carries Projects, Tasks and comments. The Machine that creates a
+the plan ref carries memory entries and Wave registrations. The tracker carries
+Projects, Tasks and comments; a Task keeps the same ID on every Machine because
+the tracker issue carries it. The Machine that creates a
 Wave publishes its ID and address, and the follower uses that same ID.
 Renaming the Wave keeps its memory attached.
 

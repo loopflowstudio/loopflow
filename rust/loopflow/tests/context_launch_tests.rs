@@ -500,7 +500,7 @@ fn codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_rep
 }
 
 #[test]
-fn terminal_context_refreshes_and_records_inline_and_referenced_memory() {
+fn terminal_context_refreshes_and_lists_inline_and_referenced_memory() {
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/config.yaml",
@@ -550,16 +550,8 @@ fn terminal_context_refreshes_and_records_inline_and_referenced_memory() {
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
     };
     let inherited = memory(&["add", "--repository", "Keep inherited direction"]);
-    let note = memory(&[
-        "add",
-        "--wave",
-        "fixture",
-        "--title",
-        "Reproduction",
-        "CURRENT_WAVE_MEMORY",
-    ]);
+    let note = memory(&["add", "--wave", "fixture", "CURRENT_WAVE_MEMORY"]);
     let note_id = note["id"].as_str().unwrap();
-    let saved = memory(&["show", note_id]);
     let bin = home.path().join("bin");
     fs::create_dir(&bin).unwrap();
     let provider = bin.join(harness);
@@ -572,7 +564,6 @@ for arg in "$@"; do
 done
 printf '%s' "$LF_CONTEXT_DELIVERY" > "$HOME/delivery-path"
 printf '%s' "$LF_PROVIDER_CONTEXT" > "$HOME/adapter"
-printf '%s' "$LF_CAPTURE_KEY" > "$HOME/capture-key"
 cat > "$HOME/input"
 printf 'provider fixture refused this request\n' >&2
 exit 23
@@ -640,10 +631,6 @@ exit 23
     let capability = fs::read_to_string(home.path().join("adapter")).unwrap();
     let adapter: loopflow_execution::steer::SteerAdapter =
         serde_json::from_str(&capability).unwrap();
-    let capture_key = fs::read_to_string(home.path().join("capture-key")).unwrap();
-    let capture =
-        loopflow_execution::session_record::record_dir(&home.path().join("machine"), &capture_key)
-            .unwrap();
     let identity = format!("This Session: {}\n", adapter.session);
     assert!(!instructions.contains(&adapter.session));
     let invoke = |moment: &str| {
@@ -657,7 +644,6 @@ exit 23
             .env("HOME", home.path())
             .env("LF_HOME", home.path().join("machine"))
             .env("LF_PROVIDER_CONTEXT", &capability)
-            .env("LF_CAPTURE_KEY", &capture_key)
             .env(
                 "LF_CONTEXT_DELIVERY",
                 fs::read_to_string(home.path().join("delivery-path")).unwrap(),
@@ -689,29 +675,27 @@ exit 23
             .unwrap()
             .to_string()
     };
+    // The complete listing the block points at carries every note in full.
+    let manifest = |text: &str| -> serde_json::Value {
+        let start = text.find(".lf/prompts/").unwrap();
+        let end = start + text[start..].find('"').unwrap();
+        serde_json::from_slice(&fs::read(repo.path().join(&text[start..end])).unwrap()).unwrap()
+    };
     let first = invoke("start");
     assert!(first.starts_with(&identity), "{first}");
     assert!(first.contains("CURRENT_SCRATCH"));
-    assert!(first.contains("CURRENT_WAVE_MEMORY"));
+    assert!(first.contains("Memory (Wave fixture, source cli)\n\nCURRENT_WAVE_MEMORY"));
     assert!(first.contains("Keep inherited direction"));
     assert!(!first.contains("Saved active skill.\n"));
     assert!(first.contains("UNCHANGED_LARGE_FILE"));
     assert!(first.contains("source=\"scratch/large.md\" excerpt=\"start\""));
     assert!(!first.contains(&large));
     assert!(first.len() <= 10_000);
-    let receipts = hook_context_receipts(&capture);
-    let [start] = receipts.as_slice() else {
-        panic!("expected one start receipt, got {}", receipts.len());
-    };
-    assert_eq!(start["moment"], "start");
-    assert_eq!(start["text"], first);
-    assert_eq!(start["memory"]["delivery"], "inline");
-    let entries = start["memory"]["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 2);
-    assert_eq!(entries[0], saved);
+    let entries = manifest(&first)["memory"].clone();
+    assert_eq!(entries.as_array().unwrap().len(), 2);
+    assert_eq!(entries[0]["id"], note["id"]);
+    assert_eq!(entries[0]["owner_name"], "fixture");
     assert_eq!(entries[1]["id"], inherited["id"]);
-    assert_eq!(entries[1]["relation"], "inherited");
-    assert_eq!(entries[0]["source"], "cli");
     repo.create_file("scratch/small.md", "FRESH_SCRATCH");
     let overflow = "雪 $native ".repeat(760);
     assert!(overflow.len() < 10_000);
@@ -728,23 +712,9 @@ exit 23
     assert!(compact.contains("Saved active skill."));
     assert!(!compact.contains("Find the bug."));
     assert!(compact.len() <= 10_000);
-    let receipts = hook_context_receipts(&capture);
-    assert_eq!(receipts.len(), 2);
-    assert!(receipts.contains(start));
-    let receipt = receipts
-        .iter()
-        .find(|value| value["moment"] == "compact")
-        .unwrap();
-    assert_eq!(receipt["text"], compact);
-    assert_eq!(receipt["memory"]["delivery"], "referenced");
-    assert_eq!(receipt["memory"]["entries"][0], edited);
-    assert_eq!(receipt["memory"]["entries"][0]["body"], overflow);
-    let manifest = receipt["manifest"].as_str().unwrap();
-    assert!(compact.contains(manifest));
-    let listing: serde_json::Value =
-        serde_json::from_slice(&fs::read(repo.path().join(".lf/prompts").join(manifest)).unwrap())
-            .unwrap();
-    assert_eq!(listing["memory"], receipt["memory"]["entries"]);
+    let listed = manifest(&compact)["memory"][0].clone();
+    assert_eq!(listed, edited);
+    assert_eq!(listed["body"], overflow);
     assert_eq!(
         fs::read_to_string(repo.path().join("scratch/large.md")).unwrap(),
         large
@@ -755,20 +725,6 @@ exit 23
         .query_row("SELECT count(*) FROM agent_sessions", [], |row| row.get(0))
         .unwrap();
     assert_eq!(sessions, 1);
-}
-
-fn hook_context_receipts(capture: &Path) -> Vec<serde_json::Value> {
-    fs::read_dir(capture)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| {
-            path.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with("hook-context-")
-        })
-        .map(|path| serde_json::from_slice(&fs::read(path).unwrap()).unwrap())
-        .collect()
 }
 
 #[test]
@@ -849,15 +805,6 @@ while read -r line; do :; done
     let instructions = thread["params"]["developerInstructions"].as_str().unwrap();
     assert!(!instructions.contains(&session));
     assert!(!instructions.contains("This Session:"));
-    let key: String = database
-        .query_row(
-            "SELECT e.receipt_key FROM agent_sessions s JOIN session_events e ON e.seq=s.current_capture WHERE s.id=?",
-            [&session],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let capture =
-        loopflow_execution::session_record::record_dir(&home.path().join("machine"), &key).unwrap();
     // The actual emitted hook runs with no launch-delivery environment. Codex's
     // app-server supplies native thread identity on stdin, including compaction.
     for (group, expected) in [(0, "start"), (1, "compact")] {
@@ -899,11 +846,6 @@ while read -r line; do :; done
         );
         assert!(!text.contains("This Session's Task:"));
         assert!(text.contains("ONLY_THREAD_FIXTURE_CONTEXT"));
-        assert!(hook_context_receipts(&capture).iter().any(|receipt| {
-            receipt["moment"] == expected
-                && receipt["thread"] == "thread-fixture"
-                && receipt["text"] == text
-        }));
     }
     let turn: serde_json::Value =
         serde_json::from_slice(&fs::read(home.path().join("turn-request")).unwrap()).unwrap();

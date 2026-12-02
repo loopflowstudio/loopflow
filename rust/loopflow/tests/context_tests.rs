@@ -447,22 +447,19 @@ fn nested_wave_reads_checkout_ancestor_markdown_in_order() {
         ("MEMORY.md", "Repository decisions"),
         (".lf/wave/infrastructure/README.md", "Parent introduction"),
         (".lf/wave/infrastructure/GOAL.md", "Parent goal"),
-        (".lf/wave/infrastructure/NOTES.md", "Parent decisions"),
+        (".lf/wave/infrastructure/MEMORY.md", "Parent decisions"),
         (".lf/wave/infrastructure/release/GOAL.md", "Release goal"),
         (
-            ".lf/wave/infrastructure/release/NOTES.md",
+            ".lf/wave/infrastructure/release/MEMORY.md",
             "Release decisions",
         ),
+        (".lf/wave/infrastructure/release/notes.md", "Release notes"),
+        (".lf/wave/infrastructure/auth/MEMORY.md", "Sibling secrets"),
         (
-            ".lf/wave/infrastructure/release/release-notes.md",
-            "Release notes",
-        ),
-        (".lf/wave/infrastructure/auth/NOTES.md", "Sibling secrets"),
-        (
-            ".lf/wave/infrastructure/release/child/NOTES.md",
+            ".lf/wave/infrastructure/release/child/MEMORY.md",
             "Child details",
         ),
-        (".lf/wave/product/NOTES.md", "Unrelated details"),
+        (".lf/wave/product/MEMORY.md", "Unrelated details"),
         (".lf/wave/infrastructure/release/data.json", "Not Markdown"),
         ("scratch/deep/design.md", "Recursive scratch"),
     ] {
@@ -494,10 +491,10 @@ fn nested_wave_reads_checkout_ancestor_markdown_in_order() {
         [
             "MEMORY.md",
             ".lf/wave/infrastructure/GOAL.md",
-            ".lf/wave/infrastructure/NOTES.md",
+            ".lf/wave/infrastructure/MEMORY.md",
             ".lf/wave/infrastructure/README.md",
-            ".lf/wave/infrastructure/release/NOTES.md",
-            ".lf/wave/infrastructure/release/release-notes.md",
+            ".lf/wave/infrastructure/release/MEMORY.md",
+            ".lf/wave/infrastructure/release/notes.md",
         ]
     );
     assert_eq!(
@@ -598,7 +595,7 @@ async fn worktree_reads_its_checkout_wave_memory() {
     init_repo(&origin);
     fs::create_dir_all(origin.join(".lf/wave/goals")).unwrap();
     fs::write(
-        origin.join(".lf/wave/goals/NOTES.md"),
+        origin.join(".lf/wave/goals/MEMORY.md"),
         "- previous committed memory",
     )
     .unwrap();
@@ -620,7 +617,7 @@ async fn worktree_reads_its_checkout_wave_memory() {
         .expect("git worktree add");
     // Checkout edits are the next launch context, independent of main.
     fs::write(
-        worktree.join(".lf/wave/goals/NOTES.md"),
+        worktree.join(".lf/wave/goals/MEMORY.md"),
         "- checkout-local decisions",
     )
     .unwrap();

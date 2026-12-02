@@ -13,7 +13,6 @@ pub(crate) struct WorkAncestry<'a> {
 
 struct WaveRegistration {
     retired: bool,
-    destination: Option<WaveId>,
     parent: Option<WaveId>,
 }
 
@@ -26,14 +25,12 @@ impl<'a> WorkAncestry<'a> {
         Ok(self
             .conn
             .prepare_cached(
-                "SELECT retired_at IS NOT NULL,retired_into,parent_wave_id
-             FROM waves WHERE id=?1 AND repo=?2",
+                "SELECT retired_at IS NOT NULL,parent_wave_id FROM waves WHERE id=?1 AND repo=?2",
             )?
             .query_row(params![id, self.repo], |row| {
                 Ok(WaveRegistration {
                     retired: row.get(0)?,
-                    destination: row.get(1)?,
-                    parent: row.get(2)?,
+                    parent: row.get(1)?,
                 })
             })
             .optional()?)
@@ -42,29 +39,13 @@ impl<'a> WorkAncestry<'a> {
     pub(crate) fn resolve(&self, owner: &MemoryOwner) -> StoreResult<Option<MemoryOwner>> {
         match owner {
             MemoryOwner::Repository => Ok(Some(MemoryOwner::Repository)),
-            MemoryOwner::Task(id) => {
-                if self.task(id)?.is_some() {
-                    return Ok(Some(owner.clone()));
-                }
-                let task = self
-                    .conn
-                    .prepare_cached(
-                        "SELECT t.id FROM task_issue_links link
-                     JOIN tasks t ON t.external_issue_id=link.issue_id
-                     JOIN repository_plans r ON r.id=t.repository_id AND r.repo=link.repo
-                     JOIN task_issue_links bound ON bound.id=t.id AND bound.tracker=link.tracker
-                     WHERE link.id=?1 AND link.repo=?2",
-                    )?
-                    .query_row(params![id.as_str(), self.repo], |row| {
-                        row.get::<_, String>(0)
-                    })
-                    .optional()?;
-                Ok(task.map(|id| MemoryOwner::Task(TaskId::from_raw(id))))
-            }
+            // Tracker-imported Tasks share their ID on every Machine.
+            MemoryOwner::Task(id) => Ok(self.task(id)?.map(|_| owner.clone())),
             MemoryOwner::Wave(id) => self.resolve_wave(id.clone()),
         }
     }
 
+    /// A removed Wave's notes read as its nearest surviving ancestor's.
     fn resolve_wave(&self, mut next: WaveId) -> StoreResult<Option<MemoryOwner>> {
         let mut visited = HashSet::new();
         while visited.insert(next.clone()) {
@@ -74,7 +55,7 @@ impl<'a> WorkAncestry<'a> {
             if !wave.retired {
                 return Ok(Some(MemoryOwner::Wave(next)));
             }
-            match wave.destination {
+            match wave.parent {
                 Some(parent) => next = parent,
                 None => return Ok(Some(MemoryOwner::Repository)),
             }
@@ -122,46 +103,26 @@ impl<'a> WorkAncestry<'a> {
         Ok(chain)
     }
 
+    /// The stored owners whose notes read as `owner`'s: itself and, for a
+    /// Wave or the repository, every removed Wave beneath it.
     pub(crate) fn source_owners(&self, owner: &MemoryOwner) -> StoreResult<Vec<MemoryOwner>> {
         let mut result = vec![owner.clone()];
-        match owner {
-            MemoryOwner::Task(task) => {
-                let mut query = self.conn.prepare_cached(
-                    "SELECT other.id FROM task_issue_links link
-                     JOIN tasks task ON task.id=link.id AND task.external_issue_id=link.issue_id
-                     JOIN task_issue_links other ON other.repo=link.repo AND other.tracker=link.tracker
-                         AND other.issue_id=link.issue_id AND other.id<>link.id
-                     LEFT JOIN tasks held ON held.id=other.id
-                     LEFT JOIN repository_plans r ON r.id=held.repository_id AND r.repo=link.repo
-                     WHERE link.id=?1 AND link.repo=?2 AND r.id IS NULL",
-                )?;
-                let rows = query.query_map(params![task.as_str(), self.repo], |row| {
-                    row.get::<_, String>(0)
-                })?;
-                for id in rows {
-                    result.push(MemoryOwner::Task(TaskId::from_raw(id?)));
-                }
-            }
-            MemoryOwner::Repository | MemoryOwner::Wave(_) => {
-                let destination = match owner {
-                    MemoryOwner::Wave(id) => Some(id.as_str()),
-                    _ => None,
-                };
-                let mut query = self.conn.prepare_cached(
-                    "WITH RECURSIVE arrivals(id) AS (
-                        SELECT id FROM waves WHERE repo=?1 AND retired_into IS ?2 AND retired_at IS NOT NULL
-                        UNION
-                        SELECT w.id FROM waves w JOIN arrivals a ON w.retired_into=a.id
-                        WHERE w.repo=?1 AND w.retired_at IS NOT NULL
-                    ) SELECT id FROM arrivals",
-                )?;
-                let rows = query.query_map(params![self.repo, destination], |row| {
-                    row.get::<_, WaveId>(0)
-                })?;
-                for id in rows {
-                    result.push(MemoryOwner::Wave(id?));
-                }
-            }
+        let parent = match owner {
+            MemoryOwner::Task(_) => return Ok(result),
+            MemoryOwner::Wave(id) => Some(id.as_str()),
+            MemoryOwner::Repository => None,
+        };
+        let mut query = self.conn.prepare_cached(
+            "WITH RECURSIVE removed(id) AS (
+                SELECT id FROM waves WHERE repo=?1 AND parent_wave_id IS ?2 AND retired_at IS NOT NULL
+                UNION
+                SELECT w.id FROM waves w JOIN removed r ON w.parent_wave_id=r.id
+                WHERE w.repo=?1 AND w.retired_at IS NOT NULL
+            ) SELECT id FROM removed",
+        )?;
+        let rows = query.query_map(params![self.repo, parent], |row| row.get::<_, WaveId>(0))?;
+        for id in rows {
+            result.push(MemoryOwner::Wave(id?));
         }
         Ok(result)
     }

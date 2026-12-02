@@ -386,7 +386,6 @@ fn record_name(store: &Store, table: &str, id: &str) -> Result<String> {
                 .map_or_else(|| id.to_owned(), |project| project.name)
         ),
         "work_memories" => format!("memory {id}"),
-        "task_issue_links" => format!("Task issue link {id}"),
         _ => format!("comment {}", short_id(id)),
     })
 }

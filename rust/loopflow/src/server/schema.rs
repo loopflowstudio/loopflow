@@ -474,26 +474,20 @@ mod tests {
     }
 
     #[test]
-    fn the_memory_reading_keeps_nullable_entry_fields_and_owner_identities() {
+    fn a_memory_entry_requires_its_nullable_fields_and_names_its_owner() {
         use loopflow_model::durable::MemoryOwner;
-        use loopflow_storage::sqlite::work_memories::{MemoryList, MemoryRelation};
+        use loopflow_storage::sqlite::work_memories::MemoryEntry;
 
         let fixtures = fixtures();
-        let result = &fixtures["memory_reading"]["result"];
-        let reading: MemoryList = serde_json::from_value(result.clone()).unwrap();
-        assert!(matches!(&reading.entries[0].owner, MemoryOwner::Task(id)
-            if result["owners"][id.as_str()] == "LOO-1"));
-        assert_eq!(reading.entries[1].owner, MemoryOwner::Repository);
-        assert_eq!(reading.entries[1].relation, MemoryRelation::Inherited);
-        let round_trip = serde_json::to_value(reading).unwrap();
-        assert_eq!(round_trip["entries"], result["entries"]);
-        assert_eq!(round_trip["waiting_for"], result["waiting_for"]);
-        let mut incomplete = round_trip;
-        incomplete["entries"][0]
-            .as_object_mut()
-            .unwrap()
-            .remove("title");
-        assert!(serde_json::from_value::<MemoryList>(incomplete).is_err());
+        let entries = &fixtures["memory_reading"]["result"]["entries"];
+        let read: Vec<MemoryEntry> = serde_json::from_value(entries.clone()).unwrap();
+        assert!(matches!(&read[0].owner, MemoryOwner::Task(_)));
+        assert_eq!(read[0].owner_name, "LOO-1");
+        assert_eq!(read[1].owner, MemoryOwner::Repository);
+        assert_eq!(&serde_json::to_value(&read).unwrap(), entries);
+        let mut incomplete = entries[0].clone();
+        incomplete.as_object_mut().unwrap().remove("retired_at");
+        assert!(serde_json::from_value::<MemoryEntry>(incomplete).is_err());
     }
 
     #[test]

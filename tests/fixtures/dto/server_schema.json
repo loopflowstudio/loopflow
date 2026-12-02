@@ -4514,6 +4514,7 @@
       "type": "object"
     },
     "MemoryEntry": {
+      "description": "One note. Its text is its body; the first line reads as its heading.",
       "properties": {
         "body": {
           "type": "string"
@@ -4528,8 +4529,9 @@
         "owner": {
           "$ref": "#/$defs/MemoryOwner"
         },
-        "relation": {
-          "$ref": "#/$defs/MemoryRelation"
+        "owner_name": {
+          "description": "`repository`, the Wave's address or the Task's identifier.",
+          "type": "string"
         },
         "retired_at": {
           "format": "int64",
@@ -4541,12 +4543,6 @@
         "source": {
           "type": "string"
         },
-        "title": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "updated_at": {
           "format": "int64",
           "type": "integer"
@@ -4555,8 +4551,7 @@
       "required": [
         "id",
         "owner",
-        "relation",
-        "title",
+        "owner_name",
         "body",
         "source",
         "created_at",
@@ -4622,13 +4617,6 @@
           },
           "type": "array"
         },
-        "owners": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "description": "Names of the Wave and Task owners in this list, keyed by ID.",
-          "type": "object"
-        },
         "plan": {
           "anyOf": [
             {
@@ -4646,22 +4634,19 @@
             "string",
             "null"
           ]
+        },
+        "selected": {
+          "$ref": "#/$defs/MemoryOwner",
+          "description": "The selected Work as it resolves here. Its own notes come first; the\nrest are inherited from its ancestors."
         }
       },
       "required": [
+        "selected",
         "entries",
-        "owners",
         "plan",
         "plan_error"
       ],
       "type": "object"
-    },
-    "MemoryRelation": {
-      "enum": [
-        "local",
-        "inherited"
-      ],
-      "type": "string"
     },
     "MemorySaved": {
       "properties": {
@@ -7637,29 +7622,24 @@
                   "owner_id": "task_11111111111111111111111111111111",
                   "owner_kind": "task"
                 },
-                "relation": "local",
+                "owner_name": "LOO-1",
                 "retired_at": null,
                 "source": "server",
-                "title": null,
                 "updated_at": 1794000000
               },
               {
-                "body": "Read the saved context.",
+                "body": "Scope\n\nRead the saved context.",
                 "created_at": 1794000000,
                 "id": "mem_22222222222222222222222222222222",
                 "owner": {
                   "owner_kind": "repository"
                 },
-                "relation": "inherited",
+                "owner_name": "repository",
                 "retired_at": null,
                 "source": "server",
-                "title": "Scope",
                 "updated_at": 1794000000
               }
             ],
-            "owners": {
-              "task_11111111111111111111111111111111": "LOO-1"
-            },
             "plan": {
               "git": {
                 "error": null,
@@ -7673,7 +7653,11 @@
               },
               "hub": null
             },
-            "plan_error": null
+            "plan_error": null,
+            "selected": {
+              "owner_id": "task_11111111111111111111111111111111",
+              "owner_kind": "task"
+            }
           }
         },
         {
@@ -17601,8 +17585,7 @@
               "target": {
                 "id": "task_11111111111111111111111111111111",
                 "kind": "task"
-              },
-              "title": null
+              }
             }
           ],
           "properties": {
@@ -17618,19 +17601,12 @@
             },
             "target": {
               "$ref": "#/$defs/Target"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
             "kind",
             "directory",
             "target",
-            "title",
             "body"
           ],
           "type": "object",
@@ -17643,14 +17619,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf memory edit`: replace a note's text; a null title keeps the current title.",
+          "description": "`lf memory edit`: replace a note's text.",
           "examples": [
             {
               "body": "Keep the immutable receipt.",
               "directory": "/repo",
               "id": "mem_11111111111111111111111111111111",
-              "kind": "memory.edit",
-              "title": "Receipt"
+              "kind": "memory.edit"
             }
           ],
           "properties": {
@@ -17666,19 +17641,12 @@
             "kind": {
               "const": "memory.edit",
               "type": "string"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
             }
           },
           "required": [
             "kind",
             "directory",
             "id",
-            "title",
             "body"
           ],
           "type": "object",
@@ -17688,26 +17656,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf memory promote`: move a note up to its parent Work or a named ancestor.",
+          "description": "`lf memory promote`: move a note to the selected ancestor; ambient moves it one step up.",
           "examples": [
             {
-              "destination": null,
               "directory": "/repo",
               "id": "mem_11111111111111111111111111111111",
-              "kind": "memory.promote"
+              "kind": "memory.promote",
+              "target": {
+                "kind": "ambient"
+              }
             }
           ],
           "properties": {
-            "destination": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/Target"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
             "directory": {
               "type": "string"
             },
@@ -17717,13 +17677,16 @@
             "kind": {
               "const": "memory.promote",
               "type": "string"
+            },
+            "target": {
+              "$ref": "#/$defs/Target"
             }
           },
           "required": [
             "kind",
             "directory",
             "id",
-            "destination"
+            "target"
           ],
           "type": "object",
           "x-result": {

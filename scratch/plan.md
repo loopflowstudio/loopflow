@@ -14,6 +14,8 @@ Passes 5-22 were reverted in the compress: per-destination retry windows and cur
 
 Focused checks after the compress: storage `work_memories`, `loopflow --lib memory` (4, including the served watch and memory DTO schema), and `integration context_block memory` (9) passed. Build needs `LOOPFLOW_MIGRATION_ORDER` in this shallow checkout.
 
+Simplify pass (from the two concept reviews): deleted `task_issue_links` (both trackers already give a Task the same ID everywhere), `waves.retired_into` (removed Waves resolve through `parent_wave_id`), the note title, the `hook-context-*.json` receipts, `--to-*` promote flags and the `MemoryList`/`relation`/`owners` reading shape; entries now carry `owner_name`, so launch prompts name owners. A leftover Wave `MEMORY.md` is an ordinary document again. Focused checks passed: storage `work_memories`, execution `context_block`/`ops::tracker`, loopflow `--lib memory` and `server::schema`, integration `context_launch_tests::terminal_context`, `context_*`, `wave_lifecycle::`, `documented_commands::`, `served_reads::server_operations_match_their_lf_commands`, `global_commands::context_targets`, `golden_prompt`, Swift `ServerProtocolTests|PendingChangesTests`.
+
 ## Ship review
 
 - Desktop Memory panel and a physical mini replay remain unreviewed.

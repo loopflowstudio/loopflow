@@ -241,7 +241,6 @@ mod tests {
             .enumerate()
             .map(|(index, repo)| ContextDelivery {
                 identity: None,
-                capture_key: None,
                 repository: None,
                 repo: repo.path().to_owned(),
                 home: home.path().to_owned(),
@@ -291,7 +290,6 @@ mod tests {
         std::env::set_var("LF_BIN", std::env::current_exe().unwrap());
         let context = ContextDelivery {
             identity: None,
-            capture_key: None,
             repository: None,
             repo: home.path().to_owned(),
             home: home.path().to_owned(),
@@ -340,7 +338,6 @@ mod tests {
         std::env::set_var("LF_BIN", std::env::current_exe().unwrap());
         let context = ContextDelivery {
             identity: None,
-            capture_key: None,
             repository: None,
             repo: home.path().to_owned(),
             home: home.path().to_owned(),
@@ -524,7 +521,6 @@ const wake = (path, thread, text) => new Promise((resolve, reject) => {
         std::env::set_var("LF_BIN", recording_lf(repo.path()));
         let context = ContextDelivery {
             identity: None,
-            capture_key: None,
             repository: None,
             repo: repo.path().to_owned(),
             home: repo.path().join("machine"),
@@ -934,7 +930,6 @@ await fire('session_shutdown', {{}});
         std::env::set_var("LF_BIN", std::env::current_exe().unwrap());
         let context = ContextDelivery {
             identity: None,
-            capture_key: None,
             repository: None,
             repo: repo.path().to_owned(),
             home: repo.path().join("machine"),

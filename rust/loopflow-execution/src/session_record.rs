@@ -604,41 +604,6 @@ pub(crate) fn capture_dir(key: &str) -> StoreResult<PathBuf> {
     resolve_capture(key).map(|(dir, _)| dir)
 }
 
-/// Append the block a provider hook emitted to the launch that owns it.
-pub fn record_hook_context(
-    key: &str,
-    moment: crate::context_block::ContextMoment,
-    thread: Option<&str>,
-    block: &crate::context_block::ContextBlock,
-) -> anyhow::Result<()> {
-    let dir = capture_dir(key)?;
-    let index = block
-        .manifest_path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .expect("context manifest names are ASCII digests");
-    let bytes = serde_json::to_vec_pretty(&serde_json::json!({
-        "schema_version": SCHEMA_VERSION,
-        "moment": moment,
-        "thread": thread,
-        "text": block.text,
-        "manifest": index,
-        "memory": block.memory,
-    }))?;
-    let digest = hex::encode(Sha256::digest(&bytes));
-    let path = dir.join(format!("hook-context-{digest}.json"));
-    if !path.try_exists()? {
-        let mut file = tempfile::NamedTempFile::new_in(&dir)?;
-        file.write_all(&bytes)?;
-        match file.persist_noclobber(path) {
-            Ok(_) => {}
-            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error.error.into()),
-        }
-    }
-    Ok(())
-}
-
 fn resolve_capture(key: &str) -> StoreResult<(PathBuf, crate::session::LfSession)> {
     let home = crate::store::lf_home_dir();
     let dir = record_dir(&home, key)

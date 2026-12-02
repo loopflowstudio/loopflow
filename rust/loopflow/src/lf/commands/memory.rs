@@ -1,4 +1,3 @@
-use std::collections::{btree_map::Entry, BTreeMap};
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,10 +6,9 @@ use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
 use loopflow_execution::ops::{memory, plan_carriers, planning_sync};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
-use loopflow_execution::store::{SharedStore, Store};
+use loopflow_execution::store::SharedStore;
 use loopflow_model::durable::{MemoryId, MemoryOwner};
-use loopflow_storage::sqlite::work_memories::{MemoryEntry, MemoryList, MemoryRelation};
-use loopflow_storage::work::edit::MemoryText;
+use loopflow_storage::sqlite::work_memories::MemoryEntry;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Args)]
@@ -99,10 +97,11 @@ pub struct ListArgs {
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub(crate) struct MemoryReading {
-    #[serde(flatten)]
-    pub(crate) notes: MemoryList,
-    /// Names of the Wave and Task owners in this list, keyed by ID.
-    owners: BTreeMap<String, String>,
+    /// The selected Work as it resolves here. Its own notes come first; the
+    /// rest are inherited from its ancestors.
+    selected: MemoryOwner,
+    /// Notes whose Wave or Task has not reached this Machine stay out until it does.
+    pub(crate) entries: Vec<MemoryEntry>,
     /// The repository's Git and hub delivery status, if a store exists.
     plan: Option<super::tracker::PlanCarriers>,
     /// Why the carrier status could not be read while the notes are available.
@@ -121,39 +120,28 @@ async fn list(
     repo: &str,
     args: ListArgs,
 ) -> Result<MemoryReading> {
-    let mut owners = BTreeMap::new();
     let Some(store) = store else {
         if args.target.requires_store() {
             bail!("No Work is registered in this checkout");
         }
         return Ok(MemoryReading {
-            notes: MemoryList::empty(),
-            owners,
+            selected: MemoryOwner::Repository,
+            entries: Vec::new(),
             plan: None,
             plan_error: None,
         });
     };
     let owner = args.target.resolve(&store, directory, repo).await?;
-    let notes = store
+    let (selected, entries) = store
         .sqlite
         .list_memory(repo, &owner, args.local, args.retired)?;
-    for entry in &notes.entries {
-        let id = match &entry.owner {
-            MemoryOwner::Repository => continue,
-            MemoryOwner::Wave(id) => id.as_str(),
-            MemoryOwner::Task(id) => id.as_str(),
-        };
-        if let Entry::Vacant(name) = owners.entry(id.to_owned()) {
-            name.insert(owner_name(&store, &entry.owner)?);
-        }
-    }
     let (plan, plan_error) = match super::tracker::plan_carriers(&store, repo) {
         Ok(plan) => (Some(plan), None),
         Err(error) => (None, Some(format!("{error:#}"))),
     };
     Ok(MemoryReading {
-        notes,
-        owners,
+        selected,
+        entries,
         plan,
         plan_error,
     })
@@ -193,19 +181,20 @@ pub(crate) fn subscribe_list(
 pub(crate) enum Change<'a> {
     Add {
         target: &'a Target,
-        text: MemoryText,
+        text: &'a str,
         source: &'a str,
     },
     Edit {
         id: &'a str,
-        text: MemoryText,
+        text: &'a str,
     },
     Retire {
         id: &'a str,
     },
+    /// `Target::Ambient` moves the note one step up.
     Promote {
         id: &'a str,
-        destination: Option<&'a Target>,
+        target: &'a Target,
     },
 }
 
@@ -237,10 +226,10 @@ async fn save(
         }
         Change::Edit { id, text } => sqlite.edit_memory(repo, id, text)?,
         Change::Retire { id } => sqlite.retire_memory(repo, id)?,
-        Change::Promote { id, destination } => {
-            let destination = match destination {
-                None | Some(Target::Ambient) => None,
-                Some(target) => Some(target.resolve(store, directory, repo).await?),
+        Change::Promote { id, target } => {
+            let destination = match target {
+                Target::Ambient => None,
+                target => Some(target.resolve(store, directory, repo).await?),
             };
             sqlite.promote_memory(repo, id, destination.as_ref())?
         }
@@ -273,10 +262,9 @@ fn change_memory(directory: &Path, change: Change<'_>, send: bool) -> Result<Mem
     })
 }
 
+/// A note is its text; its first line reads as the heading.
 #[derive(Debug, Args)]
 pub struct Note {
-    #[arg(long)]
-    title: Option<String>,
     /// Read the note from this file.
     #[arg(long, conflicts_with = "body")]
     file: Option<PathBuf>,
@@ -285,8 +273,8 @@ pub struct Note {
 }
 
 impl Note {
-    fn read(&self, directory: &Path) -> Result<MemoryText> {
-        let body = match (&self.body, &self.file) {
+    fn read(&self, directory: &Path) -> Result<String> {
+        Ok(match (&self.body, &self.file) {
             (Some(body), _) => body.clone(),
             (_, Some(path)) => std::fs::read_to_string(directory.join(path))
                 .with_context(|| format!("Read {}", path.display()))?,
@@ -298,10 +286,6 @@ impl Note {
                 std::io::stdin().read_to_string(&mut body)?;
                 body
             }
-        };
-        Ok(MemoryText {
-            title: self.title.clone(),
-            body,
         })
     }
 }
@@ -339,7 +323,7 @@ pub enum MemoryCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Search note titles and bodies across the repository.
+    /// Search notes across the repository.
     Search {
         text: String,
         #[command(flatten)]
@@ -350,7 +334,7 @@ pub enum MemoryCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Replace a note's text. Omit the title to keep it.
+    /// Replace a note's text.
     Edit {
         id: String,
         #[command(flatten)]
@@ -364,15 +348,11 @@ pub enum MemoryCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Move a note to its parent Work or a chosen ancestor.
+    /// Move a note to the selected ancestor, or one step up without a scope flag.
     Promote {
         id: String,
-        #[arg(long, conflicts_with_all = ["to_wave", "to_repository"])]
-        to_task: Option<String>,
-        #[arg(long, conflicts_with = "to_repository")]
-        to_wave: Option<String>,
-        #[arg(long)]
-        to_repository: bool,
+        #[command(flatten)]
+        target: TargetArgs,
         #[arg(long)]
         json: bool,
     },
@@ -392,37 +372,35 @@ impl MemoryCommand {
 pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
     let source;
     let selected;
+    let text;
     let (change, json) = match cmd {
         MemoryCommand::Add { target, note, json } => {
             source = memory::source();
             selected = target.target();
+            text = note.read(directory)?;
             (
                 Change::Add {
                     target: &selected,
-                    text: note.read(directory)?,
+                    text: &text,
                     source: &source,
                 },
                 json,
             )
         }
-        MemoryCommand::Edit { id, note, json } => (
-            Change::Edit {
-                id,
-                text: note.read(directory)?,
-            },
-            json,
-        ),
+        MemoryCommand::Edit { id, note, json } => {
+            text = note.read(directory)?;
+            (Change::Edit { id, text: &text }, json)
+        }
         MemoryCommand::Retire { id, json } => (Change::Retire { id }, json),
-        MemoryCommand::Promote {
-            id,
-            to_task,
-            to_wave,
-            to_repository,
-            json,
-        } => {
-            selected = Target::from_flags(to_task.as_deref(), to_wave.as_deref(), *to_repository);
-            let destination = (selected != Target::Ambient).then_some(&selected);
-            (Change::Promote { id, destination }, json)
+        MemoryCommand::Promote { id, target, json } => {
+            selected = target.target();
+            (
+                Change::Promote {
+                    id,
+                    target: &selected,
+                },
+                json,
+            )
         }
         MemoryCommand::List {
             target,
@@ -444,14 +422,8 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
                 println!("{}", read_stream::selected_answer(&reading)?);
                 return Ok(());
             }
-            return print_list(reading.notes, |owner| {
-                let id = match owner {
-                    MemoryOwner::Repository => return Ok("repository".into()),
-                    MemoryOwner::Wave(id) => id.as_str(),
-                    MemoryOwner::Task(id) => id.as_str(),
-                };
-                Ok(reading.owners[id].clone())
-            });
+            print_list(&reading.entries, Some(&reading.selected));
+            return Ok(());
         }
         MemoryCommand::Search {
             text,
@@ -464,7 +436,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
                 let repo = loopflow_execution::repository::discover(directory)?.to_string();
                 plan_carriers::before_first_read(directory).await;
                 let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
-                let reading = if let Some(store) = &store {
+                let entries = if let Some(store) = &store {
                     let owner = if target == Target::Ambient {
                         None
                     } else {
@@ -476,16 +448,14 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
                 } else if target.requires_store() {
                     bail!("No Work is registered in this checkout")
                 } else {
-                    MemoryList::empty()
+                    Vec::new()
                 };
                 if *json {
-                    println!("{}", serde_json::to_string_pretty(&reading)?);
-                    return Ok(());
+                    println!("{}", serde_json::to_string_pretty(&entries)?);
+                } else {
+                    print_list(&entries, None);
                 }
-                print_list(reading, |owner| match &store {
-                    Some(store) => owner_name(store, owner),
-                    None => Ok("repository".into()),
-                })
+                Ok(())
             });
         }
         MemoryCommand::Show { id, json } => {
@@ -493,7 +463,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
             loopflow_execution::runtime::block_on(plan_carriers::before_first_read(directory));
             let store = loopflow_execution::store::read_existing_registry()?
                 .with_context(|| format!("No memory entry {id} in this repository"))?;
-            return print_entry(&store, &store.sqlite.show_memory(&repo, id)?, *json);
+            return print_entry(&store.sqlite.show_memory(&repo, id)?, *json);
         }
         MemoryCommand::Sync => {
             let repo = loopflow_execution::repository::discover(directory)?.to_string();
@@ -514,52 +484,37 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
     Ok(())
 }
 
-fn owner_name(store: &Store, owner: &MemoryOwner) -> Result<String> {
-    Ok(match owner {
-        MemoryOwner::Repository => "repository".into(),
-        MemoryOwner::Wave(id) => store
-            .sqlite
-            .get_wave(id)?
-            .map_or_else(|| id.to_string(), |wave| wave.slug().to_string()),
-        MemoryOwner::Task(id) => store
-            .sqlite
-            .task(id)?
-            .map_or_else(|| id.to_string(), |task| task.identifier),
-    })
-}
-
-fn print_list(reading: MemoryList, name: impl Fn(&MemoryOwner) -> Result<String>) -> Result<()> {
-    for entry in reading.entries {
-        let relation = match entry.relation {
-            MemoryRelation::Local => "local",
-            MemoryRelation::Inherited => "inherited",
+/// One line per note; `lf memory show` prints the whole body. A scoped
+/// list marks each note local to the selected Work or inherited.
+fn print_list(entries: &[MemoryEntry], selected: Option<&MemoryOwner>) {
+    for entry in entries {
+        let relation = match selected {
+            Some(selected) if *selected == entry.owner => "  local",
+            Some(_) => "  inherited",
+            None => "",
         };
         let status = if entry.retired_at.is_some() {
             "  retired"
         } else {
             ""
         };
-        // One line per note; `lf memory show` prints the whole body.
         let mut lines = entry.body.lines().filter(|line| !line.trim().is_empty());
         let first = lines.next().unwrap_or_default().trim();
         let more = if lines.next().is_some() { " …" } else { "" };
         println!(
-            "{}  {relation}{status}  {}  {}  {first}{more}",
-            entry.id,
-            name(&entry.owner)?,
-            entry.title.as_deref().unwrap_or("—"),
+            "{}{relation}{status}  {}  {first}{more}",
+            entry.id, entry.owner_name
         );
     }
-    Ok(())
 }
 
-fn print_entry(store: &Store, entry: &MemoryEntry, json: bool) -> Result<()> {
+fn print_entry(entry: &MemoryEntry, json: bool) -> Result<()> {
     if json {
         println!("{}", serde_json::to_string_pretty(entry)?);
         return Ok(());
     }
     println!("{}", entry.id);
-    println!("Owner: {}", owner_name(store, &entry.owner)?);
+    println!("Owner: {}", entry.owner_name);
     println!("Source: {}", entry.source);
     println!(
         "Created: {}",
@@ -574,9 +529,6 @@ fn print_entry(store: &Store, entry: &MemoryEntry, json: bool) -> Result<()> {
             "Retired: {}",
             loopflow_execution::output::format_time(retired)
         );
-    }
-    if let Some(title) = &entry.title {
-        println!("\n{title}");
     }
     println!("\n{}", entry.body);
     Ok(())

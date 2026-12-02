@@ -2,7 +2,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use loopflow_model::durable::MemoryOwner;
-use loopflow_storage::sqlite::work_memories::MemoryList;
+use loopflow_storage::sqlite::work_memories::MemoryEntry;
 
 use crate::store::{children::resolve_task_id, SharedStore};
 
@@ -46,12 +46,12 @@ pub fn source() -> String {
 }
 
 /// Read using a launch's saved identity, without opening a store for writing.
-pub fn for_context(cwd: &Path, task: Option<&str>, wave: Option<&str>) -> Result<MemoryList> {
+pub fn for_context(cwd: &Path, task: Option<&str>, wave: Option<&str>) -> Result<Vec<MemoryEntry>> {
     let Some(store) = crate::store::read_existing_registry()? else {
-        return Ok(MemoryList::empty());
+        return Ok(Vec::new());
     };
     let Some(_) = crate::repo::discover_repo_root(cwd)? else {
-        return Ok(MemoryList::empty());
+        return Ok(Vec::new());
     };
     let repo = crate::repository::discover(cwd)?.to_string();
     let owner = if let Some(id) = task

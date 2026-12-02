@@ -490,7 +490,7 @@ pub fn remove(
     if subtree.iter().any(|wave| !wave.is_retired()) {
         store
             .sqlite
-            .retire_waves_into(&ids, "removed", operation.destination.as_ref())
+            .retire_waves(&ids, "removed")
             .map_err(lifecycle_error)?;
         crate::runtime::block_on(super::planning_sync::sync_after_save(
             &store, &repo_key, None,

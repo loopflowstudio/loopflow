@@ -1,21 +1,21 @@
-use std::collections::{hash_map::Entry, HashMap};
+use std::collections::HashMap;
 
 use super::{planning_write, SqliteStore};
 use crate::work::ancestry::WorkAncestry;
-use crate::work::edit::{MemoryText, TaskIssueLink, WorkEdit, WorkValue};
+use crate::work::edit::{WorkEdit, WorkValue};
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MemoryId, MemoryOwner, TaskId};
 use loopflow_model::id::WaveId;
-use rusqlite::{params, Connection, Row, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+/// One note. Its text is its body; the first line reads as its heading.
 #[derive(Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct MemoryEntry {
     pub id: MemoryId,
     pub owner: MemoryOwner,
-    pub relation: MemoryRelation,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub title: Option<String>,
+    /// `repository`, the Wave's address or the Task's identifier.
+    pub owner_name: String,
     pub body: String,
     pub source: String,
     pub created_at: i64,
@@ -24,32 +24,11 @@ pub struct MemoryEntry {
     pub retired_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum MemoryRelation {
-    Local,
-    Inherited,
-}
-
 #[derive(Debug, Default)]
 struct MemoryFilter<'a> {
     local: bool,
     retired: bool,
     text: Option<&'a str>,
-}
-
-#[derive(Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct MemoryList {
-    /// Notes whose Wave or Task has not reached this Machine stay out until it does.
-    pub entries: Vec<MemoryEntry>,
-}
-
-impl MemoryList {
-    pub fn empty() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
-    }
 }
 
 pub(super) fn owner_columns(owner: &MemoryOwner) -> (&'static str, Option<&str>) {
@@ -71,48 +50,65 @@ pub(super) fn decode_owner(kind: String, id: Option<String>) -> StoreResult<Memo
     }
 }
 
-pub(super) fn link_task_issue(
-    conn: &Connection,
-    repo: &str,
-    task: &str,
-    tracker: &str,
-    issue_id: &str,
-) -> StoreResult<()> {
-    planning_write::create(
-        conn,
-        repo,
-        &WorkEdit::for_target(
-            task,
-            &[WorkValue::TaskIssueLink(TaskIssueLink {
-                tracker: tracker.into(),
-                issue_id: issue_id.into(),
-            })],
-        ),
-        planning_write::WriteOrigin::Tracker,
-    )
+/// Each owner's display name, read once per owner in a reading.
+struct OwnerNames<'a> {
+    conn: &'a Connection,
+    names: HashMap<MemoryOwner, String>,
 }
+
+impl<'a> OwnerNames<'a> {
+    fn new(conn: &'a Connection) -> Self {
+        Self {
+            conn,
+            names: HashMap::new(),
+        }
+    }
+
+    fn name(&mut self, owner: &MemoryOwner) -> StoreResult<String> {
+        if let Some(name) = self.names.get(owner) {
+            return Ok(name.clone());
+        }
+        let name = match owner {
+            MemoryOwner::Repository => None,
+            MemoryOwner::Wave(id) => self
+                .conn
+                .prepare_cached("SELECT slug FROM wave_addresses WHERE id=?1")?
+                .query_row([id.as_str()], |row| row.get(0))
+                .optional()?,
+            MemoryOwner::Task(id) => super::children::short_task_id(self.conn, id)?,
+        };
+        let name = name.unwrap_or_else(|| match owner {
+            MemoryOwner::Repository => "repository".into(),
+            MemoryOwner::Wave(id) => id.to_string(),
+            MemoryOwner::Task(id) => id.to_string(),
+        });
+        self.names.insert(owner.clone(), name.clone());
+        Ok(name)
+    }
+}
+
+const ENTRY_COLUMNS: &str =
+    "SELECT id,body,source,created_at,updated_at,retired_at,owner_kind,owner_id FROM work_memories";
 
 fn entry_from_row(
     row: &Row<'_>,
     owner: MemoryOwner,
-    relation: MemoryRelation,
+    owner_name: String,
 ) -> rusqlite::Result<MemoryEntry> {
     Ok(MemoryEntry {
         id: MemoryId::from_raw(row.get::<_, String>(0)?),
         owner,
-        relation,
-        title: row.get(1)?,
-        body: row.get(2)?,
-        source: row.get(3)?,
-        created_at: row.get(4)?,
-        updated_at: row.get(5)?,
-        retired_at: row.get(6)?,
+        owner_name,
+        body: row.get(1)?,
+        source: row.get(2)?,
+        created_at: row.get(3)?,
+        updated_at: row.get(4)?,
+        retired_at: row.get(5)?,
     })
 }
 
-fn stored_entry(row: &Row<'_>) -> StoreResult<MemoryEntry> {
-    let owner = decode_owner(row.get(7)?, row.get(8)?)?;
-    Ok(entry_from_row(row, owner, MemoryRelation::Local)?)
+fn stored_owner(row: &Row<'_>) -> StoreResult<MemoryOwner> {
+    decode_owner(row.get(6)?, row.get(7)?)
 }
 
 fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
@@ -121,14 +117,14 @@ fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<Memory
     }
     // Memory IDs are ASCII. The range bounds a literal prefix, including its underscore.
     let upper = format!("{prefix}\u{10ffff}");
-    let mut query = conn.prepare_cached(
-        "SELECT id,title,body,source,created_at,updated_at,retired_at,owner_kind,owner_id
-         FROM work_memories WHERE repo=?1 AND id>=?2 AND id<?3 ORDER BY id LIMIT 2",
-    )?;
+    let mut query = conn.prepare_cached(&format!(
+        "{ENTRY_COLUMNS} WHERE repo=?1 AND id>=?2 AND id<?3 ORDER BY id LIMIT 2"
+    ))?;
     let mut rows = query.query(params![repo, prefix, upper])?;
-    let entry = rows.next()?.map(stored_entry).transpose()?.ok_or_else(|| {
+    let row = rows.next()?.ok_or_else(|| {
         StoreError::InvalidData(format!("No memory entry {prefix} in this repository"))
     })?;
+    let entry = entry_from_row(row, stored_owner(row)?, String::new())?;
     if rows.next()?.is_some() {
         return Err(StoreError::InvalidData(format!(
             "Memory ID {prefix} is ambiguous"
@@ -137,11 +133,12 @@ fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<Memory
     Ok(entry)
 }
 
-fn sort_entries(entries: &mut [MemoryEntry]) {
+/// The selected Work's own notes first, then the newest.
+fn sort_entries(entries: &mut [MemoryEntry], selected: Option<&MemoryOwner>) {
     entries.sort_by(|left, right| {
         let order = |entry: &MemoryEntry| {
             (
-                matches!(entry.relation, MemoryRelation::Inherited),
+                selected.is_some_and(|selected| *selected != entry.owner),
                 std::cmp::Reverse(entry.updated_at),
             )
         };
@@ -156,7 +153,7 @@ impl SqliteStore {
         &self,
         repo: &str,
         owner: &MemoryOwner,
-        text: MemoryText,
+        text: &str,
         source: &str,
     ) -> StoreResult<MemoryId> {
         let text = require_body(text)?;
@@ -184,13 +181,14 @@ impl SqliteStore {
         Ok(id)
     }
 
+    /// The selected Work as it resolves here, with its notes and its ancestors'.
     pub fn list_memory(
         &self,
         repo: &str,
         selected: &MemoryOwner,
         local: bool,
         retired: bool,
-    ) -> StoreResult<MemoryList> {
+    ) -> StoreResult<(MemoryOwner, Vec<MemoryEntry>)> {
         self.read_memory(
             repo,
             selected,
@@ -202,8 +200,12 @@ impl SqliteStore {
         )
     }
 
-    pub fn context_memory(&self, repo: &str, selected: &MemoryOwner) -> StoreResult<MemoryList> {
-        self.read_memory(repo, selected, MemoryFilter::default())
+    pub fn context_memory(
+        &self,
+        repo: &str,
+        selected: &MemoryOwner,
+    ) -> StoreResult<Vec<MemoryEntry>> {
+        Ok(self.read_memory(repo, selected, MemoryFilter::default())?.1)
     }
 
     pub fn show_memory(&self, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
@@ -213,6 +215,7 @@ impl SqliteStore {
         if let Some(owner) = WorkAncestry::new(&snapshot, repo).resolve(&entry.owner)? {
             entry.owner = owner;
         }
+        entry.owner_name = OwnerNames::new(&snapshot).name(&entry.owner)?;
         Ok(entry)
     }
 
@@ -222,55 +225,48 @@ impl SqliteStore {
         selected: Option<&MemoryOwner>,
         text: &str,
         retired: bool,
-    ) -> StoreResult<MemoryList> {
+    ) -> StoreResult<Vec<MemoryEntry>> {
         if let Some(selected) = selected {
-            return self.read_memory(
-                repo,
-                selected,
-                MemoryFilter {
-                    local: false,
-                    retired,
-                    text: Some(text),
-                },
-            );
+            let filter = MemoryFilter {
+                local: false,
+                retired,
+                text: Some(text),
+            };
+            return Ok(self.read_memory(repo, selected, filter)?.1);
         }
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let ancestry = WorkAncestry::new(&snapshot, repo);
-        let mut query = snapshot.prepare_cached(
-            "SELECT id,title,body,source,created_at,updated_at,retired_at,owner_kind,owner_id
-             FROM work_memories WHERE repo=?1 AND (?2 OR retired_at IS NULL)
-             AND (instr(lower(title),lower(?3))>0 OR instr(lower(body),lower(?3))>0)",
-        )?;
+        let mut names = OwnerNames::new(&snapshot);
+        let mut query = snapshot.prepare_cached(&format!(
+            "{ENTRY_COLUMNS} WHERE repo=?1 AND (?2 OR retired_at IS NULL)
+             AND instr(lower(body),lower(?3))>0"
+        ))?;
         let mut rows = query.query(params![repo, retired, text])?;
-        let mut reading = MemoryList::empty();
+        let mut entries = Vec::new();
         let mut owners = HashMap::new();
         while let Some(row) = rows.next()? {
-            let mut entry = stored_entry(row)?;
-            let resolved = match owners.entry(entry.owner.clone()) {
-                Entry::Occupied(held) => held.into_mut(),
-                Entry::Vacant(held) => held.insert(ancestry.resolve(&entry.owner)?),
+            let stored = stored_owner(row)?;
+            let resolved = match owners.get(&stored) {
+                Some(resolved) => resolved,
+                None => owners
+                    .entry(stored.clone())
+                    .or_insert(ancestry.resolve(&stored)?),
             };
-            if let Some(owner) = resolved {
-                entry.owner = owner.clone();
-                reading.entries.push(entry);
+            if let Some(owner) = resolved.clone() {
+                let name = names.name(&owner)?;
+                entries.push(entry_from_row(row, owner, name)?);
             }
         }
-        sort_entries(&mut reading.entries);
-        Ok(reading)
+        sort_entries(&mut entries, None);
+        Ok(entries)
     }
 
-    pub fn edit_memory(&self, repo: &str, prefix: &str, text: MemoryText) -> StoreResult<MemoryId> {
+    pub fn edit_memory(&self, repo: &str, prefix: &str, text: &str) -> StoreResult<MemoryId> {
         let text = require_body(text)?;
         self.change_memory(repo, prefix, |entry, _| {
             require_active(entry)?;
-            Ok(Some(WorkValue::MemoryText(MemoryText {
-                title: text
-                    .title
-                    .or_else(|| entry.title.clone())
-                    .filter(|title| !title.is_empty()),
-                body: text.body,
-            })))
+            Ok(Some(WorkValue::MemoryText(text)))
         })
     }
 
@@ -283,6 +279,7 @@ impl SqliteStore {
         })
     }
 
+    /// Move a note to `destination`, an ancestor of its owner, or one step up.
     pub fn promote_memory(
         &self,
         repo: &str,
@@ -334,56 +331,50 @@ impl SqliteStore {
         repo: &str,
         selected: &MemoryOwner,
         filter: MemoryFilter<'_>,
-    ) -> StoreResult<MemoryList> {
+    ) -> StoreResult<(MemoryOwner, Vec<MemoryEntry>)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let ancestry = WorkAncestry::new(&snapshot, repo);
-        if ancestry.resolve(selected)?.is_none() {
+        let Some(resolved) = ancestry.resolve(selected)? else {
             return Err(StoreError::InvalidData(
                 "memory owner is unresolved in this repository".into(),
             ));
+        };
+        let mut chain = ancestry.ancestors(selected)?;
+        if filter.local {
+            chain.truncate(1);
         }
-        let chain = ancestry.ancestors(selected)?;
-        let mut reading = MemoryList::empty();
-        let mut query = snapshot.prepare_cached(
-            "SELECT id,title,body,source,created_at,updated_at,retired_at FROM work_memories
-             WHERE repo=?1 AND owner_kind=?2 AND owner_id IS ?3 AND (?4 OR retired_at IS NULL)
-             AND (?5 IS NULL OR instr(lower(title),lower(?5))>0 OR instr(lower(body),lower(?5))>0)",
-        )?;
-        for (depth, owner) in chain.into_iter().enumerate() {
-            let relation = if depth == 0 {
-                MemoryRelation::Local
-            } else if filter.local {
-                break;
-            } else {
-                MemoryRelation::Inherited
-            };
+        let mut names = OwnerNames::new(&snapshot);
+        let mut entries = Vec::new();
+        let mut query = snapshot.prepare_cached(&format!(
+            "{ENTRY_COLUMNS} WHERE repo=?1 AND owner_kind=?2 AND owner_id IS ?3
+             AND (?4 OR retired_at IS NULL) AND (?5 IS NULL OR instr(lower(body),lower(?5))>0)"
+        ))?;
+        for owner in chain {
+            let name = names.name(&owner)?;
             for stored in ancestry.source_owners(&owner)? {
                 let (kind, id) = owner_columns(&stored);
                 let rows = query.query_map(
                     params![repo, kind, id, filter.retired, filter.text],
-                    |row| entry_from_row(row, owner.clone(), relation),
+                    |row| entry_from_row(row, owner.clone(), name.clone()),
                 )?;
                 for entry in rows {
-                    reading.entries.push(entry?);
+                    entries.push(entry?);
                 }
             }
         }
-        sort_entries(&mut reading.entries);
-        Ok(reading)
+        sort_entries(&mut entries, Some(&resolved));
+        Ok((resolved, entries))
     }
 }
 
 /// Drops the newlines around a body, such as the one piped input ends with.
-fn require_body(text: MemoryText) -> StoreResult<MemoryText> {
-    let body = text.body.trim_matches(['\n', '\r']);
+fn require_body(text: &str) -> StoreResult<String> {
+    let body = text.trim_matches(['\n', '\r']);
     if body.trim().is_empty() {
         return Err(StoreError::InvalidData("Memory body is empty".into()));
     }
-    Ok(MemoryText {
-        title: text.title,
-        body: body.to_owned(),
-    })
+    Ok(body.to_owned())
 }
 
 fn require_active(entry: &MemoryEntry) -> StoreResult<()> {
@@ -398,177 +389,57 @@ fn require_active(entry: &MemoryEntry) -> StoreResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::SqliteStore;
-    use crate::planning::TrackerItem;
-    use crate::planning_sync::TrackerKind;
-    use crate::sqlite::plan_carriers::CarrierScope;
-    use crate::sqlite::tracker_actions::{ActionKind, ActionOwner, Resolution};
-    use crate::work::edit::MemoryText;
     use crate::work::task::NewTask;
     use loopflow_model::durable::{MemoryOwner, TaskId};
-
-    fn create_task(store: &SqliteStore, repo: &str, id: &TaskId) {
-        store
-            .create_task(&NewTask {
-                id: id.clone(),
-                repository_id: crate::test_fixture::repository(store, repo),
-                project_id: None,
-                parent_task_id: None,
-                due_date: None,
-                title: "Tracker linkage".into(),
-                description: String::new(),
-            })
-            .unwrap();
-    }
 
     #[test]
     fn saved_notes_drop_the_blank_lines_piped_input_brings() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
         crate::test_fixture::repository(&store, "/repo");
-        let text = |body: &str| MemoryText {
-            title: None,
-            body: body.into(),
-        };
         let id = store
             .add_memory(
                 "/repo",
                 &MemoryOwner::Repository,
-                text("\n    indented first line\nsecond \n\n"),
+                "\n    indented first line\nsecond \n\n",
                 "cli",
             )
             .unwrap();
         let read = || store.show_memory("/repo", id.as_str()).unwrap().body;
         assert_eq!(read(), "    indented first line\nsecond ");
-        store
-            .edit_memory("/repo", id.as_str(), text("edited\n"))
-            .unwrap();
+        store.edit_memory("/repo", id.as_str(), "edited\n").unwrap();
         assert_eq!(read(), "edited");
     }
 
     #[test]
-    fn notes_written_before_tracker_linkage_find_the_followers_task() {
-        for tracker in [TrackerKind::Linear, TrackerKind::Asana] {
-            let dir = tempfile::tempdir().unwrap();
-            let primary = crate::test_fixture::open(&dir.path().join("primary.db")).unwrap();
-            let follower = crate::test_fixture::open(&dir.path().join("follower.db")).unwrap();
-            let issue = match tracker {
-                TrackerKind::Linear => "3ae7fa1d-0e69-40e1-ba06-6a43f4a683fb",
-                TrackerKind::Asana => "1207348654321456",
-            };
-            let original = if tracker == TrackerKind::Linear {
-                TaskId::from_issue(issue)
-            } else {
-                TaskId::new()
-            };
-            let imported = TaskId::new();
-            create_task(&primary, "/primary", &original);
-            create_task(&follower, "/follower", &imported);
-            let owner = MemoryOwner::Task(original.clone());
-            let id = primary
-                .add_memory(
-                    "/primary",
-                    &owner,
-                    MemoryText {
-                        title: None,
-                        body: "This remains attached to the original Task.".into(),
-                    },
-                    "session:fixture",
-                )
-                .unwrap();
-
-            let transfer = |since| {
-                let page = primary
-                    .scoped_plan_records_since(
-                        "/primary",
-                        since,
-                        usize::MAX,
-                        CarrierScope::LoopflowOnly,
-                    )
-                    .unwrap();
-                let skipped = follower
-                    .apply_scoped_plan_records(
-                        "/follower",
-                        &page.records,
-                        None,
-                        &Default::default(),
-                        CarrierScope::LoopflowOnly,
-                    )
-                    .unwrap();
-                assert!(skipped.is_empty(), "{skipped:?}");
-                page.seq
-            };
-            let since = transfer(0);
-            let selected = MemoryOwner::Task(imported.clone());
-            let read = || {
-                follower
-                    .list_memory("/follower", &selected, false, false)
-                    .unwrap()
-            };
-            assert!(read().entries.is_empty());
-
-            primary
-                .enqueue_tracker_creations("/primary", tracker)
-                .unwrap();
-            let action = primary
-                .tracker_actions_for(&ActionOwner::Task(original))
-                .unwrap()
-                .into_iter()
-                .find(|action| action.kind == ActionKind::Create)
-                .unwrap();
-            primary
-                .resolve_tracker_action(
-                    &action.id,
-                    &Resolution::Confirmed {
-                        revision: None,
-                        remote_id: Some(issue.into()),
-                    },
-                )
-                .unwrap();
-            transfer(since);
-            assert!(read().entries.is_empty());
-
-            // The follower already has a local identity for this issue.
-            follower
-                .conn
-                .lock()
-                .unwrap()
-                .execute(
-                    "UPDATE tasks SET external_issue_id=?2 WHERE id=?1",
-                    rusqlite::params![imported.as_str(), issue],
-                )
-                .unwrap();
-            crate::sqlite::linear_events::accept_linear_issue_in(
-                &follower,
-                "/follower",
-                &TrackerItem {
-                    id: issue.into(),
-                    identifier: "FIXTURE-1".into(),
-                    revision: None,
-                    branch_name: None,
-                    url: None,
-                    name: "Observed issue".into(),
-                    description: String::new(),
-                    rank: 0,
-                    completed: false,
-                    completed_at: None,
-                    due_date: None,
-                    state: None,
-                    project_id: None,
-                    team_id: None,
-                    assignee: None,
-                    parent_id: None,
-                    parent_observed: false,
-                },
-                None,
-                1,
-                tracker,
-            )
+    fn a_reading_names_each_owner_and_puts_the_selected_works_notes_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
+        let task = TaskId::new();
+        store
+            .create_task(&NewTask {
+                id: task.clone(),
+                repository_id: crate::test_fixture::repository(&store, "/repo"),
+                project_id: None,
+                parent_task_id: None,
+                due_date: None,
+                title: "Named owner".into(),
+                description: String::new(),
+            })
             .unwrap();
-            let reading = read();
-            assert_eq!(reading.entries[0].id, id);
-            assert_eq!(reading.entries[0].owner, selected);
-            assert_eq!(reading.entries[0].source, "session:fixture");
-        }
+        let owner = MemoryOwner::Task(task.clone());
+        store
+            .add_memory("/repo", &MemoryOwner::Repository, "Inherited.", "cli")
+            .unwrap();
+        let own = store.add_memory("/repo", &owner, "Local.", "cli").unwrap();
+        let (selected, entries) = store.list_memory("/repo", &owner, false, false).unwrap();
+        assert_eq!(selected, owner);
+        assert_eq!(entries[0].id, own);
+        // A local Task reads by the short identifier commands accept.
+        assert_eq!(entries[0].owner_name, task.as_str()["task_".len()..][..6]);
+        assert_eq!(entries[1].owner, MemoryOwner::Repository);
+        assert_eq!(entries[1].owner_name, "repository");
+        let shown = store.show_memory("/repo", own.as_str()).unwrap();
+        assert_eq!(shown.owner_name, entries[0].owner_name);
     }
 }

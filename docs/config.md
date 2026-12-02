@@ -382,11 +382,8 @@ What enters a launch:
   Waves → repository` in a refreshed block that survives compaction.
 - When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
   The context manifest lists the complete entries with their IDs, owners and
-  original sources. For a recorded launch, `hook-context-*.json` beside the
-  Session capture's `context.json` records the emitted block and whether its
-  memory was inline or referenced. The receipt keeps the entry text as read at
-  that boundary, even when it is edited later. Hook memory accounting in
-  `lf session usage --context` is pending.
+  original sources. Hook memory accounting in `lf session usage --context` is
+  pending.
 - `--docs` / `context.docs` enter as complete UTF-8 bodies. `-c` appends the clipboard.
   Documents selected with `lf -b --docs PATH steer SESSION TEXT` enter that turn.
 - `--diff files` lists changed paths in a reference file. `--diff patch`

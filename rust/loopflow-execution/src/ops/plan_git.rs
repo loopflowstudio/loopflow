@@ -693,7 +693,6 @@ fn record_path(record: &StampedRecord) -> Option<String> {
         "tasks" => format!("tasks/{shard}/{id}.json"),
         "task_comments" => format!("comments/{shard}/{id}.json"),
         "work_memories" => format!("memories/{shard}/{id}.json"),
-        "task_issue_links" => format!("task-links/{shard}/{id}.json"),
         _ => return None,
     })
 }

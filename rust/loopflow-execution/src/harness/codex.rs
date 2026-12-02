@@ -1039,10 +1039,6 @@ impl Driver {
                 if let Some(context) = &launch.conversation_context {
                     store.with_session_attachment(session, attachment, || {
                         let mut context = context.clone();
-                        context.capture_key = launch
-                            .env
-                            .get(crate::session_record::CAPTURE_KEY_ENV)
-                            .cloned();
                         context.identify(store, session)?;
                         Ok(context.bind_codex_session(thread_id.as_str()))
                     })??;
@@ -1215,11 +1211,6 @@ async fn open_native(launch: &super::Launch<'_>) -> Result<OpenedCodex> {
         // Hooks run on the app-server, which never inherits the terminal's
         // launch file. Bind before the client can send a turn.
         let mut context = context.clone();
-        context.capture_key = launch
-            .config
-            .env
-            .get(crate::session_record::CAPTURE_KEY_ENV)
-            .cloned();
         context.identify(store, session)?;
         context.bind_codex_session(thread.as_str())?;
         let adapter = store.reserve_steer_adapter(session, attachment)?;

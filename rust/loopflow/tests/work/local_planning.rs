@@ -3234,8 +3234,6 @@ fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
             "add",
             "--wave",
             "flow",
-            "--title",
-            "Retain byte order",
             "Keep all bytes in the follower.",
             "--json",
         ],
@@ -3301,8 +3299,7 @@ fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
         assert!(
             files.lines().all(|path| path == "repository"
                 || path.starts_with("waves/")
-                || path.starts_with("memories/")
-                || path.starts_with("task-links/")),
+                || path.starts_with("memories/")),
             "{files}"
         );
     }
@@ -3364,9 +3361,7 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
         "add",
         "--wave",
         "billing/invoices",
-        "--title",
-        "Invoice rule",
-        "Use cents",
+        "Invoice rule\n\nUse cents",
         "--json",
     ]);
     let retiring = main(&[
@@ -3381,18 +3376,18 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
     let retiring = retiring["id"].as_str().unwrap();
     mini(&["memory", "sync"]);
     assert_eq!(
-        mini(&["memory", "show", &note[..16], "--json"])["title"],
-        "Invoice rule"
+        mini(&["memory", "show", &note[..16], "--json"])["owner_name"],
+        "billing/invoices"
     );
     assert_eq!(
-        mini(&["memory", "search", "INVOICE rule", "--json"])["entries"]
+        mini(&["memory", "search", "INVOICE rule", "--json"])
             .as_array()
             .unwrap()
             .len(),
         2
     );
     assert_eq!(
-        mini(&["memory", "search", "INVOICE rule", "--repository", "--json"])["entries"],
+        mini(&["memory", "search", "INVOICE rule", "--repository", "--json"]),
         serde_json::json!([])
     );
     let ambiguous = command(&follower, &follower_home, &["memory", "show", "mem_"])
@@ -3412,25 +3407,9 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
     let first_note = main(&["memory", "add", "--repository", shared_note, "--json"]);
     let second_note = mini(&["memory", "add", "--repository", shared_note, "--json"]);
     assert_ne!(first_note["id"], second_note["id"]);
-    main(&[
-        "memory",
-        "edit",
-        note,
-        "--title",
-        "Minor units",
-        "Round line items",
-        "--json",
-    ]);
-    mini(&[
-        "memory",
-        "edit",
-        note,
-        "--title",
-        "Whole cents",
-        "Sum after rounding",
-        "--json",
-    ]);
-    mini(&["memory", "promote", note, "--to-wave", "billing", "--json"]);
+    main(&["memory", "edit", note, "Round line items", "--json"]);
+    mini(&["memory", "edit", note, "Sum after rounding", "--json"]);
+    mini(&["memory", "promote", note, "--wave", "billing", "--json"]);
     main(&["memory", "retire", retiring, "--json"]);
     mini(&["memory", "edit", retiring, "Revised old rule", "--json"]);
     let pending = main(&["repo", "tracker", "--json"]);
@@ -3457,8 +3436,7 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
     let first = main(&["memory", "show", note, "--json"]);
     assert_eq!(mini(&["memory", "show", note, "--json"]), first);
     assert!(
-        first["title"] == "Minor units" && first["body"] == "Round line items"
-            || first["title"] == "Whole cents" && first["body"] == "Sum after rounding",
+        first["body"] == "Round line items" || first["body"] == "Sum after rounding",
         "{first}"
     );
     assert_eq!(first["source"], "cli");
@@ -3469,7 +3447,7 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
     assert_eq!(retired["body"], "Revised old rule");
     assert!(retired["retired_at"].is_number());
     assert_eq!(
-        main(&["memory", "search", "Revised old rule", "--json"])["entries"],
+        main(&["memory", "search", "Revised old rule", "--json"]),
         serde_json::json!([])
     );
     assert_eq!(
@@ -3479,15 +3457,15 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
             "Revised old rule",
             "--retired",
             "--json"
-        ])["entries"][0],
+        ])[0],
         retired
     );
     assert_eq!(
-        main(&["memory", "search", shared_note, "--json"])["entries"],
-        mini(&["memory", "search", shared_note, "--json"])["entries"]
+        main(&["memory", "search", shared_note, "--json"]),
+        mini(&["memory", "search", shared_note, "--json"])
     );
     assert_eq!(
-        main(&["memory", "search", shared_note, "--json"])["entries"]
+        main(&["memory", "search", shared_note, "--json"])
             .as_array()
             .unwrap()
             .len(),

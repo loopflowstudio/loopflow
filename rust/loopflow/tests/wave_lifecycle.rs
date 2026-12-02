@@ -119,12 +119,13 @@ fn removing_an_empty_wave_retires_it_and_removes_its_files_on_main() {
     let preview = lab.lf(&["wave", "remove", "research", "--preview", "--json"]);
     assert_eq!(preview["summary"][0], "research has no Tasks or Sessions.");
     assert_eq!(preview["uncommitted"][0], ".lf/wave/research/GOAL.md");
+    assert_eq!(preview["summary"][1], "Work memory follows the repository.");
     assert_eq!(
-        preview["summary"][1],
+        preview["summary"][2],
         ".lf/wave/research is deleted on the main checkout; Git history keeps its committed files."
     );
     assert_eq!(
-        preview["summary"][2],
+        preview["summary"][3],
         "Uncommitted edits in .lf/wave/research are deleted with it: .lf/wave/research/GOAL.md."
     );
     assert!(

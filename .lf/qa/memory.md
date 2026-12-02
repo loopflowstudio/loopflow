@@ -18,10 +18,8 @@ server's minute). A failed send prints "Saved locally. Memory sync is
 pending." and logs `memory exchange pending after save` with the reason in
 `logs/lf.log`; `lf repo tracker` lists the unsent note.
 
-Conflicts are last-writer-wins on the whole text (title and body together):
-an edit without `--title` on a Machine that has not seen another Machine's
-new title writes its own old title back. Retire on one Machine and edit on the
-other converge to retired with the edited text.
+Conflicts are last-writer-wins on the whole text. Retire on one Machine and
+edit on the other converge to retired with the edited text.
 
 Sub-Waves are named by slug path: `--wave design/mobile`, never `--wave
 mobile`. `lf wave remove design/mobile --preview` prints "Work memory follows

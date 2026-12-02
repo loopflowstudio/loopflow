@@ -5058,7 +5058,6 @@ mod tests {
                 Write::MemoryAdd {
                     directory: directory.clone(),
                     target: Target::Task(task.id.to_string()),
-                    title: None,
                     body: "Keep the receipt.".into(),
                 },
             )
@@ -5066,9 +5065,11 @@ mod tests {
             let added = reading(&mut watch, "notes").await;
             let entry = &added["body"]["entries"][0];
             assert_eq!(entry["id"], id);
-            assert_eq!(entry["relation"], "local");
+            assert_eq!(entry["owner"], added["body"]["selected"]);
             assert_eq!(entry["body"], "Keep the receipt.");
-            assert_eq!(added["body"]["owners"][task.id.as_str()], task.identifier);
+            assert!(task
+                .identifier
+                .contains(entry["owner_name"].as_str().unwrap()));
             assert_eq!(request(&mut writes, "list", query).await, added["body"]);
 
             assert_eq!(
@@ -5078,18 +5079,16 @@ mod tests {
                     Write::MemoryEdit {
                         directory: directory.clone(),
                         id: id.clone(),
-                        title: Some("Receipt".into()),
-                        body: "Keep the immutable receipt.".into(),
+                        body: "Receipt\n\nKeep the immutable receipt.".into(),
                     },
                 )
                 .await,
                 id
             );
             let edited = reading(&mut watch, "notes").await;
-            assert_eq!(edited["body"]["entries"][0]["title"], "Receipt");
             assert_eq!(
                 edited["body"]["entries"][0]["body"],
-                "Keep the immutable receipt."
+                "Receipt\n\nKeep the immutable receipt."
             );
 
             assert_eq!(
@@ -5099,7 +5098,7 @@ mod tests {
                     Write::MemoryPromote {
                         directory: directory.clone(),
                         id: id.clone(),
-                        destination: None
+                        target: Target::Ambient,
                     },
                 )
                 .await,
@@ -5107,7 +5106,10 @@ mod tests {
             );
             let promoted = reading(&mut watch, "notes").await;
             assert_eq!(promoted["body"]["entries"][0]["id"], id);
-            assert_eq!(promoted["body"]["entries"][0]["relation"], "inherited");
+            assert_ne!(
+                promoted["body"]["entries"][0]["owner"],
+                promoted["body"]["selected"]
+            );
             assert_eq!(
                 promoted["body"]["entries"][0]["owner"]["owner_kind"],
                 "repository"

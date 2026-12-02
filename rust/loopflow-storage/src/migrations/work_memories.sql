@@ -1,13 +1,9 @@
 -- Work memory lives in the planning store and travels with its Work identity.
-ALTER TABLE waves ADD COLUMN retired_into TEXT;
-CREATE INDEX waves_retired_into ON waves(repo,retired_into,retired_at);
-
 CREATE TABLE work_memories (
     id TEXT PRIMARY KEY,
     repo TEXT NOT NULL,
     owner_kind TEXT NOT NULL CHECK(owner_kind IN ('repository','wave','task')),
     owner_id TEXT,
-    title TEXT,
     body TEXT NOT NULL CHECK(length(trim(body))>0),
     source TEXT NOT NULL,
     created_at INTEGER NOT NULL,
@@ -17,21 +13,13 @@ CREATE TABLE work_memories (
 );
 CREATE INDEX work_memories_owner ON work_memories(repo,owner_kind,owner_id,retired_at);
 CREATE INDEX work_memories_repo_id ON work_memories(repo,id);
-CREATE TABLE task_issue_links (
-    id TEXT PRIMARY KEY,
-    repo TEXT NOT NULL,
-    tracker TEXT NOT NULL CHECK(tracker IN ('linear','asana')),
-    issue_id TEXT NOT NULL
-);
-CREATE INDEX task_issue_links_issue ON task_issue_links(repo,tracker,issue_id);
 
 -- Preserve the change sequence high-water mark as well as all retained rows.
 CREATE TABLE plan_changes_memory (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     repo TEXT NOT NULL,
     owner_table TEXT NOT NULL CHECK(owner_table IN (
-        'waves','projects','tasks','task_comments',
-        'work_memories','task_issue_links')),
+        'waves','projects','tasks','task_comments','work_memories')),
     owner_id TEXT NOT NULL,
     UNIQUE(owner_table,owner_id)
 );
@@ -63,12 +51,6 @@ BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; EN
 CREATE TRIGGER store_revision_work_memories_update AFTER UPDATE ON work_memories
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 CREATE TRIGGER store_revision_work_memories_delete AFTER DELETE ON work_memories
-BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
-CREATE TRIGGER store_revision_task_issue_links_insert AFTER INSERT ON task_issue_links
-BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
-CREATE TRIGGER store_revision_task_issue_links_update AFTER UPDATE ON task_issue_links
-BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
-CREATE TRIGGER store_revision_task_issue_links_delete AFTER DELETE ON task_issue_links
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 DROP TRIGGER store_revision_plan_carriers_update;
 CREATE TRIGGER store_revision_plan_carriers_update AFTER UPDATE ON plan_carriers

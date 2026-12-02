@@ -140,7 +140,6 @@ impl SqliteStore {
             "tracker_projects",
             "tracker_items",
             "work_memories",
-            "task_issue_links",
             "plan_changes",
             "plan_carriers",
             "plan_refs",

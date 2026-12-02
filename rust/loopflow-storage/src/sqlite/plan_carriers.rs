@@ -52,7 +52,7 @@ impl CarrierScope {
     fn tables(self) -> &'static [&'static str] {
         match self {
             Self::Full => &planning_write::WORK_TABLES,
-            Self::LoopflowOnly => &["waves", "work_memories", "task_issue_links"],
+            Self::LoopflowOnly => &["waves", "work_memories"],
         }
     }
 }
@@ -160,7 +160,6 @@ pub(super) fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResul
     let sql = match table {
         "waves" => "SELECT repo FROM waves WHERE id=?1",
         "work_memories" => "SELECT repo FROM work_memories WHERE id=?1",
-        "task_issue_links" => "SELECT repo FROM task_issue_links WHERE id=?1",
         "projects" => "SELECT w.repo FROM projects p JOIN waves w ON w.id=p.wave_id WHERE p.id=?1",
         "tasks" => "SELECT r.repo FROM tasks t JOIN repository_plans r ON r.id=t.repository_id WHERE t.id=?1",
         "task_comments" => "SELECT r.repo FROM task_comments c JOIN tasks t ON t.id=c.task_id

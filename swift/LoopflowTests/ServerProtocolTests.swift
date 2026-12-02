@@ -66,9 +66,9 @@ struct ServerProtocolTests {
         let args = MemoryListArgs(target: task, local: false, retired: false)
         let operations: [(String, ServerOperation)] = [
             ("memory_list", .read(.memoryList(directory: directory, args: args))),
-            ("memory_add", .command(.memoryAdd(directory: directory, target: task, title: nil, body: "Keep the receipt."))),
-            ("memory_edit", .command(.memoryEdit(directory: directory, id: id, title: "Receipt", body: "Keep the immutable receipt."))),
-            ("memory_promote", .command(.memoryPromote(directory: directory, id: id, destination: nil))),
+            ("memory_add", .command(.memoryAdd(directory: directory, target: task, body: "Keep the receipt."))),
+            ("memory_edit", .command(.memoryEdit(directory: directory, id: id, body: "Keep the immutable receipt."))),
+            ("memory_promote", .command(.memoryPromote(directory: directory, id: id, target: .ambient))),
             ("memory_retire", .command(.memoryRetire(directory: directory, id: id))),
         ]
         for (name, operation) in operations {
@@ -80,12 +80,11 @@ struct ServerProtocolTests {
             return
         }
         let notes = try result.decode(WorkMemoryReading.self)
-        #expect(notes.entries.map(\.relation) == [.local, .inherited])
-        #expect(notes.entries.map(notes.ownerName) == ["LOO-1", "Repository"])
+        #expect(notes.selected == task)
+        #expect(notes.entries.map(notes.isLocal) == [true, false])
+        #expect(notes.entries.map(\.ownerName) == ["LOO-1", "repository"])
         #expect(notes.entries.first?.id == id)
-        #expect(notes.entries.first?.title == nil)
         #expect(notes.plan?.git?.standing.unsent == 1)
-        #expect(notes.unresolved == 1 && notes.waitingFor.count == 1)
         #expect(try saved.decode([String: String].self) == ["id": id])
     }
 

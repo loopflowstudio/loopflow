@@ -440,18 +440,16 @@ impl super::Launcher for loopflow_harness::Antigravity {
         delivery: &crate::context_block::ContextDelivery,
         moment: ContextMoment,
         steers: &str,
-    ) -> Result<(Value, Option<crate::context_block::ContextBlock>)> {
+    ) -> Result<Value> {
         let mut steps = Vec::new();
-        let block = matches!(moment, ContextMoment::Start | ContextMoment::Compact)
-            .then(|| delivery.block(moment))
-            .transpose()?;
-        if let Some(block) = &block {
-            steps.push(serde_json::json!({"systemMessage": {"systemMessage": block.text}}));
+        if matches!(moment, ContextMoment::Start | ContextMoment::Compact) {
+            let text = delivery.block(moment)?.text;
+            steps.push(serde_json::json!({"systemMessage": {"systemMessage": text}}));
         }
         if !steers.is_empty() {
             steps.push(serde_json::json!({"userMessage": steers}));
         }
-        Ok((serde_json::json!({"injectSteps": steps}), block))
+        Ok(serde_json::json!({"injectSteps": steps}))
     }
     fn recognizes(&self, process: &crate::process::OsProcess) -> bool {
         // `agy` execs a process named `antigravity`.
@@ -1082,7 +1080,6 @@ mod tests {
         std::env::set_var("LF_BIN", &lf);
         let context = crate::context_block::ContextDelivery {
             identity: None,
-            capture_key: None,
             repository: None,
             repo: home.to_owned(),
             home: home.to_owned(),

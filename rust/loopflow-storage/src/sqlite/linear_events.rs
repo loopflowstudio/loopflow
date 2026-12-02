@@ -680,7 +680,6 @@ fn apply_items(
             &crate::work::edit::WorkEdit::for_target(id.as_str(), &edits),
             crate::sqlite::planning_write::WriteOrigin::Tracker,
         )?;
-        super::work_memories::link_task_issue(tx, repo, id.as_str(), tracker, &external)?;
         tx.execute(
             "UPDATE tasks SET pm_snapshot_synced_at=?2 WHERE id=?1",
             params![id.as_str(), observed_at],

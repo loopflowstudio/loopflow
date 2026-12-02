@@ -133,7 +133,7 @@ lf wave show --json                                   # every Wave's plan joined
 lf task list --json                                   # open Tasks (same records Desktop renders)
 lf task status INF-123 --json                         # one Task, its Sessions, Graph runs, and thread
 lf memory list --json                                 # active local and inherited memory entries
-lf memory search "retry" --json                       # search memory titles and bodies
+lf memory search "retry" --json                       # search memory across the repository
 lf session list --json --select id,title,state        # select specific fields only
 lf session history --task INF-123 --json              # chronological turns and outcomes
 lf session history show SESSION --instructions --json # why each instruction/skill was included
@@ -192,7 +192,7 @@ in its agent guide.
   Task, Wave, or repository through `lf memory` (never by editing `MEMORY.md`):
 
   ```bash
-  lf memory add --wave billing --title "Rounding" "Round line items before summing taxes."
+  lf memory add --wave billing "Round line items before summing taxes."
   lf memory list --json                     # local and inherited active entries for this scope
   lf memory show mem_4d8b --json            # full entry by ID or unique prefix
   lf memory promote mem_9a1c --json         # move up the chain, keeping ID and source

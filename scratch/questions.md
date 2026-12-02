@@ -35,3 +35,7 @@
   run starts. Passed over: clear the step file at settle.
 - Pi's log also gets the run-end line, repeating the settle message's
   outcome once. Passed over: send the run end to Claude's gauge only.
+- A Graph run whose process died without writing its end shows the settle
+  message's ending in the log and Claude's bar within a minute, worded
+  `unknown at <step>`. Passed over: leave the log at the last step (settle
+  message only); the word `stopped`, which claims how the run ended.

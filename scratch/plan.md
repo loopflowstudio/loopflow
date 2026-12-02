@@ -150,6 +150,24 @@ run with a Claude conversation open: its status bar ticks through
    builds of this shallow checkout need `LOOPFLOW_MIGRATION_ORDER` (the build
    script misorders `graph_process_task`).
 
+5. **One reading of "the run ended"** — next. Concept review at pass 4
+   (`scratch/concept-review.html`, f1): a `lf graph` process killed while the
+   server runs never writes `graph_processes.ended_at`
+   (`record_spawner_end`, `lf/commands/graph.rs`), so the watcher's gate
+   (`task_step_count`, SQL `COUNT(ended_at)`, held per agent in `posted`,
+   `server/wake.rs:65,144`) never moves. The settle update observes the dead
+   process (`observed_result` → `unknown`) and wakes, but Pi's log stops at the
+   last step and Claude's bar keeps `gate started`. Build: render `current_run`
+   once per Task per pass, hold `posted: agent → newest line key`, send when it
+   differs; delete `task_step_count` (wake.rs, `sqlite/task_work.rs:674`,
+   `query_plans.rs:493`). Test: Claude watcher fixture marks the Graph process
+   dead without `finish_run`; after one pass the step file reads
+   `· unknown at gate · …` (fails at 861883dfdf). Teaches: whether keying on
+   the rendered line covers every move the count caught (a new pass, a new run).
+   Review questions taken headless as recommended: show the ending (a), and
+   keep the word `unknown` (a) — `stopped` claims how it ended, and sits close
+   to a person's own `interrupted`.
+
 ## Exclusions
 
 Desktop's Task views (already show live steps); conductor notices for
@@ -164,6 +182,19 @@ kind.
 - **Antigravity display surface.** None exists today; a separate Task
   could look for an agy-side extension point when one ships. Takes: a
   probe of agy's extension API, nothing in lf until it exists.
+
+- **Recovery writes a dead Graph run's end** (review f2). Only `lf graph`
+  writes `ended_at`; every reader re-derives a death through liveness.
+  Takes: recovery's dead-process pass extended to Graph runs (`finish_run`, no
+  exit code) and an audit of readers treating `ended_at IS NULL` as running.
+  Pass 5 doesn't need it.
+- **One open-conversation list** (review f3). `IdleConversation` and
+  `StepConversation` re-derive thread, liveness and chat from the same
+  candidates, read twice per pass. One `OpenConversation { …, idle, display }`
+  read once. Takes: reshaping `idle_conversations`, `is_idle_reachable` and
+  the wake tests #2037 settled.
+- **Claude's status line from `LaunchKind`, not `step_display`** (review f4):
+  kept; joining them threads endpoints into settings for nothing visible.
 
 ## What goes
 

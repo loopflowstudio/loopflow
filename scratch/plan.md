@@ -38,6 +38,16 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 19 `26d5a895da` makes `lf context` resolve Work once and share the hook's local snapshot for notes, Wave goals and incoming notices. An authored-only Wave reports repository scope. Unknown Waves return an error.
 
+## Next: pass 20, inspect selected Work before resolving execution
+
+Pass 19 concept review (`scratch/concept-review.html`, finding 1). On the mini, `lf context --task <ready Task>` exits with "has no checkout; place it with lf checkout" because `rust/loopflow/src/lf/commands/context.rs` calls `ops::resolve_work_selection` (`rust/loopflow-execution/src/ops/run.rs:184`), which builds a launch `WorkBinding`. Memory and the hook already read the same Task's notes.
+
+- Task inspection selects the Task through the planning selector (ID and repository), with no launch binding. Files come from the Task's local checkout when one exists, else a checkout of the same repository (the current one). A Task from another repository is an error. A goal missing from that checkout reads as unavailable; the notes stay. The report names the file source.
+- `ContextScope::for_wave` with an explicit Wave ID registered to another repository reports the mismatch, as `lf memory` does, instead of the current repository's notes.
+- Keep pass 19's name/ID parity, authored-only Wave, and immediate local read.
+- Test: a ready Task with no checkout shows its notes, inherited notes and repository goals; a Task checkout's own goal files win when present; a foreign Wave ID errors. Replay the two-clone outage: context returns the cached note and saved warning, then the update with the warning cleared, without `lf checkout`.
+- Review choice (option 1a, recommended): show notes and available goals now. Passed over 1b (require a Task checkout), which leaves Memory as the only pre-placement reader. Reversible.
+
 ## Ship review
 
 - Review returning context inspection immediately with known sharing status (pass 18 concept review, option 1a).

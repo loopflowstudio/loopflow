@@ -50,3 +50,4 @@
 - A Session releases a skipped turn when the sharing destination changes under it. The hook reads the current destination's saved status, and the next exchange checks the new destination.
 - `lf context` on the mini: show saved notes and known sharing status immediately (pass 18 review option 1a). Passed over 1b (same five-second check as a Session launch). Reversible; marked for ship-review.
 - `lf context --wave` resolves name or ID like `lf memory`; an unknown selector with no authored Wave reports not found instead of repository notes.
+- `lf context --task` for a Task not placed on this Machine: show its notes and the repository checkout's goals now (pass 19 review option 1a). Passed over 1b (require a Task checkout). Reversible; marked for ship-review.

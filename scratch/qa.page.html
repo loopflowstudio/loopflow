@@ -1,0 +1,68 @@
+<h1>LOO-1183 QA: does <code data-no-check>lf steer</code> say whether the run will see it?</h1>
+
+<p>Branch <code data-no-check>lf</code> at <code data-no-check>715d059b82</code> on a private Machine (<code data-no-check>/tmp/lf-qa-1183</code>): its own <code data-no-check>lf server run</code> and holder, a disposable repository with a bare origin, a stand-in <code data-no-check>claude</code> for the Task conversation, Graph steps and chats. Every receipt below is a real transcript. Steers were driven from the CLI, the way an operator sends them.</p>
+
+<h2>Receipts by Task state</h2>
+
+<table>
+<thead><tr><th>State</th><th>What was running</th><th>Receipt</th></tr></thead>
+<tbody>
+<tr><td>Unstarted, never run</td><td>nothing</td><td><code data-no-check>Saved 5d6923fa-… · nothing reads it until c5055a runs</code></td></tr>
+<tr><td>Checked out, conversation's provider down</td><td>Task conversation (exited)</td><td><code data-no-check>Saved d8cdb9de-… · Task conversation "c5055a Retry budget stays at three" is set to reopen</code> — and it reopened</td></tr>
+<tr><td>Conversation live</td><td>Task conversation</td><td><code data-no-check>Saved 1bd75edd-… · Task conversation "c5055a Retry budget stays at three" will read it after a tool call or on its next turn</code></td></tr>
+<tr><td><strong>Step running</strong></td><td><code data-no-check>live</code> Graph's <code data-no-check>implement</code> step + conversation</td><td><code data-no-check>Saved cd11640a-… · running implement step "c5055a implement" will read it after a tool call or on its next turn · Task conversation "c5055a Retry budget stays at three" will read it after a tool call or on its next turn</code></td></tr>
+<tr><td>Busy Task</td><td>step + conversation + two chats</td><td><code data-no-check>Saved 18856961-… · running implement step "c5055a implement" will read it … · Task conversation "c5055a Retry budget stays at three" will read it … · 2 other Sessions: 2 will read it after a tool call or on their next turn</code></td></tr>
+<tr><td>Graph interrupted (stopped)</td><td>conversation</td><td><code data-no-check>Saved 72d9aabc-… · the live Graph's next step reads it when c5055a runs · Task conversation "…" will read it …</code></td></tr>
+<tr><td>Paused</td><td>conversation</td><td><code data-no-check>Saved 220a9346-… · the live Graph's next step reads it when c5055a is unpaused and runs · Task conversation "…" will read it …</code></td></tr>
+<tr><td>Waiting at <code data-no-check>demo</code> (interactive)</td><td>conversation</td><td><code data-no-check>Saved 7422b550-… · the qa Graph's next step reads it when 3fda54 runs · Task conversation "3fda54 Document retry budget" will read it …</code></td></tr>
+<tr><td>Done, conversation still live</td><td>conversation</td><td><code data-no-check>Saved 3934f45a-… · Task conversation "3fda54 Document retry budget" will read it …</code></td></tr>
+<tr><td>Abandoned</td><td>nothing</td><td><code data-no-check>Saved 02605e60-… · 2df04f is finished</code></td></tr>
+<tr><td>Paused, server stopped (offline read)</td><td>conversation</td><td><code data-no-check>Saved d7ea443a-… · the live Graph's next step reads it when c5055a is unpaused and runs · Task conversation "…" will read it …</code></td></tr>
+</tbody>
+</table>
+
+<p>The step's Session ID (<code data-no-check>session_95f1…</code>) sorts after the conversation's (<code data-no-check>2eb3…</code>), so step-first ordering is the branch's doing, not the store's.</p>
+
+<h3><code data-no-check>--json</code> with a running step</h3>
+
+<pre>{"identifier": "c5055a",
+ "delivery": {"reached": "owner", "runs_on": null,
+  "sentence": "Saved 54c74079-… · running implement step \"c5055a implement\" will read it … · Task conversation \"c5055a Retry budget stays at three\" will read it …",
+  "sessions": [
+   {"session": "session_95f150d999c6415e944f5af69d98f408", "sentence": "running implement step \"c5055a implement\" will read it after a tool call or on its next turn"},
+   {"session": "2eb3a21f0dc0470cb9c380a23446be3d", "sentence": "Task conversation \"c5055a Retry budget stays at three\" will read it after a tool call or on its next turn"}]}}</pre>
+
+<p>Busy Task, <code data-no-check>sessions[]</code>: step, Task conversation, then <code data-no-check>"c5055a check flaky retries"</code> and <code data-no-check>"c5055a review retry docs"</code> each with their own sentence — counted in the summary, listed individually for machines.</p>
+
+<h3>Other targets</h3>
+
+<pre>$ lf steer session_3acf93693bf443aea3341b9a869831f7 "just this chat"
+Saved 6c113912-… · "c5055a check flaky retries" will read it after a tool call or on its next turn
+$ lf steer 2eb3a21f0dc0470cb9c380a23446be3d "to the Task conversation"
+Saved 2bfb1e9f-… · "c5055a Retry budget stays at three" will read it after a tool call or on its next turn
+$ lf --repo . steer "hold merges until the release is cut"
+Saved 3e8949ca-… · running implement step "c5055a implement" will read it after a tool call or on its next turn · 3 other Sessions: 3 will read it after a tool call or on their next turn</pre>
+
+<h2>Did the readers read it?</h2>
+
+<p>The receipt for <code data-no-check>72d9aabc</code> and <code data-no-check>f2c37245</code> (sent while the Graph was stopped) said the next step reads them when the Task runs. After <code data-no-check>lf task run c5055a</code> started a new <code data-no-check>implement</code> step, firing that step's real PostToolUse hook command (from <code data-no-check>$LF_HOME/hook-settings/</code>, with the env the stand-in recorded) returned an <code data-no-check>&lt;lf:steers&gt;</code> block carrying <code data-no-check>18856961 2641c73b 3e8949ca 72d9aabc 39bdb75c f2c37245 4179ea84</code>. <code data-no-check>4179ea84</code> had been sent with that step running and its receipt named <code data-no-check>running implement step</code> first. Both predictions held.</p>
+
+<h2>Fixed during QA</h2>
+
+<p>Nothing in the product. Two QA notes were wrong or missing:</p>
+<ul>
+<li><code data-no-check>.lf/qa/server.md</code>: a stand-in <code data-no-check>claude</code> must answer <code data-no-check>--version</code> and <code data-no-check>auth status --json</code> first; otherwise the step hangs at <code data-no-check>claude --version</code> and the Graph fails three times.</li>
+<li><code data-no-check>.lf/qa/steers.md</code> (new): how to stand up each reader, and how to fire a step's steer hook by hand — including that the first hook payload's <code data-no-check>session_id</code> binds the native conversation, and a later mismatch logs <code data-no-check>steers unread … Context callback names native conversation …</code> and delivers nothing.</li>
+</ul>
+
+<h2>What works, what's left</h2>
+
+<p><strong>Works:</strong> every state in the plan's outcome table, in text and <code data-no-check>--json</code>, served and offline. The case LOO-1145 hit — a step running beside the Task conversation — now answers "will the run see it?" in the first clause.</p>
+
+<p><strong>Still odd, worst first:</strong></p>
+<ol>
+<li><strong>A step whose Session exists but whose agent isn't live yet is named twice.</strong> While the stand-in hung on <code data-no-check>claude --version</code>, the receipt read <code data-no-check>the live Graph's next step reads it when it starts · Task conversation "…" will read it … · implement step "c5055a implement" will read it the next time it runs</code>. Both outer clauses describe the same step. With a real <code data-no-check>claude</code> this window is about a second per step launch; a launch that hangs keeps it open. Text only; not changed here.</li>
+<li><strong>Steering the Task conversation by Session ID drops the "Task conversation" label</strong> (<code data-no-check>"c5055a Retry budget stays at three" will read it …</code>). The label is read from the steer's Task, and a direct steer has none. Accurate, just less informative; the plan's design takes this.</li>
+</ol>
+
+<p><strong>Not reached:</strong> the healthy "moving between steps" receipt (<code data-no-check>… reads it when it starts</code> with no step Session yet) — a <code data-no-check>cmd:</code> step passes too fast to steer into; unit tests cover it. A live batch outside the Graph (pass 6) — not exercised live. Desktop shows no receipts, so it was out of scope.</p>

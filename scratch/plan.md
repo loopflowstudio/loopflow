@@ -40,22 +40,11 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 20 `782104b286` inspects Tasks before checkout, identifies the checkout used for goals, and rejects Task and Wave selectors from another repository.
 
-## Next: pass 21 — a bound Session's Work is the ambient scope
-
-From the pass 20 concept review (`scratch/concept-review.html`, finding 1, option 1a). Replay: a Session on `main` bound with `lf session bind` to a Task got Task and repository notes from its hook, while ambient `lf memory list` and `lf context` returned only repository notes, and an unqualified `lf memory add` saved at repository scope; the follower received it there.
-
-- Ambient `lf memory` (list, search, add, show scope) and `lf context`, run from a recorded Session inside that Session's checkout, resolve their owner from the Session's current binding, the same lookup the hook uses. Resolve the owner and the authored-file checkout separately: Context still names the Session's checkout (`main`) as the goal-file source.
-- Explicit `--task`, `--wave`, `--repository` keep their meaning. A bare terminal with no Session keeps the checkout/launch selection. A command run outside the Session's checkout follows that checkout.
-- Desktop already sends an explicit owner; no change.
-- Tests: bind a `main` Session to a Task, then ambient add saves under the Task and list/context include Task + inherited notes; the two counterexamples (no Session; Session caller in another Task's checkout) keep their current scope.
-- Review choice: unqualified save in a bound conversation goes to the Task (review option 1a). Passed over 1b (checkout's Work), which makes saves from `main` repository-wide and needs `--task` after every bind. Reversible in code; a note already published at repository scope stays in history after retirement. Marked for ship-review.
-
-Also in this pass (finding 2): `PROMPTS.md`'s "Where an instruction goes" table still sends decisions to Wave `MEMORY.md`; point it at `lf memory` and keep `GOAL.md` authored. `website/main.py` lists `MEMORY.md` beside `GOAL.md` as Wave files; say Waves carry memory through `lf memory`. Old Wave files stay as history ("dont worry about old data").
-
-Teaches: whether the Session's recorded binding is reachable from every ambient CLI entry point without a second resolver.
+- Pass 21 `5b65f1d666`: ambient memory and context follow the bound Session in its checkout, and prompt and website guidance point to `lf memory`.
 
 ## Ship review
 
+- Review saving an unqualified note to the bound Task from `main` (pass 20 concept review, option 1a). The branch CLI replay bound the Session, saved the note, and read it on a fresh follower clone under the Task. Context read the goal from `main`. A separate replay saw an open list adopt the bound scope in 0.20 seconds. Pass 21 passed 23 focused Rust checks, formatting and architecture validation. The Session lookup used the primary key at 10,000 Sessions and took 10.4 ms median for 10,000 in-memory reads.
 - Review showing an unplaced Task's notes and the current checkout's available goals (pass 19 concept review, option 1a). The two-clone CLI replay returned cached Task, Wave and repository notes with the saved outage warning in 201 ms. Git trace showed no fetch, push or remote listing. After sync, the report showed the revised note and cleared the warning. The follower did not create a checkout.
 - Pass 20 passed 11 focused Rust checks, formatting and architecture validation. At 10,000 Tasks across 50 repositories, SQLite used indexes for identifier, ID, prefix range and checkout reads. In-memory SQLite took 1.22 ms median for 200 selections and checkout lookups.
 - Review returning context inspection immediately with known sharing status (pass 18 concept review, option 1a).

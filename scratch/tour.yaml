@@ -1,9 +1,15 @@
-at: 782104b2864c1d847a4a20710529b2984741298d
+at: 5b65f1d666a38ca3eb67b0477ce80f090774032d
 first:
-  - path: docs/config.md
-    why: Inspect Tasks before checkout and locate Wave goals
   - path: docs/work.md
-    why: Curate memory and follow delivery across Machines
+    why: Save and read memory in the calling Session
+  - path: docs/config.md
+    why: Read goals in the checkout supplying them
+  - path: rust/loopflow-execution/src/ops/memory.rs
+    why: Match the calling Session to its checkout
+  - path: rust/loopflow-storage/src/sqlite/work_memories.rs
+    why: Read the saved binding and ancestor memory
+  - path: rust/loopflow/src/lf/commands/memory.rs
+    why: Scope CLI saves, searches, lists and watches
   - path: rust/loopflow-execution/src/ops/context.rs
     why: Select saved Work and the checkout supplying files
   - path: rust/loopflow-execution/src/context_block.rs
@@ -11,7 +17,7 @@ first:
   - path: rust/loopflow/src/lf/commands/context.rs
     why: Report the selected checkout, goals and incoming status
   - path: rust/loopflow/tests/context_block_tests.rs
-    why: Replay the unplaced Task through outage and recovery
+    why: Bind a Session and verify the follower's notes
   - path: docs/dev/planning.md
     why: Follow the deadlines, cursors and exchange order
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
@@ -20,8 +26,6 @@ first:
     why: Match destinations and store each direction's outcome
   - path: rust/loopflow-storage/src/work/ancestry.rs
     why: Resolve owners and their current Wave addresses
-  - path: rust/loopflow-storage/src/sqlite/work_memories.rs
-    why: Read managed binding, ancestor notes and gaps together
   - path: rust/loopflow-execution/src/prompt/mod.rs
     why: Gather saved notes for context inspection
   - path: rust/loopflow-storage/src/sqlite/repositories.rs
@@ -42,8 +46,6 @@ first:
     why: Check the carrier before binding a direct Session
   - path: rust/loopflow-execution/src/ops/human_session.rs
     why: Check the executing checkout before opening a fresh thread
-  - path: rust/loopflow/src/lf/commands/memory.rs
-    why: Attach poll demand to both Memory list transports
   - path: swift/LoopflowMac/Views/WorkMemoryView.swift
     why: Curate notes and render the server's incoming notices
   - path: rust/loopflow-execution/src/session_record.rs

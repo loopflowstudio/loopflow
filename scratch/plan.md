@@ -144,7 +144,7 @@ on a Task steer with a primary and a live step returns the step first and a
 summary containing `running implement step "…"` and `Task conversation "…"`;
 with two extra unlabeled Task chats it still names both and counts
 `2 other Sessions`; with no live step and a current Graph the summary starts
-`the next code step reads it when it starts`. Break the ordering, label or
+`the code Graph's next step reads it when it starts`. Break the ordering, label or
 clause in your head: each fails.
 
 Run: `cargo test -p loopflow-storage --lib steers_tests::` and

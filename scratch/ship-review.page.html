@@ -1,0 +1,113 @@
+<h1>LOO-1145 · Work memory</h1>
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2069">#2069</a> at <code>0fdcb6bef6</code>, mergeable. 109 files, about 7,100 lines added against the base (2,900 of them are QA and review pages under <code>scratch/</code>, which landing clears).</p>
+
+<h2>1. What was built</h2>
+<p>Notes that agents and people keep about a repository, a Wave or a Task now live in the Machine's store and are written with <code>lf memory</code>. A note saved in one worktree is readable in every other worktree at once, and reaches the other Machine through the plan exchange that already carries Waves. A launch hands the agent every active note on the chain Task → Wave → parent Waves → repository.</p>
+<p>Wave and Task conversation skills now read and write through <code>lf memory</code> where they used to edit a committed <code>MEMORY.md</code>.</p>
+<p><strong>How to try it:</strong> <code>lf memory add --repository "a fact worth keeping" &amp;&amp; lf memory list</code> (after <code>lf install</code> from this branch).</p>
+<p>Output from this branch's build, in a fresh repository:</p>
+<pre>$ lf memory add --repository "Run cargo with LOOPFLOW_MIGRATION_ORDER in shallow checkouts."
+mem_0ce771c5e3a94335ab00e363596f52b3
+$ lf memory add --wave billing "Round line items to minor units before summing taxes."
+mem_23ddaa4d3eee4e0da2c8067c50d1945f
+$ lf memory list --wave billing
+mem_23ddaa4d…  local      billing     Round line items to minor units before summing taxes.
+mem_0ce771c5…  inherited  repository  Run cargo with LOOPFLOW_MIGRATION_ORDER in shallow checkouts.
+$ lf memory show mem_23ddaa
+mem_23ddaa4d3eee4e0da2c8067c50d1945f
+Owner: billing
+Source: cli
+Created: Dec 2 10:48
+Updated: Dec 2 10:48
+
+Round line items to minor units before summing taxes.
+$ lf memory search "minor units"
+mem_23ddaa4d…  billing  Round line items to minor units before summing taxes.
+$ lf memory promote mem_23ddaa
+mem_23ddaa4d3eee4e0da2c8067c50d1945f
+$ lf memory list --wave billing
+mem_23ddaa4d…  inherited  repository  Round line items to minor units before summing taxes.
+mem_0ce771c5…  inherited  repository  Run cargo with LOOPFLOW_MIGRATION_ORDER in shallow checkouts.</pre>
+<p>(IDs shortened here; the command prints them whole.) Also present: <code>edit</code>, <code>retire</code>, <code>sync</code>, <code>--file</code> and piped input, <code>--local</code>, <code>--retired</code>, <code>--json</code>, and a Memory panel in Desktop.</p>
+
+<h2>2. How it works</h2>
+<h3>A note belongs to one owner; reads walk up</h3>
+<lf-diff path="rust/loopflow-storage/src/work/ancestry.rs" lines="75-104">
+<lf-note line="82">A Task's chain goes through its parent Task, then its Project's Wave. These are three separate parent relations today; the single Work tree discussed for later would make this one walk.</lf-note>
+</lf-diff>
+<h3>A removed Wave's notes read as its parent's</h3>
+<lf-diff path="rust/loopflow-storage/src/work/ancestry.rs" lines="106-128">
+<lf-note line="116">Nothing moves at removal. Notes stay on the removed Wave and are found by following <code>parent_wave_id</code> while the Wave is retired.</lf-note>
+</lf-diff>
+<h3>What a launch receives</h3>
+<lf-diff path="rust/loopflow-execution/src/context_block.rs" lines="501-515">
+<lf-note line="503">Notes go inline while they fit the hook budget. Past that, the agent is pointed at the context listing, which holds every note whole.</lf-note>
+</lf-diff>
+<lf-diff path="rust/loopflow-execution/src/prompt/mod.rs" lines="426-439"></lf-diff>
+<h3>How a note travels</h3>
+<p>A save marks the note in <code>plan_changes</code>, and one send follows. Each note is one file, <code>memories/&lt;2 hex&gt;/&lt;id&gt;.json</code>, on <code>refs/loopflow/plan/&lt;machine&gt;</code>, beside the Waves. Repositories connected to Linear or Asana get a carrier with scope <code>loopflow_only</code>: it carries Waves and notes and leaves Tasks to the tracker.</p>
+
+<h2>3. Key data structures and APIs</h2>
+<lf-diff path="rust/loopflow-storage/src/migrations/work_memories.sql" lines="1-14"></lf-diff>
+<lf-diff path="rust/loopflow-model/src/durable.rs" lines="80-87"></lf-diff>
+<lf-diff path="rust/loopflow-storage/src/sqlite/work_memories.rs" lines="12-25"></lf-diff>
+<lf-diff path="rust/loopflow/src/lf/commands/memory.rs" lines="98-109">
+<lf-note line="104"><code>lf memory list --json</code> returns this object. <code>lf memory search --json</code> returns a bare array of entries.</lf-note>
+</lf-diff>
+
+<h2>4. Trade-offs and what must hold</h2>
+<ul>
+<li><strong>No old data is brought across.</strong> Existing Wave <code>MEMORY.md</code> files are not imported. They are still delivered to agents as ordinary Wave documents, so until someone moves them a Wave can have notes in two places.</li>
+<li><strong>The upgrade resets the plan exchange once.</strong> The migration clears <code>plan_refs</code> and each carrier's send and seen positions, so each Machine re-sends its whole plan after installing. Both Machines need this build before notes cross.</li>
+<li><strong>A note is its text.</strong> No title field. The first line is what <code>list</code> shows.</li>
+<li><strong>Last edit wins</strong> between Machines, by timestamp, as for other plan records.</li>
+<li><strong>A note whose Wave or Task hasn't arrived here is left out of reads</strong> until it does. It stays stored; nothing reports it.</li>
+<li><strong>Task IDs must stay the same on every Machine.</strong> Notes on a Task rely on it; a test in <code>ops/tracker.rs</code> checks Linear and Asana.</li>
+<li><strong>Reverted with the cap:</strong> per-destination retry schedules, launch-time sync, reading memory for a Work with no checkout, and defaulting the scope from the bound Session. Unqualified <code>lf memory add</code> resolves from the checkout.</li>
+<li><strong>Outbound data.</strong> Note text is pushed to the repository's remote on the plan ref and is put into every launch's context. <code>docs/security.md</code> says to keep secrets out. This is new data leaving the Machine; <code>lf security-review</code> before delivering is reasonable.</li>
+</ul>
+
+<h2>5. Findings</h2>
+<lf-component name="decision" id="f1" title="The Desktop Memory panel has never been looked at" recommendation="Fix here">
+<p>288 lines of Swift in <code>WorkMemoryView.swift</code>, covered by protocol and headless tests only. The simplify pass removed its title field without anyone opening it. Looking means a Dev build and two minutes in the panel.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="Bare promote doesn't say where the note went" recommendation="Fix here">
+<p><code>lf memory promote &lt;id&gt;</code> prints only the ID (see the output above). It should print the new owner. Related and smaller: a lost reply followed by a retry can move a note two steps, which printing the destination would at least make visible.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="Sync has not run against the real mini" recommendation="Drop">
+<p>QA used two homes on this Mac over one Git origin. The hub carrier was not exercised. This is the first thing you would see after installing on both Machines, and LOO-1187 replaces the exchange.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="This repository's Wave MEMORY.md files stay as files" recommendation="Drop">
+<p>Five files (flow's is 28 KB) keep reaching agents as documents. Moving them is a one-time hand step after install (<code>lf memory add --wave &lt;wave&gt; --file …</code>, then delete the file), not code.</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="No record of which notes a launch was given" recommendation="File Task">
+<p>The write-only receipts were removed. The reader (<code>lf session usage --context</code>) needs a decision on which moments are counted: start, compaction, refresh. It belongs with the cost-per-outcome work discussed today.</p>
+</lf-component>
+<lf-component name="decision" id="f6" title="Reading memory for a Work with no checkout, and Session-bound default scope" recommendation="Drop">
+<p>Both were built in passes 19–21 and reverted with the cap. Nothing has needed them since; they can come back if a real use appears.</p>
+</lf-component>
+<lf-component name="decision" id="f7" title="Hub-centred exchange" recommendation="Drop">
+<p>Already filed as LOO-1187.</p>
+</lf-component>
+
+<h2>6. Questions</h2>
+<div data-choice="q1" data-label="Q1 Desktop panel">
+<p>1. Look at the Desktop Memory panel before landing?</p>
+<button data-value="a">a. Yes, build the Dev app and show me</button>
+<button data-value="b">b. No, land; fix what turns up</button>
+</div>
+<div data-choice="q2" data-label="Q2 promote output">
+<p>2. Should <code>promote</code> print where the note went, in this PR?</p>
+<button data-value="a">a. Yes, fix here</button>
+<button data-value="b">b. Leave it</button>
+</div>
+<div data-choice="q3" data-label="Q3 existing MEMORY.md">
+<p>3. After install, move this repository's five Wave <code>MEMORY.md</code> files into <code>lf memory</code>?</p>
+<button data-value="a">a. Yes, do it for me after landing</button>
+<button data-value="b">b. Leave them as files for now</button>
+</div>
+<div data-choice="q4" data-label="Q4 security review">
+<p>4. Run <code>lf security-review</code> on the outbound note text before delivering?</p>
+<button data-value="a">a. Yes</button>
+<button data-value="b">b. No</button>
+</div>

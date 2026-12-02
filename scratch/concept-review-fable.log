@@ -1,0 +1,24 @@
+Reading the branch's memory surface end to end (CLI, storage, plan exchange, launch context); the Desktop panel and server operations are left, then I write the page.Checking one last thing (whether Task IDs already match across Machines in a Linear repository), then writing the page.Page compiled; checking that the excerpts and the before/after block rendered as intended.The review is at `scratch/concept-review-fable.html` (source `scratch/concept-review-fable.page.html`); no code, plan or docs were edited.
+
+**Verdict: close, not yet.** The core is right and small: one table, notes inherit Task → Wave → repository, launches read the same chain, and sync reuses the existing plan exchange. Seven deletions or merges remain, three of them in schema and wire format that get expensive after merge.
+
+The biggest mismatch is that the owner stored on a note is not the owner you see. Most of `ancestry.rs` translates between the two, for two mechanisms that are off the common path:
+
+1. **Wave removal forwards forever.** `waves.retired_into` plus a recursive read runs on every list and launch. Moving the notes once at `lf wave remove` deletes the column, the wire value and the redirect. Cost: a note the mini writes for that Wave in the same sync interval stays on the removed Wave, still stored and searchable.
+2. **`task_issue_links` does nothing in a Linear repository.** Imported Tasks get `task_<issue uuid>` and locally created Tasks send their own UUID as the Linear issue ID, so both Machines already agree. The table still writes and carries one record per issue per Machine. Cost of deleting: in Asana, a note on a locally created Task doesn't show under that Task on the other Machine, a setup nobody runs today.
+
+The other findings:
+
+3. **Separate title.** A note could be its text with the first line as heading. That deletes the column, `--title`, and the "omit keeps, empty clears" rule. Cost: Desktop loses the separate title field.
+4. **Wave `MEMORY.md` is skipped by name.** On upgrade, this repository's five files (flow's is 28 KB) silently stop reaching agents. Dropping the three-line skip makes a leftover file an ordinary Wave document until someone moves it. Cost: a Wave can have notes in both places until its file is deleted.
+5. **Hook receipts have no reader.** `hook-context-*.json` is written at each launch and nothing shows it. Recommended to move with the reader Task. Cost: launches until then keep no record of which note text they were given.
+6. **`promote --to-task/--to-wave/--to-repository`** is a second spelling of the scope flags every other verb uses. No cost; the command isn't released.
+7. **`lf memory sync`** repeats what `lf task sync` and `lf wave status --sync` already do, and the memory reading repeats the carrier status `lf repo tracker` answers. Cost: no memory-named "exchange now", and the Desktop panel reads status from the tracker read or shows none.
+
+Small leftovers:
+- `rust/loopflow/src/server/schema.rs:490` asserts on `waiting_for`, a field the compress removed.
+- `plan_carriers.scope` is both stored and derived on every call.
+
+Five questions are on the page: title or text only, what happens to existing Wave `MEMORY.md` files, whether repository memory should have two homes (root `MEMORY.md` and `--repository` notes), receipts now or with their reader, and whether a one-time move at Wave removal is enough.
+
+I did not run `lf page open`, since another reviewer is running beside this one. I did not build or run the branch; the findings come from reading the diff.

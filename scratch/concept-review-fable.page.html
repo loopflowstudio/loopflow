@@ -1,0 +1,283 @@
+<h1>LOO-1145 work memory: is this as simple as it can be?</h1>
+
+<p><strong>Area taken:</strong> work memory as a person and their agents use it — writing a note on a
+repository, Wave or Task, agents receiving it at launch, and it reaching the other Machine — with the
+whole branch in it at <code>9c8795c26a</code> against <code data-no-check>origin/main</code>.
+<strong>Use it serves:</strong> one laptop, one always-on mini that follows, a Linear-connected
+repository (this one), no legacy data.</p>
+
+<p><strong>Answer: close, not yet.</strong> The core is right and small: one table, notes inherit
+Task → Wave → repository, launches read the same chain, and the exchange reuses the plan refs that
+already exist. What is left is five things the person never asked for. Two of them are in the schema
+and the wire format, cheap to drop today and staged migrations after merge.</p>
+
+<h2>Walking it</h2>
+
+<ol>
+<li><strong>First contact.</strong> Upgrade <code>lf</code> in this repository. The five
+<code>.lf/wave/*/MEMORY.md</code> files (flow's is 28 KB) are still in Git, and launches stop reading
+them: one line skips the name. Nothing says so. Editing one does nothing. <em>(Finding 4.)</em></li>
+<li><strong>Write.</strong> <code>lf memory add --wave flow "…"</code> prints <code>mem_…</code>,
+saves locally and sends once. Good.</li>
+<li><strong>Read.</strong> <code>lf memory list</code> in a Task checkout shows local and inherited
+notes, one line each; <code>show</code> prints one. Good.</li>
+<li><strong>Launch.</strong> The start hook puts the chain's notes in the context block, or points
+at the manifest past 10,000 bytes. Good. It also writes a receipt file nothing reads.
+<em>(Finding 5.)</em></li>
+<li><strong>Other Machine.</strong> The mini fetches <code>refs/loopflow/plan/&lt;laptop&gt;</code>
+and has the note. Waves arrive by ID. Good.</li>
+<li><strong>Likely failure: laptop offline.</strong> The save lands, stderr says sync is pending, the
+next exchange sends it. Good, and already there before this branch.</li>
+<li><strong>Curate.</strong> <code>edit</code>, <code>retire</code>, <code>promote</code>. Edit asks
+the person to learn a rule about titles <em>(Finding 3)</em>; promote spells the three scopes a second
+way <em>(Finding 6)</em>.</li>
+</ol>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+<thead><tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr></thead>
+<tbody>
+<tr><td>A note: text on a piece of Work</td><td><code>work_memories</code> row, <code>MemoryEntry</code></td><td>yes</td><td>Except the optional title beside the body (Finding 3).</td></tr>
+<tr><td>Where a note lives: the repository, a Wave or a Task</td><td><code>MemoryOwner</code>, plus <code>WorkAncestry::resolve</code> and <code>source_owners</code></td><td><strong>no</strong></td><td>The stored owner is not the owner you see. Two translations sit between them: removed Waves forward forever, and Task IDs go through an issue-link table (Findings 1, 2).</td></tr>
+<tr><td>Notes are inherited: Task → parent Tasks → Wave → parent Waves → repository</td><td><code>WorkAncestry::ancestors</code>, <code>MemoryRelation</code></td><td>yes</td><td></td></tr>
+<tr><td>Add, read, edit, retire</td><td><code>Change</code>, four store functions, four <code>memory.*</code> writes</td><td>yes</td><td>Retire is the tombstone the exchange needs anyway; it earns its name.</td></tr>
+<tr><td>Move a note up</td><td><code>promote</code> with <code>--to-task</code>, <code>--to-wave</code>, <code>--to-repository</code></td><td>no (small)</td><td>One idea, two spellings: every other verb says <code>--task</code>, <code>--wave</code>, <code>--repository</code> (Finding 6).</td></tr>
+<tr><td>Removing a Wave keeps its notes</td><td><code>waves.retired_into</code>, a recursive read on every list and launch</td><td><strong>no</strong></td><td>An event (the Wave was removed, its notes moved) is kept as a standing rule every read re-derives (Finding 1).</td></tr>
+<tr><td>A Task is the same Task on both Machines</td><td><code>task_issue_links</code>, a carried record type</td><td><strong>no</strong></td><td>A concept the person never sees, and in a Linear repository the answer is already yes without it (Finding 2).</td></tr>
+<tr><td>My notes reach the mini</td><td>plan exchange with <code>CarrierScope</code>; <code>lf memory sync</code>; carrier status in both <code>repo.tracker</code> and <code>memory.list</code></td><td>no (small)</td><td>One action under a third name, one status in two reads (Finding 7).</td></tr>
+<tr><td>Agents are told the notes</td><td>context block, manifest, <code>hook-context-*.json</code> receipt</td><td>no (small)</td><td>The receipt has no reader (Finding 5).</td></tr>
+<tr><td>A Wave's <code>MEMORY.md</code></td><td>Root <code>MEMORY.md</code> is read; a Wave's is skipped by name</td><td>no</td><td>One file name, two fates, and repository-level memory has two homes (Finding 4, Question 3).</td></tr>
+</tbody>
+</table>
+
+<h2>The biggest mismatch: the owner you stored is not the owner you see</h2>
+
+<p>A person's model is one sentence: a note sits on one piece of Work, and you can move it up.
+Most of <code>ancestry.rs</code> exists to answer a different question: given the owner written in the
+row, which Work does this note belong to <em>now</em>? Two mechanisms feed it, and neither is on the
+common path.</p>
+
+<lf-diff path="rust/loopflow-storage/src/work/ancestry.rs" lines="125-166">
+<lf-note line="129">Task branch: find other Machines' Task IDs for the same tracker issue. Five joins, read on every list and every launch.</lf-note>
+<lf-note line="151">Wave branch: every Wave ever removed into this one, recursively, on every read.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/work_memories.rs" lines="352-371">
+<lf-note line="361">The inner loop exists only for those two translations. Without them this is one query per ancestor.</lf-note>
+</lf-diff>
+
+<lf-component name="before-after">
+<slot name="before">
+<p><strong>Now.</strong> <code>lf wave remove payments</code> stamps each removed Wave with
+<code>retired_into</code>. The notes keep saying "payments". Every list, search, show, promote and
+launch walks removed Waves to find where their notes surface. A Task note carries a Task ID; a second
+table, filled with one row per tracker issue and carried between Machines, maps it to the local Task.</p>
+<p>New schema: a column, an index, a table, an index. New wire values:
+<code>wave_retired_into</code>, <code>task_issue_link</code>.</p>
+</slot>
+<slot name="after">
+<p><strong>Simpler.</strong> <code>lf wave remove payments</code> moves the Wave's active notes to the
+parent Wave or the repository, once, as ordinary owner edits that travel like any promotion. This is
+what the file version did (<code>fold_memory</code>, deleted on this branch). A Task note carries the
+Task ID, which Linear already makes the same on both Machines.</p>
+<p>A note's row says where it lives. <code>ancestry.rs</code> is the parent walk and nothing else.</p>
+</slot>
+</lf-component>
+
+<lf-component name="decision" id="f1" title="1. Move notes when a Wave is removed; delete the forwarding" recommendation="Fix here">
+<p><strong>Deletes:</strong> <code>waves.retired_into</code> and its index, <code>WaveRetiredInto</code>
+on the wire, <code>retire_waves_into</code>, <code>resolve_wave</code>, the Wave half of
+<code>source_owners</code>. <strong>Adds:</strong> one loop in <code>wave_lifecycle::remove</code> that
+re-owns active notes.</p>
+<p><strong>Cost:</strong> a note written on the other Machine for that Wave that arrives after the
+removal stays on the removed Wave and is in no launch. It needs a Wave removed on the laptop while the
+mini writes to it, inside one sync interval. That is a note, not a case to build for; the row is kept
+and <code>lf memory search</code> finds it.</p>
+<p><strong>Passed over:</strong> keeping the forwarding because it is already written. It is read-path
+code on every launch, and the column cannot be dropped for a staging window once it merges.
+<code>waves</code> also already has <code>superseded_by_wave_id</code>; a second "where did it go"
+column beside it is a name to explain.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Delete task_issue_links" recommendation="Fix here">
+<lf-diff path="rust/loopflow-storage/src/sqlite/linear_events.rs" lines="676-687">
+<lf-note line="683">Every issue the tracker reports writes a link, stamps it and queues it for the plan ref (<code>WriteOrigin::Tracker</code> is stamped and recorded like a local write).</lf-note>
+</lf-diff>
+<p><strong>What the code shows:</strong> a Task imported from Linear gets
+<code>TaskId::from_issue(issue)</code> = <code>task_&lt;issue uuid&gt;</code>, and a Task created here
+sends its own UUID as the Linear issue ID (<code>input["id"]</code> in
+<code>linear/mod.rs</code>; the doc comment on <code>from_issue</code> says the same). In a Linear
+repository both Machines already hold the same Task ID. The link table changes nothing there, and it
+still writes and carries one record per issue per Machine: at the stated load, about 10,000 records
+each way to map IDs that are equal. The storage test hides this by giving the Linear follower a random
+<code>TaskId::new()</code>, which the importer never does.</p>
+<p><strong>Deletes:</strong> the table and index, three triggers, <code>TaskIssueLink</code> on the
+wire, the hook in <code>tracker_actions::resolve_in</code> and <code>linear_events</code>, the Task
+halves of <code>resolve</code> and <code>source_owners</code>, the carrier's third table.</p>
+<p><strong>Cost:</strong> in an Asana repository, a note on a Task <em>created on one Machine</em> does
+not show under that Task on the other (Asana IDs are not UUIDs, so the two Machines' Task IDs differ).
+Nobody runs that setup today; the model that drops it is chosen here. If Asana across two Machines
+becomes real, the smaller fix is one Task ID per issue at creation, which fixes every Task record, not
+only notes.</p>
+<p><strong>Can't be cheaply undone once shipped:</strong> the table, and the
+<code>task_issue_link</code> wire name other Machines will hold in their refs.</p>
+</lf-component>
+
+<h2>Other findings</h2>
+
+<lf-component name="decision" id="f3" title="3. A note is its text; drop the separate title" recommendation="Fix here">
+<lf-diff path="rust/loopflow-storage/src/sqlite/work_memories.rs" lines="263-275">
+<lf-note line="268">The rule people must learn: no <code>--title</code> keeps it, <code>--title ""</code> clears it.</lf-note>
+</lf-diff>
+<p>The first line of a note already serves as its title: <code>lf memory list</code> prints it next to
+the title column, which shows <code>—</code> whenever nobody passed <code>--title</code>. Agents write
+most notes and will mostly skip the flag.</p>
+<p><strong>Deletes:</strong> the <code>title</code> column and nullable DTO field,
+<code>--title</code>, the keep-or-clear rule and its doc paragraph, the compound
+<code>MemoryText</code> value, the "title never mixes with another edit's body" guarantee (one field
+has nothing to mix), the <code>"Memory"</code> placeholder in the prompt, a field in the Desktop
+editor.</p>
+<p><strong>Cost:</strong> Desktop shows the first line as the heading instead of a separate field.
+A note that wants a heading starts with one.</p>
+<p><strong>Can't be cheaply undone once shipped:</strong> column and <code>memory_text</code> wire
+shape. Question 1.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Stop skipping a Wave's MEMORY.md by name" recommendation="Fix here">
+<lf-diff path="rust/loopflow-execution/src/prompt/mod.rs" lines="553-563">
+<lf-note line="559">Every other top-level Markdown file in the Wave directory is read. This one name is dropped silently.</lf-note>
+</lf-diff>
+<p>"No legacy data" settles that nothing imports the files. It doesn't require hiding them. With the
+skip gone a leftover <code>MEMORY.md</code> is an ordinary Wave document, as <code>NOTES.md</code> is in
+the tests: upgrading changes nothing an agent is told, and a Wave moves to <code>lf memory</code> when
+someone runs <code>lf memory add --wave flow --file …</code> and deletes the file.</p>
+<p><strong>Deletes:</strong> three lines and the cliff at upgrade. <strong>Cost:</strong> a Wave can
+have notes in both places until its file is deleted, by the person's choice.</p>
+<p><strong>A step left either way, outside the code:</strong> this repository's five
+<code>.lf/wave/*/MEMORY.md</code> files. As the branch stands they are dead text in Git from the day
+it is installed. Question 2.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Hook receipts have no reader" recommendation="File Task">
+<lf-diff path="rust/loopflow/src/lf/commands/context.rs" lines="369-384"></lf-diff>
+<p><code>record_hook_context</code> writes <code>hook-context-&lt;digest&gt;.json</code> beside each
+launch's capture. No command reads it; the plan lists the reader
+(<code>lf session usage --context</code>) as separate work that still needs its question settled. The
+manifest already holds the full entries each block pointed at.</p>
+<p><strong>Deletes:</strong> <code>record_hook_context</code>, <code>ContextMemory</code> /
+<code>MemoryDelivery</code>, the <code>capture_key</code> field threaded through
+<code>ContextDelivery</code> and both Codex launch paths, the tuple return on
+<code>hook_reply</code> in every harness, the gap marker, the receipt paragraph in
+<code>docs/config.md</code>.</p>
+<p><strong>Cost:</strong> launches before the reader ships leave no per-boundary record of which
+note text they were given, and a note edited since can't be recovered as it was. That is the one real
+argument for keeping it: it is the kind of thing that can't be worked out later. Question 4.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. Promote takes the same scope flags as every other verb" recommendation="Fix here">
+<lf-diff path="rust/loopflow/src/lf/commands/memory.rs" lines="366-378"></lf-diff>
+<p><code>lf memory promote mem_9a1c --repository</code>, using <code>TargetArgs</code> as
+<code>add</code>, <code>list</code> and <code>search</code> do. <strong>Deletes:</strong> three flag
+definitions and the second <code>Target::from_flags</code> call. <strong>Cost:</strong> none; the
+command isn't released.</p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="7. One name for exchanging, one read for its status" recommendation="Fix here">
+<lf-diff path="rust/loopflow/src/lf/commands/memory.rs" lines="100-110"></lf-diff>
+<p><strong><code>lf memory sync</code></strong> runs the repository's plan exchange, which
+<code>lf task sync</code> and <code>lf wave status --sync</code> already run, and which follows every
+save. <strong>Deleting it costs:</strong> no memory-named "exchange now"; after working offline the
+next save, poll or either existing command sends.</p>
+<p><strong><code>plan</code> and <code>plan_error</code> on the memory reading</strong> repeat what
+<code>repo.tracker</code> answers and Desktop can already subscribe to. <strong>Deleting them
+costs:</strong> the Memory panel either reads carrier status from <code>repo.tracker</code> or shows
+none; the CLI already points at <code>lf repo tracker</code> when a send fails.
+<strong>Deletes:</strong> two DTO fields in Rust and Swift, the carrier strip and
+<code>sharing(_:)</code> in <code>WorkMemoryView</code>, a fixture.</p>
+</lf-component>
+
+<h2>Small leftovers</h2>
+
+<ul>
+<li><code>rust/loopflow/src/server/schema.rs:490</code> asserts on <code>waiting_for</code>, a field
+the compress removed; it compares null with null.</li>
+<li><code>plan_carriers.scope</code> is stored and also derived from configuration on every call
+(<code>ops::plan_carriers::scope</code>). The stored copy only notices a repository gaining or losing
+its tracker. Deleting the column and the four <code>held.scope == scope</code> filters costs: after
+<em>disconnecting</em> a tracker, Tasks and Projects already past the cursor aren't sent until the
+cursor is reset, which the disconnect command could do. Optional; the concept
+(<code>CarrierScope</code>) stays either way.</li>
+<li>The prompt renders <code>(repository, source cli)</code> on every note. The source matters in
+<code>lf memory show</code>; in an agent's context it is noise.</li>
+</ul>
+
+<h2>Looked at and kept</h2>
+
+<ul>
+<li><strong>Reusing the plan exchange</strong> for memory in tracker-connected repositories, with
+Wave registrations carried so the mini adopts the same Wave ID. This is the feature; the scope split
+is the smallest way to say "Linear owns Tasks, Loopflow owns the rest".</li>
+<li><strong><code>search</code> beside <code>list</code>.</strong> Its default reaches sibling Waves
+and Tasks, which the chain read can't.</li>
+<li><strong><code>show</code>, <code>retire</code>, <code>source</code>,
+<code>--subscribe</code>, inline-or-referenced delivery.</strong> Each is small and each has a user:
+the one-line list, the tombstone, provenance, the Desktop panel, the hook's byte limit.</li>
+<li><strong>Bare <code>promote</code> moving one step.</strong> The double move after a lost reply
+(plan, Ship review) needs a served write whose reply is lost and then retried by hand. A note.</li>
+</ul>
+
+<h2>Notes, not findings</h2>
+
+<ul>
+<li>Two functions answer "which Work am I in": <code>select_owner</code> for commands and
+<code>for_context</code> for launches. They agree in a Task checkout and in a Wave conversation. If
+they ever disagree, an agent writes a note its next launch doesn't read.</li>
+<li>All notes go inline or none do; one long note pushes every short one to the manifest.</li>
+</ul>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. Title">
+<p><strong>1.</strong> Should a note have a separate title? Today <code>lf memory add --title "Rounding"
+"Round line items…"</code> stores two fields, and editing needs a rule for keeping or clearing the
+title. Without it, a note is its text and the list shows its first line. This is hard to change after
+merge because other Machines will hold the two-field shape.</p>
+<button data-value="a">a. Text only; first line is the heading</button>
+<button data-value="b">b. Keep the separate title</button>
+</div>
+
+<div data-choice="q2" data-label="2. Existing Wave MEMORY.md files">
+<p><strong>2.</strong> After this ships, what should happen to a Wave's existing
+<code>MEMORY.md</code>, such as the five in this repository? Today agents stop receiving it the moment
+<code>lf</code> is upgraded and nothing says so.</p>
+<button data-value="a">a. Keep reading it like any other Wave document until someone deletes it</button>
+<button data-value="b">b. Leave it ignored; move this repository's five by hand before merging</button>
+<button data-value="c">c. Leave it ignored; the old text is not needed</button>
+</div>
+
+<div data-choice="q3" data-label="3. Repository-level memory">
+<p><strong>3.</strong> A repository can now hold memory in two places: a committed
+<code>MEMORY.md</code> at its root, reviewed in PRs, and <code>lf memory add --repository</code>,
+which is immediate and never reviewed. Agents receive both. Is that the intent, or should the root
+file stop being a memory source so "repository memory" means one thing?</p>
+<button data-value="a">a. Both, on purpose: the file is authored, notes are working memory</button>
+<button data-value="b">b. One place: notes only</button>
+</div>
+
+<div data-choice="q4" data-label="4. Launch receipts">
+<p><strong>4.</strong> Each launch now saves a file recording exactly which notes the agent was given.
+Nothing shows it yet. Keep saving it so the record exists when a reader is built, or add both together
+later and accept that launches until then have no such record?</p>
+<button data-value="a">a. Keep writing it now</button>
+<button data-value="b">b. Remove it; ship it with its reader</button>
+</div>
+
+<div data-choice="q5" data-label="5. Removed Waves">
+<p><strong>5.</strong> When a Wave is removed, its notes should end up on the parent Wave or the
+repository. Moving them once at removal is simplest. The only difference you could see: a note the
+mini writes for that Wave in the same minute you remove it on the laptop stays on the removed Wave
+(still stored, found by search) instead of following. Is the one-time move enough?</p>
+<button data-value="a">a. Yes, move once</button>
+<button data-value="b">b. No, keep forwarding late notes</button>
+</div>

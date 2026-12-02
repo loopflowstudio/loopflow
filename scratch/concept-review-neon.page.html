@@ -1,0 +1,233 @@
+<h1>LOO-1145 concept review: is compressed work memory as simple as it can be?</h1>
+
+<p><strong>Area:</strong> Work memory end to end — SQLite schema and ancestry resolution, plan carrier scoping, launch/hook context delivery, <code>lf memory</code> CLI, server wire DTOs, and Desktop's Memory sheet — reviewed at <code>HEAD</code> against <code>origin/main</code> (merge-base <code>582f3586f9</code>).<br>
+<strong>Setup it serves:</strong> One laptop with an always-on Mac mini following (plus occasional temporary Machines), on both Linear/Asana and trackerless repositories, with no legacy data to migrate. Hub-centred transport belongs to LOO-1187/LOO-1188.</p>
+
+<p><strong>Short answer:</strong> No. Reverting passes 5–22 stripped the distributed-sync hardening, and the core feature works cleanly — one SQLite table, one carrier scope filter, one live Desktop sheet. What still weighs it down is <strong>machinery for problems this setup does not have</strong>: a full synced alias table for legacy Task IDs, a second Wave-parent column, a write-only hook receipt pipeline with zero readers, and four slightly different read/target shapes for one concept. Most of those sit in the SQLite schema or Git wire format, so deleting them now avoids staged contract migrations after merge.</p>
+
+<h2>First contact and the common path</h2>
+
+<p>Walk one ordinary loop — add a note on the laptop, launch an agent on a Task, read it on the mini, edit or promote it, remove a child Wave:</p>
+
+<ol>
+  <li><strong>Add &amp; sync:</strong> <code>lf memory add --wave billing "Round line items before summing taxes."</code> writes one row to <code>work_memories</code> and pushes <code>memories/&lt;shard&gt;/&lt;id&gt;.json</code>. On a Linear-connected repo, however, every synced Linear issue also writes a row to <code>task_issue_links</code> and pushes a separate <code>task-links/&lt;shard&gt;/&lt;id&gt;.json</code> file into Git — even though both Machines already derive the exact same <code>TaskId</code> UUID from Linear and Asana.</li>
+  <li><strong>Launch context:</strong> The start hook reads inherited notes and injects them inline, wrapped in <code>&lt;lf:file source="mem_…"&gt;</code> even though a note is not a file, with the owner rendered as a raw UUID (<code data-no-check>Memory (Wave 2dbc6cfd-…, source cli)</code> instead of <code>billing</code>). Beside the Session capture it also writes <code>hook-context-&lt;digest&gt;.json</code>, which nothing in Loopflow reads.</li>
+  <li><strong>Read &amp; search:</strong> <code>lf memory list --json</code> returns a flattened <code>MemoryList</code> plus a side <code>owners</code> map plus carrier status; <code>lf memory search --json</code> returns raw <code>MemoryList</code> with no owner names and stamps <code>"relation": "local"</code> onto hits from unrelated Waves; <code>lf memory show --json</code> also stamps <code>"relation": "local"</code> no matter which checkout you run it from.</li>
+  <li><strong>Edit &amp; promote:</strong> Editing body-only without <code>--title</code> relies on a compound <code>(title, body)</code> LWW field (so a body edit on the mini overwrites a title added on the laptop) and a three-state CLI/wire convention (omit keeps, <code>""</code> clears). Promoting invents bespoke <code>--to-task</code> / <code>--to-wave</code> / <code>--to-repository</code> flags that Swift string-rewrites from <code>Target.flags</code>.</li>
+  <li><strong>Wave removal:</strong> Removing <code>design/mobile</code> sets a new column <code>waves.retired_into = design</code>, duplicating <code>waves.parent_wave_id</code>, which already holds <code>design</code> and already travels over Git.</li>
+</ol>
+
+<h2>Domain concepts vs. code concepts</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Domain concept</th>
+      <th>Code concept(s)</th>
+      <th>Line up?</th>
+      <th>Mismatch</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Task identity across Machines</td>
+      <td><code>TaskId::from_issue</code> + <code>task_issue_links</code> table + <code>WorkValue::TaskIssueLink</code> + <code>task-links/*.json</code> + 4/5-way joins in <code>WorkAncestry</code></td>
+      <td><strong>No</strong></td>
+      <td><strong>Code concept nobody sees or needs.</strong> Linear accepts Loopflow's UUID on create; Asana carries it in <code>external.gid</code> and hashes Asana-created tasks deterministically. Two Machines already share the exact same <code>TaskId</code> without legacy data.</td>
+    </tr>
+    <tr>
+      <td>Removed Wave's memory follows its parent</td>
+      <td><code>waves.parent_wave_id</code> + <code>waves.retired_into</code> + <code>WorkValue::WaveRetiredInto</code> + <code>retire_waves_into</code></td>
+      <td><strong>No</strong></td>
+      <td><strong>One idea under two names.</strong> <code>retire_waves_into</code> only ever stores <code>wave.parent_wave_id()</code>. Walking <code>parent_wave_id</code> while <code>retired_at IS NOT NULL</code> produces the identical parent chain with zero new schema or wire fields.</td>
+    </tr>
+    <tr>
+      <td>A stored note</td>
+      <td><code>work_memories</code> row + <code>MemoryEntry</code> (with baked-in <code>relation</code>, no owner name)</td>
+      <td><strong>No</strong></td>
+      <td><code>relation</code> (<code>local</code>/<code>inherited</code>) is a property of a scoped query, not of a note — baking it onto <code>MemoryEntry</code> makes <code>show</code> and unscoped <code>search</code> fabricate <code>"relation": "local"</code>. Leaving owner display names off the read leaks raw UUIDs into prompts and forces a side <code>owners</code> map on <code>MemoryReading</code>.</td>
+    </tr>
+    <tr>
+      <td>Note text (optional title + body)</td>
+      <td><code>title TEXT</code> + <code>body TEXT</code> + compound <code>WorkValue::MemoryText</code></td>
+      <td><strong>No</strong></td>
+      <td>Optional <code>title</code> adds a compound CRDT type, a three-state edit rule (<code>null</code> keeps, <code>""</code> clears), Swift add/edit asymmetry, <code>"—"</code> / <code>"Memory"</code> fallbacks, and the cross-Machine title-erasure bug when editing body only.</td>
+    </tr>
+    <tr>
+      <td>Choosing a scope (Task / Wave / repo)</td>
+      <td><code>MemoryOwner</code> (<code>owner_kind</code>/<code>owner_id</code>) + <code>Target</code> (<code>kind</code>/<code>id</code>) + <code>Promote</code>'s <code>--to-*</code> flags</td>
+      <td><strong>No</strong></td>
+      <td><strong>One idea under three shapes.</strong> Two incompatible wire tag schemas for the same enum (Swift already collapses them into <code>MemoryTarget</code> with a custom decoder) plus bespoke <code>--to-*</code> flags that Swift string-hacks from <code>Target.flags</code>.</td>
+    </tr>
+    <tr>
+      <td>Reading notes (list / search / show / context)</td>
+      <td><code>MemoryList</code> + <code>MemoryReading</code> + <code>MemoryEntry</code> + <code>MemoryContext</code></td>
+      <td><strong>No</strong></td>
+      <td><code>MemoryList</code> is a 1-field vestige of the removed <code>waiting_for</code> counter (<code>schema.rs:490</code> still compares <code>waiting_for</code> as <code>null == null</code>); four commands emit four different shapes.</td>
+    </tr>
+    <tr>
+      <td>Memory delivered to an agent</td>
+      <td><code>context_block.rs</code> (<code>&lt;lf:file source="mem_…"&gt;</code>, <code>render_memory</code>) + <code>record_hook_context</code> (<code>hook-context-*.json</code>, <code>ContextDelivery.capture_key</code>, <code>ContextMemory</code>)</td>
+      <td><strong>No</strong></td>
+      <td>Inline notes wear a <code>&lt;lf:file&gt;</code> tag and raw Wave/Task UUIDs; the entire <code>hook-context-*.json</code> receipt pipeline has zero readers while its schema is explicitly deferred to a later Task.</td>
+    </tr>
+    <tr>
+      <td>Sharing memory on tracker-connected &amp; trackerless repos</td>
+      <td><code>CarrierScope</code> (<code>Full</code> / <code>LoopflowOnly</code>) + <code>after_command(dir, saved_memory)</code> + <code>Write::changes_memory()</code></td>
+      <td><strong>Mostly yes</strong></td>
+      <td><code>CarrierScope</code> matches the real split (tracker owns Tasks/Projects/comments; Loopflow carries Waves and memory). Only the memory-specific debounce bypass (<code>saved_memory</code> / <code>Write::changes_memory()</code>) duplicates <code>operation.is_write()</code>.</td>
+    </tr>
+    <tr>
+      <td>Desktop Memory panel</td>
+      <td><code>WorkMemoryView.swift</code> + <code>memory.list --subscribe</code> + <code>PendingChanges.memory</code></td>
+      <td><strong>Yes</strong></td>
+      <td>One live sheet shared by the repo toolbar and Portfolio Wave detail, clean optimistic retirement. (Only doc drift: <code>docs/surfaces.md</code> still claims it shows entries waiting for their Work.)</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: identity-bridging machinery for identities that already match</h2>
+
+<p>The largest avoidable complexity left in PR #2069 is <strong>two layers of owner indirection in storage and Git</strong> — <code>task_issue_links</code> and <code>waves.retired_into</code> — that add a table, 3 triggers, 2 indexes, a <code>waves</code> column, 2 synced <code>WorkValue</code> variants, a <code>task-links/</code> Git directory, tracker write hooks, and 168 lines of <code>WorkAncestry</code> joins for cases that either cannot happen without legacy data or are already answered by <code>waves.parent_wave_id</code>.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h3>Current: two extra synced identity layers</h3>
+    <p>Every Linear/Asana Task sync writes a <code>task_issue_links</code> row and publishes <code>task-links/&lt;shard&gt;/&lt;id&gt;.json</code> to Git. Every Wave removal writes <code>waves.retired_into</code> alongside <code>parent_wave_id</code>. Every memory read walks 4/5-way SQL joins on <code>task_issue_links</code> and a recursive CTE on <code>retired_into</code>.</p>
+    <lf-diff path="rust/loopflow-storage/src/migrations/work_memories.sql" lines="1-27">
+      <lf-note line="2">Duplicates <code>waves.parent_wave_id</code> — <code>retire_waves_into</code> only ever writes <code>wave.parent_wave_id()</code>.</lf-note>
+      <lf-note line="20">Entire table + index + 3 triggers + Git <code>task-links/*.json</code> files for a Task ID mismatch that only legacy stores ever had.</lf-note>
+    </lf-diff>
+    <lf-diff path="rust/loopflow-storage/src/work/ancestry.rs" lines="42-83">
+      <lf-note line="52">4-table alias join only fires when two Machines hold different <code>TaskId</code>s for the same Linear/Asana issue.</lf-note>
+      <lf-note line="77">Follows <code>retired_into</code> instead of <code>parent_wave_id</code>, which is already selected on line 29.</lf-note>
+    </lf-diff>
+  </div>
+  <div slot="after">
+    <h3>After: direct Task IDs + existing <code>waves.parent_wave_id</code></h3>
+    <p>Both trackers already make every Machine compute the exact same <code>TaskId</code> UUID (Linear accepts Loopflow's UUID on create; Asana stores it in <code>external.gid</code> and derives Asana-native tasks with deterministic UUIDv5). And <code>waves.parent_wave_id</code> is already stored and synced as <code>WorkValue::WaveParent</code>.</p>
+    <lf-file path="rust/loopflow-model/src/durable.rs" lines="88-99"></lf-file>
+    <lf-file path="rust/loopflow-execution/src/asana/mod.rs" lines="1-10"></lf-file>
+    <pre>// WorkAncestry::resolve collapses to ~20 lines:
+MemoryOwner::Repository =&gt; Ok(Some(MemoryOwner::Repository)),
+MemoryOwner::Task(id)   =&gt; Ok(self.task(id)?.map(|_| owner.clone())),
+MemoryOwner::Wave(id)   =&gt; self.resolve_wave(id.clone()), // follows parent_wave_id while retired_at IS NOT NULL
+
+// WorkAncestry::source_owners drops the Task branch completely;
+// Wave/Repository walks retired descendants via parent_wave_id.</pre>
+    <p><strong>Deleted:</strong> <code>task_issue_links</code> table, index, 3 triggers, <code>WorkValue::TaskIssueLink</code>, <code>task-links/</code> Git files, hooks in <code>linear_events.rs</code> and <code>tracker_actions.rs</code>, <code>waves.retired_into</code>, <code>WorkValue::WaveRetiredInto</code>, and <code>retire_waves_into</code>.<br>
+    <strong>Cost:</strong> Pre-0.14 legacy stores with non-deterministic local Task IDs would not alias Task notes across Machines (already ruled out by "dont worry about old data"). Zero cost on any current Linear, Asana, or trackerless repository, and stops writing thousands of redundant <code>task-links/*.json</code> files to Git.</p>
+  </div>
+</lf-component>
+
+<h2>What else can be deleted or merged, and what each deletion costs</h2>
+
+<lf-component name="decision" id="f1" title="F1. Delete task_issue_links end to end" recommendation="Fix here">
+  <p><strong>Hard to undo once shipped</strong> (adds a SQLite table, <code>plan_changes</code> check value, and <code>task-links/</code> files in Git plan refs).</p>
+  <p><strong>Delete:</strong> <code>task_issue_links</code> table, index, 3 revision triggers, <code>WorkValue::TaskIssueLink</code>, <code>TaskIssueLink</code> struct, <code>link_task_issue</code>, write calls in <code>linear_events.rs:683</code> and <code>tracker_actions.rs:772</code>, <code>task-links/</code> in <code>plan_git.rs:696</code>, <code>"task_issue_links"</code> in <code>CarrierScope::LoopflowOnly</code> / <code>repositories.rs</code> / <code>tracker.rs</code>, and both multi-table SQL joins in <code>WorkAncestry</code>.</p>
+  <p><strong>Cost:</strong> Notes written on a pre-0.14 Task whose local UUID doesn't match <code>TaskId::from_issue(external_issue_id)</code> won't resolve on another Machine. Zero cost for any Task created or synced today; prevents every Linear/Asana sync from publishing a redundant link record to Git for every issue.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="F2. Delete waves.retired_into and follow waves.parent_wave_id" recommendation="Fix here">
+  <p><strong>Hard to undo once shipped</strong> (adds a column to <code>waves</code> and a <code>wave_retired_into</code> wire field).</p>
+  <p><strong>Delete:</strong> <code>ALTER TABLE waves ADD COLUMN retired_into</code>, <code>waves_retired_into</code> index (replace with an index on <code>waves(repo, parent_wave_id, retired_at)</code> if needed), <code>WorkValue::WaveRetiredInto</code>, and <code>SqliteStore::retire_waves_into</code>. In <code>WorkAncestry::resolve_wave</code> and <code>source_owners</code>, follow <code>parent_wave_id</code> while <code>retired_at IS NOT NULL</code>.</p>
+  <p><strong>Cost:</strong> None. Tested against every case: top-level removal (<code>parent_wave_id IS NULL</code> → Repository), single child removal (<code>parent_wave_id = parent</code>), subtree removal (<code>grandchild → child (retired) → parent (live)</code>), later removal of the parent (<code>→ Repository</code>), and parent rename (keeps <code>WaveId</code>). Also fixes direct <code>retire_waves</code> callers that previously wrote <code>retired_into = NULL</code> for child Waves.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="F3. Slim MemoryEntry, drop MemoryList, unify wire tags, and resolve owner names once" recommendation="Fix here">
+  <p><strong>Hard to undo once shipped</strong> (wire DTOs and <code>lf --json</code> shapes).</p>
+  <p><strong>Delete / merge:</strong></p>
+  <ul>
+    <li>Drop <code>relation: MemoryRelation</code> from <code>MemoryEntry</code> (and derive local vs. inherited in <code>list</code> from <code>entry.owner == reading.selected</code>). Stops <code>lf memory show --json</code> and unscoped <code>lf memory search --json</code> from falsely stamping <code>"relation": "local"</code> on every note (QA #3).</li>
+    <li>Delete the 1-field <code>MemoryList</code> wrapper (leftover from the removed <code>waiting_for</code> counter) and the dead <code>waiting_for</code> assertion in <code>schema.rs:490</code>.</li>
+    <li>Use one wire tag format (<code>kind</code> / <code>id</code>) for both <code>MemoryOwner</code> and <code>Target</code> — deleting Swift's hand-written <code>OwnerKeys</code> decoder in <code>WorkMemory.swift:57-69</code>.</li>
+    <li>Resolve each entry's owner display name (<code>"billing"</code>, <code>"LOO-14"</code>, <code>"repository"</code>) in storage/reading once instead of building a side <code>owners</code> map via N+1 queries in <code>commands/memory.rs:140-149</code>. Fixes QA #1 (raw Wave/Task UUIDs in launch prompts) and gives <code>search --json</code> and <code>show --json</code> owner names too.</li>
+  </ul>
+  <lf-diff path="rust/loopflow-storage/src/sqlite/work_memories.rs" lines="12-45">
+    <lf-note line="16"><code>relation</code> is query-relative, not an attribute of a note — <code>show</code> and unscoped <code>search</code> hardcode <code>Local</code>.</lf-note>
+    <lf-note line="42">Single-field wrapper left behind after <code>waiting_for</code> was cut in compress.</lf-note>
+  </lf-diff>
+  <lf-diff path="rust/loopflow-execution/src/prompt/mod.rs" lines="426-440">
+    <lf-note line="432">Prints raw UUIDs like <code data-no-check>Wave 2dbc6cfd-…</code> in agent prompts because owner names live only in <code>commands/memory.rs</code>.</lf-note>
+  </lf-diff>
+  <p><strong>Cost:</strong> Regenerating the 7 memory DTO fixtures and updating <code>context_launch_tests</code> on this branch. Zero behavior lost; fixes QA #1 and #3.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="F4. Simplify title / MemoryText: drop title altogether, or split the compound field" recommendation="Fix here">
+  <p><strong>Hard to undo once shipped</strong> (<code>work_memories.title</code> column and <code>memory_text</code> wire field). Two ways to remove the compound <code>MemoryText</code> quirk:</p>
+  <ul>
+    <li><strong>Option A (simplest — delete <code>title</code>):</strong> A note is just <code>body</code>. <code>lf memory list</code> already shows the first non-empty line with <code>…</code>. Deletes <code>work_memories.title</code>, <code>MemoryText</code> compound struct (becomes plain <code>WorkValue::MemoryBody(String)</code>), the three-state edit rule (<code>null</code> keeps / <code>""</code> clears), Swift's add-vs-edit title asymmetry, the Desktop Title field, <code>"—"</code> / <code>"Memory"</code> fallbacks, and the cross-Machine title-erasure bug (QA #2). <em>Cost:</em> No separate bold headline field distinct from line 1 of the note body.</li>
+    <li><strong>Option B (keep <code>title</code>, delete <code>MemoryText</code>):</strong> Split into separate <code>WorkValue::MemoryTitle(Option&lt;String&gt;)</code> and <code>WorkValue::MemoryBody(String)</code>. <em>Cost:</em> Keeps the column, Title input, and clear-title UX, and theoretically lets concurrent title+body edits on two Machines combine A's title with B's body — rare in the "mini follows laptop" setup, and strictly better than silently erasing A's title (QA #2).</li>
+  </ul>
+  <lf-diff path="rust/loopflow-storage/src/sqlite/work_memories.rs" lines="263-275">
+    <lf-note line="267">Re-stamps local <code>entry.title</code> into compound <code>MemoryText</code> on every body edit, overwriting a title added on another Machine.</lf-note>
+  </lf-diff>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="F5. Delete write-only hook-context-*.json receipts until lf session usage --context ships" recommendation="Fix here">
+  <p><strong>Delete:</strong> <code>session_record::record_hook_context</code>, <code>ContextDelivery.capture_key</code> (reverting boilerplate added across 10+ harness and test files), <code>ContextMemory</code>, <code>MemoryDelivery</code>, <code>ContextBlock.memory</code>, the tuple return on <code>Launcher::hook_reply</code>, and <code>hook-context-gap</code> in <code>context.rs</code>. Keep <code>"memory"</code> in <code>.lf/prompts/&lt;digest&gt;-context-manifest.json</code> so overflow reads still work.</p>
+  <lf-diff path="rust/loopflow-execution/src/context_block.rs" lines="519-547">
+    <lf-note line="530">Also wraps DB notes in <code>&lt;lf:file source="mem_…"&gt;</code> even though they are not files on disk.</lf-note>
+    <lf-note line="546"><code>ContextMemory</code> / <code>MemoryDelivery</code> exist only to write <code>hook-context-*.json</code>, which nothing reads.</lf-note>
+  </lf-diff>
+  <p><strong>Cost:</strong> Until the follow-up Task for <code>lf session usage --context</code> lands, hooks do not persist a separate per-hook JSON receipt in <code>~/.lf/sessions/&lt;key&gt;/</code>. Nothing reads those files today, and <code>scratch/plan.md</code> notes the follow-up Task still has to settle which boundaries are counted and their schema — shipping an unread format now risks migrating it immediately.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="F6. Small trims: unify promote flags, drop Write::changes_memory(), use &lt;lf:memory&gt; tag, fix stale docs" recommendation="Fix here">
+  <ul>
+    <li><strong>Reuse <code>TargetArgs</code> on <code>promote</code>:</strong> Replace bespoke undocumented <code>--to-task</code> / <code>--to-wave</code> / <code>--to-repository</code> flags (<code>memory.rs:368-378</code>, QA #4) with the same <code>--task</code> / <code>--wave</code> / <code>--repository</code> flags every other <code>lf memory</code> subcommand uses. Deletes Swift's <code>--to-</code> string-rewriting hack (<code>RegistryQuery.swift:426-429</code>). <em>Cost:</em> <code>lf memory promote mem_9a --repository</code> instead of <code>--to-repository</code> (still unambiguous because <code>&lt;id&gt;</code> names the note).</li>
+    <li><strong>Drop <code>Write::changes_memory()</code> &amp; <code>saved_memory</code> flag:</strong> In <code>service.rs:2120-2170</code>, pass <code>write &amp;&amp; ok</code> to <code>plan_carriers::after_command</code> so any served write bypasses the 5s read-debounce, not just memory writes. Deletes <code>Write::changes_memory()</code> (<code>write.rs:401-409</code>). <em>Cost:</em> None.</li>
+    <li><strong>Tag inline memory as <code>&lt;lf:memory&gt;</code> instead of <code>&lt;lf:file source="mem_…"&gt;</code>:</strong> Prevents agents from trying to open <code>mem_…</code> as a file path. <em>Cost:</em> None.</li>
+    <li><strong>Trim stale doc lines &amp; dead test assertions:</strong> Remove "entries waiting for their Work" from <code>docs/surfaces.md:143</code>, "or Session owner" from <code>docs/work.md:332</code> / <code>docs/agent-api.md:202</code> (cut in compress), and the dead <code>waiting_for</code> line in <code>schema.rs:490</code>.</li>
+  </ul>
+  <lf-diff path="swift/Loopflow/Services/RegistryQuery.swift" lines="421-432">
+    <lf-note line="428">String-hacks <code>--wave</code> into <code>--to-wave</code> only because <code>promote</code> doesn't reuse <code>TargetArgs</code>.</lf-note>
+  </lf-diff>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="Optional trim (recommend keeping): MemoryReading.plan and lf memory sync" recommendation="Drop">
+  <p>Two small conveniences that could be deleted if you want maximum minimalism, with real UX cost:</p>
+  <ul>
+    <li><strong>Delete <code>plan</code> / <code>plan_error</code> from <code>MemoryReading</code></strong> (making <code>lf repo tracker</code> / <code>RepositoryPlanView</code> the sole owner of carrier status): saves ~35 lines across Rust and Swift, but costs Desktop's Memory sheet its inline pending-sync warning and "Notes travel through…" composer hint unless it opens a second subscription.</li>
+    <li><strong>Delete <code>lf memory sync</code></strong> (telling people to run <code>lf task sync</code> or <code>lf wave status --sync</code>): saves 9 lines, but costs the obvious recovery command when someone asks why a note isn't on the mini yet.</li>
+  </ul>
+  <p><strong>Recommendation:</strong> Keep both; they earn their small footprint on the common path.</p>
+</lf-component>
+
+<h2>Notes (speculative or out of scope — not findings)</h2>
+
+<ul>
+  <li><strong>Bare <code>lf memory promote</code> double-moving on a lost reply</strong> (<code>scratch/plan.md</code> ship review / QA #5): Only happens if a remote <code>--machine</code> SSH reply drops mid-flight and the caller blindly retries bare <code>promote</code>. Never happens on local CLI or local Desktop Unix socket. Keep bare <code>promote</code> (one step up is the common case).</li>
+  <li><strong>Root <code>MEMORY.md</code> (<code>DocumentSource::RepoMemory</code>) beside <code>lf memory --repository</code>:</strong> Kept intentionally per <code>scratch/questions.md</code>; retiring root <code>MEMORY.md</code> is a separate cleanup once repositories move their notes into SQLite.</li>
+  <li><strong>Notes arriving before their Wave/Task:</strong> Silently omitted from reads until the owner arrives; no <code>waiting_for</code> UI or counter needed.</li>
+  <li><strong>Desktop toolbar button hidden when a <code>Project</code> is selected</strong> (<code>RepoView.swift:66</code>): Minor; a Wave's Project could open that Wave's memory later if anyone notices.</li>
+  <li><strong>Hub-centred sync transport:</strong> Separate work (LOO-1187/LOO-1188).</li>
+</ul>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. Should notes have a separate title field?">
+  <p><strong>1. Should a memory note have a separate optional title, or just plain text?</strong></p>
+  <button data-value="a">1a. Body only (simplest) — drop <code>title</code>, <code>--title</code>, and the Desktop title input; <code>list</code> already shows line 1</button>
+  <button data-value="b">1b. Keep optional title, split from body — keeps bold titles in Desktop and <code>list</code>, fixes cross-Machine title erasure</button>
+  <button data-value="c">1c. Leave <code>title</code> + compound <code>MemoryText</code> as-is</button>
+</div>
+
+<div data-choice="q2" data-label="2. Delete task_issue_links and waves.retired_into before merge?">
+  <p><strong>2. Delete the two extra identity layers before merging PR #2069?</strong> Both are schema and Git wire commitments that are hard to remove once shipped, and neither fires without legacy pre-0.14 data.</p>
+  <button data-value="a">2a. Delete both <code>task_issue_links</code> and <code>waves.retired_into</code> (recommended)</button>
+  <button data-value="b">2b. Delete <code>waves.retired_into</code> only; keep <code>task_issue_links</code> for legacy stores</button>
+  <button data-value="c">2c. Keep both as-is</button>
+</div>
+
+<div data-choice="q3" data-label="3. Keep write-only hook-context-*.json receipts now or defer to the usage Task?">
+  <p><strong>3. Keep writing <code>hook-context-*.json</code> now, or add it when <code>lf session usage --context</code> reads it?</strong> Today nothing reads those files, and the follow-up Task still has to decide which boundaries are counted.</p>
+  <button data-value="a">3a. Defer to the <code>lf session usage --context</code> Task — drop <code>record_hook_context</code> and <code>capture_key</code> from LOO-1145 (recommended)</button>
+  <button data-value="b">3b. Keep writing <code>hook-context-*.json</code> now so sessions start collecting receipts immediately</button>
+</div>
+
+<div data-choice="q4" data-label="4. Promote flag names">
+  <p><strong>4. On <code>lf memory promote &lt;id&gt;</code>, reuse <code>--wave</code> / <code>--repository</code> / <code>--task</code> or keep <code>--to-*</code>?</strong></p>
+  <button data-value="a">4a. Reuse <code>--wave</code> / <code>--repository</code> / <code>--task</code> (one flag vocabulary across all <code>lf memory</code> commands)</button>
+  <button data-value="b">4b. Keep <code>--to-wave</code> / <code>--to-repository</code> / <code>--to-task</code> (add help text)</button>
+</div>

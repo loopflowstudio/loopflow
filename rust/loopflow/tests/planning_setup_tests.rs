@@ -77,7 +77,7 @@ fn without_a_tracker_the_plan_is_on_this_machine() {
 }
 
 #[test]
-fn a_linear_repository_reports_its_tracker() {
+fn a_linear_repository_reports_its_tracker_and_memory_carrier() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     initialize(home.path());
@@ -90,7 +90,7 @@ fn a_linear_repository_reports_its_tracker() {
     let status: Value =
         serde_json::from_str(&run(repo.path(), home.path(), &["status", "--json"])).unwrap();
     assert_eq!(status["tracker"], "linear");
-    assert_eq!(status["plan"], Value::Null);
+    assert_eq!(status["plan"]["git"]["remote"], "origin");
     for retired in ["connect", "use", "select", "associate", "key", "journal"] {
         assert!(!invoke(repo.path(), home.path(), &[retired])
             .status

@@ -19,3 +19,4 @@
 - Catch-up after a failed exchange: the next save runs a full exchange within the save deadline (review option 1a). Passed over 1b (leave it to the next sync). Reversible; marked for ship-review.
 - A Memory read of a repository the periodic selector skips triggers the bounded exchange, sharing its throttle. Passed over polling every historical checkout.
 - Memory reads and the minute poll share `plan-unowned:<repo>`. The owner poll keeps `plan:<repo>` so a new claim can trigger its first poll immediately. Git keeps its process-local exponential backoff. With no store yet, the first read creates one only when Git carries a plan.
+- A Session launch in a checkout the minute poll skips runs the bounded Memory exchange first, waiting up to five seconds (review option 1a). Passed over 1b (start immediately, check in background). Reversible; marked for ship-review.

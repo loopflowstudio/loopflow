@@ -1,8 +1,8 @@
 <h1>LOO-1183 concept review: who a Task steer receipt says will read it</h1>
 
-<p><strong>Area taken:</strong> everything that answers <code>lf steer &lt;Task&gt; '…'</code> at <code data-no-check>4972bbde5e</code> (both passes), reviewed against <code data-no-check>582f3586f9</code> (origin/main) as if seen for the first time. That covers which Sessions the store counts as readers (<code>steer_recipients</code> over <code>scopes()</code>), the Task fact read beside them (<code>SteerTask</code>), how execution labels, orders and summarizes them (<code>SteerDeliveryContext::read</code>), and the wire type that carries the result (<code>SteerReaders</code>). The question a person asks is "will the run see it?", so the review follows one steer from save to first reader, including when nothing is running.</p>
+<p><strong>Area taken:</strong> everything that answers <code>lf steer &lt;Task&gt; '…'</code> at <code data-no-check>90fc1a5ce9</code> (passes 1–3), against <code data-no-check>582f3586f9</code> (origin/main), read as if for the first time. That covers which Sessions the store counts as readers (<code>steer_recipients</code> over <code>scopes()</code>), the Task fact read beside them (<code>SteerTask</code>), how execution labels, orders and summarizes them (<code>SteerDeliveryContext::read</code>), the wire type (<code>SteerReaders</code>) and the two docs pages. The question a person asks is "will the run see it?", so the review follows one steer from save to first reader in every Task state.</p>
 
-<p><strong>Built and committed:</strong> every finding from the previous review. Pass 2 (<code data-no-check>0ed2de1cc1</code>) gave the "nobody reads it yet" clause one owner that reads derived Task state, renamed the next-step wording to "the code Graph's next step", renamed the SQL macro to <code>task_conversation!</code>, and deleted the <code>otherwise</code> argument from <code>engine/task.rs</code> and <code>engine/session.rs</code>. Nothing below waits on an earlier answer.</p>
+<p><strong>Built and committed:</strong> everything the previous review asked for. Pass 3 (<code data-no-check>90fc1a5ce9</code>) states the copy rule once: <code>shared_source!</code> and <code>read_by_kind!</code> in <code>sqlite/steers.rs</code> feed both <code>scopes()</code> (delivery) and <code>next_graph</code> (the receipt's prediction), and <code>unread()</code> in execution is now <code>next_reader()</code>. What remains below is one small gap that pass 3 exposed and one Task still waiting to be filed.</p>
 
 <h2>One steer, every Task state</h2>
 
@@ -11,18 +11,19 @@
 <table>
 <thead><tr><th>Task state</th><th>Truth</th><th>Receipt at HEAD</th><th>Matches?</th></tr></thead>
 <tbody>
-<tr><td><code>moving</code>, step running</td><td>the step reads it at its next boundary; the conversation too</td><td><code>running implement step "LOO-1145 implement" will read it after a tool call or on its next turn · Task conversation "LOO-1145 memory store" will read it …</code></td><td>yes</td></tr>
+<tr><td><code>moving</code>, headless step running</td><td>the step reads it at its next boundary; the next worker then starts past it</td><td><code>running implement step "LOO-1145 implement" will read it after a tool call or on its next turn · Task conversation "LOO-1145 memory store" will read it …</code></td><td>yes</td></tr>
 <tr><td><code>moving</code>, between steps</td><td>the next worker the Graph starts reads it</td><td><code>the code Graph's next step reads it when it starts · Task conversation …</code></td><td>yes</td></tr>
-<tr><td><code>active</code> (waiting at an interactive step) or <code>idle</code> with a Graph row</td><td>the next worker reads it once someone runs the Task</td><td><code>the code Graph's next step reads it when LOO-1145 runs · …</code></td><td>yes</td></tr>
+<tr><td><code>active</code> or <code>idle</code> with a Graph row</td><td>the next worker reads it once someone runs the Task</td><td><code>the code Graph's next step reads it when LOO-1145 runs · …</code></td><td>yes</td></tr>
 <tr><td><code>paused</code></td><td>same, after unpausing</td><td><code>the code Graph's next step reads it when LOO-1145 is unpaused and runs</code></td><td>yes</td></tr>
-<tr><td>step already read it and ended</td><td>no later worker gets a copy (<code>scopes()</code>)</td><td><code>implement step "LOO-1145 implement" already received it · …</code>, no next-step clause</td><td>yes</td></tr>
+<tr><td>a step already read it and ended</td><td>no later worker gets a copy</td><td><code>implement step "LOO-1145 implement" already received it · …</code>, no next-step clause</td><td>yes</td></tr>
+<tr><td><strong>an interactive Graph step is running</strong> (a person in <code>5whys</code>, <code>debug</code>…)</td><td>that step reads it; the next <em>headless</em> step <strong>also</strong> gets its own copy, because the copy rule is per kind</td><td><code>running 5whys step "…" will read it …</code>, no next-step clause</td><td><strong>no</strong> (finding 1)</td></tr>
 <tr><td>no Graph row / <code>unstarted</code></td><td>nothing reads it until the Task runs</td><td><code>nothing reads it until LOO-1145 runs</code> (main's text)</td><td>yes</td></tr>
 <tr><td><code>done</code> / <code>abandoned</code></td><td>nothing reads it</td><td><code>LOO-1145 is finished</code> (main's text)</td><td>yes</td></tr>
-<tr><td>sent from the Task conversation itself</td><td>the sender reads its own steer back a second later</td><td>lists the sender as <code>Task conversation … will read it …</code></td><td><strong>no</strong> (deferred, finding 3)</td></tr>
+<tr><td>sent from the Task conversation itself</td><td>the sender reads its own steer back a second later</td><td>lists the sender as <code>Task conversation … will read it …</code></td><td>matches delivery; delivery is the odd part (finding 2)</td></tr>
 </tbody>
 </table>
 
-<p>Every row a person meets today now says something true. <code>moving</code> is derived from <code>task_graphs.run_pid IS NOT NULL</code> without a liveness check, so a Graph runner that died uncleanly reads as "when it starts"; <code>lf task status</code> says <code>moving</code> from the same SQL, so the receipt and the status agree. That belongs to the Task-state derivation, not to this receipt.</p>
+<p>The interactive-step row is rare but real: the store on this Machine has 4 interactive Graph step Sessions against 6,736 headless ones in the last 14 days (all four from 2026-12-01's Desktop restart incident: <code>5whys</code>, <code>launch-plan</code>, <code>debug</code>, <code>unbreak</code>). It under-promises rather than lies, so nobody is misled into waiting; they just aren't told the next step will see it too.</p>
 
 <h2>Do the concepts line up?</h2>
 
@@ -30,72 +31,70 @@
 <thead><tr><th>What a person knows</th><th>Code behind it</th><th>Lines up?</th><th>Where it doesn't</th></tr></thead>
 <tbody>
 <tr><td>The steer is saved</td><td><code>steers</code> row, <code>SteerDelivery::saved</code></td><td>yes</td><td></td></tr>
-<tr><td>The running step</td><td><code>SteerRecipient.graph_step</code> + live agent → <code>Role::RunningStep</code></td><td>yes</td><td>Named by skill (<code>implement</code>), as <code>lf task status</code> shows the step.</td></tr>
-<tr><td>A step that already ran</td><td><code>Role::Step</code></td><td>yes</td><td>Only reachable through a <code>steer_delivered</code> row (ended agents aren't candidates otherwise), so it always reads "already received it". Accurate.</td></tr>
-<tr><td>The Task conversation</td><td><code>task_conversation</code> field, <code>task_conversation!</code> SQL, <code>Role::TaskConversation</code></td><td>yes</td><td>One name end to end now.</td></tr>
+<tr><td>The running step</td><td><code>SteerRecipient.graph_step</code> + live agent → <code>Role::RunningStep</code></td><td>yes</td><td>Named by skill, as <code>lf task status</code> shows it.</td></tr>
+<tr><td>A step that already ran</td><td><code>Role::Step</code></td><td>yes</td><td>Reachable only through a <code>steer_delivered</code> row, so always "already received it".</td></tr>
+<tr><td>The Task conversation</td><td><code>task_conversation</code> field, <code>task_conversation!</code> SQL, <code>Role::TaskConversation</code></td><td>yes</td><td>One name end to end.</td></tr>
 <tr><td>"The server starts this Session for the steer"</td><td><code>SteerRecipient::named()</code> = <code>addressed || task_conversation</code></td><td>yes</td><td></td></tr>
-<tr><td><strong>The Graph's next step will read it</strong></td><td><code>SteerTask.next_graph</code>: a SQL <code>CASE</code> in <code>steer_recipients</code></td><td><strong>half</strong></td><td>The person sees one rule ("the next worker gets its own copy unless a worker already read it"). The code states it twice: in <code>scopes()</code>, which decides delivery, and again in the <code>CASE</code>, which predicts it. Finding 1.</td></tr>
-<tr><td>Who reads it when nobody is reading</td><td><code>unread()</code> in <code>engine/steer.rs</code>, by <code>SteerTask.state</code></td><td>yes</td><td>One owner now. The function's name says what's missing rather than what it returns (finding 4).</td></tr>
+<tr><td>"A later worker starts past a steer a worker already read"</td><td><code>read_by_kind!</code> in <code>scopes()</code> and <code>next_graph</code></td><td>yes</td><td>One text since pass 3.</td></tr>
+<tr><td><strong>"The running step will read it, so the next one won't"</strong></td><td><code>step_running</code> in <code>SteerDeliveryContext::read</code></td><td><strong>no</strong></td><td>Execution restates the copy rule a third time and drops its "per kind" half: any running step, interactive or not, suppresses the next-step clause. Finding 1.</td></tr>
+<tr><td>Who reads it when nobody is reading</td><td><code>next_reader()</code>, by <code>SteerTask.state</code></td><td>yes</td><td>One owner; named for what it returns.</td></tr>
 <tr><td>A Session's name</td><td><code>title</code>, else ID; ID in <code>sessions[].session</code></td><td>yes</td><td></td></tr>
-<tr><td>The receipt sentence</td><td><code>SteerReaders.summary: Option&lt;String&gt;</code></td><td>mostly</td><td>Always <code>Some</code> from this build; <code>None</code> now only means "an older server answered". Finding 2.</td></tr>
+<tr><td>The receipt sentence</td><td><code>SteerReaders.summary: Option&lt;String&gt;</code></td><td>mostly</td><td><code>None</code> only means "an older server answered". Deferred on purpose (finding 3).</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: one copy rule, two statements</h2>
+<h2>Biggest mismatch: the copy rule's last restatement</h2>
 
-<p>Delivery reads this, inside <code>scopes()</code>: a later Session starts past a steer another Session of its kind already read.</p>
+<p>Pass 3 put "a Session of one kind reading a steer leaves the other kind its own copy" in one SQL fragment:</p>
 
-<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="508-519"></lf-file>
+<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="563-585"></lf-file>
 
-<p>The receipt's prediction restates the same two conditions (not an update or notice; no worker has read it) by hand:</p>
+<p>Execution then decides, on its own, that a running step makes the next-step clause unnecessary. It checks the step's role but not its kind:</p>
 
-<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="735-747">
-<lf-note line="739">Same rule as <code>scopes()</code>'s "another Session of its kind already read it", specialised to <code>interactive=0</code>. If <code>scopes()</code> changes who a later worker skips (say, the self-delivery fix in finding 3 excludes the sender), the receipt keeps promising the old behaviour and no test notices.</lf-note>
+<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="128-145">
+<lf-note line="135">True for an interactive Graph step too. Its reading is <code>interactive=1</code>, which <code>READ_BY_A_WORKER</code> ignores, so the next headless step still gets the steer, and the receipt doesn't say so.</lf-note>
 </lf-diff>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>HEAD.</strong> Two literal statements of "a later worker starts past a steer a worker already read": one in <code>scopes()</code>, keyed on <code>?1</code>'s <code>interactive</code>; one in the <code>next_graph</code> <code>CASE</code>, with <code>interactive=0</code> hard-coded.</p>
+<p><strong>HEAD.</strong> Any live Graph step suppresses <code>the code Graph's next step reads it …</code>. A person steering while someone works an interactive <code>design</code> step reads <code>running design step "…" will read it …</code> and nothing about the headless step that will also pick it up.</p>
 </div>
 <div slot="after">
-<p><strong>Proposed.</strong> One SQL fragment, <code>read_by_kind!(interactive)</code> = <code>EXISTS(SELECT 1 FROM steer_delivered d JOIN agent_sessions o … AND o.interactive=&lt;kind&gt;)</code>, and one for <code>SHARED_SOURCE</code> (<code>NOT LIKE 'update:%' AND NOT LIKE 'notice:%'</code>). <code>scopes()</code> uses them with the Session's kind; <code>next_graph</code> uses them with <code>0</code>. Same queries, same plan; the rule has one text.</p>
+<p><strong>Proposed.</strong> Only a live <em>worker</em> step suppresses it: <code>matches!(role, Role::RunningStep(_)) &amp;&amp; !reader.interactive</code>. The same steer reads <code>the code Graph's next step reads it when it starts · running design step "…" will read it …</code>. Kind now means the same thing in execution as in <code>read_by_kind!("0")</code>.</p>
 </div>
 </lf-component>
 
-<p>Passed over: evaluating <code>scopes()</code> for a hypothetical new worker (there is no Session ID to bind to <code>?1</code>; it would need a synthetic row or a second parameterisation of the whole CTE), and leaving it as is with a comment (a comment doesn't fail when the rule changes). The storage test that already flips <code>next_graph</code> to <code>None</code> after a worker stamps delivery keeps covering it. Internal SQL only; nothing ships that is hard to undo.</p>
+<p>Passed over: moving the prediction fully into SQL (have <code>next_graph</code> also go <code>None</code> when a live worker of the Task is unread). That would put the whole rule in storage, but "a live worker will read it before the next one starts" is a forecast about process liveness, which execution owns (<code>steer::is_live</code>); storage would need the PID check it deliberately leaves out. Also passed over: leaving it (the case is 4 in 6,740 and only under-promises). The fix is one condition and one test row, so it costs less than the note explaining it. Text only; nothing ships that is hard to undo.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. The next-step prediction restates scopes()'s copy rule" recommendation="Fix here">
-<p>See above. Work: two <code>macro_rules!</code> fragments in <code>sqlite/steers.rs</code> (the file already does this for <code>addresses_session!</code>/<code>task_conversation!</code>), used in both places. No behaviour change; <code>steers_tests::</code> covers it.</p>
+<lf-component name="decision" id="f1" title="1. An interactive running step hides the next-step clause" recommendation="Fix here">
+<p>See above. Work: add <code>!reader.interactive</code> to <code>step_running</code> in <code>engine/steer.rs:135</code>, and one case in <code>engine::steer::tests::</code> with a live interactive Graph step and a current Graph, asserting the summary starts <code>the code Graph's next step reads it when it starts</code> and still names <code>running … step</code>. Break it in your head: drop the condition and the new case fails.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. summary stays Option on the wire though this build always fills it" recommendation="Drop">
-<p><code>SteerReaders</code> crosses the local-server socket (<code>ServerOperation::SteerDelivery</code>, <code>write.rs:steer_delivery</code>). A branch CLI talking to an older installed server gets <code>None</code> for a reader-less Task steer and now prints <code>delivery status is unavailable</code> where it used to print <code>nothing reads it until … runs</code>. Making it a required <code>String</code> would turn that into a decode error instead. Keeping <code>Option</code> is the softer failure during the install window; the comment at <code>engine/steer.rs:73</code> says why. Make it required once released servers all fill it, if anyone cares.</p>
+<lf-component name="decision" id="f2" title="2. The sender reads its own Task steer" recommendation="File Task">
+<p>Fourth review to raise it. LOO-1145's conversation <code data-no-check>8900d84a…</code> stamped delivery of its own steer one second after saving, so the receipt lists the sender and its agent sees its own words come back as direction. The receipt is right to list it: it reports what delivery does. Would take: recording the sending Session on the <code>steers</code> row (it carries <code>author</code> only), excluding it in <code>scopes()</code>, and a test per <code>HarnessKind</code>. Since pass 3 the receipt follows a <code>scopes()</code> change with no edit here. Proposed Task: "A Session's own Task steer is not delivered back to it".</p>
+<button data-lf='{"kind":"task.create","title":"A Session&#39;s own Task steer is not delivered back to it"}'>File this Task</button>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. The sender reads its own Task steer" recommendation="File Task">
-<p>Third review to raise it; still not filed. LOO-1145's conversation stamped delivery of its own steer one second after saving, so the receipt lists the sender as a reader and its agent sees its own words come back as a steer. Would take: recording the sending Session on the <code>steers</code> row (it has <code>author</code> only), excluding it in <code>scopes()</code> for every harness, and a test per <code>HarnessKind</code>. Proposed Task: "A Session's own Task steer is not delivered back to it". If finding 1 lands first, the receipt's prediction follows the change for free. Ship-review should file or drop it; headless runs have left it in <code>scratch/plan.md</code> three times.</p>
+<lf-component name="decision" id="f3" title="3. summary stays Option on the wire though this build always fills it" recommendation="Drop">
+<p>A branch CLI against an older installed server gets <code>None</code> for a reader-less Task steer and prints <code>delivery status is unavailable</code>; a required <code>String</code> would make that a decode error. <code>Option</code> is the softer failure during the install window, and <code>engine/steer.rs:73</code> says why. Make it required once released servers all fill it.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. unread() is named for what's missing, not what it returns" recommendation="Fix here">
-<p><code>engine/steer.rs:93</code> returns the clause naming who reads the steer next. It also shares its name with storage's <code>unread()</code> SQL builder, which means "steers a Session hasn't read". Rename to <code>next_reader</code>. One function, two call sites.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="5. The recipient scan visits every unended Session on the Machine" recommendation="Drop">
-<p>Pre-existing and unchanged in shape: <code>steer_recipients</code> runs its row query per candidate. This change adds columns and one <code>task_graphs</code> row read, not candidates. Per steer, not per turn. Measure before filing.</p>
+<lf-component name="decision" id="f4" title="4. The recipient scan reads one row query per unended Session" recommendation="Drop">
+<p>Pre-existing and unchanged in shape. This change adds columns and one <code>task_graphs</code> read per steer, not candidates; the storage test keeps <code>growing_scans</code> empty. Per steer, not per turn. Measure before filing.</p>
 </lf-component>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Share the copy rule between delivery and the receipt?">
-<p>1. Today, if someone changes which Sessions skip an already-read steer, the receipt can keep saying "the code Graph's next step reads it" when it won't. Make delivery and the receipt read the same SQL text?</p>
-<button data-value="a">a. Yes, in this Task: two shared fragments, no visible change (recommended)</button>
-<button data-value="b">b. Leave it; the storage test catches the common case</button>
+<div data-choice="q1" data-label="1. Tell the steerer the next step also reads it?">
+<p>1. While someone is working an interactive Graph step (say <code>debug</code>), a steer reaches them and, later, the next headless step too. Today the receipt names only the person's step. Should it also say <code>the code Graph's next step reads it when it starts</code>?</p>
+<button data-value="a">a. Yes, name both (recommended; one condition in this Task)</button>
+<button data-value="b">b. No; the person at the step is the one who matters</button>
 </div>
 
 <div data-choice="q2" data-label="2. File the self-delivery Task?">
-<p>2. When you steer from the Task conversation, the receipt names that same conversation as a reader, and the agent there gets your words back as a steer a second later. Fix it in its own Task?</p>
+<p>2. When you steer from the Task conversation, that same conversation gets your words back as a steer a second later, and the receipt lists it as a reader. Fix that in its own Task?</p>
 <button data-value="a">a. File "A Session's own Task steer is not delivered back to it" (recommended)</button>
 <button data-value="b">b. Leave it; the echo is harmless</button>
 </div>

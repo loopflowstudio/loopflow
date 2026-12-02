@@ -2,9 +2,9 @@
 //! Git remote ([`super::plan_git`]) or both. This is when the two run
 //! together. [`send`] follows a save: each carrier publishes and catches up
 //! when its incoming records need attention.
-//! [`sync`] reads and sends: when asked, before a claim or a new Wave, and
-//! after a command the Machine server answers. [`read`] asks the hub alone,
-//! for a read nobody asked for.
+//! [`sync`] reads and sends when asked, before a claim or a new Wave.
+//! After a served command, the hub can relay records to Git on its next
+//! eligible turn. [`read`] asks the hub alone for a read nobody asked for.
 pub(super) mod backoff;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -312,7 +312,8 @@ const FIRST_READ_COOLDOWN_SECS: i64 = 60;
 /// a non-subscribing CLI command first asks what the plan is (`lf task list`,
 /// `lf repo tracker`, `lf plan list`, `lf plan board`, `lf wave list`,
 /// `lf wave show`, `lf wave status`, `lf wave plan`), before the command opens
-/// the store it reads. Served requests skip this and exchange after replying.
+/// the store it reads. Served requests leave automatic Git receives to the
+/// Work poll, Memory and Session launch.
 pub async fn before_first_read(directory: &Path) {
     if crate::journal::request::active() {
         return;
@@ -589,12 +590,10 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
         let git = async {
             let launch = check.map(|check| check.git.clone());
             let git = on_thread(&store, repo, move |sqlite, repo| {
-                super::plan_git::poll_unowned(
-                    sqlite,
-                    repo,
-                    until,
-                    launch.as_ref().map(|check| (check, active)),
-                )
+                let demand = launch.as_ref().map_or(plan_git::Poll::Incoming, |check| {
+                    plan_git::Poll::Session { check, active }
+                });
+                plan_git::poll(sqlite, repo, until, demand)
             });
             match check {
                 Some(check) => check.git.wait(git).await,
@@ -767,15 +766,6 @@ where
     Err(first_error.expect("at least one carrier ran"))
 }
 
-/// The store for a repository with a remote or an existing local registry.
-fn carried_store(repo: &str) -> Result<Option<SqliteStore>> {
-    let path = crate::store::default_db_path();
-    if !path.exists() && plan_git::destination(Path::new(repo), resolved_scope(repo)?)?.is_none() {
-        return Ok(None);
-    }
-    Ok(Some(crate::store::open_sqlite(&path)?))
-}
-
 /// A command that read the plan first goes on without it.
 fn went_on(repo: &str, exchanged: Result<()>) {
     if let Err(error) = exchanged {
@@ -801,9 +791,8 @@ pub fn after_memory_save(directory: PathBuf) {
     });
 }
 
-/// After a command on this Machine's server answers: one exchange for its
-/// repository. Commands arriving while one runs, or within [`QUIET`] of the
-/// last, are debounced *before* spawning a task or opening a store.
+/// After a served command, exchange with the hub and relay queued records
+/// to Git when due. Debounce requests before spawning a task or opening a store.
 pub fn after_command(directory: PathBuf) {
     let Ok(repo) = crate::repository::discover(&directory).map(|r| r.to_string()) else {
         return;
@@ -858,13 +847,16 @@ fn exchange_after_command(repo: &str) -> Result<()> {
         repo,
         completed: false,
     };
-    let Some(store) = carried_store(repo)? else {
+    let path = crate::store::default_db_path();
+    if !path.exists() {
         return Ok(());
-    };
+    }
+    let store = crate::store::open_sqlite(&path)?;
     loop {
         // Preserve the hub-to-Git relay and give each transport its own budget.
         let hub = plan_hub::exchange(&store, repo, Why::Read(Instant::now() + WAIT));
-        let result = plan_git::exchange(&store, repo, Some(Instant::now() + WAIT)).and(hub);
+        let result =
+            plan_git::poll(&store, repo, Instant::now() + WAIT, plan_git::Poll::Pending).and(hub);
         let mut turns = TURNS.lock().expect("plan turns are never poisoned");
         let turn = turns.entry(repo.to_owned()).or_default();
         if std::mem::take(&mut turn.again) && result.is_ok() {

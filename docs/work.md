@@ -855,7 +855,8 @@ Renaming the Wave keeps its memory attached.
 - **Offline writes.** Adding, editing, promoting, or retiring offline saves
   locally and queues until the remote or hub answers again. The Machine
   retries queued Git and hub changes after Memory closes, even after the last
-  note retires.
+  note retires or before the checkout has made its first send. Opening other
+  screens leaves queued Git changes on their retry schedule.
   Check `lf memory list` for unsent records and carrier errors. An unsent count
   of zero means the carrier took all local changes for transport. A follower
   applies them on its own exchange. A new remote, including a new URL under

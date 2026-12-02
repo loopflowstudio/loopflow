@@ -347,7 +347,7 @@ impl SqliteStore {
         Ok(paths)
     }
 
-    const ACTIVE_PLAN_REPOSITORIES: &str = "SELECT DISTINCT r.repo FROM repository_plans r
+    const PLAN_POLL_CANDIDATES: &str = "SELECT r.repo, 1 AS active FROM repository_plans r
              WHERE EXISTS (
                  SELECT 1 FROM tasks t INDEXED BY idx_tasks_repository
                  WHERE t.repository_id=r.id
@@ -355,29 +355,34 @@ impl SqliteStore {
                    AND t.planning_state IS NOT 'completed'
                    AND t.planning_deleted_at IS NULL
              )
-             UNION
-             SELECT DISTINCT w.repo FROM waves w
+             UNION ALL
+             SELECT w.repo, 1 FROM waves w
              WHERE w.retired_at IS NULL
                AND EXISTS (SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1)
-             UNION SELECT r.repo FROM repository_plans r WHERE r.selected=1 AND EXISTS(
+             UNION ALL SELECT r.repo, 1 FROM repository_plans r WHERE r.selected=1 AND EXISTS(
                  SELECT 1 FROM work_memories m WHERE m.repo=r.repo AND m.retired_at IS NULL)
-             UNION SELECT c.repo FROM plan_carriers c WHERE c.carrier='git' AND
+             UNION ALL SELECT r.repo, 0 FROM repository_plans r
+             LEFT JOIN plan_carriers c ON c.repo=r.repo AND c.carrier='git'
+             WHERE r.selected=1 AND
                  CASE c.scope WHEN 'loopflow_only' THEN EXISTS(
                      SELECT 1 FROM plan_changes p INDEXED BY plan_changes_scope
                      WHERE p.repo=c.repo AND p.seq>c.sent_seq
                        AND p.owner_table IN (SELECT value FROM json_each(?1))
                  ) ELSE EXISTS(
-                     SELECT 1 FROM plan_changes p WHERE p.repo=c.repo AND p.seq>c.sent_seq
+                     SELECT 1 FROM plan_changes p WHERE p.repo=r.repo AND p.seq>COALESCE(c.sent_seq,0)
                  ) END";
 
-    /// Repositories with active Work or records the Git carrier still owes.
-    pub fn active_plan_repository_paths(&self) -> StoreResult<Vec<PathBuf>> {
+    /// Checkouts with a possible Git exchange, with a flag for active Work.
+    pub fn plan_poll_candidates(&self) -> StoreResult<Vec<(PathBuf, bool)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(Self::ACTIVE_PLAN_REPOSITORIES)?;
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT repo, MAX(active) FROM ({}) GROUP BY repo",
+            Self::PLAN_POLL_CANDIDATES
+        ))?;
         let tables = super::plan_carriers::CarrierScope::LoopflowOnly.tables();
         let paths = query
             .query_map([serde_json::to_string(tables)?], |row| {
-                row.get::<_, String>(0).map(PathBuf::from)
+                Ok((PathBuf::from(row.get::<_, String>(0)?), row.get(1)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(paths)
@@ -388,7 +393,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(&format!(
             "SELECT EXISTS(SELECT 1 FROM ({}) WHERE repo=?2)",
-            Self::ACTIVE_PLAN_REPOSITORIES
+            Self::PLAN_POLL_CANDIDATES
         ))?;
         let tables = super::plan_carriers::CarrierScope::LoopflowOnly.tables();
         Ok(

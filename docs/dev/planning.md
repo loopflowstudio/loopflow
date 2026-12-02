@@ -276,11 +276,15 @@ each carrier for `lf task sync` and `lf wave status --sync`. An automatic
 exchange can also run before a claim or Wave creation, on a Task lookup that
 misses, or after a served command. The server debounces these after-command
 exchanges per repository and gives each carrier five seconds for its lock and
-transport. While this Machine owns open Tasks, the server and running Graph
-steps share one background attempt per
+transport. The hub runs first so records it imports can go out on the same
+turn. Git checks only when scoped records are queued and the destination's
+incoming and publication retry windows allow it. While this Machine owns open
+Tasks, the server and running Graph steps share one background attempt per
 repository every 30 s. The hub and Git run concurrently, each with a five-second
 deadline. The server fetches Git refs every minute for repositories with active
-Work or unsent Git records and no local claims. The same tick retries hub
+Work or unsent Git records and no local claims. This includes a checkout
+waiting to make its first send. Idle checkouts recheck the current destination
+and scoped queue under the Git lock before fetching. The same tick retries hub
 publication for repositories with scoped records beyond the configured hub's
 cursor. A new hub starts at zero. The retry rechecks the destination and cursor
 under the hub lock. A failed publication backs off the next automatic send
@@ -317,7 +321,7 @@ every time; the wait applies only while every eligible carrier's row records an
 error, so a hub that is still off does not hold back a Git remote that came
 back. `lf task status <id>`, `lf task detail <id>` and `lf task show <id>` ask
 the plan when the Task is not in the store. A served read answers from the
-store and exchanges separately. Served and stdio Memory subscriptions keep one
+store. Served and stdio Memory subscriptions keep one
 poll per open repository in their process. The poll starts an exchange on open,
 checks Git and the hub again each minute, and ends when the last watch closes.
 Subscriptions get the resulting changes from the store. A provider exit reads the

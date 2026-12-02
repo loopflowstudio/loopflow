@@ -104,6 +104,73 @@ fn refresh(path: &Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_first_git_send_can_carry_only_a_retirement() {
+        use loopflow_execution::{ops::plan_git, store::opening::open_ephemeral};
+        use loopflow_model::durable::MemoryOwner;
+        use loopflow_storage::sqlite::plan_carriers::{Carrier, CurrentPlan};
+        use loopflow_storage::work::edit::MemoryText;
+        use std::process::Command;
+
+        let lab = tempfile::tempdir().unwrap();
+        let path = lab.path().join("loopflow.db");
+        let sender = open_ephemeral(&path).unwrap();
+        let origin = loopflow_test_support::TestRepo::new();
+        let directory = origin.path().canonicalize().unwrap();
+        let repo = directory.to_str().unwrap();
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .current_dir(&directory)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        };
+        git(&["remote", "remove", "origin"]);
+        loopflow_execution::repository::location::ensure_repository(&sender, repo).unwrap();
+        let id = sender
+            .add_memory(
+                repo,
+                &MemoryOwner::Repository,
+                MemoryText {
+                    title: None,
+                    body: "Retired before the first send.".into(),
+                },
+                "test",
+            )
+            .unwrap();
+        sender.retire_memory(repo, id.as_str()).unwrap();
+        super::exchange_plan(&path).unwrap();
+        assert!(sender.plan_carrier(repo, Carrier::Git).unwrap().is_none());
+
+        git(&[
+            "remote",
+            "add",
+            "origin",
+            origin.bare_path().to_str().unwrap(),
+        ]);
+        super::exchange_plan(&path).unwrap();
+
+        let clone = lab.path().join("follower");
+        git(&[
+            "clone",
+            "-q",
+            origin.bare_path().to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ]);
+        let follower = open_ephemeral(&lab.path().join("follower.db")).unwrap();
+        let clone = clone.canonicalize().unwrap();
+        let clone = clone.to_str().unwrap();
+        plan_git::exchange(&follower, clone, None).unwrap();
+        let received = follower
+            .show_memory(clone, id.as_str(), &CurrentPlan::default())
+            .unwrap()
+            .notes
+            .expect("maintenance sent the note on its first tick with a remote");
+        assert!(received.retired_at.is_some());
+        assert!(sender.plan_poll_candidates().unwrap().is_empty());
+    }
+
+    #[test]
     fn a_refresh_measures_a_seeded_store() {
         let home = tempfile::tempdir().unwrap();
         let path = home.path().join("loopflow.db");

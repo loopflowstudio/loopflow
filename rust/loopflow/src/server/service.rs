@@ -2126,7 +2126,7 @@ async fn request(
         )
     );
     let mut operation = operation;
-    // A command run here is followed by one exchange by each plan carrier.
+    // Local requests can prompt a plan exchange for their checkout.
     let planned = matches!(origin, Origin::Local(_))
         .then(|| operation.directory())
         .flatten();
@@ -5211,6 +5211,87 @@ mod tests {
             assert!(show.get("id").is_none(), "{show}");
             assert_eq!(&show["incoming_notices"], incoming);
         });
+    }
+
+    #[test]
+    fn a_served_graph_list_leaves_a_refused_git_push_on_its_retry_schedule() {
+        use loopflow_storage::sqlite::plan_carriers::Carrier;
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+
+        let origin = loopflow_test_support::TestRepo::new();
+        let hook = origin.bare_path().join("hooks/pre-receive");
+        fs::write(
+            &hook,
+            "#!/bin/sh\necho push >> \"$(dirname \"$0\")/pushes\"\nexit 1\n",
+        )
+        .unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        let pushes = || fs::read_to_string(hook.with_file_name("pushes")).unwrap();
+        with_empty_home(async {
+            use crate::lf::commands::memory::{ListArgs, Target};
+            use loopflow_model::durable::MemoryOwner;
+            use loopflow_storage::work::edit::MemoryText;
+
+            let directory = origin.path().canonicalize().unwrap();
+            let repo = directory.to_str().unwrap();
+            let store = home_store();
+            loopflow_execution::repository::location::ensure_repository(&store, repo).unwrap();
+            store
+                .add_memory(
+                    repo,
+                    &MemoryOwner::Repository,
+                    MemoryText {
+                        title: None,
+                        body: "Waiting for push access.".into(),
+                    },
+                    "test",
+                )
+                .unwrap();
+
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            request(
+                &mut client,
+                "memory",
+                Read::MemoryList {
+                    directory: directory.clone(),
+                    args: ListArgs {
+                        target: Target::Repository,
+                        local: false,
+                        retired: false,
+                    },
+                },
+            )
+            .await;
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !store
+                    .plan_carrier(repo, Carrier::Git)
+                    .unwrap()
+                    .is_some_and(|carrier| carrier.publication_error.is_some())
+                {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the Memory poll should record the refused push");
+            assert_eq!(pushes(), "push\n");
+
+            // Let the next incoming check be due independently of publication.
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE plan_carriers SET inbound_attempted_at=inbound_attempted_at-60
+                     WHERE repo=?1 AND carrier='git'",
+                    [repo],
+                )
+                .unwrap();
+            request(&mut client, "graphs", Read::GraphList { directory }).await;
+        });
+        // Dropping the fixture runtime drains the served command's blocking turn.
+        assert_eq!(pushes(), "push\n");
     }
 
     #[test]

@@ -339,22 +339,44 @@ fn exchange_unowned_at(
     mut run_exchange: impl FnMut(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
     let owned = super::plan_carriers::owned_repositories(store)?;
-    for path in store.active_plan_repository_paths()? {
+    for (path, active) in store.plan_poll_candidates()? {
         let repo = path.to_string_lossy();
         if owned.contains(repo.as_ref()) {
             continue;
         }
         let until = Instant::now() + WAIT;
-        let _ = poll_with(store, &repo, now, backoffs, until, None, &mut run_exchange);
+        let demand = if active {
+            Poll::Incoming
+        } else {
+            Poll::Pending
+        };
+        let _ = poll_with(
+            store,
+            &repo,
+            now,
+            backoffs,
+            until,
+            demand,
+            &mut run_exchange,
+        );
     }
     Ok(())
 }
 
-pub(super) fn poll_unowned(
+pub(super) enum Poll<'a> {
+    Incoming,
+    Session {
+        check: &'a IncomingCheck,
+        active: bool,
+    },
+    Pending,
+}
+
+pub(super) fn poll(
     store: &SqliteStore,
     repo: &str,
     until: Instant,
-    session: Option<(&IncomingCheck, bool)>,
+    demand: Poll<'_>,
 ) -> Result<()> {
     poll_with(
         store,
@@ -362,7 +384,7 @@ pub(super) fn poll_unowned(
         SystemTime::now(),
         &BACKOFFS,
         until,
-        session,
+        demand,
         |turn| turn.fetch_and_exchange(),
     )
 }
@@ -373,7 +395,7 @@ fn poll_with(
     now: SystemTime,
     backoffs: &Backoffs,
     until: Instant,
-    session: Option<(&IncomingCheck, bool)>,
+    demand: Poll<'_>,
     run_exchange: impl FnOnce(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
     let Some(destination) =
@@ -381,19 +403,35 @@ fn poll_with(
     else {
         return Ok(());
     };
+    let session = match demand {
+        Poll::Session { check, active } => Some((check, active)),
+        _ => None,
+    };
+    let pending = matches!(demand, Poll::Pending);
+    let retry = Retry { backoffs, now };
+    let publication_due = |held: Option<&PlanCarrier>| {
+        if held.is_some_and(|held| retry.waiting_to_publish(repo, &destination.state, held)) {
+            return Ok(false);
+        }
+        store.has_unsent_plan(
+            repo,
+            held.map_or(0, |held| held.sent_seq),
+            destination.state.scope,
+        )
+    };
     let window = UNOWNED_POLL_INTERVAL.as_secs() as i64;
     let now_secs = unix_millis(now) / 1_000;
     let recently_attempted = |held: &PlanCarrier| {
         held.inbound_attempted_at
             .is_some_and(|at| now_secs - at < window)
     };
-    if session.is_none()
-        && store
-            .current_carrier(repo, &destination.state)?
-            .as_ref()
-            .is_some_and(recently_attempted)
-    {
-        return Ok(());
+    if session.is_none() {
+        let held = store.current_carrier(repo, &destination.state)?;
+        if held.as_ref().is_some_and(recently_attempted)
+            || (pending && !publication_due(held.as_ref())?)
+        {
+            return Ok(());
+        }
     }
     let repository = crate::repository::location::ensure_repository(store, repo)?;
     turn(
@@ -403,7 +441,7 @@ fn poll_with(
         repository,
         Some(until),
         session.map(|(check, _)| check),
-        Some(Retry { backoffs, now }),
+        Some(retry),
         |turn| {
             if let Some((check, active)) = session {
                 let settled = turn.held.inbound_checked_at;
@@ -422,7 +460,7 @@ fn poll_with(
             if Instant::now() >= until {
                 bail!("the plan check did not start in time");
             }
-            if turn.incoming_is_backed_off() {
+            if turn.incoming_is_backed_off() || (pending && !publication_due(Some(&turn.held))?) {
                 return Ok(());
             }
             store.begin_incoming_check(repo, Carrier::Git, Some(now_secs))?;
@@ -1507,11 +1545,7 @@ mod tests {
 
         super::exchange_unowned(&laptop.store).unwrap();
         assert_eq!(laptop.unsent(), 0);
-        assert!(laptop
-            .store
-            .active_plan_repository_paths()
-            .unwrap()
-            .is_empty());
+        assert!(laptop.store.plan_poll_candidates().unwrap().is_empty());
         super::exchange_unowned(&mini.store).unwrap();
         assert!(mini
             .store

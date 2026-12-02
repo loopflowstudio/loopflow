@@ -174,14 +174,6 @@ Run: `cargo test -p loopflow-storage --lib steers_tests::` and
 - Reading fails: unchanged (`delivery status is unavailable`; the save stands).
 - Owner on another Machine unreachable: unchanged `Queued … in Git for mini`.
 
-## Operational boundary
-
-For a Task steer the candidate scan in `steer_recipients` visits every
-unended agent Session on the Machine and runs the recipient query for each
-(concept review finding 5) — not "a handful per steer". This change adds
-column reads to that row query and one `task_graphs` lookup per steer; it
-does not widen the scan. Not measured; dropped from scope as pre-existing.
-
 ## Exclusions
 
 - Who receives a steer or when (including self-delivery; see Deferred
@@ -194,16 +186,48 @@ does not widen the scan. Not measured; dropped from scope as pre-existing.
    labels/order/summary, tests.
 2. Done (0ed2de1cc1): state-aware clause with one owner, Graph wording,
    macro rename, docs.
+3. Next: one statement of the copy rule. No visible change.
+   - `rust/loopflow-storage/src/sqlite/steers.rs`: the rule "a later Session
+     starts past a shared steer a Session of its kind already read" is
+     written twice — in `scopes()` (~:510-519, kind from `?1`'s
+     `interactive`) and in the `next_graph` `CASE` in `steer_recipients`
+     (~:739-743, `interactive=0` hard-coded, plus its own
+     `NOT LIKE 'update:%' AND NOT LIKE 'notice:%'`). Add two `macro_rules!`
+     fragments beside `addresses_session!`/`task_conversation!`: one for a
+     shared source (not `update:`/`notice:`), one `read_by_kind!(<kind expr>)`
+     for the `EXISTS(steer_delivered JOIN agent_sessions … o.interactive=…)`
+     test (the `d.session_id!=?1` exclusion stays at the `scopes()` call
+     site). Use both in both places. **Made for review** (concept review Q1,
+     took (a)); passed over: evaluating `scopes()` for a hypothetical worker
+     (no Session ID to bind) and a comment (doesn't fail when the rule moves).
+   - `rust/loopflow-execution/src/engine/steer.rs:93`: rename `unread` to
+     `next_reader` (clashes with storage's `unread()` SQL builder).
+   - Check: `cargo test -p loopflow-storage --lib steers_tests::` and
+     `cargo test -p loopflow-execution --lib transport::registry_tests::`.
+     Expect no assertion changes. What it teaches: nothing new about
+     behavior; it closes the last in-scope review finding.
 
 ## Deferred findings
+
+- **`SteerReaders.summary` stays `Option`** (concept review finding 2). A
+  branch CLI against an older installed server prints "delivery status is
+  unavailable" for a reader-less Task steer; a required `String` would make
+  that a decode error. Kept `Option` on purpose (`engine/steer.rs:73`
+  comment). Would take: making it required once released servers all fill
+  it. Not worth a Task on its own.
+- **Recipient scan per candidate** (review finding 5): pre-existing, per
+  steer not per turn; measure before filing.
 
 - **The sender reads its own Task steer** (concept review findings 4 and,
   again in the pass-1 review, question 3,
   recommended "File Task"). LOO-1145's conversation `8900d84a…` stamped
   delivery of its own steer 1 s after saving. Would take: carrying the sending
   Session on the `steers` row (it has `author` only) and excluding it in
-  `scopes()` for every harness. Proposed Task: "A Session's own Task steer is
-  not delivered back to it". Not filed from this headless run.
+  `scopes()` for every harness, with a test per `HarnessKind`. Proposed Task:
+  "A Session's own Task steer is not delivered back to it". Third review to
+  raise it (Q2 recommends filing); headless runs leave it for ship-review to
+  file or drop. Once pass 3 lands, the receipt's prediction follows a
+  `scopes()` change for free.
 
 ## Operational note
 

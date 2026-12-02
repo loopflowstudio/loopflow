@@ -36,3 +36,11 @@ Implement pass 2:
    unrelated to steers. Not filed.
 10. The main checkout is shallow too; its `git log --diff-filter=A` order is
     wrong. `/tmp/loo1145-pass22-migration-order.txt` builds.
+
+Concept review of pass 2 (taken headless):
+
+11. Copy rule stated twice (`scopes()` and the `next_graph` CASE): took (a)
+    share two SQL fragments in this Task (pass 3). Alternative: leave it to
+    the storage test.
+12. Sender reads its own Task steer: review recommends filing a Task; left in
+    plan.md Deferred findings for ship-review, not filed headless.

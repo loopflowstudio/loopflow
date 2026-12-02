@@ -1,27 +1,29 @@
-at: dd7f9bb12405885f857f318e8a8b387d4ae255bc
+at: 15f2ade91e082c86f8cf98f3d8d44f842198c5d8
 first:
   - path: docs/work.md
-    why: Curate and exchange memory across Machines
-  - path: docs/surfaces.md
-    why: Open Memory from a repository workspace or Wave detail
+    why: Curate memory and follow delivery across Machines
+  - path: docs/config.md
+    why: Work IDs select refreshed notes and Wave goals
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
-    why: Durable notes, issue links and retirement destinations
+    why: Notes, issue links and retirement destinations
   - path: rust/loopflow-storage/src/work/ancestry.rs
-    why: Resolve owners and read their ancestors
+    why: Resolve owners and their current Wave addresses
   - path: rust/loopflow-storage/src/sqlite/work_memories.rs
-    why: Stamp text, ownership and retirement independently
-  - path: rust/loopflow/src/lf/commands/memory.rs
-    why: Read and write the same memory through both surfaces
-  - path: rust/loopflow/src/lf/commands/read.rs
-    why: Subscribe to scoped memory on the Machine
-  - path: rust/loopflow/src/lf/commands/write.rs
-    why: Publish typed add, edit, promote and retire operations
-  - path: swift/LoopflowMac/Views/WorkMemoryView.swift
-    why: Curate local and inherited notes in Desktop
+    why: Read managed binding, ancestor notes and gaps together
   - path: rust/loopflow-execution/src/context_block.rs
-    why: Read live notes and keep complete overflow entries
+    why: Load current goals and fit notices into hooks
   - path: rust/loopflow-execution/src/session_record.rs
     why: Retain emitted hook bytes and entry provenance
+  - path: rust/loopflow-storage/src/sqlite/repositories.rs
+    why: Retry repositories with pending Git records
+  - path: rust/loopflow/src/lf/commands/memory.rs
+    why: Read and write memory through both surfaces
+  - path: swift/LoopflowMac/Views/WorkMemoryView.swift
+    why: Curate notes and see repository delivery gaps
+  - path: rust/loopflow/tests/context_launch_tests.rs
+    why: Replay compaction across Wave rename and name reuse
+  - path: rust/loopflow-execution/src/ops/plan_git.rs
+    why: Verify periodic delivery of the last note's retirement
   - path: rust/loopflow/tests/work/local_planning.rs
     why: Exchange competing offline changes between Linear clones
   - path: rust/loopflow/src/server/service.rs

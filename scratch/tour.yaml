@@ -1,11 +1,11 @@
-at: 5e9ce5bf3a458fe9cc3a8948d6fd4daabf324899
+at: 4bf285ade7fd0b57d6cc2f2a82983f50f11364b0
 first:
   - path: scripts/testing.md
     why: Worktree seeding and the target shown in status
+  - path: scripts/benchmarks/crate-rebuild/README.md
+    why: Run the report and read its landing fields
   - path: scripts/build_cache.py
     why: Discover targets, seed them and read the receipt
-  - path: scripts/benchmarks/crate-rebuild/README.md
-    why: Run the co-change report in a nested workspace
   - path: scripts/benchmarks/crate-rebuild/cochange.py
     why: Measure Rust changes against each landing's first parent
   - path: python/tests/test_build_cache.py

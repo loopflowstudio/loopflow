@@ -71,19 +71,10 @@ The Linux reflink case remains unverified because the sandbox's
 - `lf machine end modal-1` returned the rental at 20:25:46 UTC. Its final
   cost ceiling estimate was $0.113692.
 
-## Review targets
+`scripts/testing.md` records that Linux worktrees on overlay start cold and
+reuse compiler results from sccache.
 
-Pass 3 — co-change naming (concept review at `6f8435856c`, finding 3):
-
-- `cochange.py` output says `rust_landings` and `landings`, not `rust_prs`
-  and `prs`; `scripts/benchmarks/crate-rebuild/README.md` and
-  `python/tests/test_crate_test_loop.py` use the new keys. No Manabot script
-  reads them.
-
-Settled from the same review: finding 2 (Linux warm start comes from sccache,
-not the seed) is closed in `scripts/testing.md` by a sentence under "New
-worktrees start warm"; the reflink arm stays as cold-fallback code and the
-Linux check closes at "cold start observed, reflink not run" (question 1).
+Pass 3 complete in `4bf285ade7`. `cochange.py`, its README, and its tests use `rust_landings` and `landings`. All 18 tests passed, and the new keys report the same 68 Loopflow and 44 Manabot landings in the original samples.
 
 ## Deferred findings
 

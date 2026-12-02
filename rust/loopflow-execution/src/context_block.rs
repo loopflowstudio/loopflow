@@ -278,10 +278,10 @@ impl ContextDelivery {
         if launch_notice == Some(LaunchExchangeNotice::Pending) {
             notices.push("Repository-wide: a check for shared notes is still running.".to_owned());
         } else if launch_notice == Some(LaunchExchangeNotice::Failed)
-            || work.as_ref().is_some_and(|work| work.exchange_failed)
+            || work.as_ref().is_some_and(|work| work.inbound_failed)
         {
             notices.push(
-                "Repository-wide: the last plan exchange failed. Local notes may be stale."
+                "Repository-wide: the last incoming plan check failed. Local notes may be stale."
                     .to_owned(),
             );
         }
@@ -306,7 +306,7 @@ impl ContextDelivery {
                     work.notes.unresolved
                 ));
             }
-            if work.exchange_incomplete {
+            if work.inbound_incomplete {
                 notices.push(
                     "Some shared plan records are waiting to be applied on this Machine. Local notes may be incomplete."
                         .to_owned(),
@@ -386,8 +386,8 @@ impl ContextDelivery {
                 notes: MemoryList::empty(),
                 waves: Vec::new(),
                 work_missing: *selected != MemoryOwner::Repository,
-                exchange_failed: false,
-                exchange_incomplete: false,
+                inbound_failed: false,
+                inbound_incomplete: false,
             });
         };
         let repo = match &self.repository {

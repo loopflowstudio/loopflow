@@ -838,11 +838,12 @@ Renaming the Wave keeps its memory attached.
   the clone has already synced. These reads wait up to five seconds for the
   exchange and share the periodic poll's attempt window. A new Session checks
   for shared notes before selecting Work and passes any new notes to the first
-  turn. It can reuse a recent check or wait up to five seconds for one already
-  running. If the check fails or is still running when the budget expires,
-  the Session opens with local notes and reports what happened.
-  Desktop Memory updates as the exchange finishes. Run `lf memory sync` to
-  exchange now.
+  turn. It can reuse a recent check or wait up to five seconds for incoming
+  records. The Session opens once Git has applied the incoming records it can,
+  while any outgoing push continues. If the incoming check fails, is still
+  running at the deadline, or leaves records waiting to be applied, the first
+  turn reports that alongside the notes available locally. Desktop Memory
+  updates as the exchange finishes. Run `lf memory sync` to exchange now.
   `lf task sync` and `lf wave sync` exchange memory alongside tracker changes.
 - **Concurrent edits:** two Machines adding entries at the same time create
   distinct rows with no merge conflict. Concurrent edits converge on one whole
@@ -854,10 +855,10 @@ Renaming the Wave keeps its memory attached.
   Check `lf memory list` for unsent records and carrier errors. An unsent count
   of zero means the carrier took all local changes for transport. A follower
   applies them on its own exchange. After a failed Git exchange, the next
-  save fetches and applies peer notes as well as pushing local changes. The
-  Memory panel and provider hooks warn that local notes may be stale until
-  Git catches up. They also show when a carrier answered and some shared
-  records could not be applied.
+  save fetches and applies peer notes as well as pushing local changes.
+  Memory and `lf memory sync` report push failures. Provider hooks report
+  failed incoming checks. Both show when some shared records could not be
+  applied.
 - **Entries arriving before their Work:** if another Machine writes memory for a
   Wave or Task your local store does not have yet, the entry stays stored and
   the Memory panel, `lf memory list`, and provider hooks report how many

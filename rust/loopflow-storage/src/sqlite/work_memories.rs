@@ -52,8 +52,8 @@ pub struct WorkContext {
     /// Current Wave addresses, from the selected Work out to its ancestors.
     pub waves: Vec<(WaveId, String)>,
     pub work_missing: bool,
-    pub exchange_failed: bool,
-    pub exchange_incomplete: bool,
+    pub inbound_failed: bool,
+    pub inbound_incomplete: bool,
 }
 
 impl MemoryList {
@@ -251,9 +251,10 @@ impl SqliteStore {
             }
         }
         let notes = read_memory(&snapshot, repo, &ancestry, chain, MemoryFilter::default())?;
-        let (exchange_failed, exchange_incomplete) = snapshot
+        let (inbound_failed, inbound_incomplete) = snapshot
             .prepare_cached(
-                "SELECT COALESCE(MAX(failing_since IS NOT NULL),0),
+                "SELECT COALESCE(MAX(CASE WHEN carrier='git' THEN inbound_failed
+                                          ELSE failing_since IS NOT NULL END),0),
                         COALESCE(MAX(not_taken IS NOT NULL),0)
                  FROM plan_carriers WHERE repo=?1",
             )?
@@ -263,8 +264,8 @@ impl SqliteStore {
             owner: selected.clone(),
             waves,
             work_missing,
-            exchange_failed,
-            exchange_incomplete,
+            inbound_failed,
+            inbound_incomplete,
         })
     }
 

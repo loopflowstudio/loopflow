@@ -8,7 +8,6 @@ use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::atomic::AtomicBool;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -293,7 +292,9 @@ fn remote_by_git(remotes: Option<String>) -> Option<String> {
 /// records. The owner poll covers local claims. A failed exchange doubles its
 /// wait up to an hour.
 pub fn exchange_unowned(store: &SqliteStore) -> Result<()> {
-    exchange_unowned_at(store, SystemTime::now(), &BACKOFFS, |turn| turn.exchange())
+    exchange_unowned_at(store, SystemTime::now(), &BACKOFFS, |turn| {
+        turn.fetch_and_exchange()
+    })
 }
 
 /// Background exchange for an owned repository: shares `BACKOFFS` with
@@ -345,7 +346,7 @@ pub(super) fn poll_unowned(
         &BACKOFFS,
         Some(until),
         session,
-        |turn| turn.exchange(),
+        |turn| turn.fetch_and_exchange(),
     )
 }
 
@@ -372,35 +373,39 @@ fn poll_with(
     if session.is_none() && (backoffs.is_backed_off(store, repo, now) || recently_attempted()?) {
         return Ok(());
     }
-    let waiting = session.map(|(check, _)| check.waiting.as_ref());
     let repository = crate::repository::location::ensure_repository(store, repo)?;
-    turn(store, repo, &remote, repository, until, waiting, |turn| {
-        if let Some((check, active)) = session {
-            let settled = turn.held.inbound_checked_at;
-            if settled.is_some_and(|at| {
-                at >= check.requested_at || (active && unix_millis(now) - at < window * 1_000)
-            }) {
+    turn(
+        store,
+        repo,
+        &remote,
+        repository,
+        until,
+        session.map(|(check, _)| check),
+        |turn| {
+            if let Some((check, active)) = session {
+                let settled = turn.held.inbound_checked_at;
+                if settled.is_some_and(|at| {
+                    at >= check.requested_at || (active && unix_millis(now) - at < window * 1_000)
+                }) {
+                    return Ok(());
+                }
+            }
+            if recently_attempted()? {
+                if session.is_some() && turn.held.inbound_checked_at.is_none() {
+                    bail!("the last inbound Git check did not finish");
+                }
                 return Ok(());
             }
-        }
-        if recently_attempted()? {
-            if session.is_some() && turn.held.inbound_checked_at.is_none() {
-                bail!("the last inbound Git check did not finish");
+            if until.is_some_and(|deadline| Instant::now() >= deadline) {
+                bail!("the plan check did not start in time");
             }
-            return Ok(());
-        }
-        if until.is_some_and(|deadline| Instant::now() >= deadline) {
-            bail!("the plan check did not start in time");
-        }
-        backoffs.run(store, repo, now, || {
-            turn.check(|| {
-                // This stamp and its settlement belong to this Git turn. A
-                // waiter can only see the outcome, or a check that was interrupted.
+            backoffs.run(store, repo, now, || {
+                store.begin_git_check(repo)?;
                 store.begin_scope_check(&key, now_secs, 0)?;
                 run_exchange(turn)
             })
-        })
-    })
+        },
+    )
 }
 
 pub(super) fn unix_millis(time: SystemTime) -> i64 {
@@ -420,7 +425,7 @@ pub fn exchange(store: &SqliteStore, repo: &str, until: Option<Instant>) -> Resu
     };
     let repository = crate::repository::location::ensure_repository(store, repo)?;
     turn(store, repo, &remote, repository, until, None, |turn| {
-        turn.check(|| turn.exchange())
+        turn.exchange()
     })
 }
 
@@ -455,23 +460,23 @@ pub(super) fn exchange_seen(
     store: &SqliteStore,
     repo: &str,
     remote: &str,
-    seen: &HashMap<String, String>,
-    until: Option<Instant>,
+    seen: HashMap<String, String>,
+    until: Instant,
+    session: Option<&SessionCheck>,
 ) -> Result<()> {
     let repository = crate::repository::location::ensure_repository(store, repo)?;
-    turn(store, repo, remote, repository, until, None, |turn| {
-        turn.check(|| {
-            exchange_with_seen(
-                store,
-                repo,
-                remote,
-                &turn.repository,
-                &turn.held,
-                seen,
-                until,
-            )
-        })
-    })
+    turn(
+        store,
+        repo,
+        remote,
+        repository,
+        Some(until),
+        session,
+        |turn| {
+            store.begin_git_check(repo)?;
+            turn.exchange_from(|| Ok(seen))
+        },
+    )
 }
 
 /// Push the records changed here onto this Machine's ref as last fetched,
@@ -498,7 +503,7 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
         |turn| {
             if turn.held.error.is_some() || turn.held.not_taken.is_some() {
                 return turn
-                    .check(|| turn.exchange())
+                    .exchange()
                     .or_else(|error| error.downcast::<NotTaken>().map(drop));
             }
             let result = (|| {
@@ -530,16 +535,34 @@ fn turn(
     remote: &str,
     repository: RepositoryId,
     until: Option<Instant>,
-    waiting: Option<&AtomicBool>,
+    session: Option<&SessionCheck>,
     carry: impl FnOnce(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
-    let _turn = super::plan_carriers::lock(store, "plan-git", &repository, until, waiting)?;
-    let held = store.select_scoped_carrier(
-        repo,
-        Carrier::Git,
-        remote,
-        super::plan_carriers::scope(repo),
-    )?;
+    let scope = super::plan_carriers::scope(repo);
+    let Some(_turn) = super::plan_carriers::lock(store, "plan-git", &repository, until, || {
+        let Some(check) = session else {
+            return Ok(false);
+        };
+        check.wait_for_turn(&repository);
+        // A full turn clears this stamp before fetching and sets it before
+        // pushing. A recent reading can serve launch while the lock is held.
+        let settled = store
+            .plan_carrier(repo, Carrier::Git)?
+            .filter(|held| held.peer == remote && held.scope == scope)
+            .and_then(|held| held.inbound_checked_at)
+            .is_some_and(|at| check.requested_at - at < UNOWNED_POLL_INTERVAL.as_millis() as i64);
+        if settled {
+            check.git_settled();
+        }
+        Ok(settled)
+    })?
+    else {
+        return Ok(());
+    };
+    if let Some(check) = session {
+        check.check_started();
+    }
+    let held = store.select_scoped_carrier(repo, Carrier::Git, remote, scope)?;
     carry(&GitTurn {
         store,
         repo,
@@ -547,6 +570,7 @@ fn turn(
         repository,
         held,
         until,
+        session,
     })
 }
 
@@ -557,103 +581,117 @@ struct GitTurn<'a> {
     repository: RepositoryId,
     held: PlanCarrier,
     until: Option<Instant>,
+    session: Option<&'a SessionCheck>,
 }
 
 impl GitTurn<'_> {
-    fn check(&self, read: impl FnOnce() -> Result<()>) -> Result<()> {
+    fn exchange(&self) -> Result<()> {
         self.store.begin_git_check(self.repo)?;
-        let result = read();
+        self.fetch_and_exchange()
+    }
+
+    fn fetch_and_exchange(&self) -> Result<()> {
+        self.exchange_from(|| fetch_seen(Path::new(self.repo), self.remote, self.until))
+    }
+
+    fn exchange_from(&self, fetch: impl FnOnce() -> Result<HashMap<String, String>>) -> Result<()> {
+        let incoming = (|| {
+            let seen = fetch()?;
+            let me = crate::store::machines::local_machine(self.store)?.id;
+            let gap = self.import_refs(me.as_str(), &seen)?;
+            let mine = seen.get(me.as_str()).cloned();
+            Ok::<_, anyhow::Error>((me, mine, gap))
+        })();
+        let failed = match &incoming {
+            Ok((_, _, gap)) => gap.as_ref().is_some_and(|error| !error.is::<NotTaken>()),
+            Err(_) => true,
+        };
+        self.store
+            .settle_git_check(self.repo, failed, unix_millis(SystemTime::now()))?;
+        if let Some(check) = self.session {
+            check.git_settled();
+        }
+
+        let result = incoming.and_then(|(me, mine, gap)| {
+            publish(
+                self.store,
+                Path::new(self.repo),
+                self.remote,
+                me.as_str(),
+                &self.repository,
+                &self.held,
+                mine.as_deref(),
+                self.until,
+            )?;
+            gap.map_or(Ok(()), Err)
+        });
+        let error = super::plan_carriers::carrier_error(&result);
+        self.store
+            .record_carrier_exchange(self.repo, Carrier::Git, error.as_deref())?;
         if result.is_ok() {
             BACKOFFS.clear(self.repo);
         }
-        let error = super::plan_carriers::carrier_error(&result);
-        self.store
-            .settle_git_check(self.repo, error.as_deref(), unix_millis(SystemTime::now()))?;
         result
     }
 
-    fn exchange(&self) -> Result<()> {
-        let seen = fetch_seen(Path::new(self.repo), self.remote, self.until)?;
-        exchange_with_seen(
-            self.store,
-            self.repo,
-            self.remote,
-            &self.repository,
-            &self.held,
-            &seen,
-            self.until,
-        )
-    }
-}
-
-fn exchange_with_seen(
-    store: &SqliteStore,
-    repo: &str,
-    remote: &str,
-    repository: &RepositoryId,
-    held: &PlanCarrier,
-    seen: &HashMap<String, String>,
-    until: Option<Instant>,
-) -> Result<()> {
-    let path = Path::new(repo);
-    let me = crate::store::machines::local_machine(store)?.id;
-    let mine = seen.get(me.as_str());
-
-    // A ref that cannot be read does not stop the others or this Machine's push.
-    let mut failed = None;
-    let mut not_taken = Vec::new();
-    let taken = store.plan_ref_tips(repo)?;
-    let names = crate::store::ownership::machine_names(store)?;
-    for (machine, tip) in seen {
-        if machine == me.as_str() || taken.get(machine) == Some(tip) {
-            continue;
-        }
-        let read = (|| {
-            let base = taken
-                .get(machine)
-                .filter(|base| commit_exists(path, base, until))
-                .or(mine);
-            let (records, theirs) = changed_records(path, base.map(String::as_str), tip, until)?;
-            let skipped =
-                store.apply_scoped_plan_records(repo, &records, None, &names, held.scope)?;
-            // A ref with anything not taken is read from the same place again.
-            if skipped.is_empty() {
-                store.record_plan_ref(repo, machine, tip)?;
+    /// Apply fetched refs, allowing publication after a missed or rejected ref.
+    fn import_refs(
+        &self,
+        me: &str,
+        seen: &HashMap<String, String>,
+    ) -> Result<Option<anyhow::Error>> {
+        let path = Path::new(self.repo);
+        let mine = seen.get(me);
+        let mut failed = None;
+        let mut not_taken = Vec::new();
+        let taken = self.store.plan_ref_tips(self.repo)?;
+        let names = crate::store::ownership::machine_names(self.store)?;
+        for (machine, tip) in seen {
+            if machine == me || taken.get(machine) == Some(tip) {
+                continue;
             }
-            Ok::<_, anyhow::Error>((theirs, skipped))
-        })();
-        match read {
-            Ok((theirs, skipped)) => {
-                not_taken.extend(skipped);
-                // A hub or a move that names the repository by that Machine's
-                // id finds this checkout. Tasks keep the id they were saved under.
-                if let Some(theirs) = theirs {
-                    if !store.locate_repository(repo, &theirs)? {
-                        tracing::warn!(%repo, %theirs, "another checkout here already answers to that repository id")
+            let read = (|| {
+                let base = taken
+                    .get(machine)
+                    .filter(|base| commit_exists(path, base, self.until))
+                    .or(mine);
+                let (records, theirs) =
+                    changed_records(path, base.map(String::as_str), tip, self.until)?;
+                let skipped = self.store.apply_scoped_plan_records(
+                    self.repo,
+                    &records,
+                    None,
+                    &names,
+                    self.held.scope,
+                )?;
+                // A ref with anything not taken is read from the same place again.
+                if skipped.is_empty() {
+                    self.store.record_plan_ref(self.repo, machine, tip)?;
+                }
+                Ok::<_, anyhow::Error>((theirs, skipped))
+            })();
+            match read {
+                Ok((theirs, skipped)) => {
+                    not_taken.extend(skipped);
+                    // A hub or a move recognizes the repository's peer ID.
+                    if let Some(theirs) = theirs {
+                        if !self.store.locate_repository(self.repo, &theirs)? {
+                            tracing::warn!(repo = self.repo, %theirs, "another checkout here already answers to that repository id");
+                        }
                     }
                 }
-            }
-            Err(error) => {
-                failed.get_or_insert(error.context(format!("read the plan ref of {machine}")));
+                Err(error) => {
+                    failed.get_or_insert(error.context(format!("read the plan ref of {machine}")));
+                }
             }
         }
+        self.store
+            .record_not_taken(self.repo, Carrier::Git, &not_taken)?;
+        if failed.is_none() {
+            self.store.plan_read(self.repo, Carrier::Git)?;
+        }
+        Ok(failed.or_else(|| NotTaken::of(&not_taken).map(Into::into)))
     }
-    store.record_not_taken(repo, Carrier::Git, &not_taken)?;
-    if failed.is_none() {
-        store.plan_read(repo, Carrier::Git)?;
-    }
-    publish(
-        store,
-        path,
-        remote,
-        me.as_str(),
-        repository,
-        held,
-        mine.map(String::as_str),
-        until,
-    )?;
-    failed.map_or(Ok(()), Err)?;
-    NotTaken::of(&not_taken).map_or(Ok(()), |not_taken| Err(not_taken.into()))
 }
 
 /// This Machine's own fetched plan ref tip, when `send` runs without `seen_refs`.
@@ -1741,6 +1779,32 @@ mod tests {
     }
 
     #[test]
+    fn a_successful_push_keeps_the_failure_to_read_a_peer_ref_visible() {
+        use loopflow_model::durable::MemoryOwner;
+
+        let (_root, origin, _laptop, mini) = machines();
+        mini.standalone_task("send this despite the broken peer ref");
+        let blob = git(origin.bare_path(), &["rev-parse", "main:README.md"]);
+        git(
+            origin.bare_path(),
+            &["update-ref", "refs/loopflow/plan/home_broken", blob.trim()],
+        );
+        let error = exchange(&mini.store, &mini.repo, None).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("read the plan ref of home_broken"),
+            "{error:#}"
+        );
+        assert_eq!(mini.unsent(), 0);
+        let context = mini
+            .store
+            .work_context(&mini.repo, &MemoryOwner::Repository, None)
+            .unwrap();
+        assert!(context.inbound_failed);
+    }
+
+    #[test]
     fn a_repository_with_no_remote_writes_no_ref() {
         let root = tempfile::tempdir().unwrap();
         let clone = root.path().join("alone");
@@ -1848,9 +1912,9 @@ mod tests {
         let mut attempts = 0usize;
 
         // First failure sets 2-minute backoff.
-        super::exchange_unowned_at(&repo.store, t0, &backoffs, |_| {
+        super::exchange_unowned_at(&repo.store, t0, &backoffs, |turn| {
             attempts += 1;
-            anyhow::bail!("offline")
+            turn.exchange_from(|| anyhow::bail!("offline"))
         })
         .unwrap();
         assert_eq!(attempts, 1);
@@ -1860,9 +1924,9 @@ mod tests {
             &repo.store,
             t0 + Duration::from_secs(119),
             &backoffs,
-            |_| {
+            |turn| {
                 attempts += 1;
-                anyhow::bail!("offline")
+                turn.exchange_from(|| anyhow::bail!("offline"))
             },
         )
         .unwrap();
@@ -1870,9 +1934,9 @@ mod tests {
 
         // 120 s later: retries and fails -> 4-minute backoff.
         let t1 = t0 + Duration::from_secs(120);
-        super::exchange_unowned_at(&repo.store, t1, &backoffs, |_| {
+        super::exchange_unowned_at(&repo.store, t1, &backoffs, |turn| {
             attempts += 1;
-            anyhow::bail!("offline")
+            turn.exchange_from(|| anyhow::bail!("offline"))
         })
         .unwrap();
         assert_eq!(attempts, 2);
@@ -1882,9 +1946,9 @@ mod tests {
             &repo.store,
             t1 + Duration::from_secs(239),
             &backoffs,
-            |_| {
+            |turn| {
                 attempts += 1;
-                anyhow::bail!("offline")
+                turn.exchange_from(|| anyhow::bail!("offline"))
             },
         )
         .unwrap();

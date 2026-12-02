@@ -703,13 +703,6 @@ exec git upload-pack "$@"
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let wait_for = |condition: &dyn Fn() -> bool, description: &str| {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !condition() {
-            assert!(Instant::now() < deadline, "waiting for {description}");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    };
     let fetches = gate.path().join("fetches");
     wait_for(&|| fetches.exists(), "Memory's fetch");
     let log = home.path().join("launch.log");
@@ -766,6 +759,136 @@ exec git upload-pack "$@"
     }
     assert_eq!(fs::read_to_string(fetches).unwrap(), "fetch\n");
     drop(server);
+}
+
+fn wait_for(condition: &dyn Fn() -> bool, description: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !condition() {
+        assert!(Instant::now() < deadline, "waiting for {description}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn first_session_context_includes_imported_memory_when_git_refuses_the_push() {
+    assert_memory_push_after_import(false);
+}
+
+#[test]
+fn first_session_context_starts_while_the_importing_turn_is_still_pushing() {
+    assert_memory_push_after_import(true);
+}
+
+fn assert_memory_push_after_import(hold_push: bool) {
+    const INCOMING: &str = "NOTE_FROM_THE_SENDER";
+    const LOCAL: &str = "NOTE_SAVED_ON_THE_FOLLOWER";
+    let origin = TestRepo::new();
+    let primary = tempfile::tempdir().unwrap();
+    succeed(
+        claude_command(primary.path())
+            .current_dir(origin.path())
+            .args(["memory", "add", "--repository", INCOMING]),
+    );
+    let home = tempfile::tempdir().unwrap();
+    let clone = home.path().join("clone");
+    succeed(
+        Command::new("git")
+            .args(["clone", "-q"])
+            .arg(origin.bare_path())
+            .arg(&clone),
+    );
+    let _server = loopflow_test_support::MachineServer::start(
+        env!("CARGO_BIN_EXE_lf"),
+        &home.path().join("machine"),
+    );
+    let follower = || {
+        let mut command = claude_command(home.path());
+        command.current_dir(&clone);
+        command
+    };
+    let git = || {
+        let mut command = Command::new("git");
+        command.current_dir(&clone);
+        command
+    };
+
+    // Leave a local note unsent without recording an incoming check.
+    succeed(
+        git()
+            .args(["config", "remote.origin.pushurl"])
+            .arg(home.path().join("offline.git")),
+    );
+    succeed(follower().args(["memory", "add", "--repository", LOCAL]));
+    succeed(git().args(["config", "--unset", "remote.origin.pushurl"]));
+
+    let hooks = origin.bare_path().join("hooks");
+    let hook = hooks.join("pre-receive");
+    fs::write(
+        &hook,
+        r#"#!/bin/sh
+gate=$(dirname "$0")
+touch "$gate/push-started"
+[ -f "$gate/hold-push" ] || exit 1
+while [ ! -f "$gate/release-push" ]; do
+    [ -d "$gate" ] || exit 1
+    sleep 0.02
+done
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let sync = hold_push.then(|| {
+        fs::write(hooks.join("hold-push"), "").unwrap();
+        let sync = follower()
+            .args(["memory", "sync"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        wait_for(&|| hooks.join("push-started").exists(), "the outgoing push");
+        sync
+    });
+
+    let context = start_memory_context(home.path(), &clone, &[]);
+    assert!(context.contains(INCOMING), "{context}");
+    assert!(context.contains(LOCAL), "{context}");
+    assert!(!context.contains("Local notes may be stale."), "{context}");
+    assert!(
+        !context.contains("a check for shared notes is still running"),
+        "{context}"
+    );
+
+    assert!(
+        hooks.join("push-started").exists(),
+        "the importing turn started publication"
+    );
+    if let Some(mut sync) = sync {
+        assert!(sync.try_wait().unwrap().is_none(), "the push is still held");
+        fs::write(hooks.join("release-push"), "").unwrap();
+        let output = sync.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    } else {
+        let output = follower().args(["memory", "sync"]).output().unwrap();
+        assert!(
+            !output.status.success()
+                && String::from_utf8_lossy(&output.stderr).contains("failed to push"),
+            "{output:?}"
+        );
+    }
+
+    let list = succeed(follower().args(["memory", "list", "--json"]));
+    let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+    let git = &list["plan"]["git"];
+    if hold_push {
+        assert_eq!(git["unsent"], 0, "{git}");
+        assert!(git["error"].is_null(), "{git}");
+    } else {
+        assert_eq!(git["unsent"], 2, "{git}");
+        assert!(
+            git["error"].as_str().unwrap().contains("failed to push"),
+            "{git}"
+        );
+    }
 }
 
 #[test]

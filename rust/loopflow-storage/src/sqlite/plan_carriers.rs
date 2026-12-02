@@ -327,7 +327,7 @@ impl SqliteStore {
             "INSERT INTO plan_carriers(repo,carrier,peer,sent_seq,scope) VALUES(?1,?2,?3,0,?4)
              ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,
                 sent_seq=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,
-                not_taken_reason=NULL,inbound_checked_at=NULL",
+                not_taken_reason=NULL,inbound_checked_at=NULL,inbound_failed=0",
             params![repo, carrier.as_str(), peer, scope.as_str()],
         )?;
         if carrier == Carrier::Git {
@@ -412,7 +412,14 @@ impl SqliteStore {
         carrier: Carrier,
         error: Option<&str>,
     ) -> StoreResult<()> {
-        self.record_exchange(repo, carrier, error, None)
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conn.execute(
+            "UPDATE plan_carriers SET error=?3,
+                failing_since=CASE WHEN ?3 IS NOT NULL THEN COALESCE(failing_since,?4) END
+             WHERE repo=?1 AND carrier=?2",
+            params![repo, carrier.as_str(), error, now_unix()],
+        )?;
+        Ok(())
     }
 
     /// Under the Git turn lock, invalidate the last check before reading the remote.
@@ -426,30 +433,13 @@ impl SqliteStore {
         Ok(())
     }
 
-    pub fn settle_git_check(&self, repo: &str, error: Option<&str>, at: i64) -> StoreResult<()> {
-        self.record_exchange(repo, Carrier::Git, error, Some(at))
-    }
-
-    fn record_exchange(
-        &self,
-        repo: &str,
-        carrier: Carrier,
-        error: Option<&str>,
-        inbound_checked_at: Option<i64>,
-    ) -> StoreResult<()> {
+    /// Record the incoming outcome before publishing anything from this turn.
+    pub fn settle_git_check(&self, repo: &str, failed: bool, at: i64) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE plan_carriers SET error=?3,
-                failing_since=CASE WHEN ?3 IS NOT NULL THEN COALESCE(failing_since,?4) END,
-                inbound_checked_at=COALESCE(?5,inbound_checked_at)
-             WHERE repo=?1 AND carrier=?2",
-            params![
-                repo,
-                carrier.as_str(),
-                error,
-                now_unix(),
-                inbound_checked_at
-            ],
+            "UPDATE plan_carriers SET inbound_checked_at=?2,inbound_failed=?3
+             WHERE repo=?1 AND carrier='git'",
+            params![repo, at, failed],
         )?;
         Ok(())
     }

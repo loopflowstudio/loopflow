@@ -170,30 +170,30 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
     store
         .select_carrier(repo_key, Carrier::Git, "origin")
         .unwrap();
-    store
-        .record_carrier_exchange(repo_key, Carrier::Git, Some("remote offline"))
-        .unwrap();
+    store.settle_git_check(repo_key, true, 1).unwrap();
     let connection = rusqlite::Connection::open(&db_path).unwrap();
     connection.execute(
         "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
          VALUES(?1,?2,'wave',?3,'WAITING_NOTE','peer',1,1)",
         rusqlite::params![loopflow_model::durable::MemoryId::new().as_str(), repo_key, loopflow_model::id::WaveId::new()],
     ).unwrap();
+    // Publishing can succeed even when Git could not read a peer's ref.
+    store
+        .record_carrier_exchange(repo_key, Carrier::Git, None)
+        .unwrap();
     let local = hook(&repo_path, home.path(), "compact");
     assert!(
         local.contains("Notes waiting for Work across this repository: 1."),
         "{local}"
     );
     assert!(
-        local.contains("the last plan exchange failed. Local notes may be stale."),
+        local.contains("the last incoming plan check failed. Local notes may be stale."),
         "{local}"
     );
     assert!(local.contains("LOCAL_SAVED_MEMORY"), "{local}");
     assert!(!local.contains("WAITING_NOTE"), "{local}");
 
-    store
-        .record_carrier_exchange(repo_key, Carrier::Git, None)
-        .unwrap();
+    store.settle_git_check(repo_key, false, 2).unwrap();
     store
         .record_not_taken(
             repo_key,
@@ -203,6 +203,9 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
                 reason: "Wave address is already in use".into(),
             }],
         )
+        .unwrap();
+    store
+        .record_carrier_exchange(repo_key, Carrier::Git, None)
         .unwrap();
     let partial = hook(&repo_path, home.path(), "start");
     assert!(

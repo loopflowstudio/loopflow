@@ -6,12 +6,13 @@
 //! after a command the Machine server answers. [`read`] asks the hub alone,
 //! for a read nobody asked for.
 use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Result};
+use tokio::sync::watch;
 
 use crate::context_block::LaunchExchangeNotice;
 use loopflow_model::durable::{RepositoryId, TaskId};
@@ -310,25 +311,18 @@ pub async fn before_session_launch(directory: &Path) -> Option<LaunchExchangeNot
     let check = SessionCheck {
         until,
         requested_at: super::plan_git::unix_millis(SystemTime::now()),
-        waiting: Arc::default(),
+        git: watch::channel(GitCheck::Checking).0,
     };
     let result = tokio::time::timeout_at(
         until.into(),
         read_plan(&repo, ReadPlan::Session(check.clone())),
     )
     .await
-    .unwrap_or_else(|_| {
-        Err(anyhow!(
-            "the plan exchange was still running after {} s",
-            WAIT.as_secs()
-        ))
-    });
-    let notice = if check.waiting.load(Ordering::Relaxed) {
+    .unwrap_or_else(|_| Err(anyhow!("the incoming plan check did not finish in time")));
+    let notice = if *check.git.borrow() == GitCheck::WaitingForTurn {
         Some(LaunchExchangeNotice::Pending)
-    } else if carrier_error(&result).is_some() {
-        Some(LaunchExchangeNotice::Failed)
     } else {
-        None
+        carrier_error(&result).map(|_| LaunchExchangeNotice::Failed)
     };
     went_on(&repo, result);
     notice
@@ -338,7 +332,45 @@ pub async fn before_session_launch(directory: &Path) -> Option<LaunchExchangeNot
 pub(super) struct SessionCheck {
     until: Instant,
     pub(super) requested_at: i64,
-    pub(super) waiting: Arc<AtomicBool>,
+    git: watch::Sender<GitCheck>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GitCheck {
+    Checking,
+    WaitingForTurn,
+    Settled,
+}
+
+impl SessionCheck {
+    pub(super) fn wait_for_turn(&self, repository: &RepositoryId) {
+        if *self.git.borrow() != GitCheck::WaitingForTurn {
+            self.git.send_replace(GitCheck::WaitingForTurn);
+            tracing::debug!(%repository, "waiting for the current plan check");
+        }
+    }
+
+    pub(super) fn check_started(&self) {
+        self.git.send_replace(GitCheck::Checking);
+    }
+
+    pub(super) fn git_settled(&self) {
+        self.git.send_replace(GitCheck::Settled);
+    }
+
+    async fn wait_for_git(&self, git: impl Future<Output = Result<()>>) -> Result<()> {
+        let mut status = self.git.subscribe();
+        tokio::select! {
+            _ = status.wait_for(|status| *status == GitCheck::Settled) => Ok(()),
+            result = git => {
+                if *self.git.borrow() == GitCheck::Settled {
+                    Ok(())
+                } else {
+                    result
+                }
+            }
+        }
+    }
 }
 
 /// Let a served Memory list answer from the store while its exchange runs.
@@ -360,6 +392,13 @@ enum ReadPlan {
 }
 
 impl ReadPlan {
+    fn session(&self) -> Option<&SessionCheck> {
+        match self {
+            Self::Session(check) => Some(check),
+            _ => None,
+        }
+    }
+
     fn deadline(&self) -> Instant {
         match self {
             Self::Session(check) => check.until,
@@ -372,7 +411,8 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
     let path = crate::store::default_db_path();
     if !path.exists() {
         let repo = repo.to_owned();
-        return crate::journal::request::spawn_blocking(move || {
+        let check = reading.session().cloned();
+        let git = crate::journal::request::spawn_blocking(move || {
             let Some(remote) = super::plan_git::remote(Path::new(&repo)) else {
                 return Ok(());
             };
@@ -384,9 +424,20 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
             // Ordinary reads give the import a fresh budget after schema setup.
             // Session launch shares one deadline across fetch and import.
             let store = crate::store::open_sqlite(&path)?;
-            super::plan_git::exchange_seen(&store, &repo, &remote, &seen, Some(reading.deadline()))
-        })
-        .await?;
+            super::plan_git::exchange_seen(
+                &store,
+                &repo,
+                &remote,
+                seen,
+                reading.deadline(),
+                reading.session(),
+            )
+        });
+        let git = async { git.await? };
+        return match check {
+            Some(check) => check.wait_for_git(git).await,
+            None => git.await,
+        };
     }
     let (store, active) = {
         let repo = repo.to_owned();
@@ -401,13 +452,21 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
     if !active || matches!(reading, ReadPlan::Session(_)) {
         let until = reading.deadline();
         let store = crate::store::Store { sqlite: store };
-        let git = on_thread(&store, repo, move |sqlite, repo| {
-            let session = match &reading {
-                ReadPlan::Session(check) => Some((check, active)),
-                _ => None,
-            };
-            super::plan_git::poll_unowned(sqlite, repo, until, session)
-        });
+        let check = reading.session().cloned();
+        let git = async {
+            let git = on_thread(&store, repo, move |sqlite, repo| {
+                super::plan_git::poll_unowned(
+                    sqlite,
+                    repo,
+                    until,
+                    reading.session().map(|check| (check, active)),
+                )
+            });
+            match check {
+                Some(check) => check.wait_for_git(git).await,
+                None => git.await,
+            }
+        };
         let hub = async {
             if !active {
                 poll(&store, repo, Poll::UnownedHub, until).await?;
@@ -671,8 +730,8 @@ pub(super) fn lock(
     carrier: &str,
     repository: &RepositoryId,
     until: Option<Instant>,
-    waiting: Option<&AtomicBool>,
-) -> Result<std::fs::File> {
+    mut already_checked: impl FnMut() -> Result<bool>,
+) -> Result<Option<std::fs::File>> {
     let path = store
         .home_dir()?
         .join("locks")
@@ -687,24 +746,17 @@ pub(super) fn lock(
         .open(&path)?;
     let Some(until) = until else {
         fs2::FileExt::lock_exclusive(&file)?;
-        return Ok(file);
+        return Ok(Some(file));
     };
     loop {
         match fs2::FileExt::try_lock_exclusive(&file) {
-            Ok(()) => {
-                if let Some(waiting) = waiting {
-                    waiting.store(false, Ordering::Relaxed);
-                }
-                return Ok(file);
-            }
+            Ok(()) => return Ok(Some(file)),
             Err(error) if error.kind() != std::io::ErrorKind::WouldBlock => {
                 return Err(error.into())
             }
             Err(_) => {
-                if let Some(waiting) = waiting {
-                    if !waiting.swap(true, Ordering::Relaxed) {
-                        tracing::debug!(%repository, "waiting for the current plan check");
-                    }
+                if already_checked()? {
+                    return Ok(None);
                 }
                 let left = until.saturating_duration_since(Instant::now());
                 if left.is_zero() {

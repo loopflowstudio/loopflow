@@ -468,6 +468,10 @@ They drain automatically from the Machine server once the hub answers again.
   repository ID, `lf repo tracker` shows the error on the hub line with the
   `lf config repo --bind <id>` command to run in the hub's clone, and only that
   repository backs off.
+- **Tracker settings differ between clones:** after connecting Linear or Asana,
+  pull the shared `.lf/config.yaml` into each clone before creating Tasks there.
+  If the hub says the tracker owns a record, pull that configuration and run
+  `lf task sync <id>` to queue and send the local Task to the tracker.
 - **Wave name collision:** `lf wave create` saves locally without reading the
   hub first. If two Machines created a Wave with the same name before syncing,
   each Machine skips the other’s colliding Wave and dependent records.

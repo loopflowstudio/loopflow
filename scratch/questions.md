@@ -18,3 +18,5 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 12. **An omitted Task selector exchanges the repository plan.** `lf task sync` works from a bound checkout without a Task. With a selector, it keeps the existing Task receipt and tracker behavior. Lost-field answer flags still require a Task.
 
 13. The hub carries the existing status fields directly. The Rust and Swift wrappers for sharing those fields with Git were internal to this design. The JSON layout stays the same.
+
+14. If the hub and a spoke check out different tracker settings during a cutover, pull the shared configuration and use the existing `lf task sync <id>` to queue and send the local Task to the tracker.

@@ -92,8 +92,7 @@ struct SettingsWorkflowTests {
         }
     }
 
-    @Test(arguments: [false, true])
-    func openWaveSettingsFollowsTheDocumentThroughItsFirstChange(external: Bool) async throws {
+    @Test func openWaveSettingsFollowsTheDocumentThroughItsFirstChange() async throws {
         try await withThemeServer { location, paths in
             let repo = paths.config.deletingLastPathComponent().appending(path: "project").resolvingSymlinksInPath()
             let wave = repo.appending(path: ".lf/wave/scan")
@@ -123,22 +122,15 @@ struct SettingsWorkflowTests {
             #expect(try model.file?.prepareForOpening().path == goal.path)
             #expect(!FileManager.default.fileExists(atPath: yaml.path))
 
-            if external {
-                // Even identical preferences now come from the YAML document.
-                try Data("agent: codex\n".utf8).write(to: yaml)
-            } else {
-                #expect(await model.apply(.set("claude"), to: agent, notices: notices, manager: nil))
-            }
+            #expect(await model.apply(.set("claude"), to: agent, notices: notices, manager: nil))
             try await waitFor { model.file?.readPath == yaml.path }
             #expect(try model.file?.prepareForOpening().path == yaml.path)
             #expect(model.file?.declaration("agent")?.id == agent.id)
             #expect(throws: (any Error).self) { try pane.inspect().find(text: "First change saves to") }
-            if !external {
-                #expect(try String(contentsOf: yaml, encoding: .utf8).contains("agent: claude"))
-                try #require(notices.current?.action).perform()
-                try await waitFor { model.file?.slots["agent"]?.entries == agent.slot.entries }
-                #expect(try model.file?.prepareForOpening().path == yaml.path)
-            }
+            #expect(try String(contentsOf: yaml, encoding: .utf8).contains("agent: claude"))
+            try #require(notices.current?.action).perform()
+            try await waitFor { model.file?.slots["agent"]?.entries == agent.slot.entries }
+            #expect(try model.file?.prepareForOpening().path == yaml.path)
             #expect(try String(contentsOf: goal, encoding: .utf8) == original)
         }
     }

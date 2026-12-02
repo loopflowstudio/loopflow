@@ -100,8 +100,8 @@ restoration from the saved Session, then requires fresh scratch context, a steer
 saved between turns delivered at the next prompt, two retained completed turns,
 provider cleanup, and preserved user settings.
 Add `--context-repo /path/to/loopflow-checkout` to run the built-in `demo` with
-copied agent instructions, scratch and Infrastructure Wave context. Wave context
-is supplied as scratch in the isolated store, without a tracker binding.
+copied agent instructions and scratch. The Runtime Wave goal is copied into
+scratch in the isolated checkout.
 Add `--cmux-wrapper /path/to/cmux-codex-wrapper` to exercise the cmux entry
 script with an isolated home, a nonexistent socket and computer-use attachment
 disabled. It cannot report into existing panes.

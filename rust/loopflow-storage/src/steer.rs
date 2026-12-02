@@ -26,9 +26,9 @@ pub enum NativeBoundary<'a> {
     Turn,
 }
 
-/// The endpoints recorded for an idle conversation.
+/// The endpoints a conversation recorded.
 #[derive(Debug)]
-pub struct IdleEndpoints {
+pub struct Endpoints {
     pub endpoint: Option<std::path::PathBuf>,
     pub inbox: Option<std::path::PathBuf>,
     pub socket: Option<std::path::PathBuf>,
@@ -36,12 +36,12 @@ pub struct IdleEndpoints {
 }
 
 #[derive(Debug)]
-pub struct IdleCandidate {
+pub struct ConversationCandidate {
     pub adapter: SteerAdapter,
     pub thread: Option<String>,
     pub cwd: std::path::PathBuf,
     pub provider: Option<String>,
-    pub endpoints: IdleEndpoints,
+    pub endpoints: Endpoints,
     pub identity: Option<(u32, i64)>,
 }
 

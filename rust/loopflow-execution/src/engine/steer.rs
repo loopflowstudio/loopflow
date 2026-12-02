@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::ops::recovery::start_failure_reason;
-use crate::steer::{self, IdleReach};
+use crate::steer::{self, Reach};
 use crate::transport::registry::{CycleReadiness, Registry};
 use loopflow_model::durable::MachineRef;
 use loopflow_model::id::{LfSessionId, SteerId};
@@ -264,7 +264,7 @@ impl SteerDeliveryContext<'_> {
         let Self::Server(terminals) = self else {
             return Delivery::ServerOffline;
         };
-        if let IdleReach::Terminal(terminal) = &idle.reach {
+        if let Reach::Terminal(terminal) = &idle.reach {
             let readiness =
                 terminals.and_then(|registry| registry.cycle_readiness(terminal, idle.pid).ok());
             return match readiness {

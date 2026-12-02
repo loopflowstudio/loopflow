@@ -9,7 +9,7 @@ use super::sessions::SESSION_GRAPH;
 use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
-    IdleCandidate, IdleEndpoints, Inbox, NativeBoundary, SessionSteerPage, SessionSteerStatus,
+    ConversationCandidate, Endpoints, Inbox, NativeBoundary, SessionSteerPage, SessionSteerStatus,
     Steer, SteerAdapter, SteerRecipient, SteerRecipients, SteerTask, SteerWake,
 };
 use crate::{StoreError, StoreResult};
@@ -298,7 +298,21 @@ impl SqliteStore {
     pub fn idle_conversation_candidates(
         &self,
         session: Option<&str>,
-    ) -> StoreResult<Vec<IdleCandidate>> {
+    ) -> StoreResult<Vec<ConversationCandidate>> {
+        self.conversation_candidates(session, IDLE_ACTIVITY)
+    }
+
+    /// Every open interactive conversation, busy or idle, restricted to
+    /// unfinished agents.
+    pub fn open_conversation_candidates(&self) -> StoreResult<Vec<ConversationCandidate>> {
+        self.conversation_candidates(None, "1")
+    }
+
+    fn conversation_candidates(
+        &self,
+        session: Option<&str>,
+        activity: &str,
+    ) -> StoreResult<Vec<ConversationCandidate>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let (index, filter) = match session {
             Some(_) => ("", "AND s.id=?1"),
@@ -313,7 +327,7 @@ impl SqliteStore {
              JOIN session_activity act ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id
              LEFT JOIN held_terminals t ON t.id=s.held_terminal_id AND t.ended_at IS NULL
              WHERE s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL
-               AND {IDLE_ACTIVITY} AND s.interactive=1
+               AND {activity} AND s.interactive=1
                AND (s.provider_thread IS NOT NULL OR t.id IS NOT NULL
                     OR (s.provider='agy' AND s.agent_socket IS NOT NULL))
                {filter}",
@@ -323,7 +337,7 @@ impl SqliteStore {
                 row.get::<_, Option<String>>(column)
                     .map(|path| path.map(Into::into))
             };
-            Ok(IdleCandidate {
+            Ok(ConversationCandidate {
                 adapter: SteerAdapter {
                     session: row.get(0)?,
                     agent_process_id: row.get(1)?,
@@ -332,7 +346,7 @@ impl SqliteStore {
                 thread: row.get(3)?,
                 cwd: row.get::<_, String>(4)?.into(),
                 provider: row.get(5)?,
-                endpoints: IdleEndpoints {
+                endpoints: Endpoints {
                     endpoint: path(6)?,
                     inbox: path(7)?,
                     socket: path(8)?,

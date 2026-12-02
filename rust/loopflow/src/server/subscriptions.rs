@@ -683,6 +683,12 @@ impl Producer {
             ..
         } = self;
         let ends = query.clone();
+        let plan = match &query {
+            Read::MemoryList { directory, .. } if self.key.peer.is_none() => {
+                Some(directory.clone())
+            }
+            _ => None,
+        };
         #[cfg(test)]
         let mut pause = super::service::subscription_measurement::take_pause(_id, "setup");
         let notify = wake.clone();
@@ -696,6 +702,9 @@ impl Producer {
             #[cfg(test)]
             if let Some(pause) = &mut pause {
                 pause.wait();
+            }
+            if let Some(directory) = plan {
+                loopflow_execution::ops::plan_carriers::after_command(directory, false);
             }
             let (subscription, work) = loopflow_storage::instrumentation::capture(|| {
                 loopflow_execution::journal::request::isolate(|| {

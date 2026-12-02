@@ -155,6 +155,12 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   Auto badge on its tile.
   Every pane zooms and hides on hover; the header's `Show…` menu restores
   hidden parts.
+- **Memory:** Open **Memory** in a repository window's toolbar or the Portfolio's
+  Wave detail. The panel follows the selected repository, Wave, or Task. Search
+  local and inherited [work memory](work.md#memory) by text, and use a
+  note's **Actions** menu to edit it, promote it to its owner's parent, or retire
+  it. The panel shows pending sync, and the composer shows where the note
+  travels.
 - **⌘K:** jump to any Wave, Task, Session, or Graph.
 - **⌘,:** [Settings](#settings) for appearance, shortcuts, phone access,
   Machines, and scoped configuration files.
@@ -586,6 +592,7 @@ closes):
 lf wave show --all --subscribe --json
 lf task list --subscribe --json
 lf task status LOO-12 --subscribe --json
+lf memory list --subscribe --json
 lf session list --subscribe --json
 lf session history --since 7d --subscribe --json
 lf repo tracker --subscribe --json

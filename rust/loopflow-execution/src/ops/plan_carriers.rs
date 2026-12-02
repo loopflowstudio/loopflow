@@ -164,7 +164,7 @@ where
     let git = git.filter(|_| {
         !git_held
             .as_ref()
-            .is_some_and(|held| plan_git::incoming_is_backed_off(held, now_ts))
+            .is_some_and(|held| backoff::incoming(held, now_ts))
     });
     if hub.is_none() && git.is_none() {
         return Ok(None);
@@ -541,11 +541,8 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
             else {
                 return Ok(());
             };
-            let seen = plan_git::fetch_seen(
-                Path::new(&repo),
-                &destination.remote,
-                Some(reading.deadline()),
-            )?;
+            let seen =
+                plan_git::fetch_seen(Path::new(&repo), &destination, Some(reading.deadline()))?;
             if seen.is_empty() {
                 return Ok(());
             }
@@ -719,7 +716,7 @@ where
     let git_destination = git_destination.filter(|_| {
         !git_row
             .as_ref()
-            .is_some_and(|row| plan_git::incoming_is_backed_off(row, now))
+            .is_some_and(|row| backoff::incoming(row, now))
     });
     let (has_git, has_hub) = (git_destination.is_some(), hub_destination.is_some());
     if !has_git && !has_hub {

@@ -405,15 +405,15 @@ travel: checkouts, Sessions, Graphs and processes stay on the Machine that ran
 them. Claims follow your Git `user.email`.
 
 Every command saves on this Machine first, so nothing waits on the network.
-Each Machine pushes its plan to a ref of its own on the remote
+Each Machine pushes its plan to a ref of its own on `origin`
 (`refs/loopflow/plan/<machine id>`) as part of the save, for five seconds at
 most. Its server fetches the others’ refs about every 30 seconds while it owns
 open Tasks in the repository, and once a minute while the repository has open
 Tasks or Waves here. A running Graph step
 keeps checking its repository if the server exits. `lf task sync <issue>` does
 both now. The refs stay out of
-`git branch`, `git status` and a plain clone. A repository with no remote reads
-`Plan: this Machine.` and sends nothing.
+`git branch`, `git status` and a plain clone. A repository without `origin`
+or a hub reads `Plan: this Machine.` and sends nothing.
 
 When two Machines change the same field, the later change wins on every
 Machine. Nothing is marked lost and nothing asks you to choose; the earlier
@@ -490,7 +490,7 @@ too. A hub running a different `lf` says which side to update and how
 (`ssh -- 'mini' 'lf install'`). `lf machine hub --clear` stops using it and
 loses nothing; `lf machine list` marks the hub.
 
-A repository with no remote can still use a hub. With no ref to tell its
+A repository without `origin` can still use a hub. With no ref to tell its
 clones they are the same repository, say so once: `lf config repo` prints the
 repository id on the first Machine and `lf config repo --bind <id>` sets it in
 each other clone, the hub's included. The first plan read after binding pulls
@@ -825,9 +825,12 @@ immediately in sibling worktrees on the same Machine with no commit and no
 network.
 
 Across Machines, memory travels over `refs/loopflow/plan/<machine id>` on
-`origin` and any configured [hub](#seconds-not-a-minute-a-hub)—on **both**
-trackerless and Linear/Asana-connected repositories—without touching `main`,
-your working tree, or your tracker. On a Linear- or Asana-connected repository,
+`origin` and any configured [hub](#seconds-not-a-minute-a-hub) in both
+trackerless and Linear/Asana-connected repositories. Sharing leaves `main`,
+your working tree, and your tracker alone. Git reads and writes plan refs
+using `origin`'s fetch URL, even when code has a separate push URL.
+Removing `origin` pauses Git sharing while local saves and hub sharing continue.
+On a Linear- or Asana-connected repository,
 the plan ref carries memory entries, Wave registrations and Task issue links.
 The tracker carries Projects, Tasks and comments. The Machine that creates a
 Wave publishes its ID and address, and the follower uses that same ID.
@@ -859,23 +862,23 @@ Renaming the Wave keeps its memory attached.
   screens leaves queued Git changes on their retry schedule.
   Check `lf memory list` for unsent records and carrier errors. An unsent count
   of zero means the carrier took all local changes for transport. A follower
-  applies them on its own exchange. A new remote, including a new URL under
-  the same name, gets the plan on the next eligible background check and
-  reports `checking` until it answers.
-  Removing a remote clears its notices from Memory and the context delivered to Sessions. After a failed Git exchange, the next
-  save fetches and applies peer notes as well as pushing local changes.
+  applies them on its own exchange. A new fetch URL for `origin` gets the
+  plan on the next eligible background check and reports `checking` until it
+  answers. Removing `origin` clears its notices from Memory and Session
+  context. After a failed Git exchange, the next save fetches and applies
+  peer notes as well as pushing local changes.
   Memory and `lf memory sync` report publication failures. Incoming checks
   continue while a rejected publication waits to retry. The CLI and server
-  share the Git retry schedule, including after a restart. Memory and provider
-  hooks show when an incoming check failed, has yet to finish, or left records
-  waiting to be applied. List, search and show include these notices in
+  share the Git retry and hub publication schedules, including after a restart.
+  Memory and provider hooks show when an incoming check failed, has yet to
+  finish, or left records waiting to be applied. List, search and show include these notices in
   `incoming_notices` with `--json`, including an empty search or missing entry.
 - **Entries arriving before their Work:** if another Machine writes memory for a
   Wave or Task your local store does not have yet, the entry stays stored and
   the Memory panel, `lf memory list`, and provider hooks report how many
   notes in the repository are waiting for their Work. Once that Wave or Task
   arrives, the entry surfaces under it automatically.
-- **Where entries go:** memory travels through the repository's Git remote and
+- **Where entries go:** memory travels through the repository's `origin` and
   configured hub and enters descendant agents' prompts. Earlier revisions can
   remain in Git ref history and on peer Machines; retiring an entry stops future
   inclusion without erasing history. Never write secrets into memory.

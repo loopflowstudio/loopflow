@@ -293,7 +293,7 @@ pub(crate) fn plan_carriers(
             .as_ref()
             .map(|git| {
                 Ok::<_, anyhow::Error>(GitCarrier {
-                    remote: git.remote.clone(),
+                    remote: git.remote.to_owned(),
                     standing: standing(reading.git.as_ref())?,
                 })
             })

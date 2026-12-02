@@ -1,85 +1,30 @@
-use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
-use loopflow_storage::sqlite::plan_carriers::CarrierDestination;
+use loopflow_storage::sqlite::plan_carriers::PlanCarrier;
 
 /// The retry wait after a carrier operation fails doubles from two minutes to an hour.
 const BACKOFF_BASE: Duration = Duration::from_secs(120);
 const BACKOFF_MAX: Duration = Duration::from_secs(60 * 60);
 
-#[derive(Debug)]
-struct RepoBackoff {
-    destination: CarrierDestination,
-    failures: u32,
-    next_attempt: SystemTime,
-}
-
-pub(in crate::ops) fn delay(failures: u32) -> Duration {
+fn delay(failures: u32) -> Duration {
     let shift = failures.saturating_sub(1).min(16);
     BACKOFF_BASE.saturating_mul(1 << shift).min(BACKOFF_MAX)
 }
 
-#[derive(Default)]
-pub(in crate::ops) struct Backoff(Mutex<HashMap<String, RepoBackoff>>);
+fn waiting(attempted_at: Option<i64>, failures: u32, now: i64) -> bool {
+    failures > 0 && attempted_at.is_some_and(|at| now < at + delay(failures).as_secs() as i64)
+}
 
-impl Backoff {
-    pub(in crate::ops) fn waiting(
-        &self,
-        repo: &str,
-        destination: &CarrierDestination,
-        now: SystemTime,
-        failed: bool,
-    ) -> bool {
-        let mut retries = self.0.lock().expect("plan carrier backoff lock");
-        let Some(state) = retries
-            .get(repo)
-            .filter(|state| state.destination == *destination)
-        else {
-            return false;
-        };
-        if !failed {
-            retries.remove(repo);
-            return false;
-        }
-        now < state.next_attempt
-    }
+pub(in crate::ops) fn incoming(held: &PlanCarrier, now: i64) -> bool {
+    waiting(held.inbound_attempted_at, held.inbound_failures, now)
+}
 
-    pub(in crate::ops) fn record(
-        &self,
-        repo: &str,
-        destination: &CarrierDestination,
-        now: SystemTime,
-        error: Option<&str>,
-    ) {
-        let mut retries = self.0.lock().expect("plan carrier backoff lock");
-        let Some(error) = error else {
-            if retries
-                .get(repo)
-                .is_some_and(|state| state.destination == *destination)
-            {
-                retries.remove(repo);
-            }
-            return;
-        };
-        let failures = retries
-            .get(repo)
-            .filter(|state| state.destination == *destination)
-            .map_or(1, |state| state.failures.saturating_add(1));
-        let wait = delay(failures);
-        retries.insert(
-            repo.to_owned(),
-            RepoBackoff {
-                destination: destination.clone(),
-                failures,
-                next_attempt: now + wait,
-            },
-        );
-        tracing::debug!(
-            %repo, carrier = ?destination.carrier, failures, retry_in_secs = wait.as_secs(),
-            %error, "plan retry scheduled"
-        );
-    }
+pub(in crate::ops) fn publication(held: &PlanCarrier, now: i64) -> bool {
+    waiting(
+        held.publication_attempted_at,
+        held.publication_failures,
+        now,
+    )
 }
 
 #[cfg(test)]

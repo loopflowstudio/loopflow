@@ -432,65 +432,130 @@ fn each_harness_reports_the_context_block_it_emits() {
         assert!(text.contains("The selected plan"), "{kind:?}");
     }
 }
+fn git(repo: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .current_dir(repo)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn plan_refs(bare: &Path) -> String {
+    git(bare, &["for-each-ref", "refs/loopflow/plan/"])
+}
+
+fn memory_json(repo: &Path, home: &Path, args: &[&str]) -> Value {
+    let output = lf_in(repo, home)
+        .arg("memory")
+        .args(args)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{args:?}: {output:?}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
 #[test]
-fn changing_the_git_remote_checks_and_sends_the_plan_inside_the_minute() {
-    let original = TestRepo::new();
-    let replacement = TestRepo::new();
-    let same_name_replacement = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    let repo = original.path();
-    let git = |directory: &Path, args: &[&str]| {
-        let output = Command::new("git")
-            .current_dir(directory)
-            .args(args)
+fn memory_shares_with_the_fetch_endpoint_even_with_a_push_url_and_rewrite() {
+    for split in [true, false] {
+        let origin = TestRepo::new();
+        let mirror = TestRepo::new();
+        let home = tempfile::tempdir().unwrap();
+        let follower_home = tempfile::tempdir().unwrap();
+        let follower = follower_home.path().join("clone");
+        let fetch_url = origin.bare_path().to_str().unwrap();
+        let mirror_url = mirror.bare_path().to_str().unwrap();
+        git(
+            origin.path(),
+            &["clone", "-q", fetch_url, follower.to_str().unwrap()],
+        );
+        git(
+            origin.path(),
+            &[
+                "config",
+                &format!("url.{fetch_url}.insteadOf"),
+                "plan:local",
+            ],
+        );
+        git(
+            origin.path(),
+            &["remote", "set-url", "origin", "plan:local"],
+        );
+        if split {
+            git(
+                origin.path(),
+                &["remote", "set-url", "--push", "origin", mirror_url],
+            );
+        }
+        // Passing the resolved fetch URL literally to Git would rewrite it again.
+        for rewrite in ["insteadOf", "pushInsteadOf"] {
+            git(
+                origin.path(),
+                &["config", &format!("url.{mirror_url}.{rewrite}"), fetch_url],
+            );
+        }
+        let saved = memory_json(origin.path(), home.path(), &["add", "Shared memory"]);
+        let sync = lf_in(origin.path(), home.path())
+            .args(["memory", "sync"])
             .output()
             .unwrap();
-        assert!(output.status.success(), "{args:?}: {output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let read = |args: &[&str]| {
-        let output = lf_in(repo, home.path()).args(args).output().unwrap();
-        assert!(output.status.success(), "{args:?}: {output:?}");
-        serde_json::from_slice::<Value>(&output.stdout).unwrap()
-    };
-    let refs = |bare: &Path| git(bare, &["for-each-ref", "refs/loopflow/plan/"]);
-    read(&["memory", "add", "Locally saved note", "--json"]);
-    let list = || read(&["memory", "list", "--json"]);
-    assert_eq!(list()["plan"]["git"]["unsent"], 0);
-    assert_eq!(refs(original.bare_path()).lines().count(), 1);
+        assert!(sync.status.success(), "{sync:?}");
+        assert_eq!(plan_refs(origin.bare_path()).lines().count(), 1);
+        assert!(plan_refs(mirror.bare_path()).is_empty());
+        let received = memory_json(
+            &follower,
+            follower_home.path(),
+            &["show", saved["id"].as_str().unwrap()],
+        );
+        assert_eq!(received["id"], saved["id"], "{received}");
+    }
+}
 
-    // A different remote name gets its own check while origin's check is fresh.
-    git(repo, &["remote", "remove", "origin"]);
+#[test]
+fn removing_origin_pauses_sharing_and_restoring_it_at_a_new_url_sends_retirements() {
+    let original = TestRepo::new();
+    let mirror = TestRepo::new();
+    let replacement = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let follower_home = tempfile::tempdir().unwrap();
+    let repo = original.path();
+    let read = |args: &[&str]| memory_json(repo, home.path(), args);
+    let saved = read(&["add", "Locally saved note"]);
+    let id = saved["id"].as_str().unwrap();
+    let list = || read(&["list"]);
+    assert_eq!(list()["plan"]["git"]["unsent"], 0);
+    assert_eq!(plan_refs(original.bare_path()).lines().count(), 1);
+
     git(
         repo,
         &[
             "remote",
             "add",
-            "replacement",
-            replacement.bare_path().to_str().unwrap(),
+            "code-only",
+            mirror.bare_path().to_str().unwrap(),
         ],
     );
-    assert!(refs(replacement.bare_path()).is_empty());
-    let changed = list();
-    assert_eq!(changed["plan"]["git"]["remote"], "replacement");
-    assert_eq!(changed["plan"]["git"]["unsent"], 0, "{changed}");
-    assert_eq!(refs(replacement.bare_path()).lines().count(), 1);
+    git(repo, &["remote", "remove", "origin"]);
+    assert!(list()["plan"]["git"].is_null());
+    assert_eq!(read(&["show", id])["id"], id);
+    read(&["retire", id]);
+    assert!(plan_refs(mirror.bare_path()).is_empty());
 
-    // Changing only the URL is also a destination change.
-    git(
-        repo,
-        &[
-            "remote",
-            "set-url",
-            "replacement",
-            same_name_replacement.bare_path().to_str().unwrap(),
-        ],
-    );
-    assert!(refs(same_name_replacement.bare_path()).is_empty());
+    // The new URL gets a check within the old URL's minute window.
+    let new_url = replacement.bare_path().to_str().unwrap();
+    git(repo, &["remote", "add", "origin", new_url]);
+    assert!(plan_refs(replacement.bare_path()).is_empty());
     let changed = list();
-    assert_eq!(changed["plan"]["git"]["remote"], "replacement");
+    assert_eq!(changed["plan"]["git"]["remote"], "origin");
     assert_eq!(changed["plan"]["git"]["unsent"], 0, "{changed}");
-    assert_eq!(refs(same_name_replacement.bare_path()).lines().count(), 1);
+    assert_eq!(plan_refs(replacement.bare_path()).lines().count(), 1);
+    let follower = follower_home.path().join("clone");
+    git(repo, &["clone", "-q", new_url, follower.to_str().unwrap()]);
+    let received = memory_json(&follower, follower_home.path(), &["show", id]);
+    assert_eq!(received["id"], id, "{received}");
+    assert!(!received["retired_at"].is_null(), "{received}");
 }
 
 #[test]

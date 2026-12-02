@@ -233,7 +233,7 @@ loses to it ([ownership](machines.md)). The losing Machine stops its run and
 keeps the work. `lf task claim` and `lf task run` on an
 unowned Task exchange first, briefly, and go ahead if that fails.
 
-**Git.** `refs/loopflow/plan/<machine id>` on the repository's remote holds that
+**Git.** `refs/loopflow/plan/<machine id>` on the repository's `origin` holds that
 Machine's whole plan, whoever wrote each field: one canonical-JSON file per
 record (`tasks/<2 hex>/<id>.json`, `waves/<id>.json`, `projects/<id>.json`,
 `comments/<2 hex>/<id>.json`) and `repository`, the repository id. Only the
@@ -257,7 +257,8 @@ An explicit exchange reports that gap (`3 not taken: wave design from mini
 clone keeps its own repository id and records the id every fetched ref names
 as a locator of its checkout (`locate_repository`), so a hub or a move that
 names the repository by another Machine's id finds it and no saved Task
-changes repository. A repository with no remote writes no ref. A gone Machine's ref can be deleted once any Machine has fetched it.
+changes repository. Without `origin`, Git sharing pauses. A gone Machine's ref
+can be deleted once any Machine has fetched it.
 
 **Hub.** A Machine whose `hub:` setting names another reads
 `plan.changes { repository, since }` page by page, then sends the records
@@ -295,11 +296,13 @@ five seconds for the lock and transport. A Memory read can run the same bounded
 poll even when the periodic selector skips its checkout. With an existing store,
 CLI and served reads share each carrier's `inbound_attempted_at` in
 `plan_carriers`. The current peer and carried scope select that row for
-scheduling and status. Git stores independent incoming and publication retry
-windows on that row. The latest attempt time and consecutive failure count
-give a delay that doubles from two minutes to one hour. Saves and explicit
+scheduling and status. Git stores its incoming and publication retry windows
+on that row, and the hub stores its publication retry window there. The latest
+attempt time and consecutive failure count give a delay that doubles from two
+minutes to one hour. Saves and explicit
 sync can try immediately and record their outcome on the same row.
-Git fingerprints its selected remote name and effective fetch and push URLs.
+Git uses `origin`'s effective fetch URL in both directions, regardless of
+push URLs and push-only rewrites. Its peer identity is a digest of that URL.
 A changed peer or scope resets the row under the transport lock.
 The lock spans the attempt through publication.
 Both carriers record `inbound_checked_at` and `inbound_error` after applying
@@ -405,7 +408,7 @@ as `repo.tracker.answer` for Desktop's Keep / Use mine on every line; `lf task s
 `lf repo tracker` has one line per carrier, `Plan: Git origin, 2 unsent.` and
 `Hub mini.`, each with its unsent records by identifier, its last error and
 what it brought that was not taken (`Plan: Git origin, 3 not taken.`), or
-`Plan: this Machine.` with no remote and no hub; `--json` carries the same as
+`Plan: this Machine.` without `origin` or a hub. `--json` carries the same as
 `plan: {git, hub}`, each `{remote | machine, unsent, records, error,
 failing_since, not_taken: {count, reason} | null}` or null; `unsent` counts and `records` names the first twenty. Linear checks run
 at the boundaries described below. A short save attempts delivery after its

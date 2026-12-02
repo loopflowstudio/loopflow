@@ -3,9 +3,12 @@
 //! (`refs/loopflow/plan/<machine id>`, one stamped record per file) and reads
 //! the others' from `refs/loopflow/plan-seen/*`. It decides nothing: arriving
 //! records go through the one import, where the newest stamp wins.
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::fmt;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{LazyLock, Mutex};
@@ -42,117 +45,115 @@ const MAX_VERIFIED_TIPS: usize = 4096;
 static VERIFIED_TIP_REPOS: LazyLock<Mutex<HashSet<(String, String)>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
 
-fn waiting_to_retry(attempted_at: Option<i64>, failures: u32, now: i64) -> bool {
-    failures > 0
-        && attempted_at.is_some_and(|at| now < at + backoff::delay(failures).as_secs() as i64)
-}
+const ORIGIN: &str = "origin";
 
-pub(super) fn incoming_is_backed_off(held: &PlanCarrier, now: i64) -> bool {
-    waiting_to_retry(held.inbound_attempted_at, held.inbound_failures, now)
-}
-
-fn publication_is_backed_off(held: &PlanCarrier, now: i64) -> bool {
-    waiting_to_retry(
-        held.publication_attempted_at,
-        held.publication_failures,
-        now,
-    )
-}
-
-#[derive(Debug)]
 pub struct GitDestination {
-    pub remote: String,
+    pub remote: &'static str,
     pub state: CarrierDestination,
+    url: OsString,
+}
+
+impl fmt::Debug for GitDestination {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GitDestination")
+            .field("remote", &self.remote)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
 }
 
 pub(super) fn destination(repo: &Path, scope: CarrierScope) -> Result<Option<GitDestination>> {
-    let Some(remote) = remote(repo)? else {
+    if !has_origin(repo)? {
         return Ok(None);
-    };
-    // Git expands configured URL rewrites and honors push URLs. Store only a
-    // digest: URLs can contain credentials.
-    let fetch = remote_url(repo, &["remote", "get-url", "--", &remote])?;
-    let push = remote_url(
-        repo,
-        &["remote", "get-url", "--push", "--all", "--", &remote],
-    )?;
-    let mut identity = Sha256::new();
-    for part in [remote.as_bytes(), &fetch, &push] {
-        identity.update((part.len() as u64).to_be_bytes());
-        identity.update(part);
     }
+    let output = crate::observe::git(repo, &["remote", "get-url", "--", ORIGIN])?;
+    let url = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    if !output.status.success() || url.is_empty() {
+        bail!("could not resolve the Git plan remote URL");
+    }
+    // URLs can contain credentials. Keep the URL in memory and save its digest.
     Ok(Some(GitDestination {
-        remote,
+        remote: ORIGIN,
         state: CarrierDestination {
             carrier: Carrier::Git,
-            peer: format!("{:x}", identity.finalize()),
+            peer: format!("{:x}", Sha256::digest(url)),
             scope,
         },
+        url: std::ffi::OsStr::from_bytes(url).to_owned(),
     }))
 }
 
-fn remote_url(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    let output = crate::observe::git(repo, args)?;
-    if !output.status.success() || output.stdout.is_empty() {
-        bail!("could not resolve the Git plan remote URL");
+impl GitDestination {
+    fn transport(
+        &self,
+        repo: &Path,
+        args: &[&str],
+        refspec: &str,
+        until: Option<Instant>,
+    ) -> Result<()> {
+        // Pin both directions to the resolved fetch URL. Git can rewrite even
+        // a literal URL passed to push, so give it a fresh spelling to expand.
+        let endpoint = format!("loopflow-plan:{}", self.state.peer);
+        let count = std::env::var("GIT_CONFIG_COUNT")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(0);
+        let mut command = Command::new("git");
+        for (index, rewrite) in [(count, ".insteadOf"), (count + 1, ".pushInsteadOf")] {
+            let mut key = OsString::from("url.");
+            key.push(&self.url);
+            key.push(rewrite);
+            command
+                .env(format!("GIT_CONFIG_KEY_{index}"), key)
+                .env(format!("GIT_CONFIG_VALUE_{index}"), &endpoint);
+        }
+        command.env("GIT_CONFIG_COUNT", (count + 2).to_string());
+        let mut args = args.to_vec();
+        args.extend([&endpoint, refspec]);
+        run_git_until(command, repo, &args, None, until)?;
+        Ok(())
     }
-    Ok(output.stdout)
 }
 
-/// The remote a repository's plan travels by: `origin`, else the first by
-/// name. `None` for a repository with no remote. Parses ordinary `.git/config`
-/// sections directly via `observe::derived` so common repositories never fork
-/// `git remote`, falling back to `git remote` for `[include]`/`[includeIf]`,
+/// Check for `origin` in ordinary `.git/config` via `observe::derived`
+/// without a subprocess. Ask Git for `[include]`/`[includeIf]`,
 /// `extensions.worktreeConfig`, legacy `.git/remotes`/`.git/branches`, or
 /// exotic config syntax.
-fn remote(repo: &Path) -> Result<Option<String>> {
+fn has_origin(repo: &Path) -> Result<bool> {
     if !repo.is_dir() {
-        return Ok(None);
+        return Ok(false);
     }
-    let Some(layout) = crate::git::read_layout(repo) else {
-        return match crate::git::git_stdout(repo, &["remote"]) {
-            Ok(remotes) => Ok(remote_by_git(remotes)),
-            Err(_) if matches!(crate::repo::discover_repo_root(repo), Ok(None)) => Ok(None),
-            Err(error) => Err(error.into()),
+    if let Some(layout) = crate::git::read_layout(repo) {
+        let key = crate::observe::Derived::GitRemote {
+            repo: repo.to_owned(),
         };
-    };
-    let key = crate::observe::Derived::GitRemote {
-        repo: repo.to_owned(),
-    };
-    crate::observe::derived(key, || {
-        let config = crate::observe::read_to_string(&layout.common_dir.join("config"));
-        let has_remotes = has_legacy_remote_dir(&layout.common_dir.join("remotes"));
-        let has_branches = has_legacy_remote_dir(&layout.common_dir.join("branches"));
-        if !has_remotes && !has_branches {
-            if let Ok(config) = config {
-                if let ConfigRemotes::Parsed(remote) = parse_config_remotes(&config) {
-                    return Ok(remote);
-                }
+        let configured = crate::observe::derived(key, || {
+            let config = crate::observe::read_to_string(&layout.common_dir.join("config")).ok()?;
+            if has_legacy_remote_dir(&layout.common_dir.join("remotes"))
+                || has_legacy_remote_dir(&layout.common_dir.join("branches"))
+            {
+                return None;
             }
+            config_has_origin(&config)
+        });
+        if let Some(found) = *configured {
+            return Ok(found);
         }
-        crate::observe::record_spawn();
-        crate::git::git_stdout_inheriting(repo, &["remote"], &|_| {})
-            .map(remote_by_git)
-            .map_err(|error| error.to_string())
-    })
-    .as_ref()
-    .clone()
-    .map_err(anyhow::Error::msg)
+    }
+    match crate::git::git_stdout(repo, &["remote"]) {
+        Ok(remotes) => Ok(remotes.lines().any(|name| name == ORIGIN)),
+        Err(_) if matches!(crate::repo::discover_repo_root(repo), Ok(None)) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn has_legacy_remote_dir(dir: &Path) -> bool {
     crate::observe::read_dir(dir).is_ok_and(|entries| !entries.is_empty())
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum ConfigRemotes {
-    Parsed(Option<String>),
-    Fallback,
-}
-
-fn parse_config_remotes(config: &str) -> ConfigRemotes {
-    let mut remotes = BTreeSet::new();
-    let mut current_remote: Option<&str> = None;
+fn config_has_origin(config: &str) -> Option<bool> {
+    let mut found = false;
+    let mut in_origin = false;
     let mut in_extensions = false;
 
     for raw_line in config.lines() {
@@ -162,26 +163,16 @@ fn parse_config_remotes(config: &str) -> ConfigRemotes {
         }
         // Defer line continuations to `git remote` instead of reimplementing Git's lexer.
         if line.ends_with('\\') {
-            return ConfigRemotes::Fallback;
+            return None;
         }
         if line.starts_with('[') {
-            let Some((section, subsection)) = parse_simple_section_header(line) else {
-                return ConfigRemotes::Fallback;
-            };
+            let (section, subsection) = parse_simple_section_header(line)?;
             if section.eq_ignore_ascii_case("include") || section.eq_ignore_ascii_case("includeif")
             {
-                return ConfigRemotes::Fallback;
+                return None;
             }
             in_extensions = section.eq_ignore_ascii_case("extensions");
-            current_remote = if section.eq_ignore_ascii_case("remote") {
-                match subsection {
-                    Some(name) if !name.is_empty() => Some(name),
-                    Some(_) => return ConfigRemotes::Fallback,
-                    None => None,
-                }
-            } else {
-                None
-            };
+            in_origin = section.eq_ignore_ascii_case("remote") && subsection == Some(ORIGIN);
             continue;
         }
         let key = line
@@ -189,22 +180,15 @@ fn parse_config_remotes(config: &str) -> ConfigRemotes {
             .next()
             .unwrap_or_default();
         if !key.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) {
-            return ConfigRemotes::Fallback;
+            return None;
         }
         if in_extensions && key.eq_ignore_ascii_case("worktreeconfig") {
-            return ConfigRemotes::Fallback;
+            return None;
         }
-        if let Some(name) = current_remote {
-            remotes.insert(name);
-        }
+        found |= in_origin;
     }
 
-    let selected = if remotes.contains("origin") {
-        Some("origin".to_owned())
-    } else {
-        remotes.into_iter().next().map(str::to_owned)
-    };
-    ConfigRemotes::Parsed(selected)
+    Some(found)
 }
 
 /// Parse `[section]` or `[section "subsection"]` with no escapes or inline keys.
@@ -246,16 +230,6 @@ fn parse_simple_section_header(line: &str) -> Option<(&str, Option<&str>)> {
         .then_some((section, subsection))
 }
 
-fn remote_by_git(remotes: String) -> Option<String> {
-    let mut remotes: Vec<&str> = remotes.lines().filter(|name| !name.is_empty()).collect();
-    remotes.sort_unstable();
-    remotes
-        .iter()
-        .find(|name| **name == "origin")
-        .or(remotes.first())
-        .map(|name| (*name).to_owned())
-}
-
 /// The minute exchange covers repositories with active Work or unsent Git
 /// records. The owner poll covers local claims. Each direction backs off on
 /// its own failures.
@@ -283,7 +257,7 @@ pub(super) fn exchange_background(
         Some(now),
         |turn| {
             if (only_new && turn.held.inbound_checked_at.is_some())
-                || incoming_is_backed_off(&turn.held, unix_secs(now))
+                || backoff::incoming(&turn.held, unix_secs(now))
             {
                 return Ok(());
             }
@@ -358,7 +332,7 @@ fn poll_with(
         )
     };
     let publication_due = |held: Option<&PlanCarrier>| {
-        if held.is_some_and(|held| publication_is_backed_off(held, now_secs)) {
+        if held.is_some_and(|held| backoff::publication(held, now_secs)) {
             return Ok(false);
         }
         has_unsent(held)
@@ -372,7 +346,7 @@ fn poll_with(
         let held = store.current_carrier(repo, &destination.state)?;
         if held
             .as_ref()
-            .is_some_and(|held| recently_attempted(held) || incoming_is_backed_off(held, now_secs))
+            .is_some_and(|held| recently_attempted(held) || backoff::incoming(held, now_secs))
             || (pending && !publication_due(held.as_ref())?)
         {
             return Ok(());
@@ -406,7 +380,7 @@ fn poll_with(
             if Instant::now() >= until {
                 bail!("the plan check did not start in time");
             }
-            if incoming_is_backed_off(&turn.held, now_secs)
+            if backoff::incoming(&turn.held, now_secs)
                 || (pending && !publication_due(Some(&turn.held))?)
             {
                 return Ok(());
@@ -418,7 +392,7 @@ fn poll_with(
 
 /// Fetch every Machine's plan ref, take in what changed in the others', then
 /// commit the records changed here onto this Machine's ref and push it. The
-/// outcome is recorded for `lf repo tracker`. A repository with no remote
+/// outcome is recorded for `lf repo tracker`. A repository without `origin`
 /// does nothing. With `until`, Git is stopped then and the next exchange
 /// carries what this one did not. A ref holding a record this Machine could
 /// not write is read from the same place next time, and that is the error.
@@ -450,15 +424,15 @@ pub(super) fn exchange_to(
     )
 }
 
-/// Fetch `remote`'s plan refs without opening a store, returning the fetched
+/// Fetch `origin`'s plan refs without opening a store, returning the fetched
 /// `(machine_id, commit_oid)` tips. Used before creating a store on a fresh
 /// Machine so a repository with no remote plan leaves the registry absent.
 pub(super) fn fetch_seen(
     path: &Path,
-    remote: &str,
+    destination: &GitDestination,
     until: Option<Instant>,
 ) -> Result<HashMap<String, String>> {
-    git_until(
+    destination.transport(
         path,
         &[
             "fetch",
@@ -467,10 +441,8 @@ pub(super) fn fetch_seen(
             "--prune",
             "--no-write-fetch-head",
             "--no-recurse-submodules",
-            remote,
-            &format!("+{OWN}*:{SEEN}*"),
         ],
-        None,
+        &format!("+{OWN}*:{SEEN}*"),
         until,
     )?;
     seen_refs(path, until)
@@ -535,7 +507,7 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
                 publish(
                     store,
                     path,
-                    &destination.remote,
+                    &destination,
                     me.as_str(),
                     &turn.repository,
                     &turn.held,
@@ -624,9 +596,7 @@ struct GitTurn<'a> {
 
 impl GitTurn<'_> {
     fn fetch_and_exchange(&self) -> Result<()> {
-        self.exchange_from(|| {
-            fetch_seen(Path::new(self.repo), &self.destination.remote, self.until)
-        })
+        self.exchange_from(|| fetch_seen(Path::new(self.repo), self.destination, self.until))
     }
 
     fn exchange_from(&self, fetch: impl FnOnce() -> Result<HashMap<String, String>>) -> Result<()> {
@@ -661,12 +631,12 @@ impl GitTurn<'_> {
         let (me, mine, gap) = incoming?;
         if !self
             .automatic_at
-            .is_some_and(|now| publication_is_backed_off(&self.held, unix_secs(now)))
+            .is_some_and(|now| backoff::publication(&self.held, unix_secs(now)))
         {
             let result = publish(
                 self.store,
                 Path::new(self.repo),
-                &self.destination.remote,
+                self.destination,
                 me.as_str(),
                 &self.repository,
                 &self.held,
@@ -959,7 +929,7 @@ fn tip_names_repository(
 fn publish(
     store: &SqliteStore,
     repo: &Path,
-    remote: &str,
+    destination: &GitDestination,
     me: &str,
     repository: &RepositoryId,
     held: &PlanCarrier,
@@ -1025,16 +995,10 @@ fn publish(
         None => true,
     };
     if changed || held.sent_seq == 0 {
-        git_until(
+        destination.transport(
             repo,
-            &[
-                "push",
-                "--quiet",
-                "--no-verify",
-                remote,
-                &format!("{own}:{own}"),
-            ],
-            None,
+            &["push", "--quiet", "--no-verify"],
+            &format!("{own}:{own}"),
             until,
         )?;
         git_until(
@@ -1093,9 +1057,19 @@ fn drain_pipe(pipe: &mut Option<impl Read>, out: &mut Vec<u8>, buf: &mut [u8]) {
     }
 }
 
+fn git_until(
+    repo: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+    until: Option<Instant>,
+) -> Result<Vec<u8>> {
+    run_git_until(Command::new("git"), repo, args, input, until)
+}
+
 /// Run Git without a terminal, stopping its process group at the deadline.
 /// Multiplexes stdin/stdout/stderr with `poll(2)` so no extra threads are spawned.
-fn git_until(
+fn run_git_until(
+    mut command: Command,
     repo: &Path,
     args: &[&str],
     input: Option<&[u8]>,
@@ -1104,7 +1078,6 @@ fn git_until(
     if until.is_some_and(|deadline| Instant::now() >= deadline) {
         bail!("git {} did not answer in time", args[0]);
     }
-    let mut command = Command::new("git");
     command
         .arg("-C")
         .arg(repo)
@@ -1261,7 +1234,7 @@ fn git_until(
 
 #[cfg(test)]
 mod tests {
-    use super::{exchange, remote, send};
+    use super::{exchange, has_origin, send};
     use crate::ops::plan_carriers::{first_read_at, UNOWNED_POLL_INTERVAL};
     use loopflow_model::durable::RepositoryId;
     use loopflow_storage::sqlite::plan_carriers::Carrier;
@@ -1890,7 +1863,7 @@ mod tests {
         git(&clone, &["init", "-q"]);
         let alone = Machine::at(root.path(), "store", clone);
         alone.task("here");
-        assert_eq!(remote(Path::new(&alone.repo)).unwrap(), None);
+        assert!(!has_origin(Path::new(&alone.repo)).unwrap());
         alone.exchange();
         assert_eq!(git(Path::new(&alone.repo), &["for-each-ref"]), "");
         assert!(alone
@@ -1901,17 +1874,17 @@ mod tests {
     }
 
     #[test]
-    fn a_remote_added_after_the_first_lookup_is_seen_at_once() {
+    fn an_origin_added_after_the_first_lookup_is_seen_at_once() {
         let root = tempfile::tempdir().unwrap();
         let clone = root.path().join("clone");
         std::fs::create_dir_all(&clone).unwrap();
         git(&clone, &["init", "-q"]);
-        assert_eq!(remote(&clone).unwrap(), None);
-        assert_eq!(remote(&clone).unwrap(), None);
+        assert!(!has_origin(&clone).unwrap());
+        assert!(!has_origin(&clone).unwrap());
         git(&clone, &["remote", "add", "upstream", "/nowhere"]);
-        assert_eq!(remote(&clone).unwrap().as_deref(), Some("upstream"));
+        assert!(!has_origin(&clone).unwrap());
         git(&clone, &["remote", "add", "origin", "/nowhere"]);
-        assert_eq!(remote(&clone).unwrap().as_deref(), Some("origin"));
+        assert!(has_origin(&clone).unwrap());
     }
 
     #[test]
@@ -1998,24 +1971,31 @@ mod tests {
         std::fs::write(
             &upload_pack,
             r#"#!/bin/sh
+service=$1
+shift
+if [ "$service" = receive-pack ]; then
+    exec git "$service" "$@"
+fi
 touch "$0.entered"
 while [ ! -f "$0.release" ]; do
     [ -f "$0" ] || exit 1
     sleep 0.02
 done
-exec git upload-pack "$@"
+exec git "$service" "$@"
 "#,
         )
         .unwrap();
         std::fs::set_permissions(&upload_pack, std::fs::Permissions::from_mode(0o755)).unwrap();
-        git(
-            Path::new(&first.repo),
-            &[
-                "config",
-                "remote.origin.uploadpack",
-                upload_pack.to_str().unwrap(),
-            ],
+        let first_path = Path::new(&first.repo);
+        let bare = git(first_path, &["remote", "get-url", "origin"]);
+        let escape = |path: &Path| path.to_str().unwrap().replace('%', "%%").replace(' ', "% ");
+        let endpoint = format!(
+            "ext::{} %s {}",
+            escape(&upload_pack),
+            escape(Path::new(bare.trim_end()))
         );
+        git(first_path, &["config", "protocol.ext.allow", "always"]);
+        git(first_path, &["remote", "set-url", "origin", &endpoint]);
         let status = |repo: &Machine| {
             repo.store
                 .plan_carrier(&repo.repo, Carrier::Git)
@@ -2098,7 +2078,7 @@ exec git upload-pack "$@"
             .plan_carrier(&repo.repo, Carrier::Git)
             .unwrap()
             .unwrap();
-        assert!(!super::incoming_is_backed_off(&held, super::unix_secs(t2)));
+        assert!(!super::backoff::incoming(&held, super::unix_secs(t2)));
     }
 
     #[test]
@@ -2208,7 +2188,7 @@ done
     }
 
     #[test]
-    fn remote_parses_git_config_without_spawning_and_falls_back_when_needed() {
+    fn origin_parses_git_config_without_spawning_and_falls_back_when_needed() {
         let root = tempfile::tempdir().unwrap();
 
         // Plain repo with no remote: 0 spawns.
@@ -2216,7 +2196,7 @@ done
         std::fs::create_dir_all(&plain).unwrap();
         git(&plain, &["init", "-q"]);
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&plain).unwrap(), None);
+        assert!(!has_origin(&plain).unwrap());
         assert_eq!(
             crate::observe::thread_spawns() - before,
             0,
@@ -2226,7 +2206,7 @@ done
         // Adding remotes in .git/config resolves without spawning.
         git(&plain, &["remote", "add", "upstream", "/nowhere"]);
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&plain).unwrap().as_deref(), Some("upstream"));
+        assert!(!has_origin(&plain).unwrap());
         assert_eq!(crate::observe::thread_spawns() - before, 0);
 
         // Empty [remote "origin"] section without keys is ignored (matches git remote).
@@ -2235,13 +2215,13 @@ done
         cfg.push_str("\n[remote \"origin\"] # comment only\n[core]\n\tbare = false\n");
         std::fs::write(&cfg_path, cfg).unwrap();
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&plain).unwrap().as_deref(), Some("upstream"));
+        assert!(!has_origin(&plain).unwrap());
         assert_eq!(crate::observe::thread_spawns() - before, 0);
 
         // Adding a key under [remote "origin"] selects origin with 0 spawns.
         git(&plain, &["remote", "add", "origin", "/nowhere"]);
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&plain).unwrap().as_deref(), Some("origin"));
+        assert!(has_origin(&plain).unwrap());
         assert_eq!(crate::observe::thread_spawns() - before, 0);
 
         // [include] falls back to `git remote`.
@@ -2254,12 +2234,14 @@ done
         inc_cfg.push_str(&format!("\n[include]\n\tpath = {}\n", extra.display()));
         std::fs::write(inc_repo.join(".git/config"), inc_cfg).unwrap();
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&inc_repo).unwrap().as_deref(), Some("included"));
+        assert!(!has_origin(&inc_repo).unwrap());
         assert_eq!(
             crate::observe::thread_spawns() - before,
             1,
             "[include] must fall back to git remote"
         );
+        std::fs::write(&extra, "[remote \"origin\"]\n\turl = /nowhere\n").unwrap();
+        assert!(has_origin(&inc_repo).unwrap());
 
         // Legacy .git/remotes/ falls back to `git remote` and matches its answer.
         let legacy_repo = root.path().join("with-legacy");
@@ -2268,10 +2250,12 @@ done
         let remotes_dir = legacy_repo.join(".git/remotes");
         std::fs::create_dir_all(&remotes_dir).unwrap();
         std::fs::write(remotes_dir.join("legacy"), "URL: /nowhere\n").unwrap();
-        let expected_legacy =
-            super::remote_by_git(crate::git::git_stdout(&legacy_repo, &["remote"]).unwrap());
+        let expected_legacy = crate::git::git_stdout(&legacy_repo, &["remote"])
+            .unwrap()
+            .lines()
+            .any(|name| name == "origin");
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&legacy_repo).unwrap(), expected_legacy);
+        assert_eq!(has_origin(&legacy_repo).unwrap(), expected_legacy);
         assert_eq!(
             crate::observe::thread_spawns() - before,
             1,
@@ -2286,7 +2270,7 @@ done
         exotic_cfg.push_str("\n[remote.legacy]\n\turl = /nowhere\n");
         std::fs::write(exotic_repo.join(".git/config"), exotic_cfg).unwrap();
         let before = crate::observe::thread_spawns();
-        assert_eq!(remote(&exotic_repo).unwrap().as_deref(), Some("legacy"));
+        assert!(!has_origin(&exotic_repo).unwrap());
         assert_eq!(
             crate::observe::thread_spawns() - before,
             1,
@@ -2301,12 +2285,12 @@ done
         laptop.exchange();
         assert_eq!(laptop.unsent(), 0);
 
-        // First quiet exchange: two URL lookups, fetch, ref listing and one-time tip verification.
+        // First quiet exchange: URL lookup, fetch, ref listing and one-time tip verification.
         let before = crate::observe::thread_spawns();
         laptop.exchange();
         assert_eq!(
             crate::observe::thread_spawns() - before,
-            5,
+            4,
             "first quiet exchange also verifies the tip"
         );
 
@@ -2315,8 +2299,8 @@ done
         laptop.exchange();
         assert_eq!(
             crate::observe::thread_spawns() - before,
-            4,
-            "subsequent quiet exchange needs only the URL lookups, fetch and ref listing"
+            3,
+            "subsequent quiet exchange needs only the URL lookup, fetch and ref listing"
         );
 
         // Verify the plan still round-trips to another clone.
@@ -2353,7 +2337,7 @@ done
             .unwrap());
         assert_eq!(
             crate::observe::thread_spawns() - before,
-            2,
+            1,
             "a second list on a read clone checks the destination without fetching"
         );
     }
@@ -2403,7 +2387,7 @@ done
         assert!(!first_read_at(&mini.store, &mini.repo, until, 1_001)
             .await
             .unwrap());
-        assert_eq!(crate::observe::thread_spawns() - before, 2);
+        assert_eq!(crate::observe::thread_spawns() - before, 1);
 
         assert!(!first_read_at(&mini.store, &mini.repo, until, 1_119)
             .await

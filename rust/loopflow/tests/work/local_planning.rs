@@ -3522,7 +3522,7 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
     for clone in [primary.path(), &follower] {
         git(
             clone,
-            &["config", "remote.origin.pushurl", offline.to_str().unwrap()],
+            &["remote", "set-url", "origin", offline.to_str().unwrap()],
         );
     }
     let first_note = main(&["memory", "add", "--repository", shared_note, "--json"]);
@@ -3560,7 +3560,15 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
         .contains(&serde_json::json!(format!("memory {note}"))));
 
     for clone in [primary.path(), &follower] {
-        git(clone, &["config", "--unset", "remote.origin.pushurl"]);
+        git(
+            clone,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                primary.bare_path().to_str().unwrap(),
+            ],
+        );
     }
     main(&["memory", "sync"]);
     mini(&["wave", "sync", "billing"]);
@@ -3570,8 +3578,15 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
         .unwrap();
     assert!(!task_sync.status.success());
     assert!(String::from_utf8_lossy(&task_sync.stderr).contains("remains pending"));
-    let first = main(&["memory", "show", note, "--json"]);
-    assert_eq!(mini(&["memory", "show", note, "--json"]), first);
+    let entry = |mut shown: Value| {
+        assert_eq!(
+            shown.as_object_mut().unwrap().remove("incoming_notices"),
+            Some(serde_json::json!([]))
+        );
+        shown
+    };
+    let first = entry(main(&["memory", "show", note, "--json"]));
+    assert_eq!(entry(mini(&["memory", "show", note, "--json"])), first);
     assert!(
         first["title"] == "Minor units" && first["body"] == "Round line items"
             || first["title"] == "Whole cents" && first["body"] == "Sum after rounding",
@@ -3580,8 +3595,11 @@ fn memory_changes_made_offline_converge_in_connected_clones() {
     assert_eq!(first["source"], "cli");
     let promoted = main(&["memory", "list", "--wave", "billing", "--local", "--json"]);
     assert_eq!(promoted["entries"][0], first);
-    let retired = main(&["memory", "show", retiring, "--json"]);
-    assert_eq!(mini(&["memory", "show", retiring, "--json"]), retired);
+    let retired = entry(main(&["memory", "show", retiring, "--json"]));
+    assert_eq!(
+        entry(mini(&["memory", "show", retiring, "--json"])),
+        retired
+    );
     assert_eq!(retired["body"], "Revised old rule");
     assert!(retired["retired_at"].is_number());
     assert_eq!(

@@ -1926,7 +1926,7 @@ fn the_owner_server_picks_up_a_steer_from_its_hub() {
 #[test]
 fn the_machine_retries_a_hub_retirement_after_memory_closes() {
     use loopflow_model::durable::MemoryOwner;
-    use loopflow_storage::sqlite::plan_carriers::CurrentPlan;
+    use loopflow_storage::sqlite::plan_carriers::{Carrier, CurrentPlan};
     use loopflow_test_support::MachineServer;
     use std::io::{BufRead, BufReader};
     use std::time::{Duration, Instant};
@@ -1987,9 +1987,44 @@ fn the_machine_retries_a_hub_retirement_after_memory_closes() {
     drop(watch);
     assert_eq!(remote_notes()[0].id.as_str(), id);
 
-    // A fresh Machine server has only the persisted queue. Observe the hub's
-    // local store so reading the result cannot trigger another exchange.
     fs::remove_file(flags.join("down")).unwrap();
+    let repo = plan.local_path.to_str().unwrap();
+    let carrier = || {
+        plan.local
+            .plan_carrier(repo, Carrier::Hub)
+            .unwrap()
+            .unwrap()
+    };
+    let failed = carrier();
+    assert_eq!(failed.publication_failures, 1);
+
+    // Make the next incoming check due while the saved send delay is in effect.
+    plan.local
+        .begin_incoming_check(repo, Carrier::Hub, Some(0))
+        .unwrap();
+    let fresh_read = in_checkout(&["memory", "list", "--json"]).output().unwrap();
+    assert_success(&fresh_read);
+    let checked = carrier();
+    assert!(checked.inbound_checked_at.is_some());
+    assert!(checked.inbound_error.is_none());
+    assert_eq!(checked.sent_seq, failed.sent_seq);
+    assert_eq!(
+        checked.publication_attempted_at,
+        failed.publication_attempted_at
+    );
+    assert_eq!(remote_notes()[0].id.as_str(), id);
+
+    // Advance the saved send clock without making the fixture wait two minutes.
+    plan.local
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE plan_carriers SET publication_attempted_at=0 WHERE repo=?1 AND carrier='hub'",
+            [repo],
+        )
+        .unwrap();
+    // Observe the hub locally so the result cannot trigger another exchange.
     let _sender = MachineServer::start_with_path(
         env!("CARGO_BIN_EXE_lf"),
         &root.join("local"),
@@ -2146,9 +2181,16 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
 
     // The teammate may fetch but not push, and names mini their hub: their
     // change reaches the remote in the laptop's ref, which holds its whole plan.
-    git(
-        &third.checkout(),
-        &["remote", "set-url", "--push", "origin", "/refused/plan.git"],
+    let third_id = third.store().saved_local_machine().unwrap().id;
+    executable(
+        &bare.join("hooks/pre-receive"),
+        &format!(
+            r#"#!/bin/sh
+while read -r old new ref; do
+    [ "$ref" != "refs/loopflow/plan/{third_id}" ] || exit 1
+done
+"#,
+        ),
     );
     teammate(&["machine", "add", "mini"]);
     teammate(&["machine", "hub", "mini"]);

@@ -2,7 +2,6 @@
 //! exchanged with live. It carries stamped records and decides nothing; this
 //! is which Machine it is, one exchange with it, and its answers.
 use std::path::Path;
-use std::sync::LazyLock;
 use std::time::{Instant, SystemTime};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -17,14 +16,12 @@ use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
 
 use super::plan_carriers::{
-    backoff::Backoff, carrier_error, lock, unix_millis, IncomingCheck, UNOWNED_POLL_INTERVAL, WAIT,
+    backoff, carrier_error, lock, unix_millis, IncomingCheck, UNOWNED_POLL_INTERVAL, WAIT,
 };
 
 /// About half a control message, so one request or answer never needs a
 /// ticketed connection.
 const BUDGET: usize = crate::machine::wire::MAX_MESSAGE / 2;
-
-static PUBLICATION_BACKOFF: LazyLock<Backoff> = LazyLock::new(Backoff::default);
 
 /// The Machine this one exchanges its plan with; `None` on a Machine with no
 /// hub or that is its own hub.
@@ -219,15 +216,8 @@ where
             .is_some_and(|at| requested_at - at < window * 1_000)
     };
     let current = || store.current_carrier(repo, &destination.state);
-    let waiting_to_publish = |held: &PlanCarrier| {
-        !explicit
-            && PUBLICATION_BACKOFF.waiting(
-                repo,
-                &destination.state,
-                requested,
-                held.publication_error.is_some(),
-            )
-    };
+    let waiting_to_publish =
+        |held: &PlanCarrier| !explicit && backoff::publication(held, now / 1_000);
     let publication_due = |held: Option<&PlanCarrier>| {
         if held.is_some_and(waiting_to_publish) {
             return Ok(false);
@@ -340,12 +330,6 @@ where
     }
     let record_publication = |error: Option<&str>| -> Result<()> {
         store.record_publication(repo, Carrier::Hub, error, now / 1_000)?;
-        PUBLICATION_BACKOFF.record(
-            repo,
-            &destination.state,
-            tick.unwrap_or_else(SystemTime::now),
-            error,
-        );
         Ok(())
     };
     let Some(call) = call.as_mut() else {

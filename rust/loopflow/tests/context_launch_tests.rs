@@ -675,6 +675,11 @@ fn assert_memory_fetch_overlap(check: MemoryCheck) {
     fs::write(
         &upload_pack,
         r#"#!/bin/sh
+service=$1
+shift
+if [ "$service" = receive-pack ]; then
+    exec git "$service" "$@"
+fi
 gate=$(dirname "$0")
 echo fetch >> "$gate/fetches"
 while [ ! -f "$gate/release" ]; do
@@ -682,16 +687,26 @@ while [ ! -f "$gate/release" ]; do
     sleep 0.02
 done
 [ ! -f "$gate/fail" ] || exit 1
-exec git upload-pack "$@"
+exec git "$service" "$@"
 "#,
     )
     .unwrap();
     fs::set_permissions(&upload_pack, fs::Permissions::from_mode(0o755)).unwrap();
+    succeed(Command::new("git").current_dir(&clone).args([
+        "config",
+        "protocol.ext.allow",
+        "always",
+    ]));
+    let escape = |path: &Path| path.to_str().unwrap().replace('%', "%%").replace(' ', "% ");
+    let endpoint = format!(
+        "ext::{} %s {}",
+        escape(&upload_pack),
+        escape(origin.bare_path())
+    );
     succeed(
         Command::new("git")
             .current_dir(&clone)
-            .args(["config", "remote.origin.uploadpack"])
-            .arg(&upload_pack),
+            .args(["remote", "set-url", "origin", &endpoint]),
     );
 
     let outlasts = matches!(check, MemoryCheck::OutlastsLaunch);
@@ -812,14 +827,18 @@ fn assert_memory_push_after_import(hold_push: bool) {
         command
     };
 
-    // Leave a local note unsent without recording an incoming check.
+    // Leave a local note unsent before restoring the reachable destination.
     succeed(
         git()
-            .args(["config", "remote.origin.pushurl"])
+            .args(["remote", "set-url", "origin"])
             .arg(home.path().join("offline.git")),
     );
     succeed(follower().args(["memory", "add", "--repository", LOCAL]));
-    succeed(git().args(["config", "--unset", "remote.origin.pushurl"]));
+    succeed(
+        git()
+            .args(["remote", "set-url", "origin"])
+            .arg(origin.bare_path()),
+    );
 
     let hooks = origin.bare_path().join("hooks");
     let hook = hooks.join("pre-receive");

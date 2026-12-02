@@ -28,3 +28,11 @@ Concept review of pass 1 (taken headless, recommended (a), text only):
    "nothing reads it until LOO-… runs" with no Graph named.
 8. Not-yet-started step wording: took "the code Graph's next step".
    Alternatives: "the next code step" (pass 1), "the next step".
+
+Implement pass 2:
+
+9. `transport::registry::tests::an_interrupted_paste_ends_before_the_next_view_types`
+   timed out once ("waiting for paste child exit receipt") in a module run;
+   unrelated to steers. Not filed.
+10. The main checkout is shallow too; its `git log --diff-filter=A` order is
+    wrong. `/tmp/loo1145-pass22-migration-order.txt` builds.

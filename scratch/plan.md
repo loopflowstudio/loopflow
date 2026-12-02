@@ -22,6 +22,19 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 11 `ba1a771eeb` binds retry windows, incoming checks and delivery cursors to the current carrier destination. List, search, show and the Session hook read matching status.
 
+## Pass 12: one sharing rule per save, hub directions apart
+
+From the pass 11 concept review (`scratch/concept-review.html`, compared at `b285f95dde`).
+
+1. **Served saves use the bounded save exchange.** Desktop saves (`rust/loopflow/src/server/service.rs:2171`) take the general after-command path, which has no deadline, runs the hub before Git and fetches before any push (`plan_carriers.rs:766`). An isolated replay with a held fetch: the CLI sent in 0.21 s; Desktop acknowledged the save, then held the turn until the fetch was released; a concurrent list returned the local note with the unfinished-check notice in 5.14 s. Route served memory writes through `plan_carriers::send` (`plan_carriers.rs:287`) after the commit, returning the saved ID at once and letting the subscription show sharing progress. Cap transport and lock waits of automatic after-command exchanges too, since they share the lock. Pending saves stay tracked by the carrier cursor over `plan_changes`: a note saved during another turn coalesces into the next turn, and a retirement while offline stays eligible. Test: a held fetch and a held push through the served write; release each; the mini receives the note.
+2. **Hub reads and sends get separate outcomes.** `plan_hub.rs:168-197` sends first, so a refused send skips `PlanChanges` and one error covers both directions. Read first within the budget, record incoming and outgoing outcomes separately, feed the same Memory and Session notices Git uses, keep a refused send queued, and have explicit sync report it. Test: a hub that answers reads while refusing a write, then accepts the same write on retry; a disconnected hub still reads as an unfinished or failed check.
+
+Choices for review (headless run took the recommended option; both reversible):
+- Desktop save after a healthy check sends at once and catches up only when needed (option 1a). Passed over 1b (check for incoming before every Desktop send): it makes publication wait on a read that can stall.
+- Hub refusing the mini's sends: keep receiving and show the pending send (option 2a). Passed over 2b (hold the last local copy until the hub accepts): it delays notes the hub can already give.
+
+Docs: `docs/dev/reference-models.md` now lists `work_memories` and reads only the goal from the checkout.
+
 ## Ship review
 
 - Branch CLI replays removed a failed remote, checked a replacement inside the old minute, checked a same-name URL swap and published to both empty replacements. The same remote retained its retry window through an outage, then recovery delivered the note and cleared the notice. Empty search and missing show carried list's notice during the outage. The removal replay kept the local note and cleared the notice from the hook.

@@ -31,3 +31,5 @@
 - Memory after switching to another Git remote, before its first check: show sharing status as being checked (review option 1a). Passed over 1b (full local queue as waiting until the remote answers). Reversible; marked for ship-review.
 - Search and show carry list's incoming status from the same local read.
 - A missing ID prints the incoming notices with `lf memory show --json` and keeps the CLI’s unsuccessful exit status.
+- Desktop save after a healthy check: send at once and catch up only when needed (review option 1a). Passed over 1b (fresh incoming check before every Desktop send). Reversible; marked for ship-review.
+- Hub refusing the mini's sends: keep receiving and show the pending send (review option 2a). Passed over 2b (hold the local copy until the hub accepts). Reversible; marked for ship-review.

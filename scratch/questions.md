@@ -33,3 +33,5 @@
 - A missing ID prints the incoming notices with `lf memory show --json` and keeps the CLI’s unsuccessful exit status.
 - Desktop save after a healthy check: send at once and catch up only when needed (review option 1a). Passed over 1b (fresh incoming check before every Desktop send). Reversible; marked for ship-review.
 - Hub refusing the mini's sends: keep receiving and show the pending send (review option 2a). Passed over 2b (hold the local copy until the hub accepts). Reversible; marked for ship-review.
+- Give each carrier its own five seconds after other served commands, keeping the hub-to-Git relay in the same turn.
+- Memory reads and Session launches can check the hub even when Git's periodic poll covers the checkout. Release launch after the hub's incoming check settles, and let a CLI Memory read finish the bounded publication attempt before it exits.

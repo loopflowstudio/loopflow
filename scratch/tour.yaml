@@ -1,11 +1,13 @@
-at: ba1a771eeba299e18e32e50ccea555fed9844b75
+at: 4e83194d10cc1b7b1a4b36decb88b66a6684fee3
 first:
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
+  - path: docs/dev/planning.md
+    why: Follow the deadlines, cursors and exchange order
   - path: docs/config.md
     why: Work IDs select refreshed notes and Wave goals
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
-    why: Notes, issue links, retirement destinations and Git settlement
+    why: Notes, issue links and carrier status
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
     why: Match retry, incoming status and delivery to one destination
   - path: rust/loopflow-storage/src/work/ancestry.rs
@@ -15,7 +17,9 @@ first:
   - path: rust/loopflow-storage/src/sqlite/repositories.rs
     why: Share repository eligibility across polling and Memory reads
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs
-    why: Resolve both carriers and release settled launches
+    why: Share save deadlines and release settled launches
+  - path: rust/loopflow-execution/src/ops/plan_hub.rs
+    why: Apply incoming records before attempting publication
   - path: rust/loopflow-execution/src/ops/plan_git.rs
     why: Resolve Git URLs and reset the carrier under lock
   - path: rust/loopflow/src/bin/lf.rs
@@ -39,7 +43,7 @@ first:
   - path: rust/loopflow/tests/work/local_planning.rs
     why: Discover first notes and converge competing offline changes
   - path: rust/loopflow/src/server/service.rs
-    why: Verify live Memory and empty served search and show
+    why: Route and test saves through stalled transports
   - path: rust/loopflow/tests/served_reads.rs
     why: Compare search and show through server and CLI
 hide:

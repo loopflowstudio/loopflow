@@ -53,15 +53,7 @@ fn saving_after_a_failed_exchange_catches_the_hook_up() {
     let primary = TestRepo::new();
     let primary_home = tempfile::tempdir().unwrap();
     let mini_home = tempfile::tempdir().unwrap();
-    let mini = mini_home.path().join("clone");
-    let output = Command::new("git")
-        .args(["clone", "-q"])
-        .arg(primary.bare_path())
-        .arg(&mini)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let mini = mini.canonicalize().unwrap();
+    let mini = clone_checkout(&primary, &mini_home.path().join("clone"));
     ContextDelivery {
         identity: None,
         capture_key: None,
@@ -447,14 +439,236 @@ fn plan_refs(bare: &Path) -> String {
 }
 
 fn memory_json(repo: &Path, home: &Path, args: &[&str]) -> Value {
-    let output = lf_in(repo, home)
-        .arg("memory")
-        .args(args)
-        .arg("--json")
+    json_output(lf_in(repo, home).arg("memory").args(args))
+}
+
+fn json_output(command: &mut Command) -> Value {
+    let output = command.arg("--json").output().unwrap();
+    assert!(output.status.success(), "{command:?}: {output:?}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn clone_checkout(origin: &TestRepo, checkout: &Path) -> std::path::PathBuf {
+    let output = Command::new("git")
+        .args(["clone", "-q"])
+        .arg(origin.bare_path())
+        .arg(checkout)
         .output()
         .unwrap();
-    assert!(output.status.success(), "{args:?}: {output:?}");
-    serde_json::from_slice(&output.stdout).unwrap()
+    assert!(output.status.success(), "{output:?}");
+    checkout.canonicalize().unwrap()
+}
+
+#[test]
+fn context_inspection_reads_an_unplaced_task_during_a_two_clone_outage() {
+    let primary = TestRepo::new();
+    let primary_home = tempfile::tempdir().unwrap();
+    let mini_home = tempfile::tempdir().unwrap();
+    let main = |args: &[&str]| json_output(lf_in(primary.path(), primary_home.path()).args(args));
+    let wave = main(&["wave", "add", "billing"]);
+    let wave_id = wave["id"].as_str().unwrap();
+    let goal = ".lf/wave/billing/GOAL.md";
+    primary.create_file(goal, "Reconcile invoices.\n");
+    primary.stage_all();
+    primary.commit("Add billing goal");
+    primary.push();
+    let created = main(&[
+        "task",
+        "create",
+        "--wave",
+        "billing",
+        "--title",
+        "Round totals",
+    ]);
+    let task = &created["task"];
+    let id = task["id"].as_str().unwrap();
+    let identifier = task["identifier"].as_str().unwrap();
+    let note = main(&["memory", "add", "--task", id, "ROUNDING_V1"]);
+    let inherited_wave = main(&["memory", "add", "--wave", wave_id, "WAVE_NOTE"]);
+    let inherited_repo = main(&["memory", "add", "--repository", "REPO_NOTE"]);
+
+    let mini = clone_checkout(&primary, &mini_home.path().join("clone"));
+    let follower = |args: &[&str]| lf_in(&mini, mini_home.path()).args(args).output().unwrap();
+    let inspect = |selector: &str| {
+        json_output(lf_in(&mini, mini_home.path()).args(["context", "--task", selector]))
+    };
+    let worktrees = git(&mini, &["worktree", "list", "--porcelain"]);
+    assert!(follower(&["memory", "sync"]).status.success());
+    let initial = inspect(identifier);
+    assert_eq!(initial, inspect(id));
+    assert_eq!(initial["checkout"], mini.to_str().unwrap());
+    assert_eq!(initial["task"], id);
+    assert_eq!(initial["memory_scope"]["owner_id"], id);
+    let entries = initial["memory"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    for expected in [&note, &inherited_wave, &inherited_repo] {
+        assert!(
+            entries.iter().any(|entry| entry["id"] == expected["id"]),
+            "{initial}"
+        );
+    }
+    assert_eq!(initial["wave_goals"][0]["path"], goal);
+    assert_eq!(initial["wave_goals"][0]["text"], "Reconcile invoices.\n");
+    assert_eq!(initial["incoming_notices"], serde_json::json!([]));
+
+    let away = mini_home.path().join("offline-origin.git");
+    fs::rename(primary.bare_path(), &away).unwrap();
+    let failed = follower(&["memory", "sync"]);
+    assert!(!failed.status.success(), "{failed:?}");
+    let trace = mini_home.path().join("inspect-git.log");
+    let started = std::time::Instant::now();
+    let offline = json_output(
+        lf_in(&mini, mini_home.path())
+            .env("GIT_TRACE", &trace)
+            .args(["context", "--task", id]),
+    );
+    eprintln!("Offline Task context returned in {:?}", started.elapsed());
+    let commands = fs::read_to_string(trace).unwrap();
+    assert!(commands.contains("git rev-parse"), "{commands}");
+    for command in ["git fetch", "git push", "git ls-remote"] {
+        assert!(!commands.contains(command), "{commands}");
+    }
+    assert_eq!(offline["memory"], initial["memory"]);
+    assert_eq!(offline["wave_goals"], initial["wave_goals"]);
+    assert!(
+        offline["incoming_notices"]
+            .to_string()
+            .contains("Local notes may be stale."),
+        "{offline}"
+    );
+
+    fs::rename(away, primary.bare_path()).unwrap();
+    main(&[
+        "memory",
+        "edit",
+        note["id"].as_str().unwrap(),
+        "ROUNDING_V2",
+    ]);
+    let synced = follower(&["memory", "sync"]);
+    assert!(synced.status.success(), "{synced:?}");
+    let recovered = inspect(id);
+    let updated = recovered["memory"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == note["id"])
+        .unwrap();
+    let text = updated["text"].as_str().unwrap();
+    assert!(text.contains("ROUNDING_V2"), "{recovered}");
+    assert!(!text.contains("ROUNDING_V1"), "{recovered}");
+    assert_eq!(recovered["incoming_notices"], serde_json::json!([]));
+    assert_eq!(git(&mini, &["worktree", "list", "--porcelain"]), worktrees);
+}
+
+#[test]
+fn context_inspection_uses_the_task_checkout_for_goals_and_reports_missing_files() {
+    let origin = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let repo = clone_checkout(&origin, &home.path().join("repo"));
+    git(&repo, &["config", "user.email", "fixture@example.test"]);
+    let run = |args: &[&str]| json_output(lf_in(&repo, home.path()).args(args));
+    run(&["wave", "add", "billing"]);
+    let goal = ".lf/wave/billing/GOAL.md";
+    fs::write(repo.join(goal), "Main checkout billing goal.\n").unwrap();
+    let created = run(&[
+        "task",
+        "create",
+        "--wave",
+        "billing",
+        "--title",
+        "Settle bills",
+    ]);
+    let id = created["task"]["id"].as_str().unwrap();
+    let note = run(&["memory", "add", "--task", id, "BILLING_NOTE"]);
+    let placed = run(&["task", "checkout", id]);
+    let checkout = Path::new(placed["worktree"].as_str().unwrap())
+        .canonicalize()
+        .unwrap();
+    let task_goal = checkout.join(goal);
+    fs::create_dir_all(task_goal.parent().unwrap()).unwrap();
+    fs::write(&task_goal, "Task checkout billing goal.\n").unwrap();
+
+    let inspected = run(&["context", "--task", id]);
+    assert_eq!(inspected["checkout"], checkout.to_str().unwrap());
+    assert_eq!(
+        inspected["wave_goals"][0]["text"],
+        "Task checkout billing goal.\n"
+    );
+    let ambient = json_output(lf_in(&checkout, home.path()).arg("context"));
+    assert_eq!(ambient, inspected);
+
+    fs::remove_file(task_goal).unwrap();
+    let missing = run(&["context", "--task", id]);
+    assert_eq!(missing["checkout"], checkout.to_str().unwrap());
+    assert_eq!(missing["memory"][0]["id"], note["id"]);
+    assert_eq!(missing["wave_goals"], serde_json::json!([]));
+    assert_eq!(
+        missing["notices"],
+        serde_json::json!([format!("Wave goal unavailable in this checkout: {goal}")])
+    );
+
+    git(
+        &repo,
+        &["worktree", "remove", "--force", checkout.to_str().unwrap()],
+    );
+    let fallback = run(&["context", "--task", id]);
+    assert_eq!(fallback["checkout"], repo.to_str().unwrap());
+    assert_eq!(fallback["memory"], missing["memory"]);
+    assert_eq!(
+        fallback["wave_goals"][0]["text"],
+        "Main checkout billing goal.\n"
+    );
+    assert_eq!(fallback["notices"], serde_json::json!([]));
+}
+
+#[test]
+fn context_inspection_rejects_work_from_another_repository() {
+    let repo = TestRepo::new();
+    let other = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let run =
+        |repo: &TestRepo, args: &[&str]| json_output(lf_in(repo.path(), home.path()).args(args));
+    run(&repo, &["wave", "add", "billing"]);
+    let foreign_wave = run(&other, &["wave", "add", "billing"]);
+    let foreign_task = run(
+        &other,
+        &[
+            "task",
+            "create",
+            "--wave",
+            "billing",
+            "--title",
+            "Elsewhere",
+        ],
+    );
+    run(
+        &repo,
+        &["memory", "add", "--repository", "WRONG_REPOSITORY_NOTE"],
+    );
+
+    for (flag, id, error) in [
+        (
+            "--wave",
+            &foreign_wave["id"],
+            "belongs to another repository",
+        ),
+        (
+            "--task",
+            &foreign_task["task"]["id"],
+            "is not registered in this repository",
+        ),
+    ] {
+        let output = lf_in(repo.path(), home.path())
+            .args(["context", flag, id.as_str().unwrap(), "--json"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(error),
+            "{output:?}"
+        );
+    }
 }
 
 #[test]

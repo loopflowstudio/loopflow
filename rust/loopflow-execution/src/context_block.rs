@@ -86,6 +86,12 @@ impl ContextScope {
     ) -> anyhow::Result<Self> {
         if let Some(store) = store {
             if let Some(wave) = crate::ops::find_wave(store, checkout, selector.trim()).await? {
+                let repository = crate::repository::discover(checkout)?;
+                anyhow::ensure!(
+                    repository.as_path() == Path::new(wave.repo()),
+                    "Wave {selector:?} belongs to another repository ({})",
+                    wave.repo()
+                );
                 return Ok(Self::Work(MemoryOwner::Wave(wave.id().clone())));
             }
         }

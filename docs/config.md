@@ -372,10 +372,14 @@ context:
 ```
 
 `lf context` compares the selected Work's active memory to the authoring targets
-for tokens and bytes. It reads saved notes immediately and shows the current
-Wave goals from the checkout. A Wave with only an authored goal uses repository
-memory, and an unknown Wave returns an error. Text and JSON include known
-incoming sharing notices alongside the local reading. Launches proceed at any size.
+for tokens and bytes. Select a saved Task or Wave in the current repository.
+The report names the checkout that supplied its files. A Task's local checkout
+supplies its Wave goals when available. For a Task without a local checkout,
+the command uses your current checkout. It keeps the saved notes and marks
+any missing Wave goal unavailable. A Wave with only an authored goal uses
+repository memory, and an unknown selector returns an error. Text and JSON
+include known incoming sharing notices alongside the immediate local reading.
+Use `--json` to read the note text. Launches proceed at any size.
 
 What enters a launch:
 - Providers load `AGENTS.md` natively.

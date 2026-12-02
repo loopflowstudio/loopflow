@@ -316,8 +316,9 @@ plus started/ended and duration (`step_lines::current_run`); once the run
 ends, one more line gives its outcome and span, worded as the settle update
 words it (`succeeded`, or `failed at gate · pass 2`; `unknown at gate`, with
 no span, for a run whose Graph process died without writing its end). A run
-that ended before the conversation's provider process started is not shown
-there; a dead run counts as ended at its latest step's last moment. When the run's newest
+whose written end precedes the conversation's provider process start is not
+shown there; a dead run has no written end, so every open conversation shows
+its ending until the next run starts. When the run's newest
 line changes the server sends the current run's lines to every `Log`
 conversation on its extension's wake socket; the
 receiver drops keys it already holds, so a restart or a reopened conversation

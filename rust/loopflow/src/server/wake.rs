@@ -1798,9 +1798,10 @@ mod tests {
 
         // A run that ended before this conversation's provider started is
         // not its log: its settle update may still wake it, but no steps.
-        let earlier = store.test_graph("feature", "/wake", &[("implement", Some("failed"))], None);
+        let ended_before_open =
+            store.test_graph("feature", "/wake", &[("implement", Some("failed"))], None);
         store
-            .finish_run(RunOwner::GraphRun, &earlier, 20, Some(1), None)
+            .finish_run(RunOwner::GraphRun, &ended_before_open, 20, Some(1), None)
             .unwrap();
         watcher.last_wake_pass = None;
         watcher.read(store, None);
@@ -1931,11 +1932,18 @@ mod tests {
             .unwrap();
         let (_listener, _inbox) = fixture.idle_claude();
         let file = step_lines::file(fixture.home.path(), &fixture.adapter.agent_process_id);
-        let run = store.test_graph(
+        // The run reached gate before this conversation's provider started
+        // and dies after it: the conversation still sees how it ended.
+        let opened =
+            loopflow_execution::process::os_process::process_started_at(std::process::id())
+                .unwrap()
+                .unwrap();
+        let run = store.test_graph_started(
             "feature",
             "/wake",
             &[("implement", Some("succeeded")), ("gate", None)],
             None,
+            opened - 60,
         );
         let prefix = format!(
             "{} · feature ({run})",

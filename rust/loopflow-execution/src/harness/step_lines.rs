@@ -34,8 +34,8 @@ pub struct RunLines {
     /// Each step's start, then its end once it ended, then the run's end,
     /// worded as the settle update words it; oldest first.
     pub lines: Vec<StepLine>,
-    /// When the run ended, once it did. A run whose process died without
-    /// writing its end ended no later than its latest step's last moment.
+    /// When the run wrote its end. A run whose process died without writing
+    /// it has none, so every open conversation shows its ending.
     pub ended_at: Option<i64>,
 }
 
@@ -90,14 +90,9 @@ pub fn current_run(store: &SqliteStore, task: &TaskId) -> StoreResult<RunLines> 
         key: format!("{run}/ended"),
         text,
     });
-    let ended_at = graph.run.ended_at.unwrap_or_else(|| {
-        step.as_ref().map_or(graph.run.started_at, |step| {
-            step.completed_at.unwrap_or(step.started_at)
-        })
-    });
     Ok(RunLines {
         lines,
-        ended_at: Some(ended_at),
+        ended_at: graph.run.ended_at,
     })
 }
 

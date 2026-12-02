@@ -167,24 +167,13 @@ run with a Claude conversation open: its status bar ticks through
    new statement. Fixtures that settle a run while the conversation is open now
    end it at `now`, not 20.
 
-7. **Skip a run only on its written end** — next. Pass-6 concept review
-   (f1): `RunLines.ended_at` guesses a dead run's end from its latest step
-   (`step_lines.rs:93-97`), a lower bound used as the end. A conversation
-   opened during the step a run died in (opened 08:00 during gate started
-   07:40, killed 08:30) skips the run: Claude's bar sticks on
-   `gate · pass 12 started`, Pi never gets `unknown at gate`. Fix: pass
-   `graph.run.ended_at` straight through, delete the guess, fix the field's
-   doc ("no later than" is backwards). A killed run is then shown to every
-   open conversation, including one opened after the kill, until the next run
-   starts or recovery writes its end (deferred f2). Test: in
-   `a_killed_graph_run_shows_its_ending_in_the_step_file`
-   (`server/wake.rs:1919`), start the gate step after the conversation's
-   provider start, kill the run, assert `· unknown at gate`. Also rename the
-   Pi watcher test's `earlier` run (`wake.rs:1801`) to `ended_before_open`:
-   it is skipped for its end at 20, not for being earlier. Review question 1
-   taken as (a), for review: passed over (b) recovery writing the end here
-   (time is when lf noticed; reshapes every `ended_at IS NULL` reader) and
-   (c) skip by `posted` (in memory; a restart re-sticks the bar).
+7. **Skip a run only on its written end** — built (commit "Skip a Graph run
+   for a conversation only on its written end"). `RunLines.ended_at` is
+   `graph.run.ended_at`; the dead-run guess is gone. Graph rows are
+   append-only, so the killed-run test records its run through
+   `test_graph_started` (started a minute before the provider), and fails
+   on the old guess with the bar stuck on `gate started`. Review question 1
+   taken as (a), for review.
 
 ## Exclusions
 

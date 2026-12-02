@@ -1,29 +1,35 @@
-at: 09385f8c1576f9de52991f4c16365adc9e54964c
+at: dd7f9bb12405885f857f318e8a8b387d4ae255bc
 first:
   - path: docs/work.md
     why: Curate and exchange memory across Machines
-  - path: docs/config.md
-    why: Launch context limits and memory receipts
-  - path: rust/loopflow/src/lf/commands/memory.rs
-    why: Read, edit, retire, promote and sync notes
+  - path: docs/surfaces.md
+    why: Open Memory from a repository workspace or Wave detail
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
     why: Durable notes, issue links and retirement destinations
   - path: rust/loopflow-storage/src/work/ancestry.rs
     why: Resolve owners and read their ancestors
   - path: rust/loopflow-storage/src/sqlite/work_memories.rs
     why: Stamp text, ownership and retirement independently
-  - path: rust/loopflow/src/lf/commands/tracker.rs
-    why: Report carrier delivery alongside tracker status
+  - path: rust/loopflow/src/lf/commands/memory.rs
+    why: Read and write the same memory through both surfaces
+  - path: rust/loopflow/src/lf/commands/read.rs
+    why: Subscribe to scoped memory on the Machine
+  - path: rust/loopflow/src/lf/commands/write.rs
+    why: Publish typed add, edit, promote and retire operations
+  - path: swift/LoopflowMac/Views/WorkMemoryView.swift
+    why: Curate local and inherited notes in Desktop
   - path: rust/loopflow-execution/src/context_block.rs
     why: Read live notes and keep complete overflow entries
   - path: rust/loopflow-execution/src/session_record.rs
     why: Retain emitted hook bytes and entry provenance
-  - path: rust/loopflow/tests/context_launch_tests.rs
-    why: Exercise inline, overflow and immutable receipts
   - path: rust/loopflow/tests/work/local_planning.rs
     why: Exchange competing offline changes between Linear clones
+  - path: rust/loopflow/src/server/service.rs
+    why: Follow served saves on a live memory subscription
 hide:
   - path: rust/loopflow-storage/SCHEMA.md
     why: Generated schema inventory
+  - path: tests/fixtures/dto/server_schema.json
+    why: Generated from the served operation types
   - path: tests/goldens/
     why: Regenerated prompt snapshots follow the skill changes

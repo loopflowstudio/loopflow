@@ -18,4 +18,4 @@ Built in `09385f8c15`. Claude and Codex stand-ins verified the 10,000-byte hook,
 
 ## Pass 4
 
-Add memory subscriptions and writes to the server, shared wire fixtures, and Desktop's Task, Wave and Repository views. Show local and inherited entries, where they travel and what remains unresolved.
+Built in `dd7f9bb124`. Desktop's Memory panel uses the shared live list and add, edit, promote and retire commands. The CLI watch showed local and inherited Wave notes through edit, promotion and retirement. A served save advanced the Git plan ref and cleared the watch's unsent status. Focused Rust and headless Desktop checks passed. Indexed memory queries took 19 ms median with 10,000 Tasks and one note each.

@@ -12,3 +12,4 @@
 - Keep complete entries in the manifest and hook receipt. A later `lf memory show` can return edited text. Reuse a receipt when the hook emits the same block with the same entries again.
 - Root-level `MEMORY.md` remains an authored repository document. Wave launch context reads its memory from SQLite.
 - `lf session usage --context` still reads assembled system and task assets. Folding in hook receipts needs a definition of which boundary to count when a launch compacts or refreshes its context.
+- The Desktop toolbar and Portfolio Wave detail open the same live panel. Search filters the active reading. Promote moves the selected note one step up from its owner. Carrier status describes the repository's shared plan.

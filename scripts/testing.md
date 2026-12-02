@@ -340,7 +340,7 @@ uv run python scripts/build_cache.py status    # in any worktree
 wrapper  ~/.local/share/loopflow/sccache/ca81ec2a…/bin/sccache (pinned)
 daemon   pid 4242, /…/ca81ec2a…/bin/sccache, up 3m; configured idle timeout sccache default (600s) (next start)
 roots    61 of 61 loaded; this checkout loaded
-seed     from ../loopflow.loo-917-theme-cards at 42d8b45944
+seed     target from ../loopflow.loo-917-theme-cards at 42d8b45944
 Rust     258 hits, 1 miss
 cache    6.2 GiB of 10 GiB
 ```
@@ -351,7 +351,10 @@ incremental state for workspace crates. The application's `test-support`
 libraries embed checkout paths and also compile in each root.
 
 **New worktrees start warm.** The installed hook seeds the new worktree from
-a sibling's `target/debug`. To see which crates Cargo reuses, run:
+a sibling's `target/debug`, and does the same for the `target/` beside each
+tracked `Cargo.lock` (`managym/target` in a repository whose workspace lives in
+`managym/`). `status` names the target it seeded. To see which crates Cargo
+reuses, run:
 
 ```bash
 git worktree add --detach ../loopflow.my-change HEAD && cd ../loopflow.my-change

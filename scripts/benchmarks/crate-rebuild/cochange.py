@@ -14,6 +14,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="HEAD")
     parser.add_argument("--count", type=int, default=80)
+    parser.add_argument("--path", default="rust", help="directory holding the Rust sources")
     args = parser.parse_args()
     rows = []
     for line in _git(
@@ -24,7 +25,7 @@ def main() -> None:
             continue
         files = []
         for row in _git(
-            "diff", "--numstat", "--no-renames", "-w", sha + "^", sha, "--", "rust"
+            "diff", "--numstat", "--no-renames", "-w", sha + "^", sha, "--", args.path
         ).splitlines():
             added, deleted, path = row.split("\t")
             if not path.endswith(".rs") or added == "-":

@@ -393,6 +393,16 @@ def test_status_reads_a_fresh_daemon_before_its_first_cache_write(
 @pytest.fixture
 def cargo_repo(tmp_path, monkeypatch):
     """A repository whose app depends on a build-script crate outside the checkout."""
+    return _cargo_repo(tmp_path, monkeypatch, Path("."))
+
+
+@pytest.fixture
+def nested_cargo_repo(tmp_path, monkeypatch):
+    """A repository whose Cargo workspace lives in a subdirectory, like Manabot's managym/."""
+    return _cargo_repo(tmp_path, monkeypatch, Path("managym"))
+
+
+def _cargo_repo(tmp_path: Path, monkeypatch, workspace: Path) -> Path:
     monkeypatch.setenv("RUSTUP_HOME", os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CARGO_HOME", str(tmp_path / "cargo"))
@@ -410,15 +420,16 @@ def cargo_repo(tmp_path, monkeypatch):
     (vendor / "build.rs").write_text('fn main() { println!("cargo:rerun-if-changed=build.rs"); }\n')
     (vendor / "src/lib.rs").write_text("pub fn value() -> u8 { 1 }\n")
     repo = tmp_path / "source"
-    (repo / "src").mkdir(parents=True)
-    (repo / ".gitignore").write_text("/target\n")
-    (repo / "Cargo.toml").write_text(
+    crate = repo / workspace
+    (crate / "src").mkdir(parents=True)
+    (crate / ".gitignore").write_text("/target\n")
+    (crate / "Cargo.toml").write_text(
         '[package]\nname="app"\nversion="0.1.0"\nedition="2021"\n'
         f"[dependencies]\nscripted={{path={json.dumps(str(vendor))}}}\n"
     )
-    (repo / "src/main.rs").write_text('fn main() { println!("{}", scripted::value()); }\n')
+    (crate / "src/main.rs").write_text('fn main() { println!("{}", scripted::value()); }\n')
     _git(repo, "init", "-q")
-    _cargo_build(repo)
+    _cargo_build(crate)
     _git(repo, "add", ".")
     _git(repo, "-c", "user.name=Fixture", "-c", "user.email=f@example.com", "commit", "-qm", "init")
     return repo
@@ -474,6 +485,24 @@ def test_new_worktree_reuses_a_siblings_dependencies_and_rebuilds_its_own(cargo_
     status = json.loads(_cache_command(tree, "status", "--json").stdout)
     assert status["seed"]["source"] == str(cargo_repo.resolve())
     assert _cargo_build(tree) == {"build-script-build": True, "scripted": True, "app": False}
+
+
+def test_a_nested_workspace_seeds_its_own_target(nested_cargo_repo, cloning):
+    install_hook(nested_cargo_repo)
+    tree = _add_worktree(nested_cargo_repo, "new tree")
+
+    assert not (tree / "target").exists()
+    assert sorted(path.name for path in (tree / "managym/target/debug").iterdir()) == sorted(
+        _seed_entries(nested_cargo_repo / "managym")
+    )
+    seed = json.loads(_cache_command(tree, "status", "--json").stdout)["seed"]
+    assert (seed["source"], seed["target"]) == (str(nested_cargo_repo.resolve()), "managym/target")
+    assert "seed     managym/target from ../source" in _cache_command(tree, "status").stdout
+    assert _cargo_build(tree / "managym") == {
+        "build-script-build": True,
+        "scripted": True,
+        "app": False,
+    }
 
 
 def test_a_newer_sibling_build_cannot_supply_the_checkouts_executable(cargo_repo):

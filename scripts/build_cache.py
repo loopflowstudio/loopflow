@@ -162,19 +162,28 @@ def _seed_entries(debug: Path) -> tuple[str, ...] | None:
     return None
 
 
-def _seed_sources(root: Path) -> list[tuple[Path, tuple[str, ...]]]:
+def _targets(root: Path) -> list[Path]:
+    """Relative target directories: the root's and one beside each tracked Cargo.lock."""
+    paths = subprocess.check_output(
+        ["git", "ls-files", "-z", "Cargo.lock", "*/Cargo.lock"], cwd=root
+    )
+    locks = {Path(os.fsdecode(path)).parent for path in paths.split(b"\0") if path}
+    return sorted({Path("target"), *(directory / "target" for directory in locks)})
+
+
+def _seed_sources(root: Path, relative: Path) -> list[tuple[Path, tuple[str, ...]]]:
     """Built siblings and their seed entries, most recently grown first."""
     candidates = []
     for tree in map(Path, _worktree_roots(root)):
         if tree == root:
             continue
-        debug = tree / "target/debug"
+        debug = tree / relative / "debug"
         entries = _seed_entries(debug)
         if entries and any((debug / name).is_file() for name in CARGO_LOCKS):
             candidates.append((tree, entries))
     return sorted(
         candidates,
-        key=lambda c: (c[0] / "target/debug" / c[1][0]).stat().st_mtime_ns,
+        key=lambda c: (c[0] / relative / "debug" / c[1][0]).stat().st_mtime_ns,
         reverse=True,
     )
 
@@ -218,15 +227,20 @@ def _clone_debug(debug: Path, entries: tuple[str, ...], target: Path) -> None:
 def seed_target(repo: Path) -> Path | None:
     """Clone a sibling worktree's Cargo state into a checkout with no target."""
     root = _checkout_root(repo)
-    target = root / "target"
+    sources = [_seed_target(root, relative) for relative in _targets(root)]
+    return next(filter(None, sources), None)
+
+
+def _seed_target(root: Path, relative: Path) -> Path | None:
+    target = root / relative
     if os.path.lexists(target):
         return None
-    sources = _seed_sources(root)
+    sources = _seed_sources(root, relative)
     if not sources:
         return None
     oldest = _oldest_checkout_mtime(root)
     for source, entries in sources:
-        debug = source / "target/debug"
+        debug = source / relative / "debug"
         with _quiescent(debug) as idle:
             if not idle or not _predates_checkout(debug, oldest):
                 continue
@@ -238,17 +252,21 @@ def seed_target(repo: Path) -> Path | None:
             capture_output=True,
             text=True,
         ).stdout.strip()
-        record = {"source": str(source), "commit": commit or None}
+        record = {"source": str(source), "commit": commit or None, "target": relative.as_posix()}
         (target / SEED_RECORD).write_text(json.dumps(record) + "\n")
         return source
     return None
 
 
 def seed_record(root: Path) -> dict | None:
-    try:
-        return json.loads((root / "target" / SEED_RECORD).read_text())
-    except (FileNotFoundError, json.JSONDecodeError):
-        return None
+    for relative in _targets(root):
+        try:
+            record = json.loads((root / relative / SEED_RECORD).read_text())
+        except (FileNotFoundError, json.JSONDecodeError):
+            continue
+        # Hooks installed before nested targets wrote no target field.
+        return {**record, "target": relative.as_posix()}
+    return None
 
 
 def _default_configuration() -> dict:
@@ -589,7 +607,8 @@ def main() -> None:
                 print(f"roots    {len(loaded)} of {len(listed)} loaded; {result['diagnostic']}")
                 seed = result["seed"]
                 print(
-                    f"seed     from {os.path.relpath(seed['source'], result['root'])}"
+                    f"seed     {seed['target']}"
+                    f" from {os.path.relpath(seed['source'], result['root'])}"
                     f" at {seed['commit'] or 'unknown commit'}"
                     if seed
                     else "seed     none"

@@ -196,35 +196,12 @@ Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
    clause; test `an_interactive_running_step_still_names_the_graphs_next_step`.
 5. Done (0ba95a4a28): any live headless member (Graph step or batch) suppresses the
    next-step clause; test `a_live_batch_outside_the_graph_takes_the_next_steps_copy`.
-6. Next: "the run" gets one predicate. Pass-5 review (finding 1, Q1 took
-   (a)): `worker_running` asks "live headless reader" while `Role` asks
-   "live Graph step", so a live batch is `Role::Other` — ranked after the
-   Task conversation and counted away on a 3+ reader steer (`Task
-   conversation "…" · 2 other Sessions: …`). The store saw 9 of 49
-   batch-read steers in 30 days with 3+ readers; in 8 the batch was the
-   only run. Work:
-   - Storage: `SteerRecipient` carries the Session's `skill:
-     Option<String>` (`s.skill`) for every reader and `graph_step: bool`
-     (`SESSION_GRAPH` not null) in place of `graph_step: Option<String>`.
-     1,581 of 8,664 headless Sessions in 14 days have no skill.
-   - Execution: `Role::of` asks liveness + headless first: a live headless
-     reader is `Role::Running { skill, step }`, rank 0, never counted,
-     labeled `running {skill} step "…"` / `running {skill} batch "…"` /
-     `running batch "…"`. A live interactive Graph step keeps
-     `running {skill} step` and rank 0 too, but does not suppress the
-     clause; keep the existing test
-     `an_interactive_running_step_still_names_the_graphs_next_step`.
-     `worker_running` derives from the role (running and headless).
-   - Doc comment `engine/steer.rs:91` "no running step reads" → "nothing
-     running reads" (review finding 3).
-   - Tests: extend `a_live_batch_outside_the_graph_takes_the_next_steps_copy`
-     to assert the batch is first and labeled `running implement batch`;
-     add batch + Task conversation + two chats asserting the batch is named,
-     not counted. Break it in your head: drop batches from the running role
-     and both fail.
-   - Docs: `docs/sessions.md` reader label table gains the batch label.
-   Teaches: whether the role is the only owner of "the run" (no second
-   predicate left in `read`).
+6. Done (3887606c3b): `Role::Running { skill, step, headless }` owns "the
+   run"; `worker_running` reads the role. `SteerRecipient` has `skill` and
+   `graph_step: bool`. A live batch on a repository or Wave steer is named
+   first too (role is steer-wide). Tests
+   `a_live_batch_outside_the_graph_takes_the_next_steps_copy`,
+   `a_live_batch_beside_other_chats_is_named_not_counted`.
 
 ## Deferred findings
 

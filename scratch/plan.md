@@ -29,72 +29,113 @@ receipt. What main still gets wrong for this operator:
 
 ## Outcome
 
-`lf steer LOO-1145 '…'` prints, with the step running:
+`lf steer LOO-1145 '…'` answers "will the run see it?" in all three everyday
+states:
 
 ```
-Saved a593787a-… · running implement step (session_d816…) will read it after a tool call or on its next turn · Task conversation (8900d84a…) will read it after a tool call or on its next turn
+# step running
+Saved a593787a-… · running implement step "LOO-1145 implement" will read it after a tool call or on its next turn · Task conversation "LOO-1145 memory store" will read it after a tool call or on its next turn
+# Graph waiting at an interactive step, or between steps
+Saved a593787a-… · the next code step reads it when it starts · Task conversation "LOO-1145 memory store" will read it after a tool call or on its next turn
+# nothing open
+Saved a593787a-… · nothing reads it until LOO-1145 runs          (unchanged)
 ```
 
-`--json` carries the same text in `delivery.sentence` and per reader in
-`delivery.sessions[].sentence`, step first. No wire shape change.
+`--json` carries the same text in `delivery.sentence`; `delivery.sessions[]`
+lists real Sessions only, step first, each with its labeled `sentence`. No wire
+shape change.
 
 ## Design
 
 **Source of truth.** `SteerRecipient` (`rust/loopflow-storage/src/steer.rs`)
-gains what the store already knows about each reader's place in the Task:
+carries what the store already knows about each reader's place in the Task:
 
-- `graph_step: Option<String>` — the Session's skill (`s.skill`) when a Graph
-  step captured its current input (`SESSION_GRAPH` is not null). The step's
-  name is not stored: `graph_process_steps.node` is an index into the Graph
-  definition (LOO-1145's step reads `node=5`, `skill=implement`), and resolving
-  the definition in a receipt is not worth it; the skill is what
-  `lf task status` shows after the `·` anyway.
-- `task_conversation: bool` — the Session is the steer's Task's primary
-  (`task_primary_sessions`).
+- `graph_step: Option<String>` — the Session's skill (`s.skill`) when
+  `SESSION_GRAPH` is not null (the expression `finished_batch()` already
+  uses). The step's name is not stored (`graph_process_steps.node` is an index
+  into the definition); the skill is what `lf task status` shows.
+- `title: Option<String>` — `agent_sessions.title`, what Desktop and
+  `lf task status` show. Added to `READER_COLUMNS`.
+- `named` splits into `addressed: bool` (`p.session_id=?1`) and
+  `task_conversation: bool` (primary of the steer's Task, the second half of
+  `NAMES_SESSION`). `state()` uses `addressed || task_conversation` where it
+  reads `named` today (one method on `SteerRecipient`); the label reads
+  `task_conversation`. `session_steer_waiter` takes `MAX` of each the way it
+  takes `MAX(named)` now. **Made for review:** the split. Passed over: a
+  separate `task_conversation` column beside `named` (concept review finding
+  2: two fields computed from one table that drift when `NAMES_SESSION`
+  changes), and deriving the label from `named` alone (a direct steer to a
+  plain chat is `named` and is not a Task conversation).
 
-Both `steer_recipients` and `session_steer_waiter` select them through
-`read_recipient` (the waiter fills them the same way; `page` ignores them).
+**Next step.** For a Task steer, `steer_recipients` (inside its savepoint)
+also answers one question about the Task: its `task_graphs` row's `graph`
+when the Task is not done, no recipient is a live Graph step, and no worker
+(`interactive=0`) has a `steer_delivered` row for this steer. That is exactly
+when `scopes()` leaves the next worker its own copy
+(`rust/loopflow-storage/src/sqlite/steers.rs:511-518`). Returned beside the
+readers (`SteerRecipients { readers, next_step: Option<String> }` or
+equivalent); one indexed read on `task_id`. Execution renders it as
+`the next {graph} step reads it when it starts`, first in the summary, and
+adds no `SessionDelivery` for it (no Session ID exists; Desktop would show a
+row it can't open). If the Graph stops instead of advancing, the clause was
+wrong the same way `nothing reads it until LOO-… runs` is today; accepted.
 
-**Ordering.** `steer_recipients` orders running steps (step present, agent
-live) first, then the Task conversation, then the rest by ID. Done in Rust in
-`SteerDeliveryContext::read` with a stable sort, so the SQL stays as planned.
+**Ordering.** In `SteerDeliveryContext::read`
+(`rust/loopflow-execution/src/engine/steer.rs:87-122`), stable sort: running
+steps (step present, agent live), then the Task conversation, then the rest in
+the SQL's ID order.
 
-**Sentence.** `SessionDelivery.sentence` becomes
-`"{label} {state}"`, where label is:
+**Sentence.** `SessionDelivery.sentence` becomes `"{label} {state}"`, where
+`{name}` is `"{title}"` when the Session has a title, else its ID:
 
 | Reader | Label |
 |---|---|
-| Graph step | `running {skill} step ({id})`; `{skill} step ({id})` when its agent ended |
-| Task conversation | `Task conversation ({id})` |
-| anything else | `{id}` (unchanged) |
+| Graph step, agent live | `running {skill} step {name}` |
+| Graph step, agent ended | `{skill} step {name}` |
+| Task conversation | `Task conversation {name}` |
+| anything else | `{name}` (today's text when untitled) |
 
-**Summary.** Readers with a label (step or Task conversation) are always named.
-The unlabeled rest are named when the total is ≤2, else counted as
-`N other Sessions: …` (or `N Sessions: …` when none are labeled, today's text).
-A Task has one primary and normally one running step, so the named part stays
-short; repository and Wave steers keep the counted form.
+The ID stays in `sessions[].session` for machines.
 
-**Made for review:** the label wording and the "always name labeled readers"
-rule. Passed over: adding a structured `role` field to `SessionDelivery`
-(nothing reads it yet; the sentence is the one written-once string the CLI and
-Desktop print); excluding the sending Session from its own receipt (see
-`questions.md`).
+**Summary.** The next-step clause and labeled readers (step or Task
+conversation) are always named. Unlabeled readers are named when the total is
+≤2, else counted as `N other Sessions: …` (`N Sessions: …` when none are
+labeled, today's text). Repository and Wave steers keep the counted form.
+
+**Made for review:** label wording, titles in prose, the next-step clause and
+the "always name labeled readers" rule — all text, reversible. Concept review
+questions 1–3 recommended (a); this headless run took them. Passed over: a
+structured `role` field on `SessionDelivery` (nothing reads it).
+
+## Steps for implement
+
+1. Storage: split `named`; add `graph_step`, `title` to `read_recipient`;
+   next-step read in `steer_recipients`. Update `query_plans.rs:495`
+   (`.named`) to the new field.
+2. Execution: labels, ordering, summary rule, next-step clause in
+   `SteerDeliveryContext::read`.
+3. Tests below; fix any sentence assertions that change.
 
 ## Acceptance check
 
-Storage test next to
+Storage, beside
 `a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history`
-(`rust/loopflow-storage/src/sqlite/steers_tests.rs`): the worker carries a Graph
-step (`graph_process_steps` row reached via its `current_capture`), and
-`steer_recipients` returns `graph_step = Some("implement")` for it and
-`task_conversation = true` for the primary.
+(`rust/loopflow-storage/src/sqlite/steers_tests.rs`):
+- the worker carries a Graph step (`graph_process_steps` row reached via its
+  `current_capture`) and a title; `steer_recipients` returns
+  `graph_step = Some("implement")` and the title for it, and
+  `task_conversation = true`, `addressed = false` for the primary;
+- with a `task_graphs` row and no live worker, `next_step = Some("code")`;
+  after a worker stamps `steer_delivered`, `None`;
+- `growing_scans` stays empty.
 
-Execution test beside `registry_tests.rs:1080`:
-`SteerDeliveryContext::Offline.read` on a Task steer with a primary and a live
-step returns the step first and a summary containing `running implement step
-(worker)` and `Task conversation (primary)`; with two extra unlabeled
-Task chats it still names both labeled readers and counts `2 other Sessions`.
-Break the ordering or the label in your head: both fail.
+Execution, beside `registry_tests.rs:1080`: `SteerDeliveryContext::Offline.read`
+on a Task steer with a primary and a live step returns the step first and a
+summary containing `running implement step "…"` and `Task conversation "…"`;
+with two extra unlabeled Task chats it still names both and counts
+`2 other Sessions`; with no live step and a current Graph the summary starts
+`the next code step reads it when it starts`. Break the ordering, label or
+clause in your head: each fails.
 
 Run: `cargo test -p loopflow-storage --lib steers_tests::` and
 `cargo test -p loopflow-execution --lib transport::registry_tests::` (with
@@ -106,37 +147,50 @@ Run: `cargo test -p loopflow-storage --lib steers_tests::` and
   `--json` (`rust/loopflow/src/lf/commands/session.rs`).
 - Forwarded steers: `steer_task` prefixes the owner's name to the owner's
   sentence (`write.rs:1626`); unchanged.
-- `lf session steers --json` `waiting` reads `Delivery::sentence` only; its
-  text does not change.
-- Existing sentence assertions in `rust/loopflow/src/server/wake.rs` tests
-  (`"wake-bare will read it…"`) and `registry_tests.rs` keep passing for
-  unlabeled sessions; any that use a Task primary change to
-  `Task conversation (…)` and are updated.
+- `lf session steers --json` `waiting` reads `Delivery::sentence` only;
+  unchanged.
+- Sentence assertions in `rust/loopflow/src/server/wake.rs` tests
+  (`"wake-bare will read it…"`) and `registry_tests.rs`: untitled unlabeled
+  Sessions keep today's text; titled or Task-primary ones change and are
+  updated.
 - DTO fixtures (`tests/fixtures/dto/task_steer_receipt.json`,
   `rust/loopflow-execution/tests/fixtures/dto/server/session_steered.json`):
   shape unchanged; update example text only if a test compares it.
 
 ## Absent and error states
 
-- No readers: unchanged (`nothing reads it until LOO-… runs` / `is finished`).
+- No readers and no current Graph: unchanged (`nothing reads it until LOO-…
+  runs` / `is finished`).
 - Reading fails: unchanged (`delivery status is unavailable`; the save stands).
 - Owner on another Machine unreachable: unchanged `Queued … in Git for mini`.
 
 ## Operational boundary
 
-Two more correlated subqueries per recipient row, keyed by `s.current_capture`
-and `(task_id, session_id)`; recipients are a handful per steer. The existing
-`growing_scans` assertion in the storage test must stay empty.
+For a Task steer the candidate scan in `steer_recipients` visits every
+unended agent Session on the Machine and runs the recipient query for each
+(concept review finding 5) — not "a handful per steer". This change adds
+column reads to that row query and one `task_graphs` lookup per steer; it
+does not widen the scan. Not measured; dropped from scope as pre-existing.
 
 ## Exclusions
 
-- Self-delivery of a steer to the Session that sent it.
-- Any change to who receives a steer or when.
+- Who receives a steer or when (including self-delivery; see Deferred
+  findings).
 - Desktop UI for receipts.
 
 ## Passes
 
-One pass: storage fields + query, execution labels/order/summary, tests.
+One pass: storage fields + next-step read, execution labels/order/summary,
+tests.
+
+## Deferred findings
+
+- **The sender reads its own Task steer** (concept review finding 4,
+  recommended "File Task"). LOO-1145's conversation `8900d84a…` stamped
+  delivery of its own steer 1 s after saving. Would take: carrying the sending
+  Session on the `steers` row (it has `author` only) and excluding it in
+  `scopes()` for every harness. Proposed Task: "A Session's own Task steer is
+  not delivered back to it". Not filed from this headless run.
 
 ## Operational note
 

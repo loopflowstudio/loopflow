@@ -1,8 +1,11 @@
 # Open questions
 
-- A Task conversation that runs `lf steer <its own Task>` is a recipient of its
-  own steer (LOO-1145: `8900d84a…` stamped delivery 1s after saving). The
-  receipt keeps listing it. Should the sender be left out of the receipt, or of
-  delivery altogether?
-- Label wording (`running implement step (id)`, `Task conversation (id)`)
-  was chosen without review.
+Concept review questions, answered headless with its recommendation; all
+reversible text choices, flagged for ship-review:
+
+1. Name the next step when the Graph waits: took (a) "the next code step reads
+   it when it starts". Alternative: list only existing conversations.
+2. Reader names: took (a) role and title (`running implement step "LOO-1145
+   implement"`). Alternatives: role and ID; role only.
+3. Sender reading its own steer: took (a) leave it out of both, in a separate
+   Task (listed under Deferred findings in plan.md, not filed).

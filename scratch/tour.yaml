@@ -1,15 +1,15 @@
-at: cb65dd9be607931a76bab192bdd4bac4fbddd995
+at: 0fdcb6bef6a613d1a82b820b0e7566501d65db3f
 first:
   - path: docs/work.md
     why: What work memory is and how lf memory reads
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
-    why: Notes, Task issue links, carrier scope
+    why: The notes table and carrier scope
   - path: rust/loopflow-storage/src/sqlite/work_memories.rs
     why: Add, edit, promote, retire and inherited reads
   - path: rust/loopflow-storage/src/work/ancestry.rs
     why: Resolve owners and walk Task, Wave, repository
   - path: rust/loopflow-storage/src/sqlite/planning_write.rs
-    why: Memory and issue links as stamped Work records
+    why: Memory as a stamped Work record
   - path: rust/loopflow/src/lf/commands/memory.rs
     why: The lf memory CLI and served reading
   - path: rust/loopflow-execution/src/ops/memory.rs
@@ -19,7 +19,7 @@ first:
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
     why: Loopflow-only scope for tracker-connected repositories
   - path: rust/loopflow-execution/src/ops/plan_git.rs
-    why: Memory and issue-link files on the plan ref
+    why: One memory file per note on the plan ref
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs
     why: One send after a save
   - path: swift/LoopflowMac/Views/WorkMemoryView.swift

@@ -14,3 +14,7 @@
 - The Desktop toolbar and Portfolio Wave detail open the same live panel. Search filters the active reading. Carrier status describes the repository's shared plan.
 - Compress (2026-12-02): notes whose owner has not arrived are omitted from reads rather than counted as `unresolved`. Reversible; the rows stay stored.
 - Compress: reverted to the pass 4 code rather than trimming HEAD, so passes 5 and 19-21 (Work-ID refresh, context inspection, Session-bound ambient scope) are gone with the transport work. Unqualified `lf memory add` resolves from the checkout and the launch's Work.
+
+## Ship review (2026-12-02)
+
+After looking at the Desktop Memory panel in a Dev build: "yeah its fine for now. lets file a task in for a comprehensive UI redesign after we figure out the ne wmodel, and make sure this is onthere" (filed as LOO-1206). Then: "otherwise i approve your suggestions and we can proceed to shipping."

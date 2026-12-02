@@ -4,14 +4,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
-use clap::{Args, Subcommand};
+use clap::{ArgGroup, Args, Subcommand};
 use loopflow_execution::ops::{memory, plan_carriers, planning_sync};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::{SharedStore, Store};
-use loopflow_model::durable::{MemoryId, MemoryOwner};
+use loopflow_model::durable::MemoryOwner;
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::plan_carriers::IncomingPlan;
-use loopflow_storage::sqlite::work_memories::{MemoryEntry, MemoryList, MemoryRelation};
+use loopflow_storage::sqlite::work_memories::{
+    MemoryEntry, MemoryList, MemoryRelation, MemorySaved,
+};
 use loopflow_storage::work::edit::MemoryText;
 use serde::{Deserialize, Serialize};
 
@@ -92,6 +94,47 @@ impl Target {
     }
 }
 
+/// The Work to receive the note.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(
+    tag = "kind",
+    content = "id",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum PromotionDestination {
+    Repository,
+    Wave(String),
+    Task(String),
+}
+
+impl PromotionDestination {
+    pub fn flags(&self) -> Vec<String> {
+        match self {
+            Self::Repository => vec!["--to-repository".into()],
+            Self::Wave(wave) => vec!["--to-wave".into(), wave.clone()],
+            Self::Task(task) => vec!["--to-task".into(), task.clone()],
+        }
+    }
+
+    async fn resolve(
+        &self,
+        store: &SharedStore,
+        directory: &Path,
+        repo: &str,
+    ) -> Result<MemoryOwner> {
+        match self {
+            Self::Repository => Ok(MemoryOwner::Repository),
+            Self::Wave(wave) => {
+                memory::select_owner(store, directory, repo, None, Some(wave), None).await
+            }
+            Self::Task(task) => {
+                memory::select_owner(store, directory, repo, Some(task), None, None).await
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListArgs {
@@ -102,9 +145,12 @@ pub struct ListArgs {
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub(crate) struct MemoryReading {
-    #[serde(flatten)]
-    pub(crate) notes: MemoryList,
-    /// Names of the Wave and Task owners in this list, keyed by ID.
+    /// The Work selected by this reading.
+    owner: MemoryOwner,
+    entries: Vec<MemoryRow>,
+    unresolved: usize,
+    waiting_for: Vec<String>,
+    /// Names of the selected Work, note owners and promotion destinations, keyed by ID.
     owners: BTreeMap<String, String>,
     /// Notices about the repository's incoming plan checks.
     incoming_notices: Vec<&'static str>,
@@ -114,9 +160,13 @@ pub(crate) struct MemoryReading {
     plan_error: Option<String>,
 }
 
-#[derive(Debug, Serialize, schemars::JsonSchema)]
-pub(crate) struct MemorySaved {
-    pub(crate) id: MemoryId,
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub(crate) struct MemoryRow {
+    #[serde(flatten)]
+    pub(crate) entry: MemoryEntry,
+    /// The note owner's next ancestor while the note is active.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) promote_to: Option<MemoryOwner>,
 }
 
 /// The same store projection for one-shot CLI, served reads and live watches.
@@ -133,7 +183,10 @@ async fn list(
             bail!("No Work is registered in this checkout");
         }
         return Ok(MemoryReading {
-            notes: MemoryList::empty(),
+            owner: MemoryOwner::Repository,
+            entries: Vec::new(),
+            unresolved: 0,
+            waiting_for: Vec::new(),
             owners,
             incoming_notices: no_store_notices(repo, false),
             plan: None,
@@ -149,24 +202,49 @@ async fn list(
         args.retired,
         &destinations.current(),
     )?;
-    let notes = reading.notes;
-    for entry in &notes.entries {
-        let id = match &entry.owner {
+    for owner in std::iter::once(&reading.owner)
+        .chain(reading.notes.entries.iter().map(|entry| &entry.owner))
+        .chain(reading.promotion_destinations.values().flatten())
+    {
+        let id = match owner {
             MemoryOwner::Repository => continue,
             MemoryOwner::Wave(id) => id.as_str(),
             MemoryOwner::Task(id) => id.as_str(),
         };
         if let Entry::Vacant(name) = owners.entry(id.to_owned()) {
-            name.insert(owner_name(&store, &entry.owner)?);
+            name.insert(owner_name(&store, owner)?);
         }
     }
+    let MemoryList {
+        entries,
+        unresolved,
+        waiting_for,
+    } = reading.notes;
+    let entries = entries
+        .into_iter()
+        .map(|entry| {
+            let promote_to = if entry.retired_at.is_none() {
+                reading
+                    .promotion_destinations
+                    .get(&entry.owner)
+                    .cloned()
+                    .flatten()
+            } else {
+                None
+            };
+            MemoryRow { entry, promote_to }
+        })
+        .collect();
     let (plan, plan_error) =
         match super::tracker::plan_carriers(&store, repo, &destinations, &reading.plan) {
             Ok(plan) => (Some(plan), None),
             Err(error) => (None, Some(format!("{error:#}"))),
         };
     Ok(MemoryReading {
-        notes,
+        owner: reading.owner,
+        entries,
+        unresolved,
+        waiting_for,
         owners,
         incoming_notices: reading.plan.incoming.notices().collect(),
         plan,
@@ -327,7 +405,7 @@ pub(crate) enum Change<'a> {
     },
     Promote {
         id: &'a str,
-        destination: Option<&'a Target>,
+        destination: &'a PromotionDestination,
     },
 }
 
@@ -348,7 +426,7 @@ async fn save(
     caller: Option<&LfSessionId>,
 ) -> Result<MemorySaved> {
     let sqlite = &store.sqlite;
-    let id = match change {
+    Ok(match change {
         Change::Add {
             target,
             text,
@@ -361,14 +439,10 @@ async fn save(
         Change::Edit { id, text } => sqlite.edit_memory(repo, id, text)?,
         Change::Retire { id } => sqlite.retire_memory(repo, id)?,
         Change::Promote { id, destination } => {
-            let destination = match destination {
-                None | Some(Target::Ambient) => None,
-                Some(target) => Some(target.resolve(store, directory, repo, None).await?),
-            };
-            sqlite.promote_memory(repo, id, destination.as_ref())?
+            let destination = destination.resolve(store, directory, repo).await?;
+            sqlite.promote_memory(repo, id, &destination)?
         }
-    };
-    Ok(MemorySaved { id })
+    })
 }
 
 pub(crate) fn write(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
@@ -492,13 +566,17 @@ pub enum MemoryCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Move a note to its parent Work or a chosen ancestor.
+    /// Move a note to the named ancestor.
+    #[command(group(ArgGroup::new("destination").required(true).args(["to_task", "to_wave", "to_repository"])))]
     Promote {
         id: String,
-        #[arg(long, conflicts_with_all = ["to_wave", "to_repository"])]
+        /// Promote to a Task by ID or issue identifier.
+        #[arg(long)]
         to_task: Option<String>,
-        #[arg(long, conflicts_with = "to_repository")]
+        /// Promote to a Wave by address or ID.
+        #[arg(long)]
         to_wave: Option<String>,
+        /// Promote to the repository.
         #[arg(long)]
         to_repository: bool,
         #[arg(long)]
@@ -520,6 +598,7 @@ impl MemoryCommand {
 pub fn run(directory: &Path, cmd: &MemoryCommand, caller: Option<LfSessionId>) -> Result<()> {
     let source;
     let selected;
+    let destination;
     let (change, json) = match cmd {
         MemoryCommand::Add { target, note, json } => {
             source = memory::source();
@@ -548,9 +627,19 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, caller: Option<LfSessionId>) -
             to_repository,
             json,
         } => {
-            selected = Target::from_flags(to_task.as_deref(), to_wave.as_deref(), *to_repository);
-            let destination = (selected != Target::Ambient).then_some(&selected);
-            (Change::Promote { id, destination }, json)
+            destination = match (to_task, to_wave, to_repository) {
+                (Some(task), _, _) => PromotionDestination::Task(task.clone()),
+                (_, Some(wave), _) => PromotionDestination::Wave(wave.clone()),
+                (_, _, true) => PromotionDestination::Repository,
+                _ => bail!("Name the receiving Work with --to-task, --to-wave, or --to-repository"),
+            };
+            (
+                Change::Promote {
+                    id,
+                    destination: &destination,
+                },
+                json,
+            )
         }
         MemoryCommand::List {
             target,
@@ -573,14 +662,23 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, caller: Option<LfSessionId>) -
                 println!("{}", read_stream::selected_answer(&reading)?);
                 return Ok(());
             }
-            print_list(reading.notes, |owner| {
+            let name = |owner: &MemoryOwner| {
                 let id = match owner {
                     MemoryOwner::Repository => return Ok("repository".into()),
                     MemoryOwner::Wave(id) => id.as_str(),
                     MemoryOwner::Task(id) => id.as_str(),
                 };
                 Ok(reading.owners[id].clone())
-            })?;
+            };
+            println!("Memory for {}", name(&reading.owner)?);
+            print_list(
+                MemoryList {
+                    entries: reading.entries.into_iter().map(|row| row.entry).collect(),
+                    unresolved: reading.unresolved,
+                    waiting_for: reading.waiting_for,
+                },
+                name,
+            )?;
             if let Some(plan) = &reading.plan {
                 super::tracker::print_plan(plan);
             }
@@ -642,6 +740,11 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, caller: Option<LfSessionId>) -
         println!("{}", serde_json::to_string(&saved)?);
     } else {
         println!("{}", saved.id);
+        match saved.owner {
+            MemoryOwner::Repository => eprintln!("Owner: repository"),
+            MemoryOwner::Wave(id) => eprintln!("Owner: Wave {id}"),
+            MemoryOwner::Task(id) => eprintln!("Owner: Task {id}"),
+        }
     }
     Ok(())
 }

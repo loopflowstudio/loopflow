@@ -137,7 +137,8 @@ mod tests {
                 },
                 "test",
             )
-            .unwrap();
+            .unwrap()
+            .id;
         sender.retire_memory(repo, id.as_str()).unwrap();
         super::exchange_plan(&path).unwrap();
         assert!(sender.plan_carrier(repo, Carrier::Git).unwrap().is_none());
@@ -203,7 +204,8 @@ mod tests {
                 },
                 "test",
             )
-            .unwrap();
+            .unwrap()
+            .id;
         sender.retire_memory(repo, id.as_str()).unwrap();
         plan_git::exchange(&sender, repo, None).unwrap();
 

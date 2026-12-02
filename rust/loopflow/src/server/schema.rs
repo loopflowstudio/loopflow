@@ -474,26 +474,48 @@ mod tests {
     }
 
     #[test]
-    fn the_memory_reading_keeps_nullable_entry_fields_and_owner_identities() {
+    fn the_memory_exchange_keeps_nullable_fields_and_work_identities() {
+        use crate::lf::commands::memory::MemoryRow;
+        use crate::server::wire::ClientMessage;
         use loopflow_model::durable::MemoryOwner;
-        use loopflow_storage::sqlite::work_memories::{MemoryList, MemoryRelation};
+        use loopflow_storage::sqlite::work_memories::{MemoryRelation, MemorySaved};
+        use serde_json::json;
 
         let fixtures = fixtures();
         let result = &fixtures["memory_reading"]["result"];
-        let reading: MemoryList = serde_json::from_value(result.clone()).unwrap();
-        assert!(matches!(&reading.entries[0].owner, MemoryOwner::Task(id)
+        let owner: MemoryOwner = serde_json::from_value(result["owner"].clone()).unwrap();
+        let entries: Vec<MemoryRow> = serde_json::from_value(result["entries"].clone()).unwrap();
+        assert!(matches!(&owner, MemoryOwner::Task(id)
             if result["owners"][id.as_str()] == "LOO-1"));
-        assert_eq!(reading.entries[1].owner, MemoryOwner::Repository);
-        assert_eq!(reading.entries[1].relation, MemoryRelation::Inherited);
-        let round_trip = serde_json::to_value(reading).unwrap();
-        assert_eq!(round_trip["entries"], result["entries"]);
-        assert_eq!(round_trip["waiting_for"], result["waiting_for"]);
-        let mut incomplete = round_trip;
-        incomplete["entries"][0]
+        assert_eq!(entries[0].entry.owner, owner);
+        assert_eq!(
+            entries[0].promote_to.as_ref(),
+            Some(&entries[1].entry.owner)
+        );
+        assert_eq!(entries[1].entry.relation, MemoryRelation::Inherited);
+        assert_eq!(entries[1].promote_to, Some(MemoryOwner::Repository));
+        assert_eq!(entries[2].promote_to, None);
+        assert_eq!(serde_json::to_value(&entries).unwrap(), result["entries"]);
+        for field in ["title", "promote_to"] {
+            let mut incomplete = result["entries"][0].clone();
+            incomplete.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<MemoryRow>(incomplete).is_err());
+        }
+        let saved = &fixtures["memory_saved"]["result"];
+        let receipt: MemorySaved = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(receipt.owner, owner);
+        assert_eq!(receipt.id, entries[0].entry.id);
+        assert_eq!(serde_json::to_value(receipt).unwrap(), *saved);
+
+        let mut promote = fixtures["memory_promote"].clone();
+        assert!(serde_json::from_value::<ClientMessage>(promote.clone()).is_ok());
+        promote["operation"]["destination"] = json!({"kind": "ambient"});
+        assert!(serde_json::from_value::<ClientMessage>(promote.clone()).is_err());
+        promote["operation"]
             .as_object_mut()
             .unwrap()
-            .remove("title");
-        assert!(serde_json::from_value::<MemoryList>(incomplete).is_err());
+            .remove("destination");
+        assert!(serde_json::from_value::<ClientMessage>(promote).is_err());
     }
 
     #[test]

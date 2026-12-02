@@ -1,1 +1,1 @@
-{"type":"response","id":"memory_add","trace_id":"trace-memory","result":{"id":"mem_11111111111111111111111111111111"},"revisions":{"planning":11}}
+{"type":"response","id":"memory_add","trace_id":"trace-memory","result":{"id":"mem_11111111111111111111111111111111","owner":{"owner_kind":"task","owner_id":"task_11111111111111111111111111111111"}},"revisions":{"planning":11}}

@@ -760,6 +760,7 @@ lf memory list --task LOO-14
 
 ```text
 $ lf memory list --task LOO-14
+Memory for LOO-14
 mem_9a1c4f02  local      LOO-14      —                 Stripe webhook retries use the same idempotency key for 24h.
 mem_4d8b10e7  inherited  billing     Invoice rounding  Round line items to minor units before summing taxes.
 mem_2f0e6b11  inherited  repository  Test isolation    Run payment fixtures against the local mock port.
@@ -773,7 +774,7 @@ any unique prefix:
 lf memory show mem_4d8b                     # full text, owner, source, and timestamps
 lf memory search "idempotency"             # search note titles and bodies
 lf memory edit mem_4d8b --title "Tax rounding" "Round each line item before summing taxes."
-lf memory promote mem_9a1c                  # Task -> Wave billing (keeps ID and original source)
+lf memory promote mem_9a1c --to-wave billing # Task -> Wave billing (keeps ID and original source)
 lf memory promote mem_9a1c --to-repository  # jump straight to an ancestor scope
 lf memory retire mem_9a1c                   # stop including in default reads and launches
 lf memory list --wave billing --local       # only entries owned directly by billing
@@ -811,16 +812,19 @@ the repository. Use `--retired` to include retired matches. Show looks up the
 note by ID in the repository and reports its owner.
 
 Completing a Task leaves its memory on that Task until you promote what lasts.
-`lf memory promote <id>` moves an entry one step up the chain (or directly to an
-ancestor with `--to-task`, `--to-wave`, or `--to-repository`), keeping its
-`mem_…` ID and original source. Promoting at repository scope or to a
-non-ancestor returns an error.
+Name the receiving ancestor with `--to-task`, `--to-wave`, or
+`--to-repository`. Promotion keeps the `mem_…` ID and original source.
+Repeating a promotion after the note reaches the destination or moves farther
+up reports its current owner without another edit. A destination on a different
+branch of the Work hierarchy returns an error.
 
 Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
 the same notes. Use `lf memory list --subscribe --json` to watch that list from
 a terminal or another client. While the list stays open, it checks Git and any
 configured hub each minute, even in an empty clone. The text and JSON lists show
-the repository's carrier status. The JSON reading also includes owner names by ID.
+the selected Work and the repository's carrier status. The JSON reading includes
+owner names by ID and each active note's promotion destination, when it has one.
+JSON save replies include the note ID and its effective owner.
 [Loopflow Desktop](surfaces.md#loopflow-desktop)
 
 ### How memory travels

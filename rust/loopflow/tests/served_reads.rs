@@ -2639,13 +2639,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             destination,
         } => {
             let mut args = words(&["memory", "promote", id, "--json"]);
-            if let Some(destination) = destination {
-                let mut flags = destination.flags();
-                if let Some(flag) = flags.first_mut() {
-                    *flag = flag.replacen("--", "--to-", 1);
-                }
-                args.extend(flags);
-            }
+            args.extend(destination.flags());
             (path(directory), args)
         }
         Write::TaskCreate {

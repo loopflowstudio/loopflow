@@ -329,7 +329,7 @@ public enum TaskChildPolicy: String, Equatable, Sendable {
 public enum ServedWrite: Equatable, Sendable, Encodable {
     case memoryAdd(directory: String, target: MemoryTarget, title: String?, body: String)
     case memoryEdit(directory: String, id: String, title: String?, body: String)
-    case memoryPromote(directory: String, id: String, destination: MemoryTarget?)
+    case memoryPromote(directory: String, id: String, destination: MemoryOwner)
     case memoryRetire(directory: String, id: String)
     case taskCreate(directory: String, requestID: String, title: String?, request: String?, wave: String?, parent: String?, graph: String?, session: String?, run: Bool)
     /// `children` nil refuses while the Task has open children.
@@ -424,9 +424,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .memoryEdit(_, let id, let title, _):
             return ["memory", "edit", id, "--json"] + (title.map { ["--title=\($0)"] } ?? [])
         case .memoryPromote(_, let id, let destination):
-            var flags = destination?.flags ?? []
-            if !flags.isEmpty { flags[0] = "--to-" + flags[0].dropFirst(2) }
-            return ["memory", "promote", id, "--json"] + flags
+            return ["memory", "promote", id, "--json"] + destination.promotionFlags
         case .memoryRetire(_, let id):
             return ["memory", "retire", id, "--json"]
         case .prPublish, .prOpen, .prSubmit, .prArm, .prLand, .prAbandon, .prReconcile, .prRequestReview: return prArgv
@@ -619,7 +617,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .memoryEdit(let directory, let id, let title, let body):
             TaggedFields("memory.edit", ["directory": directory, "id": id, "title": title, "body": body])
         case .memoryPromote(let directory, let id, let destination):
-            TaggedFields("memory.promote", ["directory": directory, "id": id, "destination": destination])
+            TaggedFields("memory.promote", ["directory": directory, "id": id, "destination": destination.target])
         case .memoryRetire(let directory, let id):
             TaggedFields("memory.retire", ["directory": directory, "id": id])
         case .taskCreate(let directory, let requestID, let title, let request, let wave, let parent, let graph, let session, let run):

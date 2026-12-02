@@ -779,6 +779,7 @@ mod tests {
                     "test",
                 )
                 .unwrap()
+                .id
         };
         let current_hub = || destinations(repo, Some(store)).hub.unwrap().unwrap();
         let first = save("Already shared");
@@ -845,6 +846,7 @@ mod tests {
                     "test",
                 )
                 .unwrap()
+                .id
         };
         let from_hub = note(hub, &hub_repo, "Shared direction");
         let from_clone = note(store, repo, "Local direction");
@@ -948,7 +950,8 @@ mod tests {
                 },
                 "test",
             )
-            .unwrap();
+            .unwrap()
+            .id;
         let mode = std::cell::Cell::new("send");
         let sent = std::cell::Cell::new(0);
         let connect =
@@ -1016,7 +1019,8 @@ mod tests {
                 },
                 "test",
             )
-            .unwrap();
+            .unwrap()
+            .id;
         exchange_with(store, repo, destination, Why::Read(until), false, connect).unwrap();
         assert!(store
             .show_memory(repo, from_hub.as_str(), &direction.current())
@@ -1109,6 +1113,7 @@ mod tests {
                     "test",
                 )
                 .unwrap()
+                .id
         };
         let shared = note(hub, &hub_repo, "Read while a Session opens");
         let local = note(store, repo, "Publish after the Session opens");

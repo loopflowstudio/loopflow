@@ -63,12 +63,13 @@ struct ServerProtocolTests {
         let directory = "/repo"
         let id = "mem_11111111111111111111111111111111"
         let task = MemoryTarget.task("task_11111111111111111111111111111111")
+        let billing = MemoryOwner.wave("6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f")
         let args = MemoryListArgs(target: task, local: false, retired: false)
         let operations: [(String, ServerOperation)] = [
             ("memory_list", .read(.memoryList(directory: directory, args: args))),
             ("memory_add", .command(.memoryAdd(directory: directory, target: task, title: nil, body: "Keep the receipt."))),
             ("memory_edit", .command(.memoryEdit(directory: directory, id: id, title: "Receipt", body: "Keep the immutable receipt."))),
-            ("memory_promote", .command(.memoryPromote(directory: directory, id: id, destination: nil))),
+            ("memory_promote", .command(.memoryPromote(directory: directory, id: id, destination: billing))),
             ("memory_retire", .command(.memoryRetire(directory: directory, id: id))),
         ]
         for (name, operation) in operations {
@@ -80,15 +81,20 @@ struct ServerProtocolTests {
             return
         }
         let notes = try result.decode(WorkMemoryReading.self)
-        #expect(notes.entries.map(\.relation) == [.local, .inherited])
-        #expect(notes.entries.map(notes.ownerName) == ["LOO-1", "Repository"])
+        #expect(notes.owner == .task("task_11111111111111111111111111111111"))
+        #expect(notes.ownerName(notes.owner) == "LOO-1")
+        #expect(notes.entries.map(\.relation) == [.local, .inherited, .inherited])
+        #expect(notes.entries.map { notes.ownerName($0.owner) } == ["LOO-1", "billing", "Repository"])
+        #expect(notes.entries.map(\.promoteTo) == [billing, .repository, nil])
         #expect(notes.entries.first?.id == id)
         #expect(notes.entries.first?.title == nil)
         #expect(notes.plan?.git?.standing.unsent == 1)
         #expect(notes.plan?.git?.standing.error == "failed to push")
         #expect(notes.incomingNotices.isEmpty)
         #expect(notes.unresolved == 1 && notes.waitingFor.count == 1)
-        #expect(try saved.decode([String: String].self) == ["id": id])
+        let receipt = try saved.decode(WorkMemorySaved.self)
+        #expect(receipt.id == id)
+        #expect(receipt.owner == notes.owner)
     }
 
     @Test func helloAndWelcomeNegotiateTheRevision() throws {

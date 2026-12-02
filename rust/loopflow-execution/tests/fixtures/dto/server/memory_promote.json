@@ -1,1 +1,1 @@
-{"type":"request","id":"memory_promote","operation":{"kind":"memory.promote","directory":"/repo","id":"mem_11111111111111111111111111111111","destination":null},"select":null,"sender":null,"request_id":null}
+{"type":"request","id":"memory_promote","operation":{"kind":"memory.promote","directory":"/repo","id":"mem_11111111111111111111111111111111","destination":{"kind":"wave","id":"6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f"}},"select":null,"sender":null,"request_id":null}

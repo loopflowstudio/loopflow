@@ -5118,7 +5118,8 @@ mod tests {
                     },
                     "test",
                 )
-                .unwrap();
+                .unwrap()
+                .id;
             plan_git::exchange(&sender, path, None).unwrap();
             let frame = tokio::time::timeout(Duration::from_secs(75), async {
                 loop {
@@ -5421,7 +5422,11 @@ exec git "${0##*/}" "$@"
                 (second, "Saved while fetch is held"),
             ] {
                 let entry = follower
-                    .show_memory(clone.to_str().unwrap(), &id, &CurrentPlan::default())
+                    .show_memory(
+                        clone.to_str().unwrap(),
+                        id.id.as_str(),
+                        &CurrentPlan::default(),
+                    )
                     .unwrap()
                     .notes
                     .unwrap();
@@ -5433,13 +5438,28 @@ exec git "${0##*/}" "$@"
     #[test]
     fn a_memory_watch_follows_served_edits_promotions_and_retirement() {
         with_empty_home(async {
-            use crate::lf::commands::memory::{ListArgs, Target};
+            use crate::lf::commands::memory::{ListArgs, PromotionDestination, Target};
             use crate::lf::commands::write::Write;
+            use loopflow_model::durable::{MemoryOwner, TaskId};
+            use loopflow_storage::work::task::NewTask;
 
             let store = home_store();
             let repo = loopflow_test_support::TestRepo::new();
             let directory = repo.path().canonicalize().unwrap();
-            let task = create_task(&store, &repo, "Has memory");
+            let parent = create_task(&store, &repo, "Has memory");
+            let task = store
+                .create_task(&NewTask {
+                    id: TaskId::new(),
+                    repository_id: parent.repository_id.clone(),
+                    project_id: None,
+                    parent_task_id: Some(parent.id.clone()),
+                    due_date: None,
+                    title: "Inherits memory".into(),
+                    description: String::new(),
+                })
+                .unwrap();
+            let task_owner = MemoryOwner::Task(task.id.clone());
+            let parent_owner = MemoryOwner::Task(parent.id.clone());
             let query = Read::MemoryList {
                 directory: directory.clone(),
                 args: ListArgs {
@@ -5456,25 +5476,39 @@ exec git "${0##*/}" "$@"
                 serde_json::json!([]),
                 "{initial}"
             );
+            assert_eq!(
+                initial["body"]["owner"],
+                serde_json::to_value(&task_owner).unwrap()
+            );
+            assert_eq!(initial["body"]["owners"][task.id.as_str()], task.identifier);
             let mut writes = Client::connect();
             writes.hello(REVISION, REVISION).await;
-            let id = write_memory(
+            let saved = write_memory(
                 &mut writes,
                 "add",
                 Write::MemoryAdd {
                     directory: directory.clone(),
-                    target: Target::Task(task.id.to_string()),
+                    target: Target::Task(parent.id.to_string()),
                     title: None,
                     body: "Keep the receipt.".into(),
                 },
             )
             .await;
+            assert_eq!(saved.owner, parent_owner);
+            let id = saved.id.to_string();
             let added = confirmed(&mut watch, "notes", 1).await;
             let entry = &added["body"]["entries"][0];
             assert_eq!(entry["id"], id);
-            assert_eq!(entry["relation"], "local");
+            assert_eq!(entry["relation"], "inherited");
             assert_eq!(entry["body"], "Keep the receipt.");
-            assert_eq!(added["body"]["owners"][task.id.as_str()], task.identifier);
+            assert_eq!(
+                entry["promote_to"],
+                serde_json::to_value(MemoryOwner::Repository).unwrap()
+            );
+            assert_eq!(
+                added["body"]["owners"][parent.id.as_str()],
+                parent.identifier
+            );
             assert_eq!(
                 request(&mut writes, "list", query).await["entries"],
                 added["body"]["entries"]
@@ -5492,7 +5526,7 @@ exec git "${0##*/}" "$@"
                     },
                 )
                 .await,
-                id
+                saved
             );
             let edited = confirmed(&mut watch, "notes", 2).await;
             assert_eq!(edited["body"]["entries"][0]["title"], "Receipt");
@@ -5508,15 +5542,17 @@ exec git "${0##*/}" "$@"
                     Write::MemoryPromote {
                         directory: directory.clone(),
                         id: id.clone(),
-                        destination: None
+                        destination: PromotionDestination::Repository,
                     },
                 )
-                .await,
-                id
+                .await
+                .owner,
+                MemoryOwner::Repository
             );
             let promoted = confirmed(&mut watch, "notes", 3).await;
             assert_eq!(promoted["body"]["entries"][0]["id"], id);
             assert_eq!(promoted["body"]["entries"][0]["relation"], "inherited");
+            assert!(promoted["body"]["entries"][0]["promote_to"].is_null());
             assert_eq!(
                 promoted["body"]["entries"][0]["owner"]["owner_kind"],
                 "repository"
@@ -5531,8 +5567,9 @@ exec git "${0##*/}" "$@"
                         id: id.clone()
                     }
                 )
-                .await,
-                id
+                .await
+                .owner,
+                MemoryOwner::Repository
             );
             let retired = confirmed(&mut watch, "notes", 4).await;
             assert_eq!(retired["body"]["entries"], serde_json::json!([]));
@@ -5543,7 +5580,7 @@ exec git "${0##*/}" "$@"
         client: &mut Client,
         id: &str,
         change: crate::lf::commands::write::Write,
-    ) -> String {
+    ) -> loopflow_storage::sqlite::work_memories::MemorySaved {
         client
             .send(&ClientMessage::Request {
                 id: id.into(),
@@ -5561,7 +5598,7 @@ exec git "${0##*/}" "$@"
                 ..
             } if of == id => {
                 assert!(revisions.unwrap().0.contains_key("planning"));
-                result["id"].as_str().unwrap().to_owned()
+                serde_json::from_value(result).unwrap()
             }
             other => panic!("expected a saved note: {other:?}"),
         }

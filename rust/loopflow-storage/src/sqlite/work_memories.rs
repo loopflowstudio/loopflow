@@ -54,6 +54,20 @@ pub struct MemoryReading<T> {
 }
 
 #[derive(Debug)]
+pub struct MemoryListReading {
+    pub owner: MemoryOwner,
+    pub notes: MemoryList,
+    pub promotion_destinations: HashMap<MemoryOwner, Option<MemoryOwner>>,
+    pub plan: PlanReading,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct MemorySaved {
+    pub id: MemoryId,
+    pub owner: MemoryOwner,
+}
+
+#[derive(Debug)]
 pub struct WorkContext {
     pub notes: MemoryList,
     pub owner: MemoryOwner,
@@ -189,13 +203,13 @@ impl SqliteStore {
         owner: &MemoryOwner,
         text: MemoryText,
         source: &str,
-    ) -> StoreResult<MemoryId> {
+    ) -> StoreResult<MemorySaved> {
         require_body(&text)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if WorkAncestry::new(&tx, repo).resolve(owner)?.is_none() {
-            return Err(StoreError::InvalidData("memory owner is unresolved".into()));
-        }
+        let owner = WorkAncestry::new(&tx, repo)
+            .resolve(owner)?
+            .ok_or_else(|| StoreError::InvalidData("memory owner is unresolved".into()))?;
         let id = MemoryId::new();
         planning_write::create(
             &tx,
@@ -212,7 +226,7 @@ impl SqliteStore {
             planning_write::WriteOrigin::Local,
         )?;
         tx.commit()?;
-        Ok(id)
+        Ok(MemorySaved { id, owner })
     }
 
     pub fn list_memory(
@@ -222,21 +236,39 @@ impl SqliteStore {
         local: bool,
         retired: bool,
         plan: &CurrentPlan<'_>,
-    ) -> StoreResult<MemoryReading<MemoryList>> {
+    ) -> StoreResult<MemoryListReading> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let notes = read_selected_memory(
+        let ancestry = WorkAncestry::new(&snapshot, repo);
+        let owner = resolve_selected(&ancestry, selected)?;
+        let notes = read_memory(
             &snapshot,
             repo,
-            selected,
+            &ancestry,
+            ancestry.ancestors(&owner)?,
             MemoryFilter {
                 local,
                 retired,
                 text: None,
             },
         )?;
+        let mut promotion_destinations = HashMap::new();
+        for entry in notes
+            .entries
+            .iter()
+            .filter(|entry| entry.retired_at.is_none())
+        {
+            if let Entry::Vacant(destination) = promotion_destinations.entry(entry.owner.clone()) {
+                destination.insert(ancestry.parent(&entry.owner)?);
+            }
+        }
         let plan = plan.read(&snapshot, repo)?;
-        Ok(MemoryReading { notes, plan })
+        Ok(MemoryListReading {
+            owner,
+            notes,
+            promotion_destinations,
+            plan,
+        })
     }
 
     /// The recorded Session's current Work and working directory.
@@ -332,9 +364,14 @@ impl SqliteStore {
         Ok(MemoryReading { notes, plan })
     }
 
-    pub fn edit_memory(&self, repo: &str, prefix: &str, text: MemoryText) -> StoreResult<MemoryId> {
+    pub fn edit_memory(
+        &self,
+        repo: &str,
+        prefix: &str,
+        text: MemoryText,
+    ) -> StoreResult<MemorySaved> {
         require_body(&text)?;
-        self.change_memory(repo, prefix, |entry, _| {
+        self.change_memory(repo, prefix, |entry, _, _| {
             require_active(entry)?;
             Ok(Some(WorkValue::MemoryText(MemoryText {
                 title: text
@@ -346,8 +383,8 @@ impl SqliteStore {
         })
     }
 
-    pub fn retire_memory(&self, repo: &str, prefix: &str) -> StoreResult<MemoryId> {
-        self.change_memory(repo, prefix, |entry, _| {
+    pub fn retire_memory(&self, repo: &str, prefix: &str) -> StoreResult<MemorySaved> {
+        self.change_memory(repo, prefix, |entry, _, _| {
             Ok(entry
                 .retired_at
                 .is_none()
@@ -359,29 +396,26 @@ impl SqliteStore {
         &self,
         repo: &str,
         prefix: &str,
-        destination: Option<&MemoryOwner>,
-    ) -> StoreResult<MemoryId> {
-        self.change_memory(repo, prefix, |entry, ancestry| {
+        destination: &MemoryOwner,
+    ) -> StoreResult<MemorySaved> {
+        self.change_memory(repo, prefix, |entry, owner, ancestry| {
             require_active(entry)?;
-            if ancestry.resolve(&entry.owner)?.is_none() {
-                return Err(StoreError::InvalidData(WorkAncestry::unresolved_reason(
-                    &entry.owner,
-                )));
+            let owner = owner.ok_or_else(|| {
+                StoreError::InvalidData(WorkAncestry::unresolved_reason(&entry.owner))
+            })?;
+            let destination = resolve_selected(ancestry, destination)?;
+            if destination == *owner {
+                return Ok(None);
             }
-            let chain = ancestry.ancestors(&entry.owner)?;
-            let ancestors = &chain[1..];
-            let owner = match destination {
-                Some(owner) if ancestors.contains(owner) => owner,
-                Some(_) => {
-                    return Err(StoreError::InvalidData(
-                        "Promotion must move memory to an ancestor".into(),
-                    ))
-                }
-                None => ancestors.first().ok_or_else(|| {
-                    StoreError::InvalidData("Memory already belongs to the repository".into())
-                })?,
-            };
-            Ok(Some(WorkValue::MemoryOwner(owner.clone())))
+            if ancestry.ancestors(owner)?.contains(&destination) {
+                return Ok(Some(WorkValue::MemoryOwner(destination)));
+            }
+            if ancestry.ancestors(&destination)?.contains(owner) {
+                return Ok(None);
+            }
+            Err(StoreError::InvalidData(
+                "Promotion must move memory to an ancestor".into(),
+            ))
         })
     }
 
@@ -389,18 +423,30 @@ impl SqliteStore {
         &self,
         repo: &str,
         prefix: &str,
-        change: impl FnOnce(&MemoryEntry, &WorkAncestry<'_>) -> StoreResult<Option<WorkValue>>,
-    ) -> StoreResult<MemoryId> {
+        change: impl FnOnce(
+            &MemoryEntry,
+            Option<&MemoryOwner>,
+            &WorkAncestry<'_>,
+        ) -> StoreResult<Option<WorkValue>>,
+    ) -> StoreResult<MemorySaved> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let entry = find_entry(&tx, repo, prefix)?.ok_or_else(|| {
             StoreError::InvalidData(format!("No memory entry {prefix} in this repository"))
         })?;
-        if let Some(value) = change(&entry, &WorkAncestry::new(&tx, repo))? {
+        let ancestry = WorkAncestry::new(&tx, repo);
+        let mut owner = ancestry.resolve(&entry.owner)?;
+        if let Some(value) = change(&entry, owner.as_ref(), &ancestry)? {
+            if let WorkValue::MemoryOwner(destination) = &value {
+                owner = Some(destination.clone());
+            };
             planning_write::local(&tx, &WorkEdit::for_target(entry.id.as_str(), &[value]))?;
         }
         tx.commit()?;
-        Ok(entry.id)
+        Ok(MemorySaved {
+            id: entry.id,
+            owner: owner.unwrap_or(entry.owner),
+        })
     }
 }
 
@@ -411,13 +457,15 @@ fn read_selected_memory(
     filter: MemoryFilter<'_>,
 ) -> StoreResult<MemoryList> {
     let ancestry = WorkAncestry::new(conn, repo);
-    if ancestry.resolve(selected)?.is_none() {
-        return Err(StoreError::InvalidData(
-            "memory owner is unresolved in this repository".into(),
-        ));
-    }
-    let chain = ancestry.ancestors(selected)?;
+    let owner = resolve_selected(&ancestry, selected)?;
+    let chain = ancestry.ancestors(&owner)?;
     read_memory(conn, repo, &ancestry, chain, filter)
+}
+
+fn resolve_selected(ancestry: &WorkAncestry<'_>, owner: &MemoryOwner) -> StoreResult<MemoryOwner> {
+    ancestry.resolve(owner)?.ok_or_else(|| {
+        StoreError::InvalidData("memory owner is unresolved in this repository".into())
+    })
 }
 
 fn read_memory(
@@ -557,6 +605,68 @@ mod tests {
     }
 
     #[test]
+    fn promotion_retries_report_the_current_owner_without_writing_an_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("loopflow.db")).unwrap();
+        let repo = "/repository";
+        let parent = TaskId::new();
+        create_task(&store, repo, &parent);
+        let child = store
+            .create_task(&NewTask {
+                id: TaskId::new(),
+                repository_id: crate::test_fixture::repository(&store, repo),
+                project_id: None,
+                parent_task_id: Some(parent.clone()),
+                due_date: None,
+                title: "Child".into(),
+                description: String::new(),
+            })
+            .unwrap();
+        let child = MemoryOwner::Task(child.id);
+        let parent = MemoryOwner::Task(parent);
+        let repository = MemoryOwner::Repository;
+        let saved = store
+            .add_memory(
+                repo,
+                &child,
+                MemoryText {
+                    title: None,
+                    body: "Keep this".into(),
+                },
+                "test",
+            )
+            .unwrap();
+        assert_eq!(saved.owner, child);
+        let id = saved.id.as_str();
+        let promote = |owner| store.promote_memory(repo, id, owner);
+        let plan_revision = || store.revisions().unwrap().planning;
+
+        let first = promote(&parent).unwrap();
+        assert_eq!(first.owner, parent);
+        let revision = plan_revision();
+        assert_eq!(promote(&parent).unwrap(), first);
+        assert_eq!(plan_revision(), revision);
+
+        let later = promote(&repository).unwrap();
+        assert_eq!(later.owner, repository);
+        let revision = plan_revision();
+        assert_eq!(promote(&parent).unwrap(), later);
+        assert_eq!(plan_revision(), revision);
+
+        assert_eq!(store.retire_memory(repo, id).unwrap(), later);
+        let revision = plan_revision();
+        assert!(promote(&parent)
+            .unwrap_err()
+            .to_string()
+            .contains("is retired"));
+        assert!(promote(&repository)
+            .unwrap_err()
+            .to_string()
+            .contains("is retired"));
+        assert_eq!(plan_revision(), revision);
+    }
+
+    #[test]
     fn managed_context_follows_a_session_bound_after_launch() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("loopflow.db")).unwrap();
@@ -573,7 +683,8 @@ mod tests {
                 },
                 "test",
             )
-            .unwrap();
+            .unwrap()
+            .id;
         let session = "session_00000000000000000000000000000001";
         store.test_session(session, &crate::session_record::new_artifact_key());
         let captured = store.session(session).unwrap().unwrap();
@@ -631,7 +742,8 @@ mod tests {
                     },
                     "session:fixture",
                 )
-                .unwrap();
+                .unwrap()
+                .id;
 
             let transfer = |since| {
                 let page = primary

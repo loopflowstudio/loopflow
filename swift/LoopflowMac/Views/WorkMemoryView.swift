@@ -67,7 +67,8 @@ struct WorkMemoryView: View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             HStack {
                 Text("Memory").font(Typography.lede)
-                Text(name).font(Typography.meta).foregroundStyle(palette.textSecondary).lineLimit(1)
+                Text(reading.value.map { $0.ownerName($0.owner) } ?? name)
+                    .font(Typography.meta).foregroundStyle(palette.textSecondary).lineLimit(1)
                 Spacer()
                 if draft == nil {
                     Button("Add note", systemImage: "plus") { draft = Draft() }
@@ -229,17 +230,18 @@ struct WorkMemoryView: View {
         }
         LazyVStack(alignment: .leading, spacing: Spacing.md) {
             ForEach(entries) { entry in
+                let owner = value.ownerName(entry.owner)
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     HStack {
-                        Text("\(entry.relation == .local ? "Local" : "Inherited") · \(value.ownerName(entry))")
+                        Text("\(entry.relation == .local ? "Local" : "Inherited") · \(owner)")
                             .font(Typography.meta)
                             .foregroundStyle(palette.textSecondary)
                         Spacer()
                         Menu("Actions") {
                             Button("Edit") { draft = Draft(entry) }
-                            if entry.owner != .repository {
-                                Button("Promote to parent") {
-                                    write(.memoryPromote(directory: directory, id: entry.id, destination: nil),
+                            if let destination = entry.promoteTo {
+                                Button("Promote to \(value.ownerName(destination))") {
+                                    write(.memoryPromote(directory: directory, id: entry.id, destination: destination),
                                           id: entry.id, verb: "promoted")
                                 }
                             }
@@ -252,7 +254,7 @@ struct WorkMemoryView: View {
                         .fixedSize()
                         .disabled(!canWrite || saving || draft != nil ||
                                   pending.memoryChange(id: entry.id, readAt: reading.readAt) != nil)
-                        .accessibilityLabel("Actions for \(entry.title ?? value.ownerName(entry) + " note")")
+                        .accessibilityLabel("Actions for \(entry.title ?? owner + " note")")
                     }
                     if let title = entry.title, !title.isEmpty { Text(title).font(Typography.textStrong).textSelection(.enabled) }
                     Text(entry.body).font(Typography.text).textSelection(.enabled)

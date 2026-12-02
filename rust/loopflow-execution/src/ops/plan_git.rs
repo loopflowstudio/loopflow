@@ -1432,7 +1432,8 @@ mod tests {
                 },
                 "test",
             )
-            .unwrap();
+            .unwrap()
+            .id;
         laptop.send().unwrap();
         mini.exchange();
         assert_eq!(
@@ -2107,6 +2108,7 @@ exec git "$service" "$@"
                     "test",
                 )
                 .unwrap()
+                .id
         };
         let local = save(&mini, "The mini's local note");
         let first = save(&sender, "The first shared note");

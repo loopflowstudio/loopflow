@@ -161,6 +161,9 @@ pub struct Cli {
     /// provider is recorded.
     #[arg(skip)]
     pub launch_lock: Option<loopflow_execution::ops::human_session::LaunchLock>,
+
+    #[arg(skip)]
+    pub launch_exchange_failed: bool,
 }
 
 impl Cli {
@@ -460,6 +463,7 @@ impl Cli {
             resume: self.resume.clone(),
             prepared_capture: self.prepared_capture.clone(),
             launch_lock: self.launch_lock.clone(),
+            launch_exchange_failed: self.launch_exchange_failed,
         }
     }
 

@@ -500,6 +500,108 @@ fn codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_rep
 }
 
 #[test]
+fn first_session_context_discovers_shared_memory_or_reports_the_local_copy() {
+    let origin = TestRepo::new();
+    origin.create_file("MEMORY.md", "AUTHORED_REPOSITORY_CONTEXT");
+    origin.stage_all();
+    origin.commit("Add authored repository context");
+    origin.push();
+
+    let primary = tempfile::tempdir().unwrap();
+    let followers = ["online", "offline"].map(|label| {
+        let home = tempfile::tempdir().unwrap();
+        let clone = home.path().join(label);
+        let output = Command::new("git")
+            .args(["clone", "-q"])
+            .arg(origin.bare_path())
+            .arg(&clone)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let clone = clone.canonicalize().unwrap();
+        let machine = home.path().join("machine");
+        let server =
+            loopflow_test_support::MachineServer::start(env!("CARGO_BIN_EXE_lf"), &machine);
+        let output = claude_command(home.path())
+            .current_dir(&clone)
+            .args(["memory", "sync"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let store = loopflow_execution::store::open_sqlite(&machine.join("loopflow.db")).unwrap();
+        assert!(!store.has_active_plan(clone.to_str().unwrap()).unwrap());
+        (home, clone, server)
+    });
+
+    let publish = |args: &[&str]| {
+        let output = claude_command(primary.path())
+            .current_dir(origin.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+    };
+    publish(&["wave", "add", "billing"]);
+    publish(&["memory", "add", "--repository", "FIRST_SHARED_REPO_NOTE"]);
+    publish(&[
+        "memory",
+        "add",
+        "--wave",
+        "billing",
+        "FIRST_SHARED_WAVE_NOTE",
+    ]);
+
+    let start_context = |home: &Path, clone: &Path, options: &[&str]| {
+        let output = claude_launch(
+            home,
+            r#"
+if [ "$1" = --version ]; then echo '2.1.318 (Claude Code)'; exit 0; fi
+printf '%s\n' '{"hook_event_name":"SessionStart","source":"startup"}' |
+    "$LF_BIN" __context-block --delivery "$LF_CONTEXT_DELIVERY" --moment start > "$HOME/start-context" || exit $?
+cat >/dev/null
+"#,
+        )
+        .current_dir(clone)
+        .args(["-i", "-a", "claude"])
+        .args(options)
+        .args([":", "What should I know about this repository?"])
+        .output()
+        .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let reply: serde_json::Value =
+            serde_json::from_slice(&fs::read(home.join("start-context")).unwrap()).unwrap();
+        reply["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    let [(online_home, online, _online_server), (offline_home, offline, _offline_server)] =
+        followers;
+    let stale = "Local notes may be stale.";
+    let context = start_context(online_home.path(), &online, &["--wave", "billing"]);
+    assert!(context.contains("FIRST_SHARED_REPO_NOTE"), "{context}");
+    assert!(context.contains("FIRST_SHARED_WAVE_NOTE"), "{context}");
+    assert!(!context.contains(stale), "{context}");
+
+    let away = origin.bare_path().with_extension("away");
+    fs::rename(origin.bare_path(), &away).unwrap();
+    let fresh_home = tempfile::tempdir().unwrap();
+    let local_start = |home| {
+        let context = start_context(home, &offline, &[]);
+        assert!(context.contains("AUTHORED_REPOSITORY_CONTEXT"), "{context}");
+        assert!(context.contains(stale), "{context}");
+        assert!(!context.contains("FIRST_SHARED_REPO_NOTE"), "{context}");
+    };
+    local_start(offline_home.path());
+    assert!(!fresh_home.path().join("machine/loopflow.db").exists());
+    local_start(fresh_home.path());
+    fs::rename(away, origin.bare_path()).unwrap();
+    // A recent failed attempt leaves the local copy in use even after Git returns.
+    local_start(offline_home.path());
+}
+
+#[test]
 fn terminal_context_refreshes_and_records_inline_and_referenced_memory() {
     let repo = TestRepo::new();
     repo.create_file(

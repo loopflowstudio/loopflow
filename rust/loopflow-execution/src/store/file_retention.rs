@@ -546,6 +546,7 @@ mod tests {
                 skill_file: None,
                 references: Vec::new(),
                 submitted_docs: None,
+                launch_exchange_failed: false,
                 home: home.path().to_path_buf(),
             };
             delivery.save(&path).unwrap();

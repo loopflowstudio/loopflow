@@ -53,6 +53,7 @@ pub struct WorkContext {
     pub waves: Vec<(WaveId, String)>,
     pub work_missing: bool,
     pub exchange_failed: bool,
+    pub exchange_incomplete: bool,
 }
 
 impl MemoryList {
@@ -250,17 +251,20 @@ impl SqliteStore {
             }
         }
         let notes = read_memory(&snapshot, repo, &ancestry, chain, MemoryFilter::default())?;
-        let exchange_failed = snapshot
+        let (exchange_failed, exchange_incomplete) = snapshot
             .prepare_cached(
-                "SELECT EXISTS(SELECT 1 FROM plan_carriers WHERE repo=?1 AND failing_since IS NOT NULL)",
+                "SELECT COALESCE(MAX(failing_since IS NOT NULL),0),
+                        COALESCE(MAX(not_taken IS NOT NULL),0)
+                 FROM plan_carriers WHERE repo=?1",
             )?
-            .query_row([repo], |row| row.get(0))?;
+            .query_row([repo], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(WorkContext {
             notes,
             owner: selected.clone(),
             waves,
             work_missing,
             exchange_failed,
+            exchange_incomplete,
         })
     }
 

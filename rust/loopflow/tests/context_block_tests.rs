@@ -71,6 +71,7 @@ fn saving_after_a_failed_exchange_catches_the_hook_up() {
         skill_file: None,
         references: Vec::new(),
         submitted_docs: None,
+        launch_exchange_failed: false,
         home: mini_home.path().join("machine"),
     }
     .save(&mini.join("delivery.json"))
@@ -123,7 +124,7 @@ fn saving_after_a_failed_exchange_catches_the_hook_up() {
 #[test]
 fn hook_reports_memory_gaps_and_keeps_repository_context() {
     use loopflow_model::durable::MemoryOwner;
-    use loopflow_storage::sqlite::plan_carriers::Carrier;
+    use loopflow_storage::sqlite::plan_carriers::{Carrier, Skipped};
     use loopflow_storage::work::edit::MemoryText;
 
     let repo = TestRepo::new();
@@ -142,6 +143,7 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
         skill_file: None,
         references: Vec::new(),
         submitted_docs: None,
+        launch_exchange_failed: false,
         home: machine.clone(),
     };
     delivery.save(&repo_path.join("delivery.json")).unwrap();
@@ -188,6 +190,33 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
     );
     assert!(local.contains("LOCAL_SAVED_MEMORY"), "{local}");
     assert!(!local.contains("WAITING_NOTE"), "{local}");
+
+    store
+        .record_carrier_exchange(repo_key, Carrier::Git, None)
+        .unwrap();
+    store
+        .record_not_taken(
+            repo_key,
+            Carrier::Git,
+            &[Skipped {
+                id: "peer-wave".into(),
+                reason: "Wave address is already in use".into(),
+            }],
+        )
+        .unwrap();
+    let partial = hook(&repo_path, home.path(), "start");
+    assert!(
+        partial.contains("Local notes may be incomplete."),
+        "{partial}"
+    );
+    assert!(!partial.contains("Local notes may be stale."), "{partial}");
+    assert!(partial.contains("LOCAL_SAVED_MEMORY"), "{partial}");
+    store.record_not_taken(repo_key, Carrier::Git, &[]).unwrap();
+    let complete = hook(&repo_path, home.path(), "compact");
+    assert!(
+        !complete.contains("Local notes may be incomplete."),
+        "{complete}"
+    );
 }
 
 #[test]
@@ -224,6 +253,7 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
         ),
         skill_file: Some(repo.path().join("active.md")),
         submitted_docs: None,
+        launch_exchange_failed: false,
         references: Vec::new(),
         home: home.path().join("machine"),
     };
@@ -322,6 +352,7 @@ fn each_harness_reports_the_context_block_it_emits() {
         skill_file: None,
         references: Vec::new(),
         submitted_docs: None,
+        launch_exchange_failed: false,
         home: home.path().to_path_buf(),
     };
     for kind in HarnessKind::ALL {

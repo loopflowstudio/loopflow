@@ -1090,6 +1090,7 @@ mod tests {
             scope: None,
             skill_file: None,
             submitted_docs: None,
+            launch_exchange_failed: false,
             references: Vec::new(),
         };
         let script = home.join("hook.sh");

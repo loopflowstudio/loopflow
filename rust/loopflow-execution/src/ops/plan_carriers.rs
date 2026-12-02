@@ -56,12 +56,17 @@ pub(super) async fn poll_owned(
     repo: &str,
     window: i64,
 ) -> Result<Option<i64>> {
-    poll(store, repo, Poll::Owned(window)).await
+    poll(store, repo, Poll::Owned(window), Instant::now() + WAIT).await
 }
 
 /// Give Git its own deadline so an offline hub cannot starve it. Skip missing
 /// checkouts and those without a carrier due to run.
-async fn poll(store: &crate::store::Store, repo: &str, poll: Poll) -> Result<Option<i64>> {
+async fn poll(
+    store: &crate::store::Store,
+    repo: &str,
+    poll: Poll,
+    until: Instant,
+) -> Result<Option<i64>> {
     let has_hub = match super::plan_hub::hub(&store.sqlite) {
         Ok(hub) => hub.is_some(),
         Err(error) => {
@@ -76,8 +81,8 @@ async fn poll(store: &crate::store::Store, repo: &str, poll: Poll) -> Result<Opt
         poll,
         now,
         has_hub,
-        || read(store, repo),
-        |until| {
+        || read_until(store, repo, until),
+        || {
             on_thread(store, repo, move |sqlite, repo| {
                 super::plan_git::exchange_background(sqlite, repo, Some(until))
             })
@@ -93,7 +98,7 @@ async fn poll_with<FH, FG>(
     now: SystemTime,
     has_hub: bool,
     run_hub: impl FnOnce() -> FH,
-    run_git: impl FnOnce(Instant) -> FG,
+    run_git: impl FnOnce() -> FG,
 ) -> Result<Option<i64>>
 where
     FH: std::future::Future<Output = Result<()>>,
@@ -108,10 +113,13 @@ where
         return Ok(None);
     }
     let now_ts = unix_secs(now);
-    if let ScopeCheck::Recent { attempted_at } = poll.begin(&store.sqlite, repo, now)? {
+    let check = {
+        let (sqlite, repo) = (store.sqlite.clone(), repo.to_owned());
+        crate::journal::request::spawn_blocking(move || poll.begin(&sqlite, &repo, now)).await??
+    };
+    if let ScopeCheck::Recent { attempted_at } = check {
         return Ok(Some(attempted_at));
     }
-    let until = Instant::now() + WAIT;
     let hub = async {
         if has_hub {
             run_hub().await
@@ -121,7 +129,7 @@ where
     };
     let git = async {
         if git_due {
-            run_git(until).await
+            run_git().await
         } else {
             Ok(())
         }
@@ -129,6 +137,9 @@ where
     let (hub, git) = tokio::join!(hub, git);
     for result in [hub, git] {
         if let Err(error) = result {
+            if matches!(poll, Poll::Unowned) && !error.is::<NotTaken>() {
+                return Err(error);
+            }
             tracing::debug!(%repo, error = %format!("{error:#}"), "plan exchange pending");
         }
     }
@@ -181,7 +192,10 @@ async fn sync_until(store: &crate::store::Store, repo: &str, until: Option<Insta
 /// [`WAIT`] at most. A fetch would cost the exit too long; Git is read by
 /// [`sync`].
 pub(crate) async fn read(store: &crate::store::Store, repo: &str) -> Result<()> {
-    let until = Instant::now() + WAIT;
+    read_until(store, repo, Instant::now() + WAIT).await
+}
+
+async fn read_until(store: &crate::store::Store, repo: &str, until: Instant) -> Result<()> {
     on_thread(store, repo, move |store, repo| {
         super::plan_hub::exchange(store, repo, Why::Read(until))
     })
@@ -283,6 +297,27 @@ pub async fn before_memory_read(repo: &str) {
     }
 }
 
+/// Discover shared Work and memory before a Session in a checkout the periodic
+/// poll skips. Returns whether launch must warn about an incomplete exchange.
+/// The hook reads persisted carrier status for checks skipped by the cooldown.
+pub async fn before_session_launch(directory: &Path) -> bool {
+    let Ok(repo) = crate::repository::discover(directory).map(|r| r.to_string()) else {
+        return false;
+    };
+    let until = Instant::now() + WAIT;
+    let result = tokio::time::timeout_at(until.into(), read_plan(&repo, ReadPlan::Session(until)))
+        .await
+        .unwrap_or_else(|_| {
+            Err(anyhow!(
+                "the plan exchange was still running after {} s",
+                WAIT.as_secs()
+            ))
+        });
+    let failed = carrier_error(&result).is_some();
+    went_on(&repo, result);
+    failed
+}
+
 /// Let a served Memory list answer from the store while its exchange runs.
 pub fn after_memory_read(directory: &Path) {
     let Ok(repo) = crate::repository::discover(directory).map(|r| r.to_string()) else {
@@ -298,6 +333,16 @@ enum ReadPlan {
     First,
     Memory,
     ServedMemory,
+    Session(Instant),
+}
+
+impl ReadPlan {
+    fn deadline(self) -> Instant {
+        match self {
+            Self::Session(until) => until,
+            _ => Instant::now() + WAIT,
+        }
+    }
 }
 
 async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
@@ -308,24 +353,15 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
             let Some(remote) = super::plan_git::remote(Path::new(&repo)) else {
                 return Ok(());
             };
-            let seen = super::plan_git::fetch_seen(
-                Path::new(&repo),
-                &remote,
-                Some(Instant::now() + WAIT),
-            )?;
+            let seen =
+                super::plan_git::fetch_seen(Path::new(&repo), &remote, Some(reading.deadline()))?;
             if seen.is_empty() {
                 return Ok(());
             }
-            // Start the post-open deadline after creating and migrating the store so
-            // first-time schema setup does not starve reading the fetched plan refs.
+            // Ordinary reads give the import a fresh budget after schema setup.
+            // Session launch shares one deadline across fetch and import.
             let store = crate::store::open_sqlite(&path)?;
-            super::plan_git::exchange_seen(
-                &store,
-                &repo,
-                &remote,
-                &seen,
-                Some(Instant::now() + WAIT),
-            )
+            super::plan_git::exchange_seen(&store, &repo, &remote, &seen, Some(reading.deadline()))
         })
         .await?;
     }
@@ -339,9 +375,17 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
         .await??
     };
     if !active {
-        return poll(&crate::store::Store { sqlite: store }, repo, Poll::Unowned)
-            .await
-            .map(drop);
+        return poll(
+            &crate::store::Store { sqlite: store },
+            repo,
+            Poll::Unowned,
+            reading.deadline(),
+        )
+        .await
+        .map(drop);
+    }
+    if matches!(reading, ReadPlan::Session(_)) {
+        return Ok(());
     }
     if matches!(reading, ReadPlan::ServedMemory) {
         after_repository_command(repo.to_owned(), false);
@@ -630,12 +674,12 @@ pub(super) fn lock(
 
 #[cfg(test)]
 mod tests {
-    use super::{poll_owned, poll_with, Poll};
+    use super::{poll_owned, poll_with, Poll, WAIT};
     use loopflow_test_support::TestRepo;
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     fn git(dir: &Path, args: &[&str]) {
         let output = std::process::Command::new("git")
@@ -765,7 +809,7 @@ mod tests {
                         hub_calls.fetch_add(1, Ordering::SeqCst);
                         async { Ok(()) }
                     },
-                    |until| {
+                    || {
                         git_calls.fetch_add(1, Ordering::SeqCst);
                         let sqlite = store_ref.sqlite.clone();
                         let repo_inner = repo_str.clone();
@@ -773,7 +817,7 @@ mod tests {
                             super::super::plan_git::exchange_background_at(
                                 &sqlite,
                                 &repo_inner,
-                                Some(until),
+                                Some(Instant::now() + WAIT),
                                 now,
                             )
                         }

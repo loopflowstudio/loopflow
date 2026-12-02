@@ -836,8 +836,12 @@ Renaming the Wave keeps its memory attached.
   to five seconds on the CLI. `lf memory list`, `lf memory show`, and
   `lf memory search` can discover the first note in an empty clone, even if
   the clone has already synced. These reads wait up to five seconds for the
-  exchange and share the periodic poll's attempt window. Desktop Memory
-  updates as the exchange finishes. Run `lf memory sync` to exchange now.
+  exchange and share the periodic poll's attempt window. A new Session in a
+  checkout outside the periodic poll waits up to five seconds for the same
+  check before selecting Work and passes any new notes to the first turn.
+  If the exchange fails, the Session opens with local notes and a notice.
+  Desktop Memory updates as the exchange finishes. Run `lf memory sync` to
+  exchange now.
   `lf task sync` and `lf wave sync` exchange memory alongside tracker changes.
 - **Concurrent edits:** two Machines adding entries at the same time create
   distinct rows with no merge conflict. Concurrent edits converge on one whole
@@ -851,7 +855,8 @@ Renaming the Wave keeps its memory attached.
   applies them on its own exchange. After a failed Git exchange, the next
   save fetches and applies peer notes as well as pushing local changes. The
   Memory panel and provider hooks warn that local notes may be stale until
-  Git catches up.
+  Git catches up. They also show when a carrier answered and some shared
+  records could not be applied.
 - **Entries arriving before their Work:** if another Machine writes memory for a
   Wave or Task your local store does not have yet, the entry stays stored and
   the Memory panel, `lf memory list`, and provider hooks report how many

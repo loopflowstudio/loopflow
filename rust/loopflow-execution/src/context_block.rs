@@ -55,6 +55,9 @@ pub struct ContextDelivery {
     pub references: Vec<PathBuf>,
     /// Sources already supplied in task text; absent in historical deliveries.
     pub submitted_docs: Option<Vec<PathBuf>>,
+    /// Whether the first hook should warn even if no carrier failure was saved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub launch_exchange_failed: bool,
     pub home: PathBuf,
 }
 
@@ -151,6 +154,7 @@ impl ContextDelivery {
             scope,
             skill_file,
             references,
+            launch_exchange_failed: false,
             submitted_docs: Some(
                 components
                     .docs
@@ -255,7 +259,10 @@ impl ContextDelivery {
     ) -> Result<ContextBlock, CoreError> {
         let mut notices = Vec::new();
         let work = self
-            .read_work(session)
+            .read_work(
+                session,
+                moment == ContextMoment::Start && self.launch_exchange_failed,
+            )
             .map_err(|error| {
                 tracing::warn!(%error, "work memory could not be read for context");
                 notices.push("Work memory and registered Wave goals are unavailable.".to_owned());
@@ -285,6 +292,12 @@ impl ContextDelivery {
             if work.exchange_failed {
                 notices.push(
                     "Repository-wide: the last plan exchange failed. Local notes may be stale."
+                        .to_owned(),
+                );
+            }
+            if work.exchange_incomplete {
+                notices.push(
+                    "Some shared plan records are waiting to be applied on this Machine. Local notes may be incomplete."
                         .to_owned(),
                 );
             }
@@ -351,7 +364,11 @@ impl ContextDelivery {
         )
     }
 
-    fn read_work(&self, session: Option<&str>) -> anyhow::Result<WorkContext> {
+    fn read_work(
+        &self,
+        session: Option<&str>,
+        launch_exchange_failed: bool,
+    ) -> anyhow::Result<WorkContext> {
         let selected = match &self.scope {
             Some(ContextScope::Work(owner)) => owner,
             _ => &MemoryOwner::Repository,
@@ -362,14 +379,17 @@ impl ContextDelivery {
                 notes: MemoryList::empty(),
                 waves: Vec::new(),
                 work_missing: *selected != MemoryOwner::Repository,
-                exchange_failed: false,
+                exchange_failed: launch_exchange_failed,
+                exchange_incomplete: false,
             });
         };
         let repo = match &self.repository {
             Some((_, path)) => path.to_string_lossy().into_owned(),
             None => crate::repository::discover(&self.repo)?.to_string(),
         };
-        Ok(store.sqlite.work_context(&repo, selected, session)?)
+        let mut work = store.sqlite.work_context(&repo, selected, session)?;
+        work.exchange_failed |= launch_exchange_failed;
+        Ok(work)
     }
 
     fn wave_documents(
@@ -802,6 +822,7 @@ mod tests {
             scope: None,
             skill_file: None,
             submitted_docs: None,
+            launch_exchange_failed: false,
             references: Vec::new(),
             home: repo.join("machine"),
         }

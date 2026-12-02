@@ -79,6 +79,7 @@ pub struct ConversationLaunch {
     pub lock: LaunchLock,
     /// The kind delegation chose: a detached Work launch stays a work session.
     pub kind: crate::harness::LaunchKind,
+    pub exchange_failed: bool,
 }
 
 /// A Session launch lock, held until the provider is recorded. Clones share
@@ -1142,6 +1143,7 @@ async fn fresh_launch(
     launch_lock: File,
     kind: crate::harness::LaunchKind,
 ) -> Result<ConversationLaunch> {
+    let exchange_failed = crate::ops::plan_carriers::before_session_launch(&session.cwd).await;
     let config = crate::agent::resolve_session_config(session, serde_yaml_ng::Value::Null, None)?;
     let work = match work_selector(session) {
         Some(selector) => crate::ops::resolve_work_binding(store, &session.cwd, &selector)
@@ -1160,6 +1162,7 @@ async fn fresh_launch(
         prepared_capture: capture_is_prepared(input)?.then(|| input.clone()),
         lock: LaunchLock::new(launch_lock),
         kind,
+        exchange_failed,
     })
 }
 

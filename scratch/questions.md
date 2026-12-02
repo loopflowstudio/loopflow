@@ -45,3 +45,4 @@
 - Git retry state lives on the destination's carrier row. Each direction keeps its attempt time and consecutive failure count, so a late poll keeps the same doubling as an on-time poll.
 - `origin` removed while another remote remains: pause Git sharing until `origin` returns (review option 1a). Passed over 1b (share with the remaining remote), which can publish notes to a code mirror irreversibly. Reversible in code; marked for ship-review.
 - Git plan reads and writes use `origin`'s fetch URL; a separate push URL is not used for plan refs.
+- Plan transport uses Git's direct-URL settings for the resolved endpoint. The checkout's fetch and push URLs resolved to the same address during pass 17.

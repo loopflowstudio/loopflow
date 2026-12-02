@@ -1,4 +1,4 @@
-at: 292a90c2320d1e6083d79642600208394f5a0e29
+at: 24bc20dc77ba93654fe4da1850bd69da73d61b02
 first:
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
@@ -19,11 +19,11 @@ first:
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs
     why: Relay from hub to Git and join incoming checks
   - path: rust/loopflow-execution/src/ops/plan_git.rs
-    why: Resolve the remote and recheck eligibility under lock
+    why: Pin both directions to origin's effective fetch URL
   - path: rust/loopflow-execution/src/ops/plan_hub.rs
-    why: Retry pending sends and settle incoming before publishing
+    why: Recheck saved publication eligibility under the hub lock
   - path: rust/loopflow-execution/src/ops/plan_carriers/backoff.rs
-    why: Share retry delays between independent carrier directions
+    why: Compute retry windows from saved carrier outcomes
   - path: rust/loopflow/src/server/maintenance.rs
     why: Replay first and replaced destinations on the clock
   - path: rust/loopflow/src/bin/lf.rs
@@ -39,15 +39,15 @@ first:
   - path: rust/loopflow-execution/src/session_record.rs
     why: Retain emitted hook bytes and entry provenance
   - path: rust/loopflow/tests/context_block_tests.rs
-    why: Replay remote removal, replacement and hook freshness
+    why: Replay split URLs, mirror isolation and retirement delivery
   - path: rust/loopflow/tests/context_launch_tests.rs
     why: Replay shared fetches, refused pushes and explicit sync
   - path: rust/loopflow/tests/work/local_planning.rs
-    why: Replay refused saves across independent CLI processes
+    why: Replay offline edits and cross-process Git retries
   - path: rust/loopflow/src/server/service.rs
     why: Verify served browse, watch and save behavior
   - path: rust/loopflow/tests/machine_commands.rs
-    why: Deliver a retirement after the last watch closes
+    why: Honor hub backoff across fresh CLI and server processes
   - path: rust/loopflow-storage/src/query_plans.rs
     why: Verify indexed retry selection at 10,000 Tasks
   - path: rust/loopflow/tests/served_reads.rs

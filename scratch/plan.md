@@ -32,22 +32,11 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 16 `292a90c232` resolves the current Git destination before filtering idle checkouts and persists both retry windows across processes.
 
-## Next: pass 17 — one Git plan copy, one saved hub schedule
-
-From the pass 16 concept review (`scratch/concept-review.html`, `8515cc3866`). Both findings reproduce or follow from code; the earlier review's two scheduling gaps are fixed.
-
-1. **Git plan reads and writes the same copy, on `origin` only.** Replay: with `origin`'s fetch and push URLs pointing at different bare repositories, the first save landed only on the push repository, the sender showed zero unsent and no error, the mini's search was empty, and a later Sync was refused (push built from the other repository's fetched state). Removing `origin` and opening Memory copied a note to the remaining `code-only` remote.
-   - `plan_git::destination` / `ConfigRemotes` / `remote_by_git` (`rust/loopflow-execution/src/ops/plan_git.rs` ~68, ~202, ~250): select `origin` only; no fallback to the first remaining remote. No `origin` → no Git destination; local notes and the hub keep working.
-   - Resolve `origin`'s effective fetch URL once per turn and use that URL for both fetch and push (ignore `pushurl` and push rewrites for plan refs). `GitDestination` identity = scope + resolved plan URL; a changed URL starts its `sent_seq` at zero so the replacement gets retirements too. Keep one `CarrierDestination` and one `sent_seq`.
-   - A plan URL that refuses writes surfaces the refusal in Memory and leaves the change queued (existing publication failure path).
-   - Tests: split fetch/push URLs deliver to the fetch repository and the follower reads the note; removing `origin` with another remote present publishes nothing and keeps the local note; replacing `origin`'s URL still sends the retirement.
-   - Docs: `docs/work.md` "How memory travels" already says `origin`; add that a separate push URL is not used for the plan and that without `origin` Git sharing pauses. Update `docs/dev/planning.md` destination description to match.
-   - **Review choice (open question 1, option 1a):** removing `origin` pauses Git sharing until `origin` is set again. Passed over 1b (share with the remaining remote): it can publish existing notes to a repository added for code, and publication can't be recalled. 1a is the conservative side of that irreversible step.
-2. **Hub publication schedule reads the saved carrier row.** `PUBLICATION_BACKOFF` (`rust/loopflow-execution/src/ops/plan_hub.rs:27`, used at ~224 and ~343) is process-local while the attempt time and failure count are already in SQLite. Use Git's saved publication retry calculation (`plan_carriers/backoff.rs`) for the hub, recheck under the transport lock, delete the map. Incoming hub checks stay independent; Save and Sync still try immediately. Test: a fresh process after a refused hub send waits out the saved window, then sends once.
-
-Pass 17 teaches whether one endpoint per plan copy holds up on the Machine's real `origin` (same URL for both directions today). If SSH-only writes turn out to be needed, that becomes another route to the same copy, not a second cursor.
+- Pass 17 `24bc20dc77` pins Git plan reads and writes to `origin`'s effective fetch URL and shares the saved hub publication schedule across processes.
 
 ## Ship review
+
+- Pass 17's private clones delivered through the fetch endpoint with split URLs and Git rewrites. Removing `origin` left the code mirror empty. A fresh clone read the retirement after the URL changed. A fresh CLI received from the hub during the saved send delay, and a fresh server delivered the retirement on its next tick (62 seconds total). The checkout's own fetch and push URLs resolved to the same address. All 49 focused Rust checks and architecture validation passed with the shallow checkout's first-parent migration order.
 
 - Review pausing Git sharing when `origin` is removed (pass 16 concept review, option 1a).
 

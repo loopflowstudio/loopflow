@@ -223,8 +223,8 @@ lf --context qa --docs src/small/            # preview input without launching
 lf session usage --context --task <ID>       # breakdown by source against budgets
 ```
 
-Narrow `--docs` or `context.docs` in `.lf/config.yaml`, or trim stale notes in
-`MEMORY.md` / `scratch/`.
+Narrow `--docs` or `context.docs` in `.lf/config.yaml`, retire stale memory
+entries with `lf memory retire <id>`, or trim `scratch/`.
 
 ## Disk filling up, stale worktrees, and branches
 

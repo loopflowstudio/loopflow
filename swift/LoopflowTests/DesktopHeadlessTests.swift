@@ -62,12 +62,12 @@ struct DesktopHeadlessTests {
         #expect(throws: (any Error).self) { try failed.inspect().find(text: "Summary") }
     }
 
-    @Test("The repository roadmap shows where its plan lives through the ordinary query")
+    @Test("The repository roadmap shows the tracker and the carriers")
     func roadmapRepositoryPlan() async throws {
         let roadmap = String(decoding: try Data(contentsOf: fixtures.appendingPathComponent("roadmap_snapshot.json")), as: UTF8.self)
         let model = WorkModel(query: RegistryQuery { args, cwd in
             if args == ["repo", "tracker", "--json"], cwd == "/src/loopflow" {
-                return #"{"tracker":null,"plan":{"git":null,"hub":{"machine":"mini","unsent":1,"records":["3e1c9a07"],"error":null,"failing_since":null,"not_taken":null}},"actions":[]}"#
+                return #"{"tracker":"linear","plan":{"git":{"remote":"origin","unsent":1,"records":["memory mem_1234"],"error":null,"failing_since":null,"not_taken":null},"hub":{"machine":"mini","unsent":0,"records":[],"error":null,"failing_since":null,"not_taken":null}},"actions":[]}"#
             }
             if args.first == "roadmap" { return roadmap }
             if args.first == "wave" { return "[]" }
@@ -78,9 +78,10 @@ struct DesktopHeadlessTests {
         #expect(model.repositoryPlan.value?.plan?.hub?.machine == "mini")
         let view = RoadmapView(model: model, onOpenWave: { _ in }, onOpenTask: { _, _ in })
         let planView = try view.inspect().find(RepositoryPlanView.self)
-        #expect(try planView.find(text: "Plan: this Machine.").string() == "Plan: this Machine.")
-        #expect(try planView.find(text: "Hub mini, 1 unsent.").string() == "Hub mini, 1 unsent.")
-        #expect(try planView.find(text: "3e1c9a07").string() == "3e1c9a07")
+        #expect(try planView.find(text: "Tracker: linear.").string() == "Tracker: linear.")
+        #expect(try planView.find(text: "Plan: Git origin, 1 unsent.").string() == "Plan: Git origin, 1 unsent.")
+        #expect(try planView.find(text: "Hub mini.").string() == "Hub mini.")
+        #expect(try planView.find(text: "memory mem_1234").string() == "memory mem_1234")
     }
 
     @Test("Tracker sync shows queued, sent and conflicted actions, then clears confirmed work")

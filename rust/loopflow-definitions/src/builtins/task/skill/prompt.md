@@ -28,7 +28,7 @@ Put each instruction in the narrowest place that uses it:
 | Skill | One repeatable job and how to do it | Repo conventions, Wave policy |
 | Graph | The order of Skills and where a person takes part | How to do a step |
 | Wave `GOAL.md` | What the Wave owns and refuses, how it picks work | Task lists, implementation steps |
-| Wave `MEMORY.md` | Decisions and lessons that change future work | A second plan, a transcript |
+| Wave memory (`lf memory list`) | Decisions and lessons that change future work | A second plan, a transcript |
 | Agent guide | Rules every task in the repository follows | One feature's design |
 | Inline prompt | One concrete request | Guidance that deserves a skill |
 

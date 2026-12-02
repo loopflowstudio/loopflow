@@ -361,6 +361,7 @@ Git commands work under `yolo: false` too.
 ```bash
 lf context                         # budgets, sources, and current usage
 lf context --wave billing          # measure one Wave's memory
+lf context --task LOO-14           # measure inherited Task + Wave + repo memory
 ```
 
 ```yaml
@@ -370,14 +371,19 @@ context:
     memory_tokens: 10000           # default: 16,000 tokens / 128 KiB (memory_bytes)
 ```
 
-Budgets are authoring targets (exceeding them flags `*` in
-`lf session usage --context` but never blocks a launch).
+`lf context` compares all active memory to the authoring targets for tokens
+and bytes. Launches proceed at any size.
 
 What enters a launch:
 - Providers load `AGENTS.md` natively.
 - Loopflow adds `LOOPFLOW.md` (the operating contract), `scratch/` Markdown,
-  and the active Wave's `GOAL.md`/`MEMORY.md` (plus ancestor Waves) in a
-  refreshed block that survives compaction.
+  the active Wave's `GOAL.md` (plus ancestor Waves), and active
+  [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
+  Waves → repository` in a refreshed block that survives compaction.
+- When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
+  The context manifest lists the complete entries with their IDs, owners and
+  original sources. Hook memory accounting in `lf session usage --context` is
+  pending.
 - `--docs` / `context.docs` enter as complete UTF-8 bodies. `-c` appends the clipboard.
   Documents selected with `lf -b --docs PATH steer SESSION TEXT` enter that turn.
 - `--diff files` lists changed paths in a reference file. `--diff patch`
@@ -533,8 +539,8 @@ Wave keeps its preferences intact, and reusing a retired Wave name starts clean.
 **What stays in files vs. the database?**
 YAML files hold declared preferences (agents, context, machines, pools,
 rentals). SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`) holds live state,
-Tasks, Sessions, turns, and usage. Desktop pane layouts live locally on each
-Mac.
+Tasks, work memory, Sessions, turns, and usage. Desktop pane layouts live
+locally on each Mac.
 
 **Migrating older preferences?**
 Run `lf config migrate` to inspect or apply legacy preference migrations, or

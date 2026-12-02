@@ -17,6 +17,7 @@ pub mod linear_requests;
 pub mod list;
 pub mod machine;
 mod machine_credentials;
+pub mod memory;
 pub mod mutation;
 pub mod open;
 pub mod ops;

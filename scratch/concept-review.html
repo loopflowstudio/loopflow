@@ -848,160 +848,242 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <body>
 <main class="lf-page">
 <h1>LOO-1145 · Work memory</h1>
-<p>This review follows a note from a save on this Machine to the mini’s Memory panel and first Session turn. It compares the whole change at <code>b285f95dde</code> with its base at <code>582f3586f9</code>, when Wave memory was an authored checkout file.</p>
+<p>This review follows a note from a save on this Machine to an open Memory panel and a new Session on the mini. It compares the committed implementation at <code>7bae503fa2</code> with the Task base at <code>84790ee6d7</code>, where Wave memory was a Markdown file read from the checkout.</p>
 <blockquote>“dont worry about old data” and “we just have this machine and my mac mini and the mini can just follow us” (Jack, 2026-12-01).</blockquote>
-<p><strong>The note has one identity. Saving it still has two sharing behaviors.</strong> A CLI save can publish directly. A save through Desktop starts a full exchange with no deadline, so a stalled fetch can hold up both publication and later checks. Both surfaces save the note locally first.</p>
+<p><strong>A live Memory panel can miss the first shared note.</strong> Opening Memory asks for one exchange. After that, the panel watches the local database. The automatic Git poll can skip a repository with no active Work, active notes or unsent records, even while someone has Memory open. A Session opening later can discover the note through its own check.</p>
 
 <h2>Do the concepts line up?</h2>
 <table>
   <thead><tr><th scope="col">What you work with</th><th scope="col">What lf uses</th><th scope="col">Match</th></tr></thead>
   <tbody>
-    <tr><th scope="row">A note you can edit or refer to</th><td><code>MemoryId</code>, a <code>work_memories</code> row and a stamped <code>MemoryText</code>.</td><td><strong>Yes.</strong> Edits keep the ID and source. Competing edits converge on a whole title and body. Independent additions both survive.</td></tr>
-    <tr><th scope="row">Which Work sees the note</th><td><code>MemoryOwner</code> and <code>WorkAncestry</code>. A carried Task issue link resolves a Task owner on a follower.</td><td><strong>Yes.</strong> A Task sees notes on its ancestors. Promotion moves the same note up the chain. A note that arrives early becomes visible under its owner once that Work arrives.</td></tr>
-    <tr><th scope="row">The same Wave after a rename</th><td>The plan carries the Wave’s ID and address. A bound Session resolves that ID again when it refreshes.</td><td><strong>Yes.</strong> The note follows the Wave even when its old name is reused. The Wave’s goal comes from the executing checkout.</td></tr>
-    <tr><th scope="row">Retire a note or remove a Wave</th><td>A retirement stamp on the note and a destination on a removed Wave. Pending records keep a repository eligible for retry.</td><td><strong>Yes.</strong> A late edit leaves retirement in effect. Active notes on a removed Wave follow its surviving parent or the repository. Even the last note’s retirement goes out.</td></tr>
-    <tr><th scope="row">Save now and share with the mini</th><td>One SQLite write. The direct CLI calls the bounded <code>plan_carriers::send</code>. A served write schedules the general after-command exchange.</td><td><strong>No.</strong> The screen used to save determines whether a fresh fetch must finish before a working push can start and how long that turn can hold the exchange lock.</td></tr>
-    <tr><th scope="row">What the current destination has taken</th><td><code>CarrierDestination</code> matches the saved check, attempt and send cursor to the Git fingerprint or hub Machine and its carried scope.</td><td><strong>Yes.</strong> A replacement gets its own check and the removed destination drops out of the reading. A send cursor shows what the carrier took. The mini applies it on a later check.</td></tr>
-    <tr><th scope="row">Whether the local copy could be missing shared notes</th><td><code>IncomingPlan</code> feeds list, search, show and the Session hook. Git settles incoming work before its push. The hub stores one exchange error.</td><td><strong>Yes for Git. No for the hub.</strong> Empty search and missing IDs carry the same incoming notices. A hub send error can prevent an incoming check and leave the two directions with one status.</td></tr>
-    <tr><th scope="row">Notes a Session can use when it opens or refreshes</th><td><code>ContextDelivery</code> reads the bound Work, notes and incoming status from one local snapshot. The hook includes the notes inline or points to the complete manifest.</td><td><strong>Yes.</strong> Launch checks for up to five seconds and can proceed when Git finishes applying incoming records. A failed or unfinished check leaves local notes usable with a notice.</td></tr>
-    <tr><th scope="row">Notes a particular turn received earlier</th><td>Hook receipts retain emitted text, note revisions and the manifest reference. Identical blocks share a receipt. <code>lf session usage --context</code> reads assembled assets.</td><td><strong>No.</strong> A receipt has the hook moment and provider thread. It lacks the individual occurrence link needed to answer for one particular turn.</td></tr>
+    <tr><th scope="row">One note you can edit or refer to</th><td><code>MemoryId</code>, a <code>work_memories</code> row and a stamped <code>MemoryText</code>.</td><td><strong>Yes.</strong> An edit keeps the ID and source. Independent additions survive, and competing edits settle on one whole title and body.</td></tr>
+    <tr><th scope="row">Where a note belongs and who sees it</th><td><code>MemoryOwner</code> and <code>WorkAncestry</code> resolve the selected Task, parent Tasks, Wave, parent Waves and repository. A carried issue link maps a tracker Task to its local ID.</td><td><strong>Yes.</strong> Promotion moves the same note to an ancestor. A note waiting for its Task or Wave is stored and becomes visible in scope when that Work arrives. A Wave rename keeps its ID.</td></tr>
+    <tr><th scope="row">Retire a note or remove a Wave</th><td>A retirement stamp on the note and a surviving destination on the removed Wave.</td><td><strong>Yes.</strong> A late edit leaves a note retired. Active notes on a removed Wave follow its surviving parent or the repository. Completing a Task leaves its notes on that Task.</td></tr>
+    <tr><th scope="row">Save here and share with the mini</th><td>One SQLite write records the changed entry in <code>plan_changes</code>. CLI and Desktop use <code>plan_carriers::send</code> after commit.</td><td><strong>Yes.</strong> Both use the same five-second sharing attempt. Desktop acknowledges the local commit and lets its subscription update sharing status. The CLI can wait and report a pending exchange.</td></tr>
+    <tr><th scope="row">What reached the current carrier</th><td><code>CarrierDestination</code> binds the cursor and incoming outcome to the Git destination or hub and the scope it carries.</td><td><strong>Yes.</strong> The pending count measures what this Machine still has to send. The follower applies changes separately. Replacing a destination starts a fresh check, and removing it clears its notices.</td></tr>
+    <tr><th scope="row">Keep Memory open and see shared notes arrive</th><td>The served <code>MemoryList</code> subscription requests an exchange on setup and watches SQLite revisions. The automatic Git poll finds repositories through local Work and pending Git records.</td><td><strong>No.</strong> An open watch creates no ongoing demand for an exchange. An empty Memory panel can stay empty across automatic ticks, and a hub-only follower without a local claim has no recurring hub check from the open panel.</td></tr>
+    <tr><th scope="row">Automatic checks keep making progress while a remote stalls</th><td>The unowned Git poll shares the maintenance thread and uses the same turn lock as bounded saves and foreground reads.</td><td><strong>No.</strong> The minute poll has no per-repository deadline. One stalled transport or held lock can stop later repositories from receiving checks and repeatedly consume the shorter wait budget on this repository.</td></tr>
+    <tr><th scope="row">The first turn uses the shared notes available by its deadline</th><td><code>ContextDelivery</code> reads bound Work, active notes and incoming status. Git has an incoming settlement signal. The hub launches off a repository poll stamp as well as a per-carrier result.</td><td><strong>No.</strong> A recent hub attempt can suppress a launch check even while its incoming work is running. Within a settled reading, failed or incomplete incoming work appears alongside the local copy and publication has its own outcome.</td></tr>
+    <tr><th scope="row">See what a previous turn received</th><td>The hook receipt stores the emitted block and complete note entries. <code>lf session usage --context</code> reads assembled launch assets.</td><td><strong>No.</strong> Receipts identify the hook moment and provider thread. The history reader needs the receipt for a specific delivery occurrence.</td></tr>
   </tbody>
 </table>
 
-<h2>One save should have one sharing rule</h2>
-<p>Save a note in Memory and keep working. The note is immediately available in sibling worktrees. If the saved Git state is usable, send the change. When an earlier exchange failed, records were left unapplied, or the destination changed, catch up and send within the save budget. If the turn runs out of time, keep the note and let the existing retry carry it. The mini’s next incoming check can apply whatever reached Git.</p>
+<h2>An open Memory panel should keep checking for shared notes</h2>
+<p>Open Memory on the mini and leave it open. The local list appears immediately. If this Machine saves the repository’s first note after that initial read, the mini takes it on an automatic check and the same list updates. If the connection fails, the last local notes stay visible with the incoming status. Recovery updates the same list when the carrier answers.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h3>Built · The save path depends on the surface</h3>
-    <p>Desktop shares the SQLite write and then takes the server’s general after-command path. The saved-memory flag bypasses the debounce. The background exchange has no deadline and runs the hub before Git. Git holds its turn lock through fetch, apply and push.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs:2171-2179</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -2162,7 +2169,14 @@ async fn request(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2164" data-line="2171"><td class="lf-ln lf-ln-old">2164</td><td class="lf-ln lf-ln-new">2171</td><td class="lf-sign"> </td><td>    if let Some(directory) = planned {</td></tr>
-<tr class="lf-add lf-code-row" data-line="2172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2172</td><td class="lf-sign">+</td><td>        if read_memory {</td></tr>
-<tr class="lf-add lf-code-row" data-line="2173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2173</td><td class="lf-sign">+</td><td>            loopflow_execution::ops::plan_carriers::after_memory_read(&amp;directory);</td></tr>
-<tr class="lf-add lf-code-row" data-line="2174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2174</td><td class="lf-sign">+</td><td>        } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="2175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2175</td><td class="lf-sign">+</td><td>            loopflow_execution::ops::plan_carriers::after_command(</td></tr>
-<tr class="lf-add lf-code-row" data-line="2176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2176</td><td class="lf-sign">+</td><td>                directory,</td></tr>
-<tr class="lf-add lf-code-row" data-line="2177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2177</td><td class="lf-sign">+</td><td>                send_memory &amp;&amp; matches!(message, ServerMessage::Response { .. }),</td></tr>
-<tr class="lf-add lf-code-row" data-line="2178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2178</td><td class="lf-sign">+</td><td>            );</td></tr>
-<tr class="lf-add lf-code-row" data-line="2179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2179</td><td class="lf-sign">+</td><td>        }</td></tr>
+    <h3>Built · The subscription checks once</h3>
+    <p>One exchange is scheduled during subscription setup. The later loop reads after a local change or checkpoint. A separate selector chooses the repositories that get automatic Git checks.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow/src/server/subscriptions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/subscriptions.rs:685-710</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -683,6 +683,12 @@ impl Producer {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="685" data-line="685"><td class="lf-ln lf-ln-old">685</td><td class="lf-ln lf-ln-new">685</td><td class="lf-sign"> </td><td>        let ends = query.clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="686"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">686</td><td class="lf-sign">+</td><td>        let plan = match &amp;query {</td></tr>
+<tr class="lf-add lf-code-row" data-line="687"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">687</td><td class="lf-sign">+</td><td>            Read::MemoryList { directory, .. } if self.key.peer.is_none() =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="688"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">688</td><td class="lf-sign">+</td><td>                Some(directory.clone())</td></tr>
+<tr class="lf-add lf-code-row" data-line="689"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">689</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="690"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">690</td><td class="lf-sign">+</td><td>            _ =&gt; None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="691"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">691</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="686" data-line="692"><td class="lf-ln lf-ln-old">686</td><td class="lf-ln lf-ln-new">692</td><td class="lf-sign"> </td><td>        #[cfg(test)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="687" data-line="693"><td class="lf-ln lf-ln-old">687</td><td class="lf-ln lf-ln-new">693</td><td class="lf-sign"> </td><td>        let mut pause = super::service::subscription_measurement::take_pause(_id, &quot;setup&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="688" data-line="694"><td class="lf-ln lf-ln-old">688</td><td class="lf-ln lf-ln-new">694</td><td class="lf-sign"> </td><td>        let notify = wake.clone();</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -697,6 +703,9 @@ impl Producer {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="697" data-line="703"><td class="lf-ln lf-ln-old">697</td><td class="lf-ln lf-ln-new">703</td><td class="lf-sign"> </td><td>            if let Some(pause) = &amp;mut pause {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="698" data-line="704"><td class="lf-ln lf-ln-old">698</td><td class="lf-ln lf-ln-new">704</td><td class="lf-sign"> </td><td>                pause.wait();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="699" data-line="705"><td class="lf-ln lf-ln-old">699</td><td class="lf-ln lf-ln-new">705</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="706"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">706</td><td class="lf-sign">+</td><td>            if let Some(directory) = plan {</td></tr>
+<tr class="lf-add lf-code-row" data-line="707"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">707</td><td class="lf-sign">+</td><td>                loopflow_execution::ops::plan_carriers::after_memory_read(&amp;directory);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">This runs during setup of the watch. The watch has no place in later polling eligibility.</td></tr>
+<tr class="lf-add lf-code-row" data-line="708"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">708</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="700" data-line="709"><td class="lf-ln lf-ln-old">700</td><td class="lf-ln lf-ln-new">709</td><td class="lf-sign"> </td><td>            let (subscription, work) = loopflow_storage::instrumentation::capture(|| {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="701" data-line="710"><td class="lf-ln lf-ln-old">701</td><td class="lf-ln lf-ln-new">710</td><td class="lf-sign"> </td><td>                loopflow_execution::journal::request::isolate(|| {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="702" data-line="711"><td class="lf-ln lf-ln-old">702</td><td class="lf-ln lf-ln-new">711</td><td class="lf-sign"> </td><td>                    query.subscribe(select, move || notify.notify_one())</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_carriers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_carriers.rs:766-778</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="766"><td class="lf-ln lf-ln-single">766</td><td>    let Some(store) = carried_store(repo)? else {</td></tr>
-<tr class="lf-code-row" data-line="767"><td class="lf-ln lf-ln-single">767</td><td>        return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="768"><td class="lf-ln lf-ln-single">768</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="769"><td class="lf-ln lf-ln-single">769</td><td>    loop {</td></tr>
-<tr class="lf-code-row" data-line="770"><td class="lf-ln lf-ln-single">770</td><td>        let result = exchange(&amp;store, repo, None);</td></tr>
-<tr class="lf-code-row" data-line="771"><td class="lf-ln lf-ln-single">771</td><td>        let mut turns = TURNS.lock().expect(&quot;plan turns are never poisoned&quot;);</td></tr>
-<tr class="lf-code-row" data-line="772"><td class="lf-ln lf-ln-single">772</td><td>        let turn = turns.entry(repo.to_owned()).or_default();</td></tr>
-<tr class="lf-code-row" data-line="773"><td class="lf-ln lf-ln-single">773</td><td>        if std::mem::take(&amp;mut turn.again) &amp;&amp; result.is_ok() {</td></tr>
-<tr class="lf-code-row" data-line="774"><td class="lf-ln lf-ln-single">774</td><td>            continue;</td></tr>
-<tr class="lf-code-row" data-line="775"><td class="lf-ln lf-ln-single">775</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="776"><td class="lf-ln lf-ln-single">776</td><td>        turn.running = false;</td></tr>
-<tr class="lf-code-row" data-line="777"><td class="lf-ln lf-ln-single">777</td><td>        turn.finished = Some(Instant::now());</td></tr>
-<tr class="lf-code-row" data-line="778"><td class="lf-ln lf-ln-single">778</td><td>        guard.completed = true;</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/repositories.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/repositories.rs:350-374</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>    const ACTIVE_PLAN_REPOSITORIES: &amp;str = &quot;SELECT DISTINCT r.repo FROM repository_plans r</td></tr>
+<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>             WHERE EXISTS (</td></tr>
+<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>                 SELECT 1 FROM tasks t INDEXED BY idx_tasks_repository</td></tr>
+<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>                 WHERE t.repository_id=r.id</td></tr>
+<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>                   AND t.abandoned_at IS NULL</td></tr>
+<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>                   AND t.planning_state IS NOT &#39;completed&#39;</td></tr>
+<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>                   AND t.planning_deleted_at IS NULL</td></tr>
+<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>             )</td></tr>
+<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>             UNION</td></tr>
+<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>             SELECT DISTINCT w.repo FROM waves w</td></tr>
+<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>             WHERE w.retired_at IS NULL</td></tr>
+<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>               AND EXISTS (SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1)</td></tr>
+<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>             UNION SELECT r.repo FROM repository_plans r WHERE r.selected=1 AND EXISTS(</td></tr>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>                 SELECT 1 FROM work_memories m WHERE m.repo=r.repo AND m.retired_at IS NULL)</td></tr>
+<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>             UNION SELECT c.repo FROM plan_carriers c WHERE c.carrier=&#39;git&#39; AND</td></tr>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>                 CASE c.scope WHEN &#39;loopflow_only&#39; THEN EXISTS(</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>                     SELECT 1 FROM plan_changes p INDEXED BY plan_changes_scope</td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>                     WHERE p.repo=c.repo AND p.seq&gt;c.sent_seq</td></tr>
+<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>                       AND p.owner_table IN (SELECT value FROM json_each(?1))</td></tr>
+<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>                 ) ELSE EXISTS(</td></tr>
+<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>                     SELECT 1 FROM plan_changes p WHERE p.repo=c.repo AND p.seq&gt;c.sent_seq</td></tr>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>                 ) END&quot;;</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td></td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>    /// Repositories with active Work or records the Git carrier still owes.</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>    pub fn active_plan_repository_paths(&amp;self) -&gt; StoreResult&lt;Vec&lt;PathBuf&gt;&gt; {</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h3>Proposed · Use the existing bounded save exchange</h3>
-    <p>Run the same save exchange after either local commit. Desktop can return the saved ID immediately and let its subscription show sharing progress. The CLI can still wait briefly and report a pending send. Reuse the destination, carry cursor and lock. Cap the transport and lock waits of automatic after-command exchanges too, since an earlier background turn can hold the same lock.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_carriers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_carriers.rs:282-305</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>/// After a save in `repo`, each carrier takes</td></tr>
-<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>/// the records past its cursor, the two at once and for [`WAIT`] at most.</td></tr>
-<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>/// The hub reads as it sends. Git catches up after a failed exchange or while</td></tr>
-<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>/// it has records not taken. A carrier that fails or runs out of time keeps its</td></tr>
-<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>/// records unsent for the next [`sync`]; the first failure is returned.</td></tr>
-<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>pub async fn send(store: &amp;crate::store::Store, repo: &amp;str) -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>    let until = Instant::now() + WAIT;</td></tr>
-<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>    let hub = {</td></tr>
-<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>        let (sqlite, repo) = (store.sqlite.clone(), repo.to_owned());</td></tr>
-<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>        crate::journal::request::spawn_blocking(move || {</td></tr>
-<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>            super::plan_hub::exchange(&amp;sqlite, &amp;repo, Why::Save(until))</td></tr>
-<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>    let git = {</td></tr>
-<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>        let (sqlite, repo) = (store.sqlite.clone(), repo.to_owned());</td></tr>
-<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>        crate::journal::request::spawn_blocking(move || {</td></tr>
-<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>            super::plan_git::send(&amp;sqlite, &amp;repo, until)</td></tr>
-<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>    let (hub, git) = tokio::time::timeout(WAIT, async { tokio::join!(hub, git) })</td></tr>
-<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>        .await</td></tr>
-<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>        .map_err(|_| anyhow!(&quot;the plan was still being sent after {} s&quot;, WAIT.as_secs()))?;</td></tr>
-<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>    git?.and(hub?)</td></tr>
-<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>}</td></tr>
+    <h3>Proposed · The subscription keeps its repository eligible</h3>
+    <p>Count open Memory subscriptions as another reason for the existing poll to check a repository. Register demand for the lifetime of the watch, coalesce it by repository across scopes and clients, and drop it when the last watch closes. Give the configured hub the same demand. Keep the current local projection and its revision wakeups. Use the existing per-destination lock and retry window when a watch, a save and a Session overlap.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_carriers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_carriers.rs:529-559</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="529"><td class="lf-ln lf-ln-single">529</td><td>    if !matches!(reading, ReadPlan::First) {</td></tr>
+<tr class="lf-code-row" data-line="530"><td class="lf-ln lf-ln-single">530</td><td>        let until = reading.deadline();</td></tr>
+<tr class="lf-code-row" data-line="531"><td class="lf-ln lf-ln-single">531</td><td>        let store = crate::store::Store { sqlite: store };</td></tr>
+<tr class="lf-code-row" data-line="532"><td class="lf-ln lf-ln-single">532</td><td>        let check = reading.session().cloned();</td></tr>
+<tr class="lf-code-row" data-line="533"><td class="lf-ln lf-ln-single">533</td><td>        let git = async {</td></tr>
+<tr class="lf-code-row" data-line="534"><td class="lf-ln lf-ln-single">534</td><td>            let launch = check.clone();</td></tr>
+<tr class="lf-code-row" data-line="535"><td class="lf-ln lf-ln-single">535</td><td>            let git = on_thread(&amp;store, repo, move |sqlite, repo| {</td></tr>
+<tr class="lf-code-row" data-line="536"><td class="lf-ln lf-ln-single">536</td><td>                super::plan_git::poll_unowned(</td></tr>
+<tr class="lf-code-row" data-line="537"><td class="lf-ln lf-ln-single">537</td><td>                    sqlite,</td></tr>
+<tr class="lf-code-row" data-line="538"><td class="lf-ln lf-ln-single">538</td><td>                    repo,</td></tr>
+<tr class="lf-code-row" data-line="539"><td class="lf-ln lf-ln-single">539</td><td>                    until,</td></tr>
+<tr class="lf-code-row" data-line="540"><td class="lf-ln lf-ln-single">540</td><td>                    launch.as_ref().map(|check| (check, active)),</td></tr>
+<tr class="lf-code-row" data-line="541"><td class="lf-ln lf-ln-single">541</td><td>                )</td></tr>
+<tr class="lf-code-row" data-line="542"><td class="lf-ln lf-ln-single">542</td><td>            });</td></tr>
+<tr class="lf-code-row" data-line="543"><td class="lf-ln lf-ln-single">543</td><td>            match check {</td></tr>
+<tr class="lf-code-row" data-line="544"><td class="lf-ln lf-ln-single">544</td><td>                Some(check) =&gt; check.wait_for_git(git).await,</td></tr>
+<tr class="lf-code-row" data-line="545"><td class="lf-ln lf-ln-single">545</td><td>                None =&gt; git.await,</td></tr>
+<tr class="lf-code-row" data-line="546"><td class="lf-ln lf-ln-single">546</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="547"><td class="lf-ln lf-ln-single">547</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="548"><td class="lf-ln lf-ln-single">548</td><td>        // The active-plan selector covers the Git minute poll. The hub still</td></tr>
+<tr class="lf-code-row" data-line="549"><td class="lf-ln lf-ln-single">549</td><td>        // needs its own check for Memory reads and launches in this checkout.</td></tr>
+<tr class="lf-code-row" data-line="550"><td class="lf-ln lf-ln-single">550</td><td>        let hub = poll(</td></tr>
+<tr class="lf-code-row" data-line="551"><td class="lf-ln lf-ln-single">551</td><td>            &amp;store,</td></tr>
+<tr class="lf-code-row" data-line="552"><td class="lf-ln lf-ln-single">552</td><td>            repo,</td></tr>
+<tr class="lf-code-row" data-line="553"><td class="lf-ln lf-ln-single">553</td><td>            Poll::UnownedHub {</td></tr>
+<tr class="lf-code-row" data-line="554"><td class="lf-ln lf-ln-single">554</td><td>                launch: reading.session().is_some(),</td></tr>
+<tr class="lf-code-row" data-line="555"><td class="lf-ln lf-ln-single">555</td><td>            },</td></tr>
+<tr class="lf-code-row" data-line="556"><td class="lf-ln lf-ln-single">556</td><td>            until,</td></tr>
+<tr class="lf-code-row" data-line="557"><td class="lf-ln lf-ln-single">557</td><td>        );</td></tr>
+<tr class="lf-code-row" data-line="558"><td class="lf-ln lf-ln-single">558</td><td>        let (git, hub) = tokio::join!(git, hub);</td></tr>
+<tr class="lf-code-row" data-line="559"><td class="lf-ln lf-ln-single">559</td><td>        return git.and(hub.map(drop));</td></tr>
 </tbody></table></div></div>
-    <p>Use the carrier’s acknowledgement cursor over <code>plan_changes</code> to track pending saves. A note saved during another turn still needs a send. Coalesce the follow-up and let the next turn read the committed changes past the cursor. Keep explicit sync available to retry immediately.</p>
+    <p>The Memory read already knows how to check both carriers with a deadline. Reuse that path for watched repositories on the Machine’s clock. Give the stdio watch the same rule for as long as stdin stays open. The watch needs no database row and no change to how note revisions merge.</p>
   
   </div>
 </div>
 
 
-<h2>Save here, lose a connection, recover</h2>
+<h2>Follow one note through save, failure and recovery</h2>
 <table>
-  <thead><tr><th scope="col">What happens</th><th scope="col">What the branch does</th><th scope="col">What the proposal must preserve</th></tr></thead>
+  <thead><tr><th scope="col">What happens</th><th scope="col">What the design must do</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Save a Wave note and start a Session on the mini</th><td>SQLite makes it available here immediately. Git carries the Wave registration and note. The mini can apply both before the first turn, and a later rename keeps the same owner.</td><td>Use the same note and Work IDs end to end. Allow one shared incoming check to serve Memory and launch inside the five-second window.</td></tr>
-    <tr><th scope="row">Git can take pushes, but fetching stalls</th><td>An isolated replay used a healthy saved cursor and held the same remote’s fetch helper. The direct CLI sent in 0.21 s without fetching. The Desktop protocol acknowledged its save immediately, then fetched and held the turn. A concurrent CLI list returned the local note with an unfinished-check notice in 5.14 s. The remote received the Desktop note after the fetch was released.</td><td>A save with a healthy exchange can send through either surface. If a check was already necessary and stalls, the automatic turn gives up within its budget. The local note is still available and its change stays queued.</td></tr>
-    <tr><th scope="row">A second note is saved during a send, or the last note is retired while offline</th><td>The store journals the new record after the prior cursor. The Git poll can retry pending records after retirement.</td><td>The budget applies to each attempt. Releasing the lock or coalescing requests must leave any later edit or retirement eligible for the next send. Recovery clears the pending count only after carrier acknowledgement.</td></tr>
-    <tr><th scope="row">The mini can fetch, but its own Git push is refused</th><td>Git applies the incoming note and releases Session launch. Memory shows the push error and unsent records. The next incoming check follows its usual cadence. An explicit sync retries the push.</td><td>Keep incoming and outgoing outcomes independent. A pending local save must still be visible when shared notes are current.</td></tr>
-    <tr><th scope="row">Replace, remove or reconnect the destination</th><td>Pass 11 replays covered replacement within the old retry window, including the same remote name with a new URL. Removal clears the old notice and keeps the local note. The same remote retains its retry window through an outage and recovers on a later check.</td><td>Keep matching status to the destination. A replacement gets its own first check and queue. The same remote keeps its retry state. Removing the remote leaves the local note available.</td></tr>
+    <tr><th scope="row">Save a Wave note while the mini is online</th><td>Show it in sibling worktrees immediately. Carry the note with its Wave ID. The mini’s open list updates on import, and a new Session uses the same note through the bound Work. An older checkout can still report that its authored Wave goal is unavailable.</td></tr>
+    <tr><th scope="row">Save the first repository note after the mini’s initial empty read</th><td>The live watch itself makes the repository eligible for the next due check. The existing test publishes before opening the watch, which exercises initial discovery. A test for ongoing delivery must hold the same watch open, publish after the initial check settles, and observe the next reading without a second command.</td></tr>
+    <tr><th scope="row">The mini loses its connection during the next check</th><td>Leave the last local reading usable. Bound the background transport so it can settle the failure and the next repository still gets a turn. When the mini reconnects, the next due attempt applies the first note and updates the open list. Explicit sync can retry immediately.</td></tr>
+    <tr><th scope="row">The mini can receive but its own send is refused</th><td>Apply incoming notes and release launch at incoming settlement. Leave pending publication visible in Memory and retry it on a later exchange. An in-flight hub read must be distinguishable from a recent settled read, including when an earlier attempt stamp is still within the minute.</td></tr>
+    <tr><th scope="row">Two panels open, then both close</th><td>Share the same repository check even if the panels show different scopes. Closing the last watch removes that reason to poll. Active Work and unsent Git records still qualify, including the last note’s retirement.</td></tr>
   </tbody>
 </table>
 
 <h2>Findings</h2>
-<h3>1. This work · Give saves the same bounded exchange</h3>
-<p>Reuse the CLI’s save exchange for served memory writes and bound the generic after-command exchange that shares its lock. A timeout alone would still make Desktop fetch before sending on the healthy path. A separate Desktop queue would duplicate the existing planning journal. Replay a held fetch and a held push through the served write, then release each and check that the mini gets the note. The observed replay used the Desktop protocol and temporary Git repositories. The live Desktop panel and physical mini remain unverified.</p>
-
-<h3>2. This work · Give hub reads and sends their own outcomes</h3>
-<p>The branch documents that the hub sends first. A failed send request exits before <code>PlanChanges</code>, even if the hub could answer that read. Give the incoming read the first opportunity within its budget and record its outcome separately from sending. Share the same Memory notices as Git. Keep a failed send queued and let explicit sync report that failure. Merely swapping the calls would still leave one error doing two jobs. Reusing one combined request would retain the dependency unless that request could report partial success.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_hub.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_hub.rs:168-197</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>    let result = (|| {</td></tr>
-<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>        let mut call = connect(&amp;destination.machine, &amp;repository, until)?;</td></tr>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>        send(store, &amp;mut call, repo, &amp;repository, &amp;held)?;</td></tr>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>        let mut since = held.seen_seq;</td></tr>
-<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>        let mut records = Vec::new();</td></tr>
-<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>        loop {</td></tr>
-<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>            let page: PlanChanges = request(</td></tr>
-<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>                &amp;mut call,</td></tr>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>                ServerOperation::PlanChanges {</td></tr>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>                    repository: repository.clone(),</td></tr>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>                    since,</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>                },</td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>            )?;</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>            records.extend(page.records);</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>            since = Some(page.seq);</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>            if !page.more {</td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>                break;</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>        let skipped = store.apply_scoped_plan_records(</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>            repo,</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>            &amp;records,</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>            Some((Carrier::Hub, since.unwrap_or(0))),</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>            &amp;crate::store::ownership::machine_names(store)?,</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>            held.scope,</td></tr>
-<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>        NotTaken::of(&amp;skipped).map_or(Ok(()), |not_taken| Err(not_taken.into()))</td></tr>
-<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>    })();</td></tr>
-<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>    let error = super::plan_carriers::carrier_error(result.as_ref().err());</td></tr>
-<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>    store.record_carrier_exchange(repo, Carrier::Hub, error.as_deref())?;</td></tr>
+<h3>1. This work · Give a live Memory watch ongoing receive demand</h3>
+<p>Use the existing cadence while at least one watch is open. Polling every registered checkout would make idle historical repositories do recurring work. Scheduling a timer per panel would duplicate fetches for the same repository. Starting a check on open alone requires a person to reopen the panel or run a command when it misses a later note.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs:5084-5106</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="5084"><td class="lf-ln lf-ln-single">5084</td><td>                )</td></tr>
+<tr class="lf-code-row" data-line="5085"><td class="lf-ln lf-ln-single">5085</td><td>                .unwrap();</td></tr>
+<tr class="lf-code-row" data-line="5086"><td class="lf-ln lf-ln-single">5086</td><td>            plan_git::exchange(&amp;sender, path, None).unwrap();</td></tr>
+<tr class="lf-code-row" data-line="5087"><td class="lf-ln lf-ln-single">5087</td><td></td></tr>
+<tr class="lf-code-row" data-line="5088"><td class="lf-ln lf-ln-single">5088</td><td>            let mut watch = Client::connect();</td></tr>
+<tr class="lf-code-row" data-line="5089"><td class="lf-ln lf-ln-single">5089</td><td>            watch.hello(REVISION, REVISION).await;</td></tr>
+<tr class="lf-code-row" data-line="5090"><td class="lf-ln lf-ln-single">5090</td><td>            let mut frame = subscribe(</td></tr>
+<tr class="lf-code-row" data-line="5091"><td class="lf-ln lf-ln-single">5091</td><td>                &amp;mut watch,</td></tr>
+<tr class="lf-code-row" data-line="5092"><td class="lf-ln lf-ln-single">5092</td><td>                &quot;notes&quot;,</td></tr>
+<tr class="lf-code-row" data-line="5093"><td class="lf-ln lf-ln-single">5093</td><td>                Read::MemoryList {</td></tr>
+<tr class="lf-code-row" data-line="5094"><td class="lf-ln lf-ln-single">5094</td><td>                    directory: directory.clone(),</td></tr>
+<tr class="lf-code-row" data-line="5095"><td class="lf-ln lf-ln-single">5095</td><td>                    args: ListArgs {</td></tr>
+<tr class="lf-code-row" data-line="5096"><td class="lf-ln lf-ln-single">5096</td><td>                        target: Target::Repository,</td></tr>
+<tr class="lf-code-row" data-line="5097"><td class="lf-ln lf-ln-single">5097</td><td>                        local: false,</td></tr>
+<tr class="lf-code-row" data-line="5098"><td class="lf-ln lf-ln-single">5098</td><td>                        retired: false,</td></tr>
+<tr class="lf-code-row" data-line="5099"><td class="lf-ln lf-ln-single">5099</td><td>                    },</td></tr>
+<tr class="lf-code-row" data-line="5100"><td class="lf-ln lf-ln-single">5100</td><td>                },</td></tr>
+<tr class="lf-code-row" data-line="5101"><td class="lf-ln lf-ln-single">5101</td><td>            )</td></tr>
+<tr class="lf-code-row" data-line="5102"><td class="lf-ln lf-ln-single">5102</td><td>            .await;</td></tr>
+<tr class="lf-code-row" data-line="5103"><td class="lf-ln lf-ln-single">5103</td><td>            while frame[&quot;body&quot;][&quot;plan&quot;][&quot;git&quot;][&quot;error&quot;].is_null() {</td></tr>
+<tr class="lf-code-row" data-line="5104"><td class="lf-ln lf-ln-single">5104</td><td>                frame = reading(&amp;mut watch, &quot;notes&quot;).await;</td></tr>
+<tr class="lf-code-row" data-line="5105"><td class="lf-ln lf-ln-single">5105</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="5106"><td class="lf-ln lf-ln-single">5106</td><td>            assert_eq!(frame[&quot;body&quot;][&quot;entries&quot;][0][&quot;id&quot;], note.as_str());</td></tr>
 </tbody></table></div></div>
-<p>This finding follows from the call order. Replay a hub that answers the read while refusing an outgoing write, then accepts that same write on retry. A disconnected hub still leaves the incoming check unfinished or failed. The core model reference also needs to point to the checkout for goals and SQLite for notes.</p>
-<div class="lf-codeblock" data-path="docs/dev/reference-models.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/dev/reference-models.md:205-207</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>| `task_ownership` | Append-only `claim`/`unclaim` entries (`own_…`; `lf task unassign` writes `unclaim`, shown as unassign) with person, the Machine they name, the Machine that wrote them and time; a move is a claim naming another Machine, and earlier `handoff` entries read as one |</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>| `projects` | A Wave&#39;s one Project, holding its Tasks: stable local identity, optional provider binding, status and prose; the default graph belongs to the Wave |</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>| `waves` | Stable identity and repository address; objective and memory are read from checkout files |</td></tr>
+<p id="watch-replay"><strong>Served replay.</strong> With two isolated clones and the branch build, the follower’s first Memory check settled with zero notes. The primary then published a repository note. After 66 seconds the follower still had zero notes and its check timestamp had not moved. An explicit <code>lf memory sync</code> delivered the note to the same open subscription. The replay used the protocol that Desktop uses. Native Desktop rendering and the physical mini remain unverified.</p>
+
+<h3>2. This work · Give automatic Git turns the same finite budget</h3>
+<p>The maintenance pass takes the Git turn and runs each repository in sequence without a deadline. A transport that accepts a connection and stalls can hold that turn, block checks for later repositories and leave an open list with an unfinished notice after network recovery. The saved note survives in SQLite, but the background job has no deadline at which to give up and retry. Pass a budget through the automatic lock and transport as the served after-command path already does. Shortening the foreground wait would only shorten the person’s wait. Check with two repositories and a held transport on the first, then release it and verify recovery on the next eligible tick.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_git.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_git.rs:409-423</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>fn exchange_unowned_at(</td></tr>
+<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td>    now: SystemTime,</td></tr>
+<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td>    backoffs: &amp;Backoffs,</td></tr>
+<tr class="lf-code-row" data-line="413"><td class="lf-ln lf-ln-single">413</td><td>    mut run_exchange: impl FnMut(&amp;GitTurn&lt;&#39;_&gt;) -&gt; Result&lt;()&gt;,</td></tr>
+<tr class="lf-code-row" data-line="414"><td class="lf-ln lf-ln-single">414</td><td>) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="415"><td class="lf-ln lf-ln-single">415</td><td>    let owned = super::plan_carriers::owned_repositories(store)?;</td></tr>
+<tr class="lf-code-row" data-line="416"><td class="lf-ln lf-ln-single">416</td><td>    for path in store.active_plan_repository_paths()? {</td></tr>
+<tr class="lf-code-row" data-line="417"><td class="lf-ln lf-ln-single">417</td><td>        let repo = path.to_string_lossy();</td></tr>
+<tr class="lf-code-row" data-line="418"><td class="lf-ln lf-ln-single">418</td><td>        if owned.contains(repo.as_ref()) {</td></tr>
+<tr class="lf-code-row" data-line="419"><td class="lf-ln lf-ln-single">419</td><td>            continue;</td></tr>
+<tr class="lf-code-row" data-line="420"><td class="lf-ln lf-ln-single">420</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="421"><td class="lf-ln lf-ln-single">421</td><td>        let _ = poll_with(store, &amp;repo, now, backoffs, None, None, &amp;mut run_exchange);</td></tr>
+<tr class="lf-code-row" data-line="422"><td class="lf-ln lf-ln-single">422</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="423"><td class="lf-ln lf-ln-single">423</td><td>    Ok(())</td></tr>
 </tbody></table></div></div>
 
-<h3>3. Separate outcome · Read delivered memory from Session history</h3>
-<p>Link each recorded start, compaction or refresh occurrence to its existing receipt. Let the history reader show what was inline and what was available through the manifest, with manifest reads reported where observed. An ID lookup in current Memory can return a later edit. Test by editing or retiring a note after a Session receives it, then inspecting that turn’s context.</p>
+<h3>3. This work · Let a Session join the hub check already running</h3>
+<p>The hub poll marks an attempt before the exchange. An overlapping launch gets <code>only_new</code> and can skip the existing carrier row before the hub’s lock code checks for settlement. Reuse a recent settled check. When a due read is running, join it for the remainder of the Session’s budget and release the Session when SQLite has the incoming result. If the budget runs out, deliver the local copy with the pending notice. Starting another hub request would duplicate the same work. Waiting for publication would again make a refused send cost startup time. This follows from the branch’s call order. Test with an existing hub destination and a held incoming response, with an optional held send after it.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_hub.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_hub.rs:146-186</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>fn exchange_with&lt;F&gt;(</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>    repo: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>    destination: &amp;HubDestination,</td></tr>
+<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>    why: Why,</td></tr>
+<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>    only_new: bool,</td></tr>
+<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>    connect: impl FnOnce(&amp;Machine, &amp;RepositoryId, Option&lt;Instant&gt;) -&gt; Result&lt;F&gt;,</td></tr>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>) -&gt; Result&lt;()&gt;</td></tr>
+<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>where</td></tr>
+<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>    F: FnMut(ServerOperation) -&gt; Result&lt;serde_json::Value&gt;,</td></tr>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>{</td></tr>
+<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>    if only_new &amp;&amp; store.current_carrier(repo, &amp;destination.state)?.is_some() {</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>    let Some(repository) = store.repository_id(repo)? else {</td></tr>
+<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>    let until = match why {</td></tr>
+<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        Why::Asked =&gt; None,</td></tr>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        Why::Read { until, .. } | Why::Save(until) =&gt; Some(until),</td></tr>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>    let reading_context = matches!(</td></tr>
+<tr class="lf-code-row" data-line="168"><td class="lf-ln lf-ln-single">168</td><td>        why,</td></tr>
+<tr class="lf-code-row" data-line="169"><td class="lf-ln lf-ln-single">169</td><td>        Why::Read {</td></tr>
+<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>            settled: Some(_),</td></tr>
+<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>            ..</td></tr>
+<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>    );</td></tr>
+<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>    let Some(_turn) = lock(store, &quot;plan-hub&quot;, &amp;repository, until, || {</td></tr>
+<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>        if !reading_context {</td></tr>
+<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>            return Ok(false);</td></tr>
+<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>        let checked_at = store</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>            .current_carrier(repo, &amp;destination.state)?</td></tr>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>            .and_then(|held| held.inbound_checked_at);</td></tr>
+<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>        let recent = unix_millis(SystemTime::now()) - UNOWNED_POLL_INTERVAL.as_millis() as i64;</td></tr>
+<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>        Ok(checked_at.is_some_and(|at| at &gt;= recent))</td></tr>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>    })?</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>    else {</td></tr>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>        return Ok(());</td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>    };</td></tr>
+</tbody></table></div></div>
+
+<h3>4. Separate outcome · Read delivered memory from Session history</h3>
+<p>Link each recorded start, compaction or refresh occurrence to the existing receipt. Show the historical inline text and the text made available through the manifest, with actual manifest reads reported where observed. A lookup through current Memory can return a later edit. Test by editing or retiring a note after delivery, then inspecting the earlier occurrence.</p>
 <div class="lf-codeblock" data-path="rust/loopflow-execution/src/session_record.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/session_record.rs:607-638</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -604,6 +604,41 @@ pub(crate) fn capture_dir(key: &amp;str) -&gt; StoreResult&lt;PathBuf&gt; {</td></tr>
 <tr class="lf-add lf-code-row" data-line="607"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">607</td><td class="lf-sign">+</td><td>/// Append the block a provider hook emitted to the launch that owns it.</td></tr>
@@ -1041,23 +1123,17 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-ctx lf-code-row" data-old-line="609" data-line="644"><td class="lf-ln lf-ln-old">609</td><td class="lf-ln lf-ln-new">644</td><td class="lf-sign"> </td><td>    let dir = record_dir(&amp;home, key)</td></tr>
 </tbody></table></div></div>
 
-<p>Both sync changes are reversible. A published note revision can remain in Git history, peer stores and Session receipts. Retirement stops future inclusion after peers apply it.</p>
+<p>The polling and launch recommendations are reversible. Once shared, a revision can remain in Git history, on a peer or in a Session receipt. Retirement stops future inclusion once the follower applies it.</p>
 
-<h2>Open questions</h2>
-<div data-choice="q1" data-label="1. Should Desktop refresh shared notes on every save?">
-  <p>1. You just checked Memory and then save another note in Desktop. Should Desktop try to send the note immediately, as the CLI does, or wait for a fresh check of what the other Machine has sent?</p>
-  <button data-value="1a">1a · Send after a healthy check and catch up when needed (recommended)</button>
-  <button data-value="1b">1b · Check for incoming notes before every Desktop send</button>
+<h2>Open question</h2>
+<div data-choice="q1" data-label="1. Should an empty Memory panel keep checking?">
+  <p>1. You leave an empty Memory panel open on the mini. Another Machine adds the first note after the panel has finished opening. When should it appear?</p>
+  <button data-value="1a">1a · On the next automatic check while the panel is open (recommended)</button>
+  <button data-value="1b">1b · When you reopen Memory or run a sync</button>
 </div>
-<p>1a lets a working push proceed if a fresh fetch would stall. 1b can bring newly arrived notes into Memory during a save, at the cost of making publication wait for the read.</p>
-<div data-choice="q2" data-label="2. Should a refused hub send hold up incoming notes?">
-  <p>2. If the hub can give the mini shared notes but refuses the mini’s own changes, should the mini still receive the shared notes and show that its changes are waiting to send?</p>
-  <button data-value="2a">2a · Keep receiving and show the pending send (recommended)</button>
-  <button data-value="2b">2b · Keep the last local copy until the hub accepts a send</button>
-</div>
-<p>2a keeps the mini useful during a send failure, as Git already does. 2b keeps one hub exchange outcome and delays shared notes that are available to read.</p>
+<p>1a keeps an open panel current and uses the existing minute cadence. 1b avoids checks on an otherwise idle checkout while the panel sits open, at the cost of needing another action to see new notes.</p>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1145"},"directory":"/Users/jack/src/loopflow.loo-1145-store-work-memory","base":"582f3586f9ee8b8a1462af88e1ecb0983e0879f3","head":"b285f95dde","path":"scratch/concept-review.html","build_id":"2828e0f55b289055","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1145"},"directory":"/Users/jack/src/loopflow.loo-1145-store-work-memory","base":"84790ee6d7","head":"7bae503fa2","path":"scratch/concept-review.html","build_id":"2c39ba1cc3379d91","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

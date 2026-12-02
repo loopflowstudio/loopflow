@@ -49,7 +49,7 @@ impl CarrierScope {
         }
     }
 
-    fn tables(self) -> &'static [&'static str] {
+    pub(super) fn tables(self) -> &'static [&'static str] {
         match self {
             Self::Full => &planning_write::WORK_TABLES,
             Self::LoopflowOnly => &["waves", "work_memories", "task_issue_links"],

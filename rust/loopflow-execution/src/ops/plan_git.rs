@@ -1212,6 +1212,69 @@ mod tests {
         (root, origin, laptop, mini)
     }
 
+    #[test]
+    fn the_minute_git_exchange_retries_the_last_notes_retirement() {
+        use loopflow_model::durable::MemoryOwner;
+        use loopflow_storage::work::edit::MemoryText;
+
+        let (_root, origin, laptop, mini) = machines();
+        crate::repository::location::ensure_repository(&laptop.store, &laptop.repo).unwrap();
+        let owner = MemoryOwner::Repository;
+        let note = laptop
+            .store
+            .add_memory(
+                &laptop.repo,
+                &owner,
+                MemoryText {
+                    title: None,
+                    body: "Keep this while it is current.".into(),
+                },
+                "test",
+            )
+            .unwrap();
+        laptop.send().unwrap();
+        mini.exchange();
+        assert_eq!(
+            mini.store
+                .list_memory(&mini.repo, &owner, false, false)
+                .unwrap()
+                .entries[0]
+                .id,
+            note
+        );
+
+        let away = origin.bare_path().with_extension("away");
+        std::fs::rename(origin.bare_path(), &away).unwrap();
+        laptop
+            .store
+            .retire_memory(&laptop.repo, note.as_str())
+            .unwrap();
+        assert!(laptop.send().is_err());
+        assert_eq!(laptop.unsent(), 1);
+        std::fs::rename(away, origin.bare_path()).unwrap();
+
+        super::exchange_unowned(&laptop.store).unwrap();
+        assert_eq!(laptop.unsent(), 0);
+        assert!(laptop
+            .store
+            .active_plan_repository_paths()
+            .unwrap()
+            .is_empty());
+        super::exchange_unowned(&mini.store).unwrap();
+        assert!(mini
+            .store
+            .list_memory(&mini.repo, &owner, false, false)
+            .unwrap()
+            .entries
+            .is_empty());
+        assert!(mini
+            .store
+            .show_memory(&mini.repo, note.as_str())
+            .unwrap()
+            .retired_at
+            .is_some());
+    }
+
     #[tokio::test]
     async fn the_minute_git_exchange_yields_claimed_work_to_the_shared_owner_poll() {
         let (_root, _origin, sender, owner) = machines();

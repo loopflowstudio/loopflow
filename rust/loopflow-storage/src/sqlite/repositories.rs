@@ -347,8 +347,7 @@ impl SqliteStore {
         Ok(paths)
     }
 
-    /// Repositories on this Machine that have at least one unfinished Task or
-    /// non-retired Wave, for the periodic Git plan exchange.
+    /// Repositories with active Work or records the Git carrier still owes.
     pub fn active_plan_repository_paths(&self) -> StoreResult<Vec<PathBuf>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
@@ -365,10 +364,21 @@ impl SqliteStore {
              WHERE w.retired_at IS NULL
                AND EXISTS (SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1)
              UNION SELECT r.repo FROM repository_plans r WHERE r.selected=1 AND EXISTS(
-                 SELECT 1 FROM work_memories m WHERE m.repo=r.repo AND m.retired_at IS NULL)",
+                 SELECT 1 FROM work_memories m WHERE m.repo=r.repo AND m.retired_at IS NULL)
+             UNION SELECT c.repo FROM plan_carriers c WHERE c.carrier='git' AND
+                 CASE c.scope WHEN 'loopflow_only' THEN EXISTS(
+                     SELECT 1 FROM plan_changes p INDEXED BY plan_changes_scope
+                     WHERE p.repo=c.repo AND p.seq>c.sent_seq
+                       AND p.owner_table IN (SELECT value FROM json_each(?1))
+                 ) ELSE EXISTS(
+                     SELECT 1 FROM plan_changes p WHERE p.repo=c.repo AND p.seq>c.sent_seq
+                 ) END",
         )?;
+        let tables = super::plan_carriers::CarrierScope::LoopflowOnly.tables();
         let paths = query
-            .query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?
+            .query_map([serde_json::to_string(tables)?], |row| {
+                row.get::<_, String>(0).map(PathBuf::from)
+            })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(paths)
     }

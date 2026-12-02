@@ -150,23 +150,13 @@ run with a Claude conversation open: its status bar ticks through
    builds of this shallow checkout need `LOOPFLOW_MIGRATION_ORDER` (the build
    script misorders `graph_process_task`).
 
-5. **One reading of "the run ended"** — next. Concept review at pass 4
-   (`scratch/concept-review.html`, f1): a `lf graph` process killed while the
-   server runs never writes `graph_processes.ended_at`
-   (`record_spawner_end`, `lf/commands/graph.rs`), so the watcher's gate
-   (`task_step_count`, SQL `COUNT(ended_at)`, held per agent in `posted`,
-   `server/wake.rs:65,144`) never moves. The settle update observes the dead
-   process (`observed_result` → `unknown`) and wakes, but Pi's log stops at the
-   last step and Claude's bar keeps `gate started`. Build: render `current_run`
-   once per Task per pass, hold `posted: agent → newest line key`, send when it
-   differs; delete `task_step_count` (wake.rs, `sqlite/task_work.rs:674`,
-   `query_plans.rs:493`). Test: Claude watcher fixture marks the Graph process
-   dead without `finish_run`; after one pass the step file reads
-   `· unknown at gate · …` (fails at 861883dfdf). Teaches: whether keying on
-   the rendered line covers every move the count caught (a new pass, a new run).
-   Review questions taken headless as recommended: show the ending (a), and
-   keep the word `unknown` (a) — `stopped` claims how it ended, and sits close
-   to a person's own `interrupted`.
+5. **One reading of "the run ended"** — built (commit 8d60e974e9). The
+   watcher keys on the newest line's key per agent, renders each Task's run
+   once per reading; `task_step_count` deleted. A killed run's file reads
+   `· unknown at gate · …` (`a_killed_graph_run_shows_its_ending_in_the_step_file`).
+   Keying on the newest line covers a new step, a step end, a new run and the
+   run end, since Graph steps run in sequence. The dead run's line keeps its
+   first-observed duration (key unchanged, not rewritten each pass).
 
 ## Exclusions
 

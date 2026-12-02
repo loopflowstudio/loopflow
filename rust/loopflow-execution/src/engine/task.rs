@@ -171,16 +171,7 @@ pub async fn steer(
     let id = &steer.id;
     let delivery = match elsewhere {
         None => {
-            let otherwise = if store
-                .sqlite
-                .task_state(&task.id)
-                .is_ok_and(|state| state.is_terminal())
-            {
-                format!("{} is finished", task.identifier)
-            } else {
-                format!("nothing reads it until {} runs", task.identifier)
-            };
-            let delivery = SteerDelivery::saved(id, &otherwise, read_delivery(&store.sqlite, id));
+            let delivery = SteerDelivery::saved(id, read_delivery(&store.sqlite, id));
             planning_sync::sync_after_save(store, &repo, Some(&owner)).await;
             delivery
         }

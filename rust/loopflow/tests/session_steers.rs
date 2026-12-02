@@ -957,7 +957,7 @@ fn a_steer_starts_a_stopped_conversation_on_the_machine_server() {
     let server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home.path(), &path);
     let saved = lf(&["steer", &id, "WHAT_WORD_DIRECTION"]);
     assert!(
-        saved.contains(&id)
+        saved.contains(r#" · "Remember the word mango" "#)
             && [
                 "set to reopen",
                 "after a tool call or on its next turn",

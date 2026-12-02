@@ -1,7 +1,10 @@
-use crate::test_fixture::{native_steer as native_fixture, steer as fixture};
+use crate::test_fixture::{
+    capture_as_graph_step, native_steer as native_fixture, steer as fixture,
+};
 use rusqlite::{params, OptionalExtension};
 
 use super::{save_in, SqliteStore};
+use crate::execution::TaskState;
 use crate::steer::{NativeBoundary, Steer, SteerAdapter};
 use crate::StoreError;
 use loopflow_model::durable::Author;
@@ -31,28 +34,6 @@ fn retention_after(
     store.terminal_retention(&terminal).unwrap()
 }
 
-/// A process under `parent`; a Graph when `graph` names its Graph.
-fn insert_process(
-    conn: &rusqlite::Connection,
-    parent: Option<&LfProcessId>,
-    graph: bool,
-) -> LfProcessId {
-    let id = LfProcessId::new();
-    conn.execute(
-        "INSERT INTO processes(id,trace_id,started_at,parent_lf_process_id) VALUES(?1,'fixture',1,?2)",
-        params![id, parent],
-    )
-    .unwrap();
-    if graph {
-        conn.execute(
-            "INSERT INTO graph_processes(lf_process_id,graph,compiled) VALUES(?1,'fixture','{}')",
-            [&id],
-        )
-        .unwrap();
-    }
-    id
-}
-
 /// An idle terminal holds nothing; a Graph in it, a captured Graph step,
 /// a headless run or a finished Session each name what holds it.
 #[test]
@@ -61,39 +42,20 @@ fn terminal_retention_names_the_graph_run_or_absence_that_holds_an_idle_terminal
     assert_eq!(retention_after(|_, _| {}), None);
     assert_eq!(
         retention_after(|conn, terminal| {
-            let graph = insert_process(conn, None, true);
             conn.execute(
-                "UPDATE graph_processes SET held_terminal_id=?1 WHERE lf_process_id=?2",
-                params![terminal, graph],
+                "INSERT INTO graph_processes(lf_process_id,graph,compiled,held_terminal_id,started_at)
+                 VALUES(?1,'fixture','{}',?2,1)",
+                params![LfProcessId::new(), terminal],
             )
             .unwrap();
         }),
         Some(RunningGraph)
     );
     // The Session's current capture comes from a step of a Graph it doesn't own.
-    let step = retention_after(|conn, _| {
-        let graph = insert_process(conn, None, true);
-        let step = insert_process(conn, Some(&graph), false);
-        conn.execute(
-            "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload,lf_process_id)
-             SELECT session_id,kind,receipt_key||':step',observed_at,payload,?1 FROM session_events
-             WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id='session')",
-            [&step],
-        )
-        .unwrap();
-        conn.execute(
-            "UPDATE agent_sessions SET current_capture=last_insert_rowid()",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations)
-             VALUES(?1,?2,0,'[]')",
-            params![graph, step],
-        )
-        .unwrap();
-    });
-    assert_eq!(step, Some(RunningGraph));
+    assert_eq!(
+        retention_after(|conn, _| capture_as_graph_step(conn, "session")),
+        Some(RunningGraph)
+    );
     let run = retention_after(|conn, _| {
         conn.execute("UPDATE agent_sessions SET interactive=0", [])
             .unwrap();
@@ -1020,11 +982,26 @@ fn reading_steers_for_starts_scans_nothing_growing() {
     );
 }
 
+/// A Task steer's receipt says which reader runs a Graph step and which is
+/// the Task conversation, and that the Task's next step takes it until a
+/// worker has read it.
 #[test]
 fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() {
     let (_home, store, _adapter) = fixture();
     crate::test_fixture::start_steer_session(&store, "worker");
     task_with_primary(&store, "primary", "worker");
+    {
+        let conn = store.conn.lock().unwrap();
+        capture_as_graph_step(&conn, "worker");
+        conn.execute_batch(
+            "UPDATE agent_sessions SET interactive=0,skill='implement',title='T-1 implement'
+               WHERE id='worker';
+             UPDATE agent_sessions SET title='T-1 conversation' WHERE id='primary';
+             INSERT INTO task_graphs(task_id,graph,step,updated_at)
+               VALUES('task','{\"name\":\"code\",\"steps\":[]}','start',1);",
+        )
+        .unwrap();
+    }
     let steer = save_in(
         &store.conn.lock().unwrap(),
         ("task", "task"),
@@ -1035,13 +1012,40 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
     )
     .unwrap();
     let traced = crate::query_plans::statements(&store, || {
-        let readers = store.steer_recipients(&steer.id).unwrap();
+        let recipients = store.steer_recipients(&steer.id).unwrap();
         assert_eq!(
-            readers
+            recipients
+                .readers
                 .iter()
-                .map(|reader| (reader.session.as_str(), reader.named, reader.delivered))
+                .map(|reader| (
+                    reader.session.as_str(),
+                    reader.addressed,
+                    reader.task_conversation,
+                    reader.skill.as_deref(),
+                    reader.graph_step,
+                    reader.title.as_str(),
+                ))
                 .collect::<Vec<_>>(),
-            [("primary", true, false), ("worker", false, false)]
+            [
+                ("primary", false, true, None, false, "T-1 conversation"),
+                (
+                    "worker",
+                    false,
+                    false,
+                    Some("implement"),
+                    true,
+                    "T-1 implement"
+                ),
+            ]
+        );
+        let task = recipients.task.unwrap();
+        assert_eq!(
+            (
+                task.identifier.as_str(),
+                task.state,
+                task.next_graph.as_deref()
+            ),
+            ("T-1", TaskState::Moving, Some("code"))
         );
         store.idle_conversation_candidates(Some("worker")).unwrap();
     });
@@ -1049,4 +1053,15 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
         crate::query_plans::growing_scans(&store, &traced),
         Vec::<String>::new(),
     );
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO steer_delivered(session_id,steer_id,claimed_at,delivered_at) VALUES('worker',?1,1,1)",
+            [&steer.id],
+        )
+        .unwrap();
+    let task = store.steer_recipients(&steer.id).unwrap().task.unwrap();
+    assert_eq!(task.next_graph, None);
 }

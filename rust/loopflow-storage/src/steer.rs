@@ -107,11 +107,46 @@ pub struct SteerRecipient {
     pub idle: bool,
     pub chat: bool,
     pub start_failure: Option<String>,
-    pub named: bool,
+    /// The steer is this Session's own.
+    pub addressed: bool,
+    /// The Session is the primary conversation of the steer's Task.
+    pub task_conversation: bool,
     pub queued_start: bool,
     pub claimed: bool,
     pub delivered: bool,
     pub finished_batch: bool,
+    /// The skill this Session runs, if it was launched with one.
+    pub skill: Option<String>,
+    /// The Session runs a step of a Graph.
+    pub graph_step: bool,
+    /// The current worker step's launcher, while its provider is starting.
+    pub starting_step: Option<(u32, i64)>,
+    pub title: String,
+}
+
+impl SteerRecipient {
+    /// The steer names this Session: the server starts it for the steer.
+    pub fn named(&self) -> bool {
+        self.addressed || self.task_conversation
+    }
+}
+
+/// Who can read a newly saved steer.
+#[derive(Debug)]
+pub struct SteerRecipients {
+    pub readers: Vec<SteerRecipient>,
+    /// The Task a Task steer was saved to, as the steer finds it.
+    pub task: Option<SteerTask>,
+}
+
+/// The Task of a saved Task steer, read with its readers.
+#[derive(Debug)]
+pub struct SteerTask {
+    pub identifier: String,
+    pub state: crate::execution::TaskState,
+    /// The Graph whose next step takes the steer: the Task's Graph has not
+    /// ended and no worker has read it yet.
+    pub next_graph: Option<String>,
 }
 
 /// A steer the server read that names `session`, an interactive Session

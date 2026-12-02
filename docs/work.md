@@ -60,11 +60,31 @@ lf task unpause LOO-12 --run                   # lift pause and continue from th
 lf task unassign LOO-12                        # release ownership; stops CI repair
 ```
 
-`lf steer` says who will read it:
+`lf steer` names the running Graph step or batch first.
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
-Saved 0199a2f1 · session_675c… will read it after a tool call or on its next turn
+Saved 0199a2f1 · running implement step "LOO-12 implement" will read it after a tool call or on its next turn · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
+```
+
+Once a worker has a Session, the receipt names it as
+`starting implement step "LOO-12 implement" will read it when it starts`.
+During the gap between Sessions, the receipt forecasts the next step.
+
+```console
+$ lf steer LOO-12 "keep the retry budget at 3"
+Saved 0199a2f4 · the code Graph's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
+```
+
+A running interactive step appears first, followed by the forecast for the
+next worker and the Task conversation.
+
+If the Graph has stopped or is waiting at an interactive step, run the Task
+to start the next step. A paused Task says `when LOO-12 is unpaused and runs`.
+
+```console
+$ lf steer LOO-12 "keep the retry budget at 3"
+Saved 0199a2f6 · the code Graph's next step reads it when LOO-12 runs
 ```
 
 A steer reaches every Session working on the Task before its next Graph step,
@@ -77,9 +97,11 @@ that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer
 (the steer is in the store of the Machine running the Task), `shared` (it is
 in Linear, Asana, or the hub, waiting for that Machine to sync) or
 `here` (only this Machine has it so far); `delivery.runs_on` names the Machine
-the Task runs on, or `null`. The CLI prints `delivery.sentence`, which gives
-individual lines for one or two Sessions and counts for three or more.
-`delivery.sessions` contains every Session the answering Machine can see.
+the Task runs on, or `null`. The CLI prints `delivery.sentence`. On a busy
+Task it names the run and Task conversation and can group other Sessions by
+delivery state. Each reader still has its own ID and sentence in
+`delivery.sessions`, the run first. A future step appears only in the summary
+until it has a Session.
 Read the thread with `lf task status LOO-12 --json`.
 
 `lf task claim LOO-12` takes ownership without starting a run; `lf task run`

@@ -62,7 +62,9 @@ state with the branch binary. `lf -b graph <name>` runs a command-only Graph
 `lf task create --worktree <path>` to give that Task Graphs. A `cmd:` step must
 name a real `lf` command (`version` is not one). To keep a Graph live, give it
 a skill step run by a stand-in `claude` that `cat > /dev/null`: `-p` stream-json
-keeps stdin open, so the step runs until you kill the stand-in. macOS has no
+keeps stdin open, so the step runs until you kill the stand-in. The stand-in
+must answer `--version` and `auth status --json` and exit first: a launch runs
+both, and one that reads stdin hangs the step at `claude --version`. macOS has no
 `setsid` command; detach with Python (`os.fork()`, `os.setsid()`, `os.execvp`).
 A skill step is `- step: <skill>` with the skill at `.lf/skills/<skill>.md`.
 Bare `lf task run` on a Graph with no interactive step approves Auto-Ship, so

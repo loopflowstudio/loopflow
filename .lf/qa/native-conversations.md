@@ -54,6 +54,39 @@ boundary, with no second enqueue. A command Graph with no interactive step
 completes the Task about a second after the run settles, so "Task completed."
 arrives as its own steer.
 
+## Step lines over a looping run
+
+A loop needs a deciding skill, so give the private repository
+`.lf/graphs/qa.yaml` with `- loop: [- cmd: help task, - decide]` and
+`.lf/skills/decide.md` telling the model to run `sleep 25`, then return
+iterate on decision pass 1 and advance otherwise: two passes, about a minute.
+Set `default_agent: pi:openai/gpt-6.2-sol` (the ChatGPT login serves only the
+`gpt-6.2-*` family; OpenCode-billed models answer 402 when its credits are
+gone; Pi's Anthropic OAuth may have expired). Each Task completes when its run
+settles, so use one Task per scenario.
+
+`lf task checkout <task> [-a claude:haiku]` starts the primary; view it from a
+private tmux server (`tmux -L <name> -f /dev/null new-session -d … "env LF_HOME=…
+LF_BIN=… PATH=… lf resume --task <task>"`, plus `USER` and `HOME` for Claude)
+and read it with `capture-pane -p`. Claude stops on the `--add-dir` dialog:
+`send-keys Down`, then `Enter`. Merge `origin/main` into each checkout after
+changing the repository's config.
+
+- Pi: lines land in `~/.pi/agent/sessions/<cwd with / as ->/*.jsonl` as
+  `custom` entries with `customType: loopflow-step` and a `key`; no `message`
+  appears until the settle's `loopflow-steer` pair. Pi's TUI clears tmux
+  history: to see the whole log, `resize-window -y 120` and capture again.
+  `/quit` then `lf resume --task` mid-run shows each earlier line once.
+- Claude: the status line is in the per-launch `--settings` file under
+  `$LF_HOME/hook-settings/`; `LF_STEP_LINE` in the provider's environment names
+  `$LF_HOME/steps/<agent process>`. Poll `capture-pane` every 6 s: the bar
+  moves at Claude's 10 s refresh, so short step ends are skipped. Count
+  `queue-operation` `enqueue` lines in the transcript: one, at settle.
+- Killing the server's PID mid-run: a client restarts it within a second.
+- Killing a run (`kill -9` the `lf task run`, `graph run`, `--batch` and `pi`
+  PIDs): recovery relaunches it ("from decide") 60 s later, in the same pass
+  that would show `unknown at <step>`, so the ending never appears.
+
 # Starting a stopped conversation
 
 Prepare a Session (`lf -a claude session resume --prepare --json`) and give it

@@ -489,6 +489,7 @@ mod tests {
                 ));
                 store.wake_revisions().unwrap();
                 store.idle_conversation_candidates(None).unwrap();
+                store.open_conversation_candidates().unwrap();
                 store.idle_conversation_candidates(Some("viewed")).unwrap();
                 assert!(store.has_undelivered_named_steers("viewed").unwrap());
                 store.session_steers("viewed", 0, 10).unwrap();

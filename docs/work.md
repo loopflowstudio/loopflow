@@ -619,12 +619,11 @@ crosses storage, auth, or public APIs.
 ```
 
 `GOAL.md` is ordinary Markdown in Git, reviewed in PRs. Decisions, dead ends,
-and operational facts live in [work memory](#memory) (`lf memory`) instead of a
-committed `MEMORY.md` file: new entries appear immediately across worktrees and
-sync to teammates without touching `main`. The Wave's conversation
-(`wave-session`, opened with `lf resume --wave billing`) curates it—promoting
-lessons from child Tasks and Waves, updating stale notes, and retiring entries
-that no longer apply.
+and operational facts live in [work memory](#memory). Notes saved with
+`lf memory` appear immediately across worktrees and sync to teammates without
+touching `main`. In the Wave's conversation (`lf resume --wave billing`), you
+can promote lessons from child Tasks and Waves, update stale notes, and
+retire entries that no longer apply.
 
 ### Defaults per Wave
 

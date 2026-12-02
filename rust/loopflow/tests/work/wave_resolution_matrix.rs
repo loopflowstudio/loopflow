@@ -290,8 +290,7 @@ fn open_test_store(path: &Path) -> SqliteStore {
     loopflow_execution::store::open_sqlite(path).expect("open store")
 }
 
-/// Seed a machine home with one registered Wave ("product"),
-/// a wave directory with MEMORY.md, and a git repo on a clean `main` branch.
+/// Seed a Machine home with one registered Wave and a clean `main` checkout.
 fn seed(home: &Path, repo: &Path) -> Wave {
     std::fs::create_dir_all(home).expect("home");
     std::fs::create_dir_all(repo).expect("repo");

@@ -188,8 +188,8 @@ in its agent guide.
 
 ## Memory and cleanup
 
-- **Work memory:** record, read, search, edit, promote, and retire notes on a
-  Task, Wave, or repository through `lf memory` (never by editing `MEMORY.md`):
+- **Work memory** records notes on a Task, Wave, or repository. Use
+  `lf memory` to add, read, search, edit, promote, and retire notes.
 
   ```bash
   lf memory add --wave billing "Round line items before summing taxes."

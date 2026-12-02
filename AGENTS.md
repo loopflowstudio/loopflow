@@ -160,9 +160,10 @@ app-server), the plan says why at the top, before anything is deleted.
 
 ## Work model
 
-Waves hold durable objectives, memory, cadence and budget under
-`.lf/wave/<name>/`; top-level `wave/` is ordinary content. A Wave is
-exactly one Project, made with it, a Linear Project when connected; it groups
+Waves hold durable objectives, cadence and budget under `.lf/wave/<name>/`
+and keep notes in the work memory store (`lf memory list`). Top-level
+`wave/` is ordinary content. A Wave is exactly one Project, made with it,
+a Linear Project when connected; it groups
 the Wave's Tasks and starts and ends.
 Linear or Asana is the repository's tracker; without one each Machine's store
 holds the plan and exchanges it through a configured hub. A Task belongs to a repository

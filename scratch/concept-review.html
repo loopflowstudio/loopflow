@@ -849,30 +849,30 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>LOO-1183 concept review: who a Task steer receipt says will read it</h1>
 
-<p><strong>Area taken:</strong> everything that answers <code>lf steer &lt;Task&gt; '…'</code> at <code data-no-check>21c68ff682</code> (passes 1–4), against <code data-no-check>582f3586f9</code> (origin/main), read fresh. That is the store's reader list (<code>steer_recipients</code> over <code>scopes()</code>), the Task fact read beside it (<code>SteerTask.next_graph</code>), execution's labels, order and summary (<code>SteerDeliveryContext::read</code>), the wire type and the two docs pages. A person asks "will the run see it?", so the review follows one steer through every Task state and every kind of reader the store actually holds.</p>
+<p><strong>Area taken:</strong> everything that answers <code>lf steer &lt;Task&gt; '…'</code> at <code data-no-check>0ba95a4a28</code> (passes 1–5), against <code data-no-check>582f3586f9</code> (origin/main), read fresh. That is the store's reader list (<code>steer_recipients</code> over <code>scopes()</code>), the Task fact beside it (<code>SteerTask.next_graph</code>), execution's roles, order and summary (<code>SteerDeliveryContext::read</code>), and the two docs pages. The question a person brings is "will the run see it?", so the review follows one steer through every Task state and every kind of Session that does the Task's work.</p>
 
-<p><strong>Built and committed:</strong> the previous review's finding 1. Pass 4 (<code data-no-check>21c68ff682</code>) makes only a live <em>worker</em> step suppress the next-step clause, with <code>an_interactive_running_step_still_names_the_graphs_next_step</code>. Looking at that same predicate against the store turned up a larger case it still misses (finding 1 below). The self-delivery Task is still unfiled.</p>
+<p><strong>Built and committed:</strong> the previous review's findings 1 and 3. Pass 5 (<code data-no-check>0ba95a4a28</code>) makes any live headless reader, Graph step or batch, suppress the next-step clause, and fixes <code>next_graph</code>'s doc. The forecast is now right in every state below. What remains is how the receipt <em>names</em> a batch that is doing the run. The self-delivery Task is still unfiled.</p>
 
 <h2>One steer, every reader</h2>
 
-<p><code>lf steer LOO-1145 'keep the API small'</code>. "Truth" is what delivery (<code>scopes()</code>) does if nobody else acts.</p>
+<p><code>lf steer LOO-1145 'keep the API small'</code>. "Truth" is what <code>scopes()</code> delivers if nobody else acts.</p>
 
 <table>
 <thead><tr><th>Task state and readers</th><th>Truth</th><th>Receipt at HEAD</th><th>Matches?</th></tr></thead>
 <tbody>
-<tr><td>headless Graph step running</td><td>the step reads it; the next worker starts past it</td><td><code>running implement step "LOO-1145 implement" will read it … · Task conversation "…" will read it …</code></td><td>yes</td></tr>
-<tr><td>interactive Graph step running</td><td>that step reads it, and the next headless step gets its own copy</td><td><code>the code Graph's next step reads it when it starts · running debug step "…" will read it …</code></td><td>yes (pass 4)</td></tr>
+<tr><td>headless Graph step running</td><td>the step reads it</td><td><code>running implement step "LOO-1145 implement" will read it … · Task conversation "…" will read it …</code></td><td>yes</td></tr>
+<tr><td>interactive Graph step running</td><td>that step reads it; the next headless step gets its own copy</td><td><code>the code Graph's next step reads it when it starts · running debug step "…" will read it …</code></td><td>yes</td></tr>
+<tr><td>live batch (<code>lf -b implement --task</code>, <code>ci-fix</code>), Task has a Graph row</td><td>the batch reads it; the next step starts past it</td><td><code>Task conversation "…" will read it … · "LOO-1145 implement" will read it …</code></td><td>forecast yes (pass 5); the batch is listed second and unlabeled</td></tr>
+<tr><td><strong>live batch plus Task conversation plus another chat</strong></td><td>the batch is the run and reads it</td><td><code>Task conversation "…" will read it … · 2 other Sessions: 2 will read it after a tool call or on its next turn</code></td><td><strong>no</strong>: the run disappears into a count (finding 1)</td></tr>
 <tr><td>moving, between steps</td><td>the next worker reads it</td><td><code>the code Graph's next step reads it when it starts · …</code></td><td>yes</td></tr>
-<tr><td><strong>a live worker that is not a Graph step</strong> (<code>lf -b implement --task LOO-1145</code>, a <code>ci-fix</code> or <code>sync-conflicts</code> batch), Task has a Graph row</td><td>the batch reads it; <code>READ_BY_A_WORKER</code> then holds, so the Graph's next step starts past it</td><td><code>the code Graph's next step reads it when LOO-1145 runs · "LOO-1145 implement" will read it after a tool call …</code></td><td><strong>no</strong> (finding 1)</td></tr>
-<tr><td>idle / waiting with a Graph row</td><td>the next worker reads it once the Task runs</td><td><code>the code Graph's next step reads it when LOO-1145 runs</code></td><td>yes</td></tr>
-<tr><td>paused</td><td>same, after unpausing</td><td><code>… when LOO-1145 is unpaused and runs</code></td><td>yes</td></tr>
+<tr><td>idle / waiting / paused with a Graph row</td><td>the next worker reads it once the Task runs</td><td><code>… reads it when LOO-1145 runs</code> / <code>is unpaused and runs</code></td><td>yes</td></tr>
 <tr><td>a worker already read it and ended</td><td>no later worker gets a copy</td><td><code>implement step "…" already received it</code>, no clause</td><td>yes</td></tr>
-<tr><td>no Graph row / unstarted; done / abandoned</td><td>nothing reads it</td><td><code>nothing reads it until LOO-1145 runs</code> / <code>LOO-1145 is finished</code> (main's text)</td><td>yes</td></tr>
+<tr><td>no Graph row; done / abandoned</td><td>nothing reads it</td><td>main's text</td><td>yes</td></tr>
 <tr><td>sent from the Task conversation itself</td><td>the sender reads its own steer back</td><td>lists the sender as a reader</td><td>matches delivery; delivery is the odd part (finding 2)</td></tr>
 </tbody>
 </table>
 
-<p>The non-Graph worker row is common. In this Machine's store, the last 14 days hold <strong>1,861</strong> headless Task Sessions with no Graph step behind their capture, beside 6,738 that are Graph steps (skills <code>implement</code>, <code>ci-fix</code>, <code>sync-conflicts</code>, <code>realign</code>, <code>qa</code>…). None of the 1,861 has a Graph step on any of its captures, so these are real batches, not resumed steps. The interactive-step case pass 4 fixed was 4 Sessions in the same window.</p>
+<p>How often. In this Machine's store, 8,509 Task steers from the last 30 days were read within two minutes of saving. A batch read 49 of them (a Graph step read 1,349). Nine of those 49 had three or more readers, and in eight of the nine no Graph step read it at all: the batch was the only run, which is the case where today's counting rule hides it. Rare, and it is the exact shape LOO-1183 was filed for ("three or more readers collapse to counts, which hides the step").</p>
 
 <h2>Do the concepts line up?</h2>
 
@@ -880,95 +880,109 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <thead><tr><th>What a person knows</th><th>Code behind it</th><th>Lines up?</th><th>Where it doesn't</th></tr></thead>
 <tbody>
 <tr><td>The steer is saved</td><td><code>steers</code> row, <code>SteerDelivery::saved</code></td><td>yes</td><td></td></tr>
-<tr><td>The running step</td><td><code>graph_step</code> + live agent → <code>Role::RunningStep</code></td><td>yes</td><td>Named by skill, as <code>lf task status</code> shows it.</td></tr>
-<tr><td>The Task conversation</td><td><code>task_conversation</code>, <code>task_conversation!</code>, <code>Role::TaskConversation</code></td><td>yes</td><td>One name end to end.</td></tr>
-<tr><td>"The server starts this Session for the steer"</td><td><code>SteerRecipient::named()</code></td><td>yes</td><td></td></tr>
-<tr><td>"Once a worker reads it, the next worker starts past it"</td><td><code>read_by_kind!("0")</code> in <code>scopes()</code> and <code>next_graph</code></td><td>yes</td><td>Stated once in SQL since pass 3.</td></tr>
-<tr><td><strong>"Someone already working will read it, so the next step won't"</strong></td><td><code>step_running</code> in <code>SteerDeliveryContext::read</code></td><td><strong>no</strong></td><td>The rule is about kind (any live worker); the code asks about role (a live <em>Graph step</em> worker). A <code>Role</code> is how the receipt <em>labels</em> a reader, not how delivery treats it. Finding 1.</td></tr>
-<tr><td>Who reads it when nobody is reading</td><td><code>next_reader()</code>, by <code>SteerTask.state</code></td><td>yes</td><td></td></tr>
-<tr><td>The Graph's next step</td><td><code>SteerTask.next_graph</code></td><td>mostly</td><td>Its doc says "no step has read it yet"; the SQL means no <em>worker</em> has. After pass 4 an interactive step can have read it and <code>next_graph</code> still be set. One word (finding 3).</td></tr>
+<tr><td><strong>"The run" — whatever headless Session is doing the Task's work now</strong></td><td>two concepts: <code>worker_running</code> (any live headless reader) for the forecast, <code>Role::RunningStep</code> (live reader with a Graph step) for label, order and the always-named rule</td><td><strong>no</strong></td><td>One idea under two predicates. A batch counts as the run for the forecast and as "some other Session" for naming. Finding 1.</td></tr>
+<tr><td>The Task conversation</td><td><code>task_conversation</code>, <code>Role::TaskConversation</code></td><td>yes</td><td></td></tr>
+<tr><td>"Once a worker reads it, the next worker starts past it"</td><td><code>read_by_kind!("0")</code> in <code>scopes()</code> and <code>next_graph</code>; <code>worker_running</code> in execution</td><td>yes</td><td>Pass 5 made execution ask the same question as storage: kind, plus liveness.</td></tr>
+<tr><td>The Graph's next step</td><td><code>SteerTask.next_graph</code>, <code>next_reader()</code></td><td>yes</td><td><code>next_reader</code>'s doc still says "no running step reads" where the rule is "no live worker" (finding 3).</td></tr>
 <tr><td>A Session's name</td><td><code>title</code>, else ID; ID in <code>sessions[].session</code></td><td>yes</td><td></td></tr>
+<tr><td>"The server starts this Session for the steer"</td><td><code>SteerRecipient::named()</code></td><td>yes</td><td></td></tr>
+<tr><td>Launch kinds (work session, worker, chat, batch)</td><td><code>interactive</code>, <code>chat</code>, <code>graph_step</code></td><td>mostly</td><td>The glossary says "batch"; the receipt never does. A batch shows as a bare title.</td></tr>
 <tr><td>The receipt sentence</td><td><code>SteerReaders.summary: Option&lt;String&gt;</code></td><td>mostly</td><td><code>None</code> only means an older server answered. Deferred on purpose (finding 4).</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the suppression asks about role, the copy rule about kind</h2>
+<h2>Biggest mismatch: "the run" is one idea with two predicates</h2>
 
-<p>Storage states who gets a copy in one fragment, by <code>interactive</code> alone:</p>
+<p>Pass 5 settled the forecast on kind:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:563-585</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="563"><td class="lf-ln lf-ln-single">563</td><td>/// A Session whose `interactive` is `$kind` has read the steer. A later</td></tr>
-<tr class="lf-code-row" data-line="564"><td class="lf-ln lf-ln-single">564</td><td>/// Session of that kind starts past it (`scopes`): a Task conversation&#39;s</td></tr>
-<tr class="lf-code-row" data-line="565"><td class="lf-ln lf-ln-single">565</td><td>/// reading leaves the next worker its own copy, and a worker&#39;s leaves the</td></tr>
-<tr class="lf-code-row" data-line="566"><td class="lf-ln lf-ln-single">566</td><td>/// conversation one.</td></tr>
-<tr class="lf-code-row" data-line="567"><td class="lf-ln lf-ln-single">567</td><td>macro_rules! read_by_kind {</td></tr>
-<tr class="lf-code-row" data-line="568"><td class="lf-ln lf-ln-single">568</td><td>    ($kind:literal $(, $and:literal)?) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="569"><td class="lf-ln lf-ln-single">569</td><td>        concat!(</td></tr>
-<tr class="lf-code-row" data-line="570"><td class="lf-ln lf-ln-single">570</td><td>            &quot;EXISTS(SELECT 1 FROM steer_delivered d JOIN agent_sessions o ON o.id=d.session_id</td></tr>
-<tr class="lf-code-row" data-line="571"><td class="lf-ln lf-ln-single">571</td><td>            WHERE d.steer_id=p.id AND d.delivered_at IS NOT NULL AND o.interactive=&quot;,</td></tr>
-<tr class="lf-code-row" data-line="572"><td class="lf-ln lf-ln-single">572</td><td>            $kind,</td></tr>
-<tr class="lf-code-row" data-line="573"><td class="lf-ln lf-ln-single">573</td><td>            $(&quot; AND &quot;, $and,)?</td></tr>
-<tr class="lf-code-row" data-line="574"><td class="lf-ln lf-ln-single">574</td><td>            &quot;)&quot;</td></tr>
-<tr class="lf-code-row" data-line="575"><td class="lf-ln lf-ln-single">575</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="576"><td class="lf-ln lf-ln-single">576</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="577"><td class="lf-ln lf-ln-single">577</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="578"><td class="lf-ln lf-ln-single">578</td><td>const SHARED_SOURCE: &amp;str = shared_source!();</td></tr>
-<tr class="lf-code-row" data-line="579"><td class="lf-ln lf-ln-single">579</td><td>/// Another Session of `?1`&#39;s kind has read the steer.</td></tr>
-<tr class="lf-code-row" data-line="580"><td class="lf-ln lf-ln-single">580</td><td>const READ_BY_ITS_KIND: &amp;str = read_by_kind!(</td></tr>
-<tr class="lf-code-row" data-line="581"><td class="lf-ln lf-ln-single">581</td><td>    &quot;(SELECT interactive FROM agent_sessions WHERE id=?1)&quot;,</td></tr>
-<tr class="lf-code-row" data-line="582"><td class="lf-ln lf-ln-single">582</td><td>    &quot;d.session_id!=?1&quot;</td></tr>
-<tr class="lf-code-row" data-line="583"><td class="lf-ln lf-ln-single">583</td><td>);</td></tr>
-<tr class="lf-code-row" data-line="584"><td class="lf-ln lf-ln-single">584</td><td>/// A worker has read the steer, so the Task&#39;s next worker starts past it.</td></tr>
-<tr class="lf-code-row" data-line="585"><td class="lf-ln lf-ln-single">585</td><td>const READ_BY_A_WORKER: &amp;str = read_by_kind!(&quot;0&quot;);</td></tr>
-</tbody></table></div></div>
-
-<p>Execution's forecast, "a live worker will read it first, so the next step won't", is the one restatement left. Pass 4 added the kind to it but kept the role:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:135-145</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:128-146</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -83,42 +88,93 @@ impl SteerDelivery {</td></tr>
-<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>        // A running worker step reads it; an interactive step&#39;s reading</td></tr>
-<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>        // still leaves the next worker its own copy.</td></tr>
-<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>        let step_running = read</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>        read.sort_by_key(|(role, ..)| role.rank());</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>        let total = read.len();</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>        let others = read</td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>            .iter()</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>            .filter(|(role, ..)| matches!(role, Role::Other))</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>            .count();</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>        let count_others = total &gt; 2 &amp;&amp; others &gt; 1;</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The counting rule asks about <code>Role::Other</code>, and a batch is <code>Other</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>        // Any live headless worker, Graph step or batch, takes the workers&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>        // copy; an interactive reader still leaves the next step its own.</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>        let worker_running = read</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The forecast asks about kind: any live headless reader.</td></tr>
 <tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>            .iter()</td></tr>
-<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>            .any(|(role, _, reader)| matches!(role, Role::RunningStep(_)) &amp;&amp; !reader.interactive);</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Still requires <code>Role::RunningStep</code>. A live <code>lf -b implement --task</code> batch is <code>Role::Other</code>, so the clause stays, though its reading will satisfy <code>READ_BY_A_WORKER</code> and the next step will start past the steer.</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>            .any(|(_, _, reader)| !reader.interactive &amp;&amp; steer::is_live(reader.identity));</td></tr>
 <tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>        let mut clauses: Vec&lt;String&gt; = match &amp;task {</td></tr>
-<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>            Some(task) if !step_running =&gt; next_reader(task, total == 0),</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>            Some(task) if !worker_running =&gt; next_reader(task, total == 0),</td></tr>
 <tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>            Some(_) =&gt; None,</td></tr>
 <tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>            None =&gt; (total == 0)</td></tr>
 <tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>                .then(|| &quot;the next matching Session will read it when it runs&quot;.to_owned()),</td></tr>
 <tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>        .into_iter()</td></tr>
+</tbody></table></div></div>
+
+<p>But the role that drives label, order and "always named" still asks about the Graph:</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:278-303</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>#[derive(Debug, Clone, Copy)]</td></tr>
+<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>enum Role&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>    RunningStep(&amp;&#39;a str),</td></tr>
+<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>    Step(&amp;&#39;a str),</td></tr>
+<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>    TaskConversation,</td></tr>
+<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>    Other,</td></tr>
+<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td></td></tr>
+<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>impl&lt;&#39;a&gt; Role&lt;&#39;a&gt; {</td></tr>
+<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>    fn of(reader: &amp;&#39;a SteerRecipient) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>        match reader.graph_step.as_deref() {</td></tr>
+<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>            Some(skill) if steer::is_live(reader.identity) =&gt; Self::RunningStep(skill),</td></tr>
+<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>            Some(skill) =&gt; Self::Step(skill),</td></tr>
+<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>            None if reader.task_conversation =&gt; Self::TaskConversation,</td></tr>
+<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>            None =&gt; Self::Other,</td></tr>
+<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td></td></tr>
+<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>    fn rank(self) -&gt; u8 {</td></tr>
+<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>        match self {</td></tr>
+<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>            Self::RunningStep(_) =&gt; 0,</td></tr>
+<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>            Self::TaskConversation =&gt; 1,</td></tr>
+<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>            Self::Step(_) | Self::Other =&gt; 2,</td></tr>
+<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td></td></tr>
 </tbody></table></div></div>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>HEAD.</strong> <code>matches!(role, Role::RunningStep(_)) &amp;&amp; !reader.interactive</code>. With a batch working on a stopped Task, the receipt promises two readers: <code>the code Graph's next step reads it when LOO-1145 runs · "LOO-1145 implement" will read it after a tool call or on its next turn</code>. Only the batch will.</p>
+<p><strong>HEAD.</strong> A live batch is <code>Role::Other</code>: ranked after the Task conversation, labeled by bare title, and counted once three Sessions read the steer.</p>
+<p><code>Saved … · Task conversation "LOO-1145 memory store" will read it … · 2 other Sessions: 2 will read it after a tool call or on its next turn</code></p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed.</strong> <code>let worker_running = read.iter().any(|(_, _, r)| !r.interactive &amp;&amp; steer::is_live(r.identity));</code> Same steer: <code>"LOO-1145 implement" will read it after a tool call or on its next turn</code>. The predicate no longer mentions <code>Role</code>, so labels and delivery stop sharing a concept they mean differently, and it reads exactly as <code>read_by_kind!("0")</code> does with liveness added. A running Graph step is a live worker, so every existing test keeps its answer.</p>
+<p><strong>Proposed.</strong> <code>Role::of</code> asks one question first: is this a live headless reader? If so it is the run, <code>Role::Running { skill, step }</code>, ranked 0, always named, labeled <code>running implement step "…"</code> for a Graph step and <code>running implement batch "…"</code> otherwise (<code>running batch "…"</code> when the Session has no skill; 1,581 of 8,664 headless Sessions in 14 days have none). Live <em>interactive</em> Graph steps keep their own role and label as today.</p>
+<p><code>Saved … · running implement batch "LOO-1145 implement" will read it … · Task conversation "LOO-1145 memory store" will read it … · "notes" will read it …</code></p>
+<p><code>worker_running</code> then becomes <code>read.iter().any(|(role, ..)| matches!(role, Role::Running { .. }))</code>: the forecast and the name read one predicate, and "the run" has one owner in the code.</p>
 
   </div>
 </div>
 
 
-<p>Passed over: giving non-Graph workers a label (<code>implement batch "…"</code>). That would tell the steerer what the Session is, but the bug is the forecast, not the name, and the title already says <code>LOO-1145 implement</code>. Also passed over again: moving the forecast into SQL. Liveness is a PID check execution owns (<code>steer::is_live</code>) and storage deliberately leaves out. Text only; nothing hard to undo.</p>
+<p>Passed over: leaving batches unlabeled because the title already says <code>LOO-1145 implement</code> (passes 4 and 5 took that). The title helps only while the batch is named; on a three-reader steer it is counted away, and order still puts the Task conversation first. Also passed over: calling every running reader a "step". A batch is not a step of any Graph, and <code>lf task status</code> would not show it as one. Text only; nothing hard to undo. Docs (<code>docs/sessions.md</code> reader labels) gain the batch label.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. A live non-Graph worker leaves a next-step clause that won&#39;t come true</span>
+    <span class="lf-decision-title">1. A live batch is the run for the forecast but &#39;some other Session&#39; for naming</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>See above. Work: replace <code>step_running</code> at <code>engine/steer.rs:137</code> with a live-worker check that ignores <code>Role</code>, rename it <code>worker_running</code>, and add one case in <code>engine::steer::tests::</code>: a Task with a Graph row and a live headless <code>member</code> that is not a Graph step; the summary must not contain <code>the code Graph's next step</code>. Break it in your head: restore the role check and the new case fails; drop the kind check and <code>an_interactive_running_step_still_names_the_graphs_next_step</code> fails.</p>
+<p>See above. Work: fold the live-headless test into <code>Role::of</code> (new <code>Role::Running { skill: Option&lt;&amp;str&gt;, step: bool }</code> or split <code>RunningStep</code>/<code>RunningBatch</code>), rank and always-name it, derive <code>worker_running</code> from the role, extend <code>a_live_batch_outside_the_graph_takes_the_next_steps_copy</code> to assert the batch is first and labeled, and add a case with a batch plus two other chats asserting <code>running implement batch</code> is named, not counted. Update the label table in <code>docs/sessions.md</code>. Break it in your head: drop the batch from <code>Role::Running</code> and both assertions fail.</p>
 </div>
-  <div data-choice="f1" data-label="1. A live non-Graph worker leaves a next-step clause that won&#39;t come true">
+  <div data-choice="f1" data-label="1. A live batch is the run for the forecast but &#39;some other Session&#39; for naming">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -982,7 +996,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p>Fifth review to raise it. LOO-1145's conversation <code data-no-check>8900d84a…</code> stamped delivery of its own steer one second after saving, so its agent sees its own words come back as direction, and the receipt (correctly) lists it. Would take: recording the sending Session on the <code>steers</code> row (it has <code>author</code> only), excluding it in <code>scopes()</code>, and a test per <code>HarnessKind</code>. The receipt follows a <code>scopes()</code> change with no edit here.</p>
+<p>Sixth review to raise it. LOO-1145's conversation <code data-no-check>8900d84a…</code> stamped delivery of its own steer one second after saving, so its agent sees its own words come back as direction, and the receipt (correctly) lists it. Would take: recording the sending Session on the <code>steers</code> row (it has <code>author</code> only), excluding it in <code>scopes()</code>, and a test per <code>HarnessKind</code>. The receipt follows a <code>scopes()</code> change with no edit here.</p>
 <button data-lf='{"kind":"task.create","directory":"/Users/jack/src/loopflow.loo-1183-task-steer-receipt","request_id":"__LF_REQUEST_ID__","title":"A Session&#39;s own Task steer is not delivered back to it","request":null,"wave":null,"parent":null,"graph":null,"session":null,"run":false}'>File this Task</button>
 </div>
   <div data-choice="f2" data-label="2. The sender reads its own Task steer">
@@ -995,13 +1009,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. SteerTask.next_graph&#39;s doc says &quot;step&quot; where the rule says &quot;worker&quot;</span>
+    <span class="lf-decision-title">3. next_reader&#39;s doc says &#39;running step&#39; where the rule is &#39;live worker&#39;</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p><code>loopflow-storage/src/steer.rs:144</code>: "no step has read it yet" → "no worker has read it yet". After pass 4 an interactive step's reading leaves <code>next_graph</code> set, so the current doc describes a different rule. One word, same pass as finding 1.</p>
+<p><code>engine/steer.rs:91</code>: "Who reads a Task steer that no running step reads" → "that no live worker reads". With finding 1 it becomes "that nothing running reads". Same pass. The plan's Design section ("no recipient is a live Graph step") is stale the same way; realign owns that.</p>
 </div>
-  <div data-choice="f3" data-label="3. SteerTask.next_graph&#39;s doc says &quot;step&quot; where the rule says &quot;worker&quot;">
+  <div data-choice="f3" data-label="3. next_reader&#39;s doc says &#39;running step&#39; where the rule is &#39;live worker&#39;">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1043,10 +1057,11 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Batch working, Task stopped: name the Graph's next step?">
-<p>1. You run <code>lf -b implement --task LOO-1145</code> by hand, then steer the Task. The batch reads the steer; when the Graph later runs, its next step won't see it, because a worker already did. Today the receipt also says <code>the code Graph's next step reads it when LOO-1145 runs</code>. Drop that clause whenever any headless Session is working on the Task?</p>
-<button data-value="a">a. Yes, drop it: any live worker means the next step won't get it (recommended; one condition here)</button>
-<button data-value="b">b. No; only a Graph step should suppress it</button>
+<div data-choice="q1" data-label="1. Name a running batch as the run?">
+<p>1. You start <code>lf -b implement --task LOO-1145</code>, then steer the Task while its conversation and one other chat are open. Today the receipt says <code>Task conversation "…" will read it · 2 other Sessions: 2 will read it…</code>, so you can't tell the batch got it. Should a running batch be named first, like a running step?</p>
+<button data-value="a">a. Yes: <code>running implement batch "LOO-1145 implement" will read it …</code>, first and never counted (recommended)</button>
+<button data-value="b">b. Name it first and never count it, but by bare title, no "batch" label</button>
+<button data-value="c">c. Leave it; batches on a busy Task are rare</button>
 </div>
 
 <div data-choice="q2" data-label="2. File the self-delivery Task?">
@@ -1055,7 +1070,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <button data-value="b">b. Leave it; the echo is harmless</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1183"},"directory":"/Users/jack/src/loopflow.loo-1183-task-steer-receipt","base":"582f3586f9","head":"21c68ff682","path":"scratch/concept-review.html","build_id":"9e55efcf9b5b37e3","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1183"},"directory":"/Users/jack/src/loopflow.loo-1183-task-steer-receipt","base":"84790ee6d7fef40bc08938c4996f88dbb6089e6f","head":"8b43e500d1","path":"scratch/concept-review.html","build_id":"d27d0024a00a11de","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

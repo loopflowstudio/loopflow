@@ -5,6 +5,7 @@ import importlib
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +19,38 @@ def probe(monkeypatch):
     directory = ROOT / "scripts/benchmarks/crate-rebuild"
     monkeypatch.syspath_prepend(str(directory))
     return importlib.import_module("test_loop")
+
+
+def test_cochange_counts_first_parent_landings_under_the_selected_path(tmp_path):
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-qb", "main")
+    git("config", "user.name", "Fixture")
+    git("config", "user.email", "fixture@example.com")
+    (tmp_path / "rust").mkdir()
+    (tmp_path / "rust/initial.rs").write_text("fn initial() {}\n")
+    git("add", ".")
+    git("commit", "-qm", "Initial Rust source")
+    git("switch", "-qc", "feature")
+    for directory in ("rust", "managym"):
+        (tmp_path / directory).mkdir(exist_ok=True)
+        (tmp_path / directory / "landed.rs").write_text("fn landed() {}\n")
+    git("add", ".")
+    git("commit", "-qm", "Feature branch work")
+    git("switch", "-q", "main")
+    git("merge", "--no-ff", "-m", "Merge feature", "feature")
+
+    script = ROOT / "scripts/benchmarks/crate-rebuild/cochange.py"
+    for args, expected in (
+        ([], [("Merge feature", "rust/landed.rs"), ("Initial Rust source", "rust/initial.rs")]),
+        (["--path", "managym"], [("Merge feature", "managym/landed.rs")]),
+    ):
+        receipt = json.loads(subprocess.check_output([sys.executable, script, *args], cwd=tmp_path))
+        assert receipt["rust_prs"] == len(expected)
+        assert [(row["title"], row["files"]) for row in receipt["prs"]] == [
+            (title, [{"path": path, "lines": 1}]) for title, path in expected
+        ]
 
 
 @pytest.mark.parametrize("cold", [False, True])

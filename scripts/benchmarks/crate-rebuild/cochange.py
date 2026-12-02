@@ -1,4 +1,4 @@
-"""Report first-party Rust co-change from a bounded first-parent PR sample."""
+"""Report first-party Rust co-change from a bounded first-parent history sample."""
 
 import argparse
 import collections
@@ -21,11 +21,19 @@ def main() -> None:
         "log", "--first-parent", f"-{args.count}", "--format=%H %s", args.revision
     ).splitlines():
         sha, title = line.split(" ", 1)
-        if "(#" not in title:
-            continue
         files = []
         for row in _git(
-            "diff", "--numstat", "--no-renames", "-w", sha + "^", sha, "--", args.path
+            "diff-tree",
+            "--root",
+            "--diff-merges=first-parent",
+            "--no-commit-id",
+            "-r",
+            "--numstat",
+            "--no-renames",
+            "-w",
+            sha,
+            "--",
+            args.path,
         ).splitlines():
             added, deleted, path = row.split("\t")
             if not path.endswith(".rs") or added == "-":

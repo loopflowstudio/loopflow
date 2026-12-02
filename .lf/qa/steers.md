@@ -43,7 +43,9 @@ markers; call `lf __context-block` directly to skip it. `lf session steers
 <session> --json` shows each steer's `delivered_at` and the `pending` count.
 
 To hold the window after the step's Session exists and before its agent is
-live, have the stand-in block at `--version`. The receipt should name the
+live, have the stand-in block at `--version` while a marker file exists
+(`while [ -f $W/hold-version ]; do sleep 1; done`): `touch` it before
+`lf task run`, `rm` it to let the step go live. The receipt should name the
 starting step once, with its ID first in `delivery.sessions`. The execution
 receipt test covers the forecast before a step has a Session.
 
@@ -52,4 +54,6 @@ step is interactive with `lf -i graph <graph>` in a PTY. Steer the Task from a
 second invocation. Check that the interactive step comes before the next
 worker forecast and that the Task conversation follows.
 Rename the step's Session with an embedded control or Unicode line separator
-and check that both the plaintext and JSON sentences escape it.
+and check that both the plaintext and JSON sentences escape it. Build the name
+with Python (`"\x1b[31m \u009b"`): rename refuses a line feed, and a raw
+`\x9b` byte is not UTF-8, so `lf` panics reading its arguments.

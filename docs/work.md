@@ -18,7 +18,7 @@ lf capture-tasks                             # talk through an idea; the agent f
 Each Task gets its own sibling worktree (`../<repo>.<task>`), its own branch,
 and at most one open pull request. Every agent working on a Task starts from
 the same shared context: the Task's title, notes, thread, checkout, `scratch/`,
-and (when in a Wave) the Wave's goal and memory.
+[work memory](#memory), and (when in a Wave) the Wave's goal.
 
 A new Task branches from `origin/<default>` as of the
 last background fetch (its first `lf sync` catches up). Loopflow keeps one
@@ -169,8 +169,8 @@ Every read queries this machine's local store, so it answers instantly and
 works offline.
 
 `--subscribe --json` also works on `lf task status <id>`, `lf wave show`,
-`lf wave status`, `lf session list`, `lf session history`, `lf repo tracker`,
-and `lf desktop` reads. Each line is `{"answers", "unavailable", "body"}`,
+`lf wave status`, `lf memory list`, `lf session list`, `lf session history`,
+`lf repo tracker`, and `lf desktop` reads. Each line is `{"answers", "unavailable", "body"}`,
 where `body` matches `--json`. Write `{"id": 1, "args": {"query": "parser"}}`
 to stdin to change parameters or `{"id": 2}` to request a refresh; close stdin
 to stop.
@@ -398,11 +398,11 @@ the local store and waits a minute before trying again on a later read. A
 teammate who clones the repository sees the same plan, and their Tasks appear
 in yours: no account and no server, only push access to the repository.
 
-Every Task, Project, Wave, comment and order you change travels: renaming a
-Wave on the laptop renames it on the mini, and reordering the backlog reorders
-it for everyone. Only planning travels: checkouts, Sessions, Graphs and
-processes stay on the Machine that ran them. Claims follow your Git
-`user.email`.
+Every Task, Project, Wave, comment, order, and [memory entry](#memory) you
+change travels: renaming a Wave on the laptop renames it on the mini, and
+reordering the backlog reorders it for everyone. Only planning and work memory
+travel: checkouts, Sessions, Graphs and processes stay on the Machine that ran
+them. Claims follow your Git `user.email`.
 
 Every command saves on this Machine first, so nothing waits on the network.
 Each Machine pushes its plan to a ref of its own on the remote
@@ -482,7 +482,9 @@ Hub mini, failing since Nov 18 14:02, 2 unsent.
 ```
 
 Set the hub once per Machine, not per repository; it serves every repository
-on that Machine that has no Linear or Asana, and needs its own clone of each.
+on that Machine (the full plan on repositories without Linear or Asana, and
+[work memory](#memory) on repositories connected to Linear or Asana), and needs
+its own clone of each.
 It is reached over SSH as you, and a teammate who can SSH to it can name it
 too. A hub running a different `lf` says which side to update and how
 (`ssh -- 'mini' 'lf install'`). `lf machine hub --clear` stops using it and
@@ -599,10 +601,15 @@ queue until `lf wave create <wave>` makes it. Linking another Linear Project
 replaces the one Loopflow made while none of the Wave's Tasks is in Linear yet.
 A Task in no Wave goes to Linear right away, as a team issue.
 
+`lf repo tracker` also shows the repository's Git and hub carrier status for
+[work memory](#memory) (including unsent entries or remote errors), since
+memory travels over `refs/loopflow/plan/<machine id>` even when Linear or Asana
+carries Tasks and Projects.
+
 ## Waves
 
-A Wave groups related Tasks under a lasting objective (`GOAL.md`), curated team
-memory (`MEMORY.md`), its Project, and shared defaults. Every Task in the Wave
+A Wave groups related Tasks under a lasting objective (`GOAL.md`), curated
+[memory](#memory), its Project, and shared defaults. Every Task in the Wave
 starts with that context.
 
 ### Goal and memory
@@ -610,6 +617,7 @@ starts with that context.
 ```bash
 lf wave create billing                          # registers it and commits .lf/wave/billing/ on main
 $EDITOR .lf/wave/billing/GOAL.md                # who benefits and what improves
+lf memory add --wave billing --title "Rounding" "Round line items to minor units before summing taxes."
 lf task create --wave billing --title "Meter usage events"
 ```
 
@@ -625,12 +633,13 @@ Make mechanical changes directly; write a scratch design first when the change
 crosses storage, auth, or public APIs.
 ```
 
-`MEMORY.md` beside it holds what later Tasks need: decisions, dead ends and facts.
-The Wave's conversation (`wave-session`, opened with `lf resume --wave billing`)
-curates it—promoting lessons from child Waves, replacing stale guidance, and
-retiring the largest stale sections when `lf context --wave billing` exceeds its
-limit. Both `GOAL.md` and `MEMORY.md` are ordinary Markdown in Git, reviewed in
-PRs.
+`GOAL.md` is ordinary Markdown in Git, reviewed in PRs. Decisions, dead ends,
+and operational facts live in [work memory](#memory) (`lf memory`) instead of a
+committed `MEMORY.md` file: new entries appear immediately across worktrees and
+sync to teammates without touching `main`. The Wave's conversation
+(`wave-session`, opened with `lf resume --wave billing`) curates it—promoting
+lessons from child Tasks and Waves, updating stale notes, and retiring entries
+that no longer apply.
 
 ### Defaults per Wave
 
@@ -715,23 +724,155 @@ worktree and PR wherever it is.
 
 ### Nested Waves
 
-Create `.lf/wave/infrastructure/release/GOAL.md` and address
-it as `infrastructure/release`. Agents read the parent's top-level Markdown,
-then the child's (siblings stay out). A root `MEMORY.md` applies even with no
-Wave selected.
+Create `.lf/wave/infrastructure/release/GOAL.md` and address it as
+`infrastructure/release`. Agents read the parent's `GOAL.md`, then the child's
+(siblings stay out), and inherit [work memory](#memory) up through parent Waves
+to the repository.
 
 ### Rename or remove a Wave
 
 ```bash
-lf wave rename billing payments          # moves files on main; keeps Tasks and ID; renames its Project, in Linear too
-lf wave remove payments --preview        # preview what happens to Tasks and Sessions
-lf wave remove payments                  # moves open Tasks to the parent Wave or repository
+lf wave rename billing payments          # moves files on main; keeps Tasks, ID, and memory; renames its Project
+lf wave remove payments --preview        # preview what happens to Tasks, Sessions, and active memory
+lf wave remove payments                  # moves open Tasks and carries active memory to the parent Wave or repository
 lf wave remove payments --delete-backlog # delete unstarted Tasks instead; started ones always move
 ```
 
-Removal retires the Wave and its children, folds a child's `MEMORY.md` into its
-parent, and keeps completed history readable via `lf wave show payments`.
-You can then connect another Wave to the same Linear Project.
+Removal retires the Wave and its children, carries active memory entries to the
+surviving parent Wave (or repository), and keeps completed history readable via
+`lf wave show payments`. Entries that arrive later from another Machine for the
+removed Wave land on that same parent; retired entries stay in history, and an
+entry already promoted elsewhere stays with its new owner. A new Wave later
+created with the same name starts with its own empty memory. You can then
+connect another Wave to the same Linear Project.
+
+## Memory
+
+Record decisions, constraints, and dead ends on any work node—a repository,
+Wave, sub-Wave, or Task—with `lf memory`:
+
+```bash
+lf memory add --wave billing --title "Invoice rounding" \
+  "Round line items to minor units before summing taxes."
+lf memory add --task LOO-14 "Stripe webhook retries use the same idempotency key for 24h."
+lf memory list --task LOO-14
+```
+
+```text
+$ lf memory list --task LOO-14
+mem_9a1c4f02  local      LOO-14      —                 Stripe webhook retries use the same idempotency key for 24h.
+mem_4d8b10e7  inherited  billing     Invoice rounding  Round line items to minor units before summing taxes.
+mem_2f0e6b11  inherited  repository  Test isolation    Run payment fixtures against the local mock port.
+```
+
+Read, search, update, promote, or retire entries using their full `mem_…` ID or
+any unique prefix:
+
+```bash
+lf memory show mem_4d8b                     # full text, owner, source, and timestamps
+lf memory search --task LOO-14 "idempotency" # search titles and bodies in scope
+lf memory edit mem_4d8b --title "Tax rounding" "Round each line item before summing taxes."
+lf memory promote mem_9a1c                  # Task -> Wave billing (keeps ID and original source)
+lf memory promote mem_9a1c --to-repository  # jump straight to an ancestor scope
+lf memory retire mem_9a1c                   # stop including in default reads and launches
+lf memory list --wave billing --local       # only entries owned directly by billing
+lf memory list --wave billing --retired     # include retired entries
+```
+
+`lf memory add` and `lf memory edit` also read from `--file <path>` or piped
+stdin (with no text and an open terminal stdin, they exit with a usage error
+instead of waiting). `lf memory edit` refuses retired entries.
+
+### Scopes and inheritance
+
+`lf memory` picks its target in order: `--task <ID>`, `--wave <name>`,
+`--repository`, the current checkout or Session owner, then the repository.
+
+Memory inherits up the chain:
+**Task → parent Tasks → Wave → parent Waves → repository**.
+`lf memory list` shows both local and inherited active entries, each labelled
+with its owning Work (`--local` shows only the selected node). Every agent
+launched on a Task, Wave, or repository receives active memory along that same
+chain. When active memory outgrows the launch hook's 10,000-byte limit,
+Loopflow puts the complete index (`id`, owner, `title`, size, `updated_at`) and
+`lf memory show` / `lf memory search` commands in the overflow manifest so
+nothing is dropped or ranked ([Context budgets and assembly](config.md#context-budgets-and-assembly)).
+
+Completing a Task leaves its memory on that Task until you promote what lasts.
+`lf memory promote <id>` moves an entry one step up the chain (or directly to an
+ancestor with `--to-task`, `--to-wave`, or `--to-repository`), keeping its
+`mem_…` ID and original source. Promoting at repository scope or to a
+non-ancestor returns an error.
+
+In Loopflow Desktop, Repository, Wave, and Task views show the same local and
+inherited entries live with add, edit, retire, and promote controls
+([Loopflow Desktop](surfaces.md#loopflow-desktop)).
+
+### How memory travels
+
+Entries live in `~/.lf/loopflow.db`, so an entry added in one worktree appears
+immediately in sibling worktrees on the same Machine with no commit and no
+network.
+
+Across Machines, memory travels over `refs/loopflow/plan/<machine id>` on
+`origin` and any configured [hub](#seconds-not-a-minute-a-hub)—on **both**
+trackerless and Linear/Asana-connected repositories—without touching `main`,
+your working tree, or your tracker. On a Linear- or Asana-connected repository,
+only memory entries and their Wave/Task bindings travel on that Git ref (Tasks,
+Projects, and comments stay in the tracker; a connected repository with no
+memory writes no plan ref).
+
+- **Immediate visibility and sync:** saves push in the background (up to five
+  seconds on the CLI). On a fresh clone, the first `lf memory list` or
+  `lf memory search` reads the remote before answering (up to five seconds).
+  Run `lf memory sync` to exchange now; `lf task sync` and
+  `lf wave status --sync` exchange memory too.
+- **Concurrent edits:** two Machines adding entries at the same time create
+  distinct rows with no merge conflict. Concurrent edits converge on one whole
+  `(title, body)` revision so one edit's title never mixes with another's body.
+  An edit arriving after a retirement still leaves the entry retired.
+- **Offline writes:** adding, editing, promoting, or retiring offline saves
+  locally and queues until the remote or hub answers again. Check
+  `lf repo tracker` for unsent entries and errors.
+- **Entries arriving before their Work:** if another Machine writes memory for a
+  Wave or Task your local store does not have yet, the entry stays stored and
+  `lf memory list` reports `unresolved: <n>`. Once that Wave or Task arrives,
+  the entry surfaces under it automatically.
+- **Where entries go:** memory travels through the repository's Git remote and
+  configured hub and enters descendant agents' prompts. Earlier revisions can
+  remain in Git ref history and on peer Machines; retiring an entry stops future
+  inclusion without erasing history. Never write secrets into memory.
+
+### Import existing `MEMORY.md` files
+
+Repositories with committed `.lf/wave/<name>/MEMORY.md` or root `MEMORY.md`
+files can preview and import them into SQLite per scope:
+
+```bash
+lf memory import --dry-run
+lf memory import
+```
+
+```text
+$ lf memory import --dry-run
+.lf/wave/billing/MEMORY.md    -> wave billing     (6 sections)
+MEMORY.md                     -> repository       (3 sections)
+.lf/wave/infra/release/MEMORY.md -> unresolved    (no registered Wave; file kept)
+```
+
+- **Before import:** for any scope not yet imported, `lf memory list`,
+  `lf memory search`, and agent launches read its `MEMORY.md` alongside SQLite
+  entries without duplicating already-imported sections.
+- **After import:** Loopflow records cutover for each imported scope and stops
+  reading that `MEMORY.md`. Deterministic IDs mean teammates running
+  `lf memory import` on the same committed file produce the same `mem_…`
+  entries with no duplicates. Once your team has upgraded, delete the old
+  `MEMORY.md` files in a normal PR.
+- **Later edits to `MEMORY.md`:** if a branch commits a change to a `MEMORY.md`
+  after cutover, `lf memory list` and `lf memory import --dry-run` flag it.
+  Running `lf memory import` again inserts only missing sections and never
+  overwrites entries you edited or retired in SQLite. Any file whose path
+  matches no registered Wave is reported and kept readable.
 
 ## Reference
 
@@ -792,12 +933,14 @@ if setup fails, `lf resume --task <ID>` retries it). See
 priority among pending saves. A save that stays queued shows in status with
 its last error when available. A linked Linear Wave also reads its Project and issues. Without a
 tracker, both commands exchange the repository’s plan through Git and its
-configured hub. `lf task sync` also shows what each still has unsent. If Linear updates an issue or
+configured hub. `lf task sync`, `lf wave status --sync`, and `lf memory sync`
+also exchange [work memory](#memory) through Git and any configured hub on
+Linear- and Asana-connected repositories. `lf task sync` also shows what each still has unsent. If Linear updates an issue or
 Project without bumping `updatedAt`, Loopflow adopts the fresh reading and
 keeps your local edits queued. An issue moved into another Wave's Linear
 Project moves to that Wave.
 
-Every flag: [`lf task`](lf-reference.md#lf-task), [`lf wave`](lf-reference.md#lf-wave).
+Every flag: [`lf task`](lf-reference.md#lf-task), [`lf wave`](lf-reference.md#lf-wave), [`lf memory`](lf-reference.md#lf-memory).
 
 Next: [Sessions](sessions.md): persistent conversations, multi-view attach,
 and crash recovery.

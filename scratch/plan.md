@@ -199,6 +199,23 @@ Teaches: whether carried identities + bindings are enough, or whether Task adopt
 ### Pass 4 — Server RPCs and Desktop
 Reads/writes, DTO fixtures and schema, Swift models and `WorkMemoryView` on Repository/Wave/Task with owner + relation from the API (no inference from badges), `unresolved` and pending notices, audience copy in the composer; live subscription updates on add/edit/retire/promote.
 
+## User docs (written ahead of implementation)
+
+Edited user-facing docs:
+- `docs/work.md` (new `## Memory` guide, updated Wave goal/removal, Git/hub/tracker sync)
+- `docs/agent-api.md` (`lf memory` commands, `--json`, `--subscribe`)
+- `docs/surfaces.md` (Desktop Memory panel, `lf memory list --subscribe --json`)
+- `docs/config.md` (context assembly, 10,000-byte hook vs overflow manifest, SQLite vs files)
+- `docs/security.md` (carrier scope, history/retirement semantics, no secrets)
+- `docs/glossary.md` (`Wave`, `Memory`, `Hub`)
+- `docs/troubleshooting.md` (`lf memory retire` for context size)
+- `README.md` and `docs/index.md` (Wave summary, `What it touches`, `Where files live`, `Context at a glance`)
+
+Contributor/internal docs (`docs/dev/reference.md`, `docs/dev/planning.md`, `docs/dev/reference-code.md`) wait for Pass 3 when the new Rust modules and tables exist.
+
+Open design question exposed by writing the docs (for Pass 2):
+- **Unscoped `lf memory search <query>` at repository root:** should `lf memory search` match `list`'s ancestor walk (so from `main` it only searches repository-level entries unless `--all` is passed), or search across the whole repository (repo + Waves + Tasks) when no `--task`/`--wave`/`--repository`/`--local` filter is given? Docs currently scope the example with `--task LOO-14` and settle `promote` destination flags as `--to-task`, `--to-wave`, `--to-repository` (avoiding collision with root `--task`/`--wave`) plus `--local`/`--retired` on `list` and `search`.
+
 ## Deferred findings
 
 None yet.

@@ -361,6 +361,7 @@ Git commands work under `yolo: false` too.
 ```bash
 lf context                         # budgets, sources, and current usage
 lf context --wave billing          # measure one Wave's memory
+lf context --task LOO-14           # measure inherited Task + Wave + repo memory
 ```
 
 ```yaml
@@ -376,8 +377,18 @@ Budgets are authoring targets (exceeding them flags `*` in
 What enters a launch:
 - Providers load `AGENTS.md` natively.
 - Loopflow adds `LOOPFLOW.md` (the operating contract), `scratch/` Markdown,
-  and the active Wave's `GOAL.md`/`MEMORY.md` (plus ancestor Waves) in a
-  refreshed block that survives compaction.
+  the active Wave's `GOAL.md` (plus ancestor Waves), and active
+  [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
+  Waves → repository` in a refreshed block that survives compaction (any
+  unimported legacy `MEMORY.md` enters alongside SQLite entries until
+  `lf memory import` completes for that scope).
+- When all active memory entries fit inside the 10,000-byte hook limit after
+  `scratch/plan.md`, Loopflow inlines every entry. When they exceed that space,
+  Loopflow puts the complete index (`id`, owner, `title`, size, `updated_at`)
+  and `lf memory show <id>` / `lf memory search <query>` commands in the
+  overflow manifest so nothing is cut or ranked. `lf context` and
+  `lf session usage --context` still count all assembled memory against
+  `memory_tokens` and `memory_bytes`.
 - `--docs` / `context.docs` enter as complete UTF-8 bodies. `-c` appends the clipboard.
   Documents selected with `lf -b --docs PATH steer SESSION TEXT` enter that turn.
 - `--diff files` lists changed paths in a reference file. `--diff patch`
@@ -533,8 +544,8 @@ Wave keeps its preferences intact, and reusing a retired Wave name starts clean.
 **What stays in files vs. the database?**
 YAML files hold declared preferences (agents, context, machines, pools,
 rentals). SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`) holds live state,
-Tasks, Sessions, turns, and usage. Desktop pane layouts live locally on each
-Mac.
+Tasks, work memory, Sessions, turns, and usage. Desktop pane layouts live
+locally on each Mac.
 
 **Migrating older preferences?**
 Run `lf config migrate` to inspect or apply legacy preference migrations, or

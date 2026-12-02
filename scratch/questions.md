@@ -12,3 +12,8 @@ Decision wanted before Pass 1 ships: is drawing this identity piece out of LOO-1
 
 1. Wave removal: carry active notes to the surviving parent (answer A).
 2. Cutover: preview and explicit import (answer B).
+
+## Exposed by `write-docs` (reversible before Pass 2)
+
+- **Unscoped `lf memory search <query>` from repository root (`main`):** matching `lf memory list`'s upward ancestor walk means `lf memory search "rounding"` at repo root returns zero Wave or Task entries unless a `--all` flag exists; alternatively, unscoped `search` at repo root searches all active entries across the repository (repo + Waves + Tasks) while `--task`/`--wave`/`--repository`/`--local` narrow the scope.
+- **`lf memory promote` target flags:** docs use `--to-task <ID>`, `--to-wave <name>`, and `--to-repository` (with bare `promote <id>` stepping up one level) so they do not collide with root `--task`/`--wave` flags.

@@ -1,4 +1,4 @@
-at: 5bf6e8f70b6716a2d5f220588253a3875b41a349
+at: 292a90c2320d1e6083d79642600208394f5a0e29
 first:
   - path: docs/work.md
     why: Curate memory and follow delivery across Machines
@@ -7,25 +7,25 @@ first:
   - path: docs/config.md
     why: Work IDs select refreshed notes and Wave goals
   - path: rust/loopflow-storage/src/migrations/work_memories.sql
-    why: Notes, issue links and carrier status
+    why: Notes, issue links and saved Git retry state
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Match status and find changes beyond each cursor
+    why: Match destinations and store each direction's outcome
   - path: rust/loopflow-storage/src/work/ancestry.rs
     why: Resolve owners and their current Wave addresses
   - path: rust/loopflow-storage/src/sqlite/work_memories.rs
     why: Read managed binding, ancestor notes and gaps together
   - path: rust/loopflow-storage/src/sqlite/repositories.rs
-    why: Select active repositories and first Git sends
+    why: Find active checkouts and idle plans with records
   - path: rust/loopflow-execution/src/ops/plan_carriers.rs
     why: Relay from hub to Git and join incoming checks
   - path: rust/loopflow-execution/src/ops/plan_git.rs
-    why: Check due Git sends with the shared retry policy
+    why: Resolve the remote and recheck eligibility under lock
   - path: rust/loopflow-execution/src/ops/plan_hub.rs
     why: Retry pending sends and settle incoming before publishing
   - path: rust/loopflow-execution/src/ops/plan_carriers/backoff.rs
     why: Share retry delays between independent carrier directions
   - path: rust/loopflow/src/server/maintenance.rs
-    why: Send the first Git retirement on the Machine clock
+    why: Replay first and replaced destinations on the clock
   - path: rust/loopflow/src/bin/lf.rs
     why: Check the carrier before binding a direct Session
   - path: rust/loopflow-execution/src/ops/human_session.rs
@@ -43,7 +43,7 @@ first:
   - path: rust/loopflow/tests/context_launch_tests.rs
     why: Replay shared fetches, refused pushes and explicit sync
   - path: rust/loopflow/tests/work/local_planning.rs
-    why: Discover first notes and converge competing offline changes
+    why: Replay refused saves across independent CLI processes
   - path: rust/loopflow/src/server/service.rs
     why: Verify served browse, watch and save behavior
   - path: rust/loopflow/tests/machine_commands.rs

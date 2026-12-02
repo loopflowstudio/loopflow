@@ -18,7 +18,7 @@
 - An authored-only Wave keeps its checkout address for that launch. Registered Work refreshes from its bound IDs.
 - Catch-up after a failed exchange: the next save runs a full exchange within the save deadline (review option 1a). Passed over 1b (leave it to the next sync). Reversible; marked for ship-review.
 - A Memory read of a repository the periodic selector skips triggers the bounded exchange, sharing its throttle. Passed over polling every historical checkout.
-- Memory reads and the minute poll share the current Git carrier row’s `inbound_attempted_at`. The owner poll keeps `plan:<repo>` so a new claim can trigger its first poll immediately. Git keeps its process-local exponential backoff. With no store yet, the first read creates one only when Git carries a plan.
+- Memory reads and the minute poll share the current Git carrier row’s `inbound_attempted_at`. The owner poll keeps `plan:<repo>` so a new claim can trigger its first poll immediately. With no store yet, the first read creates one only when Git carries a plan.
 - A Session launch in a checkout the minute poll skips runs the bounded Memory exchange first, waiting up to five seconds (review option 1a). Passed over 1b (start immediately, check in background). Reversible; marked for ship-review.
 - Memory and a Session opening together: the Session waits on the in-flight check within the five-second budget (review option 1a). Passed over 1b (start immediately with a pending notice). Reversible; marked for ship-review.
 - A Session in a checkout covered by the periodic poll reuses a settled Git check from the last minute. An empty manual sync in an unpolled checkout still leaves its first automatic Memory check due.
@@ -42,4 +42,4 @@
 - Browsing other screens (Graph picker) does not request an automatic Git check; Memory, Session launch, the owned poll and the clock do (review option 1a). Passed over 1b (Graph picker also requests the next check). Reversible; marked for ship-review.
 - A Git checkout with no carrier row yet counts its cursor as zero for maintenance, matching the hub.
 - Replacing the Git remote of a finished, closed checkout: copy the plan on the next eligible background check (review option 1a). Passed over 1b (wait for a visible action). Reversible; marked for ship-review.
-- Git retry state lives on the destination's carrier row, replacing process-local backoff, so every process shares one schedule.
+- Git retry state lives on the destination's carrier row. Each direction keeps its attempt time and consecutive failure count, so a late poll keeps the same doubling as an on-time poll.

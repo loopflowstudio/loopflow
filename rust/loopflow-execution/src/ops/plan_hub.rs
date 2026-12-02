@@ -106,7 +106,7 @@ where
         Why::Asked => None,
         Why::Read(until) | Why::Save(until) => Some(until),
     };
-    let _turn = super::plan_carriers::lock(store, "plan-hub", &repository, until)?;
+    let _turn = super::plan_carriers::lock(store, "plan-hub", &repository, until, None)?;
     let held = store.select_scoped_carrier(
         repo,
         Carrier::Hub,

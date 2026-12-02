@@ -8,6 +8,7 @@ use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::AtomicBool;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -15,11 +16,10 @@ use anyhow::{anyhow, bail, Context, Result};
 
 use loopflow_model::durable::RepositoryId;
 use loopflow_storage::sqlite::plan_carriers::{Carrier, NotTaken, PlanCarrier};
-use loopflow_storage::sqlite::planning_scope_checks::ScopeCheck;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
 
-use super::plan_carriers::Poll;
+use super::plan_carriers::{SessionCheck, UNOWNED_POLL_INTERVAL};
 
 /// This Machine's ref, here and on the remote.
 const OWN: &str = "refs/loopflow/plan/";
@@ -293,9 +293,7 @@ fn remote_by_git(remotes: Option<String>) -> Option<String> {
 /// records. The owner poll covers local claims. A failed exchange doubles its
 /// wait up to an hour.
 pub fn exchange_unowned(store: &SqliteStore) -> Result<()> {
-    exchange_unowned_at(store, SystemTime::now(), &BACKOFFS, |repo| {
-        exchange(store, repo, None)
-    })
+    exchange_unowned_at(store, SystemTime::now(), &BACKOFFS, |turn| turn.exchange())
 }
 
 /// Background exchange for an owned repository: shares `BACKOFFS` with
@@ -321,23 +319,93 @@ fn exchange_unowned_at(
     store: &SqliteStore,
     now: SystemTime,
     backoffs: &Backoffs,
-    mut run_exchange: impl FnMut(&str) -> Result<()>,
+    mut run_exchange: impl FnMut(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
     let owned = super::plan_carriers::owned_repositories(store)?;
     for path in store.active_plan_repository_paths()? {
         let repo = path.to_string_lossy();
-        if owned.contains(repo.as_ref())
-            || backoffs.is_backed_off(store, &repo, now)
-            || remote(&path).is_none()
-        {
+        if owned.contains(repo.as_ref()) {
             continue;
         }
-        if let ScopeCheck::Recent { .. } = Poll::Unowned.begin(store, &repo, now)? {
-            continue;
-        }
-        let _ = backoffs.run(store, &repo, now, || run_exchange(&repo));
+        let _ = poll_with(store, &repo, now, backoffs, None, None, &mut run_exchange);
     }
     Ok(())
+}
+
+pub(super) fn poll_unowned(
+    store: &SqliteStore,
+    repo: &str,
+    until: Instant,
+    session: Option<(&SessionCheck, bool)>,
+) -> Result<()> {
+    poll_with(
+        store,
+        repo,
+        SystemTime::now(),
+        &BACKOFFS,
+        Some(until),
+        session,
+        |turn| turn.exchange(),
+    )
+}
+
+fn poll_with(
+    store: &SqliteStore,
+    repo: &str,
+    now: SystemTime,
+    backoffs: &Backoffs,
+    until: Option<Instant>,
+    session: Option<(&SessionCheck, bool)>,
+    run_exchange: impl FnOnce(&GitTurn<'_>) -> Result<()>,
+) -> Result<()> {
+    let Some(remote) = remote(Path::new(repo)) else {
+        return Ok(());
+    };
+    let window = UNOWNED_POLL_INTERVAL.as_secs() as i64;
+    let key = format!("plan-unowned:{repo}");
+    let now_secs = unix_millis(now) / 1_000;
+    let recently_attempted = || -> Result<bool> {
+        Ok(store
+            .last_scope_attempt(&key)?
+            .is_some_and(|at| now_secs - at < window))
+    };
+    if session.is_none() && (backoffs.is_backed_off(store, repo, now) || recently_attempted()?) {
+        return Ok(());
+    }
+    let waiting = session.map(|(check, _)| check.waiting.as_ref());
+    let repository = crate::repository::location::ensure_repository(store, repo)?;
+    turn(store, repo, &remote, repository, until, waiting, |turn| {
+        if let Some((check, active)) = session {
+            let settled = turn.held.inbound_checked_at;
+            if settled.is_some_and(|at| {
+                at >= check.requested_at || (active && unix_millis(now) - at < window * 1_000)
+            }) {
+                return Ok(());
+            }
+        }
+        if recently_attempted()? {
+            if session.is_some() && turn.held.inbound_checked_at.is_none() {
+                bail!("the last inbound Git check did not finish");
+            }
+            return Ok(());
+        }
+        if until.is_some_and(|deadline| Instant::now() >= deadline) {
+            bail!("the plan check did not start in time");
+        }
+        backoffs.run(store, repo, now, || {
+            turn.check(|| {
+                // This stamp and its settlement belong to this Git turn. A
+                // waiter can only see the outcome, or a check that was interrupted.
+                store.begin_scope_check(&key, now_secs, 0)?;
+                run_exchange(turn)
+            })
+        })
+    })
+}
+
+pub(super) fn unix_millis(time: SystemTime) -> i64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
 /// Fetch every Machine's plan ref, take in what changed in the others', then
@@ -350,10 +418,9 @@ pub fn exchange(store: &SqliteStore, repo: &str, until: Option<Instant>) -> Resu
     let Some(remote) = remote(Path::new(repo)) else {
         return Ok(());
     };
-    // A clone that has saved nothing still reads the plan its remote carries.
     let repository = crate::repository::location::ensure_repository(store, repo)?;
-    turn(store, repo, &remote, &repository, until, |held| {
-        exchange_with(store, repo, &remote, &repository, held, until)
+    turn(store, repo, &remote, repository, until, None, |turn| {
+        turn.check(|| turn.exchange())
     })
 }
 
@@ -392,8 +459,18 @@ pub(super) fn exchange_seen(
     until: Option<Instant>,
 ) -> Result<()> {
     let repository = crate::repository::location::ensure_repository(store, repo)?;
-    turn(store, repo, remote, &repository, until, |held| {
-        exchange_with_seen(store, repo, remote, &repository, held, seen, until)
+    turn(store, repo, remote, repository, until, None, |turn| {
+        turn.check(|| {
+            exchange_with_seen(
+                store,
+                repo,
+                remote,
+                &turn.repository,
+                &turn.held,
+                seen,
+                until,
+            )
+        })
     })
 }
 
@@ -411,24 +488,38 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
     let Some(repository) = store.repository_id(repo)? else {
         return Ok(());
     };
-    turn(store, repo, &remote, &repository, Some(until), |held| {
-        if held.error.is_some() || held.not_taken.is_some() {
-            return exchange_with(store, repo, &remote, &repository, held, Some(until))
-                .or_else(|error| error.downcast::<NotTaken>().map(drop));
-        }
-        let me = crate::store::machines::local_machine(store)?.id;
-        let mine = seen_own_ref(path, me.as_str(), Some(until))?;
-        publish(
-            store,
-            path,
-            &remote,
-            me.as_str(),
-            &repository,
-            held,
-            mine.as_deref(),
-            Some(until),
-        )
-    })
+    turn(
+        store,
+        repo,
+        &remote,
+        repository,
+        Some(until),
+        None,
+        |turn| {
+            if turn.held.error.is_some() || turn.held.not_taken.is_some() {
+                return turn
+                    .check(|| turn.exchange())
+                    .or_else(|error| error.downcast::<NotTaken>().map(drop));
+            }
+            let result = (|| {
+                let me = crate::store::machines::local_machine(store)?.id;
+                let mine = seen_own_ref(path, me.as_str(), Some(until))?;
+                publish(
+                    store,
+                    path,
+                    &remote,
+                    me.as_str(),
+                    &turn.repository,
+                    &turn.held,
+                    mine.as_deref(),
+                    Some(until),
+                )
+            })();
+            let error = super::plan_carriers::carrier_error(&result);
+            store.record_carrier_exchange(repo, Carrier::Git, error.as_deref())?;
+            result
+        },
+    )
 }
 
 /// One Git exchange per repository at a time, its outcome recorded for
@@ -437,36 +528,62 @@ fn turn(
     store: &SqliteStore,
     repo: &str,
     remote: &str,
-    repository: &RepositoryId,
+    repository: RepositoryId,
     until: Option<Instant>,
-    carry: impl FnOnce(&PlanCarrier) -> Result<()>,
+    waiting: Option<&AtomicBool>,
+    carry: impl FnOnce(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
-    let _turn = super::plan_carriers::lock(store, "plan-git", repository, until)?;
+    let _turn = super::plan_carriers::lock(store, "plan-git", &repository, until, waiting)?;
     let held = store.select_scoped_carrier(
         repo,
         Carrier::Git,
         remote,
         super::plan_carriers::scope(repo),
     )?;
-    let result = carry(&held);
-    if result.is_ok() {
-        BACKOFFS.clear(repo);
-    }
-    let error = super::plan_carriers::carrier_error(&result);
-    store.record_carrier_exchange(repo, Carrier::Git, error.as_deref())?;
-    result
+    carry(&GitTurn {
+        store,
+        repo,
+        remote,
+        repository,
+        held,
+        until,
+    })
 }
 
-fn exchange_with(
-    store: &SqliteStore,
-    repo: &str,
-    remote: &str,
-    repository: &RepositoryId,
-    held: &PlanCarrier,
+struct GitTurn<'a> {
+    store: &'a SqliteStore,
+    repo: &'a str,
+    remote: &'a str,
+    repository: RepositoryId,
+    held: PlanCarrier,
     until: Option<Instant>,
-) -> Result<()> {
-    let seen = fetch_seen(Path::new(repo), remote, until)?;
-    exchange_with_seen(store, repo, remote, repository, held, &seen, until)
+}
+
+impl GitTurn<'_> {
+    fn check(&self, read: impl FnOnce() -> Result<()>) -> Result<()> {
+        self.store.begin_git_check(self.repo)?;
+        let result = read();
+        if result.is_ok() {
+            BACKOFFS.clear(self.repo);
+        }
+        let error = super::plan_carriers::carrier_error(&result);
+        self.store
+            .settle_git_check(self.repo, error.as_deref(), unix_millis(SystemTime::now()))?;
+        result
+    }
+
+    fn exchange(&self) -> Result<()> {
+        let seen = fetch_seen(Path::new(self.repo), self.remote, self.until)?;
+        exchange_with_seen(
+            self.store,
+            self.repo,
+            self.remote,
+            &self.repository,
+            &self.held,
+            &seen,
+            self.until,
+        )
+    }
 }
 
 fn exchange_with_seen(
@@ -1406,6 +1523,16 @@ mod tests {
         laptop.send().unwrap();
         assert_eq!(refs().lines().count(), 1);
         assert_eq!(laptop.unsent(), 0);
+        // Even an empty push cannot answer when the remote was last checked.
+        laptop.send().unwrap();
+        let carrier = || {
+            laptop
+                .store
+                .plan_carrier(&laptop.repo, Carrier::Git)
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(carrier().inbound_checked_at, None);
         // The next save builds on the ref as pushed; nothing was fetched.
         let second = laptop.task("second");
         laptop.send().unwrap();
@@ -1418,6 +1545,24 @@ mod tests {
         laptop.task("third");
         laptop.send().unwrap();
         assert_eq!(laptop.title(&theirs), None);
+
+        // A healthy carrier still uses a push when its remote ref is ahead.
+        let me = crate::store::machines::local_machine(&laptop.store)
+            .unwrap()
+            .id;
+        laptop.task("made with a stale plan ref");
+        git(
+            Path::new(&laptop.repo),
+            &["update-ref", "-d", &format!("refs/loopflow/plan-seen/{me}")],
+        );
+        laptop.send().unwrap_err();
+        assert_eq!(laptop.unsent(), 1);
+        assert_eq!(carrier().inbound_checked_at, None);
+        // The next save catches up after the refusal.
+        laptop.send().unwrap();
+        assert_eq!(laptop.unsent(), 0);
+        assert!(carrier().inbound_checked_at.is_some());
+        assert_eq!(laptop.title(&theirs).as_deref(), Some("made on mini"));
 
         // With the remote gone the save stays unsent, with Git's reason.
         let away = origin.bare_path().with_extension("away");
@@ -1435,20 +1580,8 @@ mod tests {
         );
         assert_eq!(laptop.unsent(), 1);
 
-        // A push the remote refuses, its copy of the ref being ahead of the
-        // one this clone holds, is left for the next exchange.
-        let me = crate::store::machines::local_machine(&laptop.store)
-            .unwrap()
-            .id;
-        git(
-            Path::new(&laptop.repo),
-            &["update-ref", "-d", &format!("refs/loopflow/plan-seen/{me}")],
-        );
-        laptop.send().unwrap_err();
-        assert_eq!(laptop.unsent(), 1);
         laptop.exchange();
         assert_eq!(laptop.unsent(), 0);
-        assert_eq!(laptop.title(&theirs).as_deref(), Some("made on mini"));
     }
 
     #[test]
@@ -1652,8 +1785,8 @@ mod tests {
             &idle.store,
             std::time::SystemTime::now(),
             &backoffs,
-            |repo| {
-                attempted.push(repo.to_owned());
+            |turn| {
+                attempted.push(turn.repo.to_owned());
                 Ok(())
             },
         )
@@ -1670,8 +1803,8 @@ mod tests {
             &idle.store,
             std::time::SystemTime::now(),
             &backoffs,
-            |repo| {
-                attempted.push(repo.to_owned());
+            |turn| {
+                attempted.push(turn.repo.to_owned());
                 Ok(())
             },
         )
@@ -1693,8 +1826,8 @@ mod tests {
             &idle.store,
             std::time::SystemTime::now(),
             &backoffs,
-            |repo| {
-                attempted.push(repo.to_owned());
+            |turn| {
+                attempted.push(turn.repo.to_owned());
                 Ok(())
             },
         )
@@ -1783,7 +1916,7 @@ mod tests {
         let backoffs = super::Backoffs::default();
         let t0 = SystemTime::now();
         let mut attempts = 0usize;
-        let mut fail = |_: &str| {
+        let mut fail = |_: &super::GitTurn<'_>| {
             attempts += 1;
             store
                 .record_carrier_exchange(path, Carrier::Git, Some("offline"))
@@ -1800,7 +1933,7 @@ mod tests {
             .record_carrier_exchange(path, Carrier::Git, None)
             .unwrap();
         let mut retried = 0usize;
-        let mut not_taken = |_: &str| {
+        let mut not_taken = |_: &super::GitTurn<'_>| {
             retried += 1;
             Err(NotTaken {
                 count: 1,

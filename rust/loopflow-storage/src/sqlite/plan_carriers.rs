@@ -69,6 +69,8 @@ pub struct PlanCarrier {
     /// read to, or `0` for Git once a fetch was read (Git keeps per-Machine
     /// tips in `plan_refs`); `None` before the first read.
     pub seen_seq: Option<i64>,
+    /// Unix milliseconds when the last inbound Git check settled, including a failure.
+    pub inbound_checked_at: Option<i64>,
     pub error: Option<String>,
     /// When the carrier stopped working, while it still doesn't.
     pub failing_since: Option<i64>,
@@ -189,7 +191,8 @@ pub(crate) fn changed(conn: &Connection, table: &str, id: &str) -> StoreResult<(
 fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Option<PlanCarrier>> {
     Ok(conn
         .query_row(
-            "SELECT peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope
+            "SELECT peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope,
+                    inbound_checked_at
              FROM plan_carriers
              WHERE repo=?1 AND carrier=?2",
             params![repo, carrier.as_str()],
@@ -202,6 +205,7 @@ fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Op
                     },
                     sent_seq: row.get(1)?,
                     seen_seq: row.get(2)?,
+                    inbound_checked_at: row.get(8)?,
                     error: row.get(3)?,
                     failing_since: row.get(4)?,
                     not_taken: row.get::<_, Option<i64>>(5)?.zip(row.get(6)?).map(
@@ -322,7 +326,8 @@ impl SqliteStore {
         tx.execute(
             "INSERT INTO plan_carriers(repo,carrier,peer,sent_seq,scope) VALUES(?1,?2,?3,0,?4)
              ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,
-                sent_seq=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL",
+                sent_seq=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,
+                not_taken_reason=NULL,inbound_checked_at=NULL",
             params![repo, carrier.as_str(), peer, scope.as_str()],
         )?;
         if carrier == Carrier::Git {
@@ -407,19 +412,45 @@ impl SqliteStore {
         carrier: Carrier,
         error: Option<&str>,
     ) -> StoreResult<()> {
+        self.record_exchange(repo, carrier, error, None)
+    }
+
+    /// Under the Git turn lock, invalidate the last check before reading the remote.
+    pub fn begin_git_check(&self, repo: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        match error {
-            None => conn.execute(
-                "UPDATE plan_carriers SET error=NULL,failing_since=NULL
-                 WHERE repo=?1 AND carrier=?2",
-                params![repo, carrier.as_str()],
-            )?,
-            Some(error) => conn.execute(
-                "UPDATE plan_carriers SET error=?3,failing_since=COALESCE(failing_since,?4)
-                 WHERE repo=?1 AND carrier=?2",
-                params![repo, carrier.as_str(), error, now_unix()],
-            )?,
-        };
+        conn.execute(
+            "UPDATE plan_carriers SET inbound_checked_at=NULL
+             WHERE repo=?1 AND carrier='git' AND inbound_checked_at IS NOT NULL",
+            [repo],
+        )?;
+        Ok(())
+    }
+
+    pub fn settle_git_check(&self, repo: &str, error: Option<&str>, at: i64) -> StoreResult<()> {
+        self.record_exchange(repo, Carrier::Git, error, Some(at))
+    }
+
+    fn record_exchange(
+        &self,
+        repo: &str,
+        carrier: Carrier,
+        error: Option<&str>,
+        inbound_checked_at: Option<i64>,
+    ) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conn.execute(
+            "UPDATE plan_carriers SET error=?3,
+                failing_since=CASE WHEN ?3 IS NOT NULL THEN COALESCE(failing_since,?4) END,
+                inbound_checked_at=COALESCE(?5,inbound_checked_at)
+             WHERE repo=?1 AND carrier=?2",
+            params![
+                repo,
+                carrier.as_str(),
+                error,
+                now_unix(),
+                inbound_checked_at
+            ],
+        )?;
         Ok(())
     }
 

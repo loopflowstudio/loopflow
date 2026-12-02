@@ -7,7 +7,8 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use loopflow_test_support::TestRepo;
 use rusqlite::OptionalExtension;
@@ -551,35 +552,10 @@ fn first_session_context_discovers_shared_memory_or_reports_the_local_copy() {
         "FIRST_SHARED_WAVE_NOTE",
     ]);
 
-    let start_context = |home: &Path, clone: &Path, options: &[&str]| {
-        let output = claude_launch(
-            home,
-            r#"
-if [ "$1" = --version ]; then echo '2.1.318 (Claude Code)'; exit 0; fi
-printf '%s\n' '{"hook_event_name":"SessionStart","source":"startup"}' |
-    "$LF_BIN" __context-block --delivery "$LF_CONTEXT_DELIVERY" --moment start > "$HOME/start-context" || exit $?
-cat >/dev/null
-"#,
-        )
-        .current_dir(clone)
-        .args(["-i", "-a", "claude"])
-        .args(options)
-        .args([":", "What should I know about this repository?"])
-        .output()
-        .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        let reply: serde_json::Value =
-            serde_json::from_slice(&fs::read(home.join("start-context")).unwrap()).unwrap();
-        reply["hookSpecificOutput"]["additionalContext"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    };
-
     let [(online_home, online, _online_server), (offline_home, offline, _offline_server)] =
         followers;
     let stale = "Local notes may be stale.";
-    let context = start_context(online_home.path(), &online, &["--wave", "billing"]);
+    let context = start_memory_context(online_home.path(), &online, &["--wave", "billing"]);
     assert!(context.contains("FIRST_SHARED_REPO_NOTE"), "{context}");
     assert!(context.contains("FIRST_SHARED_WAVE_NOTE"), "{context}");
     assert!(!context.contains(stale), "{context}");
@@ -588,7 +564,7 @@ cat >/dev/null
     fs::rename(origin.bare_path(), &away).unwrap();
     let fresh_home = tempfile::tempdir().unwrap();
     let local_start = |home| {
-        let context = start_context(home, &offline, &[]);
+        let context = start_memory_context(home, &offline, &[]);
         assert!(context.contains("AUTHORED_REPOSITORY_CONTEXT"), "{context}");
         assert!(context.contains(stale), "{context}");
         assert!(!context.contains("FIRST_SHARED_REPO_NOTE"), "{context}");
@@ -599,6 +575,197 @@ cat >/dev/null
     fs::rename(away, origin.bare_path()).unwrap();
     // A recent failed attempt leaves the local copy in use even after Git returns.
     local_start(offline_home.path());
+}
+
+fn memory_session(home: &Path, clone: &Path, options: &[&str]) -> Command {
+    let mut command = claude_launch(
+        home,
+        r#"
+if [ "$1" = --version ]; then echo '2.1.318 (Claude Code)'; exit 0; fi
+printf '%s\n' '{"hook_event_name":"SessionStart","source":"startup"}' |
+    "$LF_BIN" __context-block --delivery "$LF_CONTEXT_DELIVERY" --moment start > "$HOME/start-context" || exit $?
+cat >/dev/null
+"#,
+    );
+    command
+        .current_dir(clone)
+        .args(["-i", "-a", "claude"])
+        .args(options)
+        .args([":", "What should I know about this repository?"]);
+    command
+}
+
+fn memory_context(home: &Path) -> String {
+    let reply: serde_json::Value =
+        serde_json::from_slice(&fs::read(home.join("start-context")).unwrap()).unwrap();
+    reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn start_memory_context(home: &Path, clone: &Path, options: &[&str]) -> String {
+    succeed(&mut memory_session(home, clone, options));
+    memory_context(home)
+}
+
+#[derive(Clone, Copy)]
+enum MemoryCheck {
+    Succeeds,
+    OutlastsLaunch,
+    Fails,
+    Interrupted,
+}
+
+#[test]
+fn first_session_context_joins_the_memory_fetch() {
+    assert_memory_fetch_overlap(MemoryCheck::Succeeds);
+}
+
+#[test]
+fn first_session_context_reports_a_memory_fetch_still_running() {
+    assert_memory_fetch_overlap(MemoryCheck::OutlastsLaunch);
+}
+
+#[test]
+fn first_session_context_reports_a_failed_memory_fetch() {
+    assert_memory_fetch_overlap(MemoryCheck::Fails);
+}
+
+#[test]
+fn first_session_context_reports_an_interrupted_memory_fetch() {
+    assert_memory_fetch_overlap(MemoryCheck::Interrupted);
+}
+
+fn assert_memory_fetch_overlap(check: MemoryCheck) {
+    const NOTE: &str = "NOTE_FROM_THE_MEMORY_FETCH";
+    const PENDING: &str = "a check for shared notes is still running";
+    const STALE: &str = "Local notes may be stale.";
+    let origin = TestRepo::new();
+    let primary = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let clone = home.path().join("clone");
+    succeed(
+        Command::new("git")
+            .args(["clone", "-q"])
+            .arg(origin.bare_path())
+            .arg(&clone),
+    );
+    let server = loopflow_test_support::MachineServer::start(
+        env!("CARGO_BIN_EXE_lf"),
+        &home.path().join("machine"),
+    );
+    let follower = || {
+        let mut command = claude_command(home.path());
+        command.current_dir(&clone);
+        command
+    };
+    succeed(follower().args(["memory", "sync"]));
+    fs::write(clone.join("MEMORY.md"), "LOCAL_AUTHORED_NOTE").unwrap();
+    succeed(
+        claude_command(primary.path())
+            .current_dir(origin.path())
+            .args(["memory", "add", "--repository", NOTE]),
+    );
+
+    // Use a real Git upload-pack once released. The gate also exits when its
+    // fixture is removed, so an assertion cannot strand a transport helper.
+    let gate = tempfile::tempdir().unwrap();
+    let upload_pack = gate.path().join("upload-pack");
+    fs::write(
+        &upload_pack,
+        r#"#!/bin/sh
+gate=$(dirname "$0")
+echo fetch >> "$gate/fetches"
+while [ ! -f "$gate/release" ]; do
+    [ -d "$gate" ] || exit 1
+    sleep 0.02
+done
+[ ! -f "$gate/fail" ] || exit 1
+exec git upload-pack "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&upload_pack, fs::Permissions::from_mode(0o755)).unwrap();
+    succeed(
+        Command::new("git")
+            .current_dir(&clone)
+            .args(["config", "remote.origin.uploadpack"])
+            .arg(&upload_pack),
+    );
+
+    let outlasts = matches!(check, MemoryCheck::OutlastsLaunch);
+    // Automatic reads are bounded too. An explicit Memory sync can keep its
+    // fetch running after the later Session exhausts its own budget.
+    let mut memory = follower()
+        .args(["memory", if outlasts { "sync" } else { "list" }])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let wait_for = |condition: &dyn Fn() -> bool, description: &str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !condition() {
+            assert!(Instant::now() < deadline, "waiting for {description}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let fetches = gate.path().join("fetches");
+    wait_for(&|| fetches.exists(), "Memory's fetch");
+    let log = home.path().join("launch.log");
+    let session = memory_session(home.path(), &clone, &[])
+        .env("RUST_LOG", "loopflow_execution::ops::plan_carriers=debug")
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    wait_for(
+        &|| {
+            fs::read_to_string(&log)
+                .unwrap()
+                .contains("waiting for the current plan check")
+        },
+        "the Session to join Memory's check",
+    );
+    let release = || fs::write(gate.path().join("release"), "").unwrap();
+    let interrupted = matches!(check, MemoryCheck::Interrupted);
+    let stale = matches!(check, MemoryCheck::Fails | MemoryCheck::Interrupted);
+    if stale {
+        fs::write(gate.path().join("fail"), "").unwrap();
+    }
+    if interrupted {
+        memory.kill().unwrap();
+    }
+    if !outlasts {
+        release();
+    }
+    assert!(
+        session.wait_with_output().unwrap().status.success(),
+        "{}",
+        fs::read_to_string(&log).unwrap()
+    );
+    let context = memory_context(home.path());
+    assert!(context.contains("LOCAL_AUTHORED_NOTE"), "{context}");
+    assert_eq!(
+        context.contains(NOTE),
+        matches!(check, MemoryCheck::Succeeds),
+        "{context}"
+    );
+    assert_eq!(context.contains(PENDING), outlasts, "{context}");
+    assert_eq!(context.contains(STALE), stale, "{context}");
+    release();
+    let memory = memory.wait_with_output().unwrap();
+    assert_eq!(memory.status.success(), !interrupted, "{memory:?}");
+    if outlasts {
+        let context = start_memory_context(home.path(), &clone, &[]);
+        assert!(context.contains(NOTE), "{context}");
+        assert!(
+            !context.contains(PENDING) && !context.contains(STALE),
+            "{context}"
+        );
+    }
+    assert_eq!(fs::read_to_string(fetches).unwrap(), "fetch\n");
+    drop(server);
 }
 
 #[test]

@@ -283,8 +283,13 @@ repository every 30 s. The hub and Git run concurrently, each with a five-second
 deadline. The server fetches Git refs every minute for repositories with active
 Work or unsent Git records and no local claims. When the periodic selector
 skips a repository, a Memory read can run the same bounded poll. With an
-existing store, CLI and served reads share the periodic attempt stamp in
-`planning_scope_checks` (`plan-unowned:<repo>`).
+existing store, CLI and served reads share Git's periodic attempt stamp in
+`planning_scope_checks` (`plan-unowned:<repo>`). The Git turn lock spans the
+attempt and its outcome. `plan_carriers.inbound_checked_at` records when Git
+finished checking inbound records, including failure. A Session launch joins
+a running Git turn within its five-second budget, then selects
+Work from the local store. If the turn is still running, the first context
+reports that. The provider hook reads the store locally.
 Before a non-subscribing plan-reading CLI command (`lf task list`,
 `lf repo tracker`, `lf plan list`, `lf plan board`, `lf wave list`,
 `lf wave show`, `lf wave status`, `lf wave plan`) opens the store,

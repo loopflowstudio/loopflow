@@ -71,7 +71,7 @@ fn saving_after_a_failed_exchange_catches_the_hook_up() {
         skill_file: None,
         references: Vec::new(),
         submitted_docs: None,
-        launch_exchange_failed: false,
+        launch_exchange_notice: None,
         home: mini_home.path().join("machine"),
     }
     .save(&mini.join("delivery.json"))
@@ -143,7 +143,7 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
         skill_file: None,
         references: Vec::new(),
         submitted_docs: None,
-        launch_exchange_failed: false,
+        launch_exchange_notice: None,
         home: machine.clone(),
     };
     delivery.save(&repo_path.join("delivery.json")).unwrap();
@@ -253,7 +253,7 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
         ),
         skill_file: Some(repo.path().join("active.md")),
         submitted_docs: None,
-        launch_exchange_failed: false,
+        launch_exchange_notice: None,
         references: Vec::new(),
         home: home.path().join("machine"),
     };
@@ -352,7 +352,7 @@ fn each_harness_reports_the_context_block_it_emits() {
         skill_file: None,
         references: Vec::new(),
         submitted_docs: None,
-        launch_exchange_failed: false,
+        launch_exchange_notice: None,
         home: home.path().to_path_buf(),
     };
     for kind in HarnessKind::ALL {

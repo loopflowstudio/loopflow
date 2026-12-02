@@ -21,3 +21,6 @@
 - Memory reads and the minute poll share `plan-unowned:<repo>`. The owner poll keeps `plan:<repo>` so a new claim can trigger its first poll immediately. Git keeps its process-local exponential backoff. With no store yet, the first read creates one only when Git carries a plan.
 - A Session launch in a checkout the minute poll skips runs the bounded Memory exchange first, waiting up to five seconds (review option 1a). Passed over 1b (start immediately, check in background). Reversible; marked for ship-review.
 - Memory and a Session opening together: the Session waits on the in-flight check within the five-second budget (review option 1a). Passed over 1b (start immediately with a pending notice). Reversible; marked for ship-review.
+- A Session in a checkout covered by the periodic poll reuses a settled Git check from the last minute. An empty manual sync in an unpolled checkout still leaves its first automatic Memory check due.
+- An interrupted Git check keeps its retry window and yields the stale notice. Git and hub keep separate retry stamps.
+- Fresh-store Git discovery probes the remote before creating the registry. The shared Git turn applies once the Machine has a store.

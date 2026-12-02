@@ -136,7 +136,7 @@ pub fn resume_session_with_env(
     );
     if provider_session.is_some() {
         if let Some(delivery) = &mut config.conversation_context {
-            delivery.launch_exchange_failed = false;
+            delivery.launch_exchange_notice = None;
         }
         let capabilities = harness.capabilities();
         config.task_prompt = match kind {

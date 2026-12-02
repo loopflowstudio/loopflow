@@ -250,7 +250,7 @@ mod tests {
                 ))),
                 skill_file: Some(repo.path().join("saved-skill.md")),
                 submitted_docs: None,
-                launch_exchange_failed: false,
+                launch_exchange_notice: None,
                 references: vec![repo.path().join("task-reference.md")],
             })
             .collect();
@@ -301,7 +301,7 @@ mod tests {
             scope: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_failed: false,
+            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let settings = |kind: LaunchKind| -> serde_json::Value {
@@ -351,7 +351,7 @@ mod tests {
             scope: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_failed: false,
+            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let host = serde_json::json!({
@@ -536,7 +536,7 @@ const wake = (path, thread, text) => new Promise((resolve, reject) => {
             scope: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_failed: false,
+            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let mut config = serde_json::json!({"model":"opencode/gemini-4-carbon"});
@@ -947,7 +947,7 @@ await fire('session_shutdown', {{}});
             scope: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_failed: false,
+            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let original = serde_json::json!({

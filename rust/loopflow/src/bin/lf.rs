@@ -512,7 +512,7 @@ fn launch_conversation(
         prepared_capture,
         lock,
         kind,
-        exchange_failed,
+        exchange_notice,
         ..
     } = launch;
     let mut cli = Cli {
@@ -520,7 +520,7 @@ fn launch_conversation(
         agent: Some(agent),
         prepared_capture,
         launch_lock: Some(lock),
-        launch_exchange_failed: exchange_failed,
+        launch_exchange_notice: exchange_notice,
         command: Some(match skill {
             Some(skill) => Commands::Skill {
                 cmd: loopflow::lf::SkillCommand::External(vec![skill, first_turn]),
@@ -3061,7 +3061,7 @@ fn dispatch_here(
             None => directory,
         };
         if launch.is_some() {
-            cli.launch_exchange_failed = loopflow_execution::runtime::block_on(
+            cli.launch_exchange_notice = loopflow_execution::runtime::block_on(
                 loopflow_execution::ops::plan_carriers::before_session_launch(&repo),
             );
         }

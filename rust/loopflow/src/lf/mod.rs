@@ -163,7 +163,7 @@ pub struct Cli {
     pub launch_lock: Option<loopflow_execution::ops::human_session::LaunchLock>,
 
     #[arg(skip)]
-    pub launch_exchange_failed: bool,
+    pub launch_exchange_notice: Option<loopflow_execution::context_block::LaunchExchangeNotice>,
 }
 
 impl Cli {
@@ -463,7 +463,7 @@ impl Cli {
             resume: self.resume.clone(),
             prepared_capture: self.prepared_capture.clone(),
             launch_lock: self.launch_lock.clone(),
-            launch_exchange_failed: self.launch_exchange_failed,
+            launch_exchange_notice: self.launch_exchange_notice,
         }
     }
 

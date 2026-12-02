@@ -7,11 +7,13 @@
 //! for a read nobody asked for.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Result};
 
+use crate::context_block::LaunchExchangeNotice;
 use loopflow_model::durable::{RepositoryId, TaskId};
 use loopflow_storage::sqlite::plan_carriers::{Carrier, CarrierScope, NotTaken, PlanCarrier};
 use loopflow_storage::sqlite::planning_scope_checks::ScopeCheck;
@@ -107,7 +109,8 @@ where
     if !Path::new(repo).is_dir() {
         return Ok(None);
     }
-    let git_due = super::plan_git::remote(Path::new(repo)).is_some()
+    let git_due = matches!(poll, Poll::Owned(_))
+        && super::plan_git::remote(Path::new(repo)).is_some()
         && !super::plan_git::is_backed_off(&store.sqlite, repo, now);
     if !has_hub && !git_due {
         return Ok(None);
@@ -137,7 +140,7 @@ where
     let (hub, git) = tokio::join!(hub, git);
     for result in [hub, git] {
         if let Err(error) = result {
-            if matches!(poll, Poll::Unowned) && !error.is::<NotTaken>() {
+            if matches!(poll, Poll::UnownedHub) && !error.is::<NotTaken>() {
                 return Err(error);
             }
             tracing::debug!(%repo, error = %format!("{error:#}"), "plan exchange pending");
@@ -152,7 +155,7 @@ pub const UNOWNED_POLL_INTERVAL: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Poll {
     Owned(i64),
-    Unowned,
+    UnownedHub,
 }
 
 impl Poll {
@@ -164,7 +167,7 @@ impl Poll {
     ) -> Result<ScopeCheck> {
         let (kind, window) = match self {
             Self::Owned(window) => ("plan", window),
-            Self::Unowned => ("plan-unowned", UNOWNED_POLL_INTERVAL.as_secs() as i64),
+            Self::UnownedHub => ("plan-unowned-hub", UNOWNED_POLL_INTERVAL.as_secs() as i64),
         };
         Ok(store.begin_scope_check(&format!("{kind}:{repo}"), unix_secs(now), window)?)
     }
@@ -297,25 +300,45 @@ pub async fn before_memory_read(repo: &str) {
     }
 }
 
-/// Discover shared Work and memory before a Session in a checkout the periodic
-/// poll skips. Returns whether launch must warn about an incomplete exchange.
-/// The hook reads persisted carrier status for checks skipped by the cooldown.
-pub async fn before_session_launch(directory: &Path) -> bool {
+/// Discover shared Work and memory before a Session, joining a Git check
+/// that is already running within the same budget.
+pub async fn before_session_launch(directory: &Path) -> Option<LaunchExchangeNotice> {
     let Ok(repo) = crate::repository::discover(directory).map(|r| r.to_string()) else {
-        return false;
+        return None;
     };
     let until = Instant::now() + WAIT;
-    let result = tokio::time::timeout_at(until.into(), read_plan(&repo, ReadPlan::Session(until)))
-        .await
-        .unwrap_or_else(|_| {
-            Err(anyhow!(
-                "the plan exchange was still running after {} s",
-                WAIT.as_secs()
-            ))
-        });
-    let failed = carrier_error(&result).is_some();
+    let check = SessionCheck {
+        until,
+        requested_at: super::plan_git::unix_millis(SystemTime::now()),
+        waiting: Arc::default(),
+    };
+    let result = tokio::time::timeout_at(
+        until.into(),
+        read_plan(&repo, ReadPlan::Session(check.clone())),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        Err(anyhow!(
+            "the plan exchange was still running after {} s",
+            WAIT.as_secs()
+        ))
+    });
+    let notice = if check.waiting.load(Ordering::Relaxed) {
+        Some(LaunchExchangeNotice::Pending)
+    } else if carrier_error(&result).is_some() {
+        Some(LaunchExchangeNotice::Failed)
+    } else {
+        None
+    };
     went_on(&repo, result);
-    failed
+    notice
+}
+
+#[derive(Clone)]
+pub(super) struct SessionCheck {
+    until: Instant,
+    pub(super) requested_at: i64,
+    pub(super) waiting: Arc<AtomicBool>,
 }
 
 /// Let a served Memory list answer from the store while its exchange runs.
@@ -328,18 +351,18 @@ pub fn after_memory_read(directory: &Path) {
     });
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum ReadPlan {
     First,
     Memory,
     ServedMemory,
-    Session(Instant),
+    Session(SessionCheck),
 }
 
 impl ReadPlan {
-    fn deadline(self) -> Instant {
+    fn deadline(&self) -> Instant {
         match self {
-            Self::Session(until) => until,
+            Self::Session(check) => check.until,
             _ => Instant::now() + WAIT,
         }
     }
@@ -367,25 +390,32 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
     }
     let (store, active) = {
         let repo = repo.to_owned();
+        let first = matches!(reading, ReadPlan::First);
         crate::journal::request::spawn_blocking(move || {
             let store = crate::store::open_sqlite(&path)?;
-            let active = matches!(reading, ReadPlan::First) || store.has_active_plan(&repo)?;
+            let active = first || store.has_active_plan(&repo)?;
             Ok::<_, anyhow::Error>((store, active))
         })
         .await??
     };
-    if !active {
-        return poll(
-            &crate::store::Store { sqlite: store },
-            repo,
-            Poll::Unowned,
-            reading.deadline(),
-        )
-        .await
-        .map(drop);
-    }
-    if matches!(reading, ReadPlan::Session(_)) {
-        return Ok(());
+    if !active || matches!(reading, ReadPlan::Session(_)) {
+        let until = reading.deadline();
+        let store = crate::store::Store { sqlite: store };
+        let git = on_thread(&store, repo, move |sqlite, repo| {
+            let session = match &reading {
+                ReadPlan::Session(check) => Some((check, active)),
+                _ => None,
+            };
+            super::plan_git::poll_unowned(sqlite, repo, until, session)
+        });
+        let hub = async {
+            if !active {
+                poll(&store, repo, Poll::UnownedHub, until).await?;
+            }
+            Ok(())
+        };
+        let (git, hub) = tokio::join!(git, hub);
+        return git.and(hub);
     }
     if matches!(reading, ReadPlan::ServedMemory) {
         after_repository_command(repo.to_owned(), false);
@@ -641,6 +671,7 @@ pub(super) fn lock(
     carrier: &str,
     repository: &RepositoryId,
     until: Option<Instant>,
+    waiting: Option<&AtomicBool>,
 ) -> Result<std::fs::File> {
     let path = store
         .home_dir()?
@@ -660,14 +691,27 @@ pub(super) fn lock(
     };
     loop {
         match fs2::FileExt::try_lock_exclusive(&file) {
-            Ok(()) => return Ok(file),
+            Ok(()) => {
+                if let Some(waiting) = waiting {
+                    waiting.store(false, Ordering::Relaxed);
+                }
+                return Ok(file);
+            }
             Err(error) if error.kind() != std::io::ErrorKind::WouldBlock => {
                 return Err(error.into())
             }
-            Err(_) if Instant::now() >= until => {
-                bail!("another exchange of this plan was still running")
+            Err(_) => {
+                if let Some(waiting) = waiting {
+                    if !waiting.swap(true, Ordering::Relaxed) {
+                        tracing::debug!(%repository, "waiting for the current plan check");
+                    }
+                }
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    bail!("another exchange of this plan was still running")
+                }
+                std::thread::sleep(Duration::from_millis(20).min(left));
             }
-            Err(_) => std::thread::sleep(Duration::from_millis(20)),
         }
     }
 }

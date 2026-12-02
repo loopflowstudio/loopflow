@@ -713,7 +713,7 @@ mod tests {
                 scope: None,
                 skill_file: Some(skill),
                 submitted_docs: None,
-                launch_exchange_failed: false,
+                launch_exchange_notice: None,
                 references: Vec::new(),
             };
             context
@@ -831,7 +831,7 @@ mod tests {
             scope: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_failed: false,
+            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let start = serde_json::json!({"session_id":"native","hook_event_name":"SessionStart","source":"resume"});
@@ -893,7 +893,7 @@ mod tests {
             scope: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_failed: false,
+            launch_exchange_notice: None,
             references: Vec::new(),
         };
         let start = serde_json::json!({"session_id":"native","hook_event_name":"SessionStart"});

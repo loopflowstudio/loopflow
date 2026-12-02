@@ -174,7 +174,7 @@ pub fn resume(
         (saved, current) => saved.or(current),
     };
     if let Some(context) = &mut conversation_context {
-        context.launch_exchange_failed = false;
+        context.launch_exchange_notice = None;
         context.select(loopflow_model::durable::MemoryOwner::for_work(
             session.task_id.clone(),
             session.wave_id.clone(),
@@ -585,7 +585,7 @@ fn build_prompt_at(
     let mut agent_config = prepared.config;
     agent_config.output_schema = cli.output_schema.clone();
     if let Some(delivery) = &mut agent_config.conversation_context {
-        delivery.launch_exchange_failed = cli.launch_exchange_failed;
+        delivery.launch_exchange_notice = cli.launch_exchange_notice;
     }
 
     let mut components = prepared.components;

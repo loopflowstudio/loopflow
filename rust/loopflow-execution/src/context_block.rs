@@ -39,6 +39,13 @@ pub enum ContextMoment {
     Stop,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaunchExchangeNotice {
+    Pending,
+    Failed,
+}
+
 /// Captured source identities, not frozen context. Hooks reread scratch and Wave
 /// files; references and the active skill retain their complete launch bytes.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -55,9 +62,9 @@ pub struct ContextDelivery {
     pub references: Vec<PathBuf>,
     /// Sources already supplied in task text; absent in historical deliveries.
     pub submitted_docs: Option<Vec<PathBuf>>,
-    /// Whether the first hook should warn even if no carrier failure was saved.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub launch_exchange_failed: bool,
+    /// A launch check that could not supply a current reading to the first hook.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launch_exchange_notice: Option<LaunchExchangeNotice>,
     pub home: PathBuf,
 }
 
@@ -154,7 +161,7 @@ impl ContextDelivery {
             scope,
             skill_file,
             references,
-            launch_exchange_failed: false,
+            launch_exchange_notice: None,
             submitted_docs: Some(
                 components
                     .docs
@@ -258,16 +265,26 @@ impl ContextDelivery {
         session: Option<&str>,
     ) -> Result<ContextBlock, CoreError> {
         let mut notices = Vec::new();
+        let launch_notice = self
+            .launch_exchange_notice
+            .filter(|_| moment == ContextMoment::Start);
         let work = self
-            .read_work(
-                session,
-                moment == ContextMoment::Start && self.launch_exchange_failed,
-            )
+            .read_work(session)
             .map_err(|error| {
                 tracing::warn!(%error, "work memory could not be read for context");
                 notices.push("Work memory and registered Wave goals are unavailable.".to_owned());
             })
             .ok();
+        if launch_notice == Some(LaunchExchangeNotice::Pending) {
+            notices.push("Repository-wide: a check for shared notes is still running.".to_owned());
+        } else if launch_notice == Some(LaunchExchangeNotice::Failed)
+            || work.as_ref().is_some_and(|work| work.exchange_failed)
+        {
+            notices.push(
+                "Repository-wide: the last plan exchange failed. Local notes may be stale."
+                    .to_owned(),
+            );
+        }
         let authored_wave = match (&self.scope, &work) {
             (Some(ContextScope::AuthoredWave(address)), Some(work))
                 if work.owner == MemoryOwner::Repository =>
@@ -288,12 +305,6 @@ impl ContextDelivery {
                     "Notes waiting for Work across this repository: {}.",
                     work.notes.unresolved
                 ));
-            }
-            if work.exchange_failed {
-                notices.push(
-                    "Repository-wide: the last plan exchange failed. Local notes may be stale."
-                        .to_owned(),
-                );
             }
             if work.exchange_incomplete {
                 notices.push(
@@ -364,11 +375,7 @@ impl ContextDelivery {
         )
     }
 
-    fn read_work(
-        &self,
-        session: Option<&str>,
-        launch_exchange_failed: bool,
-    ) -> anyhow::Result<WorkContext> {
+    fn read_work(&self, session: Option<&str>) -> anyhow::Result<WorkContext> {
         let selected = match &self.scope {
             Some(ContextScope::Work(owner)) => owner,
             _ => &MemoryOwner::Repository,
@@ -379,7 +386,7 @@ impl ContextDelivery {
                 notes: MemoryList::empty(),
                 waves: Vec::new(),
                 work_missing: *selected != MemoryOwner::Repository,
-                exchange_failed: launch_exchange_failed,
+                exchange_failed: false,
                 exchange_incomplete: false,
             });
         };
@@ -387,9 +394,7 @@ impl ContextDelivery {
             Some((_, path)) => path.to_string_lossy().into_owned(),
             None => crate::repository::discover(&self.repo)?.to_string(),
         };
-        let mut work = store.sqlite.work_context(&repo, selected, session)?;
-        work.exchange_failed |= launch_exchange_failed;
-        Ok(work)
+        Ok(store.sqlite.work_context(&repo, selected, session)?)
     }
 
     fn wave_documents(
@@ -822,7 +827,7 @@ mod tests {
             scope: None,
             skill_file: None,
             submitted_docs: None,
-            launch_exchange_failed: false,
+            launch_exchange_notice: None,
             references: Vec::new(),
             home: repo.join("machine"),
         }

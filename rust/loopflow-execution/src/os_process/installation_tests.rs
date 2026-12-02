@@ -70,7 +70,7 @@ fn running_provider_uses_updated_install_for_commands_hooks_and_graph() {
         scope: None,
         skill_file: None,
         submitted_docs: None,
-        launch_exchange_failed: false,
+        launch_exchange_notice: None,
         references: Vec::new(),
     };
     let delivery_path = files.path().join("delivery.json");

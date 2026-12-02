@@ -47,6 +47,7 @@ SELECT repo,'waves',id FROM waves;
 
 ALTER TABLE plan_carriers ADD COLUMN scope TEXT NOT NULL DEFAULT 'full'
     CHECK(scope IN ('full','loopflow_only'));
+ALTER TABLE plan_carriers ADD COLUMN inbound_checked_at INTEGER;
 DELETE FROM plan_refs;
 UPDATE plan_carriers SET seen_seq=NULL, sent_seq=0;
 
@@ -76,5 +77,6 @@ WHEN NEW.scope IS NOT OLD.scope OR NEW.repo IS NOT OLD.repo OR NEW.carrier IS NO
     NEW.peer IS NOT OLD.peer OR NEW.sent_seq IS NOT OLD.sent_seq OR
     NEW.seen_seq IS NOT OLD.seen_seq OR NEW.error IS NOT OLD.error OR
     NEW.failing_since IS NOT OLD.failing_since OR NEW.not_taken IS NOT OLD.not_taken OR
-    NEW.not_taken_reason IS NOT OLD.not_taken_reason
+    NEW.not_taken_reason IS NOT OLD.not_taken_reason OR
+    (NEW.inbound_checked_at IS NULL) IS NOT (OLD.inbound_checked_at IS NULL)
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;

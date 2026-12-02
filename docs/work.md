@@ -836,10 +836,11 @@ Renaming the Wave keeps its memory attached.
   to five seconds on the CLI. `lf memory list`, `lf memory show`, and
   `lf memory search` can discover the first note in an empty clone, even if
   the clone has already synced. These reads wait up to five seconds for the
-  exchange and share the periodic poll's attempt window. A new Session in a
-  checkout outside the periodic poll waits up to five seconds for the same
-  check before selecting Work and passes any new notes to the first turn.
-  If the exchange fails, the Session opens with local notes and a notice.
+  exchange and share the periodic poll's attempt window. A new Session checks
+  for shared notes before selecting Work and passes any new notes to the first
+  turn. It can reuse a recent check or wait up to five seconds for one already
+  running. If the check fails or is still running when the budget expires,
+  the Session opens with local notes and reports what happened.
   Desktop Memory updates as the exchange finishes. Run `lf memory sync` to
   exchange now.
   `lf task sync` and `lf wave sync` exchange memory alongside tracker changes.

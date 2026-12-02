@@ -332,13 +332,14 @@ where
             Carrier::Hub,
             error.as_deref(),
             unix_millis(SystemTime::now()),
+            now / 1_000,
         )?;
         if let Some(session) = session {
             session.settled();
         }
     }
     let record_publication = |error: Option<&str>| -> Result<()> {
-        store.record_publication(repo, Carrier::Hub, error)?;
+        store.record_publication(repo, Carrier::Hub, error, now / 1_000)?;
         PUBLICATION_BACKOFF.record(
             repo,
             &destination.state,

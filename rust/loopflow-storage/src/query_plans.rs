@@ -748,10 +748,16 @@ mod tests {
         let git = statements(&store, || {
             assert_eq!(
                 store.plan_poll_candidates().unwrap(),
-                [(PathBuf::from("/first-send"), false)]
+                [
+                    (PathBuf::from("/first-send"), false),
+                    (PathBuf::from("/tracked"), false)
+                ]
             );
-            assert!(store.has_active_plan("/first-send").unwrap());
+            assert!(!store.has_active_plan("/first-send").unwrap());
             assert!(!store.has_active_plan("/deselected").unwrap());
+            assert!(!store
+                .has_unsent_plan("/tracked", 10_000, CarrierScope::Full)
+                .unwrap());
         });
         let traced = statements(&store, || {
             let mut candidates = store.hub_repository_candidates(&hub).unwrap();

@@ -347,7 +347,7 @@ impl SqliteStore {
         Ok(paths)
     }
 
-    const PLAN_POLL_CANDIDATES: &str = "SELECT r.repo, 1 AS active FROM repository_plans r
+    const ACTIVE_PLANS: &str = "SELECT r.repo FROM repository_plans r
              WHERE EXISTS (
                  SELECT 1 FROM tasks t INDEXED BY idx_tasks_repository
                  WHERE t.repository_id=r.id
@@ -356,51 +356,42 @@ impl SqliteStore {
                    AND t.planning_deleted_at IS NULL
              )
              UNION ALL
-             SELECT w.repo, 1 FROM waves w
+             SELECT w.repo FROM waves w
              WHERE w.retired_at IS NULL
                AND EXISTS (SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1)
-             UNION ALL SELECT r.repo, 1 FROM repository_plans r WHERE r.selected=1 AND EXISTS(
-                 SELECT 1 FROM work_memories m WHERE m.repo=r.repo AND m.retired_at IS NULL)
-             UNION ALL SELECT r.repo, 0 FROM repository_plans r
-             LEFT JOIN plan_carriers c ON c.repo=r.repo AND c.carrier='git'
-             WHERE r.selected=1 AND
-                 CASE c.scope WHEN 'loopflow_only' THEN EXISTS(
-                     SELECT 1 FROM plan_changes p INDEXED BY plan_changes_scope
-                     WHERE p.repo=c.repo AND p.seq>c.sent_seq
-                       AND p.owner_table IN (SELECT value FROM json_each(?1))
-                 ) ELSE EXISTS(
-                     SELECT 1 FROM plan_changes p WHERE p.repo=r.repo AND p.seq>COALESCE(c.sent_seq,0)
-                 ) END";
+             UNION ALL SELECT r.repo FROM repository_plans r WHERE r.selected=1 AND EXISTS(
+                 SELECT 1 FROM work_memories m WHERE m.repo=r.repo AND m.retired_at IS NULL)";
 
-    /// Checkouts with a possible Git exchange, with a flag for active Work.
+    /// Checkouts with active Work or records a new Git destination could take.
+    /// The caller resolves the destination before comparing its scoped cursor.
     pub fn plan_poll_candidates(&self) -> StoreResult<Vec<(PathBuf, bool)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(&format!(
-            "SELECT repo, MAX(active) FROM ({}) GROUP BY repo",
-            Self::PLAN_POLL_CANDIDATES
+            "SELECT repo, MAX(active) FROM (
+                 SELECT repo, 1 AS active FROM ({})
+                 UNION ALL SELECT r.repo, 0 FROM repository_plans r
+                 WHERE r.selected=1 AND EXISTS(
+                     SELECT 1 FROM plan_changes p INDEXED BY plan_changes_repo
+                     WHERE p.repo=r.repo AND p.seq>0)
+             ) GROUP BY repo",
+            Self::ACTIVE_PLANS
         ))?;
-        let tables = super::plan_carriers::CarrierScope::LoopflowOnly.tables();
         let paths = query
-            .query_map([serde_json::to_string(tables)?], |row| {
+            .query_map([], |row| {
                 Ok((PathBuf::from(row.get::<_, String>(0)?), row.get(1)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(paths)
     }
 
-    /// Whether the periodic plan exchange covers this checkout.
+    /// Whether the checkout has active Work that requests a periodic incoming check.
     pub fn has_active_plan(&self, repo: &str) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(&format!(
-            "SELECT EXISTS(SELECT 1 FROM ({}) WHERE repo=?2)",
-            Self::PLAN_POLL_CANDIDATES
+            "SELECT EXISTS(SELECT 1 FROM ({}) WHERE repo=?1)",
+            Self::ACTIVE_PLANS
         ))?;
-        let tables = super::plan_carriers::CarrierScope::LoopflowOnly.tables();
-        Ok(
-            query.query_row(params![serde_json::to_string(tables)?, repo], |row| {
-                row.get(0)
-            })?,
-        )
+        Ok(query.query_row([repo], |row| row.get(0))?)
     }
 
     pub fn repository_path(&self, id: &RepositoryId) -> StoreResult<Option<String>> {

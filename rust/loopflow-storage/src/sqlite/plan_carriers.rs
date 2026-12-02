@@ -9,7 +9,6 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::planning_write;
 use super::SqliteStore;
-use crate::rows::now_unix;
 use crate::work::edit::{StampedRecord, WorkEdit, WorkValue};
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MachineId, TaskId};
@@ -120,13 +119,16 @@ pub struct PlanCarrier {
     pub seen_seq: Option<i64>,
     /// Unix milliseconds when the last incoming check settled, including a failure.
     pub inbound_checked_at: Option<i64>,
-    /// Unix seconds when the last automatic check started.
+    /// Unix seconds when the last automatic or failed check started.
     pub inbound_attempted_at: Option<i64>,
     pub inbound_error: Option<String>,
+    pub inbound_failures: u32,
+    inbound_failing_since: Option<i64>,
     /// The last outgoing publication failure.
     pub publication_error: Option<String>,
-    /// When the carrier stopped working, while it still doesn't.
-    pub failing_since: Option<i64>,
+    pub publication_attempted_at: Option<i64>,
+    pub publication_failures: u32,
+    publication_failing_since: Option<i64>,
     /// What its last read brought that could not be written here; `None`
     /// when it took everything.
     pub not_taken: Option<NotTaken>,
@@ -137,6 +139,14 @@ impl PlanCarrier {
         self.publication_error
             .as_deref()
             .or(self.inbound_error.as_deref())
+    }
+
+    /// When the earliest unresolved failure started.
+    pub fn failing_since(&self) -> Option<i64> {
+        self.inbound_failing_since
+            .into_iter()
+            .chain(self.publication_failing_since)
+            .min()
     }
 
     /// Whether this Machine has read this carrier's peer at least once.
@@ -281,7 +291,8 @@ fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Op
     Ok(conn
         .prepare_cached(
             "SELECT peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope,
-                    inbound_checked_at,inbound_error,inbound_attempted_at
+                    inbound_checked_at,inbound_error,inbound_attempted_at,
+                    inbound_failing_since,inbound_failures,publication_attempted_at,publication_failures
              FROM plan_carriers
              WHERE repo=?1 AND carrier=?2",
         )?
@@ -297,8 +308,12 @@ fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Op
                 inbound_checked_at: row.get(8)?,
                 inbound_error: row.get(9)?,
                 inbound_attempted_at: row.get(10)?,
+                inbound_failing_since: row.get(11)?,
+                inbound_failures: row.get(12)?,
                 publication_error: row.get(3)?,
-                failing_since: row.get(4)?,
+                publication_failing_since: row.get(4)?,
+                publication_attempted_at: row.get(13)?,
+                publication_failures: row.get(14)?,
                 not_taken: row
                     .get::<_, Option<i64>>(5)?
                     .zip(row.get(6)?)
@@ -474,8 +489,15 @@ impl SqliteStore {
             "INSERT INTO plan_carriers(repo,carrier,peer,sent_seq,scope) VALUES(?1,?2,?3,0,?4)
              ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,
                 sent_seq=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,
-                not_taken_reason=NULL,inbound_checked_at=NULL,inbound_error=NULL,inbound_attempted_at=NULL",
-            params![repo, destination.carrier.as_str(), destination.peer, destination.scope.as_str()],
+                not_taken_reason=NULL,inbound_checked_at=NULL,inbound_error=NULL,
+                inbound_attempted_at=NULL,inbound_failing_since=NULL,inbound_failures=0,
+                publication_attempted_at=NULL,publication_failures=0",
+            params![
+                repo,
+                destination.carrier.as_str(),
+                destination.peer,
+                destination.scope.as_str()
+            ],
         )?;
         if destination.carrier == Carrier::Git {
             tx.execute("DELETE FROM plan_refs WHERE repo=?1", [repo])?;
@@ -555,15 +577,17 @@ impl SqliteStore {
         repo: &str,
         carrier: Carrier,
         error: Option<&str>,
+        attempted_at: i64,
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
+        conn.prepare_cached(
             "UPDATE plan_carriers SET error=?3,
-                failing_since=CASE WHEN ?3 IS NOT NULL OR inbound_error IS NOT NULL
-                                   THEN COALESCE(failing_since,?4) END
+                failing_since=CASE WHEN ?3 IS NOT NULL THEN COALESCE(failing_since,?4) END,
+                publication_attempted_at=?4,
+                publication_failures=CASE WHEN ?3 IS NULL THEN 0 ELSE publication_failures+1 END
              WHERE repo=?1 AND carrier=?2",
-            params![repo, carrier.as_str(), error, now_unix()],
-        )?;
+        )?
+        .execute(params![repo, carrier.as_str(), error, attempted_at])?;
         Ok(())
     }
 
@@ -591,16 +615,17 @@ impl SqliteStore {
         repo: &str,
         carrier: Carrier,
         error: Option<&str>,
-        at: i64,
+        checked_at: i64,
+        attempted_at: i64,
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
+        conn.prepare_cached(
             "UPDATE plan_carriers SET inbound_checked_at=?3,inbound_error=?4,
-                failing_since=CASE WHEN ?4 IS NOT NULL OR error IS NOT NULL
-                                   THEN COALESCE(failing_since,?5) END
+                inbound_attempted_at=CASE WHEN ?4 IS NOT NULL THEN ?5 ELSE inbound_attempted_at END,
+                inbound_failing_since=CASE WHEN ?4 IS NOT NULL THEN COALESCE(inbound_failing_since,?5) END,
+                inbound_failures=CASE WHEN ?4 IS NULL THEN 0 ELSE inbound_failures+1 END
              WHERE repo=?1 AND carrier=?2",
-            params![repo, carrier.as_str(), at, error, now_unix()],
-        )?;
+        )?.execute(params![repo, carrier.as_str(), checked_at, error, attempted_at])?;
         Ok(())
     }
 

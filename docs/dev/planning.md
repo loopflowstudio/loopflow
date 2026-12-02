@@ -282,9 +282,11 @@ incoming and publication retry windows allow it. While this Machine owns open
 Tasks, the server and running Graph steps share one background attempt per
 repository every 30 s. The hub and Git run concurrently, each with a five-second
 deadline. The server fetches Git refs every minute for repositories with active
-Work or unsent Git records and no local claims. This includes a checkout
-waiting to make its first send. Idle checkouts recheck the current destination
-and scoped queue under the Git lock before fetching. The same tick retries hub
+Work or unsent Git records and no local claims. For idle checkouts with
+records, the clock resolves the current destination locally before checking
+the scoped queue. A new destination starts at zero. A caught-up checkout
+makes no transport call. A due checkout rechecks the destination and scoped
+queue under the Git lock before fetching. The same tick retries hub
 publication for repositories with scoped records beyond the configured hub's
 cursor. A new hub starts at zero. The retry rechecks the destination and cursor
 under the hub lock. A failed publication backs off the next automatic send
@@ -293,9 +295,13 @@ five seconds for the lock and transport. A Memory read can run the same bounded
 poll even when the periodic selector skips its checkout. With an existing store,
 CLI and served reads share each carrier's `inbound_attempted_at` in
 `plan_carriers`. The current peer and carried scope select that row for
-scheduling and status. Git fingerprints its selected remote name and
-effective fetch and push URLs. A changed peer or scope resets the row
-under the transport lock. The lock spans the attempt through publication.
+scheduling and status. Git stores independent incoming and publication retry
+windows on that row. The latest attempt time and consecutive failure count
+give a delay that doubles from two minutes to one hour. Saves and explicit
+sync can try immediately and record their outcome on the same row.
+Git fingerprints its selected remote name and effective fetch and push URLs.
+A changed peer or scope resets the row under the transport lock.
+The lock spans the attempt through publication.
 Both carriers record `inbound_checked_at` and `inbound_error` after applying
 incoming records and accounting for what they could read and apply. A Session
 launch joins the incoming checks within its five-second budget, then selects
@@ -318,8 +324,9 @@ any full exchange marks it once every ref reads cleanly. If every carrier that
 ran fails or times out, the clone stays unread and `plan-first-read:<repo>` in
 `planning_scope_checks` skips retries for 60 s so offline reads do not stall
 every time; the wait applies only while every eligible carrier's row records an
-error, so a hub that is still off does not hold back a Git remote that came
-back. `lf task status <id>`, `lf task detail <id>` and `lf task show <id>` ask
+error. Git also observes its saved incoming retry window. A hub that is still
+off does not hold back a Git remote whose check is due.
+`lf task status <id>`, `lf task detail <id>` and `lf task show <id>` ask
 the plan when the Task is not in the store. A served read answers from the
 store. Served and stdio Memory subscriptions keep one
 poll per open repository in their process. The poll starts an exchange on open,

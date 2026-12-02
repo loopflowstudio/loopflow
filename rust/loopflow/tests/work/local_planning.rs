@@ -3212,7 +3212,7 @@ fn memory_reads_discover_the_first_note_after_an_empty_sync() {
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     assert_eq!(
         db.execute(
-            "UPDATE plan_carriers SET inbound_attempted_at=inbound_attempted_at-60
+            "UPDATE plan_carriers SET inbound_attempted_at=inbound_attempted_at-120
              WHERE repo=?1 AND carrier='git'",
             [clone.to_str().unwrap()],
         )
@@ -3236,6 +3236,52 @@ fn memory_reads_discover_the_first_note_after_an_empty_sync() {
         &["memory", "search", "carried", "--json"],
     );
     assert_eq!(matched["entries"][0]["id"], id);
+}
+
+#[test]
+fn a_cli_read_shares_the_git_retry_scheduled_by_another_process() {
+    let origin = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let command = |args: &[&str]| lf(origin.path(), home.path(), args);
+    command(&["memory", "add", "Already shared", "--json"]);
+
+    let hook = origin.bare_path().join("hooks/pre-receive");
+    let log = hook.with_file_name("plan-pushes");
+    std::fs::write(
+        &hook,
+        r#"#!/bin/sh
+echo push >> "$(dirname "$0")/plan-pushes"
+[ -f "$(dirname "$0")/accept" ]
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    command(&["memory", "add", "Saved while the remote refused", "--json"]);
+    let pushes = || std::fs::read_to_string(&log).unwrap();
+    assert_eq!(pushes(), "push\n");
+
+    let list = || command(&["memory", "list", "--json"]);
+    let reading = list();
+    assert_eq!(reading["plan"]["git"]["unsent"], 1, "{reading}");
+    assert!(reading["plan"]["git"]["error"].is_string(), "{reading}");
+    assert_eq!(reading["incoming_notices"], serde_json::json!([]));
+    assert_eq!(pushes(), "push\n");
+
+    std::fs::write(hook.with_file_name("accept"), "").unwrap();
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE plan_carriers SET publication_attempted_at=publication_attempted_at-120,
+                inbound_attempted_at=inbound_attempted_at-60 WHERE carrier='git'",
+            [],
+        )
+        .unwrap(),
+        1
+    );
+    let recovered = list();
+    assert_eq!(recovered["plan"]["git"]["unsent"], 0, "{recovered}");
+    assert!(recovered["plan"]["git"]["error"].is_null(), "{recovered}");
+    assert_eq!(pushes(), "push\npush\n");
 }
 
 #[test]

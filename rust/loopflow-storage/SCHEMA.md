@@ -69,7 +69,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Shared plan
 
-- `plan_carriers`: repo, carrier, peer, sent_seq, seen_seq, error, failing_since, not_taken, not_taken_reason, scope, inbound_checked_at, inbound_error, inbound_attempted_at. Both carriers record publication in `error` and incoming check failures in `inbound_error`.
+- `plan_carriers`: repo, carrier, peer, scope, sent_seq, seen_seq, not_taken, not_taken_reason. Incoming checks record `inbound_checked_at`, `inbound_attempted_at`, `inbound_error`, `inbound_failing_since` and `inbound_failures`. Publication records `publication_attempted_at`, `error`, `failing_since` and `publication_failures`. Git derives both retry windows from the attempt times and consecutive failures.
 - `plan_changes`: seq, repo, owner_table, owner_id
 - `plan_refs`: repo, machine_id, tip
 - `plan_stamps`: owner_id, field, at, machine_id

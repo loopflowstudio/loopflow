@@ -22,7 +22,7 @@ use loopflow_storage::work::edit::StampedRecord;
 use sha2::{Digest, Sha256};
 
 use super::plan_carriers::{
-    backoff::Backoff, unix_millis, IncomingCheck, UNOWNED_POLL_INTERVAL, WAIT,
+    backoff, unix_millis, unix_secs, IncomingCheck, UNOWNED_POLL_INTERVAL, WAIT,
 };
 
 /// This Machine's ref, here and on the remote.
@@ -37,61 +37,26 @@ const PAGE: usize = 1 << 20;
 /// Cap on cached verified `(commit_oid, repository_id)` pairs.
 const MAX_VERIFIED_TIPS: usize = 4096;
 
-#[derive(Default)]
-struct Backoffs {
-    incoming: Backoff,
-    publication: Backoff,
-}
-
-static BACKOFFS: LazyLock<Backoffs> = LazyLock::new(Backoffs::default);
-
-#[derive(Clone, Copy)]
-struct Retry<'a> {
-    backoffs: &'a Backoffs,
-    now: SystemTime,
-}
-
-impl Retry<'_> {
-    fn waiting_for_incoming(
-        self,
-        repo: &str,
-        destination: &CarrierDestination,
-        held: &PlanCarrier,
-    ) -> bool {
-        self.backoffs
-            .incoming
-            .waiting(repo, destination, self.now, held.inbound_error.is_some())
-    }
-
-    fn waiting_to_publish(
-        self,
-        repo: &str,
-        destination: &CarrierDestination,
-        held: &PlanCarrier,
-    ) -> bool {
-        self.backoffs.publication.waiting(
-            repo,
-            destination,
-            self.now,
-            held.publication_error.is_some(),
-        )
-    }
-}
-
 /// Immutable `(commit_oid, repository_id)` pairs whose `repository` blob has
 /// already been verified to match `repository_id`.
 static VERIFIED_TIP_REPOS: LazyLock<Mutex<HashSet<(String, String)>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
 
-pub(super) fn incoming_is_backed_off(
-    repo: &str,
-    destination: &GitDestination,
-    held: &PlanCarrier,
-    now: SystemTime,
-) -> bool {
-    BACKOFFS
-        .incoming
-        .waiting(repo, &destination.state, now, held.inbound_error.is_some())
+fn waiting_to_retry(attempted_at: Option<i64>, failures: u32, now: i64) -> bool {
+    failures > 0
+        && attempted_at.is_some_and(|at| now < at + backoff::delay(failures).as_secs() as i64)
+}
+
+pub(super) fn incoming_is_backed_off(held: &PlanCarrier, now: i64) -> bool {
+    waiting_to_retry(held.inbound_attempted_at, held.inbound_failures, now)
+}
+
+fn publication_is_backed_off(held: &PlanCarrier, now: i64) -> bool {
+    waiting_to_retry(
+        held.publication_attempted_at,
+        held.publication_failures,
+        now,
+    )
 }
 
 #[derive(Debug)]
@@ -295,13 +260,10 @@ fn remote_by_git(remotes: String) -> Option<String> {
 /// records. The owner poll covers local claims. Each direction backs off on
 /// its own failures.
 pub fn exchange_unowned(store: &SqliteStore) -> Result<()> {
-    exchange_unowned_at(store, SystemTime::now(), &BACKOFFS, |turn| {
-        turn.fetch_and_exchange()
-    })
+    exchange_unowned_at(store, SystemTime::now(), |turn| turn.fetch_and_exchange())
 }
 
-/// Background exchange for an owned repository: shares `BACKOFFS` with
-/// [`exchange_unowned`] so unreachable remotes back off exponentially.
+/// The owner poll shares the destination's retry schedule with other checks.
 pub(super) fn exchange_background(
     store: &SqliteStore,
     repo: &str,
@@ -318,16 +280,14 @@ pub(super) fn exchange_background(
         repository,
         Some(until),
         None,
-        Some(Retry {
-            backoffs: &BACKOFFS,
-            now,
-        }),
+        Some(now),
         |turn| {
-            if (only_new && turn.held.inbound_checked_at.is_some()) || turn.incoming_is_backed_off()
+            if (only_new && turn.held.inbound_checked_at.is_some())
+                || incoming_is_backed_off(&turn.held, unix_secs(now))
             {
                 return Ok(());
             }
-            turn.exchange()
+            turn.fetch_and_exchange()
         },
     )
 }
@@ -335,7 +295,6 @@ pub(super) fn exchange_background(
 fn exchange_unowned_at(
     store: &SqliteStore,
     now: SystemTime,
-    backoffs: &Backoffs,
     mut run_exchange: impl FnMut(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
     let owned = super::plan_carriers::owned_repositories(store)?;
@@ -350,25 +309,14 @@ fn exchange_unowned_at(
         } else {
             Poll::Pending
         };
-        let _ = poll_with(
-            store,
-            &repo,
-            now,
-            backoffs,
-            until,
-            demand,
-            &mut run_exchange,
-        );
+        let _ = poll_with(store, &repo, now, until, demand, &mut run_exchange);
     }
     Ok(())
 }
 
 pub(super) enum Poll<'a> {
     Incoming,
-    Session {
-        check: &'a IncomingCheck,
-        active: bool,
-    },
+    Session(&'a IncomingCheck),
     Pending,
 }
 
@@ -378,22 +326,15 @@ pub(super) fn poll(
     until: Instant,
     demand: Poll<'_>,
 ) -> Result<()> {
-    poll_with(
-        store,
-        repo,
-        SystemTime::now(),
-        &BACKOFFS,
-        until,
-        demand,
-        |turn| turn.fetch_and_exchange(),
-    )
+    poll_with(store, repo, SystemTime::now(), until, demand, |turn| {
+        turn.fetch_and_exchange()
+    })
 }
 
 fn poll_with(
     store: &SqliteStore,
     repo: &str,
     now: SystemTime,
-    backoffs: &Backoffs,
     until: Instant,
     demand: Poll<'_>,
     run_exchange: impl FnOnce(&GitTurn<'_>) -> Result<()>,
@@ -404,30 +345,34 @@ fn poll_with(
         return Ok(());
     };
     let session = match demand {
-        Poll::Session { check, active } => Some((check, active)),
+        Poll::Session(check) => Some(check),
         _ => None,
     };
     let pending = matches!(demand, Poll::Pending);
-    let retry = Retry { backoffs, now };
-    let publication_due = |held: Option<&PlanCarrier>| {
-        if held.is_some_and(|held| retry.waiting_to_publish(repo, &destination.state, held)) {
-            return Ok(false);
-        }
+    let now_secs = unix_secs(now);
+    let has_unsent = |held: Option<&PlanCarrier>| {
         store.has_unsent_plan(
             repo,
             held.map_or(0, |held| held.sent_seq),
             destination.state.scope,
         )
     };
+    let publication_due = |held: Option<&PlanCarrier>| {
+        if held.is_some_and(|held| publication_is_backed_off(held, now_secs)) {
+            return Ok(false);
+        }
+        has_unsent(held)
+    };
     let window = UNOWNED_POLL_INTERVAL.as_secs() as i64;
-    let now_secs = unix_millis(now) / 1_000;
     let recently_attempted = |held: &PlanCarrier| {
         held.inbound_attempted_at
             .is_some_and(|at| now_secs - at < window)
     };
     if session.is_none() {
         let held = store.current_carrier(repo, &destination.state)?;
-        if held.as_ref().is_some_and(recently_attempted)
+        if held
+            .as_ref()
+            .is_some_and(|held| recently_attempted(held) || incoming_is_backed_off(held, now_secs))
             || (pending && !publication_due(held.as_ref())?)
         {
             return Ok(());
@@ -440,10 +385,11 @@ fn poll_with(
         &destination,
         repository,
         Some(until),
-        session.map(|(check, _)| check),
-        Some(retry),
+        session,
+        Some(now),
         |turn| {
-            if let Some((check, active)) = session {
+            if let Some(check) = session {
+                let active = store.has_active_plan(repo)? || has_unsent(Some(&turn.held))?;
                 let settled = turn.held.inbound_checked_at;
                 if settled.is_some_and(|at| {
                     at >= check.requested_at || (active && unix_millis(now) - at < window * 1_000)
@@ -460,10 +406,11 @@ fn poll_with(
             if Instant::now() >= until {
                 bail!("the plan check did not start in time");
             }
-            if turn.incoming_is_backed_off() || (pending && !publication_due(Some(&turn.held))?) {
+            if incoming_is_backed_off(&turn.held, now_secs)
+                || (pending && !publication_due(Some(&turn.held))?)
+            {
                 return Ok(());
             }
-            store.begin_incoming_check(repo, Carrier::Git, Some(now_secs))?;
             run_exchange(turn)
         },
     )
@@ -498,8 +445,8 @@ pub(super) fn exchange_to(
         repository,
         until,
         None,
-        None,
-        |turn| turn.exchange(),
+        until.map(|_| SystemTime::now()),
+        |turn| turn.fetch_and_exchange(),
     )
 }
 
@@ -547,10 +494,7 @@ pub(super) fn exchange_seen(
         Some(until),
         session,
         None,
-        |turn| {
-            store.begin_incoming_check(repo, Carrier::Git, None)?;
-            turn.exchange_from(|| Ok(seen))
-        },
+        |turn| turn.exchange_from(|| Ok(seen)),
     )
 }
 
@@ -582,7 +526,7 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
                 || turn.held.not_taken.is_some()
             {
                 return turn
-                    .exchange()
+                    .fetch_and_exchange()
                     .or_else(|error| error.downcast::<NotTaken>().map(drop));
             }
             let result = (|| {
@@ -599,9 +543,7 @@ pub fn send(store: &SqliteStore, repo: &str, until: Instant) -> Result<()> {
                     Some(until),
                 )
             })();
-            let error = super::plan_carriers::carrier_error(result.as_ref().err());
-            store.record_publication(repo, Carrier::Git, error.as_deref())?;
-            result
+            turn.record_publication(result)
         },
     )
 }
@@ -616,7 +558,7 @@ fn turn(
     repository: RepositoryId,
     until: Option<Instant>,
     session: Option<&IncomingCheck>,
-    retry: Option<Retry<'_>>,
+    automatic_at: Option<SystemTime>,
     carry: impl FnOnce(&GitTurn<'_>) -> Result<()>,
 ) -> Result<()> {
     let Some(_turn) = super::plan_carriers::lock(store, "plan-git", &repository, until, || {
@@ -638,6 +580,12 @@ fn turn(
     else {
         return Ok(());
     };
+    if automatic_at.is_some()
+        && self::destination(Path::new(repo), super::plan_carriers::resolved_scope(repo)?)?
+            .is_none_or(|current| current.state != destination.state)
+    {
+        return Ok(());
+    }
     if let Some(check) = session {
         check.check_started();
     }
@@ -658,7 +606,7 @@ fn turn(
         replaced_destination,
         until,
         session,
-        retry,
+        automatic_at,
     })
 }
 
@@ -671,22 +619,10 @@ struct GitTurn<'a> {
     replaced_destination: bool,
     until: Option<Instant>,
     session: Option<&'a IncomingCheck>,
-    retry: Option<Retry<'a>>,
+    automatic_at: Option<SystemTime>,
 }
 
 impl GitTurn<'_> {
-    fn incoming_is_backed_off(&self) -> bool {
-        self.retry.is_some_and(|retry| {
-            retry.waiting_for_incoming(self.repo, &self.destination.state, &self.held)
-        })
-    }
-
-    fn exchange(&self) -> Result<()> {
-        self.store
-            .begin_incoming_check(self.repo, Carrier::Git, None)?;
-        self.fetch_and_exchange()
-    }
-
     fn fetch_and_exchange(&self) -> Result<()> {
         self.exchange_from(|| {
             fetch_seen(Path::new(self.repo), &self.destination.remote, self.until)
@@ -694,6 +630,12 @@ impl GitTurn<'_> {
     }
 
     fn exchange_from(&self, fetch: impl FnOnce() -> Result<HashMap<String, String>>) -> Result<()> {
+        let attempted_at = self.attempted_at();
+        self.store.begin_incoming_check(
+            self.repo,
+            Carrier::Git,
+            self.automatic_at.map(unix_secs),
+        )?;
         let incoming = (|| {
             let seen = fetch()?;
             let me = crate::store::machines::local_machine(self.store)?.id;
@@ -710,16 +652,17 @@ impl GitTurn<'_> {
             Carrier::Git,
             incoming_error.as_deref(),
             unix_millis(SystemTime::now()),
+            attempted_at,
         )?;
-        self.record_retry(|backoffs| &backoffs.incoming, incoming_error.as_deref());
         if let Some(check) = self.session {
             check.settled();
         }
 
         let (me, mine, gap) = incoming?;
-        if !self.retry.is_some_and(|retry| {
-            retry.waiting_to_publish(self.repo, &self.destination.state, &self.held)
-        }) {
+        if !self
+            .automatic_at
+            .is_some_and(|now| publication_is_backed_off(&self.held, unix_secs(now)))
+        {
             let result = publish(
                 self.store,
                 Path::new(self.repo),
@@ -730,31 +673,24 @@ impl GitTurn<'_> {
                 mine.as_deref(),
                 self.until,
             );
-            let error = super::plan_carriers::carrier_error(result.as_ref().err());
-            self.store
-                .record_publication(self.repo, Carrier::Git, error.as_deref())?;
-            self.record_retry(|backoffs| &backoffs.publication, error.as_deref());
-            result?;
+            self.record_publication(result)?;
         }
         gap.map_or(Ok(()), Err)
     }
 
-    fn record_retry(&self, direction: impl FnOnce(&Backoffs) -> &Backoff, error: Option<&str>) {
-        match self.retry {
-            Some(retry) => direction(retry.backoffs).record(
-                self.repo,
-                &self.destination.state,
-                retry.now,
-                error,
-            ),
-            None if error.is_none() => direction(&BACKOFFS).record(
-                self.repo,
-                &self.destination.state,
-                SystemTime::now(),
-                None,
-            ),
-            None => {}
-        }
+    fn attempted_at(&self) -> i64 {
+        unix_secs(self.automatic_at.unwrap_or_else(SystemTime::now))
+    }
+
+    fn record_publication(&self, result: Result<()>) -> Result<()> {
+        let error = super::plan_carriers::carrier_error(result.as_ref().err());
+        self.store.record_publication(
+            self.repo,
+            Carrier::Git,
+            error.as_deref(),
+            self.attempted_at(),
+        )?;
+        result
     }
 
     /// Apply fetched refs, allowing publication after a missed or rejected ref.
@@ -1543,9 +1479,17 @@ mod tests {
         assert_eq!(laptop.unsent(), 1);
         std::fs::rename(away, origin.bare_path()).unwrap();
 
-        super::exchange_unowned(&laptop.store).unwrap();
+        let held = laptop
+            .store
+            .plan_carrier(&laptop.repo, Carrier::Git)
+            .unwrap()
+            .unwrap();
+        let retry_at = std::time::UNIX_EPOCH
+            + std::time::Duration::from_secs(held.publication_attempted_at.unwrap() as u64 + 120);
+        super::exchange_unowned_at(&laptop.store, retry_at, |turn| turn.fetch_and_exchange())
+            .unwrap();
         assert_eq!(laptop.unsent(), 0);
-        assert!(laptop.store.plan_poll_candidates().unwrap().is_empty());
+        assert!(!laptop.store.has_active_plan(&laptop.repo).unwrap());
         super::exchange_unowned(&mini.store).unwrap();
         assert!(mini
             .store
@@ -1767,7 +1711,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(held.peer, current.state.peer);
-        assert!(held.failing_since.is_some());
+        assert!(held.failing_since().is_some());
         assert_eq!(held.error(), Some(format!("{error:#}").as_str()));
         assert_eq!(laptop.unsent(), 1);
 
@@ -1778,7 +1722,7 @@ mod tests {
             .plan_carrier(&laptop.repo, Carrier::Git)
             .unwrap()
             .unwrap();
-        assert_eq!((held.error(), held.failing_since), (None, None));
+        assert_eq!((held.error(), held.failing_since()), (None, None));
         assert_eq!(laptop.unsent(), 0);
         mini.exchange();
         assert_eq!(mini.title(&task).as_deref(), Some("made offline"));
@@ -1860,7 +1804,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
             // The remote itself worked.
-            assert_eq!((held.error(), held.failing_since), (None, None));
+            assert_eq!((held.error(), held.failing_since()), (None, None));
             held.not_taken
         };
         // The laptop's Wave, its Project and its Task, on the line and as
@@ -1971,23 +1915,17 @@ mod tests {
     }
 
     #[test]
-    fn minute_exchange_skips_repos_without_unfinished_tasks_or_active_waves() {
+    fn minute_exchange_skips_idle_repos_after_their_plan_is_sent() {
         let (_root, _origin, sender, idle) = machines();
         let task = sender.task("Remote task");
         sender.exchange();
         // Register idle's checkout with no unfinished Tasks and no non-retired Waves.
         crate::repository::location::ensure_repository(&idle.store, &idle.repo).unwrap();
-        let backoffs = super::Backoffs::default();
         let mut attempted = Vec::new();
-        super::exchange_unowned_at(
-            &idle.store,
-            std::time::SystemTime::now(),
-            &backoffs,
-            |turn| {
-                attempted.push(turn.repo.to_owned());
-                Ok(())
-            },
-        )
+        super::exchange_unowned_at(&idle.store, std::time::SystemTime::now(), |turn| {
+            attempted.push(turn.repo.to_owned());
+            Ok(())
+        })
         .unwrap();
         assert!(
             attempted.is_empty(),
@@ -1997,19 +1935,14 @@ mod tests {
 
         // Adding an unfinished Task makes the repo eligible.
         let local_task = idle.task("Active work");
-        super::exchange_unowned_at(
-            &idle.store,
-            std::time::SystemTime::now(),
-            &backoffs,
-            |turn| {
-                attempted.push(turn.repo.to_owned());
-                Ok(())
-            },
-        )
+        super::exchange_unowned_at(&idle.store, std::time::SystemTime::now(), |turn| {
+            attempted.push(turn.repo.to_owned());
+            Ok(())
+        })
         .unwrap();
         assert_eq!(attempted, std::slice::from_ref(&idle.repo));
 
-        // Completing the Task and retiring its Wave skips the repo again.
+        // After the completed Task and retired Wave are sent, it is quiet again.
         {
             let conn = idle.store.conn.lock().unwrap();
             conn.execute(
@@ -2019,11 +1952,11 @@ mod tests {
             .unwrap();
             conn.execute("UPDATE waves SET retired_at=1", []).unwrap();
         }
+        idle.send().unwrap();
         attempted.clear();
         super::exchange_unowned_at(
             &idle.store,
-            std::time::SystemTime::now(),
-            &backoffs,
+            std::time::SystemTime::now() + UNOWNED_POLL_INTERVAL,
             |turn| {
                 attempted.push(turn.repo.to_owned());
                 Ok(())
@@ -2090,9 +2023,8 @@ exec git upload-pack "$@"
                 .unwrap()
         };
         let now = SystemTime::now();
-        let backoffs = super::Backoffs::default();
         let tick = |now| {
-            super::exchange_unowned_at(&first.store, now, &backoffs, |turn| {
+            super::exchange_unowned_at(&first.store, now, |turn| {
                 // A missing deadline would leave the transport gate held.
                 assert!(turn.until.is_some());
                 turn.fetch_and_exchange()
@@ -2117,12 +2049,11 @@ exec git upload-pack "$@"
         use std::time::{Duration, SystemTime};
         let (_root, _origin, _sender, repo) = machines();
         repo.task("Work");
-        let backoffs = super::Backoffs::default();
         let t0 = SystemTime::now();
         let mut attempts = 0usize;
 
         // First failure sets 2-minute backoff.
-        super::exchange_unowned_at(&repo.store, t0, &backoffs, |turn| {
+        super::exchange_unowned_at(&repo.store, t0, |turn| {
             attempts += 1;
             turn.exchange_from(|| anyhow::bail!("offline"))
         })
@@ -2130,21 +2061,16 @@ exec git upload-pack "$@"
         assert_eq!(attempts, 1);
 
         // 119 s later: still backed off.
-        super::exchange_unowned_at(
-            &repo.store,
-            t0 + Duration::from_secs(119),
-            &backoffs,
-            |turn| {
-                attempts += 1;
-                turn.exchange_from(|| anyhow::bail!("offline"))
-            },
-        )
+        super::exchange_unowned_at(&repo.store, t0 + Duration::from_secs(119), |turn| {
+            attempts += 1;
+            turn.exchange_from(|| anyhow::bail!("offline"))
+        })
         .unwrap();
         assert_eq!(attempts, 1);
 
         // 120 s later: retries and fails -> 4-minute backoff.
         let t1 = t0 + Duration::from_secs(120);
-        super::exchange_unowned_at(&repo.store, t1, &backoffs, |turn| {
+        super::exchange_unowned_at(&repo.store, t1, |turn| {
             attempts += 1;
             turn.exchange_from(|| anyhow::bail!("offline"))
         })
@@ -2152,35 +2078,27 @@ exec git upload-pack "$@"
         assert_eq!(attempts, 2);
 
         // 239 s later: still backed off; 240 s later: retries.
-        super::exchange_unowned_at(
-            &repo.store,
-            t1 + Duration::from_secs(239),
-            &backoffs,
-            |turn| {
-                attempts += 1;
-                turn.exchange_from(|| anyhow::bail!("offline"))
-            },
-        )
+        super::exchange_unowned_at(&repo.store, t1 + Duration::from_secs(239), |turn| {
+            attempts += 1;
+            turn.exchange_from(|| anyhow::bail!("offline"))
+        })
         .unwrap();
         assert_eq!(attempts, 2);
 
         // Success clears the backoff.
         let t2 = t1 + Duration::from_secs(240);
-        super::exchange_unowned_at(&repo.store, t2, &backoffs, |turn| {
+        super::exchange_unowned_at(&repo.store, t2, |turn| {
             attempts += 1;
             turn.fetch_and_exchange()
         })
         .unwrap();
         assert_eq!(attempts, 3);
-        let destination = super::destination(
-            Path::new(&repo.repo),
-            loopflow_storage::sqlite::plan_carriers::CarrierScope::Full,
-        )
-        .unwrap()
-        .unwrap();
-        assert!(!backoffs
-            .incoming
-            .waiting(&repo.repo, &destination.state, t1, true));
+        let held = repo
+            .store
+            .plan_carrier(&repo.repo, Carrier::Git)
+            .unwrap()
+            .unwrap();
+        assert!(!super::incoming_is_backed_off(&held, super::unix_secs(t2)));
     }
 
     #[test]
@@ -2245,10 +2163,7 @@ done
                 .unwrap()
         };
         let poll = |now| {
-            super::exchange_unowned_at(&mini.store, now, &super::BACKOFFS, |turn| {
-                turn.fetch_and_exchange()
-            })
-            .unwrap()
+            super::exchange_unowned_at(&mini.store, now, |turn| turn.fetch_and_exchange()).unwrap()
         };
 
         let t0 = std::time::SystemTime::now();
@@ -2462,7 +2377,7 @@ done
     }
 
     #[tokio::test]
-    async fn an_offline_first_read_waits_60_seconds() {
+    async fn an_offline_first_read_uses_the_git_retry_schedule() {
         let (_root, origin, _laptop, mini) = machines();
         let away = origin.bare_path().with_extension("away");
         std::fs::rename(origin.bare_path(), &away).unwrap();
@@ -2490,15 +2405,16 @@ done
             .unwrap());
         assert_eq!(crate::observe::thread_spawns() - before, 2);
 
-        // 61 s later: retries (and fails while still offline, advancing the stamp).
-        assert!(first_read_at(&mini.store, &mini.repo, until, 1_061)
+        assert!(!first_read_at(&mini.store, &mini.repo, until, 1_119)
+            .await
+            .unwrap());
+        assert!(first_read_at(&mini.store, &mini.repo, until, 1_120)
             .await
             .is_err());
-        assert_eq!(mini.store.last_scope_attempt(&scope).unwrap(), Some(1_061));
+        assert_eq!(mini.store.last_scope_attempt(&scope).unwrap(), Some(1_120));
 
-        // Once the remote returns and another 60 s pass, the read succeeds and marks it.
         std::fs::rename(&away, origin.bare_path()).unwrap();
-        assert!(first_read_at(&mini.store, &mini.repo, until, 1_122)
+        assert!(first_read_at(&mini.store, &mini.repo, until, 1_360)
             .await
             .unwrap());
         assert!(mini
@@ -2507,7 +2423,7 @@ done
             .unwrap()
             .unwrap()
             .has_read());
-        assert!(!first_read_at(&mini.store, &mini.repo, until, 1_123)
+        assert!(!first_read_at(&mini.store, &mini.repo, until, 1_361)
             .await
             .unwrap());
     }

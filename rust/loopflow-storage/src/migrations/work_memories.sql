@@ -50,6 +50,10 @@ ALTER TABLE plan_carriers ADD COLUMN scope TEXT NOT NULL DEFAULT 'full'
 ALTER TABLE plan_carriers ADD COLUMN inbound_checked_at INTEGER;
 ALTER TABLE plan_carriers ADD COLUMN inbound_error TEXT;
 ALTER TABLE plan_carriers ADD COLUMN inbound_attempted_at INTEGER;
+ALTER TABLE plan_carriers ADD COLUMN inbound_failing_since INTEGER;
+ALTER TABLE plan_carriers ADD COLUMN inbound_failures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE plan_carriers ADD COLUMN publication_attempted_at INTEGER;
+ALTER TABLE plan_carriers ADD COLUMN publication_failures INTEGER NOT NULL DEFAULT 0;
 DELETE FROM plan_refs;
 UPDATE plan_carriers SET seen_seq=NULL, sent_seq=0, error=NULL, failing_since=NULL;
 
@@ -81,6 +85,10 @@ WHEN NEW.scope IS NOT OLD.scope OR NEW.repo IS NOT OLD.repo OR NEW.carrier IS NO
     NEW.failing_since IS NOT OLD.failing_since OR NEW.not_taken IS NOT OLD.not_taken OR
     NEW.not_taken_reason IS NOT OLD.not_taken_reason OR
     NEW.inbound_error IS NOT OLD.inbound_error OR
+    NEW.inbound_failures IS NOT OLD.inbound_failures OR
+    NEW.publication_failures IS NOT OLD.publication_failures OR
+    (NEW.inbound_failing_since IS NULL) IS NOT (OLD.inbound_failing_since IS NULL) OR
     (NEW.inbound_checked_at IS NULL) IS NOT (OLD.inbound_checked_at IS NULL) OR
-    (NEW.inbound_attempted_at IS NULL) IS NOT (OLD.inbound_attempted_at IS NULL)
+    (NEW.inbound_attempted_at IS NULL) IS NOT (OLD.inbound_attempted_at IS NULL) OR
+    (NEW.publication_attempted_at IS NULL) IS NOT (OLD.publication_attempted_at IS NULL)
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;

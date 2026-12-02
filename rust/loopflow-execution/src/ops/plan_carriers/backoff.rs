@@ -15,11 +15,9 @@ struct RepoBackoff {
     next_attempt: SystemTime,
 }
 
-impl RepoBackoff {
-    fn delay(failures: u32) -> Duration {
-        let shift = failures.saturating_sub(1).min(16);
-        BACKOFF_BASE.saturating_mul(1 << shift).min(BACKOFF_MAX)
-    }
+pub(in crate::ops) fn delay(failures: u32) -> Duration {
+    let shift = failures.saturating_sub(1).min(16);
+    BACKOFF_BASE.saturating_mul(1 << shift).min(BACKOFF_MAX)
 }
 
 #[derive(Default)]
@@ -68,7 +66,7 @@ impl Backoff {
             .get(repo)
             .filter(|state| state.destination == *destination)
             .map_or(1, |state| state.failures.saturating_add(1));
-        let wait = RepoBackoff::delay(failures);
+        let wait = delay(failures);
         retries.insert(
             repo.to_owned(),
             RepoBackoff {
@@ -86,13 +84,13 @@ impl Backoff {
 
 #[cfg(test)]
 mod tests {
-    use super::RepoBackoff;
+    use super::delay;
     use std::time::Duration;
 
     #[test]
     fn retry_delay_doubles_until_one_hour() {
-        assert_eq!(RepoBackoff::delay(1), Duration::from_secs(120));
-        assert_eq!(RepoBackoff::delay(2), Duration::from_secs(240));
-        assert_eq!(RepoBackoff::delay(10), Duration::from_secs(3600));
+        assert_eq!(delay(1), Duration::from_secs(120));
+        assert_eq!(delay(2), Duration::from_secs(240));
+        assert_eq!(delay(10), Duration::from_secs(3600));
     }
 }

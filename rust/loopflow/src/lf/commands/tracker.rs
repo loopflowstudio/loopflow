@@ -278,7 +278,7 @@ pub(crate) fn plan_carriers(
             unsent: Some(unsent.count),
             records,
             error,
-            failing_since: held.failing_since,
+            failing_since: held.failing_since(),
             not_taken: held.not_taken.as_ref().map(|not_taken| NotTaken {
                 count: not_taken.count,
                 reason: not_taken.reason.clone(),

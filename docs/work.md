@@ -860,11 +860,13 @@ Renaming the Wave keeps its memory attached.
   Check `lf memory list` for unsent records and carrier errors. An unsent count
   of zero means the carrier took all local changes for transport. A follower
   applies them on its own exchange. A new remote, including a new URL under
-  the same name, gets its own check and reports `checking` until it answers.
+  the same name, gets the plan on the next eligible background check and
+  reports `checking` until it answers.
   Removing a remote clears its notices from Memory and the context delivered to Sessions. After a failed Git exchange, the next
   save fetches and applies peer notes as well as pushing local changes.
   Memory and `lf memory sync` report publication failures. Incoming checks
-  continue while a rejected publication waits to retry. Memory and provider
+  continue while a rejected publication waits to retry. The CLI and server
+  share the Git retry schedule, including after a restart. Memory and provider
   hooks show when an incoming check failed, has yet to finish, or left records
   waiting to be applied. List, search and show include these notices in
   `incoming_notices` with `--json`, including an empty search or missing entry.

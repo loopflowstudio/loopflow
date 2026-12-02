@@ -160,15 +160,15 @@ where
         .map(|git| store.sqlite.current_carrier(repo, &git.state))
         .transpose()?
         .flatten();
-    let git = git.filter(|git| {
+    let now_ts = unix_secs(now);
+    let git = git.filter(|_| {
         !git_held
             .as_ref()
-            .is_some_and(|held| plan_git::incoming_is_backed_off(repo, git, held, now))
+            .is_some_and(|held| plan_git::incoming_is_backed_off(held, now_ts))
     });
     if hub.is_none() && git.is_none() {
         return Ok(None);
     }
-    let now_ts = unix_secs(now);
     let check = {
         let (sqlite, repo) = (store.sqlite.clone(), repo.to_owned());
         crate::journal::request::spawn_blocking(move || {
@@ -567,19 +567,17 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
             None => git.await,
         };
     }
-    let (store, active, hub) = {
+    let (store, hub) = {
         let repo = repo.to_owned();
-        let launching = reading.session().is_some();
         let polling = !matches!(reading, ReadPlan::First);
         crate::journal::request::spawn_blocking(move || {
             let store = crate::store::open_sqlite(&path)?;
-            let active = launching && store.has_active_plan(&repo)?;
             let hub = if polling {
                 resolved_scope(&repo).and_then(|scope| plan_hub::destination(&store, scope))
             } else {
                 Ok(None)
             };
-            Ok::<_, anyhow::Error>((store, active, hub))
+            Ok::<_, anyhow::Error>((store, hub))
         })
         .await??
     };
@@ -590,9 +588,9 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
         let git = async {
             let launch = check.map(|check| check.git.clone());
             let git = on_thread(&store, repo, move |sqlite, repo| {
-                let demand = launch.as_ref().map_or(plan_git::Poll::Incoming, |check| {
-                    plan_git::Poll::Session { check, active }
-                });
+                let demand = launch
+                    .as_ref()
+                    .map_or(plan_git::Poll::Incoming, plan_git::Poll::Session);
                 plan_git::poll(sqlite, repo, until, demand)
             });
             match check {
@@ -632,7 +630,7 @@ async fn read_plan(repo: &str, reading: ReadPlan) -> Result<()> {
     .map(drop)
 }
 
-fn unix_secs(time: SystemTime) -> i64 {
+pub(super) fn unix_secs(time: SystemTime) -> i64 {
     time.duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
@@ -658,7 +656,8 @@ pub(super) async fn first_read_at(
             let (store, repo) = (store.clone(), repo.to_owned());
             async move {
                 crate::journal::request::spawn_blocking(move || {
-                    plan_git::exchange_to(&store, &repo, &git, Some(until))
+                    let now = UNIX_EPOCH + Duration::from_secs(now.max(0) as u64);
+                    plan_git::exchange_background(&store, &repo, &git, until, now, false)
                 })
                 .await?
             }
@@ -712,12 +711,18 @@ where
         .map(|hub| store.current_carrier(repo, &hub.state))
         .transpose()?
         .flatten();
-    let (has_git, has_hub) = (git_destination.is_some(), hub_destination.is_some());
-
-    if (!has_git && !has_hub)
-        || git_row.as_ref().is_some_and(PlanCarrier::has_read)
+    if git_row.as_ref().is_some_and(PlanCarrier::has_read)
         || hub_row.as_ref().is_some_and(PlanCarrier::has_read)
     {
+        return Ok(false);
+    }
+    let git_destination = git_destination.filter(|_| {
+        !git_row
+            .as_ref()
+            .is_some_and(|row| plan_git::incoming_is_backed_off(row, now))
+    });
+    let (has_git, has_hub) = (git_destination.is_some(), hub_destination.is_some());
+    if !has_git && !has_hub {
         return Ok(false);
     }
 

@@ -169,7 +169,13 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
         .unwrap();
     loopflow_execution::ops::plan_git::exchange(&store, repo_key, None).unwrap();
     store
-        .settle_incoming_check(repo_key, Carrier::Git, Some("could not read peer ref"), 1)
+        .settle_incoming_check(
+            repo_key,
+            Carrier::Git,
+            Some("could not read peer ref"),
+            1,
+            0,
+        )
         .unwrap();
     let connection = rusqlite::Connection::open(&db_path).unwrap();
     connection.execute(
@@ -179,7 +185,7 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
     ).unwrap();
     // Publishing can succeed even when Git could not read a peer's ref.
     store
-        .record_publication(repo_key, Carrier::Git, None)
+        .record_publication(repo_key, Carrier::Git, None, 0)
         .unwrap();
     let local = hook(&repo_path, home.path(), "compact");
     assert!(
@@ -216,7 +222,7 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
     }
 
     store
-        .settle_incoming_check(repo_key, Carrier::Git, None, 2)
+        .settle_incoming_check(repo_key, Carrier::Git, None, 2, 0)
         .unwrap();
     let partial = hook(&repo_path, home.path(), "start");
     assert!(
@@ -233,7 +239,7 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
         .select_carrier(repo_key, Carrier::Hub, hub.as_str())
         .unwrap();
     store
-        .settle_incoming_check(repo_key, Carrier::Hub, Some("hub unavailable"), 3)
+        .settle_incoming_check(repo_key, Carrier::Hub, Some("hub unavailable"), 3, 0)
         .unwrap();
     let hub_offline = hook(&repo_path, home.path(), "compact");
     assert!(
@@ -241,10 +247,10 @@ fn hook_reports_memory_gaps_and_keeps_repository_context() {
         "{hub_offline}"
     );
     store
-        .settle_incoming_check(repo_key, Carrier::Hub, None, 4)
+        .settle_incoming_check(repo_key, Carrier::Hub, None, 4, 0)
         .unwrap();
     store
-        .record_publication(repo_key, Carrier::Hub, Some("hub send failed"))
+        .record_publication(repo_key, Carrier::Hub, Some("hub send failed"), 0)
         .unwrap();
     store
         .record_not_taken(

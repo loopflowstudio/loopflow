@@ -5163,6 +5163,7 @@ mod tests {
                     Carrier::Git,
                     Some("remote unavailable"),
                     attempted * 1_000,
+                    attempted,
                 )
                 .unwrap();
 

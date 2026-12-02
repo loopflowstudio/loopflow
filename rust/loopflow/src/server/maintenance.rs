@@ -167,7 +167,76 @@ mod tests {
             .notes
             .expect("maintenance sent the note on its first tick with a remote");
         assert!(received.retired_at.is_some());
-        assert!(sender.plan_poll_candidates().unwrap().is_empty());
+        assert!(!sender.has_active_plan(repo).unwrap());
+    }
+
+    #[test]
+    fn the_git_clock_sends_retired_memory_to_a_replacement_remote() {
+        use loopflow_execution::{ops::plan_git, store::opening::open_ephemeral};
+        use loopflow_model::durable::MemoryOwner;
+        use loopflow_storage::sqlite::plan_carriers::{Carrier, CurrentPlan};
+        use loopflow_storage::work::edit::MemoryText;
+        use std::process::Command;
+
+        let lab = tempfile::tempdir().unwrap();
+        let path = lab.path().join("loopflow.db");
+        let sender = open_ephemeral(&path).unwrap();
+        let origin = loopflow_test_support::TestRepo::new();
+        let directory = origin.path().canonicalize().unwrap();
+        let repo = directory.to_str().unwrap();
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .current_dir(&directory)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        };
+        loopflow_execution::repository::location::ensure_repository(&sender, repo).unwrap();
+        let id = sender
+            .add_memory(
+                repo,
+                &MemoryOwner::Repository,
+                MemoryText {
+                    title: None,
+                    body: "Retired on the old origin.".into(),
+                },
+                "test",
+            )
+            .unwrap();
+        sender.retire_memory(repo, id.as_str()).unwrap();
+        plan_git::exchange(&sender, repo, None).unwrap();
+
+        let attempted = || {
+            sender
+                .plan_carrier(repo, Carrier::Git)
+                .unwrap()
+                .unwrap()
+                .inbound_attempted_at
+        };
+        super::exchange_plan(&path).unwrap();
+        assert_eq!(attempted(), None, "a caught-up idle origin stays quiet");
+
+        let replacement = loopflow_test_support::TestRepo::new();
+        git(&[
+            "remote",
+            "set-url",
+            "origin",
+            replacement.bare_path().to_str().unwrap(),
+        ]);
+        super::exchange_plan(&path).unwrap();
+        assert!(attempted().is_some());
+
+        let follower = open_ephemeral(&lab.path().join("follower.db")).unwrap();
+        let clone = replacement.path().canonicalize().unwrap();
+        let clone = clone.to_str().unwrap();
+        plan_git::exchange(&follower, clone, None).unwrap();
+        let received = follower
+            .show_memory(clone, id.as_str(), &CurrentPlan::default())
+            .unwrap()
+            .notes
+            .expect("the replacement received the entire plan on the next tick");
+        assert!(received.retired_at.is_some());
     }
 
     #[test]

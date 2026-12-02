@@ -13,11 +13,10 @@ Wave, Project, or Task across Machines.
 ```
 
 Waves use UUIDs. Repositories, Projects, and Tasks use `repo_`, `proj_`, and
-`task_` IDs. `WorkId` is the bare spelling of a reference; nothing stores or
-sends it yet. The Machine resolves
-old repository locators to the selected repository ID. Task memory
-follows parent Tasks, the Project, its Wave, parent Waves, and the repository.
-Memory on a retired Wave follows its nearest surviving ancestor.
+`task_` IDs. The Machine resolves old repository locators to the selected
+repository ID. Task memory follows parent Tasks, the Project, its Wave, parent
+Waves, and the repository. Memory on a retired Wave follows its nearest
+surviving ancestor.
 
 ## Plan records
 
@@ -25,19 +24,23 @@ The hub protocol types are declared in
 [`loopflow-model::plan`](../../rust/loopflow-model/src/plan.rs). Each operation
 carries a `protocol_version` in both directions. Different versions require an
 upgrade on the older Machine. The request names the repository in its payload
-and uses a null `sender`.
+and uses a null `sender` in the server envelope.
 
 | Operation | Request | Response |
 | --- | --- | --- |
-| `plan.apply` | Repository ID and a page of records | Records the hub could not take, each with a kind, ID, and reason |
+| `plan.apply` | Repository ID, `sender_machine`, `sender_seq`, and a page of records | Records the hub could not take, each with a kind, ID, and reason |
 | `plan.changes` | Repository ID and the last applied hub sequence, or null | A page of whole records, the last sequence covered, and whether another page follows |
 
 Each record has a `kind`, an `id`, and typed `fields`. Field names and values
 are shared with local writes and tracker ingestion. Comments and memory each
 have their own record kind. A memory note's owner field carries a Work reference.
 
-The hub assigns plan order as it takes writes. A Machine server exchanges
-its local changes and reads from its saved sequence. When Linear or Asana
+The spoke saves each page and its increasing sender sequence before sending,
+and waits for the answer before sending another page for that repository. The
+hub assigns plan order to new writes and saves the last sender sequence and
+its refusals in the same transaction. A replay at that sequence gets the saved
+refusals. Any page at or below that sequence leaves the plan untouched. The
+spoke reads hub changes from a separate hub-assigned cursor. When Linear or Asana
 owns the repository's Tasks and Projects, the hub carries Waves and memory.
 Claims keep their first-wins ordering by the writing Machine's clock and the
 claim the writer had seen. A synchronized claim comment carries that ordering.

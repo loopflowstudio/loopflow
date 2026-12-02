@@ -87,15 +87,19 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
     if !held.bootstrapped {
         pull(held.seen_seq);
     }
-    let (records, _) = local
-        .pending_plan_records(local_repo, None, usize::MAX, CarrierScope::Full)
-        .unwrap();
-    let mut skipped = hub
-        .apply_plan_records(hub_repo, &records, None, &Default::default())
-        .unwrap();
-    local
-        .acknowledge_plan_records(local_repo, &records, &skipped)
-        .unwrap();
+    let mut skipped = Vec::new();
+    let repository = local.repository_id(local_repo).unwrap().unwrap();
+    if let Some((request, _)) = local
+        .stage_plan_upload(local_repo, &repository, &held, None, usize::MAX)
+        .unwrap()
+    {
+        skipped = hub
+            .receive_plan_upload(hub_repo, &request, &Default::default(), CarrierScope::Full)
+            .unwrap();
+        local
+            .acknowledge_plan_upload(local_repo, &request, &skipped)
+            .unwrap();
+    }
     let seen = local.plan_carrier(local_repo).unwrap().unwrap().seen_seq;
     skipped.extend(pull(seen));
     local

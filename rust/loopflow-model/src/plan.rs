@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::durable::{DurableDataError, RepositoryId, WorkRef};
+use crate::durable::{DurableDataError, MachineId, RepositoryId, WorkRef};
 
 pub const PLAN_PROTOCOL_VERSION: u32 = 1;
 
@@ -13,6 +13,9 @@ pub const PLAN_PROTOCOL_VERSION: u32 = 1;
 pub struct PlanApplyRequest {
     pub protocol_version: u32,
     pub repository: RepositoryId,
+    pub sender_machine: MachineId,
+    /// The sender's sequence for this page. A retry keeps the same sequence and records.
+    pub sender_seq: i64,
     pub records: Vec<PlanRecord>,
 }
 

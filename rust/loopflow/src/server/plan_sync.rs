@@ -247,6 +247,7 @@ impl Retry {
 
 /// A transport for the plan protocol. The exchange owns the local cursor and outbox.
 trait PlanCarrierClient {
+    fn connect(&mut self) -> Result<()>;
     fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse>;
     fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse>;
 }
@@ -290,6 +291,10 @@ impl<'a> SshPlanCarrier<'a> {
 }
 
 impl PlanCarrierClient for SshPlanCarrier<'_> {
+    fn connect(&mut self) -> Result<()> {
+        self.open().map(drop)
+    }
+
     fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse> {
         self.request(
             ServerOperation::PlanApply(request),
@@ -365,6 +370,8 @@ fn exchange(
     };
     let held = store.select_scoped_carrier(repo, hub.id.as_str(), plan_hub::scope(repo))?;
     let result = (|| {
+        // Leave local edits coalescible while the hub is unreachable.
+        client.connect()?;
         if !held.bootstrapped {
             // Establish the hub’s copy before offering any local records.
             pull(store, client, repo, &repository, &held)?;
@@ -438,23 +445,18 @@ fn send(
 ) -> Result<Vec<NotTakenRecord>> {
     let mut cursor = None;
     let mut skipped = Vec::new();
-    loop {
-        let (records, next) =
-            store.pending_plan_records(repo, cursor.as_ref(), BUDGET, held.scope)?;
-        if !records.is_empty() {
-            let applied = client.apply(PlanApplyRequest {
-                protocol_version: PLAN_PROTOCOL_VERSION,
-                repository: repository.clone(),
-                records: records.clone(),
-            })?;
-            store.acknowledge_plan_records(repo, &records, &applied.not_taken)?;
-            skipped.extend(applied.not_taken);
-        }
+    while let Some((request, next)) =
+        store.stage_plan_upload(repo, repository, held, cursor.as_ref(), BUDGET)?
+    {
+        let applied = client.apply(request.clone())?;
+        store.acknowledge_plan_upload(repo, &request, &applied.not_taken)?;
+        skipped.extend(applied.not_taken);
         cursor = next;
         if cursor.is_none() {
-            return Ok(skipped);
+            break;
         }
     }
+    Ok(skipped)
 }
 
 /// `plan.apply`: take in another Machine's records here.
@@ -464,10 +466,9 @@ pub(super) fn apply_here(
 ) -> Result<PlanApplyResponse> {
     require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
     let repo = checkout(store, &request.repository)?;
-    let not_taken = store.apply_scoped_plan_records(
+    let not_taken = store.receive_plan_upload(
         &repo,
-        &request.records,
-        None,
+        request,
         &store::ownership::machine_names(store)?,
         plan_hub::scope(&repo),
     )?;
@@ -511,7 +512,7 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
 mod tests {
     use super::{apply_here, changes_here, exchange, require_version, PlanCarrierClient};
     use anyhow::Result;
-    use loopflow_model::durable::RepositoryId;
+    use loopflow_model::durable::{MachineId, RepositoryId};
     use loopflow_model::plan::{
         PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
         PLAN_PROTOCOL_VERSION,
@@ -522,6 +523,10 @@ mod tests {
     struct TestHub<'a>(&'a SqliteStore);
 
     impl PlanCarrierClient for TestHub<'_> {
+        fn connect(&mut self) -> Result<()> {
+            Ok(())
+        }
+
         fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse> {
             apply_here(self.0, &request)
         }
@@ -585,6 +590,8 @@ mod tests {
                 &PlanApplyRequest {
                     protocol_version: client,
                     repository: repository.clone(),
+                    sender_machine: MachineId::new(),
+                    sender_seq: 1,
                     records: vec![],
                 },
             )

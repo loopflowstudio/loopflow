@@ -706,6 +706,14 @@ mod tests {
                 "SELECT seq,owner_table,owner_id FROM plan_changes WHERE repo='r' AND seq>0 ORDER BY seq",
                 "plan_changes_repo",
             ),
+            (
+                "SELECT seq,page FROM plan_outgoing WHERE repository_id='r' AND hub_id='h' AND page IS NOT NULL",
+                "PRIMARY KEY",
+            ),
+            (
+                "SELECT seq,not_taken FROM plan_received WHERE repository_id='r' AND sender_machine='m' AND seq>=1",
+                "PRIMARY KEY",
+            ),
         ] {
             let plan: Vec<String> = conn
                 .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))

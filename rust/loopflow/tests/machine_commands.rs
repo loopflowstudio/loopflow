@@ -2061,6 +2061,11 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert_eq!(title(&plan.remote).as_deref(), Some("two"));
+    assert_eq!(
+        memory_text(&plan.remote, &plan.remote_path),
+        "Sum after rounding"
+    );
+    mini(&["memory", "edit", memory, "Mini edits before the retry"]);
     let written = plan
         .remote
         .plan_records_since(remote_path, 0, usize::MAX)
@@ -2103,11 +2108,11 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     assert_eq!(ok(&["repo", "tracker"]).trim(), "Hub mini.");
     assert_eq!(
         memory_text(&plan.remote, &plan.remote_path),
-        "Sum after rounding"
+        "Mini edits before the retry"
     );
     assert_eq!(
         memory_text(&plan.local, &plan.local_path),
-        "Sum after rounding"
+        "Mini edits before the retry"
     );
     let offline_id = loopflow_model::durable::TaskId::parse(offline_task).unwrap();
     assert_eq!(

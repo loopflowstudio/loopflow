@@ -444,8 +444,8 @@ exchange. If a hub is configured and the local server is stopped, check
 shared fields:
 
 - When two Machines edit the same field or memory note offline, both converge
-  to the hub's arrival order. If the hub saves a field but the reply is lost,
-  a retry can put the same value back on top of an intervening edit.
+  to the hub's arrival order. If the hub saves an edit and its reply is lost,
+  the retry leaves any intervening edits in place.
 - When two Machines edit different fields of the same record offline (for
   example, the title on your laptop and the description on the hub), both edits
   survive.

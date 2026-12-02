@@ -83,6 +83,25 @@ BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; EN
 CREATE TRIGGER store_revision_plan_unsent_delete AFTER DELETE ON plan_unsent
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 
+-- Keep a spoke's sequence across hub changes and one immutable page across
+-- retries. Clearing the page after an answer keeps its sequence reserved.
+CREATE TABLE plan_outgoing (
+    repository_id TEXT PRIMARY KEY,
+    hub_id TEXT NOT NULL,
+    seq INTEGER NOT NULL CHECK(seq>0),
+    page TEXT
+) WITHOUT ROWID;
+
+-- The hub remembers just the latest receipt per sender and repository. Its
+-- refusals let a spoke acknowledge exactly the same fields after a lost reply.
+CREATE TABLE plan_received (
+    repository_id TEXT NOT NULL,
+    sender_machine TEXT NOT NULL,
+    seq INTEGER NOT NULL CHECK(seq>0),
+    not_taken TEXT NOT NULL,
+    PRIMARY KEY(repository_id,sender_machine)
+) WITHOUT ROWID;
+
 -- leaving: plan_refs LOO-1187
 -- leaving: plan_stamps LOO-1187
 -- The carrier='git' rows leave with plan_refs at contract.

@@ -1,8 +1,8 @@
 # LOO-1187: One Work identity on the wire and one plan carrier, through your own hub Machine
 
-Lock the boundary later multi-Machine and hosted-hub work builds on: one wire identity (`WorkRef`, with `WorkId` as its bare spelling) for any piece of Work, one versioned hub carrier interface (`plan.apply` / `plan.changes`) owned exclusively by the Machine server, and a wire-types reference covering the three planes (plan records, run receipts, live execution).
+Lock the boundary later multi-Machine and hosted-hub work builds on: one wire identity (`WorkRef`) for any piece of Work, one versioned hub carrier interface (`plan.apply` / `plan.changes`) owned exclusively by the Machine server, and a wire-types reference covering the three planes (plan records, run receipts, live execution).
 
-Base: LOO-1145 (#2069) has merged into this branch. The pre-implementation concept review's findings 1–6 are taken below. The post-Pass-2 review (`scratch/concept-review.html`, against `4a0f63c2a2`) is folded in: findings 1–3 are taken into Pass 3, its questions 2 and 3 take the recommended option, question 1 keeps the brief's fence (choice 3).
+Base: LOO-1145 (#2069) has merged into this branch. The concept review informed the implementation. Ship review settled Work identity and replay below.
 
 ## User-visible outcome
 
@@ -48,7 +48,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 - **Local work:** Each Machine's local SQLite store (`waves`, `projects`, `tasks`, `task_comments`, `work_memories`). Storage keeps its existing tables in this Task.
 - **Shared plan order:** The hub's monotonic `plan_changes.seq` per repository. The hub is the single sequencer; spokes never compare timestamps or merge records from peers.
 - **Unsent local fields (spoke):** New `plan_unsent(repo, owner_table, owner_id, field)` table, the set of fields changed locally and not yet taken by the hub. No value column: the page is built from the row as it stands; the hub's seq orders it. Written only on local saves (`WriteOrigin::Local`), never on hub imports. A field is cleared when the hub answers only if the row still holds the value sent; edited again mid-flight, it stays.
-- **No hub idempotency table.** A retried page after a dropped reply writes the same values again; a write that changes nothing bumps nothing. Comments and created records are keyed by id, so repeats are harmless. (Review finding 1; the one interleaving this gives up is under Deferred findings.)
+- **Upload replay:** The spoke saves one in-flight page with an increasing sender sequence per repository. The hub saves the latest sequence and its refusals per repository and sender, atomically with the page. Duplicate pages cannot change the plan.
 - **Wire types:** `loopflow-model` (`rust/loopflow-model/src/durable.rs` and `rust/loopflow-model/src/plan.rs`), with zero dependency on `loopflow-storage` and no SQLite table names on the wire. `WorkValue` (with `ProjectStatus`, `Disposition`, `CommentContent`) moves into `loopflow-model` and is the one field type: local writes, tracker events and the wire all use it. The wire record is today's `StampedRecord` without stamps: `{kind, id, fields: [WorkValue]}`.
 - **Ancestry:** One public walker, `loopflow_storage::work::ancestry::WorkAncestry`, operating on `WorkRef` (`Task -> parent Task -> Project -> Wave -> parent Wave -> Repository`, resolving retired Waves to their nearest surviving ancestor and repository locators to the checkout's selected `RepositoryId`).
 
@@ -56,8 +56,8 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 
 1. **Delete Git plan refs (`plan_git.rs`, `plan_refs`, `plan_stamps`).** *Passed over:* keeping them where no hub is named. *Why:* keeping them keeps peer-to-peer LWW stamp merging beside hub ordering, contradicting "the hub orders writes; Machines never merge each other's records"; the brief recommends deleting. **Surface at ship-review:** this removes merged, unreleased behavior (#1983 brought both Git plan refs and the hub on Nov 20; v0.16.0, Nov 15, has neither, checked with `git merge-base --is-ancestor`): two people sharing a plan through the Git remote alone, with no tracker or hub, stop seeing each other's Waves and Tasks until they share an SSH hub or the hosted hub (LOO-1188) exists. Not cheaply undone once the code is gone.
 2. **`WorkRef` gains `Repository(RepositoryId)` and keeps `Project`.** Memory ownership, work status and ancestry share one enum; Swift's `WorkReference` gains one case. *Passed over:* the earlier plan's `repository|wave|task` kinds, which dropped Project while ancestry walks through one.
-3. **`WorkId` ships, thin.** The brief names `WorkId` and `WorkRef`; the review recommends shipping only `WorkRef` until LOO-1199 gives a bare id a job (question 2), because "no prefix means Wave" is a fragile parsing rule. The fence is kept: `WorkId` is a `#[serde(transparent)]` newtype produced by `WorkRef::work_id()`, and `WorkRef::try_from(WorkId)` parses strictly (prefixes `repo_`/`proj_`/`task_`, else a valid UUID is a Wave, else error). Nothing stores or sends a bare `WorkId` in this Task. The post-Pass-2 review asks again (question 1, recommends removing it: a parser and a test, no caller, and "no prefix means a Wave" breaks when a fifth kind arrives). Kept because the brief's Done when names `WorkId`. **Surface at ship-review** as the open question: drop `WorkId` until LOO-1199, or keep it. The finished-branch review asks a third time (question 1, recommends a: remove it, its parser, its test and the wire sentence); the fence stays until a person revisits the brief's Done when.
-4. **One field type and one unsent set, no hub table** (review finding 1). *Passed over:* a new 34-variant `PlanField` beside `WorkValue`, `value_json` copies, and `hub_applied_changes`. *Why:* duplicated enum and a hub table growing with every record every Machine sent, to guard one unlikely interleaving; the wire shape is the same either way.
+3. **Tagged `WorkRef` is the Work identity.** A bare identifier waits for LOO-1199.
+4. **One field type and one unsent set.** The spoke freezes a page across retries. The hub stores one high-water mark and the latest refusals per repository and sender.
 5. **First exchange after naming a hub: hub's copy stands** (review finding 3, question 4 a). The joining Machine reads first, keeps the hub's copy of every record both hold, and sends only records the hub lacks; from then on only what it changes. *Passed over:* one last merge by old stamps, which keeps the deleted code alive for one use; or the joining Machine's copy on top, which puts stale fields over newer ones.
 6. **Repository pairing stays a hand bind** (review finding 4, question 3 a): `lf config repo --bind <id>` becomes a documented hub setup step in `docs/work.md`, and `lf repo tracker` shows the hub's no-checkout error on the hub line. *Passed over:* the hub matching clones by `origin` URL (needs a remote-spelling rule and a wire field). Hand bind is reversible; matching can come later.
 7. **Explicit `protocol_version: u32` (`PLAN_PROTOCOL_VERSION = 1`) on `plan.apply` and `plan.changes`**, exact match, error names the side to upgrade. Independent of `lf server connect`'s handshake so a hosted hub speaks the same interface. Server `REVISION` bumps (11 -> 12) separately, for the memory DTO change Desktop decodes.
@@ -68,7 +68,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 
 ## Affected surfaces and consumers
 
-- **`loopflow-model`** (`rust/loopflow-model/src/durable.rs`, new `plan.rs`): `WorkId`, `WorkRef::Repository(RepositoryId)`, removal of `MemoryOwner`, `WorkValue` with `ProjectStatus` / `Disposition` / `CommentContent` moved from `loopflow-storage`, `PLAN_PROTOCOL_VERSION`, `PlanApplyRequest` / `PlanApplyResponse`, `PlanChangesRequest` / `PlanChangesResponse`, `PlanRecord` (`{kind, id, fields: [WorkValue]}`), `PlanRecordKind`, `NotTakenRecord`.
+- **`loopflow-model`** (`rust/loopflow-model/src/durable.rs`, new `plan.rs`): `WorkRef::Repository(RepositoryId)`, removal of `MemoryOwner`, `WorkValue` with `ProjectStatus` / `Disposition` / `CommentContent` moved from `loopflow-storage`, `PLAN_PROTOCOL_VERSION`, `PlanApplyRequest` / `PlanApplyResponse`, `PlanChangesRequest` / `PlanChangesResponse`, `PlanRecord` (`{kind, id, fields: [WorkValue]}`), `PlanRecordKind`, `NotTakenRecord`.
 - **`loopflow-storage`** (`work/ancestry.rs`, `work/edit.rs`, `sqlite/planning_write.rs`, `sqlite/plan_carriers.rs`, `sqlite/work_memories.rs`, `sqlite/task_ownership.rs`, `sqlite/task_comments.rs`, `sqlite/repositories.rs`, `sqlite/revisions.rs`, `query_plans.rs`, `SCHEMA.md`, new migration): public `WorkAncestry` on `WorkRef`, `plan_unsent` table, hub-ordered apply/import, first-exchange rule, `-- leaving:` marks for `plan_stamps` and `plan_refs`.
 - **`loopflow-execution`** (`ops/plan_hub.rs`, `ops/plan_carriers.rs`, `ops/planning_sync.rs`, `ops/memory.rs`, `ops/task.rs`, `ops/task_ownership.rs`, `ops/wave_lifecycle.rs`, `ops/tracker_events.rs`, `ops/session_move.rs`, `machine/wire.rs`, `machine/task.rs`, `prompt/mod.rs`): `PlanCarrierClient` trait + `SshPlanCarrier`, `ServerOperation::PlanSync`, removal of all direct hub/carrier network calls from CLI/hook/Graph paths, deletion of `ops/plan_git.rs`.
 - **`loopflow` CLI & server** (`server/plan_sync.rs`, `server/service.rs`, `server/maintenance.rs`, `server/subscriptions.rs`, `server/schema.rs`, `lf/commands/memory.rs`, `lf/commands/tracker.rs`, `lf/commands/machine.rs`, `lf/commands/waves.rs`, `lf/commands/write.rs`): server-owned plan-sync worker watching `StoreChanges` + periodic pull + `plan.sync` dispatch; CLI `lf task sync` calling the local server's `plan.sync` (`lf memory sync` removed); `lf machine hub` waking the local server best-effort.
@@ -86,7 +86,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 | Plan protocol version mismatch | Hub rejects with `ErrorCode::Incompatible` (and client validates response version too): `hub speaks plan protocol vH, client speaks vC; upgrade the hub` (if `C > H`) or `upgrade this Machine` (if `C < H`). No partial writes. |
 | Wave name collision (`not_taken`) | Hub applies all non-conflicting records in the batch, skips the colliding Wave (and dependent Project/Tasks), and returns `not_taken` with an actionable rename hint. Their fields stay in `plan_unsent`; `lf repo tracker` shows `not_taken`. `lf wave create` no longer reads the hub first, so a name taken elsewhere in the last ~15 s collides the same way an offline create does today. |
 | Local server not running during `lf task sync` (when hub is set) | Command fails with `only the Machine server syncs with a hub: Loopflow server unavailable; check lf server status …: Connection refused`. Ordinary local writes/reads never require the server to be running. |
-| Dropped `plan.apply` reply after hub commit | Fields stay in `plan_unsent`; the retry writes the same values again (no-op writes bump nothing) and every Machine ends on the hub's order. |
+| Dropped `plan.apply` reply after hub commit | The spoke retries the staged page at its original sender sequence. The hub returns the saved refusals and leaves intervening edits in place. |
 | Unregistered repo / missing store on `lf memory list` | Returns empty list (`selected: null`, `entries: []`) without creating a store or provisioning a `RepositoryId`; explicit `--wave`/`--task` errors with `No Work is registered in this checkout`. |
 | Unknown `WorkValue` field or malformed record | Rejected as `InvalidData` (no silent field dropping across incompatible versions; exact protocol version governs schema). Record targeting another repository is rejected by `owner_belongs_elsewhere`. |
 
@@ -101,7 +101,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 
 ## Security and privacy
 
-- **Data boundary:** Only plan records (Work metadata, work memory, comments/ownership markers, tracker link fields) travel on the plan plane. Sessions, transcripts, prompts, checkout paths, and credentials never travel. Plan requests carry a repository ID and no sender profile.
+- **Data boundary:** The plan plane carries Work metadata, memory, comments, ownership markers, and tracker links. Plan uploads identify the repository and sending Machine and carry the sender sequence. Sessions, transcripts, prompts, checkout paths, credentials, and launch profiles stay local.
 - **Process boundary:** No agent process, hook, or CLI command opens SSH to the hub; only the Machine server process does.
 - **Repository isolation:** `plan.apply` and `plan.changes` resolve `repository` via `repository_plans` and reject any record whose existing owner belongs to a different repository (`owner_belongs_elsewhere`).
 - **Transport auth:** Uses existing SSH route authentication and `EXPECTED_MACHINE_ID_ENV` verification (`lf machine add`). No new listening ports, credentials, or hosted endpoints.
@@ -123,7 +123,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 - `rust/loopflow-execution/src/ops/plan_git.rs` (entire Git-ref plan carrier and its tests).
 
 **Removed types, functions, and paths:**
-- `loopflow_model::durable::MemoryOwner` (replaced by `WorkRef` / `WorkId`).
+- `loopflow_model::durable::MemoryOwner` (replaced by `WorkRef`).
 - `loopflow_storage::work::edit::{StampedRecord, StampedValue}` (replaced by `loopflow_model::plan::PlanRecord`; `WorkValue` moves to `loopflow-model`).
 - `lf memory sync` (#2069, unreleased).
 - `loopflow_storage::sqlite::plan_carriers::{Carrier::Git, plan_ref_tips, record_plan_ref, plan_read}`.
@@ -175,16 +175,22 @@ and cycle validation on imports. At 10,000 rows the ancestry check used the
 Wave primary key and averaged 0.014 ms. Focused Rust, website, and architecture
 checks passed. The full Rust, Desktop, and iOS matrices stay with CI.
 
-Review the rollout in `release/unreleased/DECISIONS.md` and the remaining
-choices below, including the thin `WorkId` and deletion of Git plan refs.
+The rollout from Git refs is in `release/unreleased/DECISIONS.md`.
+
+### Ship-review changes complete
+
+The two-Machine test dropped the reply after the hub committed the laptop's
+memory edit, saved a second edit on the hub, and observed the second edit on
+both Machines after retry. Storage checks also covered an older sequence and
+a replay with refused records. Both sequence lookups used their primary keys
+and averaged about 2 µs with 10,000 rows in each table.
 
 ## Review targets
 
-All five Pass 3/4 targets met at `4166a88fee` (finished-branch review, `scratch/concept-review.html`, read from code and tests, nothing run). The realign after it fixed its two in-branch findings in docs: `docs/dev/wire.md` now says nothing stores or sends `WorkId` yet (finding 2's fallback while the brief's fence holds), and `docs/work.md` says "hub line" / "hub status" with `docs/dev/planning.md` noting the hub is the only carrier and not the process carrying a Task (finding 3). No target remains for another pass; ship-review decides choices 1 and 3 and the pairing Task below.
+All five Pass 3/4 targets met at `4166a88fee` (finished-branch review, `scratch/concept-review.html`). Ship review selected the tagged Work reference and replay-safe uploads. The other choices stand.
 
 ## Deferred findings
 
-- **Retry after a dropped reply can re-apply an older value** (concept review, finding 1 counterexample). Hub commits a page, the reply is lost, another Machine edits the same field, the retry puts the first value back on top. Every Machine still converges on hub order. Needs a dropped reply plus a same-field edit inside one retry window; one person with two Machines is unlikely to meet it. Fix would be per-sender idempotency on the hub (the dropped `hub_applied_changes`).
 - **The Machine server pairs a repository with the hub** (finished-branch review finding 1 and question 2, recommended "file a Task"). Today the person clones on mini, runs `lf config repo`, and binds the laptop by hand (`docs/work.md:380-395`); deleting Git refs made this a step. A Task moved to the hub (`ops/session_move.rs:446`) and a rental (`lf/commands/rental.rs:945`) already clone and bind on their own. Would take: the worker recognizing the hub's no-checkout refusal (`server/plan_sync.rs:517`), reusing that preparation (clone if absent, bind to the laptop's id, never rebind a checkout that has an id), the hub line showing a failed clone, and three lines out of `docs/work.md`. No wire change. Replaces matching clones by `origin` URL, passed over for needing a wire field and a spelling rule.
 - **`plan.sync` with a null directory means "reread the hub setting"** (note H). Dropping it deletes `plan_hub::wake`, the reload flag and a nullable field, at up to 15 s before the first exchange after `lf machine hub`. Local socket only.
 - **Hub standing is per repository** (note I): a hub outage shows once per repository under `lf repo tracker`; Desktop's tracker-connected line hides it. A Machine-wide answer from `lf machine hub` belongs with the pairing Task or LOO-1206.
@@ -200,4 +206,4 @@ All five Pass 3/4 targets met at `4166a88fee` (finished-branch review, `scratch/
 
 ## Done when
 
-On a laptop and a second Machine named as hub, a Wave, a Task, and a memory note made on one appear on the other through the hub alone, with the Git-ref exchange deleted and never running; two edits to the same note made on both Machines end in the hub's order on both (independent of wall clocks); stopping the hub leaves local work and launches unaffected, with unsent records draining automatically once the hub returns; a plan protocol version mismatch fails with an error naming which side to upgrade; `MemoryOwner` is gone in favor of `WorkId` / `WorkRef` and one public `WorkAncestry` walker; and `docs/dev/wire.md` specifies all three wire planes.
+On a laptop and a second Machine named as hub, a Wave, a Task, and a memory note made on one appear on the other through the hub alone, with the Git-ref exchange deleted and never running; two edits to the same note made on both Machines end in the hub's order on both (independent of wall clocks); stopping the hub leaves local work and launches unaffected, with unsent records draining automatically once the hub returns; a plan protocol version mismatch fails with an error naming which side to upgrade; after a lost reply and an intervening edit, replay leaves the newer edit on both Machines; `MemoryOwner` is gone in favor of the tagged `WorkRef` and one public `WorkAncestry` walker; and `docs/dev/wire.md` specifies all three wire planes.

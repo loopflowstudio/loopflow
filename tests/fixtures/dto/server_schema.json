@@ -10389,12 +10389,22 @@
             },
             "repository": {
               "type": "string"
+            },
+            "sender_machine": {
+              "type": "string"
+            },
+            "sender_seq": {
+              "description": "The sender's sequence for this page. A retry keeps the same sequence and records.",
+              "format": "int64",
+              "type": "integer"
             }
           },
           "required": [
             "kind",
             "protocol_version",
             "repository",
+            "sender_machine",
+            "sender_seq",
             "records"
           ],
           "type": "object",

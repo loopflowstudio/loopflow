@@ -1,0 +1,8 @@
+at: ddd65b5ba66e6e1521ba95aa435de10a4e6ed512
+first:
+  - path: docs/work.md
+    why: How Waves read and save notes in the store
+  - path: .lf/wave/growth/GOAL.md
+    why: Wave instructions read the stored decisions
+  - path: scripts/check_context_launch.py
+    why: Manual launch probe seeds and requests a stored note

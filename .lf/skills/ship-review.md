@@ -3,8 +3,9 @@ extends: builtin
 ---
 ## In this repository
 
-**Suggest `lf security-review` on security-relevant changes.** When the diff
-touches credential forwarding to Modal or Daytona, telemetry or outbound data,
-mobile or Tailscale server auth, or install and release publishing, call out
-what changed under what is likeliest to surprise them and suggest running
-`lf security-review` before delivering.
+For automatic restarts, name the triggering event, how often it occurs in
+ordinary use, and what happens to a draft someone is typing.
+
+For changes to Modal or Daytona credential forwarding, telemetry or outbound
+data, mobile or Tailscale server auth, or install and release publishing,
+explain the change and suggest `lf security-review` before delivery.

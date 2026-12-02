@@ -1101,7 +1101,6 @@ impl super::Launcher for loopflow_harness::Codex {
                 managed: super::ThreadName::Reported,
             },
             initial_prompt_on_resume: true,
-            reopen_steers: super::ReopenSteers::ServerBoundary,
             native_skills: Some(crate::skills::catalog::SkillDialect::Codex),
             installed_skills: super::InstalledSkills {
                 global: ".agents/skills",
@@ -1124,55 +1123,33 @@ impl super::Launcher for loopflow_harness::Codex {
         Box::new(Driver::new(launch, events, approval))
     }
     fn open(&self, launch: &super::Launch<'_>) -> Result<super::native_session::NativeClient> {
-        let (mut args, input) = launch.terminal_input()?;
+        let (_, input) = launch.terminal_input()?;
         let mut client = super::native_session::NativeClient::new(launch)?;
-        if !launch.kind.is_managed() {
-            args.extend(crate::agent::codex_terminal_options(
-                launch.config,
-                launch.kind,
-            )?);
-            if let super::Start::Resume { thread } = launch.start {
-                args.extend(["resume".into(), "--".into(), thread.to_string()]);
-            } else {
-                args.push("--".into());
-            }
-            args.extend(input.filter(|input| !input.is_empty()));
-            if let Some(context) = &launch.config.conversation_context {
-                let delivery = context.configure_hooks(&mut client.process)?;
-                if client.thread.is_none() {
-                    client.reported_thread =
-                        Some(crate::context_block::reported_thread_path(&delivery))
-                            .filter(|path| std::fs::write(path, "").is_ok());
-                }
-            }
-        } else {
-            let mut config = launch.config.clone();
-            config.task_prompt = input.unwrap_or_default();
-            if matches!(launch.start, super::Start::New) {
-                config.skill_invocation = None;
-            }
-            let opened = std::thread::scope(|scope| {
-                scope
-                    .spawn(|| {
-                        crate::runtime::block_on(open_native(&super::Launch {
-                            config: &config,
-                            ..*launch
-                        }))
-                    })
-                    .join()
-                    .map_err(|_| anyhow!("Codex startup worker panicked"))?
-            })?;
-            args = vec![
-                "--remote".into(),
-                format!("unix://{}", opened.endpoint.display()),
-                "resume".into(),
-                "--".into(),
-                opened.thread.to_string(),
-            ];
-            client.thread = Some(opened.thread);
-            client.remote = Some(opened.endpoint);
+        let mut config = launch.config.clone();
+        config.task_prompt = input.unwrap_or_default();
+        if matches!(launch.start, super::Start::New) {
+            config.skill_invocation = None;
         }
-        client.process.args(args);
+        let opened = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    crate::runtime::block_on(open_native(&super::Launch {
+                        config: &config,
+                        ..*launch
+                    }))
+                })
+                .join()
+                .map_err(|_| anyhow!("Codex startup worker panicked"))?
+        })?;
+        client.process.args([
+            "--remote".into(),
+            format!("unix://{}", opened.endpoint.display()),
+            "resume".into(),
+            "--".into(),
+            opened.thread.to_string(),
+        ]);
+        client.thread = Some(opened.thread);
+        client.remote = Some(opened.endpoint);
         Ok(client)
     }
 }
@@ -1228,7 +1205,8 @@ async fn open_native(launch: &super::Launch<'_>) -> Result<OpenedCodex> {
         .unwrap_or_else(|| "Loopflow".to_string());
     let thread = codex_connection::open_thread(&endpoint, params, &title).await?;
     store.record_session_connection(session, attachment, &endpoint.to_string_lossy(), &thread)?;
-    let opening = turns == 0 && !launch.config.task_prompt.is_empty();
+    let opening = !launch.config.task_prompt.is_empty()
+        && (turns == 0 || launch.kind == super::LaunchKind::Chat);
     if let Some(context) = &launch.config.conversation_context {
         // Hooks run on the app-server, which never inherits the terminal's
         // launch file. Bind before the client can send a turn.

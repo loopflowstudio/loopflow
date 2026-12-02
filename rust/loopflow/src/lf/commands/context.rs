@@ -248,8 +248,8 @@ pub fn explain_task_checkout(
 }
 
 /// Provider callbacks use launch-owned authority rather than the current client.
-/// A launch the Machine server or an owner holds reports each boundary to the
-/// server, which records it. Every launch then reads its own news from the
+/// Chats and work launches report turn boundaries to the Machine server.
+/// Every launch reads its own news from the
 /// store, in this process: the Session's unread steers and what changed on its
 /// Tasks. The context block comes from checkout files.
 /// `harness` names the provider whose hook this is; it reads the callback and
@@ -272,26 +272,13 @@ pub fn emit_block(
     let callback = harness.hook_callback(raw, moment, thread_file.as_deref());
     let Some(HookCallback {
         moment,
-        payload: input,
+        payload: mut input,
         prompt,
     }) = callback
     else {
         return Ok(());
     };
     let (path, delivery) = load_delivery(delivery, &input)?;
-    // A launch whose provider names the conversation keeps it in the thread
-    // file beside its delivery. A bare Codex launch creates the file to ask,
-    // and the start callback fills it here; Antigravity's `hook_callback`
-    // keeps it on the conversation the person is in. Writing it opens no store; a failed write
-    // only leaves the conversation unresumable.
-    if moment == ContextMoment::Start {
-        let reported = reported_thread_path(&path);
-        if let (Some(thread), true) = (input["session_id"].as_str(), reported.exists()) {
-            if let Err(error) = std::fs::write(&reported, thread) {
-                tracing::warn!(%error, "cannot keep the provider's thread for resume");
-            }
-        }
-    }
     let boundary = match moment {
         ContextMoment::Start => Some(BoundaryMoment::Start),
         ContextMoment::Compact => Some(BoundaryMoment::Compact),
@@ -305,11 +292,10 @@ pub fn emit_block(
             .map(|value| serde_json::from_str(&value))
             .transpose()?)
     };
-    // The capability of a launch whose boundaries the server records, or of
-    // one that reports to no server.
-    let held = read_adapter(loopflow_execution::steer::PROVIDER_CONTEXT_ENV)?;
-    let adapter = match held.clone() {
-        Some(held) => Some(held),
+    // The capability of a reporting launch, or one that only reads from the store.
+    let reporting = read_adapter(loopflow_execution::steer::PROVIDER_CONTEXT_ENV)?;
+    let adapter = match reporting.clone() {
+        Some(reporting) => Some(reporting),
         None => read_adapter(loopflow_execution::steer::BARE_STEER_ENV)?,
     };
     // Mark the check before reading unread steers, so one saved during it is
@@ -324,24 +310,15 @@ pub fn emit_block(
     }
     // A conversation lf did not start (a Codex app-server thread) has no
     // provider context; only its turn end reports, to refresh planning.
+    if prompt {
+        input["opening_prompt"] = true.into();
+    }
     let answered = match boundary {
-        Some(boundary) if held.is_some() || boundary == BoundaryMoment::Stop => {
-            ask_server(&path, &delivery.home, boundary, held.as_ref(), &input)
+        Some(boundary) if reporting.is_some() || boundary == BoundaryMoment::Stop => {
+            ask_server(&path, &delivery.home, boundary, reporting.as_ref(), &input)
         }
         _ => false,
     };
-    // The start was also the prompt: the server marks the turn working.
-    if prompt && held.is_some() {
-        let mut opening = input.clone();
-        opening["hook_event_name"] = "UserPromptSubmit".into();
-        ask_server(
-            &path,
-            &delivery.home,
-            BoundaryMoment::Tool,
-            held.as_ref(),
-            &opening,
-        );
-    }
     if moment == ContextMoment::Stop {
         return Ok(());
     }
@@ -369,15 +346,11 @@ pub fn emit_block(
         .steers
         .as_ref()
         .map_or(String::new(), |(_, steers)| steers.text.clone());
-    let text = match moment {
-        ContextMoment::Start | ContextMoment::Compact => {
-            delivery.block_with_prefix(moment, &prefix)?.text
-        }
-        _ if prefix.is_empty() => return Ok(()),
-        _ => prefix,
-    };
+    if prefix.is_empty() && !matches!(moment, ContextMoment::Start | ContextMoment::Compact) {
+        return Ok(());
+    }
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
-    let output = harness.hook_reply(event, &text);
+    let output = harness.hook_reply(event, &delivery, moment, &prefix)?;
     write_output(format!("{output}\n").as_bytes())?;
     // Printed first: a hook that dies between the two leaves a claim that
     // lapses, and a steer that arrives twice beats one that never arrives.
@@ -424,7 +397,11 @@ fn read_news(
     if unrecorded && matches!(boundary, NativeBoundary::Select { .. }) {
         store.with_provider_context(adapter, thread, boundary, || Ok(()))?;
     }
-    let started = matches!(boundary, NativeBoundary::Select { source: "startup" });
+    let opening = prompt
+        .then(|| std::env::var(loopflow_execution::steer::LAUNCH_STEERS_ENV).ok())
+        .flatten();
+    let started =
+        opening.is_none() && matches!(boundary, NativeBoundary::Select { source: "startup" });
     if let Err(error) = loopflow_execution::harness::task_updates::write(&store, &adapter.session)
         .and_then(|()| match started {
             true => store.baseline_task_updates(&adapter.session),
@@ -436,7 +413,7 @@ fn read_news(
     // A start the server recorded on a conversation it can wake leaves the
     // waiting steers to that wake, which runs them as a turn. A start that is
     // already the opening prompt (`prompt == true`, e.g. Antigravity's
-    // PreInvocation), a chat, or a worker reads them here; the next boundary
+    // PreInvocation), or one with no wake reach reads them here; the next boundary
     // claims what the wake could not deliver.
     if !unrecorded
         && !prompt
@@ -444,6 +421,13 @@ fn read_news(
         && loopflow_execution::steer::is_idle_reachable(&store, adapter)?
     {
         return Ok(News::default());
+    }
+    if let Some(ids) = opening {
+        let ids: Vec<loopflow_model::id::SteerId> = serde_json::from_str(&ids)?;
+        store.with_provider_context(adapter, thread, boundary, || {
+            store.deliver_session_steers(&adapter.session, &ids)?;
+            store.record_woken(adapter)
+        })?;
     }
     let steers =
         loopflow_execution::steer::claim(&store, &delivery.repo, adapter, thread, boundary)?;
@@ -825,5 +809,67 @@ mod tests {
             .unwrap();
         let chat = read_news(&delivery, &adapter, "native", &start, true, false).unwrap();
         assert!(chat.steers.unwrap().1.text.contains("FOR_CHAT"));
+    }
+
+    #[test]
+    fn an_opening_steer_is_confirmed_even_after_its_claim_was_removed() {
+        use loopflow_execution::process::attachment;
+        use loopflow_execution::steer::LAUNCH_STEERS_ENV;
+
+        let _lock = loopflow_execution::journal::test_env_lock();
+        let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME", LAUNCH_STEERS_ENV]);
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("LF_HOME", home.path());
+        let store = loopflow_execution::store::opening::open_ephemeral(
+            &loopflow_execution::store::default_db_path(),
+        )
+        .unwrap();
+        let session = "session";
+        store.test_session(
+            session,
+            &loopflow_execution::session_record::new_artifact_key(),
+        );
+        let process = store.test_lf_process();
+        let claim = attachment::claim_session_attachment(&store, session, None, &process).unwrap();
+        store
+            .record_agent_process_identity(session, &claim, std::process::id(), 1)
+            .unwrap();
+        let adapter = store.reserve_steer_adapter(session, &claim).unwrap();
+        let steer = store
+            .save_session_steer(session, "Fixture", "Open with this")
+            .unwrap();
+        let (_, _, claimed_at) = store.claim_launch_steers(&adapter, false).unwrap();
+        let ids = [steer.id];
+        store
+            .release_launch_steers(session, &ids, claimed_at)
+            .unwrap();
+        assert!(store.has_undelivered_steers(session).unwrap());
+        store
+            .record_wake_failure(&adapter, "an earlier start failed")
+            .unwrap();
+        std::env::set_var(LAUNCH_STEERS_ENV, serde_json::to_string(&ids).unwrap());
+
+        let delivery = ContextDelivery {
+            identity: None,
+            repository: None,
+            repo: home.path().to_owned(),
+            home: home.path().to_owned(),
+            wave: None,
+            skill_file: None,
+            submitted_docs: None,
+            references: Vec::new(),
+        };
+        let start = serde_json::json!({"session_id":"native","hook_event_name":"SessionStart"});
+        let news = read_news(&delivery, &adapter, "native", &start, true, true).unwrap();
+
+        assert!(
+            news.steers.is_none(),
+            "the opening prompt already carries this steer"
+        );
+        let reader = store.session_steer_waiter(session).unwrap();
+        assert_eq!(reader.start_failure, None);
+        let page = store.session_steers(session, 0, 1).unwrap();
+        assert_eq!(page.pending, 0);
+        assert!(page.items[0].delivered_at.is_some());
     }
 }

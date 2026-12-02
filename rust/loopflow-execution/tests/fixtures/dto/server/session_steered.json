@@ -1,1 +1,21 @@
-{"type":"response","id":"steer-2","trace_id":"4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b","result":{"id":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f","sequence":12,"source":"c0ffee00-1111-4222-8333-444455556666","revision":"1","author":{"kind":"named","id":"Maya"},"text":"Ship the smallest slice first"},"revisions":null}
+{
+  "type": "response",
+  "id": "steer-2",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "identifier": null,
+    "steer_id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f",
+    "delivery": {
+      "reached": "owner",
+      "runs_on": null,
+      "sentence": "Saved 9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f \u00b7 session_11111111111111111111111111111111 is an idle chat and reads it on the next turn",
+      "sessions": [
+        {
+          "session": "session_11111111111111111111111111111111",
+          "sentence": "session_11111111111111111111111111111111 is an idle chat and reads it on the next turn"
+        }
+      ]
+    }
+  },
+  "revisions": null
+}

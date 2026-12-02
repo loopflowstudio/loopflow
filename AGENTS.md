@@ -351,6 +351,12 @@ Make the choice; don't leave it as a question.
 **Rust tests:**
 - Unix-socket fixtures use short `/tmp` directories: canonicalizing macOS
   `/var/folders` paths can exceed the socket address limit.
+- On macOS a PTY session leader's exit revokes the existing slave.
+  To replace the child, keep the master and reopen the slave by device path
+  after reaping the leader. Verify the slave path from each child and keep
+  the same viewer open across the replacement.
+  When a fixture keeps the master open while waiting for the session leader,
+  drain the master's output so the leader can finish exiting.
 - External terminal-host tests use an isolated socket, configuration, state directory
   and process group. Check native identity and command replay separately: stable
   pane IDs do not prove that the same processes survived a host restart.
@@ -384,12 +390,13 @@ Make the choice; don't leave it as a question.
   Use `MachineServer::start_with_path` for provider stand-ins. A held `resume --task` finds its provider on the server's PATH.
   `lf` restores system tool directories on startup. The missing-CLI Graph fixture uses `scripts/test_network.py` to hide installed providers from its processes.
 - To test a peer outage, disconnect the fixture's SSH before stopping its server. A reconnecting `lf server connect` starts the service again.
-- A fixture expecting turn hooks or `LF_PROVIDER_CONTEXT` launches a Task Graph
-  worker or resumes a work session, with a `MachineServer` for its home.
-  Direct `lf <skill>` and `lf graph <name>` launches are chats or batches, including with
-  `--task` or `LF_AS`: context hooks, `LF_BARE_STEER` reads the store, no turn
-  reports or required server. The [four launch names](docs/glossary.md#loopflows-words)
-  are work session, worker, chat and batch.
+- A fixture that expects recorded turn boundaries starts a `MachineServer`
+  for its home. Direct `lf <skill>` and `lf graph <name>` launches are chats
+  or batches, including with `--task` or `LF_AS`. Chats report turns via
+  `LF_PROVIDER_CONTEXT` when the server answers. Batches read steers from
+  the store via `LF_BARE_STEER`. The
+  [four launch names](docs/glossary.md#loopflows-words) are work session,
+  worker, chat and batch.
 - Claims name their person by the repository's Git `user.email`; fixtures set a repository-local identity (`TestRepo` does).
 - Fixtures that change process environment share `loopflow_test_support::env_lock`.
 - macOS SMAppService fixtures register temporary bundles with LaunchServices and launch bundle-owned update code through it. An external test runner writing a registered app can fail App Management; it does not model an app update. Cleanup unregisters the unique service job and LaunchServices entry.

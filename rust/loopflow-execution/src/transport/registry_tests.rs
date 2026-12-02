@@ -32,12 +32,14 @@ fn shell(session: Option<&LfSessionId>, request: &str, script: &str) -> Start {
     Start {
         session: session.cloned(),
         request: request.into(),
-        argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
-        cwd: "/".into(),
-        env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+        launch: crate::terminal_holder::wire::Launch {
+            argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+            cwd: "/".into(),
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            placement: None,
+        },
         rows: 24,
         cols: 80,
-        placement: None,
     }
 }
 
@@ -146,6 +148,214 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
 }
 
 #[test]
+fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
+    use crate::harness::native_exit::NativeExit;
+    use crate::session_record::{
+        CaptureHandoff, SessionCaptureSpec, SessionGraphMembership, SessionRecorder,
+    };
+    use crate::terminal_holder::{client::Client, wire::Frame};
+    use crate::transport::{receive_reply, send, wire::Reply};
+    use loopflow_model::durable::TaskId;
+    use loopflow_storage::work::task::NewTask;
+
+    let ledger = TestLedgerGuard::new();
+    let place = holder();
+    let registry = Registry::open(BUILD).unwrap();
+    let store = crate::journal::process_ledger().unwrap();
+    let capture = SessionRecorder::begin_at(
+        ledger.home(),
+        SessionCaptureSpec {
+            harness: "agy".into(),
+            model: None,
+            surface: "tui".into(),
+            cwd: ledger.home().into(),
+            repo: None,
+            worktree: None,
+            skill: None,
+            subjects: vec![],
+            graph: SessionGraphMembership::Independent,
+            work: None,
+        },
+    )
+    .unwrap();
+    let session = store
+        .session_for_artifact(&capture.artifact_key())
+        .unwrap()
+        .unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let checkout = repo.path().canonicalize().unwrap();
+    let task = TaskId::new();
+    store
+        .create_task(&NewTask {
+            parent_task_id: None,
+            repository_id: crate::repository::location::ensure_repository(
+                &store,
+                checkout.to_str().unwrap(),
+            )
+            .unwrap(),
+            id: task.clone(),
+            project_id: None,
+            title: "Wake".into(),
+            description: String::new(),
+            due_date: None,
+        })
+        .unwrap();
+    crate::store::ownership::claim_task(&store, &task).unwrap();
+    {
+        let conn = store.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+            rusqlite::params![task.as_str(), checkout.to_str().unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
+            rusqlite::params![task.as_str(), session.id],
+        )
+        .unwrap();
+    }
+    let first_tty = ledger.home().join("first-tty");
+    let second_tty = ledger.home().join("second-tty");
+    let mut start = shell(
+        Some(&session.id),
+        "wake",
+        r#"trap 'exit 0' TERM; stty raw -echo; tty > "$TTY_OUT"; printf 'first-ready\r\n'; read line"#,
+    );
+    start
+        .launch
+        .env
+        .push(("TTY_OUT".into(), first_tty.display().to_string()));
+    let terminal = registry.start(start).unwrap();
+    let listing = || Client::connect(&place).unwrap().list().unwrap().remove(0);
+    let pid = listing().pid;
+    let hand_off =
+        |pid, attachment: crate::process::SessionAttachment, capture: Option<CaptureHandoff>| {
+            let started = crate::process::os_process::process_started_at(pid)
+                .unwrap()
+                .unwrap();
+            store
+                .record_agent_process_identity(&session.id, &attachment, pid, started)
+                .unwrap();
+            store.test_set_holder(&session.id, pid, started);
+            store
+                .bind_session_terminal(&session.id, &attachment, &terminal)
+                .unwrap();
+            let record = NativeExit {
+                session: session.id.to_string(),
+                attachment,
+                provider: "agy".into(),
+                client: false,
+                cwd: "/".into(),
+                capture,
+                diagnostics: (ledger.home().join("absent.log"), 0),
+            };
+            let mut socket = connect(&terminal).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            send(
+                &mut socket,
+                Request::ExitRecord {
+                    pid,
+                    key: super::Meta::read(&place, &terminal).unwrap().control_key,
+                    record: Box::new(record),
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                receive_reply(&mut socket).unwrap(),
+                Reply::Accepted
+            ));
+        };
+    let first =
+        attachment::claim_session_attachment(&store, &session.id, None, &store.test_lf_process())
+            .unwrap();
+    hand_off(pid, first.clone(), Some(capture.hand_off()));
+    let mut view = View::attach_sized(&terminal, None, 96);
+    view.wait_for("first-ready");
+    wait_until("viewer size to reach the PTY", || listing().cols == 96);
+    let old_terminal = listing();
+
+    let mut child = shell(
+        None,
+        "successor",
+        r#"tty > "$TTY_OUT"; printf 'size: %s\n' "$(stty size)"; read line; printf 'got: %s\n' "$line"; kill -KILL "$$""#,
+    );
+    child
+        .launch
+        .env
+        .push(("TTY_OUT".into(), second_tty.display().to_string()));
+    let crate::terminal_holder::client::CycleOutcome::Started(next) =
+        registry.cycle(&terminal, pid, child.launch).unwrap()
+    else {
+        panic!("the idle child did not cycle");
+    };
+    assert_ne!(next, pid);
+    assert_eq!(
+        registry.session_terminal(&session.id),
+        Some(terminal.clone())
+    );
+    assert!(
+        crate::terminal_holder::recorded_exit(&place, terminal.as_str())
+            .unwrap()
+            .is_none()
+    );
+    {
+        let mut output = Client::connect(&place)
+            .unwrap()
+            .read(terminal.as_str(), old_terminal.written)
+            .unwrap();
+        output
+            .socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let Frame::Cycle(cycle) = output.frame().unwrap() else {
+            panic!("a new holder reader missed the replacement");
+        };
+        assert_eq!((cycle.pid, cycle.previous.code), (next, Some(0)));
+    }
+    assert!(!provider_ended(&first));
+    let second =
+        crate::process::resume_session_agent_process(&store, &session.id, &store.test_lf_process())
+            .unwrap();
+    hand_off(next, second.clone(), None);
+    view.wait_for("size: 24 96");
+    assert!(view.position.unwrap() > old_terminal.written);
+    assert_eq!(
+        view.tags
+            .iter()
+            .filter(|&&tag| tag == Tag::Snapshot)
+            .count(),
+        1
+    );
+    let tty = std::fs::read_to_string(first_tty).unwrap();
+    assert!(tty.starts_with("/dev/"), "{tty}");
+    assert_eq!(std::fs::read_to_string(second_tty).unwrap(), tty);
+    view.type_in(b"still here\n");
+    view.wait_for("got: still here");
+    wait_until("replacement's actual exit to settle", || {
+        provider_ended(&second) && store.running_terminals().unwrap().is_empty()
+    });
+    let summary = session_projection::session_summary(
+        &store,
+        &session.id,
+        time::OffsetDateTime::now_utc().unix_timestamp(),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(summary.starts_since_turn, 0);
+    assert_eq!(summary.agent_end.unwrap().exit_code, Some(137));
+    assert!(capture.artifact_dir().join("terminal.json").is_file());
+    let due =
+        crate::ops::recovery::due_task_conversations(&store, loopflow_storage::rows::now_unix())
+            .unwrap();
+    assert_eq!(due.now.len(), 1);
+    assert_eq!(due.now[0].session, session.id);
+    assert_eq!(due.now[0].agent.as_ref(), Some(&second.agent_process_id));
+    registry.close();
+}
+
+#[test]
 fn held_children_get_ghostty_identity_and_default_terminal_colors() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
@@ -178,9 +388,11 @@ fn held_children_get_ghostty_identity_and_default_terminal_colors() {
             r#"printf 'program=%s version=%s colors=%s:%s\n' "$TERM_PROGRAM" "${TERM_PROGRAM_VERSION-unset}" "$TERM" "$COLORTERM"; read line"#,
         );
         start
+            .launch
             .env
             .push(("TERM_PROGRAM_VERSION".into(), "old-version".into()));
         start
+            .launch
             .env
             .extend(caller.into_iter().map(|(k, v)| (k.into(), v.into())));
         let terminal = registry.start(start).unwrap();
@@ -211,6 +423,7 @@ read line
 printf 'reply:%s\r\n' "$line""#;
         let mut start = shell(None, &interruption.replace(' ', "-"), script);
         start
+            .launch
             .env
             .push(("PASTE_END".into(), end.display().to_string()));
         let terminal = registry.start(start).unwrap();
@@ -789,127 +1002,141 @@ read next",
 }
 
 #[test]
-fn a_terminal_waiting_for_its_holder_defers_wake() {
+fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let _ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
-    let terminal = TerminalId::new();
-    let place = Place::of(BUILD).unwrap();
-    registry.pending.lock().unwrap().push(super::Pending {
-        place: place.clone(),
-        terminals: vec![terminal.clone()],
-    });
-    let wake = || {
-        registry
-            .wake_idle_prompt(&terminal, crate::steer::WAKE_PROMPT, |_| true)
-            .unwrap()
-    };
-    assert_eq!(wake(), super::WakeTerminal::NotReady);
-    registry
-        .send(super::Command::Resolved {
-            place,
-            entries: Vec::new(),
-            unsettled: Vec::new(),
-        })
-        .unwrap();
-    assert_eq!(wake(), super::WakeTerminal::Absent);
-    registry.close();
-}
-
-#[test]
-fn wake_idle_prompt_guards_against_drafts_typing_and_open_pastes_but_ignores_mouse_and_focus() {
-    let ledger = TestLedgerGuard::new();
     let place = holder();
+    let store = crate::journal::process_ledger().unwrap();
+    let session = store.test_session("editing", &crate::session_record::new_artifact_key());
+    let launcher = store.test_lf_process();
+    let claim = attachment::claim_session_attachment(&store, &session.id, None, &launcher).unwrap();
     let registry = Registry::open(BUILD).unwrap();
-    let pasted = ledger.home().join("pasted");
-    let rule = "─".repeat(80);
-    let script = format!(
-        r#"stty -echo
-printf '\033[?2004h\033[2J\033[H{rule}\r\n\033[94m>\033[m\r\n{rule}\r\n? for shortcuts   auto · Gemini 4 Neon · high\r\n'
-IFS= read -r line
-printf '%s' "$line" > "{}"
-"#,
-        pasted.display()
-    );
-    let terminal = registry.start(shell(None, "wake-guard", &script)).unwrap();
-    let mut view = View::attach(&terminal);
-    view.wait_for("? for shortcuts");
-
-    // Unknown terminal reports Absent.
-    assert_eq!(
-        registry
-            .wake_idle_prompt(
-                &TerminalId::new(),
-                "ignored",
-                crate::harness::antigravity::prompt_ready
-            )
-            .unwrap(),
-        super::WakeTerminal::Absent
-    );
-
-    // Focus reports and mouse wheel events do not count as user keystrokes.
-    view.type_in(b"\x1b[I\x1b[<64;10;20M\x1b[O");
-
-    // Caller-supplied screen predicate controls readiness (transport stays provider-agnostic).
-    assert_eq!(
-        registry
-            .wake_idle_prompt(&terminal, "refused-by-predicate", |_| false)
-            .unwrap(),
-        super::WakeTerminal::NotReady
-    );
-
-    // An open bracketed paste blocks injection.
-    let paste_seen = ledger.home().join("paste_seen");
-    let paste_script = format!(
-        r#"stty raw -echo
-printf '\033[?2004h\033[2J\033[H{rule}\r\n\033[94m>\033[m\r\n{rule}\r\n? for shortcuts   auto · Gemini 4 Neon · high\r\n'
-dd bs=1 count=13 of="{}" 2>/dev/null
-sleep 30
-"#,
-        paste_seen.display()
-    );
-    let draft_terminal = registry
-        .start(shell(None, "wake-paste", &paste_script))
+    let terminal = registry
+        .start(shell(
+            Some(&session.id),
+            "draft",
+            "stty raw -echo; printf ready; exec cat",
+        ))
         .unwrap();
-    let mut paste_view = View::attach(&draft_terminal);
-    paste_view.wait_for("? for shortcuts");
-    paste_view.type_in(b"\x1b[200~partial");
-    wait_until("paste bytes forwarded through hosted terminal", || {
-        std::fs::read(&paste_seen).is_ok_and(|bytes| bytes == b"\x1b[200~partial")
-    });
-    assert_eq!(
-        registry
-            .wake_idle_prompt(
-                &draft_terminal,
-                "blocked",
-                crate::harness::antigravity::prompt_ready
-            )
-            .unwrap(),
-        super::WakeTerminal::NotReady
-    );
-    drop(paste_view);
+    let pid = crate::terminal_holder::client::Client::connect(&place)
+        .unwrap()
+        .list()
+        .unwrap()
+        .remove(0)
+        .pid;
+    store
+        .bind_session_terminal(&session.id, &claim, &terminal)
+        .unwrap();
+    let started = crate::process::os_process::process_started_at(pid)
+        .unwrap()
+        .unwrap();
+    store
+        .record_agent_process_identity(&session.id, &claim, pid, started)
+        .unwrap();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET provider='agy' WHERE id=?1",
+            [&session.id],
+        )
+        .unwrap();
+    let adapter = store.reserve_steer_adapter(&session.id, &claim).unwrap();
+    store.record_first_boundary(&adapter).unwrap();
 
-    // The clean terminal (which only saw focus + mouse events) accepts the wake.
+    let mut view = View::attach(&terminal);
+    view.wait_for("ready");
+    use super::CycleReadiness::{Draft, Ready};
+    let readiness = || registry.cycle_readiness(&terminal, pid).unwrap();
+
+    view.type_in(b"2");
+    view.wait_for("2");
+    assert_eq!(readiness(), Draft);
+    registry
+        .reset_draft(&terminal, pid, Instant::now())
+        .unwrap();
+    assert_eq!(readiness(), Ready, "mid-turn input precedes Stop");
+
+    view.type_in(b"\x1b[I\x1b[<64;10;20M\x1b[A\x1b[Z\x1b");
+    view.wait_for("\x1b[A");
     assert_eq!(
-        registry
-            .wake_idle_prompt(
-                &terminal,
-                crate::steer::WAKE_PROMPT,
-                crate::harness::antigravity::prompt_ready
-            )
-            .unwrap(),
-        super::WakeTerminal::Injected
+        readiness(),
+        Ready,
+        "navigation and terminal reports are not drafts"
     );
-    let expected = format!(
-        "\x1b[I\x1b[<64;10;20M\x1b[O\x1b[200~{}\x1b[201~",
-        crate::steer::WAKE_PROMPT
+
+    let stop = Instant::now();
+    view.type_in(b"my draft");
+    view.wait_for("my draft");
+    registry.reset_draft(&terminal, pid, stop).unwrap();
+    assert_eq!(
+        readiness(),
+        Draft,
+        "a draft typed during Stop handling is protected"
     );
-    wait_until("pasted wake prompt written", || {
-        std::fs::metadata(&pasted).is_ok_and(|file| file.len() >= expected.len() as u64)
-    });
-    assert_eq!(std::fs::read_to_string(&pasted).unwrap(), expected);
+    let steer = store
+        .save_session_steer(&session.id, "Fixture", "Read after submit")
+        .unwrap();
+    let receipts = crate::engine::steer::SteerDeliveryContext::Server(Some(&registry));
+    let reading = receipts.read(&store, &steer.id).unwrap();
+    assert!(reading.sessions[0]
+        .sentence
+        .contains("will read it when you submit your draft"));
+    assert_eq!(
+        receipts
+            .page(&store, &session.id, steer.sequence, 1)
+            .unwrap()
+            .waiting
+            .as_deref(),
+        Some("will read it when you submit your draft")
+    );
+    registry
+        .reset_draft(&terminal, pid, Instant::now())
+        .unwrap();
+    assert_eq!(readiness(), Ready);
+    assert_eq!(
+        receipts
+            .page(&store, &session.id, 0, 1)
+            .unwrap()
+            .waiting
+            .as_deref(),
+        Some("is set to wake")
+    );
+    let failure = "child did not exit after SIGTERM";
+    store
+        .record_start_failure(&session.id, Some(failure))
+        .unwrap();
+    assert_eq!(
+        receipts
+            .page(&store, &session.id, 0, 1)
+            .unwrap()
+            .waiting
+            .as_deref(),
+        Some("could not start for the steer (child did not exit after SIGTERM)")
+    );
+    store.record_start_failure(&session.id, None).unwrap();
+    let old_terminal = loopflow_model::id::TerminalId::new();
+    store
+        .create_terminal(&old_terminal, "without-cycle")
+        .unwrap();
+    store
+        .bind_session_terminal(&session.id, &claim, &old_terminal)
+        .unwrap();
+    assert_eq!(
+        registry.cycle_readiness(&old_terminal, pid).unwrap(),
+        super::CycleReadiness::Unavailable
+    );
+    assert_eq!(
+        receipts
+            .page(&store, &session.id, 0, 1)
+            .unwrap()
+            .waiting
+            .as_deref(),
+        Some("is idle and needs to be reopened to wake on its own")
+    );
     drop(view);
     registry.close();
-    kill(&place, &draft_terminal);
+    kill(&place, &terminal);
 }
 
 #[test]

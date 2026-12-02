@@ -275,9 +275,14 @@ impl LaunchKind {
         }
     }
 
-    /// Whether the launch reports turns to the Machine server.
+    /// Whether the launch requires a Machine server.
     pub fn is_managed(self) -> bool {
         matches!(self, Self::WorkSession | Self::Worker)
+    }
+
+    /// Chats report too, but still start without a Machine server.
+    pub(crate) fn reports_turns(self) -> bool {
+        self != Self::Batch
     }
 }
 
@@ -365,21 +370,11 @@ pub struct InstalledSkills {
     pub global_registry: Option<&'static str>,
 }
 
-/// What starts a turn when a work session reopens on an existing thread.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReopenSteers {
-    /// The server delivers waiting steers at the first reachable boundary.
-    ServerBoundary,
-    /// An opening prompt runs the provider hook that reads waiting input.
-    PromptHook,
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct Capabilities {
     pub thread: ThreadNaming,
     /// Replay the saved request if the resumed thread is empty.
     pub initial_prompt_on_resume: bool,
-    pub reopen_steers: ReopenSteers,
     pub native_skills: Option<crate::skills::catalog::SkillDialect>,
     pub installed_skills: InstalledSkills,
     pub turn_limit: bool,
@@ -502,10 +497,23 @@ pub trait Launcher: Harness {
     }
     /// The reply to the hook named `event` that puts `text` in front of the
     /// model; Claude's shape by default.
-    fn hook_reply(&self, event: &str, text: &str) -> serde_json::Value {
-        serde_json::json!({"hookSpecificOutput": {
+    fn hook_reply(
+        &self,
+        event: &str,
+        delivery: &crate::context_block::ContextDelivery,
+        moment: crate::context_block::ContextMoment,
+        steers: &str,
+    ) -> Result<serde_json::Value> {
+        use crate::context_block::ContextMoment;
+        let text = match moment {
+            ContextMoment::Start | ContextMoment::Compact => {
+                delivery.block_with_prefix(moment, steers)?.text
+            }
+            _ => steers.into(),
+        };
+        Ok(serde_json::json!({"hookSpecificOutput": {
             "hookEventName": event, "additionalContext": text,
-        }})
+        }}))
     }
     fn open(&self, launch: &Launch<'_>) -> Result<native_session::NativeClient>;
     fn driver(

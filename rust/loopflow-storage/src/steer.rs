@@ -26,7 +26,7 @@ pub enum NativeBoundary<'a> {
     Turn,
 }
 
-/// The endpoints recorded for an idle managed session.
+/// The endpoints recorded for an idle conversation.
 #[derive(Debug)]
 pub struct IdleEndpoints {
     pub endpoint: Option<std::path::PathBuf>,
@@ -54,7 +54,7 @@ pub enum Inbox {
     /// `sessions/<pid>.<sha256 of socket>.key` in its configuration
     /// directory; the server reads the key when it sends.
     Claude(std::path::PathBuf),
-    /// The Unix socket an OpenCode plugin or Pi extension listens on.
+    /// The Unix socket a plugin, extension or chat launcher listens on.
     Socket(std::path::PathBuf),
 }
 
@@ -78,7 +78,7 @@ pub struct Steer {
 }
 
 /// One steer as a Session sees it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SessionSteerStatus {
     pub steer: Steer,
     /// When the Session read it, in Unix seconds; null while it waits.
@@ -87,12 +87,31 @@ pub struct SessionSteerStatus {
 }
 
 /// A bounded page of the steers that apply to a Session or that it read.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SessionSteerPage {
     pub items: Vec<SessionSteerStatus>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub next_after: Option<i64>,
     pub pending: i64,
+    /// Why the pending steers are waiting, if any.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub waiting: Option<String>,
+}
+
+/// A Session that could read a newly saved steer, and its receipt so far.
+#[derive(Debug)]
+pub struct SteerRecipient {
+    pub session: loopflow_model::id::LfSessionId,
+    pub interactive: bool,
+    pub identity: Option<(u32, i64)>,
+    pub idle: bool,
+    pub chat: bool,
+    pub start_failure: Option<String>,
+    pub named: bool,
+    pub queued_start: bool,
+    pub claimed: bool,
+    pub delivered: bool,
+    pub finished_batch: bool,
 }
 
 /// A steer the server read that names `session`, an interactive Session

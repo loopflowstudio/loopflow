@@ -56,7 +56,6 @@ for line in sys.stdin:
         &format!(
             "#!/usr/bin/python3\n{record}\n{}",
             include_str!("../../tests/support/native_codex.py")
-                .replace("args = sys.argv[1:]", "args = sys.argv[1:]\n    if 'app-server' not in args and '--remote' not in args and os.environ.get('LF_CONTEXT_DELIVERY'):\n        Path(os.environ['LF_CONTEXT_DELIVERY']).with_suffix('.thread').write_text('matrix-bare-' + uuid.uuid4().hex)")
                 .replace("from __future__ import annotations", "")
         ),
     );
@@ -67,8 +66,7 @@ for line in sys.stdin:
             include_str!("../../tests/support/opencode_cli.py").replace("__WAIT__", "False").replace("if \"run\" not in sys.argv:\n    _record_launch()", "if \"run\" not in sys.argv:\n    print('native diagnostic', file=sys.stderr)\n    _record_launch()")
         ),
     );
-    // Bare Pi's extension uses the launch snapshot; only managed Pi reports
-    // its native conversation to the server. The RPC fixture is shared unchanged.
+    // The RPC fixture also reports native conversations in reporting launches.
     executable(
         &bin.join("pi"),
         &format!(
@@ -125,7 +123,7 @@ fn every_harness_runs_all_four_launch_kinds() {
     for harness in HarnessKind::ALL {
         for yolo in [true, false] {
             for (kind, mode, reports) in [
-                (LaunchKind::Chat, Mode::Interactive, false),
+                (LaunchKind::Chat, Mode::Interactive, true),
                 (LaunchKind::Batch, Mode::Headless, false),
                 (LaunchKind::WorkSession, Mode::Interactive, true),
                 (LaunchKind::Worker, Mode::Headless, true),
@@ -251,14 +249,11 @@ fn every_harness_runs_all_four_launch_kinds() {
                         HarnessKind::Claude | HarnessKind::Antigravity => {
                             Some(flag("--dangerously-skip-permissions"))
                         }
-                        HarnessKind::Codex if kind == LaunchKind::Chat => {
-                            anyhow::ensure!(
-                                flag("danger-full-access") == flag("never"),
-                                "{row}: Codex sandbox and approvals"
-                            );
-                            Some(flag("never"))
-                        }
                         HarnessKind::Codex => {
+                            anyhow::ensure!(
+                                flag("--remote") == (mode == Mode::Interactive),
+                                "{row}: Codex's terminal joins its app-server directly"
+                            );
                             let config_path = home.join("native-config.json");
                             let params: serde_json::Value =
                                 serde_json::from_slice(&std::fs::read(&config_path)?)?;

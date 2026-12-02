@@ -11,13 +11,13 @@ use crate::context_block::ContextDelivery;
 use crate::harness::LaunchKind;
 use crate::prompt::write_prompt_log;
 
-/// Managed launches accept messages through Claude's inbox so the Machine
+/// Chats and managed launches accept messages through Claude's inbox so the Machine
 /// server can wake idle conversations.
 pub(crate) fn claude_args(context: &ContextDelivery, kind: LaunchKind) -> Result<Vec<String>> {
     let mut hooks = context.hook_settings(kind)?;
     hooks["PostToolUseFailure"] = hooks["PostToolUse"].clone();
     let mut settings = json!({"hooks": hooks});
-    if kind.is_managed() {
+    if kind.reports_turns() {
         // The Machine server wakes an idle conversation with steers and Task
         // updates through Claude's cross-session inbox. lf runs in no
         // permission mode it could attest, and a session that bypasses
@@ -99,12 +99,12 @@ pub(crate) fn add_opencode_context(
     kind: LaunchKind,
     thread: &str,
 ) -> Result<()> {
-    // A work session listens for the server on the conversation lf named.
-    let wake = (kind == LaunchKind::WorkSession).then_some(thread);
+    // A native conversation listens for the server on the thread lf named.
+    let wake = (kind.mode() == crate::harness::Mode::Interactive).then_some(thread);
     // The configuration's model picks a new conversation's; the plugin sets it
     // on a reopened one.
     let model = config.get("model").cloned();
-    let spec = json!({"executable":crate::os_process::resolve_lf_binary()?, "delivery":context, "instructions":instructions, "turns":kind.is_managed(), "wake":wake, "model":model,
+    let spec = json!({"executable":crate::os_process::resolve_lf_binary()?, "delivery":context, "instructions":instructions, "turns":kind.reports_turns(), "wake":wake, "model":model,
         "steers":loopflow_storage::steer_markers::latest_marker(&context.home), "server":server_spec("lf opencode plugin")});
     let delivery = write_prompt_log(
         &context.repo,
@@ -148,7 +148,7 @@ pub(crate) fn pi_args(
         .unwrap_or_else(crate::store::lf_home_dir);
     let source = format!(
         "const spec = {};\n{}\n{}",
-        json!({"native":native, "turns":kind.is_managed(), "wake":native && kind == LaunchKind::WorkSession, "executable":crate::os_process::resolve_lf_binary()?,
+        json!({"native":native, "turns":kind.reports_turns(), "wake":native && kind.mode() == crate::harness::Mode::Interactive, "executable":crate::os_process::resolve_lf_binary()?,
             "log":home.join("logs").join("pi-extension.log"), "server":server_spec("lf pi extension"),
             "steers":loopflow_storage::steer_markers::latest_marker(&home),
             "bashGuard":pi_bash_guard()}),
@@ -282,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn only_managed_claude_launches_accept_inbox_messages() {
+    fn claude_chats_and_work_launches_accept_inbox_messages() {
         let _lock = loopflow_test_support::env_lock().lock().unwrap();
         let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME", "LF_BIN"]);
         let home = tempfile::tempdir().unwrap();
@@ -314,7 +314,11 @@ mod tests {
             assert!(command.ends_with("--moment steer"), "{event}: {command}");
         }
         assert!(bare.get("crossSessionInbound").is_none());
-        for kind in [LaunchKind::WorkSession, LaunchKind::Worker] {
+        for kind in [
+            LaunchKind::Chat,
+            LaunchKind::WorkSession,
+            LaunchKind::Worker,
+        ] {
             let managed = settings(kind);
             assert!(managed["hooks"]["Stop"].is_array(), "{kind:?}");
             let prompt = managed["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
@@ -508,7 +512,7 @@ const wake = (path, thread, text) => new Promise((resolve, reject) => {
     /// One conversation through the OpenCode plugin: a prompt, three model
     /// requests with a compaction before the third, then the turn's end.
     fn opencode_turn(kind: LaunchKind) -> Probe {
-        let turns = kind.is_managed();
+        let turns = kind.reports_turns();
         let _lock = loopflow_test_support::env_lock().lock().unwrap();
         let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME", "LF_BIN"]);
         let repo = tempfile::tempdir().unwrap();
@@ -573,7 +577,7 @@ for (const compact of [false, false, true]) {{
 assert.deepEqual(texts.map((text) => text[1]), ['STEER BLOCK', 'STEER BLOCK', 'STEER BLOCK']);
 end();
 await new Promise((resolve) => setTimeout(resolve, 200));
-// Only a work session listens for the server while it is idle. A message
+// The interactive conversation listens for the server while it is idle. A message
 // for its conversation starts a turn; one for another is not taken.
 const inbox = seen.requests.at(-1)?.inbox?.socket ?? null;
 assert.equal(inbox !== null, {wakes});
@@ -585,7 +589,7 @@ if (inbox) {{
 }}
 await close();
 "#,
-                wakes = kind == LaunchKind::WorkSession,
+                wakes = kind.mode() == crate::harness::Mode::Interactive,
                 plugin = serde_json::to_string(&format!("{plugin}/index.js")).unwrap(),
             ),
         )
@@ -647,6 +651,12 @@ await close();
     }
 
     #[test]
+    fn an_opencode_chat_reports_an_idle_wake_socket() {
+        let chat = opencode_turn(LaunchKind::Chat);
+        assert_eq!(moments(&chat).last(), Some(&"stop"));
+    }
+
+    #[test]
     fn a_bare_opencode_run_reads_its_own_steers_and_opens_no_connection() {
         let bare = opencode_turn(LaunchKind::Batch);
         // One steer check, at the first request; later ones find nothing newer.
@@ -663,7 +673,7 @@ await close();
     /// One headless Pi turn with two tool calls through the extension, with
     /// Pi's package stood in.
     fn pi_turn(native: bool, kind: LaunchKind, frozen: bool) -> Probe {
-        let turns = kind.is_managed();
+        let turns = kind.reports_turns();
         let _lock = loopflow_test_support::env_lock().lock().unwrap();
         let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME", "LF_BIN"]);
         let home = tempfile::tempdir().unwrap();
@@ -730,7 +740,7 @@ for (const tool of ['one', 'two']) {{
 await fire('agent_settled', {{ type: 'agent_settled' }});
 // One steer check finds the launch has never checked; later ones find nothing newer.
 assert.deepEqual(steers, [["STEER ", {{ deliverAs: "steer" }}]]);
-// Only a work session listens for the server while it is idle. A message
+// The interactive conversation listens for the server while it is idle. A message
 // for its conversation starts a turn; one for another is not taken.
 const inbox = seen.requests.at(-1)?.inbox?.socket ?? null;
 assert.equal(inbox !== null, {wakes});
@@ -742,7 +752,7 @@ if (inbox) {{
 }}
 await fire('session_shutdown', {{}});
 "#,
-                wakes = native && kind == LaunchKind::WorkSession && !frozen,
+                wakes = native && kind.mode() == crate::harness::Mode::Interactive && !frozen,
                 extension = serde_json::to_string(&args[1]).unwrap(),
                 ran =
                     serde_json::to_string(&home.path().join("ran").display().to_string()).unwrap(),
@@ -795,6 +805,12 @@ await fire('session_shutdown', {{}});
         let bare = pi_turn(false, LaunchKind::Batch, false);
         assert_eq!(bare.calls, checks);
         assert!(moments(&bare).is_empty(), "{}", bare.server);
+    }
+
+    #[test]
+    fn a_pi_chat_reports_an_idle_wake_socket() {
+        let chat = pi_turn(true, LaunchKind::Chat, false);
+        assert_eq!(moments(&chat).last(), Some(&"stop"));
     }
 
     #[test]

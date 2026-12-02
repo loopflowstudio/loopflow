@@ -541,7 +541,7 @@ for arg in "$@"; do
     printf '%s\000' "$arg" >> "$HOME/argv"
 done
 printf '%s' "$LF_CONTEXT_DELIVERY" > "$HOME/delivery-path"
-printf '%s' "$LF_BARE_STEER" > "$HOME/bare-steer"
+printf '%s' "$LF_PROVIDER_CONTEXT" > "$HOME/adapter"
 cat > "$HOME/input"
 printf 'provider fixture refused this request\n' >&2
 exit 23
@@ -605,10 +605,10 @@ exit 23
             .map(|group| group["hooks"][0]["command"].as_str().unwrap().to_owned())
             .collect()
     };
-    // A chat reports to no server; its hooks read steers from the store.
-    let bare_steer = fs::read_to_string(home.path().join("bare-steer")).unwrap();
+    // A chat can render its context from the delivery even after its provider exits.
+    let capability = fs::read_to_string(home.path().join("adapter")).unwrap();
     let adapter: loopflow_execution::steer::SteerAdapter =
-        serde_json::from_str(&bare_steer).unwrap();
+        serde_json::from_str(&capability).unwrap();
     let identity = format!("This Session: {}\n", adapter.session);
     assert!(!instructions.contains(&adapter.session));
     let invoke = |moment: &str| {
@@ -621,7 +621,7 @@ exit 23
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", home.path())
             .env("LF_HOME", home.path().join("machine"))
-            .env("LF_BARE_STEER", &bare_steer)
+            .env("LF_PROVIDER_CONTEXT", &capability)
             .env(
                 "LF_CONTEXT_DELIVERY",
                 fs::read_to_string(home.path().join("delivery-path")).unwrap(),

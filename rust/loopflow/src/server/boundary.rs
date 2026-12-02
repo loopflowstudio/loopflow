@@ -5,6 +5,7 @@
 
 use loopflow_execution::process::attachment;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
@@ -13,6 +14,7 @@ use crate::server::wire::{BoundaryMoment, SessionBoundary, SessionBoundaryAnswer
 use loopflow_execution::context_block::ContextDelivery;
 use loopflow_execution::steer::NativeBoundary;
 use loopflow_execution::store::SharedStore;
+use loopflow_execution::transport::registry::Registry;
 use loopflow_storage::sqlite::SqliteStore;
 
 /// How long a pending Session move waits after its Stop is answered: the hook
@@ -41,11 +43,21 @@ pub(super) struct TurnEnd {
     codex: Option<(PathBuf, loopflow_model::id::AgentSessionId)>,
 }
 
-/// Record the boundary; blocking.
+#[cfg(test)]
 pub(super) fn answer(
     store: &SqliteStore,
     boundary: &SessionBoundary,
 ) -> Result<(SessionBoundaryAnswer, Option<After>)> {
+    answer_with(store, boundary, None)
+}
+
+/// Record the boundary; blocking.
+pub(super) fn answer_with(
+    store: &SqliteStore,
+    boundary: &SessionBoundary,
+    terminals: Option<&Registry>,
+) -> Result<(SessionBoundaryAnswer, Option<After>)> {
+    let received = std::time::Instant::now();
     let SessionBoundary {
         moment,
         delivery: path,
@@ -94,23 +106,53 @@ pub(super) fn answer(
     let event = callback["hook_event_name"]
         .as_str()
         .unwrap_or("SessionStart");
+    let opening = *moment == BoundaryMoment::Start && callback["opening_prompt"] == true;
+    if opening {
+        // Antigravity's first PreInvocation selects the conversation and is
+        // already a turn, so its start must never announce another idle wake.
+        let thread = thread.ok_or_else(no_thread)?;
+        let source = callback["source"].as_str().unwrap_or("startup");
+        store.with_provider_context(adapter, thread, NativeBoundary::Select { source }, || {
+            Ok(())
+        })?;
+    }
     // A reopened conversation is idle until its first turn says otherwise;
     // recorded before this boundary's own turn reading, which then wins.
-    let first = store.record_first_boundary(adapter)?;
+    let first = !opening && store.record_first_boundary(adapter)?;
     let yielded = match (moment, event) {
         (BoundaryMoment::Stop, "Stop") => Some(true),
         (BoundaryMoment::Tool, "UserPromptSubmit") => Some(false),
+        _ if opening => Some(false),
         _ => None,
     };
     if let Some(yielded) = yielded {
         // Claude's Stop snapshot includes work that will wake the conversation
         // again. A yielded reply cannot settle a watch or a scheduled wakeup.
-        let open_tools = callback["background_tasks"]
-            .as_array()
-            .zip(callback["session_crons"].as_array())
-            .map(|(tasks, crons)| tasks.len() + crons.len());
+        let open_tools = if callback["provider"] == "agy" {
+            callback["fullyIdle"]
+                .as_bool()
+                .map(|idle| usize::from(!idle))
+        } else {
+            callback["background_tasks"]
+                .as_array()
+                .zip(callback["session_crons"].as_array())
+                .map(|(tasks, crons)| tasks.len() + crons.len())
+        };
         let thread = thread.ok_or_else(no_thread)?;
         store.record_native_turn(adapter, thread, yielded, open_tools)?;
+        if callback["provider"] == "agy" {
+            if let Some(terminals) = terminals {
+                let terminal = store.session_terminal(&adapter.session)?;
+                let pid = store
+                    .agent_state(&adapter.agent_process_id)?
+                    .and_then(|agent| agent.pid);
+                if let (Some(terminal), Some(pid)) = (terminal, pid) {
+                    if let Err(error) = terminals.reset_draft(&terminal, pid, received) {
+                        tracing::warn!(%terminal, %error, "Antigravity draft boundary unrecorded");
+                    }
+                }
+            }
+        }
     }
     if let Some(gap) = gap {
         store.record_recording_gap(&adapter.session, gap.first, gap.last)?;
@@ -124,6 +166,9 @@ pub(super) fn answer(
         None => false,
     };
     let reachable = (first || addressed).then(|| After::Reachable(adapter.session.clone()));
+    if opening {
+        return Ok((nothing, None));
+    }
     if *moment == BoundaryMoment::Event {
         loopflow_execution::harness::pi::observe_native(store, adapter, callback)?;
         return Ok((nothing, reachable));
@@ -164,7 +209,7 @@ pub(super) fn answer(
 
 /// Run what a boundary left, after its answer. Blocking; failures are logged,
 /// since no one waits for them.
-pub(super) fn after(after: After, waker: super::wake::Waker) {
+pub(super) fn after(after: After, terminals: Option<Arc<Registry>>) {
     let session = match &after {
         After::TurnEnd(ended) => ended.session.clone(),
         After::Reachable(session) => Some(session.clone()),
@@ -174,8 +219,10 @@ pub(super) fn after(after: After, waker: super::wake::Waker) {
             return Ok(());
         };
         match after {
-            After::TurnEnd(ended) => turn_end(std::sync::Arc::new(store), ended, waker).await,
-            After::Reachable(session) => waker.after_boundary(&store.sqlite, &session).await,
+            After::TurnEnd(ended) => turn_end(Arc::new(store), ended, terminals).await,
+            After::Reachable(session) => {
+                super::wake::after_boundary(&store.sqlite, session, terminals).await
+            }
         }
     });
     if let Err(error) = ran {
@@ -186,7 +233,11 @@ pub(super) fn after(after: After, waker: super::wake::Waker) {
 /// Record a Codex Session's turns, refresh the Session's planning, wake it
 /// with any Task update its turn missed, then continue it on a pending move's
 /// agent.
-async fn turn_end(store: SharedStore, ended: TurnEnd, waker: super::wake::Waker) -> Result<()> {
+async fn turn_end(
+    store: SharedStore,
+    ended: TurnEnd,
+    terminals: Option<Arc<Registry>>,
+) -> Result<()> {
     if let (Some(session), Some((endpoint, thread))) = (&ended.session, &ended.codex) {
         record_codex_turns(&store.sqlite, session, thread, endpoint).await;
     }
@@ -204,7 +255,7 @@ async fn turn_end(store: SharedStore, ended: TurnEnd, waker: super::wake::Waker)
         return Ok(());
     };
     // The turn ended: an update that arrived during it goes out now.
-    waker.after_boundary(&store.sqlite, &session).await?;
+    super::wake::after_boundary(&store.sqlite, session.clone(), terminals).await?;
     if store.sqlite.pending_session_move(&session)?.is_none() {
         return Ok(());
     }
@@ -335,6 +386,38 @@ mod tests {
             gap: None,
             printed: Vec::new(),
             inbox: None,
+        }
+    }
+
+    #[test]
+    fn antigravity_wakes_only_after_its_background_work_settles() {
+        let (_home, store, adapter, delivery) = fixture();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET provider='agy' WHERE id=?1",
+                [&adapter.session],
+            )
+            .unwrap();
+        for idle in [false, true] {
+            let request = boundary(
+                BoundaryMoment::Stop,
+                &adapter,
+                &delivery,
+                serde_json::json!({
+                    "session_id": "native",
+                    "hook_event_name": "Stop",
+                    "provider": "agy",
+                    "fullyIdle": idle,
+                }),
+            );
+            answer(&store, &request).unwrap();
+            let candidates = store
+                .idle_conversation_candidates(Some(&adapter.session))
+                .unwrap();
+            assert_eq!(candidates.len(), usize::from(idle));
         }
     }
 

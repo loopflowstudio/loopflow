@@ -64,12 +64,12 @@ lf task unassign LOO-12                        # release ownership; stops CI rep
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
-Saved 0199a2f1; LOO-12's worker reads it at its next boundary
+Saved 0199a2f1 · session_675c… will read it after a tool call or on its next turn
 ```
 
-A steer reaches every Session working on the Task at its next provider
-boundary (before a Graph step or after a tool call or turn). An idle Task
-conversation is woken with it. Comments from teammates in Linear or Asana
+A steer reaches every Session working on the Task before its next Graph step,
+after a tool call or on its next turn. An idle Task conversation wakes for it.
+Comments from teammates in Linear or Asana
 arrive the same way. When the Task runs on another Machine, the steer goes to
 that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer-and-read-a-task-another-machine-runs)).
 
@@ -77,8 +77,10 @@ that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer
 (the steer is in the store of the Machine running the Task), `shared` (it is
 in Linear, Asana or the plan carrier, waiting for that Machine to sync) or
 `here` (only this Machine has it so far); `delivery.runs_on` names the Machine
-the Task runs on, or `null`; `delivery.sentence` is the line above. The thread
-itself is in `lf task status LOO-12 --json`.
+the Task runs on, or `null`. The CLI prints `delivery.sentence`, which gives
+individual lines for one or two Sessions and counts for three or more.
+`delivery.sessions` contains every Session the answering Machine can see.
+Read the thread with `lf task status LOO-12 --json`.
 
 `lf task claim LOO-12` takes ownership without starting a run; `lf task run`
 claims and runs. To jump into the conversation directly, run

@@ -225,8 +225,8 @@ $ lf session steers session_21fe…
 by its role and title: `running implement step "LOO-12 implement"`,
 `Task conversation "LOO-12 retry helper"`, or the bare title (or ID) for any
 other Session. A Task's running step and conversation are always named. Other
-Sessions are named when there are at most two in all; past that they are
-counted, such as `3 Sessions: 1 received it, 2 set to wake`. Pass `--json` to read the same
+Sessions are named when there are at most two in all, or only one other;
+past that they are counted, such as `3 Sessions: 1 received it, 2 set to wake`. Pass `--json` to read the same
 receipt in `delivery.sentence` and every Session's line in
 `delivery.sessions`. `lf session steers <session>` explains what's holding
 up pending steers. With `--json`, the explanation is in `waiting`, which is

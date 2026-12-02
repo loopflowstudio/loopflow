@@ -235,6 +235,44 @@ pub fn start_steer_session(store: &SqliteStore, session: &str) -> SteerAdapter {
     adapter
 }
 
+/// Session `session`'s current input was captured by a step of a Graph.
+pub fn capture_as_graph_step(conn: &rusqlite::Connection, session: &str) {
+    let [graph, step] = [LfProcessId::new(), LfProcessId::new()];
+    conn.execute(
+        "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,'fixture',1)",
+        [&graph],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO processes(id,trace_id,started_at,parent_lf_process_id) VALUES(?1,'fixture',1,?2)",
+        rusqlite::params![step, graph],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO graph_processes(lf_process_id,graph,compiled) VALUES(?1,'fixture','{}')",
+        [&graph],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload,lf_process_id)
+         SELECT session_id,kind,receipt_key||':step',observed_at,payload,?2 FROM session_events
+         WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?1)",
+        rusqlite::params![session, step],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE agent_sessions SET current_capture=last_insert_rowid() WHERE id=?1",
+        [session],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations)
+         VALUES(?1,?2,0,'[]')",
+        rusqlite::params![graph, step],
+    )
+    .unwrap();
+}
+
 /// Host the fixture's Session in a held terminal.
 pub fn hold(store: &SqliteStore) -> TerminalId {
     let terminal = TerminalId::new();

@@ -1020,11 +1020,26 @@ fn reading_steers_for_starts_scans_nothing_growing() {
     );
 }
 
+/// A Task steer's receipt says which reader runs a Graph step and which is
+/// the Task conversation, and that the Task's next step takes it until a
+/// worker has read it.
 #[test]
 fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() {
     let (_home, store, _adapter) = fixture();
     crate::test_fixture::start_steer_session(&store, "worker");
     task_with_primary(&store, "primary", "worker");
+    {
+        let conn = store.conn.lock().unwrap();
+        crate::test_fixture::capture_as_graph_step(&conn, "worker");
+        conn.execute_batch(
+            "UPDATE agent_sessions SET interactive=0,skill='implement',title='T-1 implement'
+               WHERE id='worker';
+             UPDATE agent_sessions SET title='T-1 conversation' WHERE id='primary';
+             INSERT INTO task_graphs(task_id,graph,step,updated_at)
+               VALUES('task','{\"name\":\"code\",\"steps\":[]}','start',1);",
+        )
+        .unwrap();
+    }
     let steer = save_in(
         &store.conn.lock().unwrap(),
         ("task", "task"),
@@ -1035,18 +1050,39 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
     )
     .unwrap();
     let traced = crate::query_plans::statements(&store, || {
-        let readers = store.steer_recipients(&steer.id).unwrap();
+        let recipients = store.steer_recipients(&steer.id).unwrap();
         assert_eq!(
-            readers
+            recipients
+                .readers
                 .iter()
-                .map(|reader| (reader.session.as_str(), reader.named, reader.delivered))
+                .map(|reader| (
+                    reader.session.as_str(),
+                    reader.addressed,
+                    reader.task_conversation,
+                    reader.graph_step.as_deref(),
+                    reader.title.as_str(),
+                ))
                 .collect::<Vec<_>>(),
-            [("primary", true, false), ("worker", false, false)]
+            [
+                ("primary", false, true, None, "T-1 conversation"),
+                ("worker", false, false, Some("implement"), "T-1 implement"),
+            ]
         );
+        assert_eq!(recipients.next_step.as_deref(), Some("code"));
         store.idle_conversation_candidates(Some("worker")).unwrap();
     });
     assert_eq!(
         crate::query_plans::growing_scans(&store, &traced),
         Vec::<String>::new(),
     );
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO steer_delivered(session_id,steer_id,claimed_at,delivered_at) VALUES('worker',?1,1,1)",
+            [&steer.id],
+        )
+        .unwrap();
+    assert_eq!(store.steer_recipients(&steer.id).unwrap().next_step, None);
 }

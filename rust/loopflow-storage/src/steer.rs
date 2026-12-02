@@ -107,11 +107,33 @@ pub struct SteerRecipient {
     pub idle: bool,
     pub chat: bool,
     pub start_failure: Option<String>,
-    pub named: bool,
+    /// The steer is this Session's own.
+    pub addressed: bool,
+    /// The Session is the primary conversation of the steer's Task.
+    pub task_conversation: bool,
     pub queued_start: bool,
     pub claimed: bool,
     pub delivered: bool,
     pub finished_batch: bool,
+    /// The skill of the Graph step this Session runs, if it runs one.
+    pub graph_step: Option<String>,
+    pub title: String,
+}
+
+impl SteerRecipient {
+    /// The steer names this Session: the server starts it for the steer.
+    pub fn named(&self) -> bool {
+        self.addressed || self.task_conversation
+    }
+}
+
+/// Who can read a newly saved steer.
+#[derive(Debug)]
+pub struct SteerRecipients {
+    pub readers: Vec<SteerRecipient>,
+    /// The Graph whose next step takes a Task steer no step has read yet,
+    /// when the Task is open and its Graph has not ended.
+    pub next_step: Option<String>,
 }
 
 /// A steer the server read that names `session`, an interactive Session

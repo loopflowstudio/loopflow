@@ -7,7 +7,7 @@ use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
     IdleCandidate, IdleEndpoints, Inbox, NativeBoundary, SessionSteerPage, SessionSteerStatus,
-    Steer, SteerAdapter, SteerRecipient, SteerWake,
+    Steer, SteerAdapter, SteerRecipient, SteerRecipients, SteerWake,
 };
 use crate::{StoreError, StoreResult};
 
@@ -542,18 +542,40 @@ fn naming() -> String {
     format!("{} AND {NAMES_SESSION}", unread())
 }
 
-const NAMES_SESSION: &str = "(p.session_id=?1 OR p.source NOT LIKE 'update:%'
-    AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))";
+/// The steer is Session `?1`'s own.
+macro_rules! addresses_session {
+    () => {
+        "p.session_id=?1"
+    };
+}
+/// Session `?1` is the primary conversation of the steer's Task.
+macro_rules! conducts_task {
+    () => {
+        "(p.source NOT LIKE 'update:%'
+    AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))"
+    };
+}
+const ADDRESSES_SESSION: &str = addresses_session!();
+const CONDUCTS_TASK: &str = conducts_task!();
+const NAMES_SESSION: &str = concat!("(", addresses_session!(), " OR ", conducts_task!(), ")");
 const NEW_TO_WATCHER: &str = "p.seq>(SELECT seq FROM steer_wake_reading WHERE id=1)";
 
 const IDLE_ACTIVITY: &str = "act.yielded=1 AND (s.provider IS NOT 'agy' OR act.open_tools=0)";
 const READER_COLUMNS: &str = "s.id,s.interactive,
     CASE WHEN s.agent_ended_at IS NULL THEN s.agent_pid END,s.agent_os_started_at,
-    s.start_failure,s.held_terminal_id IS NULL";
+    s.start_failure,s.held_terminal_id IS NULL,s.title";
 const READER_ACTIVITY: &str = "LEFT JOIN session_activity act
     ON act.session_id=s.id AND act.agent_process_id=s.agent_process_id";
 const PENDING_RECEIPTS: &str = "FROM applicable a
     LEFT JOIN steer_delivered d ON d.session_id=?1 AND d.steer_id=a.id";
+
+/// The skill of the Graph step Session `s` runs.
+fn graph_step() -> String {
+    format!(
+        "CASE WHEN {} IS NOT NULL THEN s.skill END",
+        super::sessions::SESSION_GRAPH
+    )
+}
 
 fn finished_batch() -> String {
     format!(
@@ -570,12 +592,15 @@ fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
         identity: row.get::<_, Option<u32>>(2)?.zip(row.get(3)?),
         start_failure: row.get(4)?,
         chat: row.get(5)?,
-        idle: row.get(6)?,
-        named: row.get(7)?,
-        claimed: row.get(8)?,
-        delivered: row.get(9)?,
-        finished_batch: row.get(10)?,
-        queued_start: row.get(11)?,
+        title: row.get(6)?,
+        idle: row.get(7)?,
+        addressed: row.get(8)?,
+        task_conversation: row.get(9)?,
+        claimed: row.get(10)?,
+        delivered: row.get(11)?,
+        finished_batch: row.get(12)?,
+        queued_start: row.get(13)?,
+        graph_step: row.get(14)?,
     })
 }
 
@@ -667,7 +692,7 @@ impl SqliteStore {
     pub fn steer_recipients(
         &self,
         steer: &loopflow_model::id::SteerId,
-    ) -> StoreResult<Vec<SteerRecipient>> {
+    ) -> StoreResult<SteerRecipients> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let read = conn.savepoint()?;
         let sessions = read.prepare_cached(
@@ -684,15 +709,17 @@ impl SqliteStore {
         .query_map([steer], |row| row.get::<_, Option<String>>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut recipient = read.prepare_cached(&format!(
-            "{} SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), COALESCE({NAMES_SESSION},0),
+            "{} SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), COALESCE({ADDRESSES_SESSION},0),
+                COALESCE({CONDUCTS_TASK},0),
                 COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0), d.delivered_at IS NOT NULL, {},
-                COALESCE({NAMES_SESSION} AND {NEW_TO_WATCHER},0)
+                COALESCE({NAMES_SESSION} AND {NEW_TO_WATCHER},0), {}
              FROM agent_sessions s JOIN steers p ON p.id=?2
              {READER_ACTIVITY}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
              WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
             scopes("p.id=?2 AND"),
-            finished_batch()
+            finished_batch(),
+            graph_step()
         ))?;
         let mut readers = Vec::new();
         for session in sessions.into_iter().flatten() {
@@ -703,7 +730,22 @@ impl SqliteStore {
                 readers.push(reader);
             }
         }
-        Ok(readers)
+        // A Task steer no worker has read waits for the Task's next worker
+        // (`scopes`), unless the Task is finished or its Graph has ended.
+        let next_step = read
+            .prepare_cached(&format!(
+                "SELECT json_extract(g.graph,'$.name') FROM steers p
+                 JOIN tasks t ON t.id=p.task_id JOIN task_graphs g ON g.task_id=t.id
+                 WHERE p.id=?1 AND p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%'
+                   AND {} AND g.step!='end'
+                   AND NOT EXISTS(SELECT 1 FROM steer_delivered d
+                     JOIN agent_sessions o ON o.id=d.session_id
+                     WHERE d.steer_id=p.id AND d.delivered_at IS NOT NULL AND o.interactive=0)",
+                super::durable::task_open_sql("t")
+            ))?
+            .query_row([steer], |row| row.get(0))
+            .optional()?;
+        Ok(SteerRecipients { readers, next_step })
     }
 
     /// The recipient of a Session's pending steers, including active claims.
@@ -711,16 +753,18 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut stmt = conn.prepare_cached(&format!(
             "{}, waiting AS (
-                SELECT COALESCE(MAX({NAMES_SESSION}),0) AS named,
+                SELECT COALESCE(MAX({ADDRESSES_SESSION}),0) AS addressed,
+                       COALESCE(MAX({CONDUCTS_TASK}),0) AS task_conversation,
                        COALESCE(MAX(d.claimed_at>unixepoch()-{CLAIM_SECS}),0) AS claimed,
                        COALESCE(MAX({NAMES_SESSION} AND {NEW_TO_WATCHER}),0) AS queued_start
                 {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id WHERE d.delivered_at IS NULL
              )
-             SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), waiting.named, waiting.claimed, 0, {},
-                    waiting.queued_start
+             SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), waiting.addressed,
+                    waiting.task_conversation, waiting.claimed, 0, {}, waiting.queued_start, {}
              FROM agent_sessions s {READER_ACTIVITY} CROSS JOIN waiting WHERE s.id=?1",
             scopes(""),
-            finished_batch()
+            finished_batch(),
+            graph_step()
         ))?;
         Ok(stmt.query_row([session], read_recipient)?)
     }

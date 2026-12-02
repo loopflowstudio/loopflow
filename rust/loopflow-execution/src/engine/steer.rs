@@ -11,7 +11,7 @@ use crate::transport::registry::{CycleReadiness, Registry};
 use loopflow_model::durable::MachineRef;
 use loopflow_model::id::{LfSessionId, SteerId};
 use loopflow_storage::sqlite::SqliteStore;
-use loopflow_storage::steer::{SessionSteerPage, SteerRecipient};
+use loopflow_storage::steer::{SessionSteerPage, SteerRecipient, SteerRecipients};
 
 /// Where the steer has been saved so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -84,40 +84,65 @@ impl SteerDelivery {
 }
 
 impl SteerDeliveryContext<'_> {
+    /// The readers of a saved steer, running Graph steps first, then the
+    /// Task conversation, then the rest. A Graph's next step and every
+    /// labeled reader are always named; other Sessions are counted when
+    /// more than two Sessions read it.
     pub fn read(
         self,
         store: &SqliteStore,
         steer: &SteerId,
     ) -> loopflow_storage::StoreResult<SteerReaders> {
-        let readers = store.steer_recipients(steer)?;
+        let SteerRecipients { readers, next_step } = store.steer_recipients(steer)?;
+        let mut read = Vec::with_capacity(readers.len());
+        for reader in &readers {
+            let role = Role::of(reader);
+            let state = self.state(store, reader)?;
+            read.push((role, state, reader));
+        }
+        // Stable: within a rank, the store's Session order stands.
+        read.sort_by_key(|(role, ..)| role.rank());
+        let total = read.len();
+        let others = read
+            .iter()
+            .filter(|(role, ..)| matches!(role, Role::Other))
+            .count();
+        let count_others = total > 2 && others > 1;
+        let step_running = read
+            .iter()
+            .any(|(role, ..)| matches!(role, Role::RunningStep(_)));
+        let mut clauses: Vec<String> = next_step
+            .filter(|_| !step_running)
+            .map(|graph| format!("the next {graph} step reads it when it starts"))
+            .into_iter()
+            .collect();
         let mut counts = BTreeMap::new();
-        let mut sessions = Vec::with_capacity(readers.len());
-        for reader in readers {
-            let state = self.state(store, &reader)?;
-            *counts.entry(state.summary()).or_insert(0) += 1;
+        let mut sessions = Vec::with_capacity(total);
+        for (role, state, reader) in read {
+            let sentence = format!("{} {}", role.label(reader), state.sentence());
+            if count_others && matches!(role, Role::Other) {
+                *counts.entry(state.summary()).or_insert(0) += 1;
+            } else {
+                clauses.push(sentence.clone());
+            }
             sessions.push(SessionDelivery {
-                sentence: format!("{} {}", reader.session, state.sentence()),
-                session: reader.session,
+                sentence,
+                session: reader.session.clone(),
             });
         }
-        let summary = match sessions.len() {
-            0 => None,
-            1 | 2 => Some(
-                sessions
-                    .iter()
-                    .map(|reader| reader.sentence.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" · "),
-            ),
-            total => Some(format!(
-                "{total} Sessions: {}",
-                counts
-                    .into_iter()
-                    .map(|(state, count)| format!("{count} {state}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )),
-        };
+        if count_others {
+            let counted = counts
+                .into_iter()
+                .map(|(state, count)| format!("{count} {state}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            clauses.push(if others == total {
+                format!("{total} Sessions: {counted}")
+            } else {
+                format!("{others} other Sessions: {counted}")
+            });
+        }
+        let summary = (!clauses.is_empty()).then(|| clauses.join(" · "));
         Ok(SteerReaders { sessions, summary })
     }
 
@@ -154,7 +179,7 @@ impl SteerDeliveryContext<'_> {
                 .into_iter()
                 .next()
             {
-                let delivery = self.idle_delivery(&idle, reader.named);
+                let delivery = self.idle_delivery(&idle, reader.named());
                 return Ok(match delivery {
                     Delivery::Wake | Delivery::ChatWake | Delivery::NeedsReopen => reader
                         .start_failure
@@ -167,7 +192,7 @@ impl SteerDeliveryContext<'_> {
 
         Ok(if steer::is_live(reader.identity) {
             if reader.interactive && reader.idle {
-                if reader.chat && !reader.named {
+                if reader.chat && !reader.named() {
                     Delivery::NextChatTurn
                 } else {
                     reader
@@ -178,7 +203,7 @@ impl SteerDeliveryContext<'_> {
             } else {
                 Delivery::NextToolOrTurn
             }
-        } else if reader.interactive && reader.named {
+        } else if reader.interactive && reader.named() {
             match (self, reader.start_failure.as_deref()) {
                 (Self::Server(Some(_)), _) if reader.queued_start => Delivery::Start,
                 (_, Some(failure)) => Delivery::StartFailed(failure),
@@ -214,6 +239,49 @@ impl SteerDeliveryContext<'_> {
             Delivery::ChatWake
         } else {
             Delivery::Wake
+        }
+    }
+}
+
+/// What a reader is to the steer's work, as its receipt names it.
+#[derive(Debug, Clone, Copy)]
+enum Role<'a> {
+    RunningStep(&'a str),
+    Step(&'a str),
+    TaskConversation,
+    Other,
+}
+
+impl<'a> Role<'a> {
+    fn of(reader: &'a SteerRecipient) -> Self {
+        match reader.graph_step.as_deref() {
+            Some(skill) if steer::is_live(reader.identity) => Self::RunningStep(skill),
+            Some(skill) => Self::Step(skill),
+            None if reader.task_conversation => Self::TaskConversation,
+            None => Self::Other,
+        }
+    }
+
+    fn rank(self) -> u8 {
+        match self {
+            Self::RunningStep(_) => 0,
+            Self::TaskConversation => 1,
+            Self::Step(_) | Self::Other => 2,
+        }
+    }
+
+    /// The reader's role and its title, or its ID when the title is empty.
+    fn label(self, reader: &SteerRecipient) -> String {
+        let name = if reader.title.is_empty() {
+            reader.session.to_string()
+        } else {
+            format!("\"{}\"", reader.title)
+        };
+        match self {
+            Self::RunningStep(skill) => format!("running {skill} step {name}"),
+            Self::Step(skill) => format!("{skill} step {name}"),
+            Self::TaskConversation => format!("Task conversation {name}"),
+            Self::Other => name,
         }
     }
 }
@@ -277,5 +345,134 @@ impl Delivery<'_> {
             Self::FinishedBatch => "finished batches with no reader",
             Self::NextOpen => "will read it the next time they run",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SteerDeliveryContext;
+    use loopflow_model::durable::{Author, TaskId, WorkRef};
+    use loopflow_storage::sqlite::SqliteStore;
+    use loopflow_storage::test_fixture;
+
+    /// Task `task` (T-1) on Graph `code` with conversation `primary`.
+    fn task(store: &SqliteStore) {
+        store.test_session(
+            "primary",
+            &loopflow_storage::session_record::new_artifact_key(),
+        );
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
+                 INSERT INTO tasks(repository_id,id,issue_identifier,created_at)
+                 VALUES('repo_00000000000040008000000000000001','task','T-1',1);
+                 INSERT INTO task_checkouts(task_id,worktree) VALUES('task','/task');
+                 INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task','primary');
+                 INSERT INTO task_graphs(task_id,graph,step,updated_at)
+                 VALUES('task','{\"name\":\"code\",\"steps\":[]}','start',1);
+                 UPDATE agent_sessions SET cwd='/task',task_id='task',title='T-1 memory store'
+                 WHERE id='primary';",
+            )
+            .unwrap();
+    }
+
+    /// A Session with a recorded agent in the Task; live when it is this
+    /// test process.
+    fn member(store: &SqliteStore, session: &str, live: bool) {
+        test_fixture::start_steer_session(store, session);
+        let started = crate::process::os_process::process_started_at(std::process::id())
+            .unwrap()
+            .unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET cwd='/task',task_id='task',agent_os_started_at=?2
+                 WHERE id=?1",
+                rusqlite::params![session, if live { started } else { 1 }],
+            )
+            .unwrap();
+    }
+
+    fn summary(store: &SqliteStore) -> (Vec<String>, String) {
+        let task = WorkRef::Task(TaskId::from_raw("task"));
+        let steer = store
+            .save_steer(&task, &Author::Named("Author".into()), "Keep the API small")
+            .unwrap();
+        let readers = SteerDeliveryContext::Offline
+            .read(store, &steer.id)
+            .unwrap();
+        (
+            readers
+                .sessions
+                .iter()
+                .map(|reader| reader.session.to_string())
+                .collect(),
+            readers.summary.unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_task_steer_receipt_names_the_running_step_first_then_the_task_conversation() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&home.path().join("lf.db")).unwrap();
+        task(&store);
+        member(&store, "worker", true);
+        test_fixture::capture_as_graph_step(&store.conn.lock().unwrap(), "worker");
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET interactive=0,skill='implement',title='T-1 implement'
+                 WHERE id='worker'",
+                [],
+            )
+            .unwrap();
+        let (sessions, text) = summary(&store);
+        assert_eq!(sessions, ["worker", "primary"]);
+        assert_eq!(
+            text,
+            "running implement step \"T-1 implement\" will read it after a tool call or on its next turn \
+             · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
+        );
+
+        for chat in ["chat-a", "chat-b"] {
+            member(&store, chat, false);
+        }
+        let (sessions, text) = summary(&store);
+        assert_eq!(sessions[..2], ["worker", "primary"]);
+        assert!(
+            text.starts_with("running implement step \"T-1 implement\""),
+            "{text}"
+        );
+        assert!(
+            text.contains(" · Task conversation \"T-1 memory store\""),
+            "{text}"
+        );
+        assert!(
+            text.ends_with(" · 2 other Sessions: 2 will read it the next time they run"),
+            "{text}"
+        );
+
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET agent_ended_at=2 WHERE id IN ('worker','chat-a','chat-b')",
+                [],
+            )
+            .unwrap();
+        let (_, text) = summary(&store);
+        assert_eq!(
+            text,
+            "the next code step reads it when it starts \
+             · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
+        );
     }
 }

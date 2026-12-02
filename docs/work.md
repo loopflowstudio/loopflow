@@ -87,7 +87,7 @@ in Linear, Asana or the plan carrier, waiting for that Machine to sync) or
 `here` (only this Machine has it so far); `delivery.runs_on` names the Machine
 the Task runs on, or `null`. The CLI prints `delivery.sentence`. It always names the Graph's step and the
 Task conversation; other Sessions are named when there are at most two in
-all, else counted (`2 other Sessions: 1 received it, 1 set to wake`).
+all or only one other, else counted (`2 other Sessions: 1 received it, 1 set to wake`).
 `delivery.sessions` contains every Session the answering Machine can see,
 step first, each with its own labeled `sentence`; the next step that has not
 started yet has no Session and appears only in `delivery.sentence`.

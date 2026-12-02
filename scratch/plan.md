@@ -210,6 +210,15 @@ kind.
   Takes: recovery's dead-process pass extended to Graph runs (`finish_run`, no
   exit code) and an audit of readers treating `ended_at IS NULL` as running.
   Pass 5 doesn't need it.
+- **A relaunched run's ending is never shown** (QA, 2026-12-02). A killed
+  run that lf relaunches (`lf task run`'s retry, "from decide") is replaced
+  60 s later in the same watcher pass (`recovery.read_with` runs before
+  `wake.read`), so `latest_task_graph` is already the new run: Claude's bar
+  went `decide started` → the new run's `decide started` with no
+  `unknown at decide`, and a Pi log would show the dead run stopping at its
+  last start. Takes: a decision whether the superseded run's ending belongs in
+  the log; then either wake before recovery in `recovery::watch` or
+  `current_run` adding the previous run's end line.
 - **One open-conversation list** (review f3). `IdleConversation` and
   `StepConversation` re-derive thread, liveness and chat from the same
   candidates, read twice per pass. One `OpenConversation { …, idle, display }`

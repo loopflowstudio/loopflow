@@ -1,0 +1,107 @@
+<h1>LOO-1184 QA · step lines in a live Task conversation</h1>
+
+<p>Branch <code>lf</code> at <code>8f2224a574</code> (debug build), private <code>LF_HOME</code>, the account's real
+<code>HOME</code> so real Pi 1.6.0 and Claude Code 2.1.334 logins and the real <code>~/.claude</code> <code>statusLine</code>
+were in play. Graph <code>qa</code>: <code>loop: [cmd: help task, decide]</code>, where <code>decide</code> (Pi,
+<code>openai/gpt-6.2-sol</code>) iterates once, then advances. Each conversation was viewed from a private tmux server.
+No code changed; the route is now in <code>.lf/qa/native-conversations.md</code>.</p>
+
+<h2>1. Pi watches a two-pass run</h2>
+
+<p>Task <code>b51a05</code>, Pi conversation idle at <code>5.9%/272k</code>, then <code>lf task run</code>. Pi's session file
+afterwards, in order:</p>
+
+<pre>12:40:13 message  user        (task-session first turn)
+12:40:13 message  assistant
+12:41:44 custom   loopflow-step   help task started
+12:41:44 custom   loopflow-step   help task succeeded · 0s
+12:41:44 custom   loopflow-step   decide started
+12:41:48 custom   loopflow-step   decide succeeded · 4s
+12:41:48 custom   loopflow-step   help task · pass 2 started
+12:41:48 custom   loopflow-step   help task · pass 2 succeeded · 0s
+12:41:48 custom   loopflow-step   decide · pass 2 started
+12:41:52 custom   loopflow-step   decide · pass 2 succeeded · 3s
+12:41:52 custom   loopflow-step   succeeded · 8s
+12:41:52 message  system
+12:41:52 custom_message loopflow-steer   (settle update)
+12:41:52 custom_message loopflow-steer   (Task completed)
+12:41:56 message  assistant   ← the one wake turn</pre>
+
+<p>Nine lines, no model message between them, one wake at the settle. After <code>/quit</code> and
+<code>lf resume --task</code>, Pi's inline renderer draws them (pass 2 left this unprobed):</p>
+
+<pre> b51a05 · qa (4b0c87cf-9adb-4bdb-a5af-e274168df25a) · help task started
+ b51a05 · qa (4b0c87cf-9adb-4bdb-a5af-e274168df25a) · help task succeeded · 0s
+ b51a05 · qa (4b0c87cf-9adb-4bdb-a5af-e274168df25a) · decide started
+ b51a05 · qa (4b0c87cf-9adb-4bdb-a5af-e274168df25a) · decide succeeded · 4s
+ b51a05 · qa (4b0c87cf-9adb-4bdb-a5af-e274168df25a) · help task · pass 2 started
+ b51a05 · qa (4b0c87cf-9adb-4bdb-a5af-e274168df25a) · help task · pass 2 succeeded · 0s
+ b51a05 · qa (4b0c87cf-9adb-4bdb-a5af-e274168df25a) · decide · pass 2 started
+ b51a05 · qa (4b0c87cf-9adb-4bdb-a5af-e274168df25a) · decide · pass 2 succeeded · 4s
+ b51a05 · qa (4b0c87cf-9adb-4bdb-a5af-e274168df25a) · succeeded · 8s
+ [loopflow-steer]
+ lf:steers
+ Task update 1be4ac94-…  Task b51a05: At end (Task completion is separate). Run qa (…) · succeeded · decide · pass 2 …</pre>
+
+<p>The reopened Pi started after the run ended and got nothing new: the file still holds nine entries.</p>
+
+<h2>2. Pi reopened mid-run, then the server restarted</h2>
+
+<p>Task <code>6c93be</code>, <code>decide</code> slowed to ~30 s. Quit Pi during <code>decide started</code> and resumed:
+the three earlier lines show once. Then killed the private server's PID during pass 1; a client restarted it within a
+second (pid 55185) and the remaining lines arrived from the new server. Pi's session file: <strong>9 entries, 9 unique
+keys</strong>, one wake turn at settle.</p>
+
+<h2>3. Claude's status bar</h2>
+
+<p>Task <code>0529a9</code>, Claude haiku conversation; lf chains the person's own <code>statusLine</code>
+(<code>bash ~/.claude/statusline-command.sh</code>) and then <code>$LF_STEP_LINE</code>:</p>
+
+<pre>o=$(
+bash ~/.claude/statusline-command.sh
+); [ -n "$o" ] &amp;&amp; printf '%s\n' "$o"; f="$LF_STEP_LINE"; [ -s "$f" ] &amp;&amp; cat "$f"; true</pre>
+
+<p>Bottom of the pane, polled every 6 s:</p>
+
+<pre>before the run   jack@Jacks-MacBook-Pro-2 repo.0529a9-step-line-qa (qa/0529a9-step-line-qa)
+                 ⏵⏵ bypass permissions on (shift+tab to cycle)
+
+04:46:15–04:46:40  … (qa/0529a9-step-line-qa)
+                   0529a9 · qa (b63904bc-…) · decide started
+04:46:46–04:47:10  0529a9 · qa (b63904bc-…) · decide · pass 2 started
+04:47:17 onward    0529a9 · qa (b63904bc-…) · succeeded · 1m</pre>
+
+<p>The person's line stays on top; with no run, nothing is added. The transcript gained one <code>enqueue</code> at 12:47:11,
+the settle, and no turn before it. Step ends shorter than the 10 s refresh never show in the bar, as a gauge should.</p>
+
+<h2>4. A killed run</h2>
+
+<p>Task <code>f9ea7c</code>, Claude open. Killed the run's <code>lf task run</code>, <code>graph run</code>, batch and
+<code>pi</code> PIDs at 04:51:24 during <code>decide started</code>.</p>
+
+<pre>04:51:34–04:52:25  f9ea7c · qa (458c7cda-…) · decide started
+04:52:35–04:53:05  f9ea7c · qa (b7f906d0-…) · decide started        ← lf's retry, "from decide"
+after              f9ea7c · qa (b7f906d0-…) · succeeded · 1m</pre>
+
+<p>The dead run's <code>unknown at decide</code> never appeared. The retry started at 12:52:24, exactly 60 s after the
+kill: <code>recovery::watch</code> runs <code>recovery.read_with</code> (which relaunches) before <code>wake.read</code> in
+the same pass, so <code>current_run</code> already reads the new run.</p>
+
+<h2>Result</h2>
+
+<p><strong>Works:</strong> Pi's log of every step start and end with pass numbers and the run's end, drawn by the inline
+renderer, no turns until the one settle wake; no duplicates across a mid-run reopen or a server restart. Claude's bar
+ticks under the person's own status line, then rests on the outcome; one wake.</p>
+
+<p><strong>Not reached:</strong> a Claude conversation without a personal <code>statusLine</code> (it would mean editing the
+real <code>~/.claude/settings.json</code>; unit-tested); the killed-run ending with no retry (needs a Task whose run lf does not
+relaunch); Desktop (out of scope).</p>
+
+<p><strong>Still wrong, worst first:</strong></p>
+<ol>
+  <li>A killed run that lf relaunches never shows its ending (above). Added to the plan's deferred findings; whether the
+    superseded run's end belongs in the log is a behavior call.</li>
+  <li>Older, outside this change: <code>lf task status --json</code> reports <code>summary.loop_passes.decide = 1</code> while the
+    step and the update say <code>decide · pass 2</code>; the woken Claude flagged the mismatch to the person. And the dead
+    run <code data-no-check>458c7cda</code> still reads as current at <code>decide</code> (the deferred "recovery writes a dead run's end").</li>
+</ol>

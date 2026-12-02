@@ -849,31 +849,29 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>LOO-1183 concept review: who a Task steer receipt says will read it</h1>
 
-<p><strong>Area taken:</strong> everything that answers <code>lf steer &lt;Task&gt; '…'</code> at <code data-no-check>4430b7085e</code> (passes 1–6), against the checkout base <code data-no-check>84790ee6d7</code>, read fresh. That is the store's reader list (<code>steer_recipients</code> over <code>scopes()</code>), the Task fact beside it (<code>SteerTask.next_graph</code>), execution's roles, order and summary (<code>SteerDeliveryContext::read</code>), and the two docs pages. The question a person brings is "will the run see it?", so the review follows one steer through every Task state and every kind of Session that does the Task's work.</p>
+<p><strong>Area taken:</strong> everything that answers <code>lf steer &lt;Task&gt; '…'</code> at <code data-no-check>83a5ef084c</code> (passes 1–7, PR #2071), against its base <code data-no-check>a0334b4712</code>, read fresh. That is the store's reader list (<code>steer_recipients</code> over <code>scopes()</code>), the Task fact beside it (<code>SteerTask.next_graph</code>), execution's roles, order and summary (<code>SteerDeliveryContext::read</code>), the follow-up read (<code>lf session steers</code>), and the two docs pages. The question a person brings is "will the run see it?", then later "did it?".</p>
 
-<p><strong>Built and committed:</strong> the previous review's findings 1 and 3. Pass 6 (<code data-no-check>3887606c3b</code>) gives "the run" one owner, <code>Role::Running { skill, step, headless }</code>: live Graph steps and live batches rank first, are never counted, and are labeled <code>running implement step "…"</code> or <code>running implement batch "…"</code>. The forecast reads the same role (<code>takes_workers_copy</code>). <code>next_reader</code>'s doc now says "nothing running". What remains is a two-line docs drift and the self-delivery Task, still unfiled. Nothing in this area needs another code pass.</p>
+<p><strong>Built and committed since the last page:</strong> pass 7 (<code data-no-check>7f9023f951</code>) closes the launch window QA found. A worker whose Session exists but whose provider has not started is named once as <code>starting implement step "…" will read it when it starts</code>; a live interactive step is printed before the forecast for the next worker; titles are quoted with control characters escaped; a directly addressed Session is named by title alone. The sender echo is filed as LOO-1210. <strong>Open:</strong> two stale examples in <code>docs/sessions.md</code> (finding 1) and one question about how a person follows a receipt up (question 1). No code finding needs another pass.</p>
 
-<h2>One steer, every reader</h2>
+<h2>One steer through a run's whole life</h2>
 
-<p><code>lf steer LOO-1145 'keep the API small'</code>. "Truth" is what <code>scopes()</code> delivers if nobody else acts.</p>
+<p><code>lf steer LOO-1145 'keep the API small'</code>, sent at each moment of one Graph run. "Truth" is what <code>scopes()</code> delivers if nobody else acts.</p>
 
 <table>
-<thead><tr><th>Task state and readers</th><th>Truth</th><th>Receipt at HEAD</th><th>Matches?</th></tr></thead>
+<thead><tr><th>Moment</th><th>Truth</th><th>Receipt at HEAD</th><th>Matches?</th></tr></thead>
 <tbody>
-<tr><td>headless Graph step running</td><td>the step reads it</td><td><code>running implement step "LOO-1145 implement" will read it … · Task conversation "…" will read it …</code></td><td>yes</td></tr>
-<tr><td>interactive Graph step running</td><td>that step reads it; the next headless step gets its own copy</td><td><code>running debug step "…" will read it … · the code Graph's next step reads it when it starts</code></td><td>yes</td></tr>
-<tr><td>live batch, Task has a Graph row</td><td>the batch reads it; the next step starts past it</td><td><code>running implement batch "LOO-1145 implement" will read it … · Task conversation "…" …</code></td><td>yes (pass 6)</td></tr>
-<tr><td>live batch plus Task conversation plus two other chats</td><td>the batch is the run and reads it</td><td><code>running implement batch "…" … · Task conversation "…" … · 2 other Sessions: …</code></td><td>yes (pass 6)</td></tr>
-<tr><td>moving, between steps</td><td>the next worker reads it</td><td><code>the code Graph's next step reads it when it starts · …</code></td><td>yes</td></tr>
-<tr><td>idle / waiting / paused with a Graph row</td><td>the next worker reads it once the Task runs</td><td><code>… reads it when LOO-1145 runs</code> / <code>is unpaused and runs</code></td><td>yes</td></tr>
-<tr><td>a worker already read it and ended</td><td>no later worker gets a copy</td><td><code>implement step "…" already received it</code>, no clause</td><td>yes</td></tr>
-<tr><td>no Graph row; done / abandoned</td><td>nothing reads it</td><td>base text</td><td>yes</td></tr>
-<tr><td>direct steer to a live batch (<code>lf steer session_…</code>)</td><td>the batch reads it</td><td><code>running implement batch "…" will read it …</code></td><td>yes; the label is new here too</td></tr>
-<tr><td><strong>sent from the Task conversation itself</strong></td><td>the sender reads its own steer back</td><td>lists the sender as a reader</td><td>matches delivery; delivery is the odd part (finding 1)</td></tr>
+<tr><td>Graph between steps, next step has no Session</td><td>the next worker reads it at launch</td><td><code>the code Graph's next step reads it when it starts · Task conversation "…" …</code></td><td>yes</td></tr>
+<tr><td>worker's Session saved, launcher alive, provider not started</td><td>that worker reads it at launch</td><td><code>starting implement step "LOO-1145 implement" will read it when it starts · Task conversation "…" …</code></td><td>yes (pass 7)</td></tr>
+<tr><td>headless step running</td><td>the step reads it at a tool call or turn</td><td><code>running implement step "…" will read it after a tool call or on its next turn · Task conversation "…" …</code></td><td>yes</td></tr>
+<tr><td>interactive step running</td><td>that step reads it; the next worker gets its own copy</td><td><code>running demo step "…" … · the code Graph's next step reads it when LOO-1145 runs · Task conversation "…" …</code></td><td>yes (order fixed in pass 7)</td></tr>
+<tr><td>live batch on the Task</td><td>the batch reads it; the next worker starts past it</td><td><code>running implement batch "…" … · Task conversation "…" …</code></td><td>yes</td></tr>
+<tr><td><strong>failure:</strong> the step ends before its next tool call</td><td>no worker stamped it, so the next worker still gets a copy</td><td>a second <code>lf steer</code>, or the same steer read again, would show the forecast; the first receipt promised the ended step</td><td>delivery recovers; the person can only see that by asking again (question 1)</td></tr>
+<tr><td><strong>failure:</strong> launcher dies before the provider starts</td><td>the next launch reads it</td><td><code>implement step "…" will read it the next time it runs · the code Graph's next step reads it when …</code></td><td>yes; both clauses are true</td></tr>
+<tr><td>waiting / idle / paused with a Graph row</td><td>the next worker, once the Task runs</td><td><code>… reads it when LOO-1145 runs</code> / <code>is unpaused and runs</code></td><td>yes</td></tr>
+<tr><td>no Graph row; done / abandoned</td><td>nothing reads it</td><td><code>nothing reads it until LOO-1145 runs</code> / <code>LOO-1145 is finished</code></td><td>yes</td></tr>
+<tr><td>direct steer, <code>lf steer session_… '…'</code></td><td>that Session reads it</td><td><code>"LOO-1145 implement" will read it …</code> (title alone)</td><td>yes; docs still show the ID (finding 1)</td></tr>
 </tbody>
 </table>
-
-<p>How often, from this Machine's store over the last 30 days (steers read within two minutes of saving): 8,511 Task steers, 1,397 read by a headless Session, 34 with three or more readers, one with three or more headless readers. 209 direct Session steers, 196 read by a headless Session. No repository, Wave or Project steer was read by anyone. So pass 6's "role is steer-wide" choice (a live batch on a Wave steer is named, never counted) has no case today; a Wave steer reaching twenty batches would name twenty, and that is a question for the day it happens, not now.</p>
 
 <h2>Do the concepts line up?</h2>
 
@@ -881,78 +879,110 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <thead><tr><th>What a person knows</th><th>Code behind it</th><th>Lines up?</th><th>Where it doesn't</th></tr></thead>
 <tbody>
 <tr><td>The steer is saved</td><td><code>steers</code> row, <code>SteerDelivery::saved</code></td><td>yes</td><td></td></tr>
-<tr><td>"The run": whatever is doing the Task's work now</td><td><code>Role::Running</code> (live Graph step or live headless reader)</td><td>yes</td><td>One variant owns label, rank, always-named and the forecast.</td></tr>
-<tr><td>"Once a worker reads it, the next worker starts past it"</td><td><code>read_by_kind!("0")</code> in <code>scopes()</code> and <code>next_graph</code>; <code>Role::takes_workers_copy</code> (running and headless) in execution</td><td>yes</td><td>Storage and execution ask the same question: kind. A live interactive step is the run but leaves workers their copy, which is what <code>scopes()</code> does.</td></tr>
-<tr><td>The Graph's next step</td><td><code>SteerTask.next_graph</code>, <code>next_reader()</code></td><td>yes</td><td></td></tr>
+<tr><td>"The run": whatever does the Task's work now</td><td><code>Role::Running</code> and <code>Role::StartingStep</code>, together <code>is_run()</code></td><td>yes</td><td>Rank, always-named and the forecast all read the role.</td></tr>
+<tr><td>"The step is starting"</td><td><code>SteerRecipient.starting_step</code> (the step's launcher PID), <code>Delivery::Starting</code></td><td>yes</td><td>Filled only by <code>steer_recipients</code>; <code>lf session steers</code> on the same Session says "the next time it runs" (finding 2).</td></tr>
+<tr><td>"Once a worker reads it, the next worker starts past it"</td><td><code>read_by_kind!("0")</code> in <code>scopes()</code> and <code>next_graph</code>; <code>Role::takes_workers_copy</code></td><td>yes</td><td></td></tr>
+<tr><td>The Graph's next step</td><td><code>SteerTask.next_graph</code>, <code>next_reader()</code></td><td>yes</td><td>No Session row, so it is in <code>delivery.sentence</code> only. Docs say so.</td></tr>
 <tr><td>The Task conversation</td><td><code>task_conversation</code>, <code>Role::TaskConversation</code></td><td>yes</td><td></td></tr>
-<tr><td>A Session's name</td><td><code>title</code>, else ID; ID in <code>sessions[].session</code></td><td>yes</td><td></td></tr>
-<tr><td>"The server starts this Session for the steer"</td><td><code>SteerRecipient::named()</code> = <code>addressed || task_conversation</code></td><td>yes</td><td></td></tr>
-<tr><td>Launch kinds (work session, worker, chat, batch)</td><td><code>interactive</code>, <code>chat</code>, <code>graph_step</code>, <code>Role::Running.step</code></td><td>yes</td><td>The receipt now says "batch" where the glossary does.</td></tr>
-<tr><td>What <code>docs/work.md</code> says the receipt does</td><td><code>read()</code></td><td><strong>no</strong></td><td>"always names the Graph's step and the Task conversation" and "<code>delivery.sessions</code> … step first" predate pass 6; the code names a running batch first too (finding 2).</td></tr>
-<tr><td>Who should get a Task steer</td><td><code>scopes()</code>: every unended Task member, including the Session that sent it</td><td><strong>no</strong></td><td>A person steering from the Task conversation isn't telling that conversation anything new (finding 1).</td></tr>
-<tr><td>The receipt sentence</td><td><code>SteerReaders.summary: Option&lt;String&gt;</code></td><td>mostly</td><td><code>None</code> only means an older server answered. Deferred on purpose (finding 3).</td></tr>
+<tr><td>Step, batch (the glossary's worker and batch)</td><td><code>graph_step</code>, <code>interactive</code>, <code>Role::Running.step</code></td><td>yes</td><td>The receipt says "step" where the glossary says "worker"; "step" is what <code>lf task status</code> shows, and it also covers an interactive step.</td></tr>
+<tr><td>A Session's name</td><td>title in the sentence; ID in <code>sessions[].session</code></td><td><strong>partly</strong></td><td>The text receipt names a title; every follow-up command takes an ID (biggest mismatch).</td></tr>
+<tr><td>What <code>docs/sessions.md</code> shows</td><td><code>Role::label</code></td><td><strong>no</strong></td><td>The direct-steer example prints an ID; the code prints the quoted title (finding 1).</td></tr>
+<tr><td>Who should get a Task steer</td><td><code>scopes()</code>: every unended Task member, the sender included</td><td><strong>no</strong></td><td>Filed as LOO-1210; the receipt follows <code>scopes()</code> when that changes.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the sender is told its own steer</h2>
+<h2>Biggest mismatch: the receipt speaks in titles, the follow-up takes IDs</h2>
 
-<p>Inside this Task's area, the receipt now says what delivery does in every state. The one place a person would still frown is delivery itself, which this Task excludes on purpose: a steer sent from the Task conversation comes back to that conversation. On LOO-1145, conversation <code data-no-check>8900d84a…</code> stamped delivery of its own steer one second after saving it. The rule that sends it back:</p>
+<p>Before this work the receipt printed <code>session_675c… will read it …</code>, and the next command in the docs, <code>lf session steers session_21fe…</code>, used the ID the person had just seen. Now the receipt answers "will the run see it?" in words a person recognizes, which is the point of the Task. The cost is in the second half of the interaction: "did it?" The text receipt no longer carries an ID, and <code>lf session steers</code> resolves an ID only (<code>session_by_id</code>). The docs still walk straight from one to the other:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:501-517</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="501"><td class="lf-ln lf-ln-single">501</td><td>        -- A notice (`notice:&lt;Task&gt;:&lt;key&gt;`) is owned by the Task it is about</td></tr>
-<tr class="lf-code-row" data-line="502"><td class="lf-ln lf-ln-single">502</td><td>        -- and read by the conversations that conduct it, never by its own.</td></tr>
-<tr class="lf-code-row" data-line="503"><td class="lf-ln lf-ln-single">503</td><td>        (p.session_id=?1 OR (p.task_id IN member_tasks AND p.source NOT LIKE &#39;notice:%&#39;)</td></tr>
-<tr class="lf-code-row" data-line="504"><td class="lf-ln lf-ln-single">504</td><td>         OR (p.task_id IN conducted_tasks AND p.source LIKE &#39;notice:%&#39;)</td></tr>
-<tr class="lf-code-row" data-line="505"><td class="lf-ln lf-ln-single">505</td><td>         OR p.wave_id IN member_waves</td></tr>
-<tr class="lf-code-row" data-line="506"><td class="lf-ln lf-ln-single">506</td><td>         OR p.repo=(SELECT repo FROM agent_sessions WHERE id=?1))</td></tr>
-<tr class="lf-code-row" data-line="507"><td class="lf-ln lf-ln-single">507</td><td>        AND NOT EXISTS(SELECT 1 FROM steers newer WHERE newer.source=p.source AND newer.seq&gt;p.seq)</td></tr>
-<tr class="lf-code-row" data-line="508"><td class="lf-ln lf-ln-single">508</td><td>        -- A Task update (`update:&lt;writer Session or -&gt;:&lt;key&gt;`) is for the</td></tr>
-<tr class="lf-code-row" data-line="509"><td class="lf-ln lf-ln-single">509</td><td>        -- Task&#39;s interactive conversations, never the Session that caused it.</td></tr>
-<tr class="lf-code-row" data-line="510"><td class="lf-ln lf-ln-single">510</td><td>        AND ({SHARED_SOURCE}</td></tr>
-<tr class="lf-code-row" data-line="511"><td class="lf-ln lf-ln-single">511</td><td>         OR ((SELECT interactive FROM agent_sessions WHERE id=?1)</td></tr>
-<tr class="lf-code-row" data-line="512"><td class="lf-ln lf-ln-single">512</td><td>             AND p.source NOT LIKE &#39;update:&#39;||?1||&#39;:%&#39;))</td></tr>
-<tr class="lf-code-row" data-line="513"><td class="lf-ln lf-ln-single">513</td><td>        -- A steer saved before this Session started and already read by</td></tr>
-<tr class="lf-code-row" data-line="514"><td class="lf-ln lf-ln-single">514</td><td>        -- another Session of its kind was read there (`read_by_kind!`).</td></tr>
-<tr class="lf-code-row" data-line="515"><td class="lf-ln lf-ln-single">515</td><td>        AND (p.session_id=?1 OR p.created_at&gt;=(SELECT created_at FROM agent_sessions WHERE id=?1)</td></tr>
-<tr class="lf-code-row" data-line="516"><td class="lf-ln lf-ln-single">516</td><td>         OR NOT {READ_BY_ITS_KIND})</td></tr>
-<tr class="lf-code-row" data-line="517"><td class="lf-ln lf-ln-single">517</td><td>        )&quot;,</td></tr>
+<div class="lf-codeblock" data-path="docs/sessions.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/sessions.md:209-222</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>```console</td></tr>
+<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>$ lf steer LOO-12 &quot;use the existing retry helper&quot;</td></tr>
+<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>Saved 0199a2f1 · Task conversation &quot;LOO-12 retry helper&quot; is set to wake</td></tr>
+<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td></td></tr>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>$ lf steer session_b129… &quot;hold the 0.3.0 tag until tests pass&quot;</td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>Saved 0199a304 · session_b129… is set to wake in its terminal</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td></td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>$ lf steer LOO-15 &quot;check the empty-list case too&quot;</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>Saved 0199a318 · Task conversation &quot;LOO-15 empty lists&quot; will read it when you submit your draft</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td></td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>$ lf session steers session_21fe…</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>1 pending (will read it when you submit your draft)</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>0199a318 pending</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>```</td></tr>
 </tbody></table></div></div>
 
-<p>The rule already has the precedent: a Task <em>update</em> is "never the Session that caused it" (<code>update:&lt;writer&gt;:…</code>). A shared steer has no writer Session on its row, so it can't say the same.</p>
+<p>Line 214 is also no longer what the code prints for a titled Session, which is nearly every Session (<code>agent_sessions.title</code> is NOT NULL and the ID shows only for an empty title):</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:340-368</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -218,11 +279,101 @@ impl SteerDeliveryContext&lt;&#39;_&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="340"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">340</td><td class="lf-sign">+</td><td>    /// The reader&#39;s role and its title, or its ID when the title is empty.</td></tr>
+<tr class="lf-add lf-code-row" data-line="341"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">341</td><td class="lf-sign">+</td><td>    fn label(self, reader: &amp;SteerRecipient) -&gt; String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="342"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">342</td><td class="lf-sign">+</td><td>        let name = if reader.title.is_empty() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="343"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">343</td><td class="lf-sign">+</td><td>            reader.session.as_str().escape_debug().to_string()</td></tr>
+<tr class="lf-add lf-code-row" data-line="344"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign">+</td><td>        } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="345"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign">+</td><td>            // String debug formatting quotes the title and escapes controls</td></tr>
+<tr class="lf-add lf-code-row" data-line="346"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign">+</td><td>            // and embedded line breaks for both text and JSON receipts.</td></tr>
+<tr class="lf-add lf-code-row" data-line="347"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign">+</td><td>            format!(&quot;{:?}&quot;, reader.title)</td></tr>
+<tr class="lf-add lf-code-row" data-line="348"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="349"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign">+</td><td>        if reader.addressed {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">A directly addressed Session is the quoted title alone; the docs example shows <code>session_b129…</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign">+</td><td>            return name;</td></tr>
+<tr class="lf-add lf-code-row" data-line="351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign">+</td><td>        let kind = |skill: Option&lt;&amp;str&gt;, noun: &amp;str| match skill {</td></tr>
+<tr class="lf-add lf-code-row" data-line="353"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign">+</td><td>            Some(skill) =&gt; format!(&quot;{} {noun}&quot;, skill.escape_debug()),</td></tr>
+<tr class="lf-add lf-code-row" data-line="354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign">+</td><td>            None =&gt; noun.to_owned(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="355"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="356"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">356</td><td class="lf-sign">+</td><td>        match self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="357"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">357</td><td class="lf-sign">+</td><td>            Self::Running { skill, step, .. } =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="358"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">358</td><td class="lf-sign">+</td><td>                format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="359"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">359</td><td class="lf-sign">+</td><td>                    &quot;running {} {name}&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="360"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">360</td><td class="lf-sign">+</td><td>                    kind(skill, if step { &quot;step&quot; } else { &quot;batch&quot; })</td></tr>
+<tr class="lf-add lf-code-row" data-line="361"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">361</td><td class="lf-sign">+</td><td>                )</td></tr>
+<tr class="lf-add lf-code-row" data-line="362"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">362</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="363"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">363</td><td class="lf-sign">+</td><td>            Self::StartingStep(skill) =&gt; format!(&quot;starting {} {name}&quot;, kind(skill, &quot;step&quot;)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="364"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">364</td><td class="lf-sign">+</td><td>            Self::Step(skill) =&gt; format!(&quot;{} {name}&quot;, kind(skill, &quot;step&quot;)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="365"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">365</td><td class="lf-sign">+</td><td>            Self::TaskConversation =&gt; format!(&quot;Task conversation {name}&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="366"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">366</td><td class="lf-sign">+</td><td>            Self::Other =&gt; name,</td></tr>
+<tr class="lf-add lf-code-row" data-line="367"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">367</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="368"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">368</td><td class="lf-sign">+</td><td>    }</td></tr>
+</tbody></table></div></div>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>HEAD.</strong> From the Task conversation of LOO-1145, while its implement step runs:</p>
-<p><code>Saved … · running implement step "LOO-1145 implement" will read it … · Task conversation "LOO-1145 memory store" will read it after a tool call or on its next turn</code></p>
-<p>The conversation's agent then sees the words it just wrote arrive as outside direction.</p>
+<p><strong>HEAD docs.</strong></p>
+<p><code>$ lf steer session_b129… "hold the 0.3.0 tag until tests pass"</code><br><code data-no-check>Saved 0199a304 · session_b129… is set to wake in its terminal</code></p>
+<p><code>$ lf steer LOO-15 "check the empty-list case too"</code><br><code data-no-check>Saved 0199a318 · Task conversation "LOO-15 empty lists" will read it when you submit your draft</code></p>
+<p><code>$ lf session steers session_21fe…</code> (an ID the receipt never showed)</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed, as its own Task.</strong> The <code>steers</code> row records the sending Session (it has <code>author</code> only), and <code>scopes()</code> excludes it for shared Task steers. The receipt changes with no edit here, because it reads <code>scopes()</code>:</p>
-<p><code>Saved … · running implement step "LOO-1145 implement" will read it after a tool call or on its next turn</code></p>
+<p><strong>Proposed, docs only.</strong></p>
+<p><code>$ lf steer session_b129… "hold the 0.3.0 tag until tests pass"</code><br><code data-no-check>Saved 0199a304 · "0.3.0 release" is set to wake in its terminal</code></p>
+<p><code>$ lf steer LOO-15 "check the empty-list case too"</code><br><code data-no-check>Saved 0199a318 · Task conversation "LOO-15 empty lists" will read it when you submit your draft</code></p>
+<p>One sentence before the follow-up: the ID is in <code>lf steer … --json</code> at <code>delivery.sessions[].session</code> and in <code>lf session list</code> beside the title. Then <code>$ lf session steers session_21fe…</code>.</p>
 
   </div>
 </div>
 
 
-<p>It stays out of this Task because it changes who receives a steer, a migration and a test per <code>HarnessKind</code>; this Task changes only what the receipt says. Passed over: hiding the sender from the receipt alone, which would make the receipt lie about delivery, the exact failure LOO-1183 was filed for. The new column is an additive migration; nothing about it is hard to undo.</p>
+<p>Passed over: putting a short ID back after each title in the text receipt (<code>running implement step "LOO-1145 implement" (session_d816…) will read it …</code>). It makes the follow-up one copy-paste, and it makes the sentence that answers the first question a third longer on every steer. It is text and reversible either way, so it is question 1 rather than a finding.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. The sender reads its own Task steer</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">1. docs/sessions.md: two examples no longer match the receipt</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>Seventh review to raise it. Would take: a nullable <code>steers.sender_session</code> column, set by <code>lf steer</code> from <code>LF_SESSION</code> when present; <code>scopes()</code> skipping it for shared steers; a test per <code>HarnessKind</code> that a Task conversation's own steer does not reach its next turn while the running step still gets it.</p>
-<button data-lf='{"kind":"task.create","directory":"/Users/jack/src/loopflow.loo-1183-task-steer-receipt","request_id":"__LF_REQUEST_ID__","title":"A Session&#39;s own Task steer is not delivered back to it","request":null,"wave":null,"parent":null,"graph":null,"session":null,"run":false}'>File this Task</button>
+<p><code>docs/sessions.md:214</code> shows <code>session_b129… is set to wake in its terminal</code> for a direct steer; the code prints the quoted title. Line 219 runs <code>lf session steers session_21fe…</code> with an ID the receipt above it no longer shows; say where the ID comes from. Docs only.</p>
 </div>
-  <div data-choice="f1" data-label="1. The sender reads its own Task steer">
+  <div data-choice="f1" data-label="1. docs/sessions.md: two examples no longer match the receipt">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -962,13 +992,55 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. docs/work.md still says &#39;step&#39; where pass 6 made it &#39;the run&#39;</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. &#39;Starting&#39; is known to the receipt and not to lf session steers</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><code>docs/work.md:96</code>: "It always names the Graph's step and the Task conversation" → "It always names the run (a Graph step or batch) and the Task conversation". <code>docs/work.md:100</code>: "step first" → "the run first". <code>docs/sessions.md</code> and line 63 already match. Two phrases; no code.</p>
+<p><code>starting_step</code> is set to <code>None</code> in <code>read_recipient</code> and patched in by <code>steer_recipients</code>; <code>session_steer_waiter</code> never fills it. So in the seconds a worker is starting, the receipt says <code>will read it when it starts</code> and <code>lf session steers &lt;that Session&gt;</code> says <code>will read it the next time it runs</code>. Both are true. Making them one would mean reading the step's launcher per recipient through <code>session_step!</code> in both queries; the candidate list still needs the Task-to-Session direction (<code>starting_workers</code>) because a starting worker has no agent to be found by. Not worth it for a window nobody queries.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:719-748</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -667,43 +713,91 @@ impl SqliteStore {</td></tr>
+<tr class="lf-add lf-code-row" data-line="719"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">719</td><td class="lf-sign">+</td><td>        // A step&#39;s capture can be saved before its AgentProcess is attached.</td></tr>
+<tr class="lf-add lf-code-row" data-line="720"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">720</td><td class="lf-sign">+</td><td>        // Read the latest step and its Session through their indexed owners.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="673" data-line="721"><td class="lf-ln lf-ln-old">673</td><td class="lf-ln lf-ln-new">721</td><td class="lf-sign"> </td><td>        let sessions = read.prepare_cached(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="674" data-line="722"><td class="lf-ln lf-ln-old">674</td><td class="lf-ln lf-ln-new">722</td><td class="lf-sign"> </td><td>            &quot;WITH saved AS MATERIALIZED (</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="675" data-line="723"><td class="lf-ln lf-ln-old">675</td><td class="lf-ln lf-ln-new">723</td><td class="lf-sign"> </td><td>                 SELECT session_id, task_id FROM steers WHERE id=?1</td></tr>
+<tr class="lf-add lf-code-row" data-line="724"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">724</td><td class="lf-sign">+</td><td>             ), starting_workers AS MATERIALIZED (</td></tr>
+<tr class="lf-add lf-code-row" data-line="725"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">725</td><td class="lf-sign">+</td><td>                 SELECT s.id,gs.pid,gs.os_started_at</td></tr>
+<tr class="lf-add lf-code-row" data-line="726"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">726</td><td class="lf-sign">+</td><td>                 FROM saved p</td></tr>
+<tr class="lf-add lf-code-row" data-line="727"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">727</td><td class="lf-sign">+</td><td>                 CROSS JOIN graph_processes g INDEXED BY graph_processes_unended ON g.task_id=p.task_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="728"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">728</td><td class="lf-sign">+</td><td>                 CROSS JOIN graph_process_steps gs ON gs.seq=(</td></tr>
+<tr class="lf-add lf-code-row" data-line="729"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">729</td><td class="lf-sign">+</td><td>                     SELECT MAX(seq) FROM graph_process_steps WHERE graph_lf_process_id=g.lf_process_id)</td></tr>
+<tr class="lf-add lf-code-row" data-line="730"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">730</td><td class="lf-sign">+</td><td>                 CROSS JOIN session_events c ON c.lf_process_id=gs.lf_process_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="731"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">731</td><td class="lf-sign">+</td><td>                 CROSS JOIN agent_sessions s ON s.id=c.session_id AND s.current_capture=c.seq</td></tr>
+<tr class="lf-add lf-code-row" data-line="732"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">732</td><td class="lf-sign">+</td><td>                 WHERE g.ended_at IS NULL AND gs.ended_at IS NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="733"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">733</td><td class="lf-sign">+</td><td>                   AND gs.pid IS NOT NULL AND gs.os_started_at IS NOT NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="734"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">734</td><td class="lf-sign">+</td><td>                   AND s.interactive=0 AND s.completed_at IS NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="735"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">735</td><td class="lf-sign">+</td><td>                   AND s.agent_pid IS NULL AND s.agent_ended_at IS NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="736"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">736</td><td class="lf-sign">+</td><td>             ), candidates(id) AS (</td></tr>
+<tr class="lf-add lf-code-row" data-line="737"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">737</td><td class="lf-sign">+</td><td>                 SELECT s.id FROM saved p JOIN agent_sessions s INDEXED BY agent_sessions_unended_agent</td></tr>
+<tr class="lf-add lf-code-row" data-line="738"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">738</td><td class="lf-sign">+</td><td>                   ON p.session_id IS NULL AND s.agent_process_id IS NOT NULL AND s.agent_ended_at IS NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="739"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">739</td><td class="lf-sign">+</td><td>                 UNION SELECT COALESCE(p.session_id,t.session_id) FROM saved p</td></tr>
+<tr class="lf-add lf-code-row" data-line="740"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">740</td><td class="lf-sign">+</td><td>                   LEFT JOIN task_primary_sessions t ON p.task_id=t.task_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="741"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">741</td><td class="lf-sign">+</td><td>                 UNION SELECT session_id FROM steer_delivered WHERE steer_id=?1</td></tr>
+<tr class="lf-add lf-code-row" data-line="742"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">742</td><td class="lf-sign">+</td><td>                 UNION SELECT id FROM starting_workers</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="676" data-line="743"><td class="lf-ln lf-ln-old">676</td><td class="lf-ln lf-ln-new">743</td><td class="lf-sign"> </td><td>             )</td></tr>
+<tr class="lf-add lf-code-row" data-line="744"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">744</td><td class="lf-sign">+</td><td>             SELECT candidate.id,w.pid,w.os_started_at FROM candidates candidate</td></tr>
+<tr class="lf-add lf-code-row" data-line="745"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">745</td><td class="lf-sign">+</td><td>             LEFT JOIN starting_workers w ON w.id=candidate.id</td></tr>
+<tr class="lf-add lf-code-row" data-line="746"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">746</td><td class="lf-sign">+</td><td>             WHERE candidate.id IS NOT NULL ORDER BY candidate.id&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="683" data-line="747"><td class="lf-ln lf-ln-old">683</td><td class="lf-ln lf-ln-new">747</td><td class="lf-sign"> </td><td>        )?</td></tr>
+<tr class="lf-add lf-code-row" data-line="748"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">748</td><td class="lf-sign">+</td><td>        .query_map([steer], |row| {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -711,16 +805,18 @@ impl SqliteStore {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="719"><td class="lf-ln lf-ln-old">719</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>             SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), waiting.named, waiting.claimed, 0, {},</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="720"><td class="lf-ln lf-ln-old">720</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    waiting.queued_start</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="721" data-line="816"><td class="lf-ln lf-ln-old">721</td><td class="lf-ln lf-ln-new">816</td><td class="lf-sign"> </td><td>             FROM agent_sessions s {READER_ACTIVITY} CROSS JOIN waiting WHERE s.id=?1&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="722" data-line="817"><td class="lf-ln lf-ln-old">722</td><td class="lf-ln lf-ln-new">817</td><td class="lf-sign"> </td><td>            scopes(&quot;&quot;),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="723"><td class="lf-ln lf-ln-old">723</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            finished_batch()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="724" data-line="820"><td class="lf-ln lf-ln-old">724</td><td class="lf-ln lf-ln-new">820</td><td class="lf-sign"> </td><td>        ))?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="725" data-line="821"><td class="lf-ln lf-ln-old">725</td><td class="lf-ln lf-ln-new">821</td><td class="lf-sign"> </td><td>        Ok(stmt.query_row([session], read_recipient)?)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="726" data-line="822"><td class="lf-ln lf-ln-old">726</td><td class="lf-ln lf-ln-new">822</td><td class="lf-sign"> </td><td>    }</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f2" data-label="2. docs/work.md still says &#39;step&#39; where pass 6 made it &#39;the run&#39;">
+  <div data-choice="f2" data-label="2. &#39;Starting&#39; is known to the receipt and not to lf session steers">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -978,13 +1050,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. summary stays Option on the wire</span>
+    <span class="lf-decision-title">3. The sender reads its own Task steer</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p>A branch CLI against an older installed server gets <code>None</code> and prints <code>delivery status is unavailable</code>; a required <code>String</code> would make that a decode error. <code>engine/steer.rs:73</code> says why. Make it required once released servers all fill it.</p>
+<p>Filed as LOO-1210 under LOO-1156. It changes who receives a steer; this Task changes what the receipt says. Nothing left to decide here.</p>
 </div>
-  <div data-choice="f3" data-label="3. summary stays Option on the wire">
+  <div data-choice="f3" data-label="3. The sender reads its own Task steer">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -994,13 +1066,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. The recipient scan reads one query per unended Session</span>
+    <span class="lf-decision-title">4. summary stays Option on the wire</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p>Pre-existing. This change adds columns and one <code>task_graphs</code> read per steer; <code>growing_scans</code> stays empty. Per steer, not per turn. Measure before filing.</p>
+<p><code>None</code> means an older server answered, and the CLI prints <code>delivery status is unavailable</code>. Make it required once released servers all fill it.</p>
 </div>
-  <div data-choice="f4" data-label="4. The recipient scan reads one query per unended Session">
+  <div data-choice="f4" data-label="4. summary stays Option on the wire">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1010,19 +1082,20 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. File the self-delivery Task?">
-<p>1. When you steer from the Task conversation, that conversation gets your words back as a steer a second later, and the receipt lists it as a reader. Fix that in its own Task?</p>
-<button data-value="a">a. File "A Session's own Task steer is not delivered back to it" (recommended)</button>
-<button data-value="b">b. Leave it; the echo is harmless</button>
+<div data-choice="q1" data-label="1. How do you follow a receipt up?">
+<p>1. You steer LOO-15 and the receipt says <code>running implement step "LOO-15 implement" will read it after a tool call or on its next turn</code>. Five minutes later you want to know whether it did. Today that is <code>lf session steers &lt;session ID&gt;</code>, and the ID is only in <code>--json</code> or <code>lf session list</code>. Which do you want?</p>
+<button data-value="a">a. Keep titles only; fix the docs to say where the ID is (recommended)</button>
+<button data-value="b">b. Print a short ID after each title in the receipt</button>
+<button data-value="c">c. Neither: I'd ask by Task (say what you'd type)</button>
 </div>
 
 <div data-choice="q2" data-label="2. Ship after the docs fix?">
-<p>2. With the two <code>docs/work.md</code> phrases fixed, every Task state above gives a receipt that matches what happens. Is the receipt ready to ship, or is there a state you steer in that the table misses?</p>
+<p>2. With finding 1 fixed, every moment in the table gives a receipt that matches what happens. Ship, or is there a moment you steer in that the table misses?</p>
 <button data-value="a">a. Ship after the docs fix (recommended)</button>
 <button data-value="b">b. There's a case missing (say which)</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1183"},"directory":"/Users/jack/src/loopflow.loo-1183-task-steer-receipt","base":"84790ee6d7fef40bc08938c4996f88dbb6089e6f","head":"4430b7085e","path":"scratch/concept-review.html","build_id":"b64ace399c3f751a","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1183"},"directory":"/Users/jack/src/loopflow.loo-1183-task-steer-receipt","base":"a0334b4712","head":"83a5ef084c","path":"scratch/concept-review.html","build_id":"ef07c1b576dbc629","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";
@@ -2609,7 +2682,8 @@ button.lf-btn-quiet[aria-pressed="true"] {
       sendingReply = true;
       setStatus("Sending…", "");
       renderDock();
-      sendOperation(buildSteerOperation(message), randomId()).then(
+      const operation = buildSteerOperation(message);
+      sendOperation(operation, randomId()).then(
         (result) => {
           sendingReply = false;
           state.notes = state.notes.filter((note) => !sent.notes.has(note));
@@ -2623,7 +2697,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
           for (const receipt of state.receipts) {
             if (sent.receipts.has(receipt)) receipt.reported = true;
           }
-          setStatus(result?.delivery?.sentence || "Steer saved.", "ok");
+          setStatus(formatReceipt(operation.kind, result), "ok");
           saveState();
           refresh(false);
         },

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1184 · Concept review after the build: step lines in the Task conversation</title>
+<title>LOO-1184 · Concept review at pass 4: step lines in the Task conversation</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,33 +847,37 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1184 · Concept review after the build: step lines in the Task conversation</h1>
+<h1>LOO-1184 · Concept review at pass 4: step lines in the Task conversation</h1>
 
 <p><strong>Area taken:</strong> everything that carries a Graph run's progress into an open Task conversation, as it stands at
-<code>HEAD</code> against the base: the step line (<code>harness/step_lines.rs</code>), what each harness shows
-(<code>Launcher::step_display</code>), the server watcher that sends and writes lines (<code>server/wake.rs</code>), the
-reach types renamed from <code>Idle*</code>, Pi's extension and wake socket, Claude's per-launch status line, and the settle
-update from #2037 (<code>task_updates.rs</code>) that still ends each run. The earlier review on this page was of the plan
-before any code; it is replaced here. Its five "fix here" findings were all built.</p>
+<code>HEAD</code> (<code>a453e80415</code>) against <code>main</code>: the step line (<code>harness/step_lines.rs</code>), what each
+harness shows (<code>Launcher::step_display</code>), the watcher that sends lines and keeps step files
+(<code>server/wake.rs</code>), the reach types renamed from <code>Idle*</code>, Pi's extension and wake socket, Claude's
+per-launch status line, and the settle update from #2037 (<code>task_updates.rs</code>). The previous page reviewed pass 2;
+its four "fix here" findings (run-end line, retry after a refused send, directory sweep, step file out of
+<code>steer_markers</code>) are built and committed in <code>2aaf7ed83e</code>, and its two questions were taken headless as
+recommended (Claude's bar rests on the outcome; Pi logs the run end too). This page replaces it.</p>
 
 <h2>One interaction, walked</h2>
 
 <ol>
-  <li><strong>Normal.</strong> LOO-1145's Graph starts <code>implement · pass 4</code>. The step row insert moves the
-    <code>task_updates</code> revision (<code>task_update_graph_process_steps_insert</code>), the watcher reads,
-    <code>task_step_count</code> changed, so <code>current_run</code> renders the run. Pi gets the whole run on its wake socket
-    and appends the keys it lacks; Claude's step file is rewritten and its status bar shows
-    <code>LOO-1145 · build (lfp_…) · implement · pass 4 started</code> within 10 s. No steer, no turn.</li>
-  <li><strong>Failure.</strong> Pi's socket refuses the post (extension mid-reload). The watcher already recorded the new
-    counts before sending, so nothing retries until the next step changes: during a 40-minute <code>implement</code> the Pi
-    log is one line behind.</li>
-  <li><strong>Recovery.</strong> The server restarts. Its in-memory <code>posted</code> map is empty, so every open conversation
-    gets the run again; Pi drops held keys. A Claude conversation that closed while the server was down leaves its file in
-    <code>$LF_HOME/steps/</code> forever, because only agents in the map are cleaned.</li>
-  <li><strong>Settle.</strong> The run ends. One Task update, one wake, unchanged. But no step line marks the end:
-    <code>task_step_count</code> counts runs and steps, not run ends, so nothing is sent. Claude's status bar keeps reading
-    <code>gate succeeded · 3m</code> (or <code>gate started</code>, if the run stopped with the step still open:
-    <code>finish_run(GraphRun)</code> does not close its steps) until the next run, hours later.</li>
+  <li><strong>Normal.</strong> LOO-1145's Graph starts <code>implement · pass 4</code>. The step row moves the
+    <code>task_updates</code> revision; the watcher reads, <code>task_step_count</code> differs from what this conversation was
+    last shown, so <code>current_run</code> renders the run. Pi gets the whole run on its wake socket and appends keys it
+    lacks; Claude's step file is renamed into place and its status bar shows the line within 10 s. No steer, no turn.</li>
+  <li><strong>Settle.</strong> <code>lf graph</code> writes the run's end. The count of ended runs moves, the log gets
+    <code>LOO-1145 · build (lfp_3f…) · succeeded · 2h 14m</code>, Claude's bar rests on it, then the one settle update and wake
+    follow, unchanged. Both say the outcome with the same <code>run_end</code> phrase.</li>
+  <li><strong>Failure.</strong> Pi's extension refuses a post (reloading). The counts are recorded only on <code>Ok</code>, so
+    the next 60 s pass sends the run again. A server restart sends every open conversation the run once; receivers drop held
+    keys; the directory sweep removes files of conversations that closed meanwhile. All three hold at <code>HEAD</code>.</li>
+  <li><strong>The case that still breaks.</strong> The <code>lf graph</code> process is killed overnight (SIGKILL, a crash, the
+    terminal holding it torn down) while the Machine server stays up. Only that process writes a run's
+    <code>ended_at</code> (<code>record_spawner_end</code>, <code>lf/commands/graph.rs:273</code>). The settle update reads the run
+    through <code>observed_result</code>, sees the dead process as <code>unknown</code>, and wakes the conversation: "Run build ·
+    unknown at gate". The step lines gate on <code>task_step_count</code>, which counts <code>ended_at</code> in SQL and cannot see
+    a dead process. Nothing moves, nothing is sent. Pi's log stops at <code>gate started</code> above a settle message saying the
+    run is over; Claude's bar reads <code>gate started</code> until the next run or a server restart.</li>
 </ol>
 
 <h2>Do the concepts line up?</h2>
@@ -881,196 +885,251 @@ before any code; it is replaced here. Its five "fix here" findings were all buil
 <table>
   <thead><tr><th>What a person knows</th><th>What the code has at <code>HEAD</code></th><th>Lines up?</th></tr></thead>
   <tbody>
-    <tr><td>A Graph run's steps ("implement · pass 4")</td>
+    <tr><td>A run's steps ("implement · pass 4")</td>
       <td><code>GraphStepProcess::position()</code>, shared by <code>lf task status</code>, the settle update and
         <code>StepLine</code></td>
       <td><strong>yes</strong></td></tr>
     <tr><td>The step log I scroll back through</td>
       <td><code>StepDisplay::Log(socket)</code>, <code>StepLine { key, text }</code>, Pi <code>appendEntry</code> deduped by key</td>
-      <td><strong>yes</strong>, no cursor column, restart-safe</td></tr>
+      <td><strong>yes</strong>; no cursor column, restart-safe</td></tr>
     <tr><td>"Where the run is now" in Claude's status bar</td>
-      <td><code>StepDisplay::Latest</code>, step file written by the server, read by a shell status line</td>
-      <td><strong>yes while the run runs; no after it ends</strong> — the gauge has no "run ended" state</td></tr>
-    <tr><td>"The run finished" (succeeded / failed / stopped)</td>
-      <td>Only the settle Task update: a model-visible steer and a wake</td>
-      <td><strong>no</strong> — the one fact that ends the log is missing from the log and the gauge</td></tr>
-    <tr><td>"lf can reach my conversation"</td>
-      <td><code>Reach</code>, <code>Endpoints</code>, <code>ConversationCandidate</code>; idleness is the filter in
-        <code>idle_conversations</code></td>
-      <td><strong>yes</strong>; one leftover doc line still says "for an idle conversation"
-        (<code>loopflow-storage/src/steer.rs:29</code>)</td></tr>
+      <td><code>StepDisplay::Latest</code>; <code>step_lines::file</code> written by the watcher, read by a shell status line</td>
+      <td><strong>yes</strong>, including the resting outcome after a run</td></tr>
+    <tr><td>"The run ended" (succeeded / failed / unknown)</td>
+      <td>Two readings: the settle update uses <code>observed_result</code> (record or dead process); the step-line gate uses
+        <code>task_step_count</code> (record only)</td>
+      <td><strong>no</strong> — one fact, two definitions; they disagree exactly when the Graph process dies</td></tr>
+    <tr><td>"Has anything new happened in the run?"</td>
+      <td><code>task_step_count → (i64, i64, i64, i64)</code>, named for steps, counting runs too, held per agent in
+        <code>posted</code></td>
+      <td><strong>no</strong> — a storage fingerprint standing in for "the lines I would show", which the code already has</td></tr>
+    <tr><td>"My Task's open conversation"</td>
+      <td><code>ConversationCandidate</code>, then <code>IdleConversation</code> (wake) and <code>StepConversation</code> (steps),
+        each re-deriving thread, liveness and work-session-vs-chat from the same candidates, read twice per pass</td>
+      <td><strong>partly</strong> — one thing, two projections named by what the caller does with them</td></tr>
     <tr><td>"This harness shows steps like this"</td>
       <td><code>Launcher::step_display</code>, asserted for <code>HarnessKind::ALL</code></td>
-      <td><strong>yes</strong>; Claude's status line is also installed on its own by <code>claude_args</code> on
-        <code>LaunchKind::WorkSession</code>, two places choosing one thing, harmless today</td></tr>
-    <tr><td>Work session vs chat</td>
-      <td>A held terminal: <code>chat = held_terminal.is_none()</code>, repeated in <code>step_conversations</code></td>
-      <td><strong>yes</strong> (the existing definition, reused)</td></tr>
-    <tr><td>The step file</td>
-      <td><code>steer_markers::step_line</code> — in "storage-owned hook notification files", beside steer markers</td>
-      <td><strong>partly</strong> — a display file filed under steers; one module for two ideas</td></tr>
+      <td><strong>yes</strong>; Claude's status line is also installed by <code>claude_args</code> from <code>LaunchKind</code>
+        (kept, see f4)</td></tr>
+    <tr><td>"lf can reach my conversation"</td>
+      <td><code>Reach</code>, <code>Endpoints</code>; idleness is the filter in <code>idle_conversations</code></td>
+      <td><strong>yes</strong> since the rename</td></tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: the run's end is not a step line</h2>
+<h2>Biggest mismatch: "the run moved" is counted, but "the run ended" is observed</h2>
 
-<p>A person reads the log and the gauge as the run's story: steps start, steps end, the run ends. The code tells the first
-two through step lines and the third only through the settle update, which exists to wake the model. Pi's transcript gets
-away with it because the settle update is displayed there. Claude's gauge does not: after the run it shows a finished
-step as if it were current, and after a stop it can show a step as <em>started</em> that never will end. That is exactly the
-overnight case this Task is for: the person comes back in the morning to a status bar that is lying.</p>
+<p>A person reads the log and the bar as one story with one ending. The code ends the story twice. The settle update asks
+"is the run over?" through liveness, as Desktop and <code>lf task status</code> do. The step-line gate asks "did a row's
+<code>ended_at</code> fill in?" The rendered lines already use the observed answer (<code>current_run</code> calls
+<code>observed_result</code>), so the text is right; only the gate in front of it can't see the change. After a server restart the
+right line does arrive, which is why the tests pass and why this would surface only on the morning after a crash, the
+overnight case this Task exists for.</p>
+
+<p>The smaller design gates on the thing being shown. The watcher already renders the run to send it; remember the newest
+line's key per conversation and send when it differs. <code>task_step_count</code> and its 4-tuple go. One reading of "ended",
+the same one the settle update uses.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>HEAD</strong> — lines for steps only; the counts that gate a send ignore run ends</p>
-<pre>LOO-1145 · build (lfp_3f…) · gate started
-LOO-1145 · build (lfp_3f…) · gate succeeded · 3m
-                     ← run settles: no line, file unchanged
-task_step_count → (runs, steps started, steps ended)</pre>
+    <p><strong>HEAD</strong> — a storage count gates a rendered projection</p>
+<pre>posted: HashMap&lt;AgentProcessId, (i64, i64, i64, i64)&gt;
+counts = store.task_step_count(task)      // SQL: COUNT(ended_at)
+if posted[agent] == counts { skip }
+lines = current_run(store, task)           // observed_result: dead = unknown
+show(lines); posted[agent] = counts
+                       ← process killed: counts frozen, end line never sent</pre>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Recommended</strong> — the run's end is the log's last line and the gauge's resting state</p>
-<pre>LOO-1145 · build (lfp_3f…) · gate succeeded · 3m
-LOO-1145 · build (lfp_3f…) · succeeded · 2h 14m   key lfp_3f…/ended
-                     ← a stopped run: "· stopped at gate · 2h 3m"
-task_step_count → (runs, runs ended, steps started, steps ended)</pre>
+    <p><strong>Recommended</strong> — gate on what the person would see</p>
+<pre>posted: HashMap&lt;AgentProcessId, String /* newest key */&gt;
+lines = current_run(store, task)           // once per Task per pass
+if posted[agent] == lines.last().key { skip }
+show(lines); posted[agent] = newest key
+                       ← process killed: next 60 s pass renders
+                         "{run}/ended · unknown at gate", sends it</pre>
   
   </div>
 </div>
 
 
-<p>What this changes: Claude's status bar rests on the run's outcome until the next run starts; Pi's log reads complete
-(its settle message follows with the same outcome, so one short repeat); the key scheme already handles it
-(<code>&lt;run&gt;/ended</code>). The outcome word comes from the same place the settle update reads, so the two say the same
-thing. Passed over: clearing the step file at settle — it hides the outcome from the one surface a Claude user glances at,
-and still needs run ends counted. Reversible either way.</p>
+<p>Cost: <code>current_run</code> (one <code>task</code> read and one <code>task_progress_records</code>, what <code>lf task status</code>
+reads) per Task with an open step conversation per pass, instead of one count query per conversation. Passes come on a
+revision move or every 60 s; open Pi or Claude work sessions are tens, not hundreds, and grouping by Task keeps two
+conversations on one Task to one read. Passed over: (a) keep the count and add a liveness check beside it — two gates for
+one question; (b) have recovery write a dead Graph run's end (<code>finish_run</code> with no exit code) so storage itself
+agrees — truer for every reader, but it is recovery's ownership and touches every surface that reads runs, so it is a
+separate outcome (f2). Reversible either way.</p>
 
-<p>Where it goes:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/step_lines.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/step_lines.rs:18-50</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,119 @@</td></tr>
-<tr class="lf-add lf-code-row" data-line="18"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign">+</td><td>/// The lines of the Task&#39;s latest Graph run, oldest first: each step&#39;s start,</td></tr>
-<tr class="lf-add lf-code-row" data-line="19"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign">+</td><td>/// then its end once it ended.</td></tr>
-<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td>pub fn current_run(store: &amp;SqliteStore, task: &amp;TaskId) -&gt; StoreResult&lt;Vec&lt;StepLine&gt;&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>    let Some(row) = store.task(task)? else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>        return Ok(Vec::new());</td></tr>
-<tr class="lf-add lf-code-row" data-line="23"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="24"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign">+</td><td>    let (_, graphs) = store.task_progress_records(task)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="25"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign">+</td><td>    let Some(graph) = graphs.last() else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="26"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign">+</td><td>        return Ok(Vec::new());</td></tr>
-<tr class="lf-add lf-code-row" data-line="27"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="28"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign">+</td><td>    let run = graph.id();</td></tr>
-<tr class="lf-add lf-code-row" data-line="29"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign">+</td><td>    let prefix = format!(&quot;{} · {} ({run})&quot;, row.identifier, graph.name);</td></tr>
-<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td>    let mut lines = Vec::new();</td></tr>
-<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>    for step in &amp;graph.steps {</td></tr>
-<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td>        let detail = graph.step_detail(step);</td></tr>
-<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>        let position = detail.position();</td></tr>
-<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>        let id = &amp;detail.lf_process_id;</td></tr>
-<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>        lines.push(StepLine {</td></tr>
-<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>            key: format!(&quot;{run}/{id}/started&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>            text: format!(&quot;{prefix} · {position} started&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>        });</td></tr>
-<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>        let (Some(ended), Some(outcome)) = (detail.completed_at, detail.outcome.as_deref()) else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>            continue;</td></tr>
-<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td>        };</td></tr>
-<tr class="lf-add lf-code-row" data-line="42"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign">+</td><td>        let took = crate::desktop_exits::duration(chrono::TimeDelta::seconds(</td></tr>
-<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>            (ended - detail.started_at).max(0),</td></tr>
-<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>        ));</td></tr>
-<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>        lines.push(StepLine {</td></tr>
-<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>            key: format!(&quot;{run}/{id}/ended&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>            text: format!(&quot;{prefix} · {position} {outcome} · {took}&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>        });</td></tr>
-<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>    Ok(lines)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Push the run's own end line here when <code>graph</code> has ended: <code>{run}/ended</code>, with the run's outcome and span.</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs:121-166</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -94,10 +113,114 @@ impl Watcher {</td></tr>
+<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>/// Show each step conversation the current run&#39;s lines when its Task&#39;s steps</td></tr>
+<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>/// moved since it was last shown them. A new server, or a newly opened</td></tr>
+<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>/// conversation, sends the whole run once; a log drops the lines it holds. A</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>/// conversation that refuses them is sent them again on the next pass.</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>fn post_steps(</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>    home: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>    posted: &amp;mut HashMap&lt;loopflow_model::id::AgentProcessId, (i64, i64, i64, i64)&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>    let conversations = match steer::step_conversations(store) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>        Ok(conversations) =&gt; conversations,</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>        Err(error) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>            tracing::warn!(%error, &quot;step conversations unread&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>            return;</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>    posted.retain(|agent, _| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>        conversations</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>            .iter()</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>            .any(|conversation| &amp;conversation.adapter.agent_process_id == agent)</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>    });</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>    remove_closed_step_files(home, &amp;conversations);</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>    for conversation in conversations {</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>        let counts = match store.task_step_count(&amp;conversation.task) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The gate reads <code>ended_at</code> in SQL; a killed <code>lf graph</code> never writes it, so this never moves after the death.</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>            Ok(counts) =&gt; counts,</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>            Err(error) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>                tracing::warn!(task = %conversation.task, %error, &quot;Task steps unread&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>                continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>        let agent = &amp;conversation.adapter.agent_process_id;</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>        if posted.get(agent) == Some(&amp;counts) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Compare the newest rendered key instead; <code>show_steps</code> already renders it.</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>            continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>        match show_steps(store, home, &amp;conversation) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>            Ok(()) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>                posted.insert(agent.clone(), counts);</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>            Err(error) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>                tracing::warn!(session = %conversation.adapter.session, error = %format!(&quot;{error:#}&quot;), &quot;step lines not shown; the next pass sends them again&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>/// Remove the step file of every conversation no longer open, including the</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/task_work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/task_work.rs:672-684</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -669,6 +669,20 @@ impl SqliteStore {</td></tr>
-<tr class="lf-add lf-code-row" data-line="672"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">672</td><td class="lf-sign">+</td><td>    /// How many steps the Task&#39;s Graph runs started and ended, and how many</td></tr>
-<tr class="lf-add lf-code-row" data-line="673"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">673</td><td class="lf-sign">+</td><td>    /// runs it has: it moves exactly when a step line would.</td></tr>
-<tr class="lf-add lf-code-row" data-line="674"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">674</td><td class="lf-sign">+</td><td>    pub fn task_step_count(&amp;self, task: &amp;TaskId) -&gt; StoreResult&lt;(i64, i64, i64)&gt; {</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/task_work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/task_work.rs:672-685</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -669,6 +669,21 @@ impl SqliteStore {</td></tr>
+<tr class="lf-add lf-code-row" data-line="672"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">672</td><td class="lf-sign">+</td><td>    /// How many Graph runs the Task started and ended, and how many steps</td></tr>
+<tr class="lf-add lf-code-row" data-line="673"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">673</td><td class="lf-sign">+</td><td>    /// they started and ended: it moves exactly when a step line would.</td></tr>
+<tr class="lf-add lf-code-row" data-line="674"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">674</td><td class="lf-sign">+</td><td>    pub fn task_step_count(&amp;self, task: &amp;TaskId) -&gt; StoreResult&lt;(i64, i64, i64, i64)&gt; {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Goes with the key gate: its only caller is <code>post_steps</code>.</td></tr>
 <tr class="lf-add lf-code-row" data-line="675"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">675</td><td class="lf-sign">+</td><td>        Ok(self.conn.lock().expect(&quot;store mutex poisoned&quot;).query_row(</td></tr>
 <tr class="lf-add lf-code-row" data-line="676"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">676</td><td class="lf-sign">+</td><td>            &quot;SELECT (SELECT COUNT(*) FROM graph_processes WHERE task_id=?1),</td></tr>
-<tr class="lf-add lf-code-row" data-line="677"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">677</td><td class="lf-sign">+</td><td>                    COUNT(gs.lf_process_id), COUNT(gs.ended_at)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Count <code>g.ended_at</code> too, or a settle moves nothing and nothing is sent.</td></tr>
-<tr class="lf-add lf-code-row" data-line="678"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">678</td><td class="lf-sign">+</td><td>             FROM graph_processes g</td></tr>
-<tr class="lf-add lf-code-row" data-line="679"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">679</td><td class="lf-sign">+</td><td>             JOIN graph_process_steps gs ON gs.graph_lf_process_id=g.lf_process_id</td></tr>
-<tr class="lf-add lf-code-row" data-line="680"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">680</td><td class="lf-sign">+</td><td>             WHERE g.task_id=?1&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="681"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">681</td><td class="lf-sign">+</td><td>            [task.as_str()],</td></tr>
-<tr class="lf-add lf-code-row" data-line="682"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">682</td><td class="lf-sign">+</td><td>            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),</td></tr>
-<tr class="lf-add lf-code-row" data-line="683"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">683</td><td class="lf-sign">+</td><td>        )?)</td></tr>
-<tr class="lf-add lf-code-row" data-line="684"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">684</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="672" data-line="686"><td class="lf-ln lf-ln-old">672</td><td class="lf-ln lf-ln-new">686</td><td class="lf-sign"> </td><td>    /// Read the Task&#39;s Sessions, Graph runs and Graph in one SQLite snapshot,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="673" data-line="687"><td class="lf-ln lf-ln-old">673</td><td class="lf-ln lf-ln-new">687</td><td class="lf-sign"> </td><td>    /// including closed history.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="674" data-line="688"><td class="lf-ln lf-ln-old">674</td><td class="lf-ln lf-ln-new">688</td><td class="lf-sign"> </td><td>    pub fn task_work_records(&amp;self, task: &amp;TaskId) -&gt; StoreResult&lt;TaskWorkRecords&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="677"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">677</td><td class="lf-sign">+</td><td>                    (SELECT COUNT(ended_at) FROM graph_processes WHERE task_id=?1),</td></tr>
+<tr class="lf-add lf-code-row" data-line="678"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">678</td><td class="lf-sign">+</td><td>                    COUNT(gs.lf_process_id), COUNT(gs.ended_at)</td></tr>
+<tr class="lf-add lf-code-row" data-line="679"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">679</td><td class="lf-sign">+</td><td>             FROM graph_processes g</td></tr>
+<tr class="lf-add lf-code-row" data-line="680"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">680</td><td class="lf-sign">+</td><td>             JOIN graph_process_steps gs ON gs.graph_lf_process_id=g.lf_process_id</td></tr>
+<tr class="lf-add lf-code-row" data-line="681"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">681</td><td class="lf-sign">+</td><td>             WHERE g.task_id=?1&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="682"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">682</td><td class="lf-sign">+</td><td>            [task.as_str()],</td></tr>
+<tr class="lf-add lf-code-row" data-line="683"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">683</td><td class="lf-sign">+</td><td>            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="684"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">684</td><td class="lf-sign">+</td><td>        )?)</td></tr>
+<tr class="lf-add lf-code-row" data-line="685"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">685</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="672" data-line="687"><td class="lf-ln lf-ln-old">672</td><td class="lf-ln lf-ln-new">687</td><td class="lf-sign"> </td><td>    /// Read the Task&#39;s Sessions, Graph runs and Graph in one SQLite snapshot,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="673" data-line="688"><td class="lf-ln lf-ln-old">673</td><td class="lf-ln lf-ln-new">688</td><td class="lf-sign"> </td><td>    /// including closed history.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="674" data-line="689"><td class="lf-ln lf-ln-old">674</td><td class="lf-ln lf-ln-new">689</td><td class="lf-sign"> </td><td>    pub fn task_work_records(&amp;self, task: &amp;TaskId) -&gt; StoreResult&lt;TaskWorkRecords&gt; {</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/step_lines.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/step_lines.rs:64-79</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,159 @@</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>    let result = crate::process::os_process::observed_result(&amp;graph.run);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The line itself already uses the observed result, the same reading as the settle update.</td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>    if let Some(outcome) = result.outcome() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>        let step = graph.latest().map(|step| graph.step_detail(step));</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>        let ended = graph</td></tr>
+<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>            .run</td></tr>
+<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>            .ended_at</td></tr>
+<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>            .unwrap_or_else(loopflow_storage::rows::now_unix);</td></tr>
+<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>        lines.push(StepLine {</td></tr>
+<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>            key: format!(&quot;{run}/ended&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>            text: format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td>                &quot;{prefix} · {} · {}&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="75"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign">+</td><td>                super::task_updates::run_end(outcome, step.as_ref()),</td></tr>
+<tr class="lf-add lf-code-row" data-line="76"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign">+</td><td>                took(graph.run.started_at, ended)</td></tr>
+<tr class="lf-add lf-code-row" data-line="77"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign">+</td><td>            ),</td></tr>
+<tr class="lf-add lf-code-row" data-line="78"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign">+</td><td>        });</td></tr>
+<tr class="lf-add lf-code-row" data-line="79"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign">+</td><td>    }</td></tr>
 </tbody></table></div></div>
 
-<h2>The watcher's send</h2>
+<h2>Two lists of the same conversations</h2>
 
-<p>The counts are recorded before the send, so a failed send waits for the next step change rather than the next minute.
-The map also decides which step files to delete, so a file whose conversation closed while the server was down stays.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs:116-153</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -94,10 +103,103 @@ impl Watcher {</td></tr>
-<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>fn post_steps(</td></tr>
-<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td>    store: &amp;SqliteStore,</td></tr>
-<tr class="lf-add lf-code-row" data-line="118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign">+</td><td>    posted: &amp;mut HashMap&lt;loopflow_model::id::AgentProcessId, (i64, i64, i64)&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>    let conversations = match steer::step_conversations(store) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>        Ok(conversations) =&gt; conversations,</td></tr>
-<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>        Err(error) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>            tracing::warn!(%error, &quot;step conversations unread&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>            return;</td></tr>
-<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>    let home = loopflow_execution::store::lf_home_dir();</td></tr>
-<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>    posted.retain(|agent, _| {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Sweep by listing <code>$LF_HOME/steps/</code> against the open conversations instead of the map, so a restart cleans up too.</td></tr>
-<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>        let open = conversations</td></tr>
-<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>            .iter()</td></tr>
-<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>            .any(|conversation| &amp;conversation.adapter.agent_process_id == agent);</td></tr>
-<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>        if !open {</td></tr>
-<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>            let _ = std::fs::remove_file(loopflow_storage::steer_markers::step_line(&amp;home, agent));</td></tr>
-<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>        open</td></tr>
-<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>    });</td></tr>
-<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>    for conversation in conversations {</td></tr>
-<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>        let counts = match store.task_step_count(&amp;conversation.task) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>            Ok(counts) =&gt; counts,</td></tr>
-<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>            Err(error) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>                tracing::warn!(task = %conversation.task, %error, &quot;Task steps unread&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>                continue;</td></tr>
-<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>        };</td></tr>
-<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>        let agent = &amp;conversation.adapter.agent_process_id;</td></tr>
-<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>        if posted.insert(agent.clone(), counts) == Some(counts) {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Record the counts only once <code>show_steps</code> succeeds; the 60 s pass then retries a refused post.</td></tr>
-<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>            continue;</td></tr>
-<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>        if let Err(error) = show_steps(store, &amp;home, &amp;conversation) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>            tracing::warn!(session = %conversation.adapter.session, error = %format!(&quot;{error:#}&quot;), &quot;step lines not shown; the next step change sends them&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>}</td></tr>
+<p>Each pass reads <code>open_conversation_candidates</code> for steps and <code>idle_conversation_candidates</code> for wakes, and
+each filter re-derives the thread, liveness and "work session or chat" (<code>held_terminal</code>). A person has one
+conversation per Task; the code has <code>ConversationCandidate</code>, <code>IdleConversation</code>, <code>StepConversation</code>
+and recovery's <code>TaskConversation</code>. Folding <code>StepConversation</code> and <code>IdleConversation</code> into one
+<code>OpenConversation { adapter, thread, task, reach, display, chat, idle }</code> read once per pass would make the wake and the
+step send two uses of one list. It changes the wake path #2037 settled, so it is not this Task's.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/steer.rs:280-324</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>/// An open work session that shows its Task&#39;s step lines, busy or idle.</td></tr>
+<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>#[derive(Debug, Clone)]</td></tr>
+<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>pub struct StepConversation {</td></tr>
+<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>    pub adapter: SteerAdapter,</td></tr>
+<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>    pub thread: String,</td></tr>
+<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>    pub task: loopflow_model::durable::TaskId,</td></tr>
+<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>    /// `Log` or `Latest`, never `None`.</td></tr>
+<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>    pub display: crate::harness::StepDisplay,</td></tr>
+<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td></td></tr>
+<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>/// Every live work session whose harness shows step lines, with its Task.</td></tr>
+<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>/// Chats get none, as they hear Task updates only at their next prompt.</td></tr>
+<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>pub fn step_conversations(</td></tr>
+<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>    store: &amp;loopflow_storage::sqlite::SqliteStore,</td></tr>
+<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>) -&gt; crate::store::StoreResult&lt;Vec&lt;StepConversation&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>    let mut conversations = Vec::new();</td></tr>
+<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>    for candidate in store.open_conversation_candidates()? {</td></tr>
+<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>        let Some(kind) = candidate</td></tr>
+<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>            .provider</td></tr>
+<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>            .as_deref()</td></tr>
+<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>            .and_then(loopflow_harness::HarnessKind::parse)</td></tr>
+<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>        else {</td></tr>
+<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>            continue;</td></tr>
+<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>        let display = crate::harness::launcher(kind).step_display(&amp;candidate.endpoints);</td></tr>
+<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>        if display == crate::harness::StepDisplay::None {</td></tr>
+<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>            continue;</td></tr>
+<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>        let (Some(thread), Some(_)) = (candidate.thread, &amp;candidate.endpoints.held_terminal) else {</td></tr>
+<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>            continue;</td></tr>
+<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>        let Some(task) = store.session_task(&amp;candidate.adapter.session)? else {</td></tr>
+<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>            continue;</td></tr>
+<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>        if is_live(candidate.identity) {</td></tr>
+<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>            conversations.push(StepConversation {</td></tr>
+<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>                adapter: candidate.adapter,</td></tr>
+<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>                thread,</td></tr>
+<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>                task,</td></tr>
+<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>                display,</td></tr>
+<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>            });</td></tr>
+<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>    Ok(conversations)</td></tr>
+<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td>}</td></tr>
 </tbody></table></div></div>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Add the run&#39;s end as the last step line, and count run ends</span>
+    <span class="lf-decision-title">Gate step sends on the newest rendered key, not task_step_count</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><code>current_run</code> appends <code>&lt;run&gt;/ended</code> with the run's outcome ("succeeded", "failed at gate",
-  "stopped") and duration; <code>task_step_count</code> includes ended runs. Claude's gauge rests on the outcome; Pi's log
-  ends where the run did. Same wording source as the settle update. Extend the two existing watcher tests: the settle sends
-  one more line and rewrites the step file, and still one wake.</p>
+  <p>A Graph process killed while the server runs leaves its run's lines stuck at the last step (Pi) and Claude's bar on
+  <code>gate started</code>, under a settle message that says the run is over. Render <code>current_run</code> once per Task per pass,
+  keep <code>posted: agent → newest key</code>, send on a difference; delete <code>task_step_count</code>. Test: in the Claude watcher
+  fixture, mark the Graph process dead without <code>finish_run</code> (as <code>observed_result</code> sees it) and assert the step
+  file reads <code>· unknown at gate · …</code> after one pass; that test fails at <code>HEAD</code>.</p>
 </div>
-  <div data-choice="f1" data-label="Add the run&#39;s end as the last step line, and count run ends">
+  <div data-choice="f1" data-label="Gate step sends on the newest rendered key, not task_step_count">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1080,15 +1139,16 @@ The map also decides which step files to delete, so a file whose conversation cl
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Record a send only after it succeeds</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Recovery records a dead Graph run&#39;s end</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>Move the <code>posted.insert</code> after <code>show_steps</code> returns <code>Ok</code>. A refused Pi post then retries on
-  the watcher's 60 s pass instead of waiting for the next step (minutes to an hour). Cost: one socket connect per minute per
-  refusing conversation.</p>
+  <p>Only <code>lf graph</code> writes <code>graph_processes.ended_at</code>; every reader re-derives a death through liveness. Recovery
+  writing the end once (exit code absent, <code>unknown</code>) would make the row tell the truth for counts, history and readers
+  without <code>observe</code>. Takes: recovery's dead-process pass extended to Graph runs, and a look at what reads
+  <code>ended_at IS NULL</code> as "running". Not needed for f1.</p>
 </div>
-  <div data-choice="f2" data-label="Record a send only after it succeeds">
+  <div data-choice="f2" data-label="Recovery records a dead Graph run&#39;s end">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1098,14 +1158,15 @@ The map also decides which step files to delete, so a file whose conversation cl
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Sweep step files by directory, not by the in-memory map</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">One open-conversation list for wakes and step lines</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>Remove each file in <code>$LF_HOME/steps/</code> whose agent is not an open step conversation. Removes the
-  restart-leftover noted in <code>scratch/questions.md</code> and the map's second job.</p>
+  <p><code>IdleConversation</code> and <code>StepConversation</code> project the same candidates with repeated thread, liveness and
+  chat logic, read twice per pass. One <code>OpenConversation</code> with <code>idle</code> and <code>display</code> fields, read once.
+  Takes: reshaping <code>idle_conversations</code>, <code>is_idle_reachable</code> and their wake tests.</p>
 </div>
-  <div data-choice="f3" data-label="Sweep step files by directory, not by the in-memory map">
+  <div data-choice="f3" data-label="One open-conversation list for wakes and step lines">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1115,15 +1176,15 @@ The map also decides which step files to delete, so a file whose conversation cl
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Name the step file where it belongs; fix the stale Endpoints doc</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Claude&#39;s status line chosen in two places</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><code>step_line</code> sits in <code>steer_markers</code> ("hook notification files"); it is a display file the server owns.
-  Either give the module a name that covers both (it is "files lf keeps per provider process") or move <code>step_line</code>
-  beside <code>step_lines.rs</code>'s writer. And <code>Endpoints</code>' doc still says "for an idle conversation".</p>
+  <p><code>step_display</code> says <code>Latest</code>; <code>claude_args</code> installs the status line from <code>LaunchKind</code>.
+  Joining them threads endpoints into settings assembly for nothing a person sees: with no step file the line prints the
+  person's own status line alone. Unchanged from the last review.</p>
 </div>
-  <div data-choice="f4" data-label="Name the step file where it belongs; fix the stale Endpoints doc">
+  <div data-choice="f4" data-label="Claude&#39;s status line chosen in two places">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1133,32 +1194,14 @@ The map also decides which step files to delete, so a file whose conversation cl
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Claude&#39;s status line chosen in two places</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><code>step_display</code> says <code>Latest</code>; <code>claude_args</code> installs the status line from
-  <code>LaunchKind</code> without asking it. Joining them would thread endpoints into settings assembly for no visible gain:
-  if Claude ever became <code>None</code>, the status line would print the person's own line and nothing else.</p>
-</div>
-  <div data-choice="f5" data-label="Claude&#39;s status line chosen in two places">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Antigravity, Codex and OpenCode show no in-pane line</span>
+    <span class="lf-decision-title">Codex, OpenCode and Antigravity show no in-pane line</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>Unchanged from the plan: each would put text in the model's context or corrupt the TUI. A separate Task for each when
-  its client gains a display-only surface; nothing to build here.</p>
+  <p>Each would put step text in the model's context or write into a TUI lf doesn't own. Already in the plan's deferred
+  findings; nothing to build here.</p>
 </div>
-  <div data-choice="f6" data-label="Antigravity, Codex and OpenCode show no in-pane line">
+  <div data-choice="f5" data-label="Codex, OpenCode and Antigravity show no in-pane line">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1169,20 +1212,22 @@ The map also decides which step files to delete, so a file whose conversation cl
 <h2>Questions</h2>
 
 <ol>
-  <li><div data-choice="q1" data-label="1. Claude status bar after the run">
-    <p><strong>When a run ends, what does a Claude Task conversation's status bar show until the next run?</strong>
-    (a) the run's outcome, e.g. <code>LOO-1145 · build (lfp_3f…) · succeeded · 2h 14m</code> — a glance in the morning says
-    how the night went; or (b) nothing below the person's own line — the bar only ever shows a run in progress, and the
-    outcome is in the conversation's settle message.</p>
-    <button data-value="a">a · show the outcome</button><button data-value="b">b · clear it</button></div></li>
-  <li><div data-choice="q2" data-label="2. Run end in Pi's log">
-    <p><strong>Pi already shows the settle update as a message.</strong> (a) Add the run-end line to Pi's log anyway, so the
-    log alone reads start to finish and one line repeats the outcome; or (b) send the run-end line only to the Claude gauge,
-    so Pi's transcript has no repeat but its step log stops at the last step.</p>
-    <button data-value="a">a · log it in Pi too</button><button data-value="b">b · gauge only</button></div></li>
+  <li><div data-choice="q1" data-label="1. A crashed run's end">
+    <p><strong>When a Graph run's process dies overnight without writing its end, what should the Task conversation show by
+    morning?</strong> (a) the same ending the settle message gives, within a minute: the log's last line and Claude's bar
+    read <code>LOO-1145 · build (lfp_3f…) · unknown at gate · 6h 2m</code> (f1); or (b) leave it as it is: the log stops at
+    the last step and the bar keeps <code>gate started</code> until a server restart or the next run, with the settle
+    message as the only sign the run is over.</p>
+    <button data-value="a">a · show the ending</button><button data-value="b">b · leave it</button></div></li>
+  <li><div data-choice="q2" data-label="2. What a dead run is called">
+    <p><strong>The word for a run whose process vanished.</strong> Today the settle update and the step line both say
+    <code>unknown</code> (<code>ExecutionResult::Unknown</code>: "ended without lf seeing how"). (a) keep <code>unknown</code>,
+    honest that lf didn't see the exit; or (b) say <code>died</code> or <code>stopped</code>, plainer on a status bar but a claim
+    about how it ended that lf can't make, and close to the <code>interrupted</code> a person's own stop produces.</p>
+    <button data-value="a">a · unknown</button><button data-value="b">b · stopped</button></div></li>
 </ol>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1184"},"directory":"/Users/jack/src/loopflow.loo-1184-task-conversation-receives","base":"84790ee6d7","head":"9ff815ec0e","path":"scratch/concept-review.html","build_id":"1342bcc5206c6065","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1184"},"directory":"/Users/jack/src/loopflow.loo-1184-task-conversation-receives","base":"84790ee6d7fef40bc08938c4996f88dbb6089e6f","head":"a453e80415","path":"scratch/concept-review.html","build_id":"a194df3e31ea9874","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

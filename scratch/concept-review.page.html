@@ -1,30 +1,34 @@
-<h1>LOO-1184 · Concept review after the build: step lines in the Task conversation</h1>
+<h1>LOO-1184 · Concept review at pass 4: step lines in the Task conversation</h1>
 
 <p><strong>Area taken:</strong> everything that carries a Graph run's progress into an open Task conversation, as it stands at
-<code>HEAD</code> against the base: the step line (<code>harness/step_lines.rs</code>), what each harness shows
-(<code>Launcher::step_display</code>), the server watcher that sends and writes lines (<code>server/wake.rs</code>), the
-reach types renamed from <code>Idle*</code>, Pi's extension and wake socket, Claude's per-launch status line, and the settle
-update from #2037 (<code>task_updates.rs</code>) that still ends each run. The earlier review on this page was of the plan
-before any code; it is replaced here. Its five "fix here" findings were all built.</p>
+<code>HEAD</code> (<code>a453e80415</code>) against <code>main</code>: the step line (<code>harness/step_lines.rs</code>), what each
+harness shows (<code>Launcher::step_display</code>), the watcher that sends lines and keeps step files
+(<code>server/wake.rs</code>), the reach types renamed from <code>Idle*</code>, Pi's extension and wake socket, Claude's
+per-launch status line, and the settle update from #2037 (<code>task_updates.rs</code>). The previous page reviewed pass 2;
+its four "fix here" findings (run-end line, retry after a refused send, directory sweep, step file out of
+<code>steer_markers</code>) are built and committed in <code>2aaf7ed83e</code>, and its two questions were taken headless as
+recommended (Claude's bar rests on the outcome; Pi logs the run end too). This page replaces it.</p>
 
 <h2>One interaction, walked</h2>
 
 <ol>
-  <li><strong>Normal.</strong> LOO-1145's Graph starts <code>implement · pass 4</code>. The step row insert moves the
-    <code>task_updates</code> revision (<code>task_update_graph_process_steps_insert</code>), the watcher reads,
-    <code>task_step_count</code> changed, so <code>current_run</code> renders the run. Pi gets the whole run on its wake socket
-    and appends the keys it lacks; Claude's step file is rewritten and its status bar shows
-    <code>LOO-1145 · build (lfp_…) · implement · pass 4 started</code> within 10 s. No steer, no turn.</li>
-  <li><strong>Failure.</strong> Pi's socket refuses the post (extension mid-reload). The watcher already recorded the new
-    counts before sending, so nothing retries until the next step changes: during a 40-minute <code>implement</code> the Pi
-    log is one line behind.</li>
-  <li><strong>Recovery.</strong> The server restarts. Its in-memory <code>posted</code> map is empty, so every open conversation
-    gets the run again; Pi drops held keys. A Claude conversation that closed while the server was down leaves its file in
-    <code>$LF_HOME/steps/</code> forever, because only agents in the map are cleaned.</li>
-  <li><strong>Settle.</strong> The run ends. One Task update, one wake, unchanged. But no step line marks the end:
-    <code>task_step_count</code> counts runs and steps, not run ends, so nothing is sent. Claude's status bar keeps reading
-    <code>gate succeeded · 3m</code> (or <code>gate started</code>, if the run stopped with the step still open:
-    <code>finish_run(GraphRun)</code> does not close its steps) until the next run, hours later.</li>
+  <li><strong>Normal.</strong> LOO-1145's Graph starts <code>implement · pass 4</code>. The step row moves the
+    <code>task_updates</code> revision; the watcher reads, <code>task_step_count</code> differs from what this conversation was
+    last shown, so <code>current_run</code> renders the run. Pi gets the whole run on its wake socket and appends keys it
+    lacks; Claude's step file is renamed into place and its status bar shows the line within 10 s. No steer, no turn.</li>
+  <li><strong>Settle.</strong> <code>lf graph</code> writes the run's end. The count of ended runs moves, the log gets
+    <code>LOO-1145 · build (lfp_3f…) · succeeded · 2h 14m</code>, Claude's bar rests on it, then the one settle update and wake
+    follow, unchanged. Both say the outcome with the same <code>run_end</code> phrase.</li>
+  <li><strong>Failure.</strong> Pi's extension refuses a post (reloading). The counts are recorded only on <code>Ok</code>, so
+    the next 60 s pass sends the run again. A server restart sends every open conversation the run once; receivers drop held
+    keys; the directory sweep removes files of conversations that closed meanwhile. All three hold at <code>HEAD</code>.</li>
+  <li><strong>The case that still breaks.</strong> The <code>lf graph</code> process is killed overnight (SIGKILL, a crash, the
+    terminal holding it torn down) while the Machine server stays up. Only that process writes a run's
+    <code>ended_at</code> (<code>record_spawner_end</code>, <code>lf/commands/graph.rs:273</code>). The settle update reads the run
+    through <code>observed_result</code>, sees the dead process as <code>unknown</code>, and wakes the conversation: "Run build ·
+    unknown at gate". The step lines gate on <code>task_step_count</code>, which counts <code>ended_at</code> in SQL and cannot see
+    a dead process. Nothing moves, nothing is sent. Pi's log stops at <code>gate started</code> above a settle message saying the
+    run is over; Claude's bar reads <code>gate started</code> until the next run or a server restart.</li>
 </ol>
 
 <h2>Do the concepts line up?</h2>
@@ -32,134 +36,149 @@ before any code; it is replaced here. Its five "fix here" findings were all buil
 <table>
   <thead><tr><th>What a person knows</th><th>What the code has at <code>HEAD</code></th><th>Lines up?</th></tr></thead>
   <tbody>
-    <tr><td>A Graph run's steps ("implement · pass 4")</td>
+    <tr><td>A run's steps ("implement · pass 4")</td>
       <td><code>GraphStepProcess::position()</code>, shared by <code>lf task status</code>, the settle update and
         <code>StepLine</code></td>
       <td><strong>yes</strong></td></tr>
     <tr><td>The step log I scroll back through</td>
       <td><code>StepDisplay::Log(socket)</code>, <code>StepLine { key, text }</code>, Pi <code>appendEntry</code> deduped by key</td>
-      <td><strong>yes</strong>, no cursor column, restart-safe</td></tr>
+      <td><strong>yes</strong>; no cursor column, restart-safe</td></tr>
     <tr><td>"Where the run is now" in Claude's status bar</td>
-      <td><code>StepDisplay::Latest</code>, step file written by the server, read by a shell status line</td>
-      <td><strong>yes while the run runs; no after it ends</strong> — the gauge has no "run ended" state</td></tr>
-    <tr><td>"The run finished" (succeeded / failed / stopped)</td>
-      <td>Only the settle Task update: a model-visible steer and a wake</td>
-      <td><strong>no</strong> — the one fact that ends the log is missing from the log and the gauge</td></tr>
-    <tr><td>"lf can reach my conversation"</td>
-      <td><code>Reach</code>, <code>Endpoints</code>, <code>ConversationCandidate</code>; idleness is the filter in
-        <code>idle_conversations</code></td>
-      <td><strong>yes</strong>; one leftover doc line still says "for an idle conversation"
-        (<code>loopflow-storage/src/steer.rs:29</code>)</td></tr>
+      <td><code>StepDisplay::Latest</code>; <code>step_lines::file</code> written by the watcher, read by a shell status line</td>
+      <td><strong>yes</strong>, including the resting outcome after a run</td></tr>
+    <tr><td>"The run ended" (succeeded / failed / unknown)</td>
+      <td>Two readings: the settle update uses <code>observed_result</code> (record or dead process); the step-line gate uses
+        <code>task_step_count</code> (record only)</td>
+      <td><strong>no</strong> — one fact, two definitions; they disagree exactly when the Graph process dies</td></tr>
+    <tr><td>"Has anything new happened in the run?"</td>
+      <td><code>task_step_count → (i64, i64, i64, i64)</code>, named for steps, counting runs too, held per agent in
+        <code>posted</code></td>
+      <td><strong>no</strong> — a storage fingerprint standing in for "the lines I would show", which the code already has</td></tr>
+    <tr><td>"My Task's open conversation"</td>
+      <td><code>ConversationCandidate</code>, then <code>IdleConversation</code> (wake) and <code>StepConversation</code> (steps),
+        each re-deriving thread, liveness and work-session-vs-chat from the same candidates, read twice per pass</td>
+      <td><strong>partly</strong> — one thing, two projections named by what the caller does with them</td></tr>
     <tr><td>"This harness shows steps like this"</td>
       <td><code>Launcher::step_display</code>, asserted for <code>HarnessKind::ALL</code></td>
-      <td><strong>yes</strong>; Claude's status line is also installed on its own by <code>claude_args</code> on
-        <code>LaunchKind::WorkSession</code>, two places choosing one thing, harmless today</td></tr>
-    <tr><td>Work session vs chat</td>
-      <td>A held terminal: <code>chat = held_terminal.is_none()</code>, repeated in <code>step_conversations</code></td>
-      <td><strong>yes</strong> (the existing definition, reused)</td></tr>
-    <tr><td>The step file</td>
-      <td><code>steer_markers::step_line</code> — in "storage-owned hook notification files", beside steer markers</td>
-      <td><strong>partly</strong> — a display file filed under steers; one module for two ideas</td></tr>
+      <td><strong>yes</strong>; Claude's status line is also installed by <code>claude_args</code> from <code>LaunchKind</code>
+        (kept, see f4)</td></tr>
+    <tr><td>"lf can reach my conversation"</td>
+      <td><code>Reach</code>, <code>Endpoints</code>; idleness is the filter in <code>idle_conversations</code></td>
+      <td><strong>yes</strong> since the rename</td></tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: the run's end is not a step line</h2>
+<h2>Biggest mismatch: "the run moved" is counted, but "the run ended" is observed</h2>
 
-<p>A person reads the log and the gauge as the run's story: steps start, steps end, the run ends. The code tells the first
-two through step lines and the third only through the settle update, which exists to wake the model. Pi's transcript gets
-away with it because the settle update is displayed there. Claude's gauge does not: after the run it shows a finished
-step as if it were current, and after a stop it can show a step as <em>started</em> that never will end. That is exactly the
-overnight case this Task is for: the person comes back in the morning to a status bar that is lying.</p>
+<p>A person reads the log and the bar as one story with one ending. The code ends the story twice. The settle update asks
+"is the run over?" through liveness, as Desktop and <code>lf task status</code> do. The step-line gate asks "did a row's
+<code>ended_at</code> fill in?" The rendered lines already use the observed answer (<code>current_run</code> calls
+<code>observed_result</code>), so the text is right; only the gate in front of it can't see the change. After a server restart the
+right line does arrive, which is why the tests pass and why this would surface only on the morning after a crash, the
+overnight case this Task exists for.</p>
+
+<p>The smaller design gates on the thing being shown. The watcher already renders the run to send it; remember the newest
+line's key per conversation and send when it differs. <code>task_step_count</code> and its 4-tuple go. One reading of "ended",
+the same one the settle update uses.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>HEAD</strong> — lines for steps only; the counts that gate a send ignore run ends</p>
-<pre>LOO-1145 · build (lfp_3f…) · gate started
-LOO-1145 · build (lfp_3f…) · gate succeeded · 3m
-                     ← run settles: no line, file unchanged
-task_step_count → (runs, steps started, steps ended)</pre>
+    <p><strong>HEAD</strong> — a storage count gates a rendered projection</p>
+<pre>posted: HashMap&lt;AgentProcessId, (i64, i64, i64, i64)&gt;
+counts = store.task_step_count(task)      // SQL: COUNT(ended_at)
+if posted[agent] == counts { skip }
+lines = current_run(store, task)           // observed_result: dead = unknown
+show(lines); posted[agent] = counts
+                       ← process killed: counts frozen, end line never sent</pre>
   </div>
   <div slot="after">
-    <p><strong>Recommended</strong> — the run's end is the log's last line and the gauge's resting state</p>
-<pre>LOO-1145 · build (lfp_3f…) · gate succeeded · 3m
-LOO-1145 · build (lfp_3f…) · succeeded · 2h 14m   key lfp_3f…/ended
-                     ← a stopped run: "· stopped at gate · 2h 3m"
-task_step_count → (runs, runs ended, steps started, steps ended)</pre>
+    <p><strong>Recommended</strong> — gate on what the person would see</p>
+<pre>posted: HashMap&lt;AgentProcessId, String /* newest key */&gt;
+lines = current_run(store, task)           // once per Task per pass
+if posted[agent] == lines.last().key { skip }
+show(lines); posted[agent] = newest key
+                       ← process killed: next 60 s pass renders
+                         "{run}/ended · unknown at gate", sends it</pre>
   </div>
 </lf-component>
 
-<p>What this changes: Claude's status bar rests on the run's outcome until the next run starts; Pi's log reads complete
-(its settle message follows with the same outcome, so one short repeat); the key scheme already handles it
-(<code>&lt;run&gt;/ended</code>). The outcome word comes from the same place the settle update reads, so the two say the same
-thing. Passed over: clearing the step file at settle — it hides the outcome from the one surface a Claude user glances at,
-and still needs run ends counted. Reversible either way.</p>
+<p>Cost: <code>current_run</code> (one <code>task</code> read and one <code>task_progress_records</code>, what <code>lf task status</code>
+reads) per Task with an open step conversation per pass, instead of one count query per conversation. Passes come on a
+revision move or every 60 s; open Pi or Claude work sessions are tens, not hundreds, and grouping by Task keeps two
+conversations on one Task to one read. Passed over: (a) keep the count and add a liveness check beside it — two gates for
+one question; (b) have recovery write a dead Graph run's end (<code>finish_run</code> with no exit code) so storage itself
+agrees — truer for every reader, but it is recovery's ownership and touches every surface that reads runs, so it is a
+separate outcome (f2). Reversible either way.</p>
 
-<p>Where it goes:</p>
-<lf-diff path="rust/loopflow-execution/src/harness/step_lines.rs" lines="18-50">
-  <lf-note line="50">Push the run's own end line here when <code>graph</code> has ended: <code>{run}/ended</code>, with the run's outcome and span.</lf-note>
+<lf-diff path="rust/loopflow/src/server/wake.rs" lines="121-166">
+  <lf-note line="144">The gate reads <code>ended_at</code> in SQL; a killed <code>lf graph</code> never writes it, so this never moves after the death.</lf-note>
+  <lf-note line="152">Compare the newest rendered key instead; <code>show_steps</code> already renders it.</lf-note>
 </lf-diff>
-<lf-diff path="rust/loopflow-storage/src/sqlite/task_work.rs" lines="672-684">
-  <lf-note line="677">Count <code>g.ended_at</code> too, or a settle moves nothing and nothing is sent.</lf-note>
+<lf-diff path="rust/loopflow-storage/src/sqlite/task_work.rs" lines="672-685">
+  <lf-note line="674">Goes with the key gate: its only caller is <code>post_steps</code>.</lf-note>
+</lf-diff>
+<lf-diff path="rust/loopflow-execution/src/harness/step_lines.rs" lines="64-79">
+  <lf-note line="64">The line itself already uses the observed result, the same reading as the settle update.</lf-note>
 </lf-diff>
 
-<h2>The watcher's send</h2>
+<h2>Two lists of the same conversations</h2>
 
-<p>The counts are recorded before the send, so a failed send waits for the next step change rather than the next minute.
-The map also decides which step files to delete, so a file whose conversation closed while the server was down stays.</p>
-<lf-diff path="rust/loopflow/src/server/wake.rs" lines="116-153">
-  <lf-note line="146">Record the counts only once <code>show_steps</code> succeeds; the 60 s pass then retries a refused post.</lf-note>
-  <lf-note line="128">Sweep by listing <code>$LF_HOME/steps/</code> against the open conversations instead of the map, so a restart cleans up too.</lf-note>
-</lf-diff>
+<p>Each pass reads <code>open_conversation_candidates</code> for steps and <code>idle_conversation_candidates</code> for wakes, and
+each filter re-derives the thread, liveness and "work session or chat" (<code>held_terminal</code>). A person has one
+conversation per Task; the code has <code>ConversationCandidate</code>, <code>IdleConversation</code>, <code>StepConversation</code>
+and recovery's <code>TaskConversation</code>. Folding <code>StepConversation</code> and <code>IdleConversation</code> into one
+<code>OpenConversation { adapter, thread, task, reach, display, chat, idle }</code> read once per pass would make the wake and the
+step send two uses of one list. It changes the wake path #2037 settled, so it is not this Task's.</p>
+<lf-file path="rust/loopflow-execution/src/steer.rs" lines="280-324"></lf-file>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="Add the run's end as the last step line, and count run ends" recommendation="Fix here">
-  <p><code>current_run</code> appends <code>&lt;run&gt;/ended</code> with the run's outcome ("succeeded", "failed at gate",
-  "stopped") and duration; <code>task_step_count</code> includes ended runs. Claude's gauge rests on the outcome; Pi's log
-  ends where the run did. Same wording source as the settle update. Extend the two existing watcher tests: the settle sends
-  one more line and rewrites the step file, and still one wake.</p>
+<lf-component name="decision" id="f1" title="Gate step sends on the newest rendered key, not task_step_count" recommendation="Fix here">
+  <p>A Graph process killed while the server runs leaves its run's lines stuck at the last step (Pi) and Claude's bar on
+  <code>gate started</code>, under a settle message that says the run is over. Render <code>current_run</code> once per Task per pass,
+  keep <code>posted: agent → newest key</code>, send on a difference; delete <code>task_step_count</code>. Test: in the Claude watcher
+  fixture, mark the Graph process dead without <code>finish_run</code> (as <code>observed_result</code> sees it) and assert the step
+  file reads <code>· unknown at gate · …</code> after one pass; that test fails at <code>HEAD</code>.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Record a send only after it succeeds" recommendation="Fix here">
-  <p>Move the <code>posted.insert</code> after <code>show_steps</code> returns <code>Ok</code>. A refused Pi post then retries on
-  the watcher's 60 s pass instead of waiting for the next step (minutes to an hour). Cost: one socket connect per minute per
-  refusing conversation.</p>
+<lf-component name="decision" id="f2" title="Recovery records a dead Graph run's end" recommendation="File Task">
+  <p>Only <code>lf graph</code> writes <code>graph_processes.ended_at</code>; every reader re-derives a death through liveness. Recovery
+  writing the end once (exit code absent, <code>unknown</code>) would make the row tell the truth for counts, history and readers
+  without <code>observe</code>. Takes: recovery's dead-process pass extended to Graph runs, and a look at what reads
+  <code>ended_at IS NULL</code> as "running". Not needed for f1.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="Sweep step files by directory, not by the in-memory map" recommendation="Fix here">
-  <p>Remove each file in <code>$LF_HOME/steps/</code> whose agent is not an open step conversation. Removes the
-  restart-leftover noted in <code>scratch/questions.md</code> and the map's second job.</p>
+<lf-component name="decision" id="f3" title="One open-conversation list for wakes and step lines" recommendation="File Task">
+  <p><code>IdleConversation</code> and <code>StepConversation</code> project the same candidates with repeated thread, liveness and
+  chat logic, read twice per pass. One <code>OpenConversation</code> with <code>idle</code> and <code>display</code> fields, read once.
+  Takes: reshaping <code>idle_conversations</code>, <code>is_idle_reachable</code> and their wake tests.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="Name the step file where it belongs; fix the stale Endpoints doc" recommendation="Fix here">
-  <p><code>step_line</code> sits in <code>steer_markers</code> ("hook notification files"); it is a display file the server owns.
-  Either give the module a name that covers both (it is "files lf keeps per provider process") or move <code>step_line</code>
-  beside <code>step_lines.rs</code>'s writer. And <code>Endpoints</code>' doc still says "for an idle conversation".</p>
+<lf-component name="decision" id="f4" title="Claude's status line chosen in two places" recommendation="Drop">
+  <p><code>step_display</code> says <code>Latest</code>; <code>claude_args</code> installs the status line from <code>LaunchKind</code>.
+  Joining them threads endpoints into settings assembly for nothing a person sees: with no step file the line prints the
+  person's own status line alone. Unchanged from the last review.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="Claude's status line chosen in two places" recommendation="Drop">
-  <p><code>step_display</code> says <code>Latest</code>; <code>claude_args</code> installs the status line from
-  <code>LaunchKind</code> without asking it. Joining them would thread endpoints into settings assembly for no visible gain:
-  if Claude ever became <code>None</code>, the status line would print the person's own line and nothing else.</p>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="Antigravity, Codex and OpenCode show no in-pane line" recommendation="File Task">
-  <p>Unchanged from the plan: each would put text in the model's context or corrupt the TUI. A separate Task for each when
-  its client gains a display-only surface; nothing to build here.</p>
+<lf-component name="decision" id="f5" title="Codex, OpenCode and Antigravity show no in-pane line" recommendation="File Task">
+  <p>Each would put step text in the model's context or write into a TUI lf doesn't own. Already in the plan's deferred
+  findings; nothing to build here.</p>
 </lf-component>
 
 <h2>Questions</h2>
 
 <ol>
-  <li><div data-choice="q1" data-label="1. Claude status bar after the run">
-    <p><strong>When a run ends, what does a Claude Task conversation's status bar show until the next run?</strong>
-    (a) the run's outcome, e.g. <code>LOO-1145 · build (lfp_3f…) · succeeded · 2h 14m</code> — a glance in the morning says
-    how the night went; or (b) nothing below the person's own line — the bar only ever shows a run in progress, and the
-    outcome is in the conversation's settle message.</p>
-    <button data-value="a">a · show the outcome</button><button data-value="b">b · clear it</button></div></li>
-  <li><div data-choice="q2" data-label="2. Run end in Pi's log">
-    <p><strong>Pi already shows the settle update as a message.</strong> (a) Add the run-end line to Pi's log anyway, so the
-    log alone reads start to finish and one line repeats the outcome; or (b) send the run-end line only to the Claude gauge,
-    so Pi's transcript has no repeat but its step log stops at the last step.</p>
-    <button data-value="a">a · log it in Pi too</button><button data-value="b">b · gauge only</button></div></li>
+  <li><div data-choice="q1" data-label="1. A crashed run's end">
+    <p><strong>When a Graph run's process dies overnight without writing its end, what should the Task conversation show by
+    morning?</strong> (a) the same ending the settle message gives, within a minute: the log's last line and Claude's bar
+    read <code>LOO-1145 · build (lfp_3f…) · unknown at gate · 6h 2m</code> (f1); or (b) leave it as it is: the log stops at
+    the last step and the bar keeps <code>gate started</code> until a server restart or the next run, with the settle
+    message as the only sign the run is over.</p>
+    <button data-value="a">a · show the ending</button><button data-value="b">b · leave it</button></div></li>
+  <li><div data-choice="q2" data-label="2. What a dead run is called">
+    <p><strong>The word for a run whose process vanished.</strong> Today the settle update and the step line both say
+    <code>unknown</code> (<code>ExecutionResult::Unknown</code>: "ended without lf seeing how"). (a) keep <code>unknown</code>,
+    honest that lf didn't see the exit; or (b) say <code>died</code> or <code>stopped</code>, plainer on a status bar but a claim
+    about how it ended that lf can't make, and close to the <code>interrupted</code> a person's own stop produces.</p>
+    <button data-value="a">a · unknown</button><button data-value="b">b · stopped</button></div></li>
 </ol>

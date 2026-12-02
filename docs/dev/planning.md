@@ -280,7 +280,11 @@ transport. While this Machine owns open Tasks, the server and running Graph
 steps share one background attempt per
 repository every 30 s. The hub and Git run concurrently, each with a five-second
 deadline. The server fetches Git refs every minute for repositories with active
-Work or unsent Git records and no local claims. Each repository gets its own
+Work or unsent Git records and no local claims. The same tick retries hub
+publication for repositories with scoped records beyond the configured hub's
+cursor. A new hub starts at zero. The retry rechecks the destination and cursor
+under the hub lock. A failed publication backs off the next automatic send
+while Memory and Session reads can still receive. Each repository gets its own
 five seconds for the lock and transport. A Memory read can run the same bounded
 poll even when the periodic selector skips its checkout. With an existing store,
 CLI and served reads share each carrier's `inbound_attempted_at` in

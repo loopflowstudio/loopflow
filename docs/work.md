@@ -853,8 +853,9 @@ Renaming the Wave keeps its memory attached.
   `(title, body)` revision so one edit's title never mixes with another's body.
   An edit arriving after a retirement still leaves the entry retired.
 - **Offline writes.** Adding, editing, promoting, or retiring offline saves
-  locally and queues until the remote or hub answers again. The periodic Git
-  exchange retries pending records even after the last active note retires.
+  locally and queues until the remote or hub answers again. The Machine
+  retries queued Git and hub changes after Memory closes, even after the last
+  note retires.
   Check `lf memory list` for unsent records and carrier errors. An unsent count
   of zero means the carrier took all local changes for transport. A follower
   applies them on its own exchange. A new remote, including a new URL under

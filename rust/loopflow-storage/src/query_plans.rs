@@ -700,6 +700,83 @@ mod tests {
     }
 
     #[test]
+    fn pending_hub_records_use_cursor_ranges_at_ten_thousand_tasks() {
+        use crate::sqlite::plan_carriers::{Carrier, CarrierDestination, CarrierScope};
+        use loopflow_model::durable::MachineId;
+        use std::path::PathBuf;
+
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
+        crate::test_fixture::repository(&store, "/tracked");
+        crate::test_fixture::repository(&store, "/idle");
+        crate::test_fixture::repository(&store, "/first-send");
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+             WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
+             SELECT 'task_'||printf('%032x',i),r.id,'PAST-'||i,1
+             FROM n JOIN repository_plans r ON r.repo='/tracked';
+             INSERT INTO plan_changes(repo,owner_table,owner_id)
+             SELECT '/tracked','tasks',id FROM tasks;
+             INSERT INTO plan_changes(repo,owner_table,owner_id)
+             VALUES('/first-send','work_memories','first-note')",
+            )
+            .unwrap();
+        let hub = MachineId::new();
+        let limited = CarrierDestination {
+            carrier: Carrier::Hub,
+            peer: hub.to_string(),
+            scope: CarrierScope::LoopflowOnly,
+        };
+        store.select_destination("/tracked", &limited).unwrap();
+        let traced = statements(&store, || {
+            let mut candidates = store.hub_repository_candidates(&hub).unwrap();
+            candidates.sort();
+            // The checkout might now carry its full plan. A connected
+            // checkout's actual scope excludes these Task records.
+            assert_eq!(
+                candidates,
+                [PathBuf::from("/first-send"), PathBuf::from("/tracked")]
+            );
+            assert!(!store.has_unsent_plan("/tracked", 0, limited.scope).unwrap());
+            assert!(store
+                .has_unsent_plan("/tracked", 0, CarrierScope::Full)
+                .unwrap());
+        });
+        let conn = store.conn.lock().unwrap();
+        conn.execute_batch("ANALYZE main").unwrap();
+        let steps: Vec<String> = traced
+            .iter()
+            .flat_map(|sql| {
+                let mut explain = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+                let bindings = vec![rusqlite::types::Null; explain.parameter_count()];
+                explain
+                    .query_map(rusqlite::params_from_iter(bindings), |row| row.get(3))
+                    .unwrap()
+                    .collect::<Result<Vec<String>, _>>()
+                    .unwrap()
+            })
+            .collect();
+        for index in ["plan_changes_repo", "plan_changes_scope"] {
+            assert!(
+                steps.iter().any(|step| step.contains("SEARCH")
+                    && step.contains(index)
+                    && step.contains("seq>?")),
+                "{steps:?}"
+            );
+        }
+        assert!(
+            steps
+                .iter()
+                .all(|step| !step.contains("SCAN p") && !step.contains("SCAN tasks")),
+            "{steps:?}"
+        );
+    }
+
+    #[test]
     fn a_walk_of_a_large_partial_index_is_a_scan() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();

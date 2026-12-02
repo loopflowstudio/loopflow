@@ -1923,6 +1923,88 @@ fn the_owner_server_picks_up_a_steer_from_its_hub() {
     );
 }
 
+#[test]
+fn the_machine_retries_a_hub_retirement_after_memory_closes() {
+    use loopflow_model::durable::MemoryOwner;
+    use loopflow_storage::sqlite::plan_carriers::CurrentPlan;
+    use loopflow_test_support::MachineServer;
+    use std::io::{BufRead, BufReader};
+    use std::time::{Duration, Instant};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::new(&fixture);
+    for checkout in [&plan.local_path, &plan.remote_path] {
+        git(checkout, &["remote", "remove", "origin"]);
+    }
+    let root = fixture.root.path();
+    let flags = root.join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let _hub = served_mini(&fixture);
+    assert_success(&fixture.run(&["machine", "hub", "mini"]));
+    let in_checkout = |args: &[&str]| {
+        let mut command = fixture.command(args);
+        command.current_dir(&plan.local_path).stdin(Stdio::null());
+        command
+    };
+    let saved = in_checkout(&["memory", "add", "--json", "Use the shared plan"])
+        .output()
+        .unwrap();
+    assert_success(&saved);
+    let saved: Value = serde_json::from_slice(&saved.stdout).unwrap();
+    let id = saved["id"].as_str().unwrap();
+    let remote_notes = || {
+        plan.remote
+            .list_memory(
+                plan.remote_path.to_str().unwrap(),
+                &MemoryOwner::Repository,
+                false,
+                false,
+                &CurrentPlan::default(),
+            )
+            .unwrap()
+            .notes
+            .entries
+    };
+    assert_eq!(remote_notes()[0].id.as_str(), id);
+    let mut watch = Child(
+        in_checkout(&["memory", "list", "--json", "--subscribe"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut initial = String::new();
+    let mut frames = BufReader::new(watch.0.stdout.take().unwrap());
+    frames.read_line(&mut initial).unwrap();
+    assert!(initial.contains(id), "{initial}");
+
+    fs::write(flags.join("down"), "").unwrap();
+    let offline = in_checkout(&["memory", "retire", id]).output().unwrap();
+    assert_success(&offline);
+    assert!(String::from_utf8_lossy(&offline.stderr).contains("Memory sync is pending"));
+    drop(watch.0.stdin.take());
+    assert!(watch.0.wait().unwrap().success());
+    drop(watch);
+    assert_eq!(remote_notes()[0].id.as_str(), id);
+
+    // A fresh Machine server has only the persisted queue. Observe the hub's
+    // local store so reading the result cannot trigger another exchange.
+    fs::remove_file(flags.join("down")).unwrap();
+    let _sender = MachineServer::start_with_path(
+        env!("CARGO_BIN_EXE_lf"),
+        &root.join("local"),
+        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
+    );
+    let deadline = Instant::now() + Duration::from_secs(80);
+    while !remote_notes().is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "the maintenance tick did not publish the retirement"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// LOO-938's acceptance over the real carriers: three homes clone one bare
 /// remote and meet through its plan refs; the laptop then names mini its hub
 /// and reaches it with `ssh mini lf server connect`.

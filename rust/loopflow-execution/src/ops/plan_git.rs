@@ -9,7 +9,7 @@ use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 use anyhow::{anyhow, bail, Context, Result};
 
@@ -21,7 +21,9 @@ use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
 use sha2::{Digest, Sha256};
 
-use super::plan_carriers::{unix_millis, IncomingCheck, UNOWNED_POLL_INTERVAL, WAIT};
+use super::plan_carriers::{
+    backoff::Backoff, unix_millis, IncomingCheck, UNOWNED_POLL_INTERVAL, WAIT,
+};
 
 /// This Machine's ref, here and on the remote.
 const OWN: &str = "refs/loopflow/plan/";
@@ -32,84 +34,8 @@ const SEEN: &str = "refs/loopflow/plan-seen/";
 const REPOSITORY: &str = "repository";
 /// Bytes of records read from the store at a time while a commit is built.
 const PAGE: usize = 1 << 20;
-/// The retry wait after a Git operation fails doubles from two minutes to an hour.
-const BACKOFF_BASE: Duration = Duration::from_secs(120);
-const BACKOFF_MAX: Duration = Duration::from_secs(60 * 60);
 /// Cap on cached verified `(commit_oid, repository_id)` pairs.
 const MAX_VERIFIED_TIPS: usize = 4096;
-
-#[derive(Debug)]
-struct RepoBackoff {
-    destination: CarrierDestination,
-    failures: u32,
-    next_attempt: SystemTime,
-}
-
-impl RepoBackoff {
-    fn delay(failures: u32) -> Duration {
-        let shift = failures.saturating_sub(1).min(16);
-        BACKOFF_BASE.saturating_mul(1 << shift).min(BACKOFF_MAX)
-    }
-}
-
-#[derive(Default)]
-struct Backoff(Mutex<HashMap<String, RepoBackoff>>);
-
-impl Backoff {
-    fn waiting(
-        &self,
-        repo: &str,
-        destination: &CarrierDestination,
-        now: SystemTime,
-        failed: bool,
-    ) -> bool {
-        let mut retries = self.0.lock().expect("plan-git backoff lock");
-        let Some(state) = retries
-            .get(repo)
-            .filter(|state| state.destination == *destination)
-        else {
-            return false;
-        };
-        if !failed {
-            retries.remove(repo);
-            return false;
-        }
-        now < state.next_attempt
-    }
-
-    fn record(
-        &self,
-        repo: &str,
-        destination: &CarrierDestination,
-        now: SystemTime,
-        error: Option<&str>,
-    ) {
-        let mut retries = self.0.lock().expect("plan-git backoff lock");
-        let Some(error) = error else {
-            if retries
-                .get(repo)
-                .is_some_and(|state| state.destination == *destination)
-            {
-                retries.remove(repo);
-            }
-            return;
-        };
-        let failures = retries
-            .get(repo)
-            .filter(|state| state.destination == *destination)
-            .map_or(1, |state| state.failures.saturating_add(1));
-        let wait = RepoBackoff::delay(failures);
-        retries.insert(
-            repo.to_owned(),
-            RepoBackoff {
-                destination: destination.clone(),
-                failures,
-                next_attempt: now + wait,
-            },
-        );
-        tracing::debug!(%repo, failures, retry_in_secs = wait.as_secs(), %error, "Git plan retry scheduled");
-    }
-}
 
 #[derive(Default)]
 struct Backoffs {
@@ -2153,7 +2079,7 @@ exec git upload-pack "$@"
     }
 
     #[test]
-    fn minute_exchange_doubles_backoff_on_failure_up_to_one_hour() {
+    fn minute_exchange_retries_failed_fetches_at_increasing_intervals() {
         use std::time::{Duration, SystemTime};
         let (_root, _origin, _sender, repo) = machines();
         repo.task("Work");
@@ -2204,11 +2130,6 @@ exec git upload-pack "$@"
         .unwrap();
         assert_eq!(attempts, 2);
 
-        // Caps at 1 hour regardless of failure count.
-        assert_eq!(super::RepoBackoff::delay(1), Duration::from_secs(120));
-        assert_eq!(super::RepoBackoff::delay(2), Duration::from_secs(240));
-        assert_eq!(super::RepoBackoff::delay(10), Duration::from_secs(3600));
-
         // Success clears the backoff.
         let t2 = t1 + Duration::from_secs(240);
         super::exchange_unowned_at(&repo.store, t2, &backoffs, |turn| {
@@ -2217,7 +2138,15 @@ exec git upload-pack "$@"
         })
         .unwrap();
         assert_eq!(attempts, 3);
-        assert!(backoffs.incoming.0.lock().unwrap().is_empty());
+        let destination = super::destination(
+            Path::new(&repo.repo),
+            loopflow_storage::sqlite::plan_carriers::CarrierScope::Full,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(!backoffs
+            .incoming
+            .waiting(&repo.repo, &destination.state, t1, true));
     }
 
     #[test]

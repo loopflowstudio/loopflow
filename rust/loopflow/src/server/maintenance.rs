@@ -5,12 +5,13 @@
 //! `lf machine prune` runs, at start and then every hour, so `history.db`
 //! keeps 90 days and history an earlier lf wrote into `loopflow.db` moves out.
 //! Neither runs per connection or per command. Failures are logged and retried
-//! at the next tick. The Git plan exchange shares this clock: once a minute
-//! for repositories with active Work or unsent Git records and no local claim.
+//! at the next tick. Once a minute, the plan clock checks Git for active or
+//! unsent Work without a local claim and retries pending hub publication.
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use loopflow_execution::ops::plan_carriers::UNOWNED_POLL_INTERVAL as PLAN_EVERY;
+use loopflow_execution::ops::{plan_git, plan_hub};
 
 const STATISTICS_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const RETENTION_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -51,13 +52,8 @@ fn maintain() {
             }
         }
         if SystemTime::now() >= plan_due {
-            if path.exists() {
-                let exchanged = loopflow_execution::store::open_sqlite(&path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|store| loopflow_execution::ops::plan_git::exchange_unowned(&store));
-                if let Err(error) = exchanged {
-                    tracing::warn!(error = %format!("{error:#}"), "Git plan exchange did not run");
-                }
+            if let Err(error) = exchange_plan(&path) {
+                tracing::warn!(error = %format!("{error:#}"), "plan exchange could not open the store");
             }
             plan_due = SystemTime::now() + PLAN_EVERY;
         }
@@ -68,6 +64,20 @@ fn maintain() {
             }
         }
     }
+}
+
+fn exchange_plan(path: &Path) -> anyhow::Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let store = loopflow_execution::store::open_sqlite(path)?;
+    if let Err(error) = plan_hub::exchange_pending(&store) {
+        tracing::warn!(error = %format!("{error:#}"), "hub plan exchange did not run");
+    }
+    if let Err(error) = plan_git::exchange_unowned(&store) {
+        tracing::warn!(error = %format!("{error:#}"), "Git plan exchange did not run");
+    }
+    Ok(())
 }
 
 fn retain(path: &Path) -> anyhow::Result<()> {

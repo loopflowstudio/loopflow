@@ -2,6 +2,7 @@
 //! exchanged with live. It carries stamped records and decides nothing; this
 //! is which Machine it is, one exchange with it, and its answers.
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::{Instant, SystemTime};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -16,12 +17,14 @@ use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::edit::StampedRecord;
 
 use super::plan_carriers::{
-    carrier_error, lock, unix_millis, IncomingCheck, UNOWNED_POLL_INTERVAL,
+    backoff::Backoff, carrier_error, lock, unix_millis, IncomingCheck, UNOWNED_POLL_INTERVAL, WAIT,
 };
 
 /// About half a control message, so one request or answer never needs a
 /// ticketed connection.
 const BUDGET: usize = crate::machine::wire::MAX_MESSAGE / 2;
+
+static PUBLICATION_BACKOFF: LazyLock<Backoff> = LazyLock::new(Backoff::default);
 
 /// The Machine this one exchanges its plan with; `None` on a Machine with no
 /// hub or that is its own hub.
@@ -104,6 +107,42 @@ pub(super) enum Why {
     },
     /// After a save, catch up if needed and publish within the deadline.
     Save(Instant),
+    /// The Machine clock retries records the configured hub still owes.
+    Pending { until: Instant, now: SystemTime },
+}
+
+/// Retry hub publication from the saved cursor, even when no Work or Memory
+/// watch is open. Each checkout gets its own deadline.
+pub fn exchange_pending(store: &SqliteStore) -> Result<()> {
+    exchange_pending_at(store, SystemTime::now(), |repo, destination, why| {
+        exchange_to(store, repo, destination, why, false)
+    })
+}
+
+fn exchange_pending_at(
+    store: &SqliteStore,
+    now: SystemTime,
+    mut run: impl FnMut(&str, &HubDestination, Why) -> Result<()>,
+) -> Result<()> {
+    let Some(machine) = hub(store)? else {
+        return Ok(());
+    };
+    for path in store.hub_repository_candidates(&machine.id)? {
+        if !path.is_dir() {
+            continue;
+        }
+        let repo = path.to_string_lossy();
+        let why = Why::Pending {
+            until: Instant::now() + WAIT,
+            now,
+        };
+        let result = super::plan_carriers::resolved_scope(&repo)
+            .and_then(|scope| run(&repo, &HubDestination::new(machine.clone(), scope), why));
+        if let Err(error) = result {
+            tracing::debug!(%repo, error = %format!("{error:#}"), "hub plan exchange pending");
+        }
+    }
+    Ok(())
 }
 
 /// Read the hub before publication and record the two outcomes separately.
@@ -155,11 +194,20 @@ where
     };
     let (until, session) = match &why {
         Why::Asked => (None, None),
-        Why::Read(until) | Why::Owned(until) | Why::Save(until) => (Some(*until), None),
+        Why::Read(until) | Why::Owned(until) | Why::Save(until) | Why::Pending { until, .. } => {
+            (Some(*until), None)
+        }
         Why::Poll { until, session } => (Some(*until), session.as_ref()),
     };
     let poll = matches!(why, Why::Poll { .. });
-    let now = unix_millis(SystemTime::now());
+    let tick = match why {
+        Why::Pending { now, .. } => Some(now),
+        _ => None,
+    };
+    let pending = tick.is_some();
+    let requested = tick.unwrap_or_else(SystemTime::now);
+    let now = unix_millis(requested);
+    let explicit = matches!(why, Why::Asked | Why::Save(_));
     let requested_at = session.map_or(now, |check| check.requested_at);
     let window = UNOWNED_POLL_INTERVAL.as_secs() as i64;
     let attempted_recently = |held: &PlanCarrier| {
@@ -171,6 +219,28 @@ where
             .is_some_and(|at| requested_at - at < window * 1_000)
     };
     let current = || store.current_carrier(repo, &destination.state);
+    let waiting_to_publish = |held: &PlanCarrier| {
+        !explicit
+            && PUBLICATION_BACKOFF.waiting(
+                repo,
+                &destination.state,
+                requested,
+                held.publication_error.is_some(),
+            )
+    };
+    let publication_due = |held: Option<&PlanCarrier>| {
+        if held.is_some_and(waiting_to_publish) {
+            return Ok(false);
+        }
+        store.has_unsent_plan(
+            repo,
+            held.map_or(0, |held| held.sent_seq),
+            destination.state.scope,
+        )
+    };
+    if pending && !publication_due(current()?.as_ref())? {
+        return Ok(());
+    }
     if (only_new || (poll && session.is_none()))
         && current()?
             .as_ref()
@@ -193,6 +263,13 @@ where
         return Ok(());
     };
     let held = current()?;
+    if pending
+        && (self::destination(store, super::plan_carriers::resolved_scope(repo)?)?
+            .is_none_or(|current| current.state != destination.state)
+            || !publication_due(held.as_ref())?)
+    {
+        return Ok(());
+    }
     if let Some(held) = &held {
         if only_new || (session.is_some() && settled_recently(held)) {
             if let Some(session) = session {
@@ -218,16 +295,22 @@ where
         Some(held) => held,
         None => store.select_destination(repo, &destination.state)?,
     };
-    let read = !matches!(why, Why::Save(_))
-        || held.inbound_checked_at.is_none()
-        || held.inbound_error.is_some()
-        || held.not_taken.is_some();
-    if !read && store.plan_unsent(repo, held.sent_seq, held.scope, 0)?.count == 0 {
+    let read = match why {
+        Why::Pending { .. } => !attempted_recently(&held),
+        Why::Save(_) => {
+            held.inbound_checked_at.is_none()
+                || held.inbound_error.is_some()
+                || held.not_taken.is_some()
+        }
+        _ => true,
+    };
+    if !read && !pending && !store.has_unsent_plan(repo, held.sent_seq, held.scope)? {
         return Ok(());
     }
     if read {
-        let automatic = poll || matches!(why, Why::Owned(_));
-        let attempted = automatic.then(|| unix_millis(SystemTime::now()) / 1_000);
+        let automatic = poll || pending || matches!(why, Why::Owned(_));
+        let attempted =
+            automatic.then(|| unix_millis(tick.unwrap_or_else(SystemTime::now)) / 1_000);
         store.begin_incoming_check(repo, Carrier::Hub, attempted)?;
     }
     let connection = connect(&destination.machine, &repository, until);
@@ -254,10 +337,19 @@ where
             session.settled();
         }
     }
+    let record_publication = |error: Option<&str>| -> Result<()> {
+        store.record_publication(repo, Carrier::Hub, error)?;
+        PUBLICATION_BACKOFF.record(
+            repo,
+            &destination.state,
+            tick.unwrap_or_else(SystemTime::now),
+            error,
+        );
+        Ok(())
+    };
     let Some(call) = call.as_mut() else {
-        if !read {
-            let error = carrier_error(incoming.as_ref().err());
-            store.record_publication(repo, Carrier::Hub, error.as_deref())?;
+        if !read || pending {
+            record_publication(carrier_error(incoming.as_ref().err()).as_deref())?;
         }
         return incoming;
     };
@@ -265,10 +357,13 @@ where
     let held = store
         .current_carrier(repo, &destination.state)?
         .context("hub carrier disappeared")?;
+    if waiting_to_publish(&held) {
+        return incoming;
+    }
     let publication = send(store, call, repo, &repository, &held);
     let error = carrier_error(publication.as_ref().err());
-    store.record_publication(repo, Carrier::Hub, error.as_deref())?;
-    if !matches!(why, Why::Asked | Why::Save(_)) {
+    record_publication(error.as_deref())?;
+    if !explicit {
         if let Some(error) = error {
             tracing::debug!(%repo, %error, "hub publication pending");
         }
@@ -761,6 +856,160 @@ mod tests {
             .show_memory(&hub_repo, from_clone.as_str(), &CurrentPlan::default())
             .unwrap();
         assert_eq!(delivered.notes.unwrap().body, "Local direction");
+    }
+
+    #[test]
+    fn the_hub_clock_retries_a_retirement_with_a_lost_acknowledgement() {
+        let (fixture, repository) = HubFixture::hub_only();
+        let store = &fixture.clone_store;
+        let repo = &fixture.clone_repo;
+        let hub = &fixture.hub_store;
+        let hub_repo = hub.repository_path(&repository).unwrap().unwrap();
+        let owner = MemoryOwner::Repository;
+        let id = store
+            .add_memory(
+                repo,
+                &owner,
+                MemoryText {
+                    title: None,
+                    body: "Use the hub".into(),
+                },
+                "test",
+            )
+            .unwrap();
+        let mode = std::cell::Cell::new("send");
+        let sent = std::cell::Cell::new(0);
+        let connect =
+            |_: &loopflow_model::durable::Machine, _: &RepositoryId, _: Option<Instant>| {
+                Ok(|operation| match operation {
+                    ServerOperation::PlanChanges { repository, since } => Ok(serde_json::to_value(
+                        changes_here(hub, &repository, since)?,
+                    )?),
+                    ServerOperation::PlanApply {
+                        repository,
+                        records,
+                    } => {
+                        sent.set(sent.get() + 1);
+                        if mode.get() == "refuse" {
+                            return Ok(serde_json::to_value(PlanApplied {
+                                not_taken: records.len(),
+                            })?);
+                        }
+                        let answer = apply_here(hub, &repository, &records)?;
+                        anyhow::ensure!(mode.get() != "lose reply", "the hub's reply was lost");
+                        Ok(serde_json::to_value(answer)?)
+                    }
+                    other => panic!("unexpected hub op: {other:?}"),
+                })
+            };
+        let tick = |now| {
+            super::exchange_pending_at(store, now, |repo, dest, why| {
+                exchange_with(store, repo, dest, why, false, connect)
+            })
+            .unwrap()
+        };
+        let active = || {
+            hub.list_memory(&hub_repo, &owner, false, false, &CurrentPlan::default())
+                .unwrap()
+                .notes
+                .entries
+        };
+        let cursor = || fixture.carrier(Carrier::Hub).unwrap().sent_seq;
+        let direction = destinations(repo, Some(store));
+        let destination = direction.hub.as_ref().unwrap().as_ref().unwrap();
+
+        // No cursor exists for the first send. The next tick finds it anyway.
+        assert!(fixture.carrier(Carrier::Hub).is_none());
+        tick(SystemTime::now());
+        assert_eq!(active()[0].id, id);
+        let published = cursor();
+        sent.set(0);
+
+        mode.set("refuse");
+        store.retire_memory(repo, id.as_str()).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        exchange_with(store, repo, destination, Why::Save(until), false, connect).unwrap_err();
+        assert_eq!(sent.get(), 1);
+        assert_eq!(cursor(), published);
+
+        // Even a healthy incoming exchange can run during publication backoff.
+        mode.set("send");
+        let from_hub = hub
+            .add_memory(
+                &hub_repo,
+                &owner,
+                MemoryText {
+                    title: None,
+                    body: "Still receiving".into(),
+                },
+                "test",
+            )
+            .unwrap();
+        exchange_with(store, repo, destination, Why::Read(until), false, connect).unwrap();
+        assert!(store
+            .show_memory(repo, from_hub.as_str(), &direction.current())
+            .unwrap()
+            .notes
+            .is_some());
+        assert!(active().iter().any(|entry| entry.id == id));
+        assert_eq!(sent.get(), 1);
+
+        let now = SystemTime::now();
+        tick(now + Duration::from_secs(60));
+        assert_eq!(sent.get(), 1);
+        mode.set("lose reply");
+        tick(now + Duration::from_secs(120));
+        assert_eq!(sent.get(), 2);
+        assert_eq!(cursor(), published);
+        assert!(active().iter().all(|entry| entry.id != id));
+        let applied = hub
+            .plan_records_since(&hub_repo, 0, usize::MAX)
+            .unwrap()
+            .seq;
+
+        mode.set("send");
+        tick(now + Duration::from_secs(360));
+        assert_eq!(sent.get(), 3);
+        assert!(cursor() > published);
+        assert_eq!(
+            hub.plan_records_since(&hub_repo, 0, usize::MAX)
+                .unwrap()
+                .seq,
+            applied
+        );
+        assert!(store
+            .hub_repository_candidates(&destination.machine.id)
+            .unwrap()
+            .is_empty());
+        tick(now + Duration::from_secs(420));
+        assert_eq!(sent.get(), 3);
+
+        // A turn selected before the hub was cleared leaves the local note queued.
+        store.retire_memory(repo, from_hub.as_str()).unwrap();
+        set_hub(store, None).unwrap();
+        exchange_with(
+            store,
+            repo,
+            destination,
+            Why::Pending {
+                until: Instant::now() + Duration::from_secs(5),
+                now,
+            },
+            false,
+            |_, _, _| -> Result<fn(ServerOperation) -> Result<serde_json::Value>> {
+                panic!("a cleared hub must not be contacted")
+            },
+        )
+        .unwrap();
+        tick(now + Duration::from_secs(480));
+        assert_eq!(sent.get(), 3);
+        assert!(store
+            .list_memory(repo, &owner, false, true, &CurrentPlan::default())
+            .unwrap()
+            .notes
+            .entries
+            .iter()
+            .any(|entry| entry.id == from_hub));
     }
 
     #[tokio::test]

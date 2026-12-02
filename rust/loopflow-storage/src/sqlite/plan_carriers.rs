@@ -3,6 +3,7 @@
 //! stamped records past its cursor (`plan_carriers.sent_seq`) and hands
 //! arriving ones to the one import, where the newest stamp wins.
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -378,6 +379,45 @@ fn push_record(
 
 impl SqliteStore {
     // ---- A carrier's cursor ----
+
+    /// Checkouts that may owe this hub records. A full-plan cursor covers
+    /// every scope. A tracker-scoped cursor can hide records now in scope,
+    /// so the checkout resolves its exact eligibility before an exchange.
+    pub fn hub_repository_candidates(&self, hub: &MachineId) -> StoreResult<Vec<PathBuf>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT r.repo FROM repository_plans r
+             LEFT JOIN plan_carriers c ON c.repo=r.repo AND c.carrier='hub' AND c.peer=?1
+             WHERE r.selected=1 AND EXISTS(
+                 SELECT 1 FROM plan_changes p
+                 WHERE p.repo=r.repo AND p.seq>CASE c.scope WHEN 'full' THEN c.sent_seq ELSE 0 END
+             )",
+        )?;
+        let paths = query
+            .query_map([hub.as_str()], |row| {
+                row.get::<_, String>(0).map(PathBuf::from)
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(paths)
+    }
+
+    /// Whether any record in this scope still needs to travel.
+    pub fn has_unsent_plan(
+        &self,
+        repo: &str,
+        sent_seq: i64,
+        scope: CarrierScope,
+    ) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM plan_changes INDEXED BY plan_changes_scope
+                 WHERE repo=?1 AND seq>?2 AND owner_table IN (SELECT value FROM json_each(?3)))",
+        )?;
+        Ok(query.query_row(
+            params![repo, sent_seq, serde_json::to_string(scope.tables())?],
+            |row| row.get(0),
+        )?)
+    }
 
     pub fn plan_carrier(&self, repo: &str, carrier: Carrier) -> StoreResult<Option<PlanCarrier>> {
         carrier_in(

@@ -60,7 +60,7 @@ lf task unpause LOO-12 --run                   # lift pause and continue from th
 lf task unassign LOO-12                        # release ownership; stops CI repair
 ```
 
-`lf steer` says who will read it, running Graph step first:
+`lf steer` says who will read it, the run (a Graph step or batch) first:
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"

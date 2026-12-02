@@ -115,8 +115,10 @@ pub struct SteerRecipient {
     pub claimed: bool,
     pub delivered: bool,
     pub finished_batch: bool,
-    /// The skill of the Graph step this Session runs, if it runs one.
-    pub graph_step: Option<String>,
+    /// The skill this Session runs, if it was launched with one.
+    pub skill: Option<String>,
+    /// The Session runs a step of a Graph.
+    pub graph_step: bool,
     pub title: String,
 }
 

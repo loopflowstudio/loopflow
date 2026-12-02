@@ -223,8 +223,10 @@ $ lf session steers session_21fe…
 
 `lf steer` reports how Sessions are getting the steer. Each reader is named
 by its role and title: `running implement step "LOO-12 implement"`,
-`Task conversation "LOO-12 retry helper"`, or the bare title (or ID) for any
-other Session. A Task's running step and conversation are always named. Other
+`running implement batch "LOO-12 implement"` for a batch working on the
+Task (`running batch "…"` without a skill), `Task conversation "LOO-12 retry
+helper"`, or the bare title (or ID) for any other Session. A Task's running
+step or batch and its conversation are always named, the run first. Other
 Sessions are named when there are at most two in all, or only one other;
 past that they are counted, such as `3 Sessions: 1 received it, 2 set to wake`. Pass `--json` to read the same
 receipt in `delivery.sentence` and every Session's line in

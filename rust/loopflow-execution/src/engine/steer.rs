@@ -88,7 +88,7 @@ impl SteerDelivery {
     }
 }
 
-/// Who reads a Task steer that no running step reads, by the Task's state.
+/// Who reads a Task steer that nothing running reads, by the Task's state.
 /// `None` when the readers already say it.
 fn next_reader(task: &SteerTask, no_readers: bool) -> Option<String> {
     let issue = &task.identifier;
@@ -107,11 +107,11 @@ fn next_reader(task: &SteerTask, no_readers: bool) -> Option<String> {
 }
 
 impl SteerDeliveryContext<'_> {
-    /// The readers of a saved steer, running Graph steps first, then the
-    /// Task conversation, then the rest. A Graph's next step and every
-    /// labeled reader are always named; other Sessions are counted when
-    /// more than two Sessions read it. With no reader, the summary says who
-    /// reads it next.
+    /// The readers of a saved steer: the run (live Graph steps and batches)
+    /// first, then the Task conversation, then the rest. A Graph's next step
+    /// and every labeled reader are always named; other Sessions are counted
+    /// when more than two Sessions read it. With no reader, the summary says
+    /// who reads it next.
     pub fn read(
         self,
         store: &SqliteStore,
@@ -132,11 +132,9 @@ impl SteerDeliveryContext<'_> {
             .filter(|(role, ..)| matches!(role, Role::Other))
             .count();
         let count_others = total > 2 && others > 1;
-        // Any live headless worker, Graph step or batch, takes the workers'
-        // copy; an interactive reader still leaves the next step its own.
-        let worker_running = read
-            .iter()
-            .any(|(_, _, reader)| !reader.interactive && steer::is_live(reader.identity));
+        // An interactive reader, even a running step, leaves the next step
+        // its own copy.
+        let worker_running = read.iter().any(|(role, ..)| role.takes_workers_copy());
         let mut clauses: Vec<String> = match &task {
             Some(task) if !worker_running => next_reader(task, total == 0),
             Some(_) => None,
@@ -277,25 +275,46 @@ impl SteerDeliveryContext<'_> {
 /// What a reader is to the steer's work, as its receipt names it.
 #[derive(Debug, Clone, Copy)]
 enum Role<'a> {
-    RunningStep(&'a str),
-    Step(&'a str),
+    /// A live Graph step, or a live headless batch: the run.
+    Running {
+        skill: Option<&'a str>,
+        step: bool,
+        headless: bool,
+    },
+    /// A Graph step whose agent has ended.
+    Step(Option<&'a str>),
     TaskConversation,
     Other,
 }
 
 impl<'a> Role<'a> {
     fn of(reader: &'a SteerRecipient) -> Self {
-        match reader.graph_step.as_deref() {
-            Some(skill) if steer::is_live(reader.identity) => Self::RunningStep(skill),
-            Some(skill) => Self::Step(skill),
-            None if reader.task_conversation => Self::TaskConversation,
-            None => Self::Other,
+        let skill = reader.skill.as_deref();
+        let headless = !reader.interactive;
+        if steer::is_live(reader.identity) && (reader.graph_step || headless) {
+            Self::Running {
+                skill,
+                step: reader.graph_step,
+                headless,
+            }
+        } else if reader.graph_step {
+            Self::Step(skill)
+        } else if reader.task_conversation {
+            Self::TaskConversation
+        } else {
+            Self::Other
         }
+    }
+
+    /// A live headless reader takes the workers' copy, so the Graph's next
+    /// step starts past the steer.
+    fn takes_workers_copy(self) -> bool {
+        matches!(self, Self::Running { headless: true, .. })
     }
 
     fn rank(self) -> u8 {
         match self {
-            Self::RunningStep(_) => 0,
+            Self::Running { .. } => 0,
             Self::TaskConversation => 1,
             Self::Step(_) | Self::Other => 2,
         }
@@ -308,9 +327,18 @@ impl<'a> Role<'a> {
         } else {
             format!("\"{}\"", reader.title)
         };
+        let kind = |skill: Option<&str>, noun: &str| match skill {
+            Some(skill) => format!("{skill} {noun}"),
+            None => noun.to_owned(),
+        };
         match self {
-            Self::RunningStep(skill) => format!("running {skill} step {name}"),
-            Self::Step(skill) => format!("{skill} step {name}"),
+            Self::Running { skill, step, .. } => {
+                format!(
+                    "running {} {name}",
+                    kind(skill, if step { "step" } else { "batch" })
+                )
+            }
+            Self::Step(skill) => format!("{} {name}", kind(skill, "step")),
             Self::TaskConversation => format!("Task conversation {name}"),
             Self::Other => name,
         }
@@ -572,9 +600,42 @@ mod tests {
             )
             .unwrap();
         let (sessions, text) = summary(&store);
-        assert_eq!(sessions[0], "primary");
-        assert!(!text.contains("the code Graph's next step"), "{text}");
-        assert!(text.contains("\"T-1 implement\""), "{text}");
+        assert_eq!(sessions, ["batch", "primary"]);
+        assert_eq!(
+            text,
+            "running implement batch \"T-1 implement\" will read it after a tool call or on its next turn \
+             · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
+        );
+    }
+
+    /// On a busy Task the batch is the run: named first, never counted.
+    #[test]
+    fn a_live_batch_beside_other_chats_is_named_not_counted() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&home.path().join("lf.db")).unwrap();
+        task(&store);
+        for chat in ["chat-a", "chat-b"] {
+            member(&store, chat, false);
+        }
+        member(&store, "batch", true);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET interactive=0,skill=NULL,title='T-1 batch'
+                 WHERE id='batch'",
+                [],
+            )
+            .unwrap();
+        let (sessions, text) = summary(&store);
+        assert_eq!(sessions[..2], ["batch", "primary"]);
+        assert_eq!(
+            text,
+            "running batch \"T-1 batch\" will read it after a tool call or on its next turn \
+             · Task conversation \"T-1 memory store\" will wake when the Machine server runs \
+             · 2 other Sessions: 2 will read it the next time they run"
+        );
     }
 
     #[test]

@@ -597,12 +597,9 @@ const READER_ACTIVITY: &str = "LEFT JOIN session_activity act
 const PENDING_RECEIPTS: &str = "FROM applicable a
     LEFT JOIN steer_delivered d ON d.session_id=?1 AND d.steer_id=a.id";
 
-/// The skill of the Graph step Session `s` runs.
-fn graph_step() -> String {
-    format!(
-        "CASE WHEN {} IS NOT NULL THEN s.skill END",
-        super::sessions::SESSION_GRAPH
-    )
+/// Session `s`'s skill, and whether it runs a Graph step.
+fn skill_and_graph_step() -> String {
+    format!("s.skill, {} IS NOT NULL", super::sessions::SESSION_GRAPH)
 }
 
 fn finished_batch() -> String {
@@ -628,7 +625,8 @@ fn read_recipient(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteerRecipient> {
         delivered: row.get(11)?,
         finished_batch: row.get(12)?,
         queued_start: row.get(13)?,
-        graph_step: row.get(14)?,
+        skill: row.get(14)?,
+        graph_step: row.get(15)?,
     })
 }
 
@@ -747,7 +745,7 @@ impl SqliteStore {
              WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
             scopes("p.id=?2 AND"),
             finished_batch(),
-            graph_step()
+            skill_and_graph_step()
         ))?;
         let mut readers = Vec::new();
         for session in sessions.into_iter().flatten() {
@@ -808,7 +806,7 @@ impl SqliteStore {
              FROM agent_sessions s {READER_ACTIVITY} CROSS JOIN waiting WHERE s.id=?1",
             scopes(""),
             finished_batch(),
-            graph_step()
+            skill_and_graph_step()
         ))?;
         Ok(stmt.query_row([session], read_recipient)?)
     }

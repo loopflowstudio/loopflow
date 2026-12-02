@@ -1060,13 +1060,21 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
                     reader.session.as_str(),
                     reader.addressed,
                     reader.task_conversation,
-                    reader.graph_step.as_deref(),
+                    reader.skill.as_deref(),
+                    reader.graph_step,
                     reader.title.as_str(),
                 ))
                 .collect::<Vec<_>>(),
             [
-                ("primary", false, true, None, "T-1 conversation"),
-                ("worker", false, false, Some("implement"), "T-1 implement"),
+                ("primary", false, true, None, false, "T-1 conversation"),
+                (
+                    "worker",
+                    false,
+                    false,
+                    Some("implement"),
+                    true,
+                    "T-1 implement"
+                ),
             ]
         );
         let task = recipients.task.unwrap();

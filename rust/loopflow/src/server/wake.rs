@@ -9,20 +9,27 @@
 //! replacement child in the same terminal.
 //! A conversation the server cannot reach hears it at its next boundary.
 //!
+//! Step lines are no wake: on the same readings the watcher sends each open
+//! work session whose harness logs them the current run's lines, and writes
+//! the newest line to the step file of each whose harness shows it live,
+//! busy or idle, and claims, records and starts nothing.
+//!
 //! A steer naming a stopped interactive Session starts it, once per steer,
 //! in a held terminal as `session.continue` does; the resumed conversation
 //! reads its steers as its first input.
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{anyhow, Context, Result};
 use serde_json::json;
 
-use loopflow_execution::steer::{self, IdleConversation, IdleReach, Inbox};
+use loopflow_execution::harness::{step_lines, StepDisplay};
+use loopflow_execution::steer::{self, IdleConversation, Inbox, Reach};
 use loopflow_execution::transport::registry::{CycleReadiness, Registry};
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::SqliteStore;
@@ -49,13 +56,26 @@ pub(super) async fn after_boundary(
 }
 
 /// The last store revisions checked by recovery's store-watching thread.
-#[derive(Default)]
 pub(super) struct Watcher {
+    /// Where step files are kept.
+    home: PathBuf,
     seen: Option<(i64, i64)>,
     last_wake_pass: Option<SystemTime>,
+    /// The key of the newest step line each step conversation was last shown,
+    /// by agent.
+    posted: HashMap<loopflow_model::id::AgentProcessId, String>,
 }
 
 impl Watcher {
+    pub(super) fn new(home: PathBuf) -> Self {
+        Self {
+            home,
+            seen: None,
+            last_wake_pass: None,
+            posted: HashMap::new(),
+        }
+    }
+
     /// The first reading and changes wake conversations. The periodic reading
     /// covers missed revisions and endpoints that became reachable during launch.
     pub(super) fn read(&mut self, store: &SqliteStore, terminals: Option<&Registry>) {
@@ -94,8 +114,129 @@ impl Watcher {
             }
         }
         self.last_wake_pass = Some(now);
+        post_steps(store, &self.home, &mut self.posted);
         wake_idle(store, None, terminals);
     }
+}
+
+/// Show each step conversation the current run's lines when the run's newest
+/// line is not the one it was last shown: a step started or ended, the run
+/// ended (observed, even when its process died without writing so), or a new
+/// run began. A new server, or a newly opened conversation, sends the whole run
+/// once; a log drops the lines it holds. A run that ended before the
+/// conversation started is not shown. A conversation that refuses them is
+/// sent them again on the next pass.
+fn post_steps(
+    store: &SqliteStore,
+    home: &Path,
+    posted: &mut HashMap<loopflow_model::id::AgentProcessId, String>,
+) {
+    let conversations = match steer::step_conversations(store) {
+        Ok(conversations) => conversations,
+        Err(error) => {
+            tracing::warn!(%error, "step conversations unread");
+            return;
+        }
+    };
+    posted.retain(|agent, _| {
+        conversations
+            .iter()
+            .any(|conversation| &conversation.adapter.agent_process_id == agent)
+    });
+    remove_closed_step_files(home, &conversations);
+    let mut runs = HashMap::new();
+    for conversation in conversations {
+        let run = match runs
+            .entry(conversation.task.clone())
+            .or_insert_with(|| step_lines::current_run(store, &conversation.task))
+        {
+            Ok(run) => run,
+            Err(error) => {
+                tracing::warn!(task = %conversation.task, %error, "Task steps unread");
+                continue;
+            }
+        };
+        if run
+            .ended_at
+            .is_some_and(|ended| ended < conversation.started_at)
+        {
+            continue;
+        }
+        let lines = &run.lines;
+        let Some(newest) = lines.last() else {
+            continue;
+        };
+        let agent = &conversation.adapter.agent_process_id;
+        if posted.get(agent) == Some(&newest.key) {
+            continue;
+        }
+        match show_steps(home, &conversation, lines, newest) {
+            Ok(()) => {
+                posted.insert(agent.clone(), newest.key.clone());
+            }
+            Err(error) => {
+                tracing::warn!(session = %conversation.adapter.session, error = %format!("{error:#}"), "step lines not shown; the next pass sends them again");
+            }
+        }
+    }
+}
+
+/// Remove the step file of every conversation no longer open, including the
+/// ones a stopped server left behind.
+fn remove_closed_step_files(home: &Path, conversations: &[steer::StepConversation]) {
+    let Ok(files) = std::fs::read_dir(step_lines::directory(home)) else {
+        return;
+    };
+    for file in files.flatten() {
+        let name = file.file_name();
+        let open = conversations
+            .iter()
+            .any(|conversation| conversation.adapter.agent_process_id.as_str() == name);
+        if !open {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+}
+
+/// Send the run's lines: all of them to a log, the newest to a step file.
+fn show_steps(
+    home: &Path,
+    conversation: &steer::StepConversation,
+    lines: &[step_lines::StepLine],
+    newest: &step_lines::StepLine,
+) -> Result<()> {
+    match &conversation.display {
+        StepDisplay::Log(socket) => post(socket, &conversation.thread, lines),
+        StepDisplay::Latest => {
+            let directory = step_lines::directory(home);
+            std::fs::create_dir_all(&directory)?;
+            // Renamed into place, so the status line never reads half a line.
+            let mut file = tempfile::NamedTempFile::new_in(&directory)?;
+            file.write_all(newest.text.as_bytes())?;
+            file.persist(step_lines::file(
+                home,
+                &conversation.adapter.agent_process_id,
+            ))?;
+            Ok(())
+        }
+        StepDisplay::None => Ok(()),
+    }
+}
+
+/// One JSON line naming the conversation and the current run's lines.
+fn post(socket: &Path, thread: &str, lines: &[step_lines::StepLine]) -> Result<()> {
+    let mut socket = open_socket(socket)?;
+    socket.write_all(format!("{}\n", json!({"thread":thread,"steps":lines})).as_bytes())?;
+    socket.shutdown(std::net::Shutdown::Write)?;
+    let mut answer = String::new();
+    socket
+        .read_to_string(&mut answer)
+        .context("the conversation did not answer the step lines")?;
+    anyhow::ensure!(
+        answer.trim() == "posted",
+        "the conversation refused the step lines"
+    );
+    Ok(())
 }
 
 /// Start each stopped Session the steers saved since the last reading name,
@@ -191,27 +332,27 @@ fn wake(
     // Connect before claiming, so an unreachable conversation keeps its
     // news for its next boundary. Antigravity's launcher claims its own input.
     let (thread, reach) = match (reach, thread.as_deref()) {
-        (IdleReach::Terminal(terminal), _) => {
+        (Reach::Terminal(terminal), _) => {
             if let Some(terminals) = terminals {
                 cycle(store, adapter, terminals, terminal, *pid)?;
             }
             return Ok(());
         }
-        (IdleReach::AntigravityChat(socket), _) => {
+        (Reach::AntigravityChat(socket), _) => {
             let mut stream = open_socket(socket)?;
             stream.shutdown(std::net::Shutdown::Write)?;
             return read_turn_start(&mut stream, &["started", "cycling"]);
         }
-        (IdleReach::Inbox(Inbox::Claude(key)), Some(thread)) => {
+        (Reach::Inbox(Inbox::Claude(key)), Some(thread)) => {
             let Some((socket, token)) = open_inbox(key, thread)? else {
                 return Ok(());
             };
-            (thread, Reach::Claude(socket, token))
+            (thread, Connection::Claude(socket, token))
         }
-        (IdleReach::Inbox(Inbox::Socket(socket)), Some(thread)) => {
-            (thread, Reach::Socket(open_socket(socket)?))
+        (Reach::Inbox(Inbox::Socket(socket)), Some(thread)) => {
+            (thread, Connection::Socket(open_socket(socket)?))
         }
-        (IdleReach::Codex(endpoint), Some(thread)) => (thread, Reach::Codex(endpoint)),
+        (Reach::Codex(endpoint), Some(thread)) => (thread, Connection::Codex(endpoint)),
         (_, None) => return Ok(()),
     };
     let steers = if *chat {
@@ -221,9 +362,11 @@ fn wake(
     };
     let Some(steers) = steers else { return Ok(()) };
     match reach {
-        Reach::Claude(mut socket, token) => send_inbox(&mut socket, &token, thread, &steers.text)?,
-        Reach::Codex(endpoint) => start_codex_turn(endpoint, thread, &steers.text)?,
-        Reach::Socket(mut socket) => start_extension_turn(&mut socket, thread, &steers.text)?,
+        Connection::Claude(mut socket, token) => {
+            send_inbox(&mut socket, &token, thread, &steers.text)?
+        }
+        Connection::Codex(endpoint) => start_codex_turn(endpoint, thread, &steers.text)?,
+        Connection::Socket(mut socket) => start_extension_turn(&mut socket, thread, &steers.text)?,
     }
     store.record_woken(adapter)?;
     steer::delivered(store, session, &steers);
@@ -278,7 +421,7 @@ fn cycle(
     Ok(())
 }
 
-enum Reach<'a> {
+enum Connection<'a> {
     Claude(UnixStream, String),
     Codex(&'a Path),
     Socket(UnixStream),
@@ -395,6 +538,7 @@ mod tests {
         wake_idle(store, Some(session), terminals)
     }
     use loopflow_execution::context_block::ContextDelivery;
+    use loopflow_execution::harness::step_lines;
     use loopflow_execution::steer::{Inbox, NativeBoundary, SteerAdapter};
     use loopflow_storage::sqlite::SqliteStore;
     use std::io::Read;
@@ -627,6 +771,24 @@ mod tests {
             self.home.path().join("loopflow.db")
         }
 
+        /// A server's watcher keeping step files in this fixture's home.
+        fn watcher(&self) -> Watcher {
+            Watcher::new(self.home.path().to_owned())
+        }
+
+        /// The Task checked out at `/wake`, where its Graph runs.
+        fn check_out(&self) {
+            self.store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/wake')",
+                    [self.task.as_str()],
+                )
+                .unwrap();
+        }
+
         /// A Claude conversation whose turn ended, listening on its inbox.
         fn idle_claude(&self) -> (UnixListener, PathBuf) {
             let socket = self.home.path().join("inbox.sock");
@@ -773,7 +935,13 @@ mod tests {
                 let mut stream = stream.unwrap();
                 let mut wire = String::new();
                 stream.read_to_string(&mut wire).unwrap();
-                if taken.send(serde_json::from_str(&wire).unwrap()).is_err() {
+                let message: serde_json::Value = serde_json::from_str(&wire).unwrap();
+                let answer = if message.get("steps").is_some() {
+                    "posted\n"
+                } else {
+                    answer
+                };
+                if taken.send(message).is_err() {
                     return;
                 }
                 let _ = std::io::Write::write_all(&mut stream, answer.as_bytes());
@@ -1451,7 +1619,7 @@ mod tests {
         // nothing but the store, and its first reading delivers it.
         fixture.comment(&fixture.store, "c-1", "PR: https://example.test/pr/1");
         let restarted = loopflow_execution::store::open_sqlite(&fixture.store_path()).unwrap();
-        Watcher::default().read(&restarted, None);
+        fixture.watcher().read(&restarted, None);
         let content = received(&listener)[1]["message"]["content"].to_string();
         assert!(content.contains("pr/1"));
         // News after the restart wakes it too.
@@ -1467,7 +1635,7 @@ mod tests {
         let fixture = fixture("wake-quiet");
         let (listener, _) = fixture.idle_claude();
         listener.set_nonblocking(true).unwrap();
-        let mut watcher = Watcher::default();
+        let mut watcher = fixture.watcher();
         watcher.read(&fixture.store, None);
         // Another Task's Graph moves.
         fixture
@@ -1496,22 +1664,14 @@ mod tests {
         let (listener, inbox) = fixture.idle_claude();
         listener.set_nonblocking(true).unwrap();
         let store = &fixture.store;
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/wake')",
-                [fixture.task.as_str()],
-            )
-            .unwrap();
+        fixture.check_out();
         let run = store.test_graph(
             "feature",
             "/wake",
             &[("implement", Some("succeeded")), ("gate", None)],
             None,
         );
-        let mut watcher = Watcher::default();
+        let mut watcher = fixture.watcher();
         watcher.read(&fixture.store, None);
         assert_eq!(
             listener.accept().unwrap_err().kind(),
@@ -1531,6 +1691,264 @@ mod tests {
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn a_pi_work_session_logs_each_step_and_wakes_once_when_the_run_settles() {
+        use loopflow_storage::graph_process::RunOwner;
+
+        let fixture = fixture("steps-pi");
+        let store = &fixture.store;
+        let session = &fixture.adapter.session;
+        fixture.check_out();
+        let socket = fixture.home.path().join("pi.sock");
+        fixture.settle("pi", &socket);
+        let wait = std::time::Duration::from_secs(5);
+        let texts = |message: &serde_json::Value| -> Vec<String> {
+            message["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|step| step["text"].as_str().unwrap().to_owned())
+                .collect()
+        };
+
+        let run = store.test_graph(
+            "feature",
+            "/wake",
+            &[("implement", Some("succeeded")), ("gate", None)],
+            None,
+        );
+        // The extension is not listening yet: the lines wait for the next
+        // pass, with no revision moving in between.
+        let mut watcher = fixture.watcher();
+        watcher.read(store, None);
+        let messages = extension(&socket, "started\n", 7);
+        watcher.last_wake_pass = None;
+        watcher.read(store, None);
+        let first = messages.recv_timeout(wait).unwrap();
+        assert_eq!(first["thread"], "/pi/session.jsonl");
+        let identifier = store.task(&fixture.task).unwrap().unwrap().identifier;
+        let prefix = format!("{identifier} · feature ({run})");
+        assert_eq!(
+            texts(&first),
+            [
+                format!("{prefix} · implement started"),
+                format!("{prefix} · implement succeeded · 0s"),
+                format!("{prefix} · gate started"),
+            ]
+        );
+        assert!(
+            !store.has_undelivered_steers(session).unwrap(),
+            "mid-run quiet"
+        );
+
+        // The gate ends: the run's lines again, one more at the end.
+        let gate = store
+            .latest_task_graph(&fixture.task)
+            .unwrap()
+            .unwrap()
+            .steps[1]
+            .run
+            .id
+            .clone();
+        store
+            .finish_run(RunOwner::GraphStep, &gate, 20, Some(0), None)
+            .unwrap();
+        watcher.read(store, None);
+        let second = messages.recv_timeout(wait).unwrap();
+        assert_eq!(texts(&second)[..3], texts(&first)[..]);
+        assert!(texts(&second)[3].starts_with(&format!("{prefix} · gate succeeded · ")));
+        assert!(
+            !store.has_undelivered_steers(session).unwrap(),
+            "mid-run quiet"
+        );
+
+        // A restarted server sends the same keys; the extension drops them.
+        fixture.watcher().read(store, None);
+        let resent = messages.recv_timeout(wait).unwrap();
+        assert_eq!(resent["steps"], second["steps"]);
+
+        // The run settles: one more line naming its outcome, then one wake.
+        // It ends while the conversation is open.
+        store
+            .finish_run(
+                RunOwner::GraphRun,
+                &run,
+                loopflow_storage::rows::now_unix(),
+                Some(0),
+                None,
+            )
+            .unwrap();
+        watcher.read(store, None);
+        let settled = messages.recv_timeout(wait).unwrap();
+        assert_eq!(texts(&settled)[..4], texts(&second)[..]);
+        assert!(texts(&settled)[4].starts_with(&format!("{prefix} · succeeded · ")));
+        let woken = messages.recv_timeout(wait).unwrap();
+        assert!(woken.get("steps").is_none());
+        assert!(woken["text"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("Run feature ({run}) · succeeded")));
+        assert!(messages
+            .recv_timeout(std::time::Duration::from_millis(200))
+            .is_err());
+
+        // A run that ended before this conversation's provider started is
+        // not its log: its settle update may still wake it, but no steps.
+        let ended_before_open =
+            store.test_graph("feature", "/wake", &[("implement", Some("failed"))], None);
+        store
+            .finish_run(RunOwner::GraphRun, &ended_before_open, 20, Some(1), None)
+            .unwrap();
+        watcher.last_wake_pass = None;
+        watcher.read(store, None);
+        while let Ok(message) = messages.recv_timeout(std::time::Duration::from_millis(500)) {
+            assert!(message.get("steps").is_none(), "{message}");
+        }
+    }
+
+    /// A Claude work session's step file holds the run's newest line as the
+    /// Graph moves, claims no steer, and goes when the conversation closes.
+    #[test]
+    fn a_claude_work_session_keeps_the_newest_step_line_in_its_step_file() {
+        use loopflow_storage::graph_process::RunOwner;
+
+        let fixture = fixture("steps-claude");
+        let _home = pin_lf_home(fixture.home.path());
+        let store = &fixture.store;
+        let session = &fixture.adapter.session;
+        fixture.check_out();
+        // Its first turn ended; it stays open for the run.
+        let (listener, _inbox) = fixture.idle_claude();
+        let file = step_lines::file(fixture.home.path(), &fixture.adapter.agent_process_id);
+        let run = store.test_graph(
+            "feature",
+            "/wake",
+            &[("implement", Some("succeeded")), ("gate", None)],
+            None,
+        );
+        let identifier = store.task(&fixture.task).unwrap().unwrap().identifier;
+        let prefix = format!("{identifier} · feature ({run})");
+        let mut watcher = fixture.watcher();
+        watcher.read(store, None);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("{prefix} · gate started")
+        );
+
+        let gate = store
+            .latest_task_graph(&fixture.task)
+            .unwrap()
+            .unwrap()
+            .steps[1]
+            .run
+            .id
+            .clone();
+        store
+            .finish_run(RunOwner::GraphStep, &gate, 20, Some(0), None)
+            .unwrap();
+        watcher.read(store, None);
+        assert!(std::fs::read_to_string(&file)
+            .unwrap()
+            .starts_with(&format!("{prefix} · gate succeeded · ")));
+        assert!(
+            !store.has_undelivered_steers(session).unwrap(),
+            "mid-run quiet"
+        );
+
+        // The run settles: the bar rests on its outcome; one update, one wake.
+        // It ends while the conversation is open.
+        store
+            .finish_run(
+                RunOwner::GraphRun,
+                &run,
+                loopflow_storage::rows::now_unix(),
+                Some(0),
+                None,
+            )
+            .unwrap();
+        watcher.read(store, None);
+        assert!(std::fs::read_to_string(&file)
+            .unwrap()
+            .starts_with(&format!("{prefix} · succeeded · ")));
+        let frames = received(&listener);
+        assert!(frames[1]["message"]["content"]
+            .to_string()
+            .contains(&format!("Run feature ({run}) · succeeded")));
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+
+        // A file a stopped server left behind goes with the closed one.
+        let stray = step_lines::file(
+            fixture.home.path(),
+            &loopflow_model::id::AgentProcessId::new(),
+        );
+        std::fs::write(&stray, "left behind").unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET agent_ended_at=unixepoch() WHERE id=?1",
+                [session],
+            )
+            .unwrap();
+        watcher.last_wake_pass = None;
+        watcher.read(store, None);
+        assert!(!file.exists(), "a closed conversation's step file goes");
+        assert!(!stray.exists(), "a stray step file goes");
+    }
+
+    /// A Graph process killed while the server runs never writes its end, so
+    /// no step row moves; the step file still rests on the ending the settle
+    /// update reads.
+    #[test]
+    fn a_killed_graph_run_shows_its_ending_in_the_step_file() {
+        let fixture = fixture("steps-killed");
+        let _home = pin_lf_home(fixture.home.path());
+        let store = &fixture.store;
+        fixture.check_out();
+        let (_listener, _inbox) = fixture.idle_claude();
+        let file = step_lines::file(fixture.home.path(), &fixture.adapter.agent_process_id);
+        // The run reached gate before this conversation's provider started
+        // and dies after it: the conversation still sees how it ended.
+        let opened =
+            loopflow_execution::process::os_process::process_started_at(std::process::id())
+                .unwrap()
+                .unwrap();
+        let run = store.test_graph_started(
+            "feature",
+            "/wake",
+            &[("implement", Some("succeeded")), ("gate", None)],
+            None,
+            opened - 60,
+        );
+        let prefix = format!(
+            "{} · feature ({run})",
+            store.task(&fixture.task).unwrap().unwrap().identifier
+        );
+        let mut watcher = fixture.watcher();
+        watcher.read(store, None);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("{prefix} · gate started")
+        );
+
+        // The Machine booted after the run started: its process is gone.
+        let now = loopflow_storage::rows::now_unix();
+        loopflow_execution::process::os_process::set_test_machine_booted_at(Some(now + 10));
+        watcher.last_wake_pass = None;
+        watcher.read(store, None);
+        loopflow_execution::process::os_process::set_test_machine_booted_at(None);
+        // Its real end is unknown, so the line shows no span.
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("{prefix} · unknown at gate")
         );
     }
 

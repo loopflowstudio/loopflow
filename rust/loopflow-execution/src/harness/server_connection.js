@@ -119,7 +119,12 @@ function machineServer(delivery, log, wake = null) {
 // connection that closes without it leaves the steers for the next boundary.
 // Returns the socket's path, or null when it cannot listen: the steer then
 // waits for the next turn. Nothing here throws or keeps the provider alive.
-function wakeSocket(start, log) {
+//
+// The same socket takes step lines, busy or idle: a JSON line naming the
+// conversation and `steps`, each `{key, text}`. `post` shows them without a
+// turn, dropping keys the conversation already holds, and `posted` goes back.
+// A launch that passes no `post` refuses them.
+function wakeSocket(start, log, post) {
   try {
     const directory = makeWakeDirectory("/tmp/lf-wake-");
     const listener = listenForWake({ allowHalfOpen: true }, (socket) => {
@@ -129,11 +134,17 @@ function wakeSocket(start, log) {
       socket.on("data", (chunk) => { wire += chunk; });
       socket.on("end", async () => {
         try {
-          const { thread, text } = JSON.parse(wire);
+          const { thread, text, steps } = JSON.parse(wire);
+          if (steps) {
+            if (!post) throw new Error("this conversation shows no step lines");
+            await post(thread, steps);
+            socket.end("posted\n");
+            return;
+          }
           await start(thread, text);
           socket.end("started\n");
         } catch (error) {
-          log(`idle wake not started: ${String(error?.message ?? error).split("\n")[0]}`);
+          log(`wake socket message not taken: ${String(error?.message ?? error).split("\n")[0]}`);
           socket.destroy();
         }
       });

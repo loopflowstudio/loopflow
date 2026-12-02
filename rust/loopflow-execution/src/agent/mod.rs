@@ -100,6 +100,7 @@ const LOOPFLOW_SESSION_ENV: &[&str] = &[
     crate::steer::PROVIDER_CONTEXT_ENV,
     crate::steer::BARE_STEER_ENV,
     crate::steer::STEER_SEEN_ENV,
+    crate::steer::STEP_LINE_ENV,
     crate::steer::WAKE_STEERS_ENV,
     crate::steer::LAUNCH_STEERS_ENV,
     crate::steer::STEER_SESSION_ENV,

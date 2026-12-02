@@ -19,7 +19,7 @@ use crate::harness::fact_writer::{FactWriter, RequestOrigins};
 use crate::harness::Recording;
 use crate::harness::{Driver as StreamDriver, HarnessError};
 use crate::provider_auth::Provider;
-use crate::steer::{IdleEndpoints, IdleReach, Inbox};
+use crate::steer::{Endpoints, Inbox, Reach};
 use loopflow_harness::claude_decode::ClaudeDecoder;
 use loopflow_harness::fact::{Decoded, ProviderFact};
 use loopflow_model::chat::types::{ConversationEvent, Lifecycle};
@@ -1295,11 +1295,16 @@ impl super::Launcher for loopflow_harness::Claude {
     fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure> {
         crate::agent::provider_failure(code, message)
     }
-    fn idle_reach(&self, endpoints: &IdleEndpoints) -> Option<IdleReach> {
+    fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {
         endpoints
             .inbox
             .clone()
-            .map(|path| IdleReach::Inbox(Inbox::Claude(path)))
+            .map(|path| Reach::Inbox(Inbox::Claude(path)))
+    }
+
+    fn step_display(&self, _endpoints: &Endpoints) -> super::StepDisplay {
+        // A work session's `statusLine` (`context::claude_args`) prints it.
+        super::StepDisplay::Latest
     }
 
     fn capabilities(&self) -> super::Capabilities {

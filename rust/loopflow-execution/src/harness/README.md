@@ -45,7 +45,7 @@ Each harness file answers the rest:
 | method | answers |
 |---|---|
 | `capabilities()` | who names the thread, empty-thread replay, steer delivery on reopen, native skills, turn limit, output schema, respawn after crash, install hint |
-| `idle_reach(endpoints)` | which recorded endpoint can wake an idle conversation |
+| `reach(endpoints)` | which recorded endpoint can wake an idle conversation |
 | `classify_failure(code, message)` | what an error its decoder reported means for the run: next agent, retry, or nothing lf acts on |
 | `hook_callback(payload, declared, thread_file)` | what a hook callback from its provider means: the moment, and whether the conversation is one a person's input reached; Antigravity keeps the thread file on the conversation the person is in |
 | `hook_reply(event, delivery, moment, steers)` | the reply that puts text in front of the model, in the provider's shape |
@@ -296,6 +296,50 @@ before it stopped is still news. The audience is one definition,
 `task_work::conducted_tasks`: a notice reaches the Sessions whose Task is the
 child's parent and never the child's own, and steers saved for a child stay
 with the child. A closed child whose reading says so is not read again.
+
+### Step lines
+
+Steps passing inside a run reach the Task's open work sessions as step lines,
+never as steers: they claim nothing, wake nothing and stay out of the model's
+context. Each launcher says what a person sees of them,
+`Launcher::step_display`:
+
+| Harness | `StepDisplay` | What appears |
+|---|---|---|
+| Pi | `Log(socket)` | a `loopflow-step` entry in the transcript (`appendEntry`, drawn by its entry renderer, never sent to the model) |
+| Claude | `Latest` | the newest line in a work session's status bar, after the person's own `statusLine` command |
+| Codex, OpenCode, Antigravity | `None` | Desktop and `lf task status` only |
+
+A `StepLine` is `{key, text}`, with `key` = run/step/phase and `text` from the
+same position sentence `lf task status` prints (`GraphStepProcess::position()`)
+plus started/ended and duration (`step_lines::current_run`); once the run
+ends, one more line gives its outcome and span, worded as the settle update
+words it (`succeeded`, or `failed at gate · pass 2`; `unknown at gate`, with
+no span, for a run whose Graph process died without writing its end). A run
+whose written end precedes the conversation's provider process start is not
+shown there; a dead run has no written end, so every open conversation shows
+its ending until the next run starts. When the run's newest
+line changes the server sends the current run's lines to every `Log`
+conversation on its extension's wake socket; the
+receiver drops keys it already holds, so a restart or a reopened conversation
+replays the run without duplicates and no cursor is stored. For `Latest` the
+server writes the newest line to the provider process's step file
+(`step_lines::file`, `$LF_HOME/steps/<agent process>`, named to the
+provider as `LF_STEP_LINE`); after the run it rests on the run's outcome until
+the next run starts. Each reading removes every file in `$LF_HOME/steps/`
+whose conversation is not open, including those a stopped server left.
+Claude's per-launch `statusLine` (`context::claude_args`) runs the person's
+own status line command (local project, project, then user settings, read at
+launch) and then prints the file; it never opens the store, and a missing file
+prints only the person's line. Chats get no step lines. `HarnessKind::ALL` is
+tested so a new harness must choose.
+
+OpenCode stays `None`: its TUI draws a `session.synthetic` message only when
+it carries a description, and every one reaches the model as a user message on
+the next turn (2.0.32), so a log there would be model input.
+
+`Reach`, `Endpoints` and `Launcher::reach` name where a conversation can be
+sent to, busy or idle; the wake path filters for idle itself.
 
 The revision's triggers follow Task membership, Graph and step facts, comments,
 a PR merging, a Task closing or changing parent, and delivery receipts. Transcript, usage, availability and ordinary tool-process

@@ -444,7 +444,7 @@ fn local(at: DateTime<Utc>, now: DateTime<Utc>, time: &str) -> String {
     }
 }
 
-fn duration(span: chrono::TimeDelta) -> String {
+pub(crate) fn duration(span: chrono::TimeDelta) -> String {
     let seconds = span.num_seconds();
     match seconds {
         ..60 => format!("{seconds}s"),

@@ -192,20 +192,9 @@ Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
    `unread` → `next_reader`. No assertion changed.
 4. Done (21c68ff682): only a live worker step suppresses the next-step
    clause; test `an_interactive_running_step_still_names_the_graphs_next_step`.
-5. Next: the suppression asks kind, not role (pass-4 concept review finding
-   1). A live headless member that is not a Graph step (`lf -b implement
-   --task`, ci-fix, sync-conflicts batches: 1,861 such Task Sessions in 14
-   days beside 6,738 Graph steps) reads the steer, `read_by_kind!("0")` then
-   holds, and the next step starts past it; the receipt still says "the code
-   Graph's next step reads it when LOO-… runs". Replace `step_running`
-   (`engine/steer.rs:137`) with `worker_running = read.iter().any(|(_, _, r)|
-   !r.interactive && steer::is_live(r.identity))` (or the equivalent liveness
-   call there); add a test in `engine::steer::tests::`: Task with a Graph row
-   and a live headless member with no Graph step → summary lacks "the code
-   Graph's next step". Same pass: `loopflow-storage/src/steer.rs:144` doc
-   "no step has read it yet" → "no worker has read it yet". **Made for
-   review:** passed over labeling non-Graph workers (`implement batch "…"`);
-   the title already names them, and the bug is the forecast.
+5. Done: any live headless member (Graph step or batch) suppresses the
+   next-step clause; test `a_live_batch_outside_the_graph_takes_the_next_steps_copy`.
+   Passed over labeling non-Graph workers; the title already names them.
 
 ## Deferred findings
 

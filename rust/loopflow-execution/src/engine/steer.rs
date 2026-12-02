@@ -132,13 +132,13 @@ impl SteerDeliveryContext<'_> {
             .filter(|(role, ..)| matches!(role, Role::Other))
             .count();
         let count_others = total > 2 && others > 1;
-        // A running worker step reads it; an interactive step's reading
-        // still leaves the next worker its own copy.
-        let step_running = read
+        // Any live headless worker, Graph step or batch, takes the workers'
+        // copy; an interactive reader still leaves the next step its own.
+        let worker_running = read
             .iter()
-            .any(|(role, _, reader)| matches!(role, Role::RunningStep(_)) && !reader.interactive);
+            .any(|(_, _, reader)| !reader.interactive && steer::is_live(reader.identity));
         let mut clauses: Vec<String> = match &task {
-            Some(task) if !step_running => next_reader(task, total == 0),
+            Some(task) if !worker_running => next_reader(task, total == 0),
             Some(_) => None,
             None => (total == 0)
                 .then(|| "the next matching Session will read it when it runs".to_owned()),
@@ -553,6 +553,28 @@ mod tests {
             ),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_live_batch_outside_the_graph_takes_the_next_steps_copy() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&home.path().join("lf.db")).unwrap();
+        task(&store);
+        member(&store, "batch", true);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "UPDATE agent_sessions SET interactive=0,skill='implement',title='T-1 implement'
+                 WHERE id='batch';
+                 UPDATE task_graphs SET run_pid=1,run_os_started_at=1;",
+            )
+            .unwrap();
+        let (sessions, text) = summary(&store);
+        assert_eq!(sessions[0], "primary");
+        assert!(!text.contains("the code Graph's next step"), "{text}");
+        assert!(text.contains("\"T-1 implement\""), "{text}");
     }
 
     #[test]

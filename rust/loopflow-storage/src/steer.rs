@@ -141,7 +141,7 @@ pub struct SteerTask {
     pub identifier: String,
     pub state: crate::execution::TaskState,
     /// The Graph whose next step takes the steer: the Task's Graph has not
-    /// ended and no step has read it yet.
+    /// ended and no worker has read it yet.
     pub next_graph: Option<String>,
 }
 

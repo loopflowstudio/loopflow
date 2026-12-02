@@ -67,12 +67,20 @@ $ lf steer LOO-12 "keep the retry budget at 3"
 Saved 0199a2f1 · running implement step "LOO-12 implement" will read it after a tool call or on its next turn · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
 ```
 
-Between steps, or while the Graph waits at an interactive step, the receipt
-names the step that will pick the steer up:
+Between steps, the receipt names the step that will pick the steer up:
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
-Saved 0199a2f4 · the next code step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
+Saved 0199a2f4 · the code Graph's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
+```
+
+When nothing runs the Graph (it waits at an interactive step or stopped), the
+step starts when you run the Task; a paused Task says `when LOO-12 is unpaused
+and runs`:
+
+```console
+$ lf steer LOO-12 "keep the retry budget at 3"
+Saved 0199a2f6 · the code Graph's next step reads it when LOO-12 runs
 ```
 
 A steer reaches every Session working on the Task before its next Graph step,

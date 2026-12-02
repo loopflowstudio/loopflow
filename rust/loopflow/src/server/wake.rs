@@ -458,11 +458,8 @@ mod tests {
                 [&saved.id],
             )
             .unwrap();
-        let receipt = SteerDelivery::saved(
-            &saved.id,
-            "no reader",
-            read.read(store, &saved.id).map_err(Into::into),
-        );
+        let receipt =
+            SteerDelivery::saved(&saved.id, read.read(store, &saved.id).map_err(Into::into));
         assert_eq!(
             receipt.sentence,
             format!("Saved {} · 3 Sessions: 1 received it, 2 will read it after a tool call or on their next turn", saved.id)

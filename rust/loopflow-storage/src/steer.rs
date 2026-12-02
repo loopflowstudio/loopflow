@@ -131,9 +131,18 @@ impl SteerRecipient {
 #[derive(Debug)]
 pub struct SteerRecipients {
     pub readers: Vec<SteerRecipient>,
-    /// The Graph whose next step takes a Task steer no step has read yet,
-    /// when the Task is open and its Graph has not ended.
-    pub next_step: Option<String>,
+    /// The Task a Task steer was saved to, as the steer finds it.
+    pub task: Option<SteerTask>,
+}
+
+/// The Task of a saved Task steer, read with its readers.
+#[derive(Debug)]
+pub struct SteerTask {
+    pub identifier: String,
+    pub state: crate::execution::TaskState,
+    /// The Graph whose next step takes the steer: the Task's Graph has not
+    /// ended and no step has read it yet.
+    pub next_graph: Option<String>,
 }
 
 /// A steer the server read that names `session`, an interactive Session

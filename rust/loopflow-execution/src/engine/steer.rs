@@ -10,8 +10,9 @@ use crate::steer::{self, IdleReach};
 use crate::transport::registry::{CycleReadiness, Registry};
 use loopflow_model::durable::MachineRef;
 use loopflow_model::id::{LfSessionId, SteerId};
+use loopflow_storage::execution::TaskState;
 use loopflow_storage::sqlite::SqliteStore;
-use loopflow_storage::steer::{SessionSteerPage, SteerRecipient, SteerRecipients};
+use loopflow_storage::steer::{SessionSteerPage, SteerRecipient, SteerRecipients, SteerTask};
 
 /// Where the steer has been saved so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -62,13 +63,17 @@ pub enum SteerDeliveryContext<'a> {
 }
 
 impl SteerDelivery {
-    pub fn saved(steer: &SteerId, otherwise: &str, readers: anyhow::Result<SteerReaders>) -> Self {
+    pub fn saved(steer: &SteerId, readers: anyhow::Result<SteerReaders>) -> Self {
         // Saving succeeded. A failed reading cannot turn it into a refused write.
         let (sessions, next) = match readers {
-            Ok(readers) => (
-                readers.sessions,
-                readers.summary.unwrap_or_else(|| otherwise.to_owned()),
-            ),
+            Ok(SteerReaders {
+                sessions,
+                summary: Some(summary),
+            }) => (sessions, summary),
+            // `read` always summarizes; a server from before it did may not.
+            Ok(SteerReaders { sessions, .. }) => {
+                (sessions, "delivery status is unavailable".to_owned())
+            }
             Err(error) => {
                 tracing::warn!(%steer, %error, "saved steer delivery unread");
                 (Vec::new(), "delivery status is unavailable".to_owned())
@@ -83,17 +88,36 @@ impl SteerDelivery {
     }
 }
 
+/// Who reads a Task steer that no running step reads, by the Task's state.
+/// `None` when the readers already say it.
+fn unread(task: &SteerTask, no_readers: bool) -> Option<String> {
+    let issue = &task.identifier;
+    if task.state.is_terminal() {
+        return no_readers.then(|| format!("{issue} is finished"));
+    }
+    let Some(graph) = &task.next_graph else {
+        return no_readers.then(|| format!("nothing reads it until {issue} runs"));
+    };
+    let when = match task.state {
+        TaskState::Moving => "when it starts".to_owned(),
+        TaskState::Paused => format!("when {issue} is unpaused and runs"),
+        _ => format!("when {issue} runs"),
+    };
+    Some(format!("the {graph} Graph's next step reads it {when}"))
+}
+
 impl SteerDeliveryContext<'_> {
     /// The readers of a saved steer, running Graph steps first, then the
     /// Task conversation, then the rest. A Graph's next step and every
     /// labeled reader are always named; other Sessions are counted when
-    /// more than two Sessions read it.
+    /// more than two Sessions read it. With no reader, the summary says who
+    /// reads it next.
     pub fn read(
         self,
         store: &SqliteStore,
         steer: &SteerId,
     ) -> loopflow_storage::StoreResult<SteerReaders> {
-        let SteerRecipients { readers, next_step } = store.steer_recipients(steer)?;
+        let SteerRecipients { readers, task } = store.steer_recipients(steer)?;
         let mut read = Vec::with_capacity(readers.len());
         for reader in &readers {
             let role = Role::of(reader);
@@ -111,11 +135,14 @@ impl SteerDeliveryContext<'_> {
         let step_running = read
             .iter()
             .any(|(role, ..)| matches!(role, Role::RunningStep(_)));
-        let mut clauses: Vec<String> = next_step
-            .filter(|_| !step_running)
-            .map(|graph| format!("the next {graph} step reads it when it starts"))
-            .into_iter()
-            .collect();
+        let mut clauses: Vec<String> = match &task {
+            Some(task) if !step_running => unread(task, total == 0),
+            Some(_) => None,
+            None => (total == 0)
+                .then(|| "the next matching Session will read it when it runs".to_owned()),
+        }
+        .into_iter()
+        .collect();
         let mut counts = BTreeMap::new();
         let mut sessions = Vec::with_capacity(total);
         for (role, state, reader) in read {
@@ -142,8 +169,10 @@ impl SteerDeliveryContext<'_> {
                 format!("{others} other Sessions: {counted}")
             });
         }
-        let summary = (!clauses.is_empty()).then(|| clauses.join(" · "));
-        Ok(SteerReaders { sessions, summary })
+        Ok(SteerReaders {
+            sessions,
+            summary: Some(clauses.join(" · ")),
+        })
     }
 
     /// Read a page and explain the pending input even when it is off this page.
@@ -468,11 +497,67 @@ mod tests {
                 [],
             )
             .unwrap();
-        let (_, text) = summary(&store);
+        let conversation =
+            "Task conversation \"T-1 memory store\" will wake when the Machine server runs";
+        let next = |state: &str| {
+            store.conn.lock().unwrap().execute_batch(state).unwrap();
+            summary(&store).1
+        };
         assert_eq!(
-            text,
-            "the next code step reads it when it starts \
-             · Task conversation \"T-1 memory store\" will wake when the Machine server runs"
+            next("UPDATE task_graphs SET run_pid=1,run_os_started_at=1"),
+            format!("the code Graph's next step reads it when it starts · {conversation}")
+        );
+        // A stopped Graph: nothing runs until someone runs the Task.
+        assert_eq!(
+            next(
+                "UPDATE task_graphs SET run_pid=NULL,run_os_started_at=NULL,run_start=1,
+                   lf_process_id=(SELECT lf_process_id FROM graph_processes)"
+            ),
+            format!("the code Graph's next step reads it when T-1 runs · {conversation}")
+        );
+        assert_eq!(
+            next(
+                "INSERT INTO task_pauses(task_id,paused_at,paused_by)
+                 VALUES('task',1,'{\"kind\":\"person\",\"name\":\"Author\"}')"
+            ),
+            format!(
+                "the code Graph's next step reads it when T-1 is unpaused and runs · {conversation}"
+            )
+        );
+    }
+
+    #[test]
+    fn a_task_steer_nobody_reads_says_when_someone_will() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&home.path().join("lf.db")).unwrap();
+        task(&store);
+        let next = |state: &str| {
+            store.conn.lock().unwrap().execute_batch(state).unwrap();
+            let readers = SteerDeliveryContext::Offline
+                .read(
+                    &store,
+                    &store
+                        .save_steer(
+                            &WorkRef::Task(TaskId::from_raw("task")),
+                            &Author::Named("Author".into()),
+                            "Keep the API small",
+                        )
+                        .unwrap()
+                        .id,
+                )
+                .unwrap();
+            readers.summary.unwrap()
+        };
+        assert_eq!(
+            next(
+                "DELETE FROM task_primary_sessions;
+                 DELETE FROM task_graphs;"
+            ),
+            "nothing reads it until T-1 runs"
+        );
+        assert_eq!(
+            next("UPDATE tasks SET planning_state='completed'"),
+            "T-1 is finished"
         );
     }
 }

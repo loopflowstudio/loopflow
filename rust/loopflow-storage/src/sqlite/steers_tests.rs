@@ -2,6 +2,7 @@ use crate::test_fixture::{native_steer as native_fixture, steer as fixture};
 use rusqlite::{params, OptionalExtension};
 
 use super::{save_in, SqliteStore};
+use crate::execution::TaskState;
 use crate::steer::{NativeBoundary, Steer, SteerAdapter};
 use crate::StoreError;
 use loopflow_model::durable::Author;
@@ -1068,7 +1069,15 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
                 ("worker", false, false, Some("implement"), "T-1 implement"),
             ]
         );
-        assert_eq!(recipients.next_step.as_deref(), Some("code"));
+        let task = recipients.task.unwrap();
+        assert_eq!(
+            (
+                task.identifier.as_str(),
+                task.state,
+                task.next_graph.as_deref()
+            ),
+            ("T-1", TaskState::Idle, Some("code"))
+        );
         store.idle_conversation_candidates(Some("worker")).unwrap();
     });
     assert_eq!(
@@ -1084,5 +1093,6 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
             [&steer.id],
         )
         .unwrap();
-    assert_eq!(store.steer_recipients(&steer.id).unwrap().next_step, None);
+    let task = store.steer_recipients(&steer.id).unwrap().task.unwrap();
+    assert_eq!(task.next_graph, None);
 }

@@ -1,13 +1,15 @@
 //! Context callbacks carry provider authority, independently of the attached client.
 use std::path::Path;
 
+use loopflow_model::durable::TaskId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::SqliteStore;
+use crate::execution::TaskState;
 use crate::process::SessionAttachment;
 use crate::steer::{
     IdleCandidate, IdleEndpoints, Inbox, NativeBoundary, SessionSteerPage, SessionSteerStatus,
-    Steer, SteerAdapter, SteerRecipient, SteerRecipients, SteerWake,
+    Steer, SteerAdapter, SteerRecipient, SteerRecipients, SteerTask, SteerWake,
 };
 use crate::{StoreError, StoreResult};
 
@@ -549,15 +551,15 @@ macro_rules! addresses_session {
     };
 }
 /// Session `?1` is the primary conversation of the steer's Task.
-macro_rules! conducts_task {
+macro_rules! task_conversation {
     () => {
         "(p.source NOT LIKE 'update:%'
     AND p.task_id IN (SELECT task_id FROM task_primary_sessions WHERE session_id=?1))"
     };
 }
 const ADDRESSES_SESSION: &str = addresses_session!();
-const CONDUCTS_TASK: &str = conducts_task!();
-const NAMES_SESSION: &str = concat!("(", addresses_session!(), " OR ", conducts_task!(), ")");
+const TASK_CONVERSATION: &str = task_conversation!();
+const NAMES_SESSION: &str = concat!("(", addresses_session!(), " OR ", task_conversation!(), ")");
 const NEW_TO_WATCHER: &str = "p.seq>(SELECT seq FROM steer_wake_reading WHERE id=1)";
 
 const IDLE_ACTIVITY: &str = "act.yielded=1 AND (s.provider IS NOT 'agy' OR act.open_tools=0)";
@@ -710,7 +712,7 @@ impl SqliteStore {
         .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut recipient = read.prepare_cached(&format!(
             "{} SELECT {READER_COLUMNS}, COALESCE({IDLE_ACTIVITY},0), COALESCE({ADDRESSES_SESSION},0),
-                COALESCE({CONDUCTS_TASK},0),
+                COALESCE({TASK_CONVERSATION},0),
                 COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0), d.delivered_at IS NOT NULL, {},
                 COALESCE({NAMES_SESSION} AND {NEW_TO_WATCHER},0), {}
              FROM agent_sessions s JOIN steers p ON p.id=?2
@@ -731,21 +733,40 @@ impl SqliteStore {
             }
         }
         // A Task steer no worker has read waits for the Task's next worker
-        // (`scopes`), unless the Task is finished or its Graph has ended.
-        let next_step = read
+        // (`scopes`), unless its Graph has ended.
+        let task = read
             .prepare_cached(&format!(
-                "SELECT json_extract(g.graph,'$.name') FROM steers p
-                 JOIN tasks t ON t.id=p.task_id JOIN task_graphs g ON g.task_id=t.id
-                 WHERE p.id=?1 AND p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%'
-                   AND {} AND g.step!='end'
+                "SELECT t.id, {}, CASE WHEN p.source NOT LIKE 'update:%' AND p.source NOT LIKE 'notice:%'
+                   AND g.step!='end'
                    AND NOT EXISTS(SELECT 1 FROM steer_delivered d
                      JOIN agent_sessions o ON o.id=d.session_id
-                     WHERE d.steer_id=p.id AND d.delivered_at IS NOT NULL AND o.interactive=0)",
-                super::durable::task_open_sql("t")
+                     WHERE d.steer_id=p.id AND d.delivered_at IS NOT NULL AND o.interactive=0)
+                   THEN json_extract(g.graph,'$.name') END
+                 FROM steers p JOIN tasks t ON t.id=p.task_id
+                 LEFT JOIN task_graphs g ON g.task_id=t.id
+                 WHERE p.id=?1",
+                super::durable::task_state_sql("t")
             ))?
-            .query_row([steer], |row| row.get(0))
+            .query_row([steer], |row| {
+                Ok((
+                    TaskId::from_raw(row.get::<_, String>(0)?),
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
             .optional()?;
-        Ok(SteerRecipients { readers, next_step })
+        let task = match task {
+            None => None,
+            Some((id, state, next_graph)) => Some(SteerTask {
+                identifier: super::children::short_task_id(&read, &id)?
+                    .ok_or(StoreError::NotFound)?,
+                state: TaskState::parse(&state).ok_or_else(|| {
+                    StoreError::InvalidData(format!("invalid Task state {state:?}"))
+                })?,
+                next_graph,
+            }),
+        };
+        Ok(SteerRecipients { readers, task })
     }
 
     /// The recipient of a Session's pending steers, including active claims.
@@ -754,7 +775,7 @@ impl SqliteStore {
         let mut stmt = conn.prepare_cached(&format!(
             "{}, waiting AS (
                 SELECT COALESCE(MAX({ADDRESSES_SESSION}),0) AS addressed,
-                       COALESCE(MAX({CONDUCTS_TASK}),0) AS task_conversation,
+                       COALESCE(MAX({TASK_CONVERSATION}),0) AS task_conversation,
                        COALESCE(MAX(d.claimed_at>unixepoch()-{CLAIM_SECS}),0) AS claimed,
                        COALESCE(MAX({NAMES_SESSION} AND {NEW_TO_WATCHER}),0) AS queued_start
                 {PENDING_RECEIPTS} JOIN steers p ON p.id=a.id WHERE d.delivered_at IS NULL
@@ -847,10 +868,7 @@ impl SqliteStore {
     }
 
     /// What the Task looked like when its updates were last written.
-    pub fn task_update_reading(
-        &self,
-        task: &loopflow_model::durable::TaskId,
-    ) -> StoreResult<Option<String>> {
+    pub fn task_update_reading(&self, task: &TaskId) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
@@ -867,7 +885,7 @@ impl SqliteStore {
     /// reader wrote first: its steers already say it.
     pub fn save_task_update(
         &self,
-        task: &loopflow_model::durable::TaskId,
+        task: &TaskId,
         expected: Option<&str>,
         observation: &str,
         updates: &[(String, String)],

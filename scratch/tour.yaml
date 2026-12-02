@@ -1,9 +1,21 @@
-at: 69da30f012d327ed543ca0acc82e7d26a924f339
+at: 069105f7ad98a3de22c3641b2944fa0ddb6535fe
 first:
-  - path: scratch/plan.md
-    why: Wave identity settled before placement; Pass 1 rebuilt on it
-  - path: scratch/questions.md
-    why: The one irreversible choice and the recommended sub-choices
   - path: docs/work.md
-    why: Memory inheritance, cross-Machine sync, and Wave removal
-hide: []
+    why: Save and inherit memory across Machines
+  - path: rust/loopflow-storage/src/migrations/work_memories.sql
+    why: Durable notes, issue links and retirement destinations
+  - path: rust/loopflow-storage/src/work/ancestry.rs
+    why: Resolve owners and read their ancestors
+  - path: rust/loopflow-storage/src/sqlite/work_memories.rs
+    why: Save notes and read indexed owner scopes
+  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
+    why: Apply one carrier scope to reads and writes
+  - path: rust/loopflow/src/lf/commands/memory.rs
+    why: Add and list notes from the CLI
+  - path: rust/loopflow-execution/src/context_block.rs
+    why: Deliver complete notes within the hook budget
+  - path: rust/loopflow/tests/work/local_planning.rs
+    why: Exercise the Linear follower and sibling checkout
+hide:
+  - path: rust/loopflow-storage/SCHEMA.md
+    why: Generated schema inventory

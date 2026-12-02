@@ -1,19 +1,11 @@
-# LOO-1145 open questions
+# LOO-1145 choices
 
-## Irreversible once shipped: how memory names its Work across Machines
-
-Plan choice 1: carry Wave registration over `plan_carriers` in every scope, received by ID; an older independently minted (legacy) registration stays out of the live-address lookup and pending until confirmed once (`lf wave match <peer-id> <wave>`, answer A) or declared distinct (`--distinct <name>`). Matches are undirected classes with a deterministic representative. Stored entries carry Wave IDs, so changing this after release means reconciling stored keys.
-
-Alternative passed over: keep every independent registration separate (answer B); live-address bindings (send a late old-Wave note to a replacement, shown by two replays).
-
-Decision wanted before Pass 1 ships: A or B; and whether shared registration ships inside LOO-1145 or as its own stacked Task under it.
-
-## Reversible, answered by recommendation (review before ship)
-
-1. Fresh store with no history at an address adopts a legacy ID rather than holding it pending.
-2. Class representative: smallest live ID, else smallest.
-3. Task linkage: carried `(TaskId, provider, issue ID)` link record, not owner rewrite.
-4. Wave removal: carry active notes to the surviving parent.
-5. Cutover: preview and explicit import, section IDs keyed by class representative + role, only once identity is settled.
-6. Unscoped `lf memory search` from `main`: whole repository; scope flags narrow.
-7. `lf memory promote` targets: `--to-task`, `--to-wave`, `--to-repository`.
+- "dont worry about old data" (Jack, 2026-12-01).
+- "we just have this machine and my mac mini and the mini can just follow us" (Jack, 2026-12-01).
+- Shared Wave registration stays in LOO-1145. The mini receives the Wave by ID.
+- Task notes keep their original owner ID through provider linkage. A carried Task issue link resolves the owner on the follower.
+- A removed Wave's active entries follow its surviving parent, or the repository.
+- Search defaults to the repository. Scope flags narrow it.
+- Promotion targets use `--to-task`, `--to-wave` and `--to-repository`.
+- Pass 1 puts complete entries in the context manifest. Pass 3 can link to entry IDs once `lf memory show` exists.
+- Root-level `MEMORY.md` remains an authored repository document. Wave launch context reads its memory from SQLite.

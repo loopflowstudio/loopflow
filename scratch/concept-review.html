@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1184 · Concept review at pass 6: step lines in the Task conversation</title>
+<title>LOO-1184 · Concept review at pass 7: step lines in the Task conversation</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,37 +847,39 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1184 · Concept review at pass 6: step lines in the Task conversation</h1>
+<h1>LOO-1184 · Concept review at pass 7: step lines in the Task conversation</h1>
 
 <p><strong>Area taken:</strong> everything that carries a Graph run's progress into an open Task conversation, at
-<code>HEAD</code> (<code>87a27c2b77</code>) against <code>main</code>: the step line and the run it reads
-(<code>harness/step_lines.rs</code>), what each harness shows (<code>Launcher::step_display</code>), the watcher that sends lines
-and keeps step files (<code>server/wake.rs</code>), the open-conversation list (<code>steer.rs</code>), Pi's extension, Claude's
-status line, and #2037's settle update. The pass-5 page's three fix-here findings are built and committed in
-<code>87a27c2b77</code>: a run that ended before the conversation started is skipped (question 1 taken as "a · nothing"), a
-killed run's end line has no duration, and the read takes only the Task's latest run. This page replaces that one.</p>
+<code>HEAD</code> (<code>2eba191dbf</code>) against <code>main</code>: the step line and the run it reads
+(<code>harness/step_lines.rs</code>), what each harness shows (<code>Launcher::step_display</code>), the watcher that sends
+lines and keeps step files (<code>server/wake.rs</code>), the open-conversation list (<code>steer.rs</code>), Pi's extension,
+Claude's status line, and #2037's settle update. This page replaces the pass-6 one.</p>
+
+<p><strong>Built since the last page:</strong> its f1 and f4 are committed in <code>2eba191dbf</code>. A run is skipped for a
+conversation only when its <em>written</em> <code>ended_at</code> precedes the conversation's provider start; the dead-run
+guess is gone; the Pi fixture's run is named <code>ended_before_open</code>; the killed-run test now opens the conversation
+after the gate started, and fails on the old guess. Question 1 was taken as (a) headless and still waits for a person.</p>
 
 <h2>One interaction, walked</h2>
 
 <ol>
   <li><strong>Normal.</strong> LOO-1145's Graph starts <code>implement · pass 4</code>. The watcher renders the run once per
-    reading, sees the newest key differ from what each conversation was last shown, and sends. Pi appends the keys it lacks;
-    Claude's bar shows the line within 10 s. No steer, no turn. Holds.</li>
+    reading, sees the newest key differ from what each conversation was last shown, and sends. Pi appends the keys it
+    lacks; Claude's bar shows the line within 10 s. No steer, no turn. Holds.</li>
   <li><strong>Settle.</strong> <code>lf graph</code> writes <code>ended_at</code>; the log gains
     <code>· succeeded · 2h 14m</code>, Claude's bar rests on it, one settle update and one wake follow. Holds.</li>
-  <li><strong>The next morning.</strong> A new conversation on LOO-1145 opens after the run settled: the written end precedes
-    the provider's start, so the transcript starts clean and the bar shows only the person's own line. Holds; this is what
-    pass 6 built.</li>
-  <li><strong>Failure, watched.</strong> The person opens Claude at 08:00, while the overnight run sits in
-    <code>gate · pass 12</code>, which started at 07:40. The bar reads <code>… · gate · pass 12 started</code>. At 08:30 the
-    <code>lf graph</code> process is killed. Its run has no <code>ended_at</code>, so <code>current_run</code> takes the
-    latest step's last moment as the end: the gate step never finished, so that is its start, 07:40. 07:40 is before 08:00, so
-    the watcher skips the run for this conversation. <strong>The bar stays on <code>gate · pass 12 started</code></strong>
-    until the next run starts, and an open Pi log never gets <code>unknown at gate</code>. Pass 5 fixed exactly this; pass 6
-    brings it back for anyone who opened the conversation during the step the run died in, which on a long implement step
-    is most of the night.</li>
-  <li><strong>Recovery.</strong> A server restart forgets <code>posted</code>; the same skip applies, so the stuck bar stays
-    stuck. The sweep still removes files of conversations that closed.</li>
+  <li><strong>Next morning, normal end.</strong> A conversation opened after the settle shows nothing of that run. Holds.</li>
+  <li><strong>Failure, watched.</strong> Opened 08:00 during <code>gate · pass 12</code> (started 07:40); the
+    <code>lf graph</code> process is killed at 08:30. No written end, so no skip; <code>observed_result</code> reads the dead
+    process as <code>unknown</code>; the bar and the log gain <code>· unknown at gate</code> within a minute. Holds — pass 7's
+    fix.</li>
+  <li><strong>Next morning, killed run.</strong> A new Pi conversation opens at 09:00. The dead run has no written end, so
+    nothing skips it: <strong>its whole log — every step of the night, ~50–100 lines — is appended to the new
+    transcript</strong> and stays in that session file. A new Claude conversation's bar reads
+    <code>… · unknown at gate</code> until the next run starts. This is decision (a), working as written.</li>
+  <li><strong>Recovery.</strong> A server restart forgets <code>posted</code>; every open conversation is sent the run again,
+    Pi drops the keys it holds, Claude's file is rewritten with the same line. Closed conversations' files are swept.
+    Holds.</li>
 </ol>
 
 <h2>Do the concepts line up?</h2>
@@ -889,18 +891,17 @@ killed run's end line has no duration, and the read takes only the Task's latest
       <td><code>GraphStepProcess::position()</code>, shared by <code>lf task status</code>, the settle update and
         <code>StepLine</code></td>
       <td><strong>yes</strong></td></tr>
-    <tr><td>"The run ended" (succeeded / failed / unknown)</td>
-      <td><code>observed_result</code> in both the settle update and <code>current_run</code>; one phrase,
-        <code>run_end</code></td>
+    <tr><td>How the run ended (succeeded / failed / unknown)</td>
+      <td><code>observed_result</code> worded by one <code>run_end</code> for the settle update and the end line</td>
       <td><strong>yes</strong></td></tr>
-    <tr><td>How long the run took</td>
-      <td><code>took(started, ended_at)</code> only when <code>ended_at</code> is written; a killed run shows none</td>
-      <td><strong>yes</strong> since pass 6</td></tr>
+    <tr><td>"Has the run ended?"</td>
+      <td>Two readings: the end line uses <code>observed_result</code> (liveness — a dead process has ended); the skip uses
+        the written <code>ended_at</code> (a dead process has not)</td>
+      <td><strong>no</strong> — one idea, two answers for a killed run. Harmless while the conversation was open; it is why
+        a conversation opened later replays the dead run (walk step 5).</td></tr>
     <tr><td>"The run I can watch"</td>
-      <td><code>RunLines.ended_at</code> compared with <code>StepConversation.started_at</code> (provider OS start)</td>
-      <td><strong>no</strong> for a killed run — <code>ended_at</code> is one field for two ideas: the written end, and for a
-        dead run its latest step's last moment, which is the earliest the run could have ended. The comparison treats that
-        earliest moment as the end (walk step 4).</td></tr>
+      <td><code>RunLines.ended_at</code> (written end) against <code>StepConversation.started_at</code> (provider OS start)</td>
+      <td><strong>yes</strong> for every run that wrote its end; killed runs fall to the row above</td></tr>
     <tr><td>"Has anything new happened in the run?"</td>
       <td><code>posted: agent → newest key</code>, compared against the rendered lines</td>
       <td><strong>yes</strong></td></tr>
@@ -908,8 +909,13 @@ killed run's end line has no duration, and the read takes only the Task's latest
       <td><code>StepDisplay::Log(socket)</code>, <code>StepLine { key, text }</code>, Pi deduped by key</td>
       <td><strong>yes</strong></td></tr>
     <tr><td>"Where the run is now" in Claude's status bar</td>
-      <td><code>StepDisplay::Latest</code>; <code>step_lines::file</code> written by the watcher</td>
-      <td><strong>yes</strong>, except a killed run's stuck bar (walk step 4)</td></tr>
+      <td><code>StepDisplay::Latest</code>; <code>step_lines::file</code> written by the watcher, read through
+        <code>LF_STEP_LINE</code></td>
+      <td><strong>yes</strong></td></tr>
+    <tr><td>"A work session" (not a chat)</td>
+      <td>A held terminal, in both <code>IdleConversation.chat</code> and <code>step_conversations</code>; Claude's status
+        line is added from <code>LaunchKind::WorkSession</code></td>
+      <td><strong>yes</strong> in practice — two derivations of one idea, kept on purpose (plan f4)</td></tr>
     <tr><td>"My Task's open conversation"</td>
       <td><code>ConversationCandidate</code> projected twice: <code>IdleConversation</code> and
         <code>StepConversation</code></td>
@@ -923,64 +929,58 @@ killed run's end line has no duration, and the read takes only the Task's latest
   </tbody>
 </table>
 
-<h2>Biggest mismatch: a lower bound used as the end</h2>
+<h2>Biggest mismatch: "ended" means two things for a killed run</h2>
 
-<p>The rule "skip a run that ended before this conversation started" needs to know the run ended before then. A written
-<code>ended_at</code> says so. A dead run's latest step only says when it ended <em>at the earliest</em>; the doc comment on
-<code>RunLines.ended_at</code> reads "no later than", the wrong direction. Comparing the earliest possible end against the
-conversation's start hides every killed run from anyone who opened a conversation after its last step began, including the
-people who watched it die.</p>
+<p>The end line asks the OS: a dead <code>lf graph</code> process has ended, and the line says <code>unknown at gate</code>.
+The skip asks the store: nothing wrote <code>ended_at</code>, so the run has not ended, and every conversation, however late
+it opened, is its audience. Both readings are correct about what they read. The person sees one run that is over in the
+status bar and still "current" in a morning Pi transcript that fills with last night's steps.</p>
 
-<p>The smaller rule: skip only on a written end. <code>RunLines.ended_at</code> becomes <code>graph.run.ended_at</code>, and
-the five lines that guess a dead run's end go. A killed run is then shown to every open conversation, ending with
-<code>unknown at gate</code>; that includes one opened after the kill, which sees that run's log (Pi) or its ending (Claude)
-until a new run starts. When recovery writes a dead run's end (f2), the skip covers those too, with no change here.</p>
+<p>The fix that removes the split is the deferred f2: recovery writes a dead Graph run's end when it observes the death.
+Then <code>ended_at</code> is the one answer, the skip covers killed runs with no change here, and the dead run's span could
+return as "ended by <time lf noticed>". That changes every reader that treats <code>ended_at IS NULL</code> as running, so it
+is its own outcome, not a line in this one.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>HEAD</strong> — a dead run "ended" at its last step</p>
-<pre>ended_at = run.ended_at
-    .unwrap_or(latest_step.completed_at
-               .unwrap_or(latest_step.started_at))
-if ended_at &lt; conversation.started_at { skip }
-      ← opened 08:00 during gate (07:40), killed 08:30:
-        skipped; bar stuck on "gate · pass 12 started"</pre>
+    <p><strong>HEAD</strong> — two readings of "ended"</p>
+<pre>end line:  observed_result(run)   // dead pid → unknown
+skip:      run.ended_at &lt; opened   // dead pid → None → never skip
+      ← Pi opened 09:00 after an 08:30 kill:
+        whole night's log appended, kept</pre>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Recommended</strong> — skip only on a written end</p>
-<pre>ended_at = run.ended_at          // None for a dead run
-if ended_at &lt; conversation.started_at { skip }
-      ← opened 08:00, killed 08:30:
-        bar and log read "unknown at gate"
-      ← opened after the kill: sees that run's ending
-        until recovery writes ended_at (f2)</pre>
+    <p><strong>With f2</strong> — recovery writes the end</p>
+<pre>recovery:  dead graph pid → finish_run(ended_at = noticed)
+end line:  observed_result(run)   // unknown
+skip:      run.ended_at &lt; opened   // 08:31 &lt; 09:00 → skip
+      ← Pi opened 09:00: clean transcript
+      ← opened 08:00: sees "unknown at gate"</pre>
   
   </div>
 </div>
 
 
-<p>Passed over: (b) bring f2 in here, so recovery writes a dead run's end when it notices; exact for new conversations, but
-the written time is when lf noticed, which pass 6 just stopped showing as a duration, and it reshapes every reader that treats
-<code>ended_at IS NULL</code> as running; (c) skip only runs this conversation was never shown, from <code>posted</code>; it
-lives in memory, so a server restart reproduces the stuck bar. Question 1 asks what a conversation opened after a killed run
-should show; (a) is reversible.</p>
+<p>Passed over for this Task: (b) pull f2 in — right model, wrong size for a display Task; (c) a Pi-only rule that sends a
+late-opened conversation only the dead run's end line — it brings back a guessed time ("its latest step's last moment") in
+the safe direction, but a second rule for one harness is the kind of thing f2 deletes. Question 1 asks whether (a) is
+acceptable until f2 lands.</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/step_lines.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/step_lines.rs:31-102</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,181 @@</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/step_lines.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/step_lines.rs:31-97</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,176 @@</td></tr>
 <tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>/// The Task&#39;s latest Graph run as its open work sessions show it.</td></tr>
 <tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td>#[derive(Debug, Clone, Default, PartialEq, Eq)]</td></tr>
 <tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>pub struct RunLines {</td></tr>
 <tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>    /// Each step&#39;s start, then its end once it ended, then the run&#39;s end,</td></tr>
 <tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>    /// worded as the settle update words it; oldest first.</td></tr>
 <tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>    pub lines: Vec&lt;StepLine&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>    /// When the run ended, once it did. A run whose process died without</td></tr>
-<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>    /// writing its end ended no later than its latest step&#39;s last moment.</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">"No later than" is backwards: a dead run's latest step bounds its end from below.</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>    /// When the run wrote its end. A run whose process died without writing</td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>    /// it has none, so every open conversation shows its ending.</td></tr>
 <tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>    pub ended_at: Option&lt;i64&gt;,</td></tr>
 <tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>}</td></tr>
 <tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td></td></tr>
@@ -1015,6 +1015,7 @@ should show; (a) is reversible.</p>
 <tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>        });</td></tr>
 <tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>    }</td></tr>
 <tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>    let result = crate::process::os_process::observed_result(&amp;graph.run);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">"Ended" by liveness: a dead process has an outcome.</td></tr>
 <tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>    let Some(outcome) = result.outcome() else {</td></tr>
 <tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td>        return Ok(RunLines {</td></tr>
 <tr class="lf-add lf-code-row" data-line="75"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign">+</td><td>            lines,</td></tr>
@@ -1035,118 +1036,82 @@ should show; (a) is reversible.</p>
 <tr class="lf-add lf-code-row" data-line="90"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign">+</td><td>        key: format!(&quot;{run}/ended&quot;),</td></tr>
 <tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>        text,</td></tr>
 <tr class="lf-add lf-code-row" data-line="92"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign">+</td><td>    });</td></tr>
-<tr class="lf-add lf-code-row" data-line="93"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign">+</td><td>    let ended_at = graph.run.ended_at.unwrap_or_else(|| {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The guessed end. Deleting lines 93–97 and passing <code>graph.run.ended_at</code> is the fix.</td></tr>
-<tr class="lf-add lf-code-row" data-line="94"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign">+</td><td>        step.as_ref().map_or(graph.run.started_at, |step| {</td></tr>
-<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign">+</td><td>            step.completed_at.unwrap_or(step.started_at)</td></tr>
-<tr class="lf-add lf-code-row" data-line="96"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign">+</td><td>        })</td></tr>
-<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign">+</td><td>    });</td></tr>
-<tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign">+</td><td>    Ok(RunLines {</td></tr>
-<tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign">+</td><td>        lines,</td></tr>
-<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>        ended_at: Some(ended_at),</td></tr>
-<tr class="lf-add lf-code-row" data-line="101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign">+</td><td>    })</td></tr>
-<tr class="lf-add lf-code-row" data-line="102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="93"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign">+</td><td>    Ok(RunLines {</td></tr>
+<tr class="lf-add lf-code-row" data-line="94"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign">+</td><td>        lines,</td></tr>
+<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign">+</td><td>        ended_at: graph.run.ended_at,</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">"Ended" by the written field: a dead process has none.</td></tr>
+<tr class="lf-add lf-code-row" data-line="96"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign">+</td><td>    })</td></tr>
+<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign">+</td><td>}</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs:146-175</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs:155-165</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -94,10 +114,129 @@ impl Watcher {</td></tr>
-<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>    remove_closed_step_files(home, &amp;conversations);</td></tr>
-<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>    let mut runs = HashMap::new();</td></tr>
-<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>    for conversation in conversations {</td></tr>
-<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>        let run = match runs</td></tr>
-<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>            .entry(conversation.task.clone())</td></tr>
-<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>            .or_insert_with(|| step_lines::current_run(store, &amp;conversation.task))</td></tr>
-<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>        {</td></tr>
-<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>            Ok(run) =&gt; run,</td></tr>
-<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>            Err(error) =&gt; {</td></tr>
 <tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>                tracing::warn!(task = %conversation.task, %error, &quot;Task steps unread&quot;);</td></tr>
 <tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>                continue;</td></tr>
 <tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>            }</td></tr>
 <tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>        };</td></tr>
 <tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>        if run</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The skip compares that guess with the provider's start; a conversation already shown the run is skipped too.</td></tr>
 <tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>            .ended_at</td></tr>
 <tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>            .is_some_and(|ended| ended &lt; conversation.started_at)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Only a written end skips a run. Correct for the conversation that watched the run die; for one opened later, the whole run is sent.</td></tr>
 <tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>        {</td></tr>
 <tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>            continue;</td></tr>
 <tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>        }</td></tr>
 <tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>        let lines = &amp;run.lines;</td></tr>
-<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>        let Some(newest) = lines.last() else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>            continue;</td></tr>
-<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>        };</td></tr>
-<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>        let agent = &amp;conversation.adapter.agent_process_id;</td></tr>
-<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>        if posted.get(agent) == Some(&amp;newest.key) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>            continue;</td></tr>
-<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td>        match show_steps(home, &amp;conversation, lines) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>            Ok(()) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>                posted.insert(agent.clone(), newest.key.clone());</td></tr>
 </tbody></table></div></div>
 
-<p>The killed-run fixture misses it because its conversation (the test binary) started before the gate step did. Opening the
-conversation between the gate's start and the kill is the case to add.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs:1919-1962</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -1534,6 +1687,280 @@ mod tests {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1919"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1919</td><td class="lf-sign">+</td><td>    fn a_killed_graph_run_shows_its_ending_in_the_step_file() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1920"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1920</td><td class="lf-sign">+</td><td>        let fixture = fixture(&quot;steps-killed&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1921"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1921</td><td class="lf-sign">+</td><td>        let _home = pin_lf_home(fixture.home.path());</td></tr>
-<tr class="lf-add lf-code-row" data-line="1922"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1922</td><td class="lf-sign">+</td><td>        let store = &amp;fixture.store;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1923"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1923</td><td class="lf-sign">+</td><td>        store</td></tr>
-<tr class="lf-add lf-code-row" data-line="1924"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1924</td><td class="lf-sign">+</td><td>            .conn</td></tr>
-<tr class="lf-add lf-code-row" data-line="1925"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1925</td><td class="lf-sign">+</td><td>            .lock()</td></tr>
-<tr class="lf-add lf-code-row" data-line="1926"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1926</td><td class="lf-sign">+</td><td>            .unwrap()</td></tr>
-<tr class="lf-add lf-code-row" data-line="1927"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1927</td><td class="lf-sign">+</td><td>            .execute(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1928"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1928</td><td class="lf-sign">+</td><td>                &quot;INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,&#39;/wake&#39;)&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1929"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1929</td><td class="lf-sign">+</td><td>                [fixture.task.as_str()],</td></tr>
-<tr class="lf-add lf-code-row" data-line="1930"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1930</td><td class="lf-sign">+</td><td>            )</td></tr>
-<tr class="lf-add lf-code-row" data-line="1931"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1931</td><td class="lf-sign">+</td><td>            .unwrap();</td></tr>
-<tr class="lf-add lf-code-row" data-line="1932"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1932</td><td class="lf-sign">+</td><td>        let (_listener, _inbox) = fixture.idle_claude();</td></tr>
-<tr class="lf-add lf-code-row" data-line="1933"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1933</td><td class="lf-sign">+</td><td>        let file = step_lines::file(fixture.home.path(), &amp;fixture.adapter.agent_process_id);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1934"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1934</td><td class="lf-sign">+</td><td>        let run = store.test_graph(</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The run is created after the conversation's process started, so the guessed end never precedes it.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1935"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1935</td><td class="lf-sign">+</td><td>            &quot;feature&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1936"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1936</td><td class="lf-sign">+</td><td>            &quot;/wake&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1937"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1937</td><td class="lf-sign">+</td><td>            &amp;[(&quot;implement&quot;, Some(&quot;succeeded&quot;)), (&quot;gate&quot;, None)],</td></tr>
-<tr class="lf-add lf-code-row" data-line="1938"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1938</td><td class="lf-sign">+</td><td>            None,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1939"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1939</td><td class="lf-sign">+</td><td>        );</td></tr>
-<tr class="lf-add lf-code-row" data-line="1940"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1940</td><td class="lf-sign">+</td><td>        let prefix = format!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1941"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1941</td><td class="lf-sign">+</td><td>            &quot;{} · feature ({run})&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1942"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1942</td><td class="lf-sign">+</td><td>            store.task(&amp;fixture.task).unwrap().unwrap().identifier</td></tr>
-<tr class="lf-add lf-code-row" data-line="1943"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1943</td><td class="lf-sign">+</td><td>        );</td></tr>
-<tr class="lf-add lf-code-row" data-line="1944"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1944</td><td class="lf-sign">+</td><td>        let mut watcher = fixture.watcher();</td></tr>
-<tr class="lf-add lf-code-row" data-line="1945"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1945</td><td class="lf-sign">+</td><td>        watcher.read(store, None);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1946"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1946</td><td class="lf-sign">+</td><td>        assert_eq!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1947"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1947</td><td class="lf-sign">+</td><td>            std::fs::read_to_string(&amp;file).unwrap(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1948"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1948</td><td class="lf-sign">+</td><td>            format!(&quot;{prefix} · gate started&quot;)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1949"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1949</td><td class="lf-sign">+</td><td>        );</td></tr>
-<tr class="lf-add lf-code-row" data-line="1950"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1950</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="1951"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1951</td><td class="lf-sign">+</td><td>        // The Machine booted after the run started: its process is gone.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1952"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1952</td><td class="lf-sign">+</td><td>        let now = loopflow_storage::rows::now_unix();</td></tr>
-<tr class="lf-add lf-code-row" data-line="1953"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1953</td><td class="lf-sign">+</td><td>        loopflow_execution::process::os_process::set_test_machine_booted_at(Some(now + 10));</td></tr>
-<tr class="lf-add lf-code-row" data-line="1954"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1954</td><td class="lf-sign">+</td><td>        watcher.last_wake_pass = None;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1955"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1955</td><td class="lf-sign">+</td><td>        watcher.read(store, None);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1956"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1956</td><td class="lf-sign">+</td><td>        loopflow_execution::process::os_process::set_test_machine_booted_at(None);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1957"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1957</td><td class="lf-sign">+</td><td>        // Its real end is unknown, so the line shows no span.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1958"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1958</td><td class="lf-sign">+</td><td>        assert_eq!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1959"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1959</td><td class="lf-sign">+</td><td>            std::fs::read_to_string(&amp;file).unwrap(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1960"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1960</td><td class="lf-sign">+</td><td>            format!(&quot;{prefix} · unknown at gate&quot;)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1961"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1961</td><td class="lf-sign">+</td><td>        );</td></tr>
-<tr class="lf-add lf-code-row" data-line="1962"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1962</td><td class="lf-sign">+</td><td>    }</td></tr>
+<p>The killed-run test covers the case pass 7 fixed: the run starts a minute before the conversation's provider, the gate
+dies after it, and the file must read <code>unknown at gate</code>.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs:1920-1950</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1534,6 +1687,288 @@ mod tests {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1920"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1920</td><td class="lf-sign">+</td><td>    fn a_killed_graph_run_shows_its_ending_in_the_step_file() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1921"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1921</td><td class="lf-sign">+</td><td>        let fixture = fixture(&quot;steps-killed&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1922"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1922</td><td class="lf-sign">+</td><td>        let _home = pin_lf_home(fixture.home.path());</td></tr>
+<tr class="lf-add lf-code-row" data-line="1923"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1923</td><td class="lf-sign">+</td><td>        let store = &amp;fixture.store;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1924"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1924</td><td class="lf-sign">+</td><td>        store</td></tr>
+<tr class="lf-add lf-code-row" data-line="1925"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1925</td><td class="lf-sign">+</td><td>            .conn</td></tr>
+<tr class="lf-add lf-code-row" data-line="1926"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1926</td><td class="lf-sign">+</td><td>            .lock()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1927"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1927</td><td class="lf-sign">+</td><td>            .unwrap()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1928"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1928</td><td class="lf-sign">+</td><td>            .execute(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1929"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1929</td><td class="lf-sign">+</td><td>                &quot;INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,&#39;/wake&#39;)&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1930"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1930</td><td class="lf-sign">+</td><td>                [fixture.task.as_str()],</td></tr>
+<tr class="lf-add lf-code-row" data-line="1931"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1931</td><td class="lf-sign">+</td><td>            )</td></tr>
+<tr class="lf-add lf-code-row" data-line="1932"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1932</td><td class="lf-sign">+</td><td>            .unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1933"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1933</td><td class="lf-sign">+</td><td>        let (_listener, _inbox) = fixture.idle_claude();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1934"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1934</td><td class="lf-sign">+</td><td>        let file = step_lines::file(fixture.home.path(), &amp;fixture.adapter.agent_process_id);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1935"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1935</td><td class="lf-sign">+</td><td>        // The run reached gate before this conversation&#39;s provider started</td></tr>
+<tr class="lf-add lf-code-row" data-line="1936"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1936</td><td class="lf-sign">+</td><td>        // and dies after it: the conversation still sees how it ended.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1937"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1937</td><td class="lf-sign">+</td><td>        let opened =</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Opened after gate began: the old guess skipped this run and failed the assertion.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1938"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1938</td><td class="lf-sign">+</td><td>            loopflow_execution::process::os_process::process_started_at(std::process::id())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1939"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1939</td><td class="lf-sign">+</td><td>                .unwrap()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1940"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1940</td><td class="lf-sign">+</td><td>                .unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1941"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1941</td><td class="lf-sign">+</td><td>        let run = store.test_graph_started(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1942"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1942</td><td class="lf-sign">+</td><td>            &quot;feature&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1943"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1943</td><td class="lf-sign">+</td><td>            &quot;/wake&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1944"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1944</td><td class="lf-sign">+</td><td>            &amp;[(&quot;implement&quot;, Some(&quot;succeeded&quot;)), (&quot;gate&quot;, None)],</td></tr>
+<tr class="lf-add lf-code-row" data-line="1945"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1945</td><td class="lf-sign">+</td><td>            None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1946"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1946</td><td class="lf-sign">+</td><td>            opened - 60,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1947"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1947</td><td class="lf-sign">+</td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="1948"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1948</td><td class="lf-sign">+</td><td>        let prefix = format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1949"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1949</td><td class="lf-sign">+</td><td>            &quot;{} · feature ({run})&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1950"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1950</td><td class="lf-sign">+</td><td>            store.task(&amp;fixture.task).unwrap().unwrap().identifier</td></tr>
 </tbody></table></div></div>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">A killed run is hidden from the conversation that watched it</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Recovery records a dead Graph run&#39;s end</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>Skip a run only when its written <code>ended_at</code> precedes the conversation's start; delete the dead-run end guess
-  and fix the field's doc. Test: in <code>a_killed_graph_run_shows_its_ending_in_the_step_file</code>, give the gate step a
-  start after the conversation's provider start (or the conversation an OS start after the step's), kill the run, assert the
-  file reads <code>· unknown at gate</code>. Depends on question 1.</p>
+  <p>Only <code>lf graph</code> writes <code>graph_processes.ended_at</code>; every reader re-derives a death through
+  liveness, and the step-line skip reads the written field, so a killed run replays its whole log into a Pi conversation
+  opened the next morning. Takes: recovery's dead-process pass extended to Graph runs (<code>finish_run</code> with no exit
+  code, <code>ended_at</code> = when noticed) and an audit of readers treating <code>ended_at IS NULL</code> as running. No
+  change in this Task's code once it lands. Already in the plan's deferred findings; this is the mismatch that remains.</p>
 </div>
-  <div data-choice="f1" data-label="A killed run is hidden from the conversation that watched it">
+  <div data-choice="f1" data-label="Recovery records a dead Graph run&#39;s end">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1156,14 +1121,15 @@ conversation between the gate's start and the kill is the case to add.</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Recovery records a dead Graph run&#39;s end</span>
+    <span class="lf-decision-title">One open-conversation list for wakes and step lines</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>Unchanged: only <code>lf graph</code> writes <code>graph_processes.ended_at</code>; every reader re-derives a death through
-  liveness. A written end would let f1's skip cover killed runs too. Already in the plan's deferred findings.</p>
+  <p><code>IdleConversation</code> and <code>StepConversation</code> project the same candidates, each re-deriving thread,
+  liveness and chat, read twice per reading. One <code>OpenConversation { …, started_at, idle, display }</code>. Deferred;
+  it reshapes the wake path #2037 settled.</p>
 </div>
-  <div data-choice="f2" data-label="Recovery records a dead Graph run&#39;s end">
+  <div data-choice="f2" data-label="One open-conversation list for wakes and step lines">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1173,15 +1139,15 @@ conversation between the gate's start and the kill is the case to add.</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One open-conversation list for wakes and step lines</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">StepConversation.display admits None</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><code>IdleConversation</code> and <code>StepConversation</code> project the same candidates, each re-deriving thread and
-  liveness, read twice per reading. One <code>OpenConversation { …, started_at, idle, display }</code>. Already deferred; it
-  reshapes the wake path #2037 settled.</p>
+  <p>The field's doc says "<code>Log</code> or <code>Latest</code>, never <code>None</code>", and
+  <code>show_steps</code> keeps a <code>None =&gt; Ok(())</code> arm for it. A second enum without <code>None</code> would
+  make the comment unspellable, at the cost of a type a person never sees. Folds into f2 if that lands.</p>
 </div>
-  <div data-choice="f3" data-label="One open-conversation list for wakes and step lines">
+  <div data-choice="f3" data-label="StepConversation.display admits None">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1191,32 +1157,14 @@ conversation between the gate's start and the kill is the case to add.</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The Pi fixture&#39;s &quot;earlier&quot; run is the later one</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>The new block in the Pi watcher test names its run <code>earlier</code>, but it is created after the main run and is
-  the Task's latest; what makes it skipped is its end at <code>20</code>, before the conversation started. Rename it
-  (<code>ended_before_open</code>) so the test reads as the rule it checks.</p>
-</div>
-  <div data-choice="f4" data-label="The Pi fixture&#39;s &quot;earlier&quot; run is the later one">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
     <span class="lf-decision-title">Codex, OpenCode and Antigravity show no in-pane line</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>Each would put step text in the model's context or write into a TUI lf doesn't own; the plan's deferred findings carry
-  them.</p>
+  <p>Each would put step text in the model's context or write into a TUI lf doesn't own; the plan's deferred findings
+  carry them.</p>
 </div>
-  <div data-choice="f5" data-label="Codex, OpenCode and Antigravity show no in-pane line">
+  <div data-choice="f4" data-label="Codex, OpenCode and Antigravity show no in-pane line">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1228,16 +1176,16 @@ conversation between the gate's start and the kill is the case to add.</p>
 
 <ol>
   <li><div data-choice="q1" data-label="1. A conversation opened after a killed run">
-    <p><strong>LOO-1145's run is killed at gate overnight. You open a new Claude or Pi conversation on it in the morning. What
-    should it show of that run?</strong> (a) its log ending <code>unknown at gate</code> (Pi) or that ending in the bar
-    (Claude), until the next run starts; the person who had the conversation open when it died sees the same ending (f1 as
-    recommended); (b) nothing, as for a run that ended normally, which needs recovery to record when the run died (f2) in this
-    Task; (c) as today: nothing for you, and also nothing new for someone who opened the conversation during the gate step,
-    whose bar stays on <code>gate started</code>.</p>
-    <button data-value="a">a · its ending</button><button data-value="b">b · nothing, with recovery here</button><button data-value="c">c · as today</button></div></li>
+    <p><strong>LOO-1145's run is killed at gate overnight. In the morning you open a new conversation on it, before any new
+    run. What should it show of that run?</strong> (a) as built: a Pi transcript gets the whole night's step lines, kept in
+    its scrollback; Claude's bar reads <code>unknown at gate</code> until the next run starts; (b) nothing, as after a run
+    that ended normally — only right once lf records when a run died (f1), so this Task waits on or absorbs that; (c) only
+    the ending, <code>unknown at gate</code>, in Pi's transcript as in Claude's bar — a Pi-specific rule f1 would later
+    delete.</p>
+    <button data-value="a">a · as built</button><button data-value="b">b · nothing, after f1</button><button data-value="c">c · the ending only</button></div></li>
 </ol>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1184"},"directory":"/Users/jack/src/loopflow.loo-1184-task-conversation-receives","base":"0f915ff61acbbc238fd595bc6df7c5ee64771261","head":"87a27c2b77","path":"scratch/concept-review.html","build_id":"22a23afc7a472e78","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1184"},"directory":"/Users/jack/src/loopflow.loo-1184-task-conversation-receives","base":"0f915ff61acbbc238fd595bc6df7c5ee64771261","head":"2eba191dbf","path":"scratch/concept-review.html","build_id":"0afca209f2cba2e5","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

@@ -1,34 +1,36 @@
-<h1>LOO-1184 · Concept review at pass 6: step lines in the Task conversation</h1>
+<h1>LOO-1184 · Concept review at pass 7: step lines in the Task conversation</h1>
 
 <p><strong>Area taken:</strong> everything that carries a Graph run's progress into an open Task conversation, at
-<code>HEAD</code> (<code>87a27c2b77</code>) against <code>main</code>: the step line and the run it reads
-(<code>harness/step_lines.rs</code>), what each harness shows (<code>Launcher::step_display</code>), the watcher that sends lines
-and keeps step files (<code>server/wake.rs</code>), the open-conversation list (<code>steer.rs</code>), Pi's extension, Claude's
-status line, and #2037's settle update. The pass-5 page's three fix-here findings are built and committed in
-<code>87a27c2b77</code>: a run that ended before the conversation started is skipped (question 1 taken as "a · nothing"), a
-killed run's end line has no duration, and the read takes only the Task's latest run. This page replaces that one.</p>
+<code>HEAD</code> (<code>2eba191dbf</code>) against <code>main</code>: the step line and the run it reads
+(<code>harness/step_lines.rs</code>), what each harness shows (<code>Launcher::step_display</code>), the watcher that sends
+lines and keeps step files (<code>server/wake.rs</code>), the open-conversation list (<code>steer.rs</code>), Pi's extension,
+Claude's status line, and #2037's settle update. This page replaces the pass-6 one.</p>
+
+<p><strong>Built since the last page:</strong> its f1 and f4 are committed in <code>2eba191dbf</code>. A run is skipped for a
+conversation only when its <em>written</em> <code>ended_at</code> precedes the conversation's provider start; the dead-run
+guess is gone; the Pi fixture's run is named <code>ended_before_open</code>; the killed-run test now opens the conversation
+after the gate started, and fails on the old guess. Question 1 was taken as (a) headless and still waits for a person.</p>
 
 <h2>One interaction, walked</h2>
 
 <ol>
   <li><strong>Normal.</strong> LOO-1145's Graph starts <code>implement · pass 4</code>. The watcher renders the run once per
-    reading, sees the newest key differ from what each conversation was last shown, and sends. Pi appends the keys it lacks;
-    Claude's bar shows the line within 10 s. No steer, no turn. Holds.</li>
+    reading, sees the newest key differ from what each conversation was last shown, and sends. Pi appends the keys it
+    lacks; Claude's bar shows the line within 10 s. No steer, no turn. Holds.</li>
   <li><strong>Settle.</strong> <code>lf graph</code> writes <code>ended_at</code>; the log gains
     <code>· succeeded · 2h 14m</code>, Claude's bar rests on it, one settle update and one wake follow. Holds.</li>
-  <li><strong>The next morning.</strong> A new conversation on LOO-1145 opens after the run settled: the written end precedes
-    the provider's start, so the transcript starts clean and the bar shows only the person's own line. Holds; this is what
-    pass 6 built.</li>
-  <li><strong>Failure, watched.</strong> The person opens Claude at 08:00, while the overnight run sits in
-    <code>gate · pass 12</code>, which started at 07:40. The bar reads <code>… · gate · pass 12 started</code>. At 08:30 the
-    <code>lf graph</code> process is killed. Its run has no <code>ended_at</code>, so <code>current_run</code> takes the
-    latest step's last moment as the end: the gate step never finished, so that is its start, 07:40. 07:40 is before 08:00, so
-    the watcher skips the run for this conversation. <strong>The bar stays on <code>gate · pass 12 started</code></strong>
-    until the next run starts, and an open Pi log never gets <code>unknown at gate</code>. Pass 5 fixed exactly this; pass 6
-    brings it back for anyone who opened the conversation during the step the run died in, which on a long implement step
-    is most of the night.</li>
-  <li><strong>Recovery.</strong> A server restart forgets <code>posted</code>; the same skip applies, so the stuck bar stays
-    stuck. The sweep still removes files of conversations that closed.</li>
+  <li><strong>Next morning, normal end.</strong> A conversation opened after the settle shows nothing of that run. Holds.</li>
+  <li><strong>Failure, watched.</strong> Opened 08:00 during <code>gate · pass 12</code> (started 07:40); the
+    <code>lf graph</code> process is killed at 08:30. No written end, so no skip; <code>observed_result</code> reads the dead
+    process as <code>unknown</code>; the bar and the log gain <code>· unknown at gate</code> within a minute. Holds — pass 7's
+    fix.</li>
+  <li><strong>Next morning, killed run.</strong> A new Pi conversation opens at 09:00. The dead run has no written end, so
+    nothing skips it: <strong>its whole log — every step of the night, ~50–100 lines — is appended to the new
+    transcript</strong> and stays in that session file. A new Claude conversation's bar reads
+    <code>… · unknown at gate</code> until the next run starts. This is decision (a), working as written.</li>
+  <li><strong>Recovery.</strong> A server restart forgets <code>posted</code>; every open conversation is sent the run again,
+    Pi drops the keys it holds, Claude's file is rewritten with the same line. Closed conversations' files are swept.
+    Holds.</li>
 </ol>
 
 <h2>Do the concepts line up?</h2>
@@ -40,18 +42,17 @@ killed run's end line has no duration, and the read takes only the Task's latest
       <td><code>GraphStepProcess::position()</code>, shared by <code>lf task status</code>, the settle update and
         <code>StepLine</code></td>
       <td><strong>yes</strong></td></tr>
-    <tr><td>"The run ended" (succeeded / failed / unknown)</td>
-      <td><code>observed_result</code> in both the settle update and <code>current_run</code>; one phrase,
-        <code>run_end</code></td>
+    <tr><td>How the run ended (succeeded / failed / unknown)</td>
+      <td><code>observed_result</code> worded by one <code>run_end</code> for the settle update and the end line</td>
       <td><strong>yes</strong></td></tr>
-    <tr><td>How long the run took</td>
-      <td><code>took(started, ended_at)</code> only when <code>ended_at</code> is written; a killed run shows none</td>
-      <td><strong>yes</strong> since pass 6</td></tr>
+    <tr><td>"Has the run ended?"</td>
+      <td>Two readings: the end line uses <code>observed_result</code> (liveness — a dead process has ended); the skip uses
+        the written <code>ended_at</code> (a dead process has not)</td>
+      <td><strong>no</strong> — one idea, two answers for a killed run. Harmless while the conversation was open; it is why
+        a conversation opened later replays the dead run (walk step 5).</td></tr>
     <tr><td>"The run I can watch"</td>
-      <td><code>RunLines.ended_at</code> compared with <code>StepConversation.started_at</code> (provider OS start)</td>
-      <td><strong>no</strong> for a killed run — <code>ended_at</code> is one field for two ideas: the written end, and for a
-        dead run its latest step's last moment, which is the earliest the run could have ended. The comparison treats that
-        earliest moment as the end (walk step 4).</td></tr>
+      <td><code>RunLines.ended_at</code> (written end) against <code>StepConversation.started_at</code> (provider OS start)</td>
+      <td><strong>yes</strong> for every run that wrote its end; killed runs fall to the row above</td></tr>
     <tr><td>"Has anything new happened in the run?"</td>
       <td><code>posted: agent → newest key</code>, compared against the rendered lines</td>
       <td><strong>yes</strong></td></tr>
@@ -59,8 +60,13 @@ killed run's end line has no duration, and the read takes only the Task's latest
       <td><code>StepDisplay::Log(socket)</code>, <code>StepLine { key, text }</code>, Pi deduped by key</td>
       <td><strong>yes</strong></td></tr>
     <tr><td>"Where the run is now" in Claude's status bar</td>
-      <td><code>StepDisplay::Latest</code>; <code>step_lines::file</code> written by the watcher</td>
-      <td><strong>yes</strong>, except a killed run's stuck bar (walk step 4)</td></tr>
+      <td><code>StepDisplay::Latest</code>; <code>step_lines::file</code> written by the watcher, read through
+        <code>LF_STEP_LINE</code></td>
+      <td><strong>yes</strong></td></tr>
+    <tr><td>"A work session" (not a chat)</td>
+      <td>A held terminal, in both <code>IdleConversation.chat</code> and <code>step_conversations</code>; Claude's status
+        line is added from <code>LaunchKind::WorkSession</code></td>
+      <td><strong>yes</strong> in practice — two derivations of one idea, kept on purpose (plan f4)</td></tr>
     <tr><td>"My Task's open conversation"</td>
       <td><code>ConversationCandidate</code> projected twice: <code>IdleConversation</code> and
         <code>StepConversation</code></td>
@@ -74,100 +80,91 @@ killed run's end line has no duration, and the read takes only the Task's latest
   </tbody>
 </table>
 
-<h2>Biggest mismatch: a lower bound used as the end</h2>
+<h2>Biggest mismatch: "ended" means two things for a killed run</h2>
 
-<p>The rule "skip a run that ended before this conversation started" needs to know the run ended before then. A written
-<code>ended_at</code> says so. A dead run's latest step only says when it ended <em>at the earliest</em>; the doc comment on
-<code>RunLines.ended_at</code> reads "no later than", the wrong direction. Comparing the earliest possible end against the
-conversation's start hides every killed run from anyone who opened a conversation after its last step began, including the
-people who watched it die.</p>
+<p>The end line asks the OS: a dead <code>lf graph</code> process has ended, and the line says <code>unknown at gate</code>.
+The skip asks the store: nothing wrote <code>ended_at</code>, so the run has not ended, and every conversation, however late
+it opened, is its audience. Both readings are correct about what they read. The person sees one run that is over in the
+status bar and still "current" in a morning Pi transcript that fills with last night's steps.</p>
 
-<p>The smaller rule: skip only on a written end. <code>RunLines.ended_at</code> becomes <code>graph.run.ended_at</code>, and
-the five lines that guess a dead run's end go. A killed run is then shown to every open conversation, ending with
-<code>unknown at gate</code>; that includes one opened after the kill, which sees that run's log (Pi) or its ending (Claude)
-until a new run starts. When recovery writes a dead run's end (f2), the skip covers those too, with no change here.</p>
+<p>The fix that removes the split is the deferred f2: recovery writes a dead Graph run's end when it observes the death.
+Then <code>ended_at</code> is the one answer, the skip covers killed runs with no change here, and the dead run's span could
+return as "ended by <time lf noticed>". That changes every reader that treats <code>ended_at IS NULL</code> as running, so it
+is its own outcome, not a line in this one.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>HEAD</strong> — a dead run "ended" at its last step</p>
-<pre>ended_at = run.ended_at
-    .unwrap_or(latest_step.completed_at
-               .unwrap_or(latest_step.started_at))
-if ended_at &lt; conversation.started_at { skip }
-      ← opened 08:00 during gate (07:40), killed 08:30:
-        skipped; bar stuck on "gate · pass 12 started"</pre>
+    <p><strong>HEAD</strong> — two readings of "ended"</p>
+<pre>end line:  observed_result(run)   // dead pid → unknown
+skip:      run.ended_at &lt; opened   // dead pid → None → never skip
+      ← Pi opened 09:00 after an 08:30 kill:
+        whole night's log appended, kept</pre>
   </div>
   <div slot="after">
-    <p><strong>Recommended</strong> — skip only on a written end</p>
-<pre>ended_at = run.ended_at          // None for a dead run
-if ended_at &lt; conversation.started_at { skip }
-      ← opened 08:00, killed 08:30:
-        bar and log read "unknown at gate"
-      ← opened after the kill: sees that run's ending
-        until recovery writes ended_at (f2)</pre>
+    <p><strong>With f2</strong> — recovery writes the end</p>
+<pre>recovery:  dead graph pid → finish_run(ended_at = noticed)
+end line:  observed_result(run)   // unknown
+skip:      run.ended_at &lt; opened   // 08:31 &lt; 09:00 → skip
+      ← Pi opened 09:00: clean transcript
+      ← opened 08:00: sees "unknown at gate"</pre>
   </div>
 </lf-component>
 
-<p>Passed over: (b) bring f2 in here, so recovery writes a dead run's end when it notices; exact for new conversations, but
-the written time is when lf noticed, which pass 6 just stopped showing as a duration, and it reshapes every reader that treats
-<code>ended_at IS NULL</code> as running; (c) skip only runs this conversation was never shown, from <code>posted</code>; it
-lives in memory, so a server restart reproduces the stuck bar. Question 1 asks what a conversation opened after a killed run
-should show; (a) is reversible.</p>
+<p>Passed over for this Task: (b) pull f2 in — right model, wrong size for a display Task; (c) a Pi-only rule that sends a
+late-opened conversation only the dead run's end line — it brings back a guessed time ("its latest step's last moment") in
+the safe direction, but a second rule for one harness is the kind of thing f2 deletes. Question 1 asks whether (a) is
+acceptable until f2 lands.</p>
 
-<lf-diff path="rust/loopflow-execution/src/harness/step_lines.rs" lines="31-102">
-  <lf-note line="38">"No later than" is backwards: a dead run's latest step bounds its end from below.</lf-note>
-  <lf-note line="93">The guessed end. Deleting lines 93–97 and passing <code>graph.run.ended_at</code> is the fix.</lf-note>
+<lf-diff path="rust/loopflow-execution/src/harness/step_lines.rs" lines="31-97">
+  <lf-note line="72">"Ended" by liveness: a dead process has an outcome.</lf-note>
+  <lf-note line="95">"Ended" by the written field: a dead process has none.</lf-note>
 </lf-diff>
-<lf-diff path="rust/loopflow/src/server/wake.rs" lines="146-175">
-  <lf-note line="159">The skip compares that guess with the provider's start; a conversation already shown the run is skipped too.</lf-note>
+<lf-diff path="rust/loopflow/src/server/wake.rs" lines="155-165">
+  <lf-note line="161">Only a written end skips a run. Correct for the conversation that watched the run die; for one opened later, the whole run is sent.</lf-note>
 </lf-diff>
 
-<p>The killed-run fixture misses it because its conversation (the test binary) started before the gate step did. Opening the
-conversation between the gate's start and the kill is the case to add.</p>
-<lf-diff path="rust/loopflow/src/server/wake.rs" lines="1919-1962">
-  <lf-note line="1934">The run is created after the conversation's process started, so the guessed end never precedes it.</lf-note>
+<p>The killed-run test covers the case pass 7 fixed: the run starts a minute before the conversation's provider, the gate
+dies after it, and the file must read <code>unknown at gate</code>.</p>
+<lf-diff path="rust/loopflow/src/server/wake.rs" lines="1920-1950">
+  <lf-note line="1937">Opened after gate began: the old guess skipped this run and failed the assertion.</lf-note>
 </lf-diff>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="A killed run is hidden from the conversation that watched it" recommendation="Fix here">
-  <p>Skip a run only when its written <code>ended_at</code> precedes the conversation's start; delete the dead-run end guess
-  and fix the field's doc. Test: in <code>a_killed_graph_run_shows_its_ending_in_the_step_file</code>, give the gate step a
-  start after the conversation's provider start (or the conversation an OS start after the step's), kill the run, assert the
-  file reads <code>· unknown at gate</code>. Depends on question 1.</p>
+<lf-component name="decision" id="f1" title="Recovery records a dead Graph run's end" recommendation="File Task">
+  <p>Only <code>lf graph</code> writes <code>graph_processes.ended_at</code>; every reader re-derives a death through
+  liveness, and the step-line skip reads the written field, so a killed run replays its whole log into a Pi conversation
+  opened the next morning. Takes: recovery's dead-process pass extended to Graph runs (<code>finish_run</code> with no exit
+  code, <code>ended_at</code> = when noticed) and an audit of readers treating <code>ended_at IS NULL</code> as running. No
+  change in this Task's code once it lands. Already in the plan's deferred findings; this is the mismatch that remains.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Recovery records a dead Graph run's end" recommendation="File Task">
-  <p>Unchanged: only <code>lf graph</code> writes <code>graph_processes.ended_at</code>; every reader re-derives a death through
-  liveness. A written end would let f1's skip cover killed runs too. Already in the plan's deferred findings.</p>
+<lf-component name="decision" id="f2" title="One open-conversation list for wakes and step lines" recommendation="File Task">
+  <p><code>IdleConversation</code> and <code>StepConversation</code> project the same candidates, each re-deriving thread,
+  liveness and chat, read twice per reading. One <code>OpenConversation { …, started_at, idle, display }</code>. Deferred;
+  it reshapes the wake path #2037 settled.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="One open-conversation list for wakes and step lines" recommendation="File Task">
-  <p><code>IdleConversation</code> and <code>StepConversation</code> project the same candidates, each re-deriving thread and
-  liveness, read twice per reading. One <code>OpenConversation { …, started_at, idle, display }</code>. Already deferred; it
-  reshapes the wake path #2037 settled.</p>
+<lf-component name="decision" id="f3" title="StepConversation.display admits None" recommendation="Drop">
+  <p>The field's doc says "<code>Log</code> or <code>Latest</code>, never <code>None</code>", and
+  <code>show_steps</code> keeps a <code>None =&gt; Ok(())</code> arm for it. A second enum without <code>None</code> would
+  make the comment unspellable, at the cost of a type a person never sees. Folds into f2 if that lands.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="The Pi fixture's &quot;earlier&quot; run is the later one" recommendation="Fix here">
-  <p>The new block in the Pi watcher test names its run <code>earlier</code>, but it is created after the main run and is
-  the Task's latest; what makes it skipped is its end at <code>20</code>, before the conversation started. Rename it
-  (<code>ended_before_open</code>) so the test reads as the rule it checks.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="Codex, OpenCode and Antigravity show no in-pane line" recommendation="Drop">
-  <p>Each would put step text in the model's context or write into a TUI lf doesn't own; the plan's deferred findings carry
-  them.</p>
+<lf-component name="decision" id="f4" title="Codex, OpenCode and Antigravity show no in-pane line" recommendation="Drop">
+  <p>Each would put step text in the model's context or write into a TUI lf doesn't own; the plan's deferred findings
+  carry them.</p>
 </lf-component>
 
 <h2>Questions</h2>
 
 <ol>
   <li><div data-choice="q1" data-label="1. A conversation opened after a killed run">
-    <p><strong>LOO-1145's run is killed at gate overnight. You open a new Claude or Pi conversation on it in the morning. What
-    should it show of that run?</strong> (a) its log ending <code>unknown at gate</code> (Pi) or that ending in the bar
-    (Claude), until the next run starts; the person who had the conversation open when it died sees the same ending (f1 as
-    recommended); (b) nothing, as for a run that ended normally, which needs recovery to record when the run died (f2) in this
-    Task; (c) as today: nothing for you, and also nothing new for someone who opened the conversation during the gate step,
-    whose bar stays on <code>gate started</code>.</p>
-    <button data-value="a">a · its ending</button><button data-value="b">b · nothing, with recovery here</button><button data-value="c">c · as today</button></div></li>
+    <p><strong>LOO-1145's run is killed at gate overnight. In the morning you open a new conversation on it, before any new
+    run. What should it show of that run?</strong> (a) as built: a Pi transcript gets the whole night's step lines, kept in
+    its scrollback; Claude's bar reads <code>unknown at gate</code> until the next run starts; (b) nothing, as after a run
+    that ended normally — only right once lf records when a run died (f1), so this Task waits on or absorbs that; (c) only
+    the ending, <code>unknown at gate</code>, in Pi's transcript as in Claude's bar — a Pi-specific rule f1 would later
+    delete.</p>
+    <button data-value="a">a · as built</button><button data-value="b">b · nothing, after f1</button><button data-value="c">c · the ending only</button></div></li>
 </ol>

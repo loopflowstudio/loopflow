@@ -203,6 +203,12 @@ Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
    `a_live_batch_outside_the_graph_takes_the_next_steps_copy`,
    `a_live_batch_beside_other_chats_is_named_not_counted`.
 
+Concept review of pass 6 (e6dc06cc30): every Task state's receipt matches
+`scopes()` delivery; "nothing in this area needs another code pass". Its one
+in-scope finding, `docs/work.md` still saying "names the Graph's step" and
+"step first", was fixed in realign ("the run (a Graph step or batch)",
+"the run first"). No implementation remains.
+
 ## Deferred findings
 
 - **`SteerReaders.summary` stays `Option`** (concept review finding 2). A
@@ -221,8 +227,9 @@ Run: `cargo test -p loopflow-storage --lib sqlite::steers::tests::` and
   Session on the `steers` row (it has `author` only) and excluding it in
   `scopes()` for every harness, with a test per `HarnessKind`. Proposed Task:
   "A Session's own Task steer is not delivered back to it". Sixth review to
-  raise it (Q2 recommends filing); headless runs leave it for ship-review to
-  file or drop. Once pass 3 lands, the receipt's prediction follows a
+  raise it (pass-6 review: seventh, "File this Task"; would take a nullable
+  `steers.sender_session` set from `LF_SESSION`); headless runs leave it for
+  ship-review to file or drop. Once pass 3 lands, the receipt's prediction follows a
   `scopes()` change for free.
 
 ## Operational note

@@ -68,3 +68,10 @@ Concept review of pass 5 (taken headless):
     and uncounted; leave it.
 18. Sender reads its own Task steer: sixth review recommending "File Task";
     left in plan.md Deferred findings for ship-review.
+
+Concept review of pass 6 (taken headless):
+
+19. Ready to ship after the two `docs/work.md` phrases: took (a); docs fixed
+    in realign.
+20. Sender reads its own Task steer: seventh review recommending "File Task";
+    left in plan.md Deferred findings for ship-review.

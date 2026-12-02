@@ -22,7 +22,7 @@
   in the config the launched child reads). No hooks or other global Claude
   settings. Found in LOO-554's fresh-Linux QA; real-Claude verification is review's.
 - Programmatic Desktop control reuses the surface's existing owners. October's
-  Task allocation list remains at `328593dcb:.lf/wave/product/MEMORY.md`, this heading;
+  Task allocation list remains at `328593dcb:.lf/wave/apps/MEMORY.md`, this heading;
   current navigation, retention and host decisions appear below.
 - LOO-418: a Task has zero or one PR; optional later work uses ordinary Tasks. Serial PR
   chains below describe the retired implementation. LOO-401 selects
@@ -43,7 +43,7 @@ drafts with Enter separate; control-text/IME limits are reversible. Verified lf3
 enables bounded reads; extraction/input remains unproved. Reads grant no input authority.
 
 October 8–10's superseded CLI surface and frozen-input history remain at
-`d14b32ada0:.lf/wave/product/MEMORY.md`, **Direction after October 7**;
+`d14b32ada0:.lf/wave/apps/MEMORY.md`, **Direction after October 7**;
 current commands and context assembly live in source. Preserve the shared lessons:
 preview and launch resolve the same scope, but only launch materializes references.
 Preview reads no providers or execution; unreadable SQLite is not absence.
@@ -83,7 +83,7 @@ locators defeat scene/per-path fences. Native proof remains.
 preserves physical IDs, private selection, effects and execution; lookup grants no
 reservation and import creates no requests. Retention is not observation.
 Historical exchange fixtures and contrary evidence remain at
-`cf67067b0d:.lf/wave/product/MEMORY.md`, this heading; no live Linear,
+`cf67067b0d:.lf/wave/apps/MEMORY.md`, this heading; no live Linear,
 running-provider or mounted Desktop proof follows. Mixed-provider exchange is retired.
 
 `e3ca861b1`: mounted-page/visibility observation replaces callbacks; request IDs
@@ -108,7 +108,7 @@ requests. Linear title-only revisions cannot cancel intent; end retry cannot
 revive it. Placement carries Machine provenance; null restores inheritance,
 unknown Machines create no connections, and reaffirming explicit intent preserves
 its timestamp. Fixtures, counterexamples and limits are archived at
-`cf67067b0d:.lf/wave/product/MEMORY.md`, this heading; no running-Flow or native
+`cf67067b0d:.lf/wave/apps/MEMORY.md`, this heading; no running-Flow or native
 acceptance was established.
 
 Remote evidence: `d16fc62d8`, this heading. Nonces fence replies; per-peer deadlines imply no global inventory. Positive owners survive unavailable peers; conflicting
@@ -119,7 +119,7 @@ neither running Flows nor configured SSH/native acceptance; mixed exchange and a
 
 LOO-427 Rex pane conventions (Jack Heart, October 10; caller inference needs the
 original PTY, ambiguity never follows focus) are archived at
-`e38da0fff4:.lf/wave/product/MEMORY.md`, this heading; "Native host workspaces"
+`e38da0fff4:.lf/wave/apps/MEMORY.md`, this heading; "Native host workspaces"
 below supersedes their reuse model. LOO-397 is unstarted; LOO-452/453 follow-ups stand.
 
 Jack Heart (October 10) accepted Work-named repository/Wave/Task tabs; close hides.
@@ -143,7 +143,7 @@ local, outside planning merge. Lost replies retry the same owner; later delegati
 cannot replace it. Historical shared Tasks with no coordinator still refuse.
 LOO-414 keeps unavailable-coordinator recovery and detached launch retries.
 Admission/integration checks and interrupted attempts:
-`cf67067b0d:.lf/wave/product/MEMORY.md`, this heading. Isolated SSH/provider
+`cf67067b0d:.lf/wave/apps/MEMORY.md`, this heading. Isolated SSH/provider
 simulation establishes neither live migration nor native acceptance.
 
 Jack Heart accepted LOO-427 shipping on October 10 (`16e9c950b9`) without
@@ -159,7 +159,7 @@ selects membership; `--no-wave` equals omission. Repository identity is required
 Project membership derives the Wave. No synthetic inbox or query-owned workspace.
 
 AGENTS.md owns current graph selection. Jack Heart's superseded Workflow defaults
-and commands remain at `781e5dc5b4:.lf/wave/product/MEMORY.md`, this heading.
+and commands remain at `781e5dc5b4:.lf/wave/apps/MEMORY.md`, this heading.
 
 Jack renamed membership to `task move --wave/--no-wave`. Moving active work
 keeps execution and conversation identity; capture/dispatch ownership remains
@@ -167,7 +167,7 @@ historical. Current membership never rewrites attribution or transfers execution
 
 Branch tests covered nullable transport, Linear recovery, Workflow defaults, live
 Flow detach/reattach and CLI-stream workspace/file-draft retention:
-`996f16fabb5344d6545bf75d94393117694cd489:.lf/wave/product/MEMORY.md`, this heading.
+`996f16fabb5344d6545bf75d94393117694cd489:.lf/wave/apps/MEMORY.md`, this heading.
 Those tests prove neither unsent provider input nor mounted between-Wave continuity.
 Broader native acceptance remains with LOO-489/416; no external-progress credit follows.
 
@@ -180,7 +180,7 @@ separate. Superseded follow-through mechanics and earlier decisions:
 
 AGENTS.md owns the current delivery model. Earlier lifecycle and historical
 filing recovery details remain at
-`328593dcb2c45d243a971bbda87c4bbf80f0f96f:.lf/wave/product/MEMORY.md`, this heading.
+`328593dcb2c45d243a971bbda87c4bbf80f0f96f:.lf/wave/apps/MEMORY.md`, this heading.
 Reopening supersedes old completion intent; failed cleanup never reverses completion.
 
 Jack authorized shipping #1499 October 9; native acceptance was not established.
@@ -190,7 +190,7 @@ against an unseen reopening. LOO-385 overlap does not establish closure.
 ## History
 
 - Terminal-host adoption (2026-10-07) and LOO-380 Live Home findings:
-  `2a3b6d11d8:.lf/wave/product/MEMORY.md`, this heading; no cleanup authority.
+  `2a3b6d11d8:.lf/wave/apps/MEMORY.md`, this heading; no cleanup authority.
 
 ## Reactive workspace (2026-10-05)
 
@@ -232,13 +232,13 @@ and a miss ships with numbers. Later that day: no follow-up Tasks.
 AGENTS.md owns the current Graph/Task contract. Latest GraphProcessDetail grants
 no control authority; Task position, execution and TaskRunControl stay separate.
 Jack Heart's LOO-386 approval and superseded Workflow/Flow vocabulary remain at
-`fb382a7d45:.lf/wave/product/MEMORY.md`, **Workflow and Flow alignment**.
+`fb382a7d45:.lf/wave/apps/MEMORY.md`, **Workflow and Flow alignment**.
 That approval established no native/provider acceptance or chapter KR.
 
 ## Task conversation and Graphs (reconciled 2026-11-03)
 
 Jack Heart approved LOO-353's October 6 fixture Task view and landing, not
-configured-provider or populated-store acceptance. AGENTS.md owns graph semantics; retired Workflow controls and evidence remain at `9ab296eeff:.lf/wave/product/MEMORY.md`, **Task conversation and Workflows**.
+configured-provider or populated-store acceptance. AGENTS.md owns graph semantics; retired Workflow controls and evidence remain at `9ab296eeff:.lf/wave/apps/MEMORY.md`, **Task conversation and Workflows**.
 One ongoing Task conversation holds review; additional Sessions are deliberate.
 Association includes checkout and explicit binds, excluding repo/Wave conversations.
 Capture models before records, delete replaced mechanisms, and use UPSERT when
@@ -293,7 +293,7 @@ skills and Work APIs supersede the old wrapper and process-inspection recipe.
 Stopped execution is history, not permission to resume; progress observations
 grant no operating authority. Naming the Wave as next owner must not evade its own duty.
 Original decisions, continuation history and evidence limits:
-`28588f8910:.lf/wave/product/MEMORY.md`, this heading.
+`28588f8910:.lf/wave/apps/MEMORY.md`, this heading.
 The review established simulations and read-only model runs, not installed behavior.
 
 ## Capture and work-first entry (October 1–14)
@@ -332,7 +332,7 @@ folder/manual membership through RegistryQuery: one root (default `~/src`) or
 manual paths across directories, excluding linked worktrees. Opening never enrolls;
 legacy import is explicit. Multiple roots stay deferred. Shared readings serialize
 with mutations; failure/removal preserves Work and drafts. CLI/Swift proof is not
-native picker/menu acceptance. Earlier receipts: `0fe7f5da8a:.lf/wave/product/MEMORY.md`,
+native picker/menu acceptance. Earlier receipts: `0fe7f5da8a:.lf/wave/apps/MEMORY.md`,
 this heading.
 
 October 13: Jack Heart selected sidebar-only switching, primary Task conversation,
@@ -406,14 +406,14 @@ clear drafts. Explicit completion differs from turn completion.
 720/#1809 now supplies provider status across reconnects; its candidate Claude/Rex/
 Desktop demo passed, not installed or live Codex/OpenCode acceptance. Earlier
 Waiting mechanisms and deferred allocations remain at
-`a32c385044:.lf/wave/product/MEMORY.md`, **Session working set and Waiting**.
+`a32c385044:.lf/wave/apps/MEMORY.md`, **Session working set and Waiting**.
 
 ## Current Tasks and completion history (reconciled 2026-10-17)
 
 Jack Heart's October 17 Console approval replaces the sidebar's completion-range
 controls and selected-terminal-Task exception with explicit retained working order.
 The October 2–14 decisions, Growth counterexample, inline-edit semantics and proof
-limits remain at `ac973064c6:.lf/wave/product/MEMORY.md`, this heading. Historical
+limits remain at `ac973064c6:.lf/wave/apps/MEMORY.md`, this heading. Historical
 records survive; navigation/filtering never completes Work or evicts panes or drafts.
 
 Preserve provider cancellation separately from completion and its time. Reopening
@@ -434,7 +434,7 @@ Jack clarified “no, Task sessions stay”: Task conversations and authored hum
 reviews retain their feedback and completion contract. Historical Ask rows become
 ordinary conversations with no attention obligation, Flow settlement authority or
 completion; confirmed owning-attachment exits may retire unassigned non-primary
-conversations only. Coverage and proof limits: `83b3d64a93:.lf/wave/product/MEMORY.md`,
+conversations only. Coverage and proof limits: `83b3d64a93:.lf/wave/apps/MEMORY.md`,
 this heading.
 
 ## Task workspace and primary Sessions (updated 2026-10-01)
@@ -446,7 +446,7 @@ LOO-462 removes its Desktop navigation. Repo owns onboarding/last-resort help,
 Wave operation/design. Primary repo/Wave Ctrl-C replaces the conversation;
 TaskSession Ctrl-C remains undecided and cannot silently restart a Flow.
 Reads acquire nothing. The retired eager-primary/automatic-wake account is at
-`463c5803a2:.lf/wave/product/MEMORY.md`, this heading; `3dc89bc9a` removed the
+`463c5803a2:.lf/wave/apps/MEMORY.md`, this heading; `3dc89bc9a` removed the
 resident/listener and chat bridge, whose journal supplies no recovery authority.
 
 The Task workspace implements Rust-derived checkout association
@@ -491,7 +491,7 @@ survives publication of a new head; cancellation and concrete failures remain.
 Merge cannot invent Task completion intent. Paused-clock and CLI/Flow fixtures
 prove components; configured GitHub repair and installed upgrade remain unproved.
 Infrastructure owns that lifecycle, also used by standalone Tasks in LOO-505.
-Earlier finite-landing/watcher history: `070e5bb6a4:.lf/wave/product/MEMORY.md`,
+Earlier finite-landing/watcher history: `070e5bb6a4:.lf/wave/apps/MEMORY.md`,
 this heading. LOO-435 retains failed-step retry; whole-Flow retry and held exit 3
 remain distinct from waited delivery.
 
@@ -500,7 +500,7 @@ remain distinct from waited delivery.
 Debug investigates and fixes a cause; unbreak restores a workflow (the
 implementation's reading, not Jack's wording). Realign reconciles memory;
 pr-message owns PR authorship. The September library reduction and its
-consolidation history: `2a3b6d11d8:.lf/wave/product/MEMORY.md`, this heading.
+consolidation history: `2a3b6d11d8:.lf/wave/apps/MEMORY.md`, this heading.
 
 Jack requested single S1–S5 skills and identified their sequence as VSM. The
 `vsm-operate` design composes delivery, coordination, capacity, adaptation and
@@ -577,7 +577,7 @@ collapse proposals. Stable working Tasks precede direct Wave rows in one scrolli
 sidebar. One native titlebar holds breadcrumbs, tools and actions; Lato controls,
 mono excerpts, neutral selection and quiet Dark burgundy replace older serif/Ink
 on Paper navigation. Prior rejected compositions and limits remain at
-`ac973064c6:.lf/wave/product/MEMORY.md`, this heading.
+`ac973064c6:.lf/wave/apps/MEMORY.md`, this heading.
 
 Opening started, unpaused work appends once; attention/filter changes never
 reorder slots. Pause hides membership, keeping order, panes and drafts; completion
@@ -632,7 +632,7 @@ shells. Creation selects; arrangement groups existing panes. Shell identity igno
 Delayed restoration merges missing content, preserving newer tabs, selection,
 geometry and drafts; conflicts preserve live and saved edits. Pane ownership is
 Task.repository_id, independent of Project/Wave membership. Cold-shell and native
-continuity limits with LOO-416: `17cf6a71f9:.lf/wave/product/MEMORY.md`, this heading.
+continuity limits with LOO-416: `17cf6a71f9:.lf/wave/apps/MEMORY.md`, this heading.
 
 October 15, LOO-492: Jack Heart required even nested-corner clearance; text
 padding alone is insufficient. Lower workspace radii derive from pane radius
@@ -656,7 +656,7 @@ Undo (`536b0fd56:scratch/compress-pane-state.md`), not just visible controls.
 LOO-327's demo feedback, approval wording and original navigation design remain at
 `611ed031a031e6798652a15b5d250ba0f132a4e8:scratch/{file-browser-demo-approval,file-browser-demo-feedback,file-browser}.md`.
 Implementation account:
-`446c59eb0:.lf/wave/product/MEMORY.md`, this heading. Overall approval did not
+`446c59eb0:.lf/wave/apps/MEMORY.md`, this heading. Overall approval did not
 establish every scenario, merge or Task completion.
 
 - Task placement owns Files and the retained conversation. One document per
@@ -683,7 +683,7 @@ establish every scenario, merge or Task completion.
   within the 1 MB bound; previews never authorize Save. No arbitrary-writer
   exclusion, extended-attribute or power-loss guarantee follows from this design.
 - Historical file timings, failures and optimization limits:
-  `27613222eb:.lf/wave/product/MEMORY.md`, this heading. Measure first selection
+  `27613222eb:.lf/wave/apps/MEMORY.md`, this heading. Measure first selection
   without pre-reading; these AppKit endpoints prove no physical-click/compositor p95.
 - **Native primitives and overall approval have separate evidence.** TextKit
   proved useful selection, Find, Undo and retained-terminal behavior; pathological
@@ -727,7 +727,7 @@ ordinary list/status reads remain read-only. Wave detail holds its
 objective, Current KRs and complete Task plan, including unstarted Tasks.
 
 October 17's Console supersedes the older navigation typography and chrome;
-September's D composition remains at `ffdcf68935:.lf/wave/product/MEMORY.md`, this heading.
+September's D composition remains at `ffdcf68935:.lf/wave/apps/MEMORY.md`, this heading.
 Retain lowercase mono Flow skills and one Task title.
 Description holds current scope/blockers; collapsed Comments hold dated updates.
 Omit ELSEWHERE, Local work evidence and preview jargon.
@@ -780,7 +780,7 @@ caps, and keep missing ownership evidence explicit.
   planning publication; selection-time text can be stale by a transfer gap. Cancel
   asynchronous historical-reference reads on navigation so late results cannot
   replace the newer Task or repository selection.
-- Monitor-pane focus/PTY lessons (pane deleted): `580127761d:.lf/wave/product/MEMORY.md`.
+- Monitor-pane focus/PTY lessons (pane deleted): `580127761d:.lf/wave/apps/MEMORY.md`.
 - Retired completion/Approve/Iterate UI lessons remain at
   `6c44d9792:wave/product/MEMORY.md`. Action errors must preserve live terminals;
   delayed results retain their originating workspace, and external disappearance
@@ -803,7 +803,7 @@ caps, and keep missing ownership evidence explicit.
 
 Jack Heart retired numeric/soak acceptance October 7; October 13 renewed targeted
 input profiling only. LOO-378 remains paused. Earlier obligations and failures:
-`cc607dc3e1:.lf/wave/product/MEMORY.md`, this heading; no new authority or closure.
+`cc607dc3e1:.lf/wave/apps/MEMORY.md`, this heading; no new authority or closure.
 Synthetic PTYs, screenshots, AX focus and fixtures do not prove configured
 provider continuation, retained input or composed native interaction.
 
@@ -813,7 +813,7 @@ The accepted start covered 23 September–21 October. Gate 2 accepted planning,
 not publication. The later
 September 24 hierarchy decisions govern. Historical KR counts and review mechanics:
 `b1e3f623a:wave/product/MEMORY.md`; planning-review lessons:
-`4a84d93b59:.lf/wave/product/MEMORY.md`, this heading.
+`4a84d93b59:.lf/wave/apps/MEMORY.md`, this heading.
 
 - Product value is human-selected external progress in any three of Cube,
   Etude, Kata and Hootro. Sessions, planning churn and Loopflow self-hosting
@@ -830,7 +830,7 @@ September 24 hierarchy decisions govern. Historical KR counts and review mechani
 
 AGENTS.md owns Work identity and domain ownership. Retired Run, Ask, chat and
 review recipes remain at
-`328593dcb2c45d243a971bbda87c4bbf80f0f96f:.lf/wave/product/MEMORY.md`, this heading.
+`328593dcb2c45d243a971bbda87c4bbf80f0f96f:.lf/wave/apps/MEMORY.md`, this heading.
 Environment configures a process; it never decides what the process is. Neither
 an inherited endpoint nor a surviving terminal establishes execution or signal
 authority. Reads never provision; open execution is not the Wave's roadmap.
@@ -840,7 +840,7 @@ authority. Reads never provision; open execution is not the Wave's roadmap.
 - `lf` and store projections define the product API; Mac and iOS consume it,
   never a parallel lifecycle.
 - Terminal-only and agent-embedded operation need no chat surface. Retired Wave
-  Chat presentation guidance: `328593dcb:.lf/wave/product/MEMORY.md`, this heading.
+  Chat presentation guidance: `328593dcb:.lf/wave/apps/MEMORY.md`, this heading.
 - App surfaces navigate, present and Steer Work. A view, terminal, provider
   process, or listener is never the source of Work or review-playhead truth.
 - AgentSessionId names opaque provider history, not Work or process authority.
@@ -896,7 +896,7 @@ and subscriptions use the socket, with terminal bridges on separate connections.
 Remote Machine adapters still use the CLI; local socket trust is no remote
 admission contract. LOO-718 owns that work. Historical decisions, revision-2
 migration and native trial limits:
-`446c59eb0:.lf/wave/product/MEMORY.md`, this heading.
+`446c59eb0:.lf/wave/apps/MEMORY.md`, this heading.
 
 Creation recovery keeps only immutable submitted identity, original destination,
 exact versioned payload and submission time on the client. Server receipts own
@@ -1019,7 +1019,7 @@ Missing `lf ps` rows or a finished launcher do not prove idle execution.
 
 - LOO-416's October 16 local foundation retains repository registries across
   window close, not app death; composed native proof remains. Earlier window-owned
-  lifetime and global-surface failure: `463c5803a2:.lf/wave/product/MEMORY.md`,
+  lifetime and global-surface failure: `463c5803a2:.lf/wave/apps/MEMORY.md`,
   this heading. Never share an NSView between windows. LOO-672 evicts hidden
   Session views through the bounded warm set.
 - Session identity, provider process, local opening/error state, terminal view,

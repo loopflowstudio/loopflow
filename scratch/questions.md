@@ -116,3 +116,8 @@ Compress:
 
 30. If the provider exits during a receipt read, use the same process
     observation for its role and delivery timing.
+
+Republish:
+
+31. Keep the existing scratch review pages available to the next Graph step.
+    Delivery clears added scratch files.

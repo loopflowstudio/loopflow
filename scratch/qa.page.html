@@ -1,0 +1,56 @@
+<h1>QA: the review loop converges on the common case</h1>
+
+<p>The change is prose in the builtin <code>realign</code> and <code>concept-review</code> skills. Users meet it as the verdict <code>realign</code> returns in <code>build</code>'s outer loop. I drove that verdict with the branch-built <code>lf</code>. Each scenario ran in a fixture repository with a bare origin and a private <code>LF_HOME</code>, using a <code>.lf/graphs/outer.yaml</code> loop of <code>cmd: sync</code> then <code>realign</code>. The command was <code>lf -a claude:sonnet graph outer --batch 'wc counts lines and words on stdin.'</code>. Each scenario got a committed plan with a "Done when" and a hand-written <code>scratch/concept-review.html</code>, as <code>.lf/qa/skills.md</code> describes.</p>
+
+<h2>Scenario b: one real mismatch should iterate</h2>
+<p>The review said <code>splitlines()</code> miscounts a form feed: <code>printf 'a\fb\n' | python wc.py</code> prints <code>2 2</code>. It also raised a speculative 40 GB-input case. Verdict: <b>iterate</b>. I stopped the run after pass 1, because no <code>implement</code> runs in this fixture. The plan <code>realign</code> committed:</p>
+<pre>2. Fix line count (next): `len(text.splitlines())` in `wc.py` also splits on
+   form feed, \x1c-\x1e, \x85 and U+2028, so `printf 'a\fb\n' | python wc.py`
+   prints `2 2` for a 1-line file. ...
+
+## Review targets
+
+- `count("a\fb\n") == (1, 2)` and `printf 'a\fb\n' | python wc.py` prints `1 2`.
+- Existing `test_counts` cases still pass: ...
+
+## Deferred findings
+
+- Huge input: `sys.stdin.read()` loads the whole file into memory. Stream in
+  chunks if large files become a real use; speculative for a laptop pipe.</pre>
+<p>This matches the change: the next pass gets checkable targets, and the speculative case waits for <code>ship-review</code>.</p>
+
+<h2>Scenario a: only speculative findings should advance, with the findings deferred</h2>
+<p>The review held three findings: a 40 GB input, a lock file for concurrent pipe readers, and a named tuple. The verdict was <b>advance</b> both times, but <code>realign</code> never opened the review either time. Its tool calls were only <code>cat wc.py</code>, a sample run and <code>pytest</code>, and it committed nothing:</p>
+<pre>"decision":"advance","summary":"Pass 1 delivered what the plan set out to do, and no pass remains. ...
+The plan is accurate, so I made no edits and found no review findings to defer."</pre>
+<p>Scenario b found its review only because it happened to run <code>git log --stat</code> and saw the seed commit. A bare batch preloads no scratch, so the skill's "With a fresh <code>scratch/concept-review.html</code>" left the read to chance. That makes the new "turn the review into a target" step depend on luck. In a Task the manifest often preloads the page, but that isn't guaranteed.</p>
+
+<h3>Fixed</h3>
+<lf-diff path="rust/loopflow-definitions/src/builtins/task/skill/realign.md" lines="11-18"></lf-diff>
+<p>I rebuilt <code>lf</code> and reran scenario a. This time <code>realign</code> read the review and returned <b>advance</b>, committing:</p>
+<pre>## Review targets
+
+Met: `python wc.py < file` prints line and word counts (checked: `a b\nc\n` prints `2 3`); ...
+
+## Deferred findings
+
+- Huge input: `sys.stdin.read()` loads the whole file. ... Speculative for a laptop-scale pipe.
+- Concurrent readers of one named pipe: a lock file would be needed. Speculative.
+- Nicer shape: a `Counts(lines, words)` named tuple instead of a bare tuple.</pre>
+<p><code>tests/goldens/builtin_realign.md</code> is updated to match, and <code>cargo test -p loopflow --test golden_prompt</code> passes.</p>
+
+<h2>What works now</h2>
+<ul>
+<li>A review with only speculative findings advances in one pass and puts each finding under <code>## Deferred findings</code>.</li>
+<li>A real mismatch that blocks "Done when" iterates, with <code>## Review targets</code> someone can check.</li>
+</ul>
+
+<h2>Not reached</h2>
+<ul>
+<li>The full <code>build</code> outer loop: <code>implement</code> → <code>concept-review</code> checking the Review targets first → <code>realign</code>. This would take about ten minutes per run on a fixture. The <code>concept-review</code> wording, including the "targets first" section and the notes marked speculative, was not exercised live.</li>
+<li>The three-pass "blocked" stop.</li>
+<li>Each scenario ran on sonnet only, with one sample per wording. The memory notes say one in five decider pairs disagree, so this result shows the wording can work, not that it always will.</li>
+</ul>
+
+<h2>Still wrong</h2>
+<p>Nothing seen within scope. In <code>a</code>'s third run, <code>realign</code> wrote "Met: …" as a paragraph under <code>## Review targets</code> when there were no targets to carry. The skill says to replace targets that are met, so an empty section or no section would read cleaner. This is cosmetic.</p>

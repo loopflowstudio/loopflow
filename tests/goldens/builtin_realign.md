@@ -134,9 +134,10 @@ observed. Include upstream changes, related work and new decisions. Distinguish
 what happened from why you think it happened. Reuse existing results. Run a
 check only to settle an open question.
 
-With a fresh `scratch/concept-review.html`, work from its findings. Before
-implementation, the review itself is what was learned. Without a fresh review,
-look once for a simpler shape or a concept, type or path the design can drop.
+Open `scratch/concept-review.html` first. When it reviews the current code,
+work from its findings. Before implementation, the review itself is what was
+learned. Without a current review, look once for a simpler shape or a concept,
+type or path the design can drop.
 
 **Is the plan still right?** Recover the outcome and constraints from the
 conversation, review feedback, plan and code. Ask for the specific decision

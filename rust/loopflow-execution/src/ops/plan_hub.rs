@@ -252,12 +252,17 @@ where
     else {
         return Ok(());
     };
+    let configured = crate::observe::live(|| {
+        self::destination(store, super::plan_carriers::resolved_scope(repo)?)
+    })?;
+    if configured.is_none_or(|configured| configured.state != destination.state) {
+        if let Some(session) = session {
+            session.settled();
+        }
+        return Ok(());
+    }
     let held = current()?;
-    if pending
-        && (self::destination(store, super::plan_carriers::resolved_scope(repo)?)?
-            .is_none_or(|current| current.state != destination.state)
-            || !publication_due(held.as_ref())?)
-    {
+    if pending && !publication_due(held.as_ref())? {
         return Ok(());
     }
     if let Some(held) = &held {
@@ -642,32 +647,25 @@ mod tests {
         hub_store: &SqliteStore,
         store: &SqliteStore,
         repo: &str,
-        until: Instant,
+        why: Why,
         destination: &HubDestination,
     ) -> Result<()> {
-        exchange_with(
-            store,
-            repo,
-            destination,
-            Why::Read(until),
-            false,
-            |_, _, _| {
-                Ok(|operation| match operation {
-                    ServerOperation::PlanApply {
-                        repository,
-                        records,
-                    } => Ok(serde_json::to_value(apply_here(
-                        hub_store,
-                        &repository,
-                        &records,
-                    )?)?),
-                    ServerOperation::PlanChanges { repository, since } => Ok(serde_json::to_value(
-                        changes_here(hub_store, &repository, since)?,
-                    )?),
-                    other => panic!("unexpected hub op: {other:?}"),
-                })
-            },
-        )
+        exchange_with(store, repo, destination, why, false, |_, _, _| {
+            Ok(|operation| match operation {
+                ServerOperation::PlanApply {
+                    repository,
+                    records,
+                } => Ok(serde_json::to_value(apply_here(
+                    hub_store,
+                    &repository,
+                    &records,
+                )?)?),
+                ServerOperation::PlanChanges { repository, since } => Ok(serde_json::to_value(
+                    changes_here(hub_store, &repository, since)?,
+                )?),
+                other => panic!("unexpected hub op: {other:?}"),
+            })
+        })
     }
 
     fn exchange_failing(
@@ -712,7 +710,7 @@ mod tests {
                             &fixture.hub_store,
                             store,
                             repo,
-                            until,
+                            Why::Read(until),
                             &destination,
                         );
                         async move { res }
@@ -737,6 +735,95 @@ mod tests {
         // A second read skips the hub.
         assert!(!run(1_001).await.unwrap());
         assert_eq!(hub_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn replacing_the_hub_while_a_memory_save_waits_keeps_the_note_local() {
+        let (fixture, repository) = HubFixture::hub_only();
+        let store = &fixture.clone_store;
+        let repo = &fixture.clone_repo;
+        let hub = &fixture.hub_store;
+        let hub_repo = hub.repository_path(&repository).unwrap().unwrap();
+        let replacement = crate::store::opening::open_ephemeral(
+            &fixture._root.path().join("replacement/loopflow.db"),
+        )
+        .unwrap();
+        let replacement_machine = crate::store::machines::local_machine(&replacement).unwrap();
+        crate::store::machines::add_machine(
+            store,
+            &replacement_machine.id,
+            "replacement",
+            "replacement",
+        )
+        .unwrap();
+        let replacement_dir = fixture._root.path().join("replacement-repo");
+        std::fs::create_dir(&replacement_dir).unwrap();
+        git(&replacement_dir, &["init", "-q"]);
+        let replacement_repo = canonical_path(&replacement_dir);
+        let registration = replacement
+            .repository_registration(&replacement_repo)
+            .unwrap();
+        assert!(replacement
+            .register_repository(&replacement_repo, &registration, &repository, true)
+            .unwrap());
+
+        let save = |body: &str| {
+            store
+                .add_memory(
+                    repo,
+                    &MemoryOwner::Repository,
+                    MemoryText {
+                        title: None,
+                        body: body.into(),
+                    },
+                    "test",
+                )
+                .unwrap()
+        };
+        let current_hub = || destinations(repo, Some(store)).hub.unwrap().unwrap();
+        let first = save("Already shared");
+        exchange_in_memory(hub, store, repo, Why::Asked, &current_hub()).unwrap();
+        let before = fixture.carrier(Carrier::Hub).unwrap();
+        let lock = super::lock(store, "plan-hub", &repository, None, || Ok(false)).unwrap();
+        let second = save("Waiting to share");
+        std::thread::scope(|scope| {
+            let (resolved, queued) = std::sync::mpsc::sync_channel(0);
+            let waiting = scope.spawn(move || {
+                crate::observe::reading(|| {
+                    let destination = current_hub();
+                    resolved.send(()).unwrap();
+                    let why = Why::Save(Instant::now() + Duration::from_secs(5));
+                    exchange_in_memory(hub, store, repo, why, &destination)
+                })
+            });
+            queued.recv().unwrap();
+            let changed = set_hub(store, Some(&replacement_machine.id));
+            drop(lock);
+            changed.unwrap();
+            waiting.join().unwrap().unwrap();
+        });
+        let read = |store: &SqliteStore, repo: &str, id: &str| {
+            store
+                .show_memory(repo, id, &CurrentPlan::default())
+                .unwrap()
+                .notes
+        };
+        assert_eq!(fixture.carrier(Carrier::Hub).unwrap(), before);
+        assert!(read(hub, &hub_repo, first.as_str()).is_some());
+        assert!(read(hub, &hub_repo, second.as_str()).is_none());
+        assert_eq!(
+            read(store, repo, second.as_str()).unwrap().body,
+            "Waiting to share"
+        );
+
+        let destination = current_hub();
+        exchange_in_memory(&replacement, store, repo, Why::Asked, &destination).unwrap();
+        for note in [first, second] {
+            assert!(read(&replacement, &replacement_repo, note.as_str()).is_some());
+        }
+        assert!(destination
+            .state
+            .matches(&fixture.carrier(Carrier::Hub).unwrap()));
     }
 
     #[test]
@@ -1008,7 +1095,7 @@ mod tests {
         let share = destinations(repo, Some(store));
         let destination = share.hub.as_ref().unwrap().as_ref().unwrap();
         let until = || Instant::now() + Duration::from_secs(5);
-        exchange_in_memory(hub, store, repo, until(), destination).unwrap();
+        exchange_in_memory(hub, store, repo, Why::Read(until()), destination).unwrap();
 
         let note = |store: &SqliteStore, repo: &str, body: &str| {
             store

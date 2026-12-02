@@ -552,10 +552,13 @@ fn turn(
     else {
         return Ok(());
     };
-    if automatic_at.is_some()
-        && self::destination(Path::new(repo), super::plan_carriers::resolved_scope(repo)?)?
-            .is_none_or(|current| current.state != destination.state)
-    {
+    let current = crate::observe::live(|| {
+        self::destination(Path::new(repo), super::plan_carriers::resolved_scope(repo)?)
+    })?;
+    if current.is_none_or(|current| current.state != destination.state) {
+        if let Some(check) = session {
+            check.settled();
+        }
         return Ok(());
     }
     if let Some(check) = session {
@@ -2279,18 +2282,53 @@ done
     }
 
     #[test]
+    fn a_first_read_leaves_fetched_records_alone_after_origin_changes() {
+        let (_root, _origin, laptop, mini) = machines();
+        let replacement = TestRepo::new();
+        let task = laptop.standalone_task("From the old origin");
+        laptop.exchange();
+
+        let path = Path::new(&mini.repo);
+        crate::observe::reading(|| {
+            let destination =
+                super::destination(path, crate::ops::plan_carriers::scope(&mini.repo))
+                    .unwrap()
+                    .unwrap();
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let seen = super::fetch_seen(path, &destination, Some(until)).unwrap();
+            assert!(!seen.is_empty());
+            git(
+                path,
+                &[
+                    "remote",
+                    "set-url",
+                    "origin",
+                    replacement.bare_path().to_str().unwrap(),
+                ],
+            );
+            super::exchange_seen(&mini.store, &mini.repo, &destination, seen, until, None).unwrap();
+        });
+        assert!(mini.title(&task).is_none());
+        assert!(mini
+            .store
+            .plan_carrier(&mini.repo, Carrier::Git)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
     fn quiet_exchange_reuses_seen_refs_and_skips_repeated_cat_file() {
         let (_root, _origin, laptop, mini) = machines();
         let task = laptop.task("quiet poll");
         laptop.exchange();
         assert_eq!(laptop.unsent(), 0);
 
-        // First quiet exchange: URL lookup, fetch, ref listing and one-time tip verification.
+        // Resolve the URL before and after the lock, fetch, list refs and verify the tip.
         let before = crate::observe::thread_spawns();
         laptop.exchange();
         assert_eq!(
             crate::observe::thread_spawns() - before,
-            4,
+            5,
             "first quiet exchange also verifies the tip"
         );
 
@@ -2299,8 +2337,8 @@ done
         laptop.exchange();
         assert_eq!(
             crate::observe::thread_spawns() - before,
-            3,
-            "subsequent quiet exchange needs only the URL lookup, fetch and ref listing"
+            4,
+            "subsequent quiet exchange resolves the URL twice, fetches and lists refs"
         );
 
         // Verify the plan still round-trips to another clone.

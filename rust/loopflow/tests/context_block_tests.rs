@@ -514,6 +514,110 @@ fn memory_shares_with_the_fetch_endpoint_even_with_a_push_url_and_rewrite() {
 }
 
 #[test]
+fn removing_origin_while_a_memory_save_waits_keeps_the_note_local() {
+    use loopflow_execution::store::opening::open_read_only_validated;
+    use loopflow_storage::sqlite::plan_carriers::Carrier;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let origin = TestRepo::new();
+    let mirror = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let repo = origin.path().canonicalize().unwrap();
+    let repo_key = repo.to_str().unwrap();
+    let mirror_url = mirror.bare_path().to_str().unwrap();
+    git(&repo, &["remote", "add", "mirror", mirror_url]);
+    let first = memory_json(&repo, home.path(), &["add", "Already shared"]);
+    let original_refs = plan_refs(origin.bare_path());
+    assert_eq!(original_refs.lines().count(), 1);
+
+    let machine = home.path().join("machine");
+    let store = open_read_only_validated(&machine.join("loopflow.db")).unwrap();
+    let repository = store.repository_id(repo_key).unwrap().unwrap();
+    let carrier = || store.plan_carrier(repo_key, Carrier::Git).unwrap().unwrap();
+    let before = carrier();
+    let lock = fs::File::open(
+        machine
+            .join("locks/plan-git")
+            .join(format!("{repository}.lock")),
+    )
+    .unwrap();
+    fs2::FileExt::lock_exclusive(&lock).unwrap();
+
+    // Signal once Git has resolved the old URL, with the transport lock held.
+    let git_bin = home.path().join("git");
+    let resolved = home.path().join("origin-resolved");
+    fs::write(
+        &git_bin,
+        r#"#!/bin/sh
+if [ "$1 $2" = 'remote get-url' ]; then
+    url=$(/usr/bin/git "$@") || exit $?
+    touch "$PLAN_TEST_RESOLVED"
+    printf '%s\n' "$url"
+else
+    exec /usr/bin/git "$@"
+fi
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&git_bin, fs::Permissions::from_mode(0o755)).unwrap();
+    let save = lf_in(&repo, home.path())
+        .env("PATH", format!("{}:/usr/bin:/bin", home.path().display()))
+        .env("PLAN_TEST_RESOLVED", &resolved)
+        .args(["memory", "add", "Waiting to share", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(4);
+    while !resolved.is_file() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    git(&repo, &["remote", "remove", "origin"]);
+    drop(lock);
+    let output = save.wait_with_output().unwrap();
+    assert!(
+        resolved.is_file(),
+        "the save did not resolve origin: {output:?}"
+    );
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    let second: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(carrier(), before);
+    assert_eq!(plan_refs(origin.bare_path()), original_refs);
+    assert!(plan_refs(mirror.bare_path()).is_empty());
+    let id = second["id"].as_str().unwrap();
+    assert_eq!(
+        memory_json(&repo, home.path(), &["show", id])["body"],
+        "Waiting to share"
+    );
+
+    git(&repo, &["remote", "rename", "mirror", "origin"]);
+    let sync = lf_in(&repo, home.path())
+        .args(["memory", "sync"])
+        .output()
+        .unwrap();
+    assert!(sync.status.success(), "{sync:?}");
+    let follower_home = tempfile::tempdir().unwrap();
+    let follower = follower_home.path().join("clone");
+    git(
+        &repo,
+        &["clone", "-q", mirror_url, follower.to_str().unwrap()],
+    );
+    for saved in [first, second] {
+        let id = saved["id"].as_str().unwrap();
+        assert_eq!(
+            memory_json(&follower, follower_home.path(), &["show", id])["id"],
+            id
+        );
+    }
+}
+
+#[test]
 fn removing_origin_pauses_sharing_and_restoring_it_at_a_new_url_sends_retirements() {
     let original = TestRepo::new();
     let mirror = TestRepo::new();

@@ -1078,6 +1078,11 @@ pub fn reading<T>(read: impl FnOnce() -> T) -> T {
     }
 }
 
+/// Recheck external state before a side effect, outside the caller's reading.
+pub(crate) fn live<T>(read: impl FnOnce() -> T) -> T {
+    scope(None, read)
+}
+
 pub fn inherit<T>(read: impl FnOnce() -> T) -> impl FnOnce() -> T {
     let reading = READING.with(|reading| reading.borrow().clone());
     loopflow_storage::instrumentation::inherit(move || scope(reading, read))

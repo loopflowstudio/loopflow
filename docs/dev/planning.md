@@ -303,12 +303,17 @@ minutes to one hour. Saves and explicit
 sync can try immediately and record their outcome on the same row.
 Git uses `origin`'s effective fetch URL in both directions, regardless of
 push URLs and push-only rewrites. Its peer identity is a digest of that URL.
-A changed peer or scope resets the row under the transport lock.
-The lock spans the attempt through publication.
+Every locked turn checks the live destination and scope before reading or
+publishing. A turn that queued under different settings leaves its records
+and carrier row alone. The next exchange uses the configured destination and
+resets the row if the peer or scope changed. Once admitted, the turn keeps its
+destination and holds the lock through publication.
 Both carriers record `inbound_checked_at` and `inbound_error` after applying
 incoming records and accounting for what they could read and apply. A Session
 launch joins the incoming checks within its five-second budget, then selects
 Work from the local store while publication can continue.
+If a queued check finds a different destination, the Session proceeds and
+its context uses the current destination's saved status.
 The provider hook reports a pending, failed or partial incoming check.
 Memory and explicit sync report publication failures. Each carrier advances
 `sent_seq` as it takes the outgoing records.

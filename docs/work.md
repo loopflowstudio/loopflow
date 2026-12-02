@@ -860,6 +860,9 @@ Renaming the Wave keeps its memory attached.
   retries queued Git and hub changes after Memory closes, even after the last
   note retires or before the checkout has made its first send. Opening other
   screens leaves queued Git changes on their retry schedule.
+  If you remove or change `origin` or the hub while a send is waiting to start,
+  the notes stay local for the next exchange with the configured destination.
+  A transfer already underway finishes with the destination it started with.
   Check `lf memory list` for unsent records and carrier errors. An unsent count
   of zero means the carrier took all local changes for transport. A follower
   applies them on its own exchange. A new fetch URL for `origin` gets the

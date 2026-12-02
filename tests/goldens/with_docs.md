@@ -130,8 +130,6 @@ Wave: rust (context refreshed by provider hooks)
 
 Reference: scratch/design.md (32 UTF-8 bytes)
 
-Reference: .lf/wave/rust/MEMORY.md (87 UTF-8 bytes)
-
 Reference: .lf/wave/rust/README.md (39 UTF-8 bytes)
 
 <lf:skill:test>

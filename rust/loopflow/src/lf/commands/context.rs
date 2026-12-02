@@ -87,12 +87,7 @@ pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
         context: measure_context(&docs, budgets),
         memory: docs
             .into_iter()
-            .filter(|doc| {
-                matches!(
-                    doc.source,
-                    loopflow_execution::prompt::DocumentSource::WorkMemory(_)
-                )
-            })
+            .filter(|doc| doc.source == loopflow_execution::prompt::DocumentSource::WorkMemory)
             .map(|doc| MemoryContext {
                 id: doc.path,
                 text: doc.content,
@@ -272,7 +267,7 @@ pub fn explain_task_checkout(
 /// Chats and work launches report turn boundaries to the Machine server.
 /// Every launch reads its own news from the
 /// store, in this process: the Session's unread steers and what changed on its
-/// Tasks. The context block comes from checkout files.
+/// Tasks. The context block comes from checkout files and work memory.
 /// `harness` names the provider whose hook this is; it reads the callback and
 /// shapes the reply. A hook that names none sends Claude's shape.
 pub fn emit_block(
@@ -371,12 +366,25 @@ pub fn emit_block(
         return Ok(());
     }
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
-    let output = harness.hook_reply(event, &delivery, moment, &prefix)?;
+    let (output, block) = harness.hook_reply(event, &delivery, moment, &prefix)?;
     write_output(format!("{output}\n").as_bytes())?;
     // Printed first: a hook that dies between the two leaves a claim that
     // lapses, and a steer that arrives twice beats one that never arrives.
     if let (Some(adapter), Some((store, steers))) = (&adapter, &news.steers) {
         loopflow_execution::steer::delivered(store, &adapter.session, steers);
+    }
+    if let Some(block) = block {
+        use loopflow_execution::session_record::{record_hook_context, CAPTURE_KEY_ENV};
+        if let Some(key) = delivery
+            .capture_key
+            .or_else(|| std::env::var(CAPTURE_KEY_ENV).ok())
+        {
+            let mut gap = RecordingGap::marked(path.with_extension("hook-context-gap"));
+            match record_hook_context(&key, moment, input["session_id"].as_str(), &block) {
+                Ok(()) => gap.recovered(),
+                Err(error) => gap.note("hook context receipt", &error),
+            }
+        }
     }
     Ok(())
 }
@@ -697,6 +705,7 @@ mod tests {
             std::fs::write(&skill, format!("SESSION_{index}_SKILL")).unwrap();
             let context = ContextDelivery {
                 identity: None,
+                capture_key: None,
                 repository: None,
                 repo: repo.path().to_owned(),
                 home: home.path().to_owned(),
@@ -812,6 +821,7 @@ mod tests {
             .unwrap();
         let delivery = ContextDelivery {
             identity: None,
+            capture_key: None,
             repository: None,
             repo: home.path().to_owned(),
             home: home.path().to_owned(),
@@ -872,6 +882,7 @@ mod tests {
 
         let delivery = ContextDelivery {
             identity: None,
+            capture_key: None,
             repository: None,
             repo: home.path().to_owned(),
             home: home.path().to_owned(),

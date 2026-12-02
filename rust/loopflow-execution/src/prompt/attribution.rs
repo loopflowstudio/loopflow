@@ -102,11 +102,14 @@ pub fn attributed_context(
         push(goal, Kind::Goal, Scope::Wave, wave.clone(), None, "wave");
     }
     for document in &components.docs {
+        // The start hook reads and records its own memory. A matching string
+        // in the request cannot establish that the hook sent that entry.
+        if document.source == DocumentSource::WorkMemory {
+            continue;
+        }
         let kind = if document.source == DocumentSource::Scratch {
             Kind::Scratch
-        } else if document.source == DocumentSource::RepoMemory
-            || matches!(document.source, DocumentSource::WorkMemory(_))
-        {
+        } else if document.source == DocumentSource::RepoMemory {
             Kind::Memory
         } else if document.path.ends_with("AGENTS.md") || document.path.ends_with("CLAUDE.md") {
             Kind::RepoInstructions
@@ -121,18 +124,17 @@ pub fn attributed_context(
         push(
             &content,
             kind,
-            match document.source {
-                DocumentSource::Wave => Scope::Wave,
-                DocumentSource::WorkMemory(scope) => scope,
-                _ => Scope::Repo,
+            if document.source == DocumentSource::Wave {
+                Scope::Wave
+            } else {
+                Scope::Repo
             },
             document.path.clone(),
-            (!matches!(document.source, DocumentSource::WorkMemory(_)))
-                .then(|| document.path.clone()),
-            match document.source {
-                DocumentSource::Wave => "wave",
-                DocumentSource::WorkMemory(_) => "memory",
-                _ => "docs",
+            Some(document.path.clone()),
+            if document.source == DocumentSource::Wave {
+                "wave"
+            } else {
+                "docs"
             },
         );
     }
@@ -322,6 +324,11 @@ mod tests {
                     content: "Earlier $design".into(),
                     source: DocumentSource::Wave,
                 },
+                Document {
+                    path: "mem_fixture".into(),
+                    content: "Build it.".into(),
+                    source: DocumentSource::WorkMemory,
+                },
             ],
             message: Some("Build it.\n<lf:steers>Jack wrote $kickoff.</lf:steers>".into()),
             ..Default::default()
@@ -347,9 +354,9 @@ mod tests {
     fn attributed_context_keeps_nested_message_and_repeated_channel_sources() {
         let components = PromptComponents {
             docs: vec![Document {
-                path: "mem_fixture".to_string(),
+                path: "MEMORY.md".to_string(),
                 content: "MEMORY".to_string(),
-                source: DocumentSource::WorkMemory(ContextScope::Wave),
+                source: DocumentSource::RepoMemory,
             }],
             message: Some("outer MEMORY remainder".to_string()),
             message_context: Some((ContextAssetKind::Goal, ContextScope::Step)),

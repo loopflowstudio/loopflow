@@ -8,19 +8,22 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use loopflow_storage::sqlite::work_memories::MemoryEntry;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::error::CoreError;
 use crate::prompt::{
-    gather_documents, render_reference, write_prompt_log, Document, DocumentSource, GatherSpec,
+    gather_checkout_documents, gather_work_memory, render_memory, render_reference,
+    write_prompt_log, Document, DocumentSource,
 };
 
 pub const CONTEXT_DELIVERY_ENV: &str = "LF_CONTEXT_DELIVERY";
 
 const HOOK_CONTEXT_BYTES: usize = 10_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ContextMoment {
     Start,
     Compact,
@@ -41,6 +44,8 @@ pub enum ContextMoment {
 pub struct ContextDelivery {
     /// Captured before launch; managed start/compact boundaries refresh it.
     pub identity: Option<SessionIdentity>,
+    /// Launch capture for a native thread whose hooks run in a shared app-server.
+    pub capture_key: Option<String>,
     /// Durable identity and canonical main-checkout address captured at launch.
     pub repository: Option<(loopflow_model::durable::RepositoryId, PathBuf)>,
     pub repo: PathBuf,
@@ -113,6 +118,7 @@ impl ContextDelivery {
             .flatten();
         Ok(Self {
             identity: None,
+            capture_key: None,
             repository,
             repo: repo.clone(),
             wave: components.wave.clone(),
@@ -198,16 +204,12 @@ impl ContextDelivery {
         prefix: &str,
     ) -> Result<ContextBlock, CoreError> {
         let wave = self.wave.as_deref();
-        let mut documents = gather_documents(&GatherSpec {
-            repo_root: self.repo.clone(),
-            wave: self.wave.clone(),
-            task: self
-                .identity
-                .as_ref()
-                .and_then(|identity| identity.task.as_ref())
-                .map(|(id, _)| id.clone()),
-            ..Default::default()
-        })?;
+        let mut documents = gather_checkout_documents(&self.repo, wave)?;
+        let task = self
+            .identity
+            .as_ref()
+            .and_then(|identity| identity.task.as_ref());
+        let memory = gather_work_memory(&self.repo, task.map(|(id, _)| id.as_str()), wave);
         documents.retain(|doc| {
             let path = self.repo.join(&doc.path);
             let path = path.canonicalize().unwrap_or(path);
@@ -236,15 +238,7 @@ impl ContextDelivery {
             })
             .unwrap_or_default();
         let prefix = format!("{identity}{prefix}");
-        render_block(
-            &self.repo,
-            wave,
-            moment,
-            self.skill_file.as_deref(),
-            &self.references,
-            documents,
-            &prefix,
-        )
+        render_block(self, moment, documents, memory, &prefix)
     }
 
     /// Each provider process receives its own saved launch context separately
@@ -376,26 +370,37 @@ struct ContextFile {
 pub struct ContextBlock {
     pub text: String,
     pub manifest_path: PathBuf,
+    pub(crate) memory: Option<ContextMemory>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ContextMemory {
+    delivery: MemoryDelivery,
+    entries: Vec<MemoryEntry>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum MemoryDelivery {
+    Inline,
+    Referenced,
 }
 
 /// The plan a step builds from, where kickoff and design write it.
 const PLAN: &str = "scratch/plan.md";
 
-/// Work memory, then the plan, then scratch with the most
-/// recently edited first: the files work is touching now, not the smallest.
+/// The plan, then scratch with the most recently edited first.
 fn order_documents(
     documents: &mut [Document],
     modified: &dyn Fn(&Document) -> Option<std::time::SystemTime>,
 ) {
     let priority = |doc: &Document| {
-        if matches!(doc.source, DocumentSource::WorkMemory(_)) {
+        if doc.path == PLAN {
             0
-        } else if doc.path == PLAN {
-            1
         } else if doc.source == DocumentSource::Scratch {
-            2
+            1
         } else {
-            3
+            2
         }
     };
     documents.sort_by_cached_key(|doc| {
@@ -425,18 +430,14 @@ fn write_manifest(repo_root: &Path, manifest: &str) -> Result<PathBuf, CoreError
 }
 
 fn render_block(
-    repo_root: &Path,
-    wave: Option<&str>,
+    delivery: &ContextDelivery,
     moment: ContextMoment,
-    skill_file: Option<&Path>,
-    references: &[PathBuf],
     documents: Vec<Document>,
+    memory: Option<Vec<MemoryEntry>>,
     prefix: &str,
 ) -> Result<ContextBlock, CoreError> {
+    let repo_root = &delivery.repo;
     let mut files = Vec::new();
-    let (memories, documents): (Vec<_>, Vec<_>) = documents
-        .into_iter()
-        .partition(|doc| matches!(doc.source, DocumentSource::WorkMemory(_)));
     for doc in &documents {
         files.push(ContextFile {
             source: doc.path.clone(),
@@ -444,7 +445,7 @@ fn render_block(
             bytes: doc.content.len(),
         });
     }
-    for path in references {
+    for path in &delivery.references {
         let path = repo_root.join(path);
         files.push(ContextFile {
             source: path.display().to_string(),
@@ -459,7 +460,7 @@ fn render_block(
             path,
         });
     }
-    let skill = match (moment, skill_file) {
+    let skill = match (moment, &delivery.skill_file) {
         (ContextMoment::Compact, Some(path)) => {
             let path = repo_root.join(path);
             let text = fs::read_to_string(&path).map_err(|error| {
@@ -480,19 +481,12 @@ fn render_block(
     // The manifest also carries the memory bodies that can exceed the hook budget.
     let listing = serde_json::json!({
         "scratch": repo_root.join("scratch"),
-        "wave": wave.map(|wave| repo_root.join(".lf/wave").join(wave)),
+        "wave": delivery.wave.as_ref().map(|wave| repo_root.join(".lf/wave").join(wave)),
         "files": files,
     });
     let inline_listing = serde_json::to_string_pretty(&listing).expect("listing serializes");
     let mut manifest = listing;
-    if !memories.is_empty() {
-        manifest["memory"] = serde_json::json!(memories
-            .iter()
-            .map(|doc| serde_json::json!({
-                "id": doc.path, "text": doc.content,
-            }))
-            .collect::<Vec<_>>());
-    }
+    manifest["memory"] = serde_json::json!(&memory);
     let manifest = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
     let manifest_path = write_manifest(repo_root, &manifest)?;
     // A repository-relative pointer leaves room for context even with long roots.
@@ -522,6 +516,35 @@ fn render_block(
             );
         }
     }
+    let memory = memory.map(|entries| {
+        let body_bytes: usize = entries
+            .iter()
+            .map(|entry| entry.body.len() + entry.title.as_ref().map_or(0, String::len))
+            .sum();
+        let inline = body_bytes <= HOOK_CONTEXT_BYTES - text.len() && {
+            let rendered = entries
+                .iter()
+                .map(|entry| {
+                    let source = serde_json::to_string(&entry.id).expect("memory id serializes");
+                    format!(
+                        "\n<lf:file source={source}>\n{}\n</lf:file>\n",
+                        render_memory(entry)
+                    )
+                })
+                .collect::<String>();
+            append_whole(&mut text, &render_reference(&rendered))
+        };
+        let delivery = if inline {
+            MemoryDelivery::Inline
+        } else {
+            append_whole(
+                &mut text,
+                "Read work memory in the complete context listing.\n",
+            );
+            MemoryDelivery::Referenced
+        };
+        ContextMemory { delivery, entries }
+    });
     append_whole(
         &mut text,
         &format!(
@@ -529,19 +552,6 @@ fn render_block(
             render_reference(&inline_listing)
         ),
     );
-    let memory = memories
-        .iter()
-        .map(|doc| {
-            let source = serde_json::to_string(&doc.path).expect("memory id serializes");
-            format!("\n<lf:file source={source}>\n{}\n</lf:file>\n", doc.content)
-        })
-        .collect::<String>();
-    if !append_whole(&mut text, &render_reference(&memory)) {
-        append_whole(
-            &mut text,
-            "Read Work memory in the complete context listing.\n",
-        );
-    }
     let mut omitted = Vec::new();
     for doc in documents {
         let source = serde_json::to_string(&doc.path).expect("document path serializes");
@@ -560,6 +570,7 @@ fn render_block(
     Ok(ContextBlock {
         text,
         manifest_path,
+        memory,
     })
 }
 
@@ -613,6 +624,7 @@ mod tests {
     fn delivery(repo: &Path) -> ContextDelivery {
         ContextDelivery {
             identity: None,
+            capture_key: None,
             repository: None,
             repo: repo.canonicalize().unwrap(),
             wave: None,
@@ -824,17 +836,12 @@ mod tests {
     }
 
     #[test]
-    fn context_block_prioritizes_selected_memory_then_the_plan_then_recent_scratch() {
+    fn context_block_prioritizes_the_plan_then_recent_scratch() {
         let mut docs = vec![
             document("scratch/b.md", "four", DocumentSource::Scratch),
             document(".lf/wave/parent/NOTES.md", "p", DocumentSource::Wave),
             document("scratch/a.md", "one", DocumentSource::Scratch),
             document("scratch/plan.md", "the plan", DocumentSource::Scratch),
-            document(
-                "mem_selected",
-                "selected memory",
-                DocumentSource::WorkMemory(crate::trace::ContextScope::Wave),
-            ),
         ];
         // The longer, later-edited note outranks the shorter, older one.
         let edited = |doc: &Document| {
@@ -845,7 +852,6 @@ mod tests {
         assert_eq!(
             docs.iter().map(|doc| doc.path.as_str()).collect::<Vec<_>>(),
             [
-                "mem_selected",
                 "scratch/plan.md",
                 "scratch/b.md",
                 "scratch/a.md",
@@ -951,11 +957,8 @@ mod tests {
         let repo = tempdir().unwrap();
         let source = "$native ".repeat(1_000);
         let block = render_block(
-            repo.path(),
-            None,
+            &delivery(repo.path()),
             ContextMoment::Start,
-            None,
-            &[],
             vec![
                 document("scratch/dollars.md", &source, DocumentSource::Scratch),
                 document(
@@ -964,6 +967,7 @@ mod tests {
                     DocumentSource::Scratch,
                 ),
             ],
+            Some(Vec::new()),
             "",
         )
         .unwrap();

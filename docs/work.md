@@ -793,10 +793,10 @@ pass `--title ""` to clear it. Editing and promotion require active entries.
 Memory inherits up the chain:
 **Task → parent Tasks → Wave → parent Waves → repository**.
 `lf memory list` shows both local and inherited active entries, each labelled
-with its owning Work (`--local` shows only the selected node). Every agent
-launched on a Task, Wave, or repository receives active memory along that same
-chain. The context manifest carries the complete entries when active memory
-outgrows the launch hook's 10,000-byte limit
+with its owning Work (`--local` shows only the selected node). At startup and
+after compaction, agents receive active memory along the same chain. When the
+notes outgrow the hook's 10,000-byte limit, the hook points to the context
+manifest, which holds the full text and source for each entry
 ([Context budgets and assembly](config.md#context-budgets-and-assembly)).
 
 With a scope flag, search reads the same local and inherited entries as

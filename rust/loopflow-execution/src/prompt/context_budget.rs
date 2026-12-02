@@ -169,8 +169,10 @@ pub fn measure_context(docs: &[Document], budgets: ContextBudgets) -> ContextBud
     let memories: Vec<_> = docs
         .iter()
         .filter(|doc| {
-            doc.source == DocumentSource::RepoMemory
-                || matches!(doc.source, DocumentSource::WorkMemory(_))
+            matches!(
+                doc.source,
+                DocumentSource::RepoMemory | DocumentSource::WorkMemory
+            )
         })
         .collect();
     let usage = (!memories.is_empty())

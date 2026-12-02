@@ -453,7 +453,10 @@ fn nested_wave_reads_checkout_ancestor_markdown_in_order() {
             ".lf/wave/infrastructure/release/NOTES.md",
             "Release decisions",
         ),
-        (".lf/wave/infrastructure/release/notes.md", "Release notes"),
+        (
+            ".lf/wave/infrastructure/release/release-notes.md",
+            "Release notes",
+        ),
         (".lf/wave/infrastructure/auth/NOTES.md", "Sibling secrets"),
         (
             ".lf/wave/infrastructure/release/child/NOTES.md",
@@ -494,7 +497,7 @@ fn nested_wave_reads_checkout_ancestor_markdown_in_order() {
             ".lf/wave/infrastructure/NOTES.md",
             ".lf/wave/infrastructure/README.md",
             ".lf/wave/infrastructure/release/NOTES.md",
-            ".lf/wave/infrastructure/release/notes.md",
+            ".lf/wave/infrastructure/release/release-notes.md",
         ]
     );
     assert_eq!(

@@ -371,8 +371,8 @@ context:
     memory_tokens: 10000           # default: 16,000 tokens / 128 KiB (memory_bytes)
 ```
 
-Budgets are authoring targets (exceeding them flags `*` in
-`lf session usage --context` but never blocks a launch).
+`lf context` compares all active memory to the authoring targets for tokens
+and bytes. Launches proceed at any size.
 
 What enters a launch:
 - Providers load `AGENTS.md` natively.
@@ -381,10 +381,12 @@ What enters a launch:
   [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
   Waves → repository` in a refreshed block that survives compaction.
 - When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
-  The context manifest carries the complete entries for larger scopes.
-  `lf context` and
-  `lf session usage --context` still count all assembled memory against
-  `memory_tokens` and `memory_bytes`.
+  The context manifest lists the complete entries with their IDs, owners and
+  original sources. For a recorded launch, `hook-context-*.json` beside the
+  Session capture's `context.json` records the emitted block and whether its
+  memory was inline or referenced. The receipt keeps the entry text as read at
+  that boundary, even when it is edited later. Hook memory accounting in
+  `lf session usage --context` is pending.
 - `--docs` / `context.docs` enter as complete UTF-8 bodies. `-c` appends the clipboard.
   Documents selected with `lf -b --docs PATH steer SESSION TEXT` enter that turn.
 - `--diff files` lists changed paths in a reference file. `--diff patch`

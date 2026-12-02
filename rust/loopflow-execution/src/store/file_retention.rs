@@ -539,6 +539,7 @@ mod tests {
                     session: s.to_owned(),
                     task: None,
                 }),
+                capture_key: None,
                 repository: None,
                 repo: PathBuf::from("/tmp/repo"),
                 wave: None,

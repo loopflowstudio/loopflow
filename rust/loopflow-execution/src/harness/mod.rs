@@ -33,6 +33,7 @@ use loopflow_model::id::AgentSessionId;
 use tokio::sync::mpsc;
 
 use crate::agent::AgentConfig;
+use crate::context_block::ContextBlock;
 use crate::steer::{IdleEndpoints, IdleReach};
 use crate::transcript::{Gap, Located, RetentionState};
 
@@ -495,25 +496,28 @@ pub trait Launcher: Harness {
                 prompt: false,
             })
     }
-    /// The reply to the hook named `event` that puts `text` in front of the
-    /// model; Claude's shape by default.
+    /// The provider's reply and the block it carries, for the launch receipt.
     fn hook_reply(
         &self,
         event: &str,
         delivery: &crate::context_block::ContextDelivery,
         moment: crate::context_block::ContextMoment,
         steers: &str,
-    ) -> Result<serde_json::Value> {
+    ) -> Result<(serde_json::Value, Option<ContextBlock>)> {
         use crate::context_block::ContextMoment;
-        let text = match moment {
+        let block = match moment {
             ContextMoment::Start | ContextMoment::Compact => {
-                delivery.block_with_prefix(moment, steers)?.text
+                Some(delivery.block_with_prefix(moment, steers)?)
             }
-            _ => steers.into(),
+            _ => None,
         };
-        Ok(serde_json::json!({"hookSpecificOutput": {
-            "hookEventName": event, "additionalContext": text,
-        }}))
+        let text = block.as_ref().map_or(steers, |block| block.text.as_str());
+        Ok((
+            serde_json::json!({"hookSpecificOutput": {
+                "hookEventName": event, "additionalContext": text,
+            }}),
+            block,
+        ))
     }
     fn open(&self, launch: &Launch<'_>) -> Result<native_session::NativeClient>;
     fn driver(

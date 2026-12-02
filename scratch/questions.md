@@ -8,3 +8,4 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 4. **First exchange after naming a hub.** Taken: hub's copy stands; joining Machine sends only records the hub lacks. Alternative: joining Machine's copy on top.
 5. **No hub idempotency table.** Taken: retries rewrite the same values; a dropped reply plus a same-field edit in one retry window can put an older value on top (still converges). Alternative: per-sender `hub_applied_changes`.
 6. **Minimal Swift DTO decoder updates.** Only wire decoders and compile sites; Desktop UX stays in LOO-1206.
+7. **Project memory storage.** The stacked LOO-1145 migration restricted note ownership to repositories, Waves, and Tasks. LOO-1187 widens that constraint in its own additive `work_plan_carrier.sql`, preserving every row and leaving LOO-1145's migration untouched. Reuse the same file for the unsent set.

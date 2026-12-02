@@ -148,31 +148,23 @@ Automated headless acceptance test: `cargo test -p loopflow --test machine_comma
 
 ## Passes
 
-### Pass 1: `WorkId`, `WorkRef`, public `WorkAncestry`, and three-plane wire types + `docs/dev/wire.md`
-
-Lock the model and wire boundary before touching sync behavior.
-- Add `WorkRef::Repository(RepositoryId)` (keeping `Wave`, `Project`, `Task`) and a thin `WorkId` (`WorkRef::work_id()`, strict `TryFrom<WorkId>`) in `rust/loopflow-model/src/durable.rs`; delete `MemoryOwner`.
-- Move `WorkValue` with `ProjectStatus`, `Disposition`, and `CommentContent` into `loopflow-model` (import from the real module, no re-export) and add `rust/loopflow-model/src/plan.rs` defining `PLAN_PROTOCOL_VERSION`, `PlanApplyRequest`, `PlanApplyResponse`, `PlanChangesRequest`, `PlanChangesResponse`, `PlanRecord`, `PlanRecordKind`, and `NotTakenRecord` (strict DTO serde, no defaults, `JsonSchema`).
-- Make `WorkAncestry` public in `rust/loopflow-storage/src/work/ancestry.rs` operating on `WorkRef` (Task -> parent Task -> Project -> Wave -> parent Wave -> Repository, retired Wave resolution, repository locator resolution) and add `SqliteStore::resolve_work` / `SqliteStore::work_ancestors`.
-- Migrate `work_memories.rs`, `planning_write.rs`, `ops/memory.rs`, `commands/memory.rs`, `prompt/mod.rs`, `server/schema.rs`, `memory_reading.json`, `server_schema.json`, and Swift's `WorkMemory.swift` / `WorkStatus.swift` / `WorkModel.swift` / `ServerProtocolTests.swift` from `MemoryOwner` to `WorkRef` (and `MemoryReading.selected: Option<WorkRef>`).
-- Write `docs/dev/wire.md` documenting all three planes (plan records, run receipts as a definition only, live execution) plus the claims exception, and link it from `docs/dev/reference.md`.
-- **Proves:** `WorkRef` replaces `MemoryOwner` end-to-end with zero storage types in `loopflow-model::plan`, and Rust + Swift DTO/protocol tests pass.
+### Pass 1 complete (`2e9e6cc30f`): Work identity, memory ancestry, and three-plane wire types.
 
 ### Pass 2: Hub-ordered plan storage, `PlanCarrierClient`, and versioned `plan.apply` / `plan.changes`
 
 Replace peer-to-peer LWW timestamp merging with hub-ordered writes over the single carrier interface.
-- Create one additive migration (`scripts/new_migration.py`) adding `plan_unsent` and marking `plan_stamps` and `plan_refs` `-- leaving: ... LOO-1187`; update `repositories.rs`, `revisions.rs`, `query_plans.rs`, and regenerate `SCHEMA.md`.
+- Extend the existing Task migration `work_plan_carrier.sql` with `plan_unsent`. Remove Git carrier reads and writes before marking `plan_stamps` and `plan_refs` leaving. Update `repositories.rs`, `revisions.rs`, `query_plans.rs`, and regenerate `SCHEMA.md`.
 - Update `planning_write.rs` and `sqlite/plan_carriers.rs`: local saves add changed fields to `plan_unsent` (removing `plan_stamps` reads/writes); hub apply writes each sent field and orders it into hub `plan_changes` (no-op writes bump nothing); spoke import writes hub `PlanRecord`s except fields still in `plan_unsent`; a field clears from `plan_unsent` when the hub answers only if the row still holds the sent value. First exchange after naming a hub reads first and sends only records the hub lacks. Remove `StampedRecord` / `StampedValue`.
+- Delete `rust/loopflow-execution/src/ops/plan_git.rs`, `Carrier::Git`, `maintenance.rs` Git plan polling, and `GitCarrier` across Rust (`tracker.rs`), fixtures (`memory_reading.json`, `subscribe_frames.json`, `server_schema.json`), and Swift (`RepositoryPlan.swift`, `RepositoryPlanView.swift`, `WorkMemoryView.swift`, `DTOFixtureTests.swift`, `ServerProtocolTests.swift`).
 - Define `PlanCarrierClient` (`apply`, `changes`) in `loopflow-execution/src/ops/plan_hub.rs` with `SshPlanCarrier` as its first implementation; enforce exact `PLAN_PROTOCOL_VERSION` matching on both hub and client with errors naming which side to upgrade.
-- Wire `ServerOperation::PlanApply` and `ServerOperation::PlanChanges` to `loopflow_model::plan` types, bump server `REVISION` (11 -> 12) in Rust and Swift (`ServerProtocol.swift`), and update schema fixtures.
+- Wire `ServerOperation::PlanApply` and `ServerOperation::PlanChanges` to `loopflow_model::plan` types, bump server `REVISION` (11 -> 12) in Rust and Swift (`ServerProtocol.swift`), and update schema fixtures. A repository-scoped memory note stores its local repo association and projects the selected ID as its owner. Validate the incoming owner against the request’s repository and its locators before comparing fields, including when other memory owners can arrive before their Work.
 - **Proves:** Storage and execution tests verify hub-ordered convergence under skewed wall clocks, disjoint-field survival, a retried page converging, the first exchange keeping the hub's copy, Wave name collision (`not_taken`), and protocol version mismatch errors in both directions.
 
-### Pass 3: Server-only sync worker and deletion of Git plan refs
+### Pass 3: Server-only sync worker
 
-Move all hub communication into the Machine server and remove the Git-ref carrier.
+Move the hub communication into the Machine server.
 - Add `rust/loopflow/src/server/plan_sync.rs`: single server background worker started in `server::service::run()`, watching `StoreChanges` for local `planning` writes, pulling periodically (15 s) with per-hub and per-repo exponential backoff (2 s -> 60 s), and serving `ServerOperation::PlanSync { directory }` on demand.
-- Route explicit sync (`lf task sync`, `session_move` / `--machine`) through the local server's `plan.sync`; delete `lf memory sync`; have `lf machine hub` wake the local server best-effort. Remove all direct hub/carrier network calls from CLI writes/reads, hooks (`check_directory`), and Graph processes (`watch_owned_work`).
-- Delete `rust/loopflow-execution/src/ops/plan_git.rs`, `Carrier::Git`, `maintenance.rs` Git plan polling, `before_first_read`, and `GitCarrier` across Rust (`tracker.rs`), fixtures (`memory_reading.json`, `subscribe_frames.json`, `server_schema.json`), and Swift (`RepositoryPlan.swift`, `RepositoryPlanView.swift`, `WorkMemoryView.swift`, `DTOFixtureTests.swift`, `ServerProtocolTests.swift`).
+- Route explicit sync (`lf task sync`, `session_move` / `--machine`) through the local server's `plan.sync`; delete `lf memory sync`; have `lf machine hub` wake the local server best-effort. Remove `before_first_read` and all direct hub/carrier network calls from CLI writes/reads, hooks (`check_directory`), and Graph processes (`watch_owned_work`).
 - **Proves:** Local writes, reads, and launches never contact the hub; stopping the hub causes zero local failures or delays; unsent records drain automatically when the hub returns; no `refs/loopflow/plan/*` refs are written or fetched.
 
 ### Pass 4: End-to-end acceptance, docs reconciliation, and security review

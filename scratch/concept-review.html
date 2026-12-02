@@ -848,67 +848,110 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <body>
 <main class="lf-page">
 <h1>LOO-1145 · Work memory</h1>
-<p>Does a lesson stay with the Work it was written for? This review follows a note from a Task checkout to another Machine, through a Wave rename, removal, and replacement. At <code>947568302a</code>, the plan, draft usage docs, and a SQLite reproduction are committed. The memory command, migration, and sync changes are still proposed.</p>
+<p>Does a lesson stay with the Work it was written for? This review follows a note from a Task checkout through another Machine, a Wave rename or removal, and reuse of the Wave’s name. At <code>70d1c514ea</code> the plan, draft usage docs, and removal replay are committed. Shared registration, the SQLite migration, and <code>lf memory</code> are proposed.</p>
 
 <h2>Do the concepts line up?</h2>
 <table>
   <thead><tr><th scope="col">What people work with</th><th scope="col">What represents it in the plan</th><th scope="col">Match</th></tr></thead>
   <tbody>
-    <tr><td>A lesson with a source</td><td>One stamped entry with a stable ID, optional title, and Markdown body</td><td><strong>Yes.</strong> You can edit, promote, or retire the lesson independently. Title and body form one revision.</td></tr>
-    <tr><td>The same Wave on two Machines</td><td>A local Wave row, an incoming identity, and a permanent binding inferred from a live address</td><td><strong>No.</strong> A name under a parent identifies the Wave at that address today. It cannot establish which Wave a peer meant.</td></tr>
-    <tr><td>The same Task before and after a tracker link</td><td>A Task ID and an issue-based lookup for incoming identities</td><td><strong>No.</strong> Issue adoption can connect an existing Task to an issue already represented on another Machine. The plan says how to look up the issue, but leaves convergence of pre-link attachments unspecified.</td></tr>
-    <tr><td>What this Work remembers</td><td>One resolved ancestor chain and shared reading for CLI, context, and Desktop</td><td><strong>Yes.</strong> The reading can name the source Work and explain inheritance. A command, prompt, or badge cannot decide scope on its own.</td></tr>
-    <tr><td>Save here, pick it up elsewhere</td><td>SQLite commit plus delivery over the existing Git and hub carriers</td><td><strong>Yes.</strong> Local save, waiting for delivery, and delivered but waiting for Work to resolve are distinct outcomes.</td></tr>
-    <tr><td>Promote, retire, or remove</td><td>Entry owner and retirement stamps, plus a Wave retirement destination</td><td><strong>Yes.</strong> Promotion moves the same note. Retirement removes it from active readings. Removing a Wave carries its active memory forward, including late entries, once the Wave's identity is settled.</td></tr>
-    <tr><td>Switch from a Markdown source once</td><td>Imported entries, deterministic section IDs derived partly from a path, and a completion record</td><td><strong>No.</strong> A Wave rename changes the path. The plan leaves open how a peer sees cutover and how two checkouts recognize the same source after a move.</td></tr>
+    <tr><th scope="row">A lesson with a source</th><td>One stamped entry with a stable ID, a Work owner, and a Markdown revision</td><td><strong>Yes.</strong> Edit title and body together, move the same entry when promoting it, and retire it independently of text edits.</td></tr>
+    <tr><th scope="row">A Wave on two Machines</th><td>One carried Wave registration per lifetime, with a proposed match for older independent registrations</td><td><strong>No.</strong> The planned receipt still lets an unconfirmed older registration become the live Wave as soon as its name is vacant.</td></tr>
+    <tr><th scope="row">A Task that later gets linked</th><td>A local Task ID and a proposed lookup by tracker issue</td><td><strong>No.</strong> Locating the issue after adoption leaves an earlier note’s sender-local ID unresolved on the receiver.</td></tr>
+    <tr><th scope="row">What Work remembers</th><td>A shared Work resolver, an ancestor chain, and a complete context index</td><td><strong>Yes.</strong> CLI, Desktop, and agents can read the same entries with their source and owning scope.</td></tr>
+    <tr><th scope="row">A note saved here and picked up elsewhere</th><td>A SQLite commit, Git or hub delivery, and resolution of the owner</td><td><strong>Yes.</strong> A saved note can be waiting for delivery. A delivered note can be waiting for the Work to resolve.</td></tr>
+    <tr><th scope="row">An entry outliving a removed Wave</th><td>A retirement destination carried on the Wave, resolved when reading an entry</td><td><strong>Yes.</strong> An active note arriving after removal follows the same destination as one already present. Its original owner and source are still available.</td></tr>
+    <tr><th scope="row">Switching from one Markdown source once</th><td>Deterministic section IDs and a carried import completion keyed by Work and role</td><td><strong>No.</strong> Two older registrations can import the same file into different rows before they are matched. A shared source key must survive the match as well as a rename.</td></tr>
   </tbody>
 </table>
 
-<h2>A Wave name can be reused. Its memory needs the Wave's identity.</h2>
-<p>Write a note on <code>flow</code>. The sibling checkout sees it immediately. On a second Machine, <code>lf memory list --wave flow</code> and a child Task's launch show the same note and source. When the remote is offline, the local save still works. If the note arrives ahead of its Wave, the receiver keeps it and reports what it is waiting for. Once that Wave arrives or its identity is confirmed, the note appears without rewriting it.</p>
+<h2>A vacant name can revive the wrong Wave</h2>
+<p>Save a note on <code>flow</code>. A sibling checkout sees it immediately. Next, sync on another Machine. A Wave with an established shared ID shows the same note and source, and a child Task inherits it. An older registration that still needs a decision appears as pending. You can save and read local notes while it waits, and the pending note appears once the original Wave is confirmed. If that Wave was renamed, the note follows the renamed Wave. If it was removed, the note goes to the surviving parent or repository. A new <code>flow</code> starts with its own memory.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h3>Today’s plan binds the first delivery to a name</h3>
-    <p>Machine B removes <code>flow</code> and creates a new <code>flow</code>. Machine A's first note arrives late. B has never seen A's Wave ID. Whether A wrote on the original or the replacement, the current rule binds A's ID to the live <code>flow</code>. A Project link cannot settle it either. The storage test below retires one Wave and links its Project to another.</p>
-    <div class="lf-codeblock" data-path="scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scratch/plan.md:52-57</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,236 @@</td></tr>
-<tr class="lf-add lf-code-row" data-line="52"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign">+</td><td>- **`work_identities`** (record table, Loopflow-owned, carried in every scope): `id` (portable `WaveId`/`TaskId`), `repo`, `kind` (`wave|task`), `name` and `parent` (portable ID) for Waves, `issue` (tracker issue ID) for Tasks, `retired_at`, `retired_into` (portable ID of the Work that inherits active memory; see Wave removal). Each Machine publishes an identity for every Wave and Task that has memory attached or is an ancestor of one.</td></tr>
-<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign">+</td><td>- **`work_bindings(repo, portable_id, kind, local_id, bound_at)`** (local only, never carried): own Work binds portable = local. A received identity binds once, then by ID forever:</td></tr>
-<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign">+</td><td>  - Wave: to the live local Wave at the same address (bound parent + `name`). Two portable IDs for one address (A and B each minted `flow`) both bind to the same local Wave; entries written under either resolve.</td></tr>
-<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>  - Task: to the local Task with the same tracker issue, else the same ID.</td></tr>
-<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td>  - A retired identity never binds to a live Wave, so a new Wave at a former address starts with its own memory; a rename updates the identity&#39;s `name` and the binding stands.</td></tr>
-<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>  - The tracker Project is not a key: it can be relinked after removal.</td></tr>
+    <h3>Current plan · A free name admits an incoming registration</h3>
+    <p>B removes its original <code>flow</code>. A is offline and still holds its independently registered ID for that Wave. A’s first registration and note reach B just before B adds a new <code>flow</code>. The add checks the carrier, then reuses the live row it finds. If the batch arrives just after the add, the same registration waits as a pending match.</p>
+    <div class="lf-codeblock" data-path="scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scratch/plan.md:197-206</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,257 @@</td></tr>
+<tr class="lf-add lf-code-row" data-line="197"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign">+</td><td>### Pass 1 — A lesson lands on the right Wave on another Machine</td></tr>
+<tr class="lf-add lf-code-row" data-line="198"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="199"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign">+</td><td>**Replan the registration receipt.** B independently registered and removed its original `flow` while A still held its own unconfirmed ID for that lifetime. With the proposed live-only collision rule, B accepts A&#39;s late live registration at the now-vacant address. `wave_lifecycle::add_local` checks the carriers before reusing an empty address, and `bootstrap::ensure_wave_inner` reuses the live ID it then finds. B&#39;s add therefore picks up A&#39;s old Wave and its late note, with no match prompt. A two-store SQLite replay of the planned receipt and the existing active-address lookup returned:</td></tr>
+<tr class="lf-add lf-code-row" data-line="200"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">200</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="201"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign">+</td><td>| Order on B | ID selected for `flow` | A&#39;s old note |</td></tr>
+<tr class="lf-add lf-code-row" data-line="202"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign">+</td><td>|---|---|---|</td></tr>
+<tr class="lf-add lf-code-row" data-line="203"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">203</td><td class="lf-sign">+</td><td>| Remove, reuse, receive | B&#39;s fresh ID | Pending |</td></tr>
+<tr class="lf-add lf-code-row" data-line="204"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">204</td><td class="lf-sign">+</td><td>| Remove, receive, reuse | A&#39;s old ID | Visible on B&#39;s `flow` |</td></tr>
+<tr class="lf-add lf-code-row" data-line="205"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="206"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign">+</td><td>The wire record and B&#39;s freed address also fit a genuinely new Wave created by A offline. They contain no ID relationship that distinguishes the two histories. Add the second arrival order to the two-store acceptance check and decide how a retired address handles an unconfirmed registration before building. See `scratch/questions.md` for the receipt choice. `superseded_by_wave_id` cannot store the proposed match between live Waves as it stands. The table CHECK requires its source to be retired, and an existing fixture uses it for relocation.</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/linear_events.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/linear_events.rs:839-854</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="839"><td class="lf-ln lf-ln-single">839</td><td>        store</td></tr>
-<tr class="lf-code-row" data-line="840"><td class="lf-ln lf-ln-single">840</td><td>            .retire_waves(std::slice::from_ref(&amp;old.wave_id), &quot;removed&quot;)</td></tr>
-<tr class="lf-code-row" data-line="841"><td class="lf-ln lf-ln-single">841</td><td>            .unwrap();</td></tr>
-<tr class="lf-code-row" data-line="842"><td class="lf-ln lf-ln-single">842</td><td>        assert!(store.project_by_tracker_id(&amp;project.id).unwrap().is_none());</td></tr>
-<tr class="lf-code-row" data-line="843"><td class="lf-ln lf-ln-single">843</td><td>        observe(arriving);</td></tr>
-<tr class="lf-code-row" data-line="844"><td class="lf-ln lf-ln-single">844</td><td>        assert!(store.task_by_issue(&amp;arriving.id).unwrap().is_none());</td></tr>
-<tr class="lf-code-row" data-line="845"><td class="lf-ln lf-ln-single">845</td><td>        assert!(!super::accept_linear_project_order_in(&amp;store, &quot;/repo&quot;, &amp;project.id, &amp;[]).unwrap());</td></tr>
-<tr class="lf-code-row" data-line="846"><td class="lf-ln lf-ln-single">846</td><td></td></tr>
-<tr class="lf-code-row" data-line="847"><td class="lf-ln lf-ln-single">847</td><td>        link(&amp;next.wave_id).unwrap();</td></tr>
-<tr class="lf-code-row" data-line="848"><td class="lf-ln lf-ln-single">848</td><td>        assert!(store</td></tr>
-<tr class="lf-code-row" data-line="849"><td class="lf-ln lf-ln-single">849</td><td>            .project(&amp;old.id)</td></tr>
-<tr class="lf-code-row" data-line="850"><td class="lf-ln lf-ln-single">850</td><td>            .unwrap()</td></tr>
-<tr class="lf-code-row" data-line="851"><td class="lf-ln lf-ln-single">851</td><td>            .unwrap()</td></tr>
-<tr class="lf-code-row" data-line="852"><td class="lf-ln lf-ln-single">852</td><td>            .tracker_id</td></tr>
-<tr class="lf-code-row" data-line="853"><td class="lf-ln lf-ln-single">853</td><td>            .is_none());</td></tr>
-<tr class="lf-code-row" data-line="854"><td class="lf-ln lf-ln-single">854</td><td>        assert_eq!(store.task(&amp;task).unwrap().unwrap().project_id, Some(old.id));</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/wave_lifecycle.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/wave_lifecycle.rs:71-104</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>/// Register and commit under the caller&#39;s main-checkout lifecycle lock.</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>pub(crate) async fn add_local(</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    store: &amp;Store,</td></tr>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    main: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    name: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>    objective: Option&lt;&amp;str&gt;,</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>) -&gt; OpsResult&lt;WaveAdded&gt; {</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>    let locator = crate::work::wave::discover(main, name).map_err(lifecycle_error)?;</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>    let mut existing = crate::work::wave::bootstrap::find_or_register(</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>        &amp;store.sqlite,</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>        &amp;main.to_string_lossy(),</td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>        &amp;locator,</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>    .map_err(lifecycle_error)?;</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>    if existing.is_none() {</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>        super::plan_carriers::look_first(store, main).await;</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>        existing = store.get_wave_at(&amp;locator).await.map_err(lifecycle_error)?;</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>    if let Some(wave) = existing</td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>        .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        .filter(|_| crate::work::wave::bootstrap::names_its_wave(main, locator.slug()))</td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>        return Ok(WaveAdded {</td></tr>
+<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>            id: wave.id().clone(),</td></tr>
+<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>            name: wave.slug().to_owned(),</td></tr>
+<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>            created: false,</td></tr>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>            main_checkout: main.to_path_buf(),</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>            files: AuthoredFiles::Unchanged,</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>            summary: Vec::new(),</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        });</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>    let created = existing.is_none();</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    let wave = crate::work::wave::ensure_wave_row(store, main, locator.slug())</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>        .await</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h3>Establish a shared Wave identity at registration</h3>
-    <p>Extend the existing Wave registration and lifecycle to carry Loopflow's Wave identity over the plan carrier, including on tracker-connected repositories. Reuse an authored ID when both Machines have it. A new store-only Wave gets a shared registration keyed by the ID minted when it is created. Renaming preserves that ID. Reusing a name creates another ID.</p>
-    <p>Existing local registrations can join a shared Wave when they have a common identity. When they lack one, show the candidate and let someone confirm the match once, including a match to retired history. Save locally while a match is pending. Keep existing local IDs and their history, and resolve them to the shared ID at the Work boundary. If two Machines create distinct Waves with the same name while offline, keep both IDs and surface the collision. Avoid a second hierarchy of memory-specific identity rows that can drift from Wave registration.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/work/wave/bootstrap.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/work/wave/bootstrap.rs:95-124</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+    <h3>Recommendation · Establish the Wave before giving it a name here</h3>
+    <p>The Wave registry receives records by ID. Apply incoming changes to a known lifetime by ID, including retirement. Carry the ID minted when someone explicitly creates a new Wave, or use an authored ID that both Machines can establish from the same definition. Older unconfirmed IDs wait for an identity decision even when their old address is empty. Keep them out of live-address lookup and keep their notes attached to the received IDs.</p>
+    <p>Local add can proceed while an old registration waits. When both registrations represent the same Work, confirm once against that Wave’s ID, even if it is retired or renamed. When the incoming Wave is distinct, give it a free name through the Wave registry. The address then helps find Work whose identity is already settled.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/work/wave/bootstrap.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/work/wave/bootstrap.rs:74-125</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        for (prefix, part, authored_id) in authored {</td></tr>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>            let retained = authored_id</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>                .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>                .and_then(|id| {</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>                    inputs</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>                        .waves</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>                        .iter()</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>                        .chain(additions.iter())</td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>                        .find(|wave| &amp;wave.id == id)</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>                })</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>                .cloned();</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>            if register_only</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>                &amp;&amp; retained.as_ref().is_some_and(|wave| {</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>                    wave.retired_at.is_some()</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>                        || wave.repo != repo</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>                        || wave.parent != parent</td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>                        || wave.name != part</td></tr>
+<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>                })</td></tr>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>            {</td></tr>
+<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>                return Ok(None);</td></tr>
+<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>            }</td></tr>
 <tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>            let live = retained.as_ref().filter(|wave| wave.retired_at.is_none());</td></tr>
 <tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>            let existing = inputs.waves.iter().chain(additions.iter()).find(|wave| {</td></tr>
 <tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>                wave.repo == repo</td></tr>
@@ -939,31 +982,113 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>                    parent: parent.clone(),</td></tr>
 <tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>                    retired_at: None,</td></tr>
 <tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>                });</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>                id</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/planning_write.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/planning_write.rs:24-32</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>pub(crate) const WORK_TABLES: [&amp;str; 4] = [&quot;waves&quot;, &quot;projects&quot;, &quot;tasks&quot;, &quot;task_comments&quot;];</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td></td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>// SQL ownership is private to the writer. Callers address fields by their</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>// typed variant and target, without another public object/kind model.</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>pub(crate) fn table(value: &amp;WorkValue) -&gt; &amp;&#39;static str {</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    match value {</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>        WorkValue::WaveName(_) | WorkValue::WaveParent(_) | WorkValue::WaveRetired(_) =&gt; &quot;waves&quot;,</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>        WorkValue::ProjectWave(_)</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>        | WorkValue::ProjectLinearId(_)</td></tr>
+    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/migrations/wave_removal.sql"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/migrations/wave_removal.sql:13-39</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    parent_wave_id TEXT REFERENCES &quot;waves&quot;(id) ON DELETE CASCADE,</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    promoted_at INTEGER,</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    retired_at INTEGER,</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    superseded_by_wave_id TEXT REFERENCES &quot;waves&quot;(id) ON DELETE RESTRICT,</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    retirement_reason TEXT,</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    work_state TEXT NOT NULL DEFAULT &#39;ready&#39;</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>        CHECK (work_state IN (&#39;ready&#39;, &#39;done&#39;, &#39;abandoned&#39;)),</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    work_terminal_at INTEGER,</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    current_project_id TEXT REFERENCES projects(id),</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    project_activation_lf_process_id TEXT REFERENCES processes(id),</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    CHECK (</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        retired_at IS NOT NULL</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>        OR (superseded_by_wave_id IS NULL AND retirement_reason IS NULL)</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    ),</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    CHECK (retirement_reason IS NULL OR length(trim(retirement_reason)) &gt; 0)</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>);</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>INSERT INTO waves_removal(id,name,repo,created_at,parent_wave_id,promoted_at,retired_at,superseded_by_wave_id,retirement_reason,work_state,work_terminal_at,current_project_id,project_activation_lf_process_id)</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>SELECT id,name,repo,created_at,parent_wave_id,promoted_at,retired_at,superseded_by_wave_id,retirement_reason,work_state,work_terminal_at,current_project_id,project_activation_lf_process_id FROM waves;</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>DROP TABLE waves;</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>ALTER TABLE waves_removal RENAME TO waves;</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>PRAGMA legacy_alter_table = OFF;</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>CREATE INDEX idx_waves_parent</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    ON waves(parent_wave_id) WHERE retired_at IS NULL;</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>CREATE INDEX idx_waves_superseded_by</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    ON waves(superseded_by_wave_id) WHERE superseded_by_wave_id IS NOT NULL;</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>CREATE UNIQUE INDEX idx_waves_active_locator</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    ON waves(repo,ifnull(parent_wave_id,&#39;&#39;),name) WHERE retired_at IS NULL;</td></tr>
 </tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>This checkout has an existing case. <code>lf wave list --json</code> shows a registered <code>flow</code>, <code>lf wave show flow</code> reports a linked Linear Project, and the committed config has no Wave ID. The checkout proves the missing shared registration input. The two-Machine collision is reproduced in SQLite.</p>
+<p>This checkout has a registered, Linear-linked <code>flow</code> whose authored config has no Wave ID. The history also contains <code>20c51cd563</code> renaming <code>intelligence</code> to <code>flow</code>, then <code>ee2aa5f5fd</code> and <code>935e505046</code> adding and removing a separately identified <code>product</code> after the former <code>product</code> moved to <code>apps</code>. These are supported operations on real Waves. The two-Machine orderings below are simulated. The tracker Project link cannot establish identity because it can be attached to a different Wave after retirement.</p>
 <div class="lf-codeblock" data-path=".lf/wave/flow/config.yaml"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.lf/wave/flow/config.yaml:1-2</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>linear:</td></tr>
 <tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td>  initiative: 1e3d8674-6fbf-4aa8-9bee-1da0fa70d1b7</td></tr>
 </tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/linear_events.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/linear_events.rs:839-854</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="839"><td class="lf-ln lf-ln-single">839</td><td>        store</td></tr>
+<tr class="lf-code-row" data-line="840"><td class="lf-ln lf-ln-single">840</td><td>            .retire_waves(std::slice::from_ref(&amp;old.wave_id), &quot;removed&quot;)</td></tr>
+<tr class="lf-code-row" data-line="841"><td class="lf-ln lf-ln-single">841</td><td>            .unwrap();</td></tr>
+<tr class="lf-code-row" data-line="842"><td class="lf-ln lf-ln-single">842</td><td>        assert!(store.project_by_tracker_id(&amp;project.id).unwrap().is_none());</td></tr>
+<tr class="lf-code-row" data-line="843"><td class="lf-ln lf-ln-single">843</td><td>        observe(arriving);</td></tr>
+<tr class="lf-code-row" data-line="844"><td class="lf-ln lf-ln-single">844</td><td>        assert!(store.task_by_issue(&amp;arriving.id).unwrap().is_none());</td></tr>
+<tr class="lf-code-row" data-line="845"><td class="lf-ln lf-ln-single">845</td><td>        assert!(!super::accept_linear_project_order_in(&amp;store, &quot;/repo&quot;, &amp;project.id, &amp;[]).unwrap());</td></tr>
+<tr class="lf-code-row" data-line="846"><td class="lf-ln lf-ln-single">846</td><td></td></tr>
+<tr class="lf-code-row" data-line="847"><td class="lf-ln lf-ln-single">847</td><td>        link(&amp;next.wave_id).unwrap();</td></tr>
+<tr class="lf-code-row" data-line="848"><td class="lf-ln lf-ln-single">848</td><td>        assert!(store</td></tr>
+<tr class="lf-code-row" data-line="849"><td class="lf-ln lf-ln-single">849</td><td>            .project(&amp;old.id)</td></tr>
+<tr class="lf-code-row" data-line="850"><td class="lf-ln lf-ln-single">850</td><td>            .unwrap()</td></tr>
+<tr class="lf-code-row" data-line="851"><td class="lf-ln lf-ln-single">851</td><td>            .unwrap()</td></tr>
+<tr class="lf-code-row" data-line="852"><td class="lf-ln lf-ln-single">852</td><td>            .tracker_id</td></tr>
+<tr class="lf-code-row" data-line="853"><td class="lf-ln lf-ln-single">853</td><td>            .is_none());</td></tr>
+<tr class="lf-code-row" data-line="854"><td class="lf-ln lf-ln-single">854</td><td>        assert_eq!(store.task(&amp;task).unwrap().unwrap().project_id, Some(old.id));</td></tr>
+</tbody></table></div></div>
 
-<p>Use a repository-relative root and one stable Work attachment in SQLite and the carrier. Names, tracker links, and whether Work is displayed as a Wave or a Task can change. The attachment survives those changes and the one-tree conversion in LOO-1000. For a Task already known on two Machines, use the provider-scoped issue ID to reconcile local Task identities at the Work boundary. Keep local attachments made before linking and prove they still resolve when the issue link arrives. The tracker import already reuses a Task ID when it has a matching row.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/linear_events.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/linear_events.rs:661-675</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<h3>What the SQLite replay showed</h3>
+<p>The replay used two in-memory stores with the production live-address index and modeled the lookup that add uses. Under the live-only rule, the old registration claimed <code>flow</code> when it arrived in the gap after either removal or rename. Checking retired rows closed the removal gap but left the rename gap: the still-live original was now named <code>focus</code>. The proposed rule for unconfirmed legacy records kept the old registration pending in both arrival orders.</p>
+<table>
+  <thead><tr><th scope="col">Interaction</th><th scope="col">Result with identity established before live placement</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">A new Wave reaches a fresh Machine</th><td>A registration with a distinct creation takes its free address. The note appears under that Wave when both records are present.</td></tr>
+    <tr><th scope="row">Remove, receive, reuse</th><td>The old note stays pending. Add creates a new <code>flow</code>. Confirm the old Wave and the same entry appears at its retirement destination. Receiving after reuse gives the same result.</td></tr>
+    <tr><th scope="row">Rename, receive, reuse</th><td>The old note stays pending while add creates a new <code>flow</code>. Confirm the original, now called <code>focus</code>, and that Wave receives the note. Receiving after reuse gives the same result.</td></tr>
+    <tr><th scope="row">Replay a known retirement</th><td>Receiving the old registration again leaves the Wave retired and the note at its destination.</td></tr>
+  </tbody>
+</table>
+<p>The probe exercised placement and reading. The first implementation pass still needs the two-clone test through the carrier and commands, with the note, registration, and confirmation delivered separately. Check fresh reception, both sides of the reuse gap, two distinct offline creations at the same address, and a child Task launch before and after confirmation.</p>
+
+<h2>Findings</h2>
+<ol>
+  <li>
+    <h3>This work · Settle shared Wave registration before publishing Wave memory</h3>
+    <p>Put receipt, address lookup, and reconciliation in the Wave registry. An unresolved registration must be storable without occupying the live locator or creating a tracker Project. Reuse the carrier for that Wave record and its resolution. Committing a note locally stays independent of both. A match should converge to one Wave for selection, Project linkage, and inheritance. Two opposite confirmations must resolve the same way, and competing targets must stay visible until resolved. Following a directed <code>same_as</code> pointer with a cycle check alone can leave peers with different effective owners. The existing <code>superseded_by_wave_id</code> describes relocation from a retired row and its CHECK rules out a live source.</p>
+    <p>The first pass should prove this with add, list, and inherited context before expanding to the full command set. Publishing sender-local owners first would require reconciliation after peers have stored the keys. Matching by address or Project loses the lifetime distinction. Keeping every independent Wave separate avoids matching work at the cost of a shared history for existing Waves. The choice fixes the owner contract once entries ship.</p>
+    <p><strong>Separate outcome · LOO-1000.</strong> Move Waves to the nestable Task record and carry goals and inherited settings. Keep the attachment valid through that conversion. This pass needs the Wave identity and lifecycle that memory uses.</p>
+  </li>
+  <li>
+    <h3>This work · Resolve a Task note saved before tracker linkage</h3>
+    <p>A creates a Task offline and saves a note. After sync creates the issue, B imports it. The two stores can hold different local IDs for that issue, and tracker import keeps existing local IDs. The Work resolver needs a portable association between A’s Task and the provider-scoped issue so B can resolve the earlier note even if it arrives first. Let linkage change the resolution of the original attachment and preserve the entry ID, source, and any explicit promotion. Prove the two-store case with Asana-assigned issue IDs as well as the Linear creation-ID path.</p>
+    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/linear_events.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/linear_events.rs:610-629</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="610"><td class="lf-ln lf-ln-single">610</td><td>    // Admission and refresh share one accepted observation. Existing Tasks retain</td></tr>
+<tr class="lf-code-row" data-line="611"><td class="lf-ln lf-ln-single">611</td><td>    // their IDs, local order and pending disposition; new Tasks receive only Work.</td></tr>
+<tr class="lf-code-row" data-line="612"><td class="lf-ln lf-ln-single">612</td><td>    let mut query = tx.prepare(&amp;format!(</td></tr>
+<tr class="lf-code-row" data-line="613"><td class="lf-ln lf-ln-single">613</td><td>        &quot;WITH accepted AS ({ACCEPTED_WAVE_PROJECTS})</td></tr>
+<tr class="lf-code-row" data-line="614"><td class="lf-ln lf-ln-single">614</td><td>         SELECT target.id,i.observed_at,p.id,i.id,</td></tr>
+<tr class="lf-code-row" data-line="615"><td class="lf-ln lf-ln-single">615</td><td>             i.revision,i.identifier,</td></tr>
+<tr class="lf-code-row" data-line="616"><td class="lf-ln lf-ln-single">616</td><td>             i.name,i.description,</td></tr>
+<tr class="lf-code-row" data-line="617"><td class="lf-ln lf-ln-single">617</td><td>             i.rank,i.url,</td></tr>
+<tr class="lf-code-row" data-line="618"><td class="lf-ln lf-ln-single">618</td><td>             i.branch_name,i.team_id,</td></tr>
+<tr class="lf-code-row" data-line="619"><td class="lf-ln lf-ln-single">619</td><td>             i.assignee,i.due_date,</td></tr>
+<tr class="lf-code-row" data-line="620"><td class="lf-ln lf-ln-single">620</td><td>             i.state,i.completed,</td></tr>
+<tr class="lf-code-row" data-line="621"><td class="lf-ln lf-ln-single">621</td><td>             i.completed_at FROM tracker_items i</td></tr>
+<tr class="lf-code-row" data-line="622"><td class="lf-ln lf-ln-single">622</td><td>         LEFT JOIN projects p ON p.external_project_id=i.project_id</td></tr>
+<tr class="lf-code-row" data-line="623"><td class="lf-ln lf-ln-single">623</td><td>         LEFT JOIN tasks target ON target.external_issue_id=i.id</td></tr>
+<tr class="lf-code-row" data-line="624"><td class="lf-ln lf-ln-single">624</td><td>         WHERE i.repo=?1 AND i.tracker=?2 AND i.needs_refresh=0</td></tr>
+<tr class="lf-code-row" data-line="625"><td class="lf-ln lf-ln-single">625</td><td>         AND i.id IN (SELECT value FROM json_each(?3))</td></tr>
+<tr class="lf-code-row" data-line="626"><td class="lf-ln lf-ln-single">626</td><td>         AND (EXISTS(SELECT 1 FROM accepted a WHERE a.id=i.project_id AND a.wave_id=p.wave_id)</td></tr>
+<tr class="lf-code-row" data-line="627"><td class="lf-ln lf-ln-single">627</td><td>              OR (i.project_id_observed=1 AND i.claimed_project_id IS NULL))</td></tr>
+<tr class="lf-code-row" data-line="628"><td class="lf-ln lf-ln-single">628</td><td>         AND (target.id IS NULL OR target.repository_id=(SELECT id FROM repository_plans WHERE repo=?1 AND selected=1))</td></tr>
+<tr class="lf-code-row" data-line="629"><td class="lf-ln lf-ln-single">629</td><td>         AND NOT EXISTS(SELECT 1 FROM tracker_events c WHERE c.issue_id=i.id</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/linear_events.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/linear_events.rs:661-675</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="661"><td class="lf-ln lf-ln-single">661</td><td>    for (existing, observed_at, external, revision, mut edits, disposition) in observations {</td></tr>
 <tr class="lf-code-row" data-line="662"><td class="lf-ln lf-ln-single">662</td><td>        let id = existing.as_ref().map_or_else(</td></tr>
 <tr class="lf-code-row" data-line="663"><td class="lf-ln lf-ln-single">663</td><td>            || loopflow_model::durable::TaskId::from_issue(&amp;external),</td></tr>
@@ -980,29 +1105,10 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="674"><td class="lf-ln lf-ln-single">674</td><td>            record_adoptions(tx, &amp;id, &amp;resolved)?;</td></tr>
 <tr class="lf-code-row" data-line="675"><td class="lf-ln lf-ln-single">675</td><td>            edits.retain(|edit| !matches!(edit, Edit::TaskRank(_)));</td></tr>
 </tbody></table></div></div>
-
-<h3>Test the first slice through the commands</h3>
-<p>Start Pass 1 with two stores on a Linear-connected repo. Use minimal <code>lf memory add</code>, <code>list</code>, and a child Task's <code>lf context</code>. Exercise both an existing pair with independently registered IDs and a new Wave shared through registration. Test the retirement destination in this pass because it decides where the first late note goes. Move the rest of the memory commands, import, and Desktop to their planned passes.</p>
-<table>
-  <thead><tr><th scope="col">Case</th><th scope="col">What someone sees</th></tr></thead>
-  <tbody>
-    <tr><th scope="row">Normal save</th><td>One note in sibling worktrees, then the same ID and source on the other Machine and in its child Task's context. The save makes no changes to the checked-out branch or the tracker.</td></tr>
-    <tr><th scope="row">Offline or unknown Wave</th><td>The sender can read the saved note. The receiver can see a pending match without inheriting the note on a similarly named Wave.</td></tr>
-    <tr><th scope="row">Remove, reuse, recover</th><td>Deliver a first note for the original Wave after the name has been reused, then deliver a first note for the replacement. The first belongs to the surviving parent or repository. The second belongs to the replacement. Confirming or replaying the registration and renaming the replacement preserve both note IDs.</td></tr>
-  </tbody>
-</table>
-<p>A small SQLite probe used the repository's Wave table shape and live-address index. Address matching sent both notes to the replacement. With confirmed registrations, both stayed unresolved before confirmation. After confirmation the old note resolved to the repository and the new note to <code>flow</code>. Renaming <code>flow</code> changed only the new note's displayed owner. This exercises the lookup rule. Registration, carrier ordering, and CLI recovery still need the two-store test.</p>
-
-<h2>Findings</h2>
-<ol>
-  <li>
-    <h3>This work · Settle the Work attachment before publishing entries</h3>
-    <p>Draw shared registration forward as the first part of LOO-1145. The transport can carry Wave lifecycle independently of the tracker-owned Project and Task data. An address or Project can suggest a match, and neither distinguishes successive Waves once reused. Disallowing all matches after reuse would also strand valid notes. Shipping sender-local keys first would require reconciling keys already carried to peers. The attachment format is hard to undo once shipped.</p>
-    <p><strong>Separate outcome · LOO-1000.</strong> Convert Waves to the nestable Task-shaped record and carry goals and inherited settings. Its brief builds on LOO-1145. Pulling the entire conversion ahead of memory would reverse that dependency and bring the settings and file cutover into the first slice.</p>
   </li>
   <li>
-    <h3>This work · Save the retirement destination with the Wave</h3>
-    <p>Reuse the Wave removal transaction after open Tasks have been moved or deleted. Save the surviving destination there, and let each reading follow it by ID. If that parent is removed later, follow its recorded destination too. A bulk memory move would miss the first offline arrival. File cleanup can retry independently. Completed or withdrawn Tasks retain their own notes with their history.</p>
+    <h3>This work · Carry removal as part of the Wave lifecycle</h3>
+    <p>Record the surviving destination in the retirement transaction, once open Tasks have moved or been deleted. A reading follows that destination by ID, including when the parent is later removed. A bulk rewrite would miss offline entries. The removal preview uses the same reading, including unimported legacy notes. Completed Tasks retain their own notes.</p>
     <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/wave_lifecycle.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/wave_lifecycle.rs:477-505</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="477"><td class="lf-ln lf-ln-single">477</td><td>    // Tasks first: nothing retires until every open Task has its disposition.</td></tr>
 <tr class="lf-code-row" data-line="478"><td class="lf-ln lf-ln-single">478</td><td>    let total = receipt.moved.len() + receipt.deleted.len();</td></tr>
@@ -1036,30 +1142,15 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </tbody></table></div></div>
   </li>
   <li>
-    <h3>This work · Cut over once per Work and legacy source</h3>
-    <p>Keep the chosen preview and explicit import. Identify the source by its stable Work and role, record the exact imported Git blob, and carry the completion fact with its entries. A rename of <code>.lf/wave/&lt;name&gt;/MEMORY.md</code> should keep the section IDs. A fresh receiver should suppress fallback only once it has the complete import, including retirements. A different checkout version should surface for reconciliation without restoring retired text. An unresolved nested source such as <code>runtime/release</code> stays readable for manual resolution. When removing a Wave before cutover, use the same reading for the preview and carry-forward so legacy sections survive once. Today's file removal only folds memory when there is a parent Wave.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/wave_lifecycle.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/wave_lifecycle.rs:535-548</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="535"><td class="lf-ln lf-ln-single">535</td><td>/// Prepare removal on the private authored copy, folding into the parent first.</td></tr>
-<tr class="lf-code-row" data-line="536"><td class="lf-ln lf-ln-single">536</td><td>fn remove_authored(main: &amp;Path, slug: &amp;str, parent: Option&lt;&amp;str&gt;) -&gt; OpsResult&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="537"><td class="lf-ln lf-ln-single">537</td><td>    let directory = main.join(authored_path(slug));</td></tr>
-<tr class="lf-code-row" data-line="538"><td class="lf-ln lf-ln-single">538</td><td>    if let Some(parent) = parent {</td></tr>
-<tr class="lf-code-row" data-line="539"><td class="lf-ln lf-ln-single">539</td><td>        let parent_dir = main.join(authored_path(parent));</td></tr>
-<tr class="lf-code-row" data-line="540"><td class="lf-ln lf-ln-single">540</td><td>        fold_memory(&amp;directory, slug, &amp;parent_dir.join(&quot;MEMORY.md&quot;))?;</td></tr>
-<tr class="lf-code-row" data-line="541"><td class="lf-ln lf-ln-single">541</td><td>        fold_config(</td></tr>
-<tr class="lf-code-row" data-line="542"><td class="lf-ln lf-ln-single">542</td><td>            &amp;directory.join(&quot;config.yaml&quot;),</td></tr>
-<tr class="lf-code-row" data-line="543"><td class="lf-ln lf-ln-single">543</td><td>            &amp;parent_dir.join(&quot;config.yaml&quot;),</td></tr>
-<tr class="lf-code-row" data-line="544"><td class="lf-ln lf-ln-single">544</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="545"><td class="lf-ln lf-ln-single">545</td><td>        rewrite_references(main, slug, parent)?;</td></tr>
-<tr class="lf-code-row" data-line="546"><td class="lf-ln lf-ln-single">546</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="547"><td class="lf-ln lf-ln-single">547</td><td>    std::fs::remove_dir_all(&amp;directory)</td></tr>
-<tr class="lf-code-row" data-line="548"><td class="lf-ln lf-ln-single">548</td><td>        .map_err(|error| lifecycle_error(format!(&quot;{}: {error}&quot;, directory.display())))</td></tr>
-</tbody></table></div></div>
-    <p><strong>Separate outcome · Remove legacy reads.</strong> Drop the shared fallback after the compatible release, once all retained sources have been resolved or exported.</p>
+    <h3>This work · Import once per resolved Work and source</h3>
+    <p>Keep preview and explicit import. Derive section IDs from the resolved Work and source role after its shared identity is settled, and keep uncertain sources readable through the fallback. Otherwise two Machines can import under independent Wave IDs and expose both copies after matching. The repository source needs the same across-Machine identity rule and distinct repositories need distinct keys. Carry completion with the pinned blob and enough information to tell when all imported sections and retirements are present. A second checkout version can then surface for reconciliation without restoring retired text.</p>
+    <p><strong>Separate outcome · Remove the fallback.</strong> Drop the shared Markdown read path after the compatible release and cutover or export of retained sources.</p>
   </li>
   <li>
-    <h3>This work · Make delivery and incomplete readings observable</h3>
-    <p>Use one carrier eligibility rule for Git and hub, in both directions. It follows repository planning authority through tracker outages. Eligibility changes require reading unchanged peer tips again and rebuilding the outgoing tree. Unknown records must stay retryable across upgrades. A received note waiting for a Wave is already saved, so handle its resolution separately from an unacknowledged delivery. Show what is pending and where entries travel at the command and composer. Retirement stops future use while shared history can still hold earlier text.</p>
-    <details><summary>Existing Git tip handling</summary>
+    <h3>This work · Keep delivery, resolution, and inheritance observable</h3>
+    <p>Use the repository’s configured planning authority to select one Git and hub eligibility rule in both directions. Git readers skip unchanged tips, and writers build on the outgoing tree. A scope change therefore needs both a replay and a fresh eligible tree. Retry unknown records after upgrade. An accepted note waiting for Work resolves from local state when the Wave or Task is established, without requiring a Git replay. CLI and Desktop should show which Work is pending alongside the ordinary owner and source.</p>
+    <p>Use the same reading in context. Inline the active entries together when they fit. Otherwise link to the complete index through the existing overflow manifest. Record submitted bytes and index revisions in the launch receipt because a later lookup can return edited text. State where entries travel and that retirement ends future inclusion while earlier text may remain in Git history.</p>
+    <details><summary>Existing Git and context paths</summary>
       <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_git.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_git.rs:479-495</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="479"><td class="lf-ln lf-ln-single">479</td><td>    let taken = store.plan_ref_tips(repo)?;</td></tr>
 <tr class="lf-code-row" data-line="480"><td class="lf-ln lf-ln-single">480</td><td>    let names = crate::store::ownership::machine_names(store)?;</td></tr>
@@ -1079,7 +1170,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="494"><td class="lf-ln lf-ln-single">494</td><td>                store.record_plan_ref(repo, machine, tip)?;</td></tr>
 <tr class="lf-code-row" data-line="495"><td class="lf-ln lf-ln-single">495</td><td>            }</td></tr>
 </tbody></table></div></div>
-      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_git.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_git.rs:744-775</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/plan_git.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/plan_git.rs:738-775</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="738"><td class="lf-ln lf-ln-single">738</td><td>    repository: &amp;RepositoryId,</td></tr>
+<tr class="lf-code-row" data-line="739"><td class="lf-ln lf-ln-single">739</td><td>    sent_seq: i64,</td></tr>
+<tr class="lf-code-row" data-line="740"><td class="lf-ln lf-ln-single">740</td><td>    mine: Option&lt;&amp;str&gt;,</td></tr>
+<tr class="lf-code-row" data-line="741"><td class="lf-ln lf-ln-single">741</td><td>    until: Option&lt;Instant&gt;,</td></tr>
+<tr class="lf-code-row" data-line="742"><td class="lf-ln lf-ln-single">742</td><td>) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="743"><td class="lf-ln lf-ln-single">743</td><td>    let key = repo.to_string_lossy();</td></tr>
 <tr class="lf-code-row" data-line="744"><td class="lf-ln lf-ln-single">744</td><td>    let mut since = if mine.is_some() { sent_seq } else { 0 };</td></tr>
 <tr class="lf-code-row" data-line="745"><td class="lf-ln lf-ln-single">745</td><td>    let mut files = Vec::new();</td></tr>
 <tr class="lf-code-row" data-line="746"><td class="lf-ln lf-ln-single">746</td><td>    loop {</td></tr>
@@ -1113,12 +1210,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="774"><td class="lf-ln lf-ln-single">774</td><td>    file(&amp;mut stream, REPOSITORY, repository.as_str().as_bytes());</td></tr>
 <tr class="lf-code-row" data-line="775"><td class="lf-ln lf-ln-single">775</td><td>    stream.extend_from_slice(&amp;files);</td></tr>
 </tbody></table></div></div>
-    </details>
-  </li>
-  <li>
-    <h3>This work · Share the memory reading across surfaces</h3>
-    <p>Return each resolved note with its source and relationship to the selected Work from the shared reader. Under the hook limit, inline the active notes when they fit. Otherwise link to the complete index in the existing manifest and give the command to open any entry. Keep exact submitted bytes and index metadata in Run evidence. A later lookup can return an edited revision, so a launch receipt must distinguish the text delivered from the text available by reference.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/context_block.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/context_block.rs:474-495</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+      <div class="lf-codeblock" data-path="rust/loopflow-execution/src/context_block.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/context_block.rs:474-495</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="474"><td class="lf-ln lf-ln-single">474</td><td>    // Serialize the metadata once: the inline listing and overflow file describe</td></tr>
 <tr class="lf-code-row" data-line="475"><td class="lf-ln lf-ln-single">475</td><td>    // exactly the same sources, including the scratch/Wave roots and saved skill.</td></tr>
 <tr class="lf-code-row" data-line="476"><td class="lf-ln lf-ln-single">476</td><td>    let manifest = serde_json::to_string_pretty(&amp;serde_json::json!({</td></tr>
@@ -1142,26 +1234,20 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="494"><td class="lf-ln lf-ln-single">494</td><td>            &quot;Identity, steer notice and context pointer exceed the hook budget&quot;.into(),</td></tr>
 <tr class="lf-code-row" data-line="495"><td class="lf-ln lf-ln-single">495</td><td>        ));</td></tr>
 </tbody></table></div></div>
+    </details>
   </li>
 </ol>
 
-<h2>Open questions</h2>
-<div data-choice="q1" data-label="1. Matching existing Waves without a shared ID">
-  <h3>1. Two Machines already have a Wave called <code>flow</code>. When its history cannot establish a match, what should happen to shared notes?</h3>
-  <p><strong>A · Confirm once (recommended).</strong> Show which existing Wave could receive the notes and let you confirm, including a retired Wave. Until then you can read what you saved locally and see that a match is pending.</p>
-  <p><strong>B · Keep both Waves.</strong> Treat them as separate Work. You can still read each Wave's notes and promote the ones the rest of the repository needs. There is no shared view of the two Waves' histories.</p>
+<h2>Open question</h2>
+<div data-choice="q1" data-label="1. Reconciling Waves registered separately">
+  <h3>1. Another Machine sends notes from an older <code>flow</code>. You’ve since moved the original to <code>focus</code> and created a new <code>flow</code>. How should you recover the notes?</h3>
+  <p><strong>A · Confirm the original Wave once (recommended).</strong> Choose <code>focus</code>, or the removed original if you retired it. Past and future notes from the matching registration follow that Wave and its lifecycle. If the registrations were for different Waves, keep them separate.</p>
+  <p><strong>B · Always keep the registrations separate.</strong> Open the incoming Wave under a separate name and move the useful notes individually. There is no shared history for older Waves registered independently.</p>
   <button type="button" data-value="1a">1A · Confirm once</button>
-  <button type="button" data-value="1b">1B · Keep both</button>
-</div>
-<div data-choice="q2" data-label="2. Memory search from the repository">
-  <h3>2. From the main checkout, where should <code>lf memory search "rounding"</code> look?</h3>
-  <p><strong>A · The whole repository (recommended).</strong> Find a lesson when you remember the phrase but forgot which Wave or Task wrote it. A scope flag narrows the search.</p>
-  <p><strong>B · Repository memory only.</strong> Search the same entries <code>lf memory list</code> shows here. Select a Wave or Task by name to search what that Work remembers.</p>
-  <button type="button" data-value="2a">2A · Whole repository</button>
-  <button type="button" data-value="2b">2B · Repository memory only</button>
+  <button type="button" data-value="1b">1B · Keep separate</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1145"},"directory":"/Users/jack/src/loopflow.loo-1145-store-work-memory","base":"84790ee6d7fef40bc08938c4996f88dbb6089e6f","head":"947568302a","path":"scratch/concept-review.html","build_id":"41962ce9409d79cf","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1145"},"directory":"/Users/jack/src/loopflow.loo-1145-store-work-memory","base":"84790ee6d7fef40bc08938c4996f88dbb6089e6f","head":"70d1c514ea","path":"scratch/concept-review.html","build_id":"38f505aa688e3aa9","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

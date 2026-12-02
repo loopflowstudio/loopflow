@@ -1,102 +1,97 @@
 <h1>LOO-1145 · Work memory</h1>
-<p>Does a lesson stay with the Work it was written for? This review follows a note from a Task checkout to another Machine, through a Wave rename, removal, and replacement. At <code>947568302a</code>, the plan, draft usage docs, and a SQLite reproduction are committed. The memory command, migration, and sync changes are still proposed.</p>
+<p>Does a lesson stay with the Work it was written for? This review follows a note from a Task checkout through another Machine, a Wave rename or removal, and reuse of the Wave’s name. At <code>70d1c514ea</code> the plan, draft usage docs, and removal replay are committed. Shared registration, the SQLite migration, and <code>lf memory</code> are proposed.</p>
 
 <h2>Do the concepts line up?</h2>
 <table>
   <thead><tr><th scope="col">What people work with</th><th scope="col">What represents it in the plan</th><th scope="col">Match</th></tr></thead>
   <tbody>
-    <tr><td>A lesson with a source</td><td>One stamped entry with a stable ID, optional title, and Markdown body</td><td><strong>Yes.</strong> You can edit, promote, or retire the lesson independently. Title and body form one revision.</td></tr>
-    <tr><td>The same Wave on two Machines</td><td>A local Wave row, an incoming identity, and a permanent binding inferred from a live address</td><td><strong>No.</strong> A name under a parent identifies the Wave at that address today. It cannot establish which Wave a peer meant.</td></tr>
-    <tr><td>The same Task before and after a tracker link</td><td>A Task ID and an issue-based lookup for incoming identities</td><td><strong>No.</strong> Issue adoption can connect an existing Task to an issue already represented on another Machine. The plan says how to look up the issue, but leaves convergence of pre-link attachments unspecified.</td></tr>
-    <tr><td>What this Work remembers</td><td>One resolved ancestor chain and shared reading for CLI, context, and Desktop</td><td><strong>Yes.</strong> The reading can name the source Work and explain inheritance. A command, prompt, or badge cannot decide scope on its own.</td></tr>
-    <tr><td>Save here, pick it up elsewhere</td><td>SQLite commit plus delivery over the existing Git and hub carriers</td><td><strong>Yes.</strong> Local save, waiting for delivery, and delivered but waiting for Work to resolve are distinct outcomes.</td></tr>
-    <tr><td>Promote, retire, or remove</td><td>Entry owner and retirement stamps, plus a Wave retirement destination</td><td><strong>Yes.</strong> Promotion moves the same note. Retirement removes it from active readings. Removing a Wave carries its active memory forward, including late entries, once the Wave's identity is settled.</td></tr>
-    <tr><td>Switch from a Markdown source once</td><td>Imported entries, deterministic section IDs derived partly from a path, and a completion record</td><td><strong>No.</strong> A Wave rename changes the path. The plan leaves open how a peer sees cutover and how two checkouts recognize the same source after a move.</td></tr>
+    <tr><th scope="row">A lesson with a source</th><td>One stamped entry with a stable ID, a Work owner, and a Markdown revision</td><td><strong>Yes.</strong> Edit title and body together, move the same entry when promoting it, and retire it independently of text edits.</td></tr>
+    <tr><th scope="row">A Wave on two Machines</th><td>One carried Wave registration per lifetime, with a proposed match for older independent registrations</td><td><strong>No.</strong> The planned receipt still lets an unconfirmed older registration become the live Wave as soon as its name is vacant.</td></tr>
+    <tr><th scope="row">A Task that later gets linked</th><td>A local Task ID and a proposed lookup by tracker issue</td><td><strong>No.</strong> Locating the issue after adoption leaves an earlier note’s sender-local ID unresolved on the receiver.</td></tr>
+    <tr><th scope="row">What Work remembers</th><td>A shared Work resolver, an ancestor chain, and a complete context index</td><td><strong>Yes.</strong> CLI, Desktop, and agents can read the same entries with their source and owning scope.</td></tr>
+    <tr><th scope="row">A note saved here and picked up elsewhere</th><td>A SQLite commit, Git or hub delivery, and resolution of the owner</td><td><strong>Yes.</strong> A saved note can be waiting for delivery. A delivered note can be waiting for the Work to resolve.</td></tr>
+    <tr><th scope="row">An entry outliving a removed Wave</th><td>A retirement destination carried on the Wave, resolved when reading an entry</td><td><strong>Yes.</strong> An active note arriving after removal follows the same destination as one already present. Its original owner and source are still available.</td></tr>
+    <tr><th scope="row">Switching from one Markdown source once</th><td>Deterministic section IDs and a carried import completion keyed by Work and role</td><td><strong>No.</strong> Two older registrations can import the same file into different rows before they are matched. A shared source key must survive the match as well as a rename.</td></tr>
   </tbody>
 </table>
 
-<h2>A Wave name can be reused. Its memory needs the Wave's identity.</h2>
-<p>Write a note on <code>flow</code>. The sibling checkout sees it immediately. On a second Machine, <code>lf memory list --wave flow</code> and a child Task's launch show the same note and source. When the remote is offline, the local save still works. If the note arrives ahead of its Wave, the receiver keeps it and reports what it is waiting for. Once that Wave arrives or its identity is confirmed, the note appears without rewriting it.</p>
+<h2>A vacant name can revive the wrong Wave</h2>
+<p>Save a note on <code>flow</code>. A sibling checkout sees it immediately. Next, sync on another Machine. A Wave with an established shared ID shows the same note and source, and a child Task inherits it. An older registration that still needs a decision appears as pending. You can save and read local notes while it waits, and the pending note appears once the original Wave is confirmed. If that Wave was renamed, the note follows the renamed Wave. If it was removed, the note goes to the surviving parent or repository. A new <code>flow</code> starts with its own memory.</p>
 
 <lf-component name="before-after">
   <slot name="before">
-    <h3>Today’s plan binds the first delivery to a name</h3>
-    <p>Machine B removes <code>flow</code> and creates a new <code>flow</code>. Machine A's first note arrives late. B has never seen A's Wave ID. Whether A wrote on the original or the replacement, the current rule binds A's ID to the live <code>flow</code>. A Project link cannot settle it either. The storage test below retires one Wave and links its Project to another.</p>
-    <lf-diff path="scratch/plan.md" lines="52-57"></lf-diff>
-    <lf-file path="rust/loopflow-storage/src/sqlite/linear_events.rs" lines="839-854"></lf-file>
+    <h3>Current plan · A free name admits an incoming registration</h3>
+    <p>B removes its original <code>flow</code>. A is offline and still holds its independently registered ID for that Wave. A’s first registration and note reach B just before B adds a new <code>flow</code>. The add checks the carrier, then reuses the live row it finds. If the batch arrives just after the add, the same registration waits as a pending match.</p>
+    <lf-diff path="scratch/plan.md" lines="197-206"></lf-diff>
+    <lf-file path="rust/loopflow-execution/src/ops/wave_lifecycle.rs" lines="71-104"></lf-file>
   </slot>
   <slot name="after">
-    <h3>Establish a shared Wave identity at registration</h3>
-    <p>Extend the existing Wave registration and lifecycle to carry Loopflow's Wave identity over the plan carrier, including on tracker-connected repositories. Reuse an authored ID when both Machines have it. A new store-only Wave gets a shared registration keyed by the ID minted when it is created. Renaming preserves that ID. Reusing a name creates another ID.</p>
-    <p>Existing local registrations can join a shared Wave when they have a common identity. When they lack one, show the candidate and let someone confirm the match once, including a match to retired history. Save locally while a match is pending. Keep existing local IDs and their history, and resolve them to the shared ID at the Work boundary. If two Machines create distinct Waves with the same name while offline, keep both IDs and surface the collision. Avoid a second hierarchy of memory-specific identity rows that can drift from Wave registration.</p>
-    <lf-file path="rust/loopflow-execution/src/work/wave/bootstrap.rs" lines="95-124"></lf-file>
-    <lf-file path="rust/loopflow-storage/src/sqlite/planning_write.rs" lines="24-32"></lf-file>
+    <h3>Recommendation · Establish the Wave before giving it a name here</h3>
+    <p>The Wave registry receives records by ID. Apply incoming changes to a known lifetime by ID, including retirement. Carry the ID minted when someone explicitly creates a new Wave, or use an authored ID that both Machines can establish from the same definition. Older unconfirmed IDs wait for an identity decision even when their old address is empty. Keep them out of live-address lookup and keep their notes attached to the received IDs.</p>
+    <p>Local add can proceed while an old registration waits. When both registrations represent the same Work, confirm once against that Wave’s ID, even if it is retired or renamed. When the incoming Wave is distinct, give it a free name through the Wave registry. The address then helps find Work whose identity is already settled.</p>
+    <lf-file path="rust/loopflow-execution/src/work/wave/bootstrap.rs" lines="74-125"></lf-file>
+    <lf-file path="rust/loopflow-storage/src/migrations/wave_removal.sql" lines="13-39"></lf-file>
   </slot>
 </lf-component>
 
-<p>This checkout has an existing case. <code>lf wave list --json</code> shows a registered <code>flow</code>, <code>lf wave show flow</code> reports a linked Linear Project, and the committed config has no Wave ID. The checkout proves the missing shared registration input. The two-Machine collision is reproduced in SQLite.</p>
+<p>This checkout has a registered, Linear-linked <code>flow</code> whose authored config has no Wave ID. The history also contains <code>20c51cd563</code> renaming <code>intelligence</code> to <code>flow</code>, then <code>ee2aa5f5fd</code> and <code>935e505046</code> adding and removing a separately identified <code>product</code> after the former <code>product</code> moved to <code>apps</code>. These are supported operations on real Waves. The two-Machine orderings below are simulated. The tracker Project link cannot establish identity because it can be attached to a different Wave after retirement.</p>
 <lf-file path=".lf/wave/flow/config.yaml" lines="1-2"></lf-file>
+<lf-file path="rust/loopflow-storage/src/sqlite/linear_events.rs" lines="839-854"></lf-file>
 
-<p>Use a repository-relative root and one stable Work attachment in SQLite and the carrier. Names, tracker links, and whether Work is displayed as a Wave or a Task can change. The attachment survives those changes and the one-tree conversion in LOO-1000. For a Task already known on two Machines, use the provider-scoped issue ID to reconcile local Task identities at the Work boundary. Keep local attachments made before linking and prove they still resolve when the issue link arrives. The tracker import already reuses a Task ID when it has a matching row.</p>
-<lf-file path="rust/loopflow-storage/src/sqlite/linear_events.rs" lines="661-675"></lf-file>
-
-<h3>Test the first slice through the commands</h3>
-<p>Start Pass 1 with two stores on a Linear-connected repo. Use minimal <code>lf memory add</code>, <code>list</code>, and a child Task's <code>lf context</code>. Exercise both an existing pair with independently registered IDs and a new Wave shared through registration. Test the retirement destination in this pass because it decides where the first late note goes. Move the rest of the memory commands, import, and Desktop to their planned passes.</p>
+<h3>What the SQLite replay showed</h3>
+<p>The replay used two in-memory stores with the production live-address index and modeled the lookup that add uses. Under the live-only rule, the old registration claimed <code>flow</code> when it arrived in the gap after either removal or rename. Checking retired rows closed the removal gap but left the rename gap: the still-live original was now named <code>focus</code>. The proposed rule for unconfirmed legacy records kept the old registration pending in both arrival orders.</p>
 <table>
-  <thead><tr><th scope="col">Case</th><th scope="col">What someone sees</th></tr></thead>
+  <thead><tr><th scope="col">Interaction</th><th scope="col">Result with identity established before live placement</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Normal save</th><td>One note in sibling worktrees, then the same ID and source on the other Machine and in its child Task's context. The save makes no changes to the checked-out branch or the tracker.</td></tr>
-    <tr><th scope="row">Offline or unknown Wave</th><td>The sender can read the saved note. The receiver can see a pending match without inheriting the note on a similarly named Wave.</td></tr>
-    <tr><th scope="row">Remove, reuse, recover</th><td>Deliver a first note for the original Wave after the name has been reused, then deliver a first note for the replacement. The first belongs to the surviving parent or repository. The second belongs to the replacement. Confirming or replaying the registration and renaming the replacement preserve both note IDs.</td></tr>
+    <tr><th scope="row">A new Wave reaches a fresh Machine</th><td>A registration with a distinct creation takes its free address. The note appears under that Wave when both records are present.</td></tr>
+    <tr><th scope="row">Remove, receive, reuse</th><td>The old note stays pending. Add creates a new <code>flow</code>. Confirm the old Wave and the same entry appears at its retirement destination. Receiving after reuse gives the same result.</td></tr>
+    <tr><th scope="row">Rename, receive, reuse</th><td>The old note stays pending while add creates a new <code>flow</code>. Confirm the original, now called <code>focus</code>, and that Wave receives the note. Receiving after reuse gives the same result.</td></tr>
+    <tr><th scope="row">Replay a known retirement</th><td>Receiving the old registration again leaves the Wave retired and the note at its destination.</td></tr>
   </tbody>
 </table>
-<p>A small SQLite probe used the repository's Wave table shape and live-address index. Address matching sent both notes to the replacement. With confirmed registrations, both stayed unresolved before confirmation. After confirmation the old note resolved to the repository and the new note to <code>flow</code>. Renaming <code>flow</code> changed only the new note's displayed owner. This exercises the lookup rule. Registration, carrier ordering, and CLI recovery still need the two-store test.</p>
+<p>The probe exercised placement and reading. The first implementation pass still needs the two-clone test through the carrier and commands, with the note, registration, and confirmation delivered separately. Check fresh reception, both sides of the reuse gap, two distinct offline creations at the same address, and a child Task launch before and after confirmation.</p>
 
 <h2>Findings</h2>
 <ol>
   <li>
-    <h3>This work · Settle the Work attachment before publishing entries</h3>
-    <p>Draw shared registration forward as the first part of LOO-1145. The transport can carry Wave lifecycle independently of the tracker-owned Project and Task data. An address or Project can suggest a match, and neither distinguishes successive Waves once reused. Disallowing all matches after reuse would also strand valid notes. Shipping sender-local keys first would require reconciling keys already carried to peers. The attachment format is hard to undo once shipped.</p>
-    <p><strong>Separate outcome · LOO-1000.</strong> Convert Waves to the nestable Task-shaped record and carry goals and inherited settings. Its brief builds on LOO-1145. Pulling the entire conversion ahead of memory would reverse that dependency and bring the settings and file cutover into the first slice.</p>
+    <h3>This work · Settle shared Wave registration before publishing Wave memory</h3>
+    <p>Put receipt, address lookup, and reconciliation in the Wave registry. An unresolved registration must be storable without occupying the live locator or creating a tracker Project. Reuse the carrier for that Wave record and its resolution. Committing a note locally stays independent of both. A match should converge to one Wave for selection, Project linkage, and inheritance. Two opposite confirmations must resolve the same way, and competing targets must stay visible until resolved. Following a directed <code>same_as</code> pointer with a cycle check alone can leave peers with different effective owners. The existing <code>superseded_by_wave_id</code> describes relocation from a retired row and its CHECK rules out a live source.</p>
+    <p>The first pass should prove this with add, list, and inherited context before expanding to the full command set. Publishing sender-local owners first would require reconciliation after peers have stored the keys. Matching by address or Project loses the lifetime distinction. Keeping every independent Wave separate avoids matching work at the cost of a shared history for existing Waves. The choice fixes the owner contract once entries ship.</p>
+    <p><strong>Separate outcome · LOO-1000.</strong> Move Waves to the nestable Task record and carry goals and inherited settings. Keep the attachment valid through that conversion. This pass needs the Wave identity and lifecycle that memory uses.</p>
   </li>
   <li>
-    <h3>This work · Save the retirement destination with the Wave</h3>
-    <p>Reuse the Wave removal transaction after open Tasks have been moved or deleted. Save the surviving destination there, and let each reading follow it by ID. If that parent is removed later, follow its recorded destination too. A bulk memory move would miss the first offline arrival. File cleanup can retry independently. Completed or withdrawn Tasks retain their own notes with their history.</p>
+    <h3>This work · Resolve a Task note saved before tracker linkage</h3>
+    <p>A creates a Task offline and saves a note. After sync creates the issue, B imports it. The two stores can hold different local IDs for that issue, and tracker import keeps existing local IDs. The Work resolver needs a portable association between A’s Task and the provider-scoped issue so B can resolve the earlier note even if it arrives first. Let linkage change the resolution of the original attachment and preserve the entry ID, source, and any explicit promotion. Prove the two-store case with Asana-assigned issue IDs as well as the Linear creation-ID path.</p>
+    <lf-file path="rust/loopflow-storage/src/sqlite/linear_events.rs" lines="610-629"></lf-file>
+    <lf-file path="rust/loopflow-storage/src/sqlite/linear_events.rs" lines="661-675"></lf-file>
+  </li>
+  <li>
+    <h3>This work · Carry removal as part of the Wave lifecycle</h3>
+    <p>Record the surviving destination in the retirement transaction, once open Tasks have moved or been deleted. A reading follows that destination by ID, including when the parent is later removed. A bulk rewrite would miss offline entries. The removal preview uses the same reading, including unimported legacy notes. Completed Tasks retain their own notes.</p>
     <lf-file path="rust/loopflow-execution/src/ops/wave_lifecycle.rs" lines="477-505"></lf-file>
   </li>
   <li>
-    <h3>This work · Cut over once per Work and legacy source</h3>
-    <p>Keep the chosen preview and explicit import. Identify the source by its stable Work and role, record the exact imported Git blob, and carry the completion fact with its entries. A rename of <code>.lf/wave/&lt;name&gt;/MEMORY.md</code> should keep the section IDs. A fresh receiver should suppress fallback only once it has the complete import, including retirements. A different checkout version should surface for reconciliation without restoring retired text. An unresolved nested source such as <code>runtime/release</code> stays readable for manual resolution. When removing a Wave before cutover, use the same reading for the preview and carry-forward so legacy sections survive once. Today's file removal only folds memory when there is a parent Wave.</p>
-    <lf-file path="rust/loopflow-execution/src/ops/wave_lifecycle.rs" lines="535-548"></lf-file>
-    <p><strong>Separate outcome · Remove legacy reads.</strong> Drop the shared fallback after the compatible release, once all retained sources have been resolved or exported.</p>
+    <h3>This work · Import once per resolved Work and source</h3>
+    <p>Keep preview and explicit import. Derive section IDs from the resolved Work and source role after its shared identity is settled, and keep uncertain sources readable through the fallback. Otherwise two Machines can import under independent Wave IDs and expose both copies after matching. The repository source needs the same across-Machine identity rule and distinct repositories need distinct keys. Carry completion with the pinned blob and enough information to tell when all imported sections and retirements are present. A second checkout version can then surface for reconciliation without restoring retired text.</p>
+    <p><strong>Separate outcome · Remove the fallback.</strong> Drop the shared Markdown read path after the compatible release and cutover or export of retained sources.</p>
   </li>
   <li>
-    <h3>This work · Make delivery and incomplete readings observable</h3>
-    <p>Use one carrier eligibility rule for Git and hub, in both directions. It follows repository planning authority through tracker outages. Eligibility changes require reading unchanged peer tips again and rebuilding the outgoing tree. Unknown records must stay retryable across upgrades. A received note waiting for a Wave is already saved, so handle its resolution separately from an unacknowledged delivery. Show what is pending and where entries travel at the command and composer. Retirement stops future use while shared history can still hold earlier text.</p>
-    <details><summary>Existing Git tip handling</summary>
+    <h3>This work · Keep delivery, resolution, and inheritance observable</h3>
+    <p>Use the repository’s configured planning authority to select one Git and hub eligibility rule in both directions. Git readers skip unchanged tips, and writers build on the outgoing tree. A scope change therefore needs both a replay and a fresh eligible tree. Retry unknown records after upgrade. An accepted note waiting for Work resolves from local state when the Wave or Task is established, without requiring a Git replay. CLI and Desktop should show which Work is pending alongside the ordinary owner and source.</p>
+    <p>Use the same reading in context. Inline the active entries together when they fit. Otherwise link to the complete index through the existing overflow manifest. Record submitted bytes and index revisions in the launch receipt because a later lookup can return edited text. State where entries travel and that retirement ends future inclusion while earlier text may remain in Git history.</p>
+    <details><summary>Existing Git and context paths</summary>
       <lf-file path="rust/loopflow-execution/src/ops/plan_git.rs" lines="479-495"></lf-file>
-      <lf-file path="rust/loopflow-execution/src/ops/plan_git.rs" lines="744-775"></lf-file>
+      <lf-file path="rust/loopflow-execution/src/ops/plan_git.rs" lines="738-775"></lf-file>
+      <lf-file path="rust/loopflow-execution/src/context_block.rs" lines="474-495"></lf-file>
     </details>
-  </li>
-  <li>
-    <h3>This work · Share the memory reading across surfaces</h3>
-    <p>Return each resolved note with its source and relationship to the selected Work from the shared reader. Under the hook limit, inline the active notes when they fit. Otherwise link to the complete index in the existing manifest and give the command to open any entry. Keep exact submitted bytes and index metadata in Run evidence. A later lookup can return an edited revision, so a launch receipt must distinguish the text delivered from the text available by reference.</p>
-    <lf-file path="rust/loopflow-execution/src/context_block.rs" lines="474-495"></lf-file>
   </li>
 </ol>
 
-<h2>Open questions</h2>
-<div data-choice="q1" data-label="1. Matching existing Waves without a shared ID">
-  <h3>1. Two Machines already have a Wave called <code>flow</code>. When its history cannot establish a match, what should happen to shared notes?</h3>
-  <p><strong>A · Confirm once (recommended).</strong> Show which existing Wave could receive the notes and let you confirm, including a retired Wave. Until then you can read what you saved locally and see that a match is pending.</p>
-  <p><strong>B · Keep both Waves.</strong> Treat them as separate Work. You can still read each Wave's notes and promote the ones the rest of the repository needs. There is no shared view of the two Waves' histories.</p>
+<h2>Open question</h2>
+<div data-choice="q1" data-label="1. Reconciling Waves registered separately">
+  <h3>1. Another Machine sends notes from an older <code>flow</code>. You’ve since moved the original to <code>focus</code> and created a new <code>flow</code>. How should you recover the notes?</h3>
+  <p><strong>A · Confirm the original Wave once (recommended).</strong> Choose <code>focus</code>, or the removed original if you retired it. Past and future notes from the matching registration follow that Wave and its lifecycle. If the registrations were for different Waves, keep them separate.</p>
+  <p><strong>B · Always keep the registrations separate.</strong> Open the incoming Wave under a separate name and move the useful notes individually. There is no shared history for older Waves registered independently.</p>
   <button type="button" data-value="1a">1A · Confirm once</button>
-  <button type="button" data-value="1b">1B · Keep both</button>
-</div>
-<div data-choice="q2" data-label="2. Memory search from the repository">
-  <h3>2. From the main checkout, where should <code>lf memory search "rounding"</code> look?</h3>
-  <p><strong>A · The whole repository (recommended).</strong> Find a lesson when you remember the phrase but forgot which Wave or Task wrote it. A scope flag narrows the search.</p>
-  <p><strong>B · Repository memory only.</strong> Search the same entries <code>lf memory list</code> shows here. Select a Wave or Task by name to search what that Work remembers.</p>
-  <button type="button" data-value="2a">2A · Whole repository</button>
-  <button type="button" data-value="2b">2B · Repository memory only</button>
+  <button type="button" data-value="1b">1B · Keep separate</button>
 </div>

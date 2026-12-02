@@ -28,6 +28,17 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 
 - Pass 14 `1be76c90f8` retries queued hub publication on the Machine clock, including the first send and retirements after Memory closes.
 
+## Next: pass 15, one automatic Git policy
+
+The pass 14 concept review (`scratch/concept-review.html`, against `8338ebc98b`) found the hub retry sound and two Git entry-point gaps:
+
+1. **Generic served commands bypass Git's retry policy.** `exchange_after_command` (`rust/loopflow-execution/src/ops/plan_carriers.rs:841`) calls `plan_git::exchange`, the explicit-sync path with no retry state. In the review's replay, two Memory reads shared one refused push, then serving a Graph list pushed again inside the backoff. Route the hook's Git call through the same due check `poll_with` uses (incoming attempt window, publication backoff, scoped cursor), so only Save and `lf memory sync` request an immediate attempt. Keep the hub-to-Git relay and each carrier's own five-second deadline. Delete whatever only the old path used.
+2. **Git maintenance misses a first send.** `ACTIVE_PLAN_REPOSITORIES` (`rust/loopflow-storage/src/sqlite/repositories.rs:350`) finds owed records only through an existing `plan_carriers` git row. Adding and retiring the sole note before a remote exists leaves one queued retirement, no row, and zero selected checkouts. Treat a missing cursor as zero the way `hub_repository_candidates` does, scoped to selected repositories, then resolve the destination and recheck inside the turn. Check the query plan at 10,000 Tasks.
+
+Choice (review question 1, headless): browsing other screens (the Graph picker) does not request an automatic Git check; Memory, Session launch, the owned poll and the clock do (option 1a). Passed over 1b (Graph picker also requests the next eligible check): it buys a warmer copy only when someone browses before opening Memory, at the cost of traffic with no visible purpose. Reversible; marked for ship-review.
+
+The pass should show: a refused push followed by a served Graph list performs no extra push before the retry window, and an idle checkout whose only change is a retirement gets its first Git send from maintenance.
+
 ## Ship review
 
 - Review the closed-Memory retry (pass 13 concept review, option 1a). The two-Machine CLI replay retired the only note while the hub was unreachable, closed the watch, and let a fresh sender server publish on its first tick. The hub's active list lost the note in 65.6 seconds including setup. The clock fixture covered refusal, incoming reads during backoff, a lost acknowledgement, and clearing the hub.

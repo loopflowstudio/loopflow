@@ -39,3 +39,5 @@
 - Memory watches share a poll within each process. Separate CLI and server processes share the saved destination attempt and the transport lock. Closing the last watch stops its timer.
 - Hub change queued after Memory closes: the maintenance tick retries it when the hub's cursor lags (review option 1a). Passed over 1b (wait for Memory or sync). Reversible; marked for ship-review.
 - The hub had no publication timer. Use Git's exponential delay for automatic hub sends, with separate retry state so incoming checks can still run.
+- Browsing other screens (Graph picker) does not request an automatic Git check; Memory, Session launch, the owned poll and the clock do (review option 1a). Passed over 1b (Graph picker also requests the next check). Reversible; marked for ship-review.
+- A Git checkout with no carrier row yet counts its cursor as zero for maintenance, matching the hub.

@@ -15,9 +15,22 @@ Record memory in the Machine's SQLite planning store. Every repository carries i
 - Pass 6 `917b801fac`: saves recover missed Git edits before clearing the stale notice. CLI and served Memory reads discover the first note after an empty sync through the minute poll's window.
 - Pass 7 `ffdbeb2ab6` runs the bounded exchange before new Sessions in unpolled checkouts, with the same cooldown as Memory. The first context includes new Wave and repository notes, and reports failed or partial exchanges.
 
+## Next: pass 8, one catch-up when Memory and a Session open together
+
+Review finding 1 (`scratch/concept-review.html`). The overlap replay: Memory held a gated Git fetch of the first published note; a Session in the same checkout returned in 0.71 s with authored context, no shared note and no stale notice. `poll_owned` (`rust/loopflow-execution/src/ops/plan_carriers.rs:110-137`) returns `ScopeCheck::Recent` as soon as `planning_scope_checks` holds a fresh `attempted_at`, which `begin` stamps before the exchange runs (`rust/loopflow-storage/src/sqlite/planning_scope_checks.rs:77-100`). Launch eligibility also reads `has_active_plan`, which says the repository is scheduled for polling, not that a poll finished.
+
+- Record when an inbound check settles (fetch applied, or failed/partial), separate from the retry stamp. A push alone, including one with zero unsent records, never settles it.
+- Launch reuses a settled check inside the retry window; with one in progress, it waits on the repository's Git turn lock (`plan_git::turn`, `plan_git.rs:434-457`) for what is left of the five-second budget instead of starting a second fetch.
+- If the budget runs out, the Session opens on local notes with a pending notice ("a check for shared notes is still running"), distinct from the failed and partial notices in `context_block.rs:281-303`. Work selection still happens after the check.
+- The provider hook stays local: no Git at compaction or other boundaries.
+- Keep pass 6/7 behavior: save catch-up after failure, unsent vs. unfinished-inbound vs. held-for-missing-Work stay three different readings.
+- Test (`rust/loopflow/tests/context_launch_tests.rs`): a fetch gate held by Memory; release once within the budget (first hook block includes the note) and once after it (first block has the pending notice, next Session has the note); plus a failed/interrupted overlap where the retry stamp must not read as a settled clean check.
+
+Teaches whether one repository-exchange owner is enough, or whether the poll needs its own settled record too.
+
 ## Ship review
 
-- Review the five-second launch check (option 1a). The headless replay across two follower clones covered shared Wave and repository notes, an unavailable remote, a suppressed retry, and a fresh Machine. A 25-second stalled Git helper returned local context and the stale notice in 7.92 seconds including CLI and provider startup.
+- Review the five-second launch check (option 1a), including waiting on a check Memory already started (pass 8, open question 1a in the review). The headless replay across two follower clones covered shared Wave and repository notes, an unavailable remote, a suppressed retry, and a fresh Machine. A 25-second stalled Git helper returned local context and the stale notice in 7.92 seconds including CLI and provider startup.
 - Pass 7 passed 29 focused Rust tests and the architecture check. In-memory SQLite used the carrier primary key and read 10,000 repository statuses in 4 ms across 20,000 carrier rows.
 - Review the offline-mini notice in the Session and in Desktop Memory, and the catch-up-on-save choice (option 1a in [the concept review](concept-review.html); 1b would leave catch-up to the next sync, keeping the notice visible longer).
 - The 10,000-Task SQLite fixture read repository-wide waiting counts in 4 ms median using the covering memory index and indexed owner lookups. The periodic retry used the Git carrier's scoped change index.

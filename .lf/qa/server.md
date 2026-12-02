@@ -269,3 +269,34 @@ home stops server and holders within a second and leaves no directory behind.
 A home made by the released `lf` keeps its `com.loopflow.server.<hash>` job
 while that server answers: branch launches reuse it. `lf install server` from
 the branch replaces it and boots the job out.
+
+# Stalling Work
+
+To hold every read of Machine settings open, make the home's config a FIFO
+before `lf server run`: `mkfifo $LF_HOME/config.yaml`. `open()` blocks until a
+writer appears, so the server's Machine identity read (`Read::MachineSelf` →
+`global_settings_at` → `config::files::read`) and any served Work read wait;
+`sample <pid> 1` shows them in `__open`. `status`, hellos and
+`lf server diagnostics` still answer; a local `lf task list` blocks in its own
+process, never reaching the server. To release every waiter at once, open the
+FIFO for writing, `unlink` it, write the real `config.yaml`, then close the
+writer (Python `os.open(p, os.O_WRONLY)`): blocked readers get EOF and read an
+empty config. The identity is held after its first success, so re-stalling
+needs a server restart onto a new FIFO. Bad YAML does not fail the identity
+read. On 0.16.0, the FIFO reproduces the connection-slot exhaustion seen on
+2026-12-01: hellos time out and 64 dead connections answer `busy` to everyone.
+
+# Filesystem watch churn
+
+The Dec 1 filesystem watch stall (a thread yield-spinning in `notify::FsEventWatcher::stop`,
+every other in `__psynch_mutexwait`, `hello` never answered) reproduces in
+seconds against 0.16.0's server, and stays wedged until SIGKILL. Make a private
+home with one repository and eight linked worktrees adopted by
+`lf task create '<title>' --worktree <path>`. Then, over the socket at once:
+hold `task.get` plus `task.files.watch` for four Tasks; from three connections
+open and cancel both subscriptions for the other four as fast as their first
+readings arrive; rewrite a file in every worktree every 20 ms; and from fresh
+connections send `hello` and a `task.get` request with a 10 s timeout. A wedged
+server stops completing churn cycles after one or two. `sample <pid> 3` names it.
+A move of a checkout aside and back drops its `task.files.watch` for good
+(`follow_record` sees no `.git`, and nothing wakes it again), on 0.16.0 too.

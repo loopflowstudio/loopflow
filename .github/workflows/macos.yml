@@ -28,8 +28,8 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       # --filter and --skip use this same expression, so every test runs once.
       SWIFT_TRANSPORT_TESTS: 'AppAppearanceTests|ThemeTests|ThemeWorkflowTests|LocalWaveAgentLauncherTests|ServerClientTests|TaskFileBrowserJourneyTests|WorkCLISubscriptionTests|WorkOpeningCLITests|PortfolioServiceTests|WorkObservationTransportTests'
-      # Two real servers joined by a stand-in ssh: about ninety seconds on a fast runner.
-      SWIFT_MACHINE_TESTS: 'RemoteTaskWorkspaceTests'
+      # Desktop and phone use two real servers joined by a stand-in ssh.
+      SWIFT_MACHINE_TESTS: 'LoopflowTests\.(RemoteTaskWorkspaceTests|MobileRemoteTaskWorkspaceTests)/'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -170,9 +170,10 @@ jobs:
         with:
           key: macos-process-${{ matrix.os }}-${{ steps.rust-profiles.outputs.key }}
           save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
-      - name: Build the macOS process tests
+      - name: Build the macOS process and observation tests
         run: |
           /usr/bin/time -l cargo test -p loopflow --lib app_process_tests --no-run
+          /usr/bin/time -l cargo test -p loopflow-execution --lib observe:: --no-run
       - name: Test macOS installation process discovery
         run: uv run python scripts/test_network.py cargo test --offline -p loopflow --lib app_process_tests
       - name: Test native process identity
@@ -181,6 +182,9 @@ jobs:
       - name: Test Tailscale App Store and Standalone discovery
         run: |
           uv run python scripts/test_network.py cargo test --offline -p loopflow --lib server::mobile::tailscale::macos::
+      - name: Test filesystem observation during native watch changes
+        run: |
+          uv run python scripts/test_network.py cargo test --offline -p loopflow-execution --lib observe::
 
   loopflow-ui-test:
     if: inputs.loopflow-ui-test
@@ -195,9 +199,6 @@ jobs:
           fetch-depth: 0
       - name: Fetch canonical migration history
         run: git fetch --no-tags origin main:refs/remotes/origin/main
-      # Claims name their person by Git user.email; repository-local test identities win.
-      - name: Give tests a fallback Git identity
-        run: git config --global user.email ci@loopflow.invalid && git config --global user.name "Loopflow CI"
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Fingerprint workspace build profiles
@@ -245,8 +246,6 @@ jobs:
       - name: Record Xcode source timestamps
         if: github.ref == 'refs/heads/main' && steps.xcode-cache.outputs.cache-hit != 'true'
         run: uv run python scripts/swift_cache.py save --build-system xcode
-      - name: Build CLI for iOS Machine fixtures
-        run: /usr/bin/time -l cargo build -p loopflow --bin lf
       - name: Test the iOS app on Simulator
         run: uv run python scripts/test_ios.py -resultBundlePath "$RUNNER_TEMP/ios-tests.xcresult"
         timeout-minutes: 20

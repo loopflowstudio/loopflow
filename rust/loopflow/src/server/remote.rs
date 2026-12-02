@@ -7,16 +7,14 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::mobile::{Configuration, Status, Tailscale};
-use super::service::{self, Clients, Greeting, Messages};
-use super::subscriptions::Subscriptions;
-use super::ticket::{Admission, Tickets};
+use super::service::{self, Greeting, Identity, Messages, Server};
+use super::ticket::Admission;
 use super::wire::MAX_BULK;
 use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
-use loopflow_execution::transport::registry::Registry;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::{mpsc, oneshot, Semaphore};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::tungstenite::{
@@ -41,17 +39,10 @@ pub(super) enum Control {
     },
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn manage(
     initial: Result<Option<Configuration>>,
     mut requests: mpsc::Receiver<Control>,
-    instance: Arc<str>,
-    executable: Arc<String>,
-    slots: Arc<Semaphore>,
-    clients: Clients,
-    tickets: Arc<Tickets>,
-    subscriptions: Arc<Subscriptions>,
-    terminals: Option<Arc<Registry>>,
+    server: Arc<Server>,
 ) -> Result<()> {
     let mut status = match initial {
         Ok(configuration) => Status {
@@ -70,7 +61,12 @@ pub(super) async fn manage(
     let mut setup: Option<oneshot::Sender<Result<Option<Configuration>, String>>> = None;
     let mut retry = Duration::from_secs(5);
     if let Some(saved) = status.configuration.as_ref().filter(|c| c.enabled) {
-        bindings.spawn(bind(saved.clone(), false));
+        bindings.spawn(bind(
+            server.identity.clone(),
+            saved.clone(),
+            false,
+            Duration::ZERO,
+        ));
     }
 
     loop {
@@ -78,7 +74,14 @@ pub(super) async fn manage(
             request = requests.recv() => {
                 let Some(request) = request else { return Ok(()) };
                 let (requested, reply) = match request {
-                    Control::Status { reply } => { let _ = reply.send(status.clone()); continue; }
+                    Control::Status { reply } => {
+                        let mut reading = status.clone();
+                        if !bindings.is_empty() {
+                            reading.error = server.identity.read_error().or(reading.error);
+                        }
+                        let _ = reply.send(reading);
+                        continue;
+                    }
                     Control::Configure { configuration, reply } => (configuration, reply),
                 };
                 if status.ready && requested.as_ref().zip(status.configuration.as_ref())
@@ -104,7 +107,7 @@ pub(super) async fn manage(
                     }
                 }
                 if let Some(config) = requested {
-                    bindings.spawn(bind(config, true));
+                    bindings.spawn(bind(server.identity.clone(), config, true, Duration::ZERO));
                     setup = Some(reply);
                 } else {
                     let _ = reply.send(Ok(None));
@@ -140,16 +143,7 @@ pub(super) async fn manage(
                 status.ready = true;
                 status.error = None;
                 retry = Duration::from_secs(5);
-                listeners.spawn(run(
-                    bound,
-                    instance.clone(),
-                    executable.clone(),
-                    slots.clone(),
-                    clients.clone(),
-                    tickets.clone(),
-                    subscriptions.clone(),
-                    terminals.clone(),
-                ));
+                listeners.spawn(run(bound, server.clone()));
                 if let Some(reply) = reply {
                     let _ = reply.send(Ok(status.configuration.clone()));
                 }
@@ -162,11 +156,7 @@ pub(super) async fn manage(
                     if status.error.as_ref() != Some(&message) {
                         tracing::warn!(%error, "Mobile listener unavailable; retrying the saved approval");
                     }
-                    let saved = saved.clone();
-                    bindings.spawn(async move {
-                        tokio::time::sleep(retry).await;
-                        bind(saved, false).await
-                    });
+                    bindings.spawn(bind(server.identity.clone(), saved.clone(), false, retry));
                     retry = (2 * retry).min(Duration::from_secs(30));
                 }
                 status.error = Some(message);
@@ -182,7 +172,16 @@ struct Listener {
     tls: TlsAcceptor,
 }
 
-async fn bind(mut config: Configuration, allow_port_change: bool) -> Result<Listener> {
+async fn bind(
+    identity: Identity,
+    mut config: Configuration,
+    allow_port_change: bool,
+    delay: Duration,
+) -> Result<Listener> {
+    identity.wait_until_known().await;
+    if !delay.is_zero() {
+        tokio::time::sleep(delay).await;
+    }
     let (host, observed) = Tailscale::discover().await?;
     observed.verify(&config)?;
     let tls = host.certificate(&observed.dns).await?;
@@ -244,17 +243,7 @@ async fn check_owner(host: &Tailscale, config: &Configuration) -> Result<String>
     Ok(observed.dns)
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn run(
-    bound: Listener,
-    instance: Arc<str>,
-    executable: Arc<String>,
-    slots: Arc<Semaphore>,
-    clients: Clients,
-    tickets: Arc<Tickets>,
-    subscriptions: Arc<Subscriptions>,
-    terminals: Option<Arc<Registry>>,
-) -> Result<()> {
+async fn run(bound: Listener, server: Arc<Server>) -> Result<()> {
     tracing::info!(endpoint = %bound.config.endpoint, "Mobile HTTPS ready on host Tailscale");
     let mut connections = JoinSet::new();
     let mut renewed = SystemTime::now();
@@ -284,35 +273,16 @@ async fn run(
                 continue;
             }
         };
-        let slots = slots.clone();
-        let subscriptions = subscriptions.clone();
-        let terminals = terminals.clone();
-        let (host, owner, tls, instance, executable, clients, tickets) = (
-            bound.host.clone(),
-            bound.config.owner.clone(),
-            tls.clone(),
-            instance.clone(),
-            executable.clone(),
-            clients.clone(),
-            tickets.clone(),
-        );
+        let server = server.clone();
+        let host = bound.host.clone();
+        let owner = bound.config.owner.clone();
+        let tls = tls.clone();
         connections.spawn(async move {
             let result = async {
                 let admission = host.permits(peer, &owner).await?;
                 let socket =
                     tokio::time::timeout(Duration::from_secs(5), tls.accept(socket)).await??;
-                connection(
-                    socket,
-                    admission,
-                    &instance,
-                    &executable,
-                    &clients,
-                    tickets,
-                    terminals,
-                    &slots,
-                    &subscriptions,
-                )
-                .await
+                connection(socket, admission, &server).await
             }
             .await;
             if let Err(error) = result {
@@ -334,18 +304,8 @@ fn reject(status: StatusCode) -> ErrorResponse {
 /// `/v1/machine` is the control connection; `/v1/ticket` carries what a ticket
 /// names: a terminal's bytes or one bulk message.
 // Tungstenite's handshake callback requires an unboxed HTTP ErrorResponse.
-#[allow(clippy::result_large_err, clippy::too_many_arguments)]
-async fn connection<S>(
-    socket: S,
-    admission: Option<Admission>,
-    instance: &str,
-    executable: &str,
-    clients: &Clients,
-    tickets: Arc<Tickets>,
-    terminals: Option<Arc<Registry>>,
-    slots: &Arc<Semaphore>,
-    subscriptions: &Arc<Subscriptions>,
-) -> Result<()>
+#[allow(clippy::result_large_err)]
+async fn connection<S>(socket: S, admission: Option<Admission>, server: &Server) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
@@ -378,16 +338,10 @@ where
     .await??;
     let admission = admission.expect("the handshake refused an unadmitted peer");
     let mut messages = Messages(socket);
-    let first = tokio::time::timeout(service::FIRST_MESSAGE, messages.next())
-        .await
-        .context("no message within five seconds")?
-        .context("closed before its first message")??;
-    let ended = match service::welcome(&mut messages, &first, instance, executable, clients, slots)
-        .await?
-    {
+    let ended = match service::welcome(&mut messages, server).await? {
         Greeting::Ended => Ok(()),
         Greeting::Ticket(ticket) if ticket_path => {
-            match service::ticketed(&mut messages, &ticket, &admission, &tickets).await {
+            match service::ticketed(&mut messages, &ticket, &admission, &server.tickets).await {
                 Ok(Some(destination)) => return bridge(messages.0, destination).await,
                 ended => ended.map(|_| ()),
             }
@@ -397,18 +351,7 @@ where
         Greeting::Session(..) if ticket_path => Ok(()),
         // Remote connections never configure mobile access.
         Greeting::Session(listed, queue) => {
-            service::session(
-                &mut messages,
-                instance.into(),
-                &listed,
-                None,
-                admission,
-                tickets,
-                terminals,
-                subscriptions,
-                queue,
-            )
-            .await
+            service::session(&mut messages, &listed, None, admission, queue).await
         }
     };
     // The control connection ends with a close frame, not a reset.
@@ -481,8 +424,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::{bridge, connection};
-    use crate::server::service::Clients;
-    use crate::server::ticket::{Admission, Purpose, Tickets};
+    use crate::server::service::Server;
+    use crate::server::ticket::{Admission, Purpose};
     use crate::server::wire::{
         ClientIdentity, ClientMessage, Hello, Operation, ServerMessage, ServerOperation,
         MAX_MESSAGE, MIN_REVISION, REVISION,
@@ -538,6 +481,133 @@ mod tests {
     }
 
     #[test]
+    fn saved_phone_access_opens_when_the_machine_reads_its_identity() {
+        phone_access_waits_for_identity(true);
+    }
+
+    #[test]
+    fn explicit_phone_access_waits_for_identity_and_off_supersedes_it() {
+        phone_access_waits_for_identity(false);
+    }
+
+    fn phone_access_waits_for_identity(saved: bool) {
+        use crate::server::mobile::localapi_fixture::{approval, status, Daemon};
+        use loopflow_execution::config::environment::EnvVarGuard;
+        use serde_json::json;
+        use tokio::sync::{mpsc, oneshot};
+        use tokio::time::timeout;
+
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let path = dir.path().join("tailscaled.sock");
+        let _home = EnvVarGuard::set("LF_HOME", dir.path().to_str().unwrap());
+        let _socket = EnvVarGuard::set("TS_SOCKET", path.to_str().unwrap());
+        let certificate =
+            rcgen::generate_simple_self_signed(vec!["fixture.tail.ts.net".into()]).unwrap();
+        let _daemon = Daemon::start(
+            dir.path(),
+            &status(1),
+            format!(
+                "{}{}",
+                certificate.signing_key.serialize_pem(),
+                certificate.cert.pem()
+            ),
+        );
+        let config = approval(0);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let server = Server::fixture();
+            let (requests, received) = mpsc::channel(4);
+            let manager = tokio::spawn(super::manage(
+                Ok(saved.then(|| config.clone())),
+                received,
+                server.clone(),
+            ));
+            let configure = |configuration| {
+                let (reply, answer) = oneshot::channel();
+                requests
+                    .try_send(super::Control::Configure {
+                        configuration,
+                        reply,
+                    })
+                    .unwrap();
+                answer
+            };
+            timeout(Duration::from_secs(5), async {
+                let answer = if saved {
+                    None
+                } else {
+                    let mut cancelled = configure(Some(config.clone()));
+                    let pending = mobile_status(&requests).await;
+                    assert!(!pending.ready);
+                    assert_eq!(
+                        pending.error.as_deref(),
+                        Some("This Machine has not read its identity yet")
+                    );
+                    assert!(matches!(
+                        cancelled.try_recv(),
+                        Err(oneshot::error::TryRecvError::Empty)
+                    ));
+                    assert!(configure(None).await.unwrap().unwrap().is_none());
+                    assert!(cancelled.await.unwrap().unwrap_err().contains("superseded"));
+                    let off = mobile_status(&requests).await;
+                    assert!(!off.ready);
+                    assert!(off.configuration.is_none());
+                    assert!(off.error.is_none());
+
+                    Some(configure(Some(config.clone())))
+                };
+                let pending = mobile_status(&requests).await;
+                assert!(!pending.ready);
+                assert_eq!(
+                    pending.error.as_deref(),
+                    Some("This Machine has not read its identity yet")
+                );
+                assert_eq!(
+                    pending.configuration.as_ref().map(|c| c.endpoint.as_str()),
+                    saved.then_some(config.endpoint.as_str())
+                );
+
+                server
+                    .identity
+                    .clone()
+                    .read_until_known(|| Ok(json!({"id":"home_fixture"})))
+                    .await;
+                let current = if let Some(answer) = answer {
+                    let enabled = answer.await.unwrap().unwrap().unwrap();
+                    let current = mobile_status(&requests).await;
+                    assert!(current.ready);
+                    assert_eq!(
+                        current.configuration.as_ref().map(|c| c.endpoint.as_str()),
+                        Some(enabled.endpoint.as_str())
+                    );
+                    current
+                } else {
+                    loop {
+                        let current = mobile_status(&requests).await;
+                        if current.ready {
+                            break current;
+                        }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                };
+                assert!(current.error.is_none());
+                let port = current.configuration.unwrap().port().unwrap();
+                tokio::net::TcpStream::connect(("127.0.0.1", port))
+                    .await
+                    .unwrap();
+            })
+            .await
+            .expect("phone access should open after identity arrives");
+            drop(requests);
+            manager.await.unwrap().unwrap();
+        });
+    }
+
+    #[test]
     fn saved_restores_back_off_from_completion_and_off_cancels_a_pending_request() {
         use crate::server::mobile::{configured, localapi_fixture::approval, save};
         use axum::{routing::get, Json, Router};
@@ -560,20 +630,14 @@ mod tests {
             .build()
             .unwrap()
             .block_on(async {
+                let server = Server::fixture();
+                server
+                    .identity
+                    .clone()
+                    .read_until_known(|| Ok(json!({"id":"home_fixture"})))
+                    .await;
                 let (requests, received) = mpsc::channel(4);
-                let manager = tokio::spawn(super::manage(
-                    configured(),
-                    received,
-                    Arc::from("instance"),
-                    Arc::new("executable".to_owned()),
-                    Arc::new(tokio::sync::Semaphore::new(
-                        crate::server::wire::MAX_CONNECTIONS,
-                    )),
-                    Default::default(),
-                    Default::default(),
-                    Default::default(),
-                    None,
-                ));
+                let manager = tokio::spawn(super::manage(configured(), received, server));
                 let mut previous = next_restore_error(&requests, None).await;
                 // The first attempt found no socket. Hold each subsequent status
                 // request at the same address until the test supplies its answer.
@@ -688,13 +752,13 @@ mod tests {
     }
 
     async fn connect(
-        tickets: &Arc<Tickets>,
+        server: &Arc<Server>,
         permitted: bool,
         path: &str,
         origin: bool,
     ) -> anyhow::Result<tokio_tungstenite::WebSocketStream<UnixStream>> {
-        let tickets = tickets.clone();
-        let (client, server) = UnixStream::pair()?;
+        let server = server.clone();
+        let (client, socket) = UnixStream::pair()?;
         let mut request = format!("ws://localhost{path}").into_client_request()?;
         // Caller-supplied identity cannot override the host's WhoIs result.
         request
@@ -710,20 +774,7 @@ mod tests {
                 node: "phone".into(),
                 user: 1,
             });
-            let _ = connection(
-                server,
-                admission,
-                "test-instance",
-                "test-executable",
-                &Clients::default(),
-                tickets,
-                None,
-                &Arc::new(tokio::sync::Semaphore::new(
-                    crate::server::wire::MAX_CONNECTIONS,
-                )),
-                &Arc::new(super::Subscriptions::default()),
-            )
-            .await;
+            let _ = connection(socket, admission, &server).await;
         });
         Ok(tokio_tungstenite::client_async(request, client).await?.0)
     }
@@ -770,8 +821,6 @@ mod tests {
         })
     }
 
-    /// Runs `body` with this test's own `LF_HOME`: the welcome reads the
-    /// Machine's store, which other tests swap under the env lock.
     fn in_empty_home(body: impl std::future::Future<Output = ()>) {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let home = tempfile::tempdir().unwrap();
@@ -789,7 +838,7 @@ mod tests {
     #[test]
     fn only_owner_identity_reaches_shared_operations_on_one_connection() {
         in_empty_home(async {
-            let tickets = Arc::new(Tickets::default());
+            let server = Server::fixture();
             for (permitted, path, origin) in [
                 (false, "/v1/machine", false),
                 (false, "/v1/ticket", false),
@@ -797,10 +846,10 @@ mod tests {
                 (true, "/v1/machine?token=old", false),
                 (true, "/v1/machine", true),
             ] {
-                assert!(connect(&tickets, permitted, path, origin).await.is_err());
+                assert!(connect(&server, permitted, path, origin).await.is_err());
             }
             // A client speaking only a newer revision is refused by name.
-            let mut client = connect(&tickets, true, "/v1/machine", false).await.unwrap();
+            let mut client = connect(&server, true, "/v1/machine", false).await.unwrap();
             client.send(text(&hello(REVISION + 1))).await.unwrap();
             let refusal = receive(&mut client).await.unwrap();
             assert!(
@@ -809,14 +858,14 @@ mod tests {
             );
             assert!(receive(&mut client).await.is_none(), "refusal closes");
 
-            let mut client = connect(&tickets, true, "/v1/machine", false).await.unwrap();
+            let mut client = connect(&server, true, "/v1/machine", false).await.unwrap();
             client.send(text(&hello(REVISION))).await.unwrap();
             let ServerMessage::Welcome(welcome) = receive(&mut client).await.unwrap() else {
                 panic!("expected welcome");
             };
-            assert_eq!(welcome.revision, REVISION.min(REVISION));
+            assert_eq!(welcome.revision, REVISION);
             assert!(welcome.min_revision <= MIN_REVISION);
-            assert_eq!(welcome.instance, "test-instance");
+            assert_eq!(welcome.instance, "incarnation");
             // Mobile setup stays on the Machine's private socket; the remote
             // carrier answers it as an ordinary error and keeps the connection.
             for (id, operation) in [
@@ -882,7 +931,7 @@ mod tests {
 
     #[tokio::test]
     async fn ticket_endpoint_delivers_one_bulk_message_to_the_issuing_device() {
-        let tickets = Arc::new(Tickets::default());
+        let server = Server::fixture();
         let phone = Admission::Remote {
             node: "phone".into(),
             user: 1,
@@ -894,9 +943,9 @@ mod tests {
             revisions: None,
         })
         .unwrap();
-        let ticket = tickets.issue(phone.clone(), download(big.clone()));
+        let ticket = server.tickets.issue(phone.clone(), download(big.clone()));
         // A ticket presented on the control endpoint admits nothing.
-        let mut wrong = connect(&tickets, true, "/v1/machine", false).await.unwrap();
+        let mut wrong = connect(&server, true, "/v1/machine", false).await.unwrap();
         wrong
             .send(text(&ClientMessage::Attach {
                 ticket: ticket.clone(),
@@ -904,7 +953,7 @@ mod tests {
             .await
             .unwrap();
         assert!(receive(&mut wrong).await.is_none());
-        let mut bulk = connect(&tickets, true, "/v1/ticket", false).await.unwrap();
+        let mut bulk = connect(&server, true, "/v1/ticket", false).await.unwrap();
         bulk.send(text(&ClientMessage::Attach { ticket }))
             .await
             .unwrap();
@@ -921,14 +970,14 @@ mod tests {
             "one message, then close"
         );
         // Another device's ticket is refused even on the right endpoint.
-        let foreign = tickets.issue(
+        let foreign = server.tickets.issue(
             Admission::Remote {
                 node: "laptop".into(),
                 user: 1,
             },
             download(big),
         );
-        let mut refused = connect(&tickets, true, "/v1/ticket", false).await.unwrap();
+        let mut refused = connect(&server, true, "/v1/ticket", false).await.unwrap();
         refused
             .send(text(&ClientMessage::Attach { ticket: foreign }))
             .await
@@ -943,7 +992,7 @@ mod tests {
     #[test]
     fn ticket_endpoint_bridges_one_terminal_and_any_foreign_attempt_spends_it() {
         in_empty_home(async {
-            let tickets = Arc::new(Tickets::default());
+            let server = Server::fixture();
             let phone = Admission::Remote {
                 node: "phone".into(),
                 user: 1,
@@ -965,8 +1014,10 @@ mod tests {
                 stream
             });
             let attach = |ticket: String| text(&ClientMessage::Attach { ticket });
-            let ticket = tickets.issue(phone.clone(), Purpose::Terminal(held.clone()));
-            let mut terminal = connect(&tickets, true, "/v1/ticket", false).await.unwrap();
+            let ticket = server
+                .tickets
+                .issue(phone.clone(), Purpose::Terminal(held.clone()));
+            let mut terminal = connect(&server, true, "/v1/ticket", false).await.unwrap();
             terminal.send(attach(ticket.clone())).await.unwrap();
             assert!(matches!(
                 receive(&mut terminal).await.unwrap(),
@@ -978,10 +1029,14 @@ mod tests {
                 node: "laptop".into(),
                 user: 1,
             };
-            let foreign = tickets.issue(laptop.clone(), Purpose::Terminal(held.clone()));
-            let local = tickets.issue(Admission::Local, Purpose::Terminal(held.clone()));
+            let foreign = server
+                .tickets
+                .issue(laptop.clone(), Purpose::Terminal(held.clone()));
+            let local = server
+                .tickets
+                .issue(Admission::Local, Purpose::Terminal(held.clone()));
             for presented in [ticket, foreign.clone(), local.clone()] {
-                let mut refused = connect(&tickets, true, "/v1/ticket", false).await.unwrap();
+                let mut refused = connect(&server, true, "/v1/ticket", false).await.unwrap();
                 refused.send(attach(presented)).await.unwrap();
                 assert!(matches!(
                     receive(&mut refused).await.unwrap(),
@@ -993,8 +1048,8 @@ mod tests {
                 ));
                 assert!(receive(&mut refused).await.is_none());
             }
-            assert!(tickets.redeem(&foreign, &laptop).is_none());
-            assert!(tickets.redeem(&local, &Admission::Local).is_none());
+            assert!(server.tickets.redeem(&foreign, &laptop).is_none());
+            assert!(server.tickets.redeem(&local, &Admission::Local).is_none());
         });
     }
 }

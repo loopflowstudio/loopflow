@@ -1600,8 +1600,9 @@ pub(super) fn steer_task(
         return save(None);
     };
     let name = peer.runs_on.machine.name();
+    let until = Some(TaskPeer::deadline());
     let open = match sender {
-        None => peer.connect(repo, &task, Some(TaskPeer::deadline())),
+        None => peer.connect(repo, &task, until),
         Some(_) if peer.registered.is_none() => Err(anyhow!("{name} is not registered here")),
         Some(_) => Err(anyhow!("{name} now runs the Task")),
     };
@@ -1619,7 +1620,7 @@ pub(super) fn steer_task(
         message: message.to_owned(),
     };
     let mut receipt: SteerReceipt = connection
-        .request(Operation::Write(change))
+        .request_until(Operation::Write(change), until)
         .and_then(|answer| Ok(serde_json::from_value(answer.result)?))
         .map_err(|error| Error::refused(&error, ErrorCode::OutcomeUnknown))?;
     if receipt.delivery.reached == SteerReached::Owner {

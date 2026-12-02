@@ -74,8 +74,9 @@ Cover these where they matter and skip the rest:
   will show and sketch the rest. Each pass removes what it replaces.
 
 "Done when" names behavior people see, not a list of files. Keep each finding
-beside the decision it informs, with source paths. Quote what people said word
-for word; the plan describes the work and gives its reader no orders.
+beside the decision it informs, with source paths. Keep considered direction
+and constraints from the brief; the plan describes the work and gives its
+reader no orders.
 
 In a Wave, derive "Done when" from its `GOAL.md` and check its `MEMORY.md`
 for decisions already made.

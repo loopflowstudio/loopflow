@@ -4,6 +4,7 @@ import SwiftUI
 import ViewInspector
 import XCTest
 @testable import LoopflowiOS
+@testable import LoopflowMobile
 
 /// What is the phone's own on the Task screen: reading the Machine's frames and
 /// opening a conversation that begins while the screen shows. What a Task

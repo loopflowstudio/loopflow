@@ -155,3 +155,27 @@ remove `QAHook.swift` and its `LoopflowApp.swift` line.
   `attachment: "usable"`, and `desktop send` / `send-key enter` / `capture -p
   session` round-trip through mini. A Reset leaves an `lf holder run` under
   mini's `LF_HOME`; stop it by PID with the servers.
+
+# A peer that stops answering
+
+`kill -STOP <mini server pid>` stalls mini behind a live SSH bridge;
+`kill -CONT` resumes it. What each path does depends on its connection:
+
+- Bare CLI commands (`lf task file`, `lf task status`, `lf steer`) open one
+  `lf server connect` per command, so a stopped mini always fails the 10 s
+  welcome first. `lf steer` then queues the direction in Git.
+- The laptop server's pooled reads are what Desktop and the phone use. To
+  reach them, warm the pool with one `task.file` over the laptop's socket and
+  stop mini within the 60 s idle window. The next `task.file` fails at the
+  45 s `READ_TIME` with `unavailable` and the Machine's label in `data`. A
+  `task.save` waits the 120 s answer limit and returns `outcome_unknown`.
+- `task.files.watch` opens on its own connection: a `reading` with
+  `unavailable` at about 10 s, then a live body within a second of `CONT`.
+- `kill -TERM` mini's server and start it again while the pool holds a
+  connection: the next pooled read answers at once (the closed-socket
+  `EINVAL` case).
+- A custom-home server exits after a few idle minutes ("exiting after
+  idling" in its `lf.log`); start it again before the next socket check.
+- Request shapes: `task.file {issue, path}`, `task.files {issue, path}`,
+  `task.save {directory, issue, path, revision, content}` (revision from a
+  `task.file` answer).

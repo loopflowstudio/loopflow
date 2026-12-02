@@ -7,7 +7,7 @@ Prepare the current change for the reviewer's merge click.
 Check the outcome wanted, the diff and what was run against it, and fix clear
 readiness gaps. Submitting clears the files this branch added under
 `scratch/`, so first move into the PR copy what the code can't tell a later
-reader: what people said that shaped it, word for word, what a run showed, and
+reader: considered direction that shaped it, what a run showed, and
 checks that can only run after merge. Leave unrelated work out.
 
 Run `lf pr submit`. It stages, syncs, clears added scratch files, creates or

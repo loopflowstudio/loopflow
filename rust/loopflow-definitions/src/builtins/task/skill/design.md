@@ -13,8 +13,8 @@ original problem when the solution changes.
 Read `scratch/` and the agent guide, and continue an existing design rather
 than restarting. Write the design to `scratch/plan.md` as you go,
 so a crashed Session loses no decisions, and open questions to
-`scratch/questions.md`. Quote the words that anchor intent, with the speaker's
-name. "Looks fine" stays "looks fine".
+`scratch/questions.md`. Record the considered direction that anchors intent,
+without inflating casual nods into decisions.
 
 With someone here, work in the conversation: find out what they want to build
 and show the exact design. Ask specific numbered questions so "2b" is a

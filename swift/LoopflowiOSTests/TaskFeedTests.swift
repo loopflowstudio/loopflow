@@ -3,6 +3,7 @@ import Loopflow
 import ViewInspector
 import XCTest
 @testable import LoopflowiOS
+@testable import LoopflowMobile
 
 /// A Machine that speaks the server protocol from memory: it welcomes the phone,
 /// answers the Task subscription with `LOO-1`…`LOO-3`, and holds every write

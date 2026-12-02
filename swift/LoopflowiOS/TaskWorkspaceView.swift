@@ -1,5 +1,6 @@
 import Loopflow
 import SwiftUI
+import LoopflowMobile
 
 /// One Task on the phone: where it stands on its Graph and which Machine runs
 /// it, then its Session, Files, Changes and Shell. All four come from the
@@ -295,11 +296,6 @@ struct TaskWorkspaceView: View {
             TerminalView(client: client, task: task, target: .shell, draft: $shellDraft) { chosen = .changes }
         }
     }
-}
-
-/// A read that is loading, failed or here.
-enum Loaded<Value> {
-    case loading, failed(String), value(Value)
 }
 
 /// Files the Task changed from its base, each opening its diff. It reads

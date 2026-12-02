@@ -24,6 +24,8 @@ use crate::lf::commands::{read::Read, write::Write};
 
 const MAX_IDLE: usize = 4;
 const IDLE_TIME: Duration = Duration::from_secs(60);
+// Leave time for the local server to reply before the app's 60s read deadline.
+pub(super) const READ_TIME: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Default)]
 pub(super) struct PeerPool {
@@ -47,8 +49,8 @@ impl PeerPool {
         self.request(machine, Some(sender), read, None, ErrorCode::Unavailable)
     }
 
-    /// A held terminal there: a Session's, which needs no sender, or a Task
-    /// shell's. A named request repeats once on a fresh pipe.
+    /// Attach reads a ticket. Starting or closing a terminal may have taken
+    /// effect even when its answer is lost.
     pub fn terminal(
         &self,
         machine: &Machine,
@@ -56,10 +58,11 @@ impl PeerPool {
         operation: &ServerOperation,
         request_id: Option<String>,
     ) -> Result<Response> {
-        let disconnected = if request_id.is_some() {
-            ErrorCode::OutcomeUnknown
-        } else {
-            ErrorCode::Unavailable
+        let disconnected = match operation {
+            ServerOperation::SessionAttach { .. } | ServerOperation::TaskShellAttach { .. } => {
+                ErrorCode::Unavailable
+            }
+            _ => ErrorCode::OutcomeUnknown,
         };
         self.request(machine, sender, operation, request_id, disconnected)
     }
@@ -88,6 +91,7 @@ impl PeerPool {
         request_id: Option<String>,
         disconnected: ErrorCode,
     ) -> Result<Response> {
+        let until = (disconnected == ErrorCode::Unavailable).then(|| Instant::now() + READ_TIME);
         let mut peers = lock(&self.peers);
         let old = if peers
             .get(&machine.id)
@@ -112,18 +116,24 @@ impl PeerPool {
         drop(expired);
 
         let send = |connection: &mut Connection| {
-            connection.request_as(operation, sender.clone(), request_id.clone(), disconnected)
+            connection.request_as(
+                operation,
+                sender.clone(),
+                request_id.clone(),
+                disconnected,
+                until,
+            )
         };
         let reused = warm.is_some();
         let mut connection = match warm {
             Some(warm) => warm.connection,
-            None => Connection::open_peer(machine, None)?,
+            None => Connection::open_peer(machine, until)?,
         };
         let mut answer = send(&mut connection);
         let retry = request_id.is_some() || (reused && disconnected == ErrorCode::Unavailable);
         if retry && matches!(answer, Err(RequestError::Disconnected(_))) {
             drop(connection);
-            connection = match Connection::open_peer(machine, None) {
+            connection = match Connection::open_peer(machine, until) {
                 Ok(fresh) => fresh,
                 Err(_) if disconnected == ErrorCode::OutcomeUnknown => {
                     return answer.map_err(RequestError::into_error)
@@ -205,23 +215,39 @@ impl PeerSubscription {
             );
             anyhow::Ok(peer)
         };
-        let mut peer = tokio::time::timeout(client::HANDSHAKE, connect).await??;
-        peer.send(ClientMessage::Subscribe {
-            id: "task".into(),
-            operation: read,
-            select,
-            resume: None,
-            sender: Some(sender),
-        })
-        .await?;
-        anyhow::ensure!(
-            matches!(
-                tokio::time::timeout(client::ANSWER, peer.receive()).await??,
-                ServerMessage::Response { .. }
-            ),
-            "expected subscription acknowledgement"
-        );
-        Ok(peer)
+        let subscribe = async {
+            let mut peer = tokio::time::timeout(client::HANDSHAKE, connect)
+                .await
+                .map_err(|_| {
+                    anyhow::anyhow!(
+                        "its server did not send a welcome within {}s",
+                        client::HANDSHAKE.as_secs()
+                    )
+                })??;
+            peer.send(ClientMessage::Subscribe {
+                id: "task".into(),
+                operation: read,
+                select,
+                resume: None,
+                sender: Some(sender),
+            })
+            .await?;
+            anyhow::ensure!(
+                matches!(peer.receive().await?, ServerMessage::Response { .. }),
+                "expected subscription acknowledgement"
+            );
+            Ok(peer)
+        };
+        tokio::time::timeout(READ_TIME, subscribe)
+            .await
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "its server did not open the watch within {}s",
+                    READ_TIME.as_secs()
+                )
+            })
+            .and_then(|peer| peer)
+            .map_err(|error| client::unavailable_on(machine, error))
     }
 
     async fn send(&mut self, message: ClientMessage) -> Result<()> {
@@ -268,5 +294,246 @@ impl PeerSubscription {
             .into()),
             message => Ok(message),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PeerPool, PeerSubscription, READ_TIME};
+    use crate::lf::commands::read::Read;
+    use crate::server::wire::{
+        Limits, Selection, Sender, ServerMessage, ServerOperation, Welcome, MIN_REVISION, REVISION,
+    };
+    use loopflow_execution::config::{environment::EnvVarGuard, remote::Profile};
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_model::durable::{Machine, MachineId, RepositoryId};
+    use loopflow_model::id::TraceId;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::time::Duration;
+
+    fn peer_script(bin: &Path, after_welcome: &str) -> EnvVarGuard {
+        let welcome = ServerMessage::Welcome(Welcome {
+            client_id: "fixture".into(),
+            revision: REVISION,
+            server_revision: REVISION,
+            min_revision: MIN_REVISION,
+            instance: "fixture".into(),
+            build: "fixture".into(),
+            executable_sha256: "fixture".into(),
+            machine: None,
+            limits: Limits {
+                max_message: 1024 * 1024,
+                max_connections: 64,
+                max_open: 16,
+                max_retained_bytes: 64 * 1024 * 1024,
+            },
+        });
+        ssh_script(
+            bin,
+            format!(
+                r#"#!/bin/sh
+IFS= read -r hello
+printf '%s\n' '{}'
+{after_welcome}
+"#,
+                serde_json::to_string(&welcome).unwrap(),
+            ),
+        )
+    }
+
+    fn ssh_script(bin: &Path, script: impl AsRef<[u8]>) -> EnvVarGuard {
+        let ssh = bin.join("ssh");
+        std::fs::write(&ssh, script).unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        EnvVarGuard::set("PATH", bin.to_str().unwrap())
+    }
+
+    fn machine() -> Machine {
+        Machine {
+            id: MachineId::new(),
+            route: "mini".into(),
+            label: Some("Fixture Mini".into()),
+            created_at: time::OffsetDateTime::UNIX_EPOCH,
+            observed_at: time::OffsetDateTime::UNIX_EPOCH,
+        }
+    }
+
+    fn sender(bin: &Path) -> Sender {
+        Sender {
+            repository: RepositoryId::new(),
+            selection: Selection {
+                profile: Profile {
+                    origin: "fixture".into(),
+                    revision: 0,
+                    repository: None,
+                    global_path: bin.join("config.yaml"),
+                    global: Default::default(),
+                    repository_path: None,
+                    repository_values: Default::default(),
+                    definitions: Vec::new(),
+                },
+                participant: None,
+                agent: None,
+                settings: None,
+                source: None,
+            },
+            secrets: Default::default(),
+        }
+    }
+
+    fn read() -> Read {
+        Read::TaskChanges {
+            issue: "task_fixture".into(),
+            base: "HEAD".into(),
+            head: None,
+        }
+    }
+
+    fn unavailable_peer(error: anyhow::Error) -> String {
+        let error = error.downcast::<Error>().unwrap();
+        assert_eq!(error.code, ErrorCode::Unavailable);
+        assert_eq!(
+            error.data.expect("Machine diagnosis")["machine_name"],
+            "Fixture Mini"
+        );
+        error.message
+    }
+
+    fn assert_read_timeout(error: anyhow::Error) {
+        let message = unavailable_peer(error);
+        let seconds: u64 = message
+            .strip_prefix("Fixture Mini did not answer within ")
+            .and_then(|message| message.split_once("s;"))
+            .unwrap_or_else(|| panic!("expected a named timeout, got {message}"))
+            .0
+            .parse()
+            .unwrap();
+        assert!((1..=READ_TIME.as_secs()).contains(&seconds) && seconds < 60);
+    }
+
+    #[test]
+    fn a_stalled_routed_read_names_its_machine_before_the_client_deadline() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let response = ServerMessage::Response {
+            id: "%s".into(),
+            trace_id: TraceId::new(),
+            result: serde_json::json!("first read"),
+            revisions: None,
+        };
+        // Answer once, then consume requests without replying on the warm pipe.
+        let _path = peer_script(
+            bin.path(),
+            &format!(
+                r#"IFS= read -r first
+id=${{first#*\"id\":\"}}
+id=${{id%%\"*}}
+printf '{}\n' "$id"
+while IFS= read -r ignored; do :; done"#,
+                serde_json::to_string(&response).unwrap(),
+            ),
+        );
+        let machine = machine();
+        let sender = sender(bin.path());
+        let pool = PeerPool::default();
+        let first = pool.query(&machine, sender.clone(), &read()).unwrap();
+        assert_eq!(first.result, "first read");
+        assert_read_timeout(
+            pool.query(&machine, sender, &read())
+                .expect_err("the peer ignored the second request"),
+        );
+    }
+
+    #[test]
+    fn a_stalled_attach_names_its_machine_before_the_client_deadline() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let _path = peer_script(bin.path(), "while IFS= read -r ignored; do :; done");
+        let attach = ServerOperation::SessionAttach {
+            session: "session_fixture".into(),
+            terminal_id: None,
+            task: None,
+            machine: None,
+        };
+        assert_read_timeout(
+            PeerPool::default()
+                .terminal(&machine(), None, &attach, None)
+                .expect_err("the peer ignored the attach"),
+        );
+    }
+
+    #[test]
+    fn a_stalled_watch_open_names_its_machine_before_the_client_deadline() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let _path = peer_script(bin.path(), "while IFS= read -r ignored; do :; done");
+        let error = loopflow_execution::runtime::block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(60),
+                PeerSubscription::open(&machine(), sender(bin.path()), read(), None),
+            )
+            .await
+            .expect("the server diagnoses the missing acknowledgement before the client gives up")
+            .err()
+            .expect("the peer ignored the subscribe request")
+        });
+        let message = unavailable_peer(error);
+        assert!(READ_TIME < Duration::from_secs(60));
+        assert!(
+            message.contains(&format!(
+                "did not open the watch within {}s",
+                READ_TIME.as_secs()
+            )),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_watch_whose_peer_never_welcomes_names_the_machine_and_handshake() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let _path = ssh_script(
+            bin.path(),
+            "#!/bin/sh\nwhile IFS= read -r ignored; do :; done\n",
+        );
+        let error = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()
+            .unwrap()
+            .block_on(PeerSubscription::open(
+                &machine(),
+                sender(bin.path()),
+                read(),
+                None,
+            ))
+            .err()
+            .expect("the peer never sent a welcome");
+        let message = unavailable_peer(error);
+        assert!(
+            message.contains(
+                "Fixture Mini is unavailable: its server did not send a welcome within 10s"
+            ),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_shell_close_whose_reply_is_lost_reports_an_unknown_outcome() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let _path = peer_script(bin.path(), "IFS= read -r close");
+        let close = ServerOperation::TaskShellClose {
+            issue: "task_fixture".into(),
+            shell_id: "fixture-shell".into(),
+            machine: None,
+        };
+        let error = PeerPool::default()
+            .terminal(&machine(), Some(sender(bin.path())), &close, None)
+            .expect_err("the peer closed the pipe after receiving the close")
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::OutcomeUnknown);
     }
 }

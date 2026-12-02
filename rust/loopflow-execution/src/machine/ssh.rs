@@ -1,6 +1,8 @@
 //! Bounded request/reply transport to an identified Machine.
 use anyhow::Context;
 use std::io::IsTerminal;
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 
 pub const EXPECTED_MACHINE_ID_ENV: &str = "LF_EXPECTED_MACHINE_ID";
@@ -149,15 +151,15 @@ impl Pipe {
     /// where this side writes.
     pub fn open(
         machine: &loopflow_model::durable::Machine,
-    ) -> anyhow::Result<(Self, std::process::ChildStdout, std::process::ChildStdin)> {
+    ) -> anyhow::Result<(Self, std::process::ChildStdout, UnixStream)> {
+        // A socket on stdin lets a routed read bound the send as well as the answer.
+        let (input, child_input) = UnixStream::pair()?;
         let mut child = Self::command(machine)?
+            .stdin(Stdio::from(OwnedFd::from(child_input)))
             .stderr(Stdio::piped())
             .spawn()
             .context("could not start ssh")?;
-        let (output, input) = (
-            child.stdout.take().expect("piped SSH stdout"),
-            child.stdin.take().expect("piped SSH stdin"),
-        );
+        let output = child.stdout.take().expect("piped SSH stdout");
         let mut stderr = child.stderr.take().expect("piped SSH stderr");
         let said = std::thread::spawn(move || {
             let mut said = Vec::new();

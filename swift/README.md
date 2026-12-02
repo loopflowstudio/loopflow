@@ -1169,11 +1169,14 @@ the app; the post-build phase still verifies freshness, copies and signs it.
 Both builds must succeed; cancellation stops their compilers without stopping
 Xcode's shared build service or compilers writing to other output directories.
 
-Keep `Package.swift` and `project.yml` in sync.
+Keep `Package.swift`, `project.yml` and `ios.yml` in sync.
 
 ## Shared-library boundary
 
 - Keep Foundation/SwiftUI models and reusable views in `Loopflow`.
+- Keep platform-free phone client models in `LoopflowMobile` (macOS and iOS) so
+  its two-Machine tests run in `LoopflowTests` without the Simulator; keep
+  UIKit, Keychain and Ghostty views in `LoopflowiOS`.
 - Keep AppKit, Carbon, process launching, and bundled-`lf` ownership in
   `LoopflowMac`.
 - Prefer whole platform files over inline `#if` branches.
@@ -1526,12 +1529,13 @@ tests as last built: after an edit, run `swift build --build-tests
 --package-path swift` first, or a new test is silently absent and an old
 binary passes.
 
-On a pull request CI runs two complementary groups after the build: transport/CLI
-fixtures and the remaining model/view tests. Each gets six minutes; main keeps a
-20-minute hang guard per group. Both remain under the required `swift-test` check.
-The same suite expression supplies `--filter` and `--skip`, so every test runs once.
-The local command runs both groups together. A PR that makes a group slower fails
-on its own PR: make the slow test fast or share its setup.
+On a pull request CI runs three complementary groups after the build:
+model/view tests, transport/CLI fixtures, and Desktop + phone two-Machine tests.
+Each gets six minutes; main keeps a 20-minute hang guard per group. All three
+remain under the required `swift-test` check. Shared filter expressions supply
+`--filter` and `--skip`, so every test runs once. The local command runs all
+groups together. A PR that makes a group slower fails on its own PR: make the
+slow test fast or share its setup.
 
 After the tests, `swift-test` launches the debug app it built and waits for it
 to quit, the same check the release package runs:

@@ -1,6 +1,5 @@
-description: Restore first, then fix the cause, then prevent a repeat.
+description: Restore and fix the cause, investigate why it happened, then plan prevention.
 steps:
 - unbreak
-- debug
 - 5whys
 - launch-plan

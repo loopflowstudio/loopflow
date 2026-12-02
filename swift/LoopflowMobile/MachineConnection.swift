@@ -3,15 +3,15 @@ import Loopflow
 import os
 
 /// The verified Machine selected on this phone. No network credential is stored.
-struct SavedMachine: Codable {
-    let endpoint: URL
-    let machineID: String
+public struct SavedMachine: Codable {
+    public let endpoint: URL
+    public let machineID: String
 }
 
 /// One WebSocket to the Machine's server. Text frames carry protocol messages;
 /// binary frames carry a terminal's bytes. All reads and writes are bounded.
 @MainActor
-final class MachineSocket: ServerCarrier {
+final class MachineSocket: ServerCarrier, TerminalCarrier {
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
@@ -71,7 +71,7 @@ final class MachineSocket: ServerCarrier {
     }
 
     /// Closes the socket unless cancelled first; its errors then read as a timeout.
-    func deadline(seconds: Int = 15) -> Task<Void, Never> {
+    private func deadline(seconds: Int) -> Task<Void, Never> {
         Task { [weak self] in
             do {
                 try await Task.sleep(for: .seconds(seconds))
@@ -184,4 +184,24 @@ extension ServerEndpoint {
                 try MachineSocket(endpoint: endpoint, path: ServerProtocol.ticketPath, maximumMessage: ServerProtocol.maxBulk)
             })
     }
+}
+
+public func machineConnectionMessage(_ error: any Error) -> String {
+    if let error = error as? RegistryQueryError { return error.message }
+    if let error = error as? ServerError { return error.localizedDescription }
+    if let error = error as? URLError {
+        switch error.code {
+        case .cannotFindHost, .dnsLookupFailed:
+            return "Couldn’t find this Machine. Connect Tailscale on both devices and check the address in Desktop’s Mobile settings."
+        case .cannotConnectToHost, .networkConnectionLost, .timedOut:
+            return "Couldn’t reach this Machine. Check that it is awake, Tailscale is connected, and mobile access is enabled in Loopflow."
+        case .notConnectedToInternet:
+            return "This device is offline. Connect to Wi-Fi or cellular, then reconnect Tailscale and try again."
+        case .secureConnectionFailed, .serverCertificateHasBadDate,
+             .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid:
+            return "Couldn’t verify this Machine’s HTTPS certificate. Check its date and time, then set up mobile access again with Tailscale HTTPS enabled."
+        default: break
+        }
+    }
+    return "Couldn’t connect. Check that both devices use the same Tailscale account and mobile access is enabled on the Machine."
 }

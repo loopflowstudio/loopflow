@@ -10,18 +10,19 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-MAC_ONLY_IMPORTS = {
+PLATFORM_ONLY_IMPORTS = {
     "AppKit",
     "Cocoa",
     "Carbon",
     "ApplicationServices",
     "IOKit",
     "Metal",
+    "UIKit",
 }
 
 # The shared library must build on every platform; the per-platform app targets
 # are single-platform shells where `#if` and platform-only imports are expected.
-SHARED_PREFIX = "swift/Loopflow/"
+SHARED_PREFIXES = ("swift/Loopflow/", "swift/LoopflowMobile/")
 PLATFORM_PREFIXES = (
     "swift/LoopflowMac/",
     "swift/LoopflowiOS/",
@@ -100,7 +101,7 @@ def _check_shared_imports() -> list[str]:
     diff_text = _run_git_diff("swift")
 
     for file_path, line in _parse_added_lines(diff_text):
-        if not file_path.startswith(SHARED_PREFIX) or not file_path.endswith(".swift"):
+        if not file_path.startswith(SHARED_PREFIXES) or not file_path.endswith(".swift"):
             continue
         # A wholly platform-gated file compiles empty off-platform, so its
         # platform-only imports are safe.
@@ -110,8 +111,8 @@ def _check_shared_imports() -> list[str]:
         if not match:
             continue
         module = match.group(1)
-        if module in MAC_ONLY_IMPORTS:
-            violations.append(f"{file_path}: added macOS-only import `{module}`")
+        if module in PLATFORM_ONLY_IMPORTS:
+            violations.append(f"{file_path}: added platform-only import `{module}`")
 
     return violations
 
@@ -160,7 +161,7 @@ def _check_new_if_boundaries() -> list[str]:
         if file_path.startswith(PLATFORM_PREFIXES):
             continue
 
-        if file_path.startswith(SHARED_PREFIX):
+        if file_path.startswith(SHARED_PREFIXES):
             # canImport is a capability check, not a platform split — allow it.
             if re.match(r"\s*#if\s+canImport\(", line):
                 continue

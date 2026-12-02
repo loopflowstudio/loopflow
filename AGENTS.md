@@ -33,16 +33,18 @@ The creator's flow is sacred. Every interaction either sustains it or breaks it.
 
 Write down what can't be recovered. The intelligence available later will be at
 least what's available now, so anything that can be worked out again from the
-code, the history or a fresh run can be worked out again. What can't be: a
-person's exact words, what a run showed at the time, facts from outside the
-repository. Capture those exactly. Plans
-still help people and agents think; optimize for quality per word, not the
-number of words.
+code, the history or a fresh run can be worked out again. What can't be:
+considered direction a person expressed (vision, real constraints, deliberate
+trade-offs), what a run showed at the time, facts from outside the repository.
+Capture those accurately. Plans still help people and agents think; optimize
+for quality per word, not the number of words.
 
 Docs, skills, PRs, Task briefs and memory describe the system and the work as
 they are. They don't say who asked for something, and they don't say "the
-user". Record what people said, word for word, not a verdict about it: "looks
-fine" stays "looks fine", never "the design was accepted". To get a real answer,
+user". Record only direction someone thoughtfully meant to steer the work —
+quote it plainly without upgrading it into a stronger verdict, and skip casual
+nods or quick navigation ("looks fine", "lgtm", "go") rather than turning them
+into formal approval or archiving them in notes and PRs. To get a real answer,
 ask a specific question rather than "is this plan good?". Exact quotes with
 names belong in `scratch/` and design notes, not in anything meant to last. Agents work for people; never write a person up as a
 blocker or as owing an agent attention.
@@ -441,12 +443,11 @@ Test what people would notice, not implementation details. A test that wouldn't
 fail when the feature breaks isn't worth keeping. Use a mix of smoke tests,
 edge cases at real boundaries, and tests of what users expect.
 
-No flaky tests. A test that fails and then passes with nothing changed is
-broken, whichever branch it shows up on: make it deterministic or delete it, in
-the change where it failed. Rerunning is never the fix, and neither is a retry,
-a longer timeout or a wider tolerance. Usual causes: reading state before the
-thing that writes it has finished, asserting an exact duration or timestamp,
-depending on test order, a shared port or path.
+Fix the root cause of intermittent test failures, including red CI checks and
+earlier failures in suites the change touches. Track each unrelated flake in
+its own Task if it remains unfixed. A green rerun, retry, longer timeout or
+wider tolerance leaves the cause in place. Check for unfinished writes, exact
+timing assertions, test order dependencies and shared ports or paths.
 
 Mock network, databases, file systems (when testing logic), subprocesses and
 slow operations. Don't mock to check internal wiring: assert on results, not on

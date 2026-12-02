@@ -297,6 +297,33 @@ before it stopped is still news. The audience is one definition,
 child's parent and never the child's own, and steers saved for a child stay
 with the child. A closed child whose reading says so is not read again.
 
+### Step lines
+
+Steps passing inside a run reach the Task's open work sessions as step lines,
+never as steers: they claim nothing, wake nothing and stay out of the model's
+context. Each launcher says what a person sees of them,
+`Launcher::step_display`:
+
+| Harness | `StepDisplay` | What appears |
+|---|---|---|
+| Pi | `Log(Reach)` | a `loopflow-step` entry in the transcript (`appendEntry`, drawn by its entry renderer, never sent to the model) |
+| Claude | `Latest(path)` | the newest line in the status bar, after the person's own `statusLine` command |
+| Codex, OpenCode, Antigravity | `None` | Desktop and `lf task status` only |
+
+A `StepLine` is `{key, text}`, with `key` = run/step/phase and `text` from the
+same position sentence `lf task status` prints (`GraphStepProcess::position()`)
+plus started/ended and duration. On each move of the `task_updates` revision
+the server sends the current run's lines to every `Log` conversation; the
+receiver drops keys it already holds, so a restart or a reopened conversation
+replays the run without duplicates and no cursor is stored. For `Latest` the
+server writes the newest line to `step-line` in the conversation's capture
+directory; Claude's per-launch status line command reads that file and never
+opens the store. A missing file prints only the person's line. Chats get no
+step lines. `HarnessKind::ALL` is tested so a new harness must choose.
+
+`Reach`, `Endpoints` and `Launcher::reach` name where a conversation can be
+sent to, busy or idle; the wake path filters for idle itself.
+
 The revision's triggers follow Task membership, Graph and step facts, comments,
 a PR merging, a Task closing or changing parent, and delivery receipts. Transcript, usage, availability and ordinary tool-process
 writes leave it unchanged, so idle conversations cost one revision read per

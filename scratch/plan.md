@@ -134,9 +134,14 @@ run with a Claude conversation open: its status bar ticks through
    `statusLine` in `claude_args` with the chained person's command.
    Probe OpenCode's TUI with a fixed synthetic post on an idle session
    (token usage unchanged?) and settle its row to `Log` or `None`.
-3. **Docs:** `harness/README.md` § Task updates and server README § Waking
-   an idle conversation describe step lines and `StepDisplay`;
-   `.lf/qa/native-conversations.md` gains the overnight-loop check.
+3. **Docs match the build.** Written ahead (2026-12-02):
+   `docs/sessions.md` (Graph steps bullet), `rust/loopflow-execution/src/harness/README.md`
+   § Step lines, `rust/loopflow/src/server/README.md` § Waking an idle
+   conversation, `.lf/qa/native-conversations.md` § Step lines over a looping
+   run. They list OpenCode as `None` and name Claude's file `step-line` in the
+   capture directory; if the OpenCode probe passes, move it to the Pi row in
+   the harness table and the user bullet. Fix the line wording in all three
+   once pass 1 settles it.
 
 ## Exclusions
 

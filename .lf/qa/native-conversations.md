@@ -54,6 +54,17 @@ boundary, with no second enqueue. A command Graph with no interactive step
 completes the Task about a second after the run settles, so "Task completed."
 arrives as its own steer.
 
+## Step lines over a looping run
+
+Same repository with a two-pass loop Graph. Open the Task's conversation on Pi
+(`lf task run <task> -a pi` makes the primary Pi), note the token count, then
+`lf task run <task>`. Each step's start and end appears in the Pi transcript
+as it happens, the token count does not move, and one wake turn arrives when
+the run settles. Quit and `lf resume --task <task>` mid-run: the run's earlier
+lines appear once, not twice. Repeat on Claude: the status bar ticks through
+`implement · pass 1 … pass 2` under any `statusLine` set in
+`~/.claude/settings.json`, and the transcript gains no turn until the settle.
+
 # Starting a stopped conversation
 
 Prepare a Session (`lf -a claude session resume --prepare --json`) and give it

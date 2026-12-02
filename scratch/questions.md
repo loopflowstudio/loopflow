@@ -9,3 +9,5 @@
 - Claude gets a live status line (chained after the person's own
   `statusLine`) reading a step file the server writes. Alternative passed
   over: no status line, steps only in Desktop and the settle update.
+- Docs name Claude's step file `step-line` in the conversation's capture
+  directory and list OpenCode as `None` until its TUI probe passes.

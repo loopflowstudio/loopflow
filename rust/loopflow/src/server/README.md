@@ -966,6 +966,13 @@ and Task updates. A chat wakes for a steer naming it, or its Task when it is
 the primary conversation. Task updates, Wave steers and repository steers
 reach a chat during its next turn.
 
+The same thread sends step lines
+([Step lines](../../../loopflow-execution/src/harness/README.md#step-lines)) on
+each revision move: the current run's lines as a `post` JSON line on a Pi
+conversation's socket, busy or idle, and the newest line to a Claude
+conversation's step file. A post claims no steer and calls no
+`record_woken`; only the settled run wakes anyone.
+
 A turn end checks its own conversation for waiting input. The server
 connects only when there is news. Each provider takes claimed steers through
 its own endpoint. A failed delivery leaves the claim to lapse.

@@ -143,36 +143,12 @@ run with a Claude conversation open: its status bar ticks through
    close); `docs/sessions.md` and `.lf/qa/native-conversations.md` already
    matched. `documented_commands::` left to CI.
 
-4. **The run's end, and sends that retry** — next (from the re-review of
-   `HEAD`, `scratch/concept-review.html`). Delivers:
-   - `current_run` (`harness/step_lines.rs`) appends `<run>/ended` once the
-     Graph run ended: the run's outcome and span
-     (`LOO-1145 · build (lfp_3f…) · succeeded · 2h 14m`, a stop reads
-     `· stopped at gate · …`), worded from the same source the settle update
-     reads. `task_step_count` (`loopflow-storage/src/sqlite/task_work.rs`)
-     also counts ended runs, or a settle moves nothing and nothing is sent.
-     Without this Claude's gauge shows a finished (or never-ending
-     `started`) step until the next run — the overnight case this Task is for.
-   - `post_steps` (`server/wake.rs`) records counts only after `show_steps`
-     returns `Ok`, so a refused Pi post retries on the 60 s pass.
-   - Step files are swept by listing `$LF_HOME/steps/` against the open step
-     conversations, not the in-memory map; a restart cleans leftovers.
-   - `step_line` moves out of `steer_markers` (hook notification files) to
-     sit with the step-line writer; `Endpoints`' doc drops "for an idle
-     conversation" (`loopflow-storage/src/steer.rs:29`).
-   - Tests: extend the two watcher tests — settling sends one more line,
-     rewrites the step file, still exactly one update steer and one wake; a
-     refused post is resent on the next pass; a stray step file is removed.
-   Teaches: whether the outcome wording can be shared with the settle update
-   without a second renderer.
-
-   Review choices taken headless (recommended; reversible): Claude's bar
-   rests on the run's outcome until the next run (passed over: clear it at
-   settle — hides how the night went); Pi's log gets the run-end line too,
-   one short repeat of the settle message (passed over: gauge only — the log
-   then stops at the last step). Dropped: joining `claude_args`' status-line
-   install with `step_display` (threads endpoints into settings for no
-   visible gain).
+4. **The run's end, and sends that retry** — built (commit 2aaf7ed83e). The
+   run-end line shares `task_updates::run_end` with the settle update, no
+   second renderer. The wake `Watcher` carries its home (`Watcher::new`), so
+   the step-file sweep never reads another test's pinned `LF_HOME`. Local
+   builds of this shallow checkout need `LOOPFLOW_MIGRATION_ORDER` (the build
+   script misorders `graph_process_task`).
 
 ## Exclusions
 

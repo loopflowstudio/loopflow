@@ -1,0 +1,85 @@
+<h1>LOO-1185 concept review: the build Graph's review loop</h1>
+
+<p><strong>Area taken:</strong> the whole build-review cycle that <code>code</code>, <code>feature</code>, <code>pursue</code> and <code>redesign</code> run through <code>graph: build</code>: <code>implement</code> → <code>compress</code> → <code>concept-review</code> → <code>realign</code>. That covers who decides each loop and when the outer loop stops. The plan only reorders one step. The failure behind it was a loop that never stopped, so the review covers the stopping rule as well as the order. Nothing is built yet: <code>HEAD</code> has only <code>scratch/plan.md</code>.</p>
+
+<h2>What a person sees</h2>
+
+<p>A Task on <code>code</code> runs overnight. The person expects one reviewed, simplified PR in the morning. On LOO-1145 they found 14.5k lines. <code>lf task status LOO-1145 --json</code> showed the stopped run at:</p>
+<pre>code · stopped · implement · loop 1 pass 4, loop 2 pass 21</pre>
+<p>That run went 21 times around one loop. <code>realign</code> is told to escalate after "~3 review passes", so that rule failed about seven times over.</p>
+
+<h2>Domain concepts vs code concepts</h2>
+
+<table>
+<thead><tr><th>What a person knows</th><th>In the code</th><th>Line up?</th></tr></thead>
+<tbody>
+<tr><td>"Build it, simplify it, review it, fix what the review found"</td><td><code>build.yaml</code>: nested <code>loop:</code> blocks, with skills as steps</td><td><strong>No today, yes after the plan.</strong> Today compress runs <em>after</em> the review loop, so the review grades code that compress would have cut. The plan fixes this.</td></tr>
+<tr><td>The review page (<code>scratch/concept-review.html</code>)</td><td><code>concept-review</code> skill, which is read-only and run fresh each pass</td><td>Yes</td></tr>
+<tr><td>"When is it done?"</td><td>The last step of each <code>loop:</code> returns <code>advance</code>, <code>iterate</code> or <code>blocked</code>. <code>realign</code> owns the outer loop.</td><td><strong>No.</strong> There are two rules that disagree (see below), and nothing ties "done" to the plan's promised behavior. A fresh reviewer always finds something, and <code>realign</code> iterates on <em>any</em> in-scope fix.</td></tr>
+<tr><td>A "pass"</td><td><code>implement</code>'s planned slice (inner loop) <em>and</em> a review round (outer loop). <code>loop_passes</code> prints both as "loop N pass M".</td><td><strong>No. One name covers two ideas.</strong> "Aim for five passes" means slices in <code>kickoff</code>/<code>realign</code> but rounds in <code>DECISION_CRITERIA</code>. Status uses "loop 1 / loop 2" by index, so a person can't tell which loop ran 21 times. Under <code>code</code> there are three nested loops: ship-review, build outer and build inner.</td></tr>
+<tr><td>Simplify</td><td><code>compress</code>, which covers the whole branch and stops if there's nothing to cut</td><td>Yes. Running it every round is cheap when nothing changed.</td></tr>
+<tr><td>Try it</td><td><code>qa</code>, once after the loop</td><td>Mostly. A fix <code>qa</code> makes is never compressed or reviewed. That was already true before this plan, and ship-review sees it.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: the outer loop has no single stopping rule</h2>
+
+<p>The reorder is right, and it is the shape asked for: "lets take concept review out of the inner loop and add a other way of loop outside of it w compress then concept review". It removes one source of findings, which is plumbing that compress would have cut. It does not change what makes the loop stop. Two texts each claim that job:</p>
+
+<lf-file path="rust/loopflow-definitions/src/builtins/task/skill/realign.md" lines="54-64"></lf-file>
+<lf-file path="rust/loopflow-execution/src/graph/output.rs" lines="11-17"></lf-file>
+
+<p><code>realign</code> says to block "past ~3" and to iterate "for <em>any</em> remaining in-scope implementation fix". The engine's defaults say iterate only for a "substantial next pass" and "continue past five when the work warrants it". <code>concept-review</code> says a wrong model "is this work, however large the fix". It is also built to read as "someone seeing it for the first time", so every round produces new findings. Taken together, the loop's exit condition is "a fresh reviewer finds nothing in scope", and the reviewer is designed never to meet that.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<pre>realign decides the outer loop:
+  iterate  any in-scope fix remains
+  blocked  ~3 rounds without settling
+           (prose; engine says "past five
+            when warranted")
+→ each fresh review finds something;
+  round 21 on LOO-1145</pre>
+</div>
+<div slot="after">
+<pre>realign decides the outer loop:
+  iterate  a promised behavior is missing
+           or broken, or the last round's
+           own change introduced a defect
+  advance  otherwise; every other finding
+           goes to ## Deferred findings,
+           which ship-review already reads
+→ stops when the plan is delivered,
+  not when the reviewer runs dry</pre>
+</div>
+</lf-component>
+
+<p><strong>Recommendation:</strong> make the exit condition the plan, not the review. Rewrite realign's iterate bullet (the plan already edits it) to the rule on the right, and delete the "~3" clause, since it never fired. Two options were passed over. One was a hard iteration cap in the engine: it adds a knob, and it stops a correct long build the same way it stops a runaway one. The other was leaving realign alone and trusting compress: LOO-1145's extra 3.5k lines of sync-transport hardening came from review findings, and the review would still have raised those after compress. This changes how much each Task builds without a person, so it is a product choice. See question 1.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Reorder build.yaml: compress before concept-review inside the outer loop" recommendation="Fix here">
+<p>This is the plan as written. The graph file is the only thing the engine reads, so no runner code changes. The plan names the pursue-case test in <code>graph/compiled.rs</code> as the one that fails if the order regresses, and it lists the docs, realign bullet, eval context and qa fixture text that need updating. Also update <code>build.yaml</code>'s <code>description:</code>, which currently reads "review the whole change, then simplify". The plan already shows the new text.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="One stopping rule for the outer loop, tied to the plan" recommendation="Fix here">
+<p>Rewrite realign's "Deciding a loop" section so that <code>iterate</code> means a promised behavior is missing or broken, or the last round's change regressed something. Everything else goes to <code>## Deferred findings</code>. Delete the "~3 review passes" clause. That is one bullet in a file this plan already edits, plus regenerating its golden. Without it, the Task fixes what the review grades but not how often it loops. If the answer to question 1 is "only the reorder", this becomes its own Task of the same size.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="'Pass' names both an implement slice and a review round" recommendation="File Task">
+<p><code>loop_passes</code> in <code>rust/loopflow-storage/src/graph.rs</code> labels loops by flattened index ("loop 1 pass 4, loop 2 pass 21"). Docs, kickoff and realign use "pass" for slices, while <code>DECISION_CRITERIA</code> uses it for any loop. Name loops by their deciding step in status (for example "realign round 21, implement pass 4") and keep "pass" for slices. This touches status rendering, the wire text and docs, so it is separate from this reorder.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="qa fixes skip compress and review" recommendation="Drop">
+<p>This was already true before the plan. <code>qa</code> runs after the loop, so anything it changes reaches the PR without being compressed or reviewed. ship-review reads qa's notes and can send the Task back to build. Leave it unless it shows up on a real Task.</p>
+</lf-component>
+
+<h2>Questions</h2>
+
+<ol>
+<li><strong>When should an unattended build stop?</strong>
+  <br>a) When the plan's promised behavior works. Review findings beyond that go to Deferred findings, ship-review lists them, and you file or fix them. (recommended)
+  <br>b) When a fresh review finds nothing in scope. This is today's rule, and it can run 20+ rounds.
+  <br>c) The reorder only, for now. Watch a few Tasks before changing the rule.</li>
+<li><strong>Should compress run every round or once?</strong> The plan runs it every round, so the review always sees compressed code, at the cost of one extra agent step per extra round. Running it once before the loop would let realign's fixes reach qa uncompressed. The plan's choice stands unless you prefer fewer steps.</li>
+</ol>

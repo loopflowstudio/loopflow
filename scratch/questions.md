@@ -43,3 +43,5 @@
 - A Git checkout with no carrier row yet counts its cursor as zero for maintenance, matching the hub.
 - Replacing the Git remote of a finished, closed checkout: copy the plan on the next eligible background check (review option 1a). Passed over 1b (wait for a visible action). Reversible; marked for ship-review.
 - Git retry state lives on the destination's carrier row. Each direction keeps its attempt time and consecutive failure count, so a late poll keeps the same doubling as an on-time poll.
+- `origin` removed while another remote remains: pause Git sharing until `origin` returns (review option 1a). Passed over 1b (share with the remaining remote), which can publish notes to a code mirror irreversibly. Reversible in code; marked for ship-review.
+- Git plan reads and writes use `origin`'s fetch URL; a separate push URL is not used for plan refs.

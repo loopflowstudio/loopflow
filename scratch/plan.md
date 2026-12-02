@@ -101,7 +101,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 
 ## Security and privacy
 
-- **Data boundary:** Only plan records (Work metadata, work memory, comments/ownership markers, tracker link fields) travel on the plan plane. Sessions, transcripts, prompts, checkout paths, and credentials never travel. `SshPlanCarrier` always sends `Secrets::default()` (empty).
+- **Data boundary:** Only plan records (Work metadata, work memory, comments/ownership markers, tracker link fields) travel on the plan plane. Sessions, transcripts, prompts, checkout paths, and credentials never travel. Plan requests carry a repository ID and no sender profile.
 - **Process boundary:** No agent process, hook, or CLI command opens SSH to the hub; only the Machine server process does.
 - **Repository isolation:** `plan.apply` and `plan.changes` resolve `repository` via `repository_plans` and reject any record whose existing owner belongs to a different repository (`owner_belongs_elsewhere`).
 - **Transport auth:** Uses existing SSH route authentication and `EXPECTED_MACHINE_ID_ENV` verification (`lf machine add`). No new listening ports, credentials, or hosted endpoints.
@@ -164,16 +164,19 @@ under 4 ms. The full Desktop suite stays with CI.
 
 The two-Machine outage and lost-reply check passed, as did the hub steer, independent claims, and move to an unbound hub checkout. The pending-field probe used its primary key and averaged 0.14 ms across 100 repositories and 10,000 pending fields. The hub protocol, CLI parser, schema, and documented-command checks passed.
 
-### Pass 4: End-to-end acceptance, docs reconciliation, and security review
+### Pass 4 complete (`739312c4ad`): Outage acceptance, Wave import validation, and wire and upgrade docs.
 
-Verify the full multi-Machine boundary and leave docs accurate.
-- Update integration tests in `rust/loopflow/tests/machine_commands.rs` (`the_later_change_shows_on_both_machines_through_the_hub`, `of_two_claims_made_apart_the_first_holds_on_both_machines`, `the_owner_server_picks_up_a_steer_from_its_hub`) and `rust/loopflow/tests/work/local_planning.rs` to prove the complete Done-when scenario over real `lf server run` + `ssh ... lf server connect`.
-- Reconcile `docs/dev/planning.md`, `docs/dev/reference.md`, `rust/loopflow/src/server/README.md`, and the pre-written user docs (`docs/work.md`, `docs/agent-api.md`, `docs/ops.md`, `docs/glossary.md`, `docs/security.md`, `docs/config.md`, `README.md`, `docs/index.md`) against the built behavior. Plan operations carry their repository ID without a sender profile. The memory reading still has a legacy Git delivery description in `lf/commands/memory.rs` and the generated schema.
+Two isolated Machine servers proved local Graph completion during a hub
+outage, automatic delivery after restart and a lost reply, convergence of the
+same note in both edit orders, and zero Git plan refs. Store checks used
+skewed memory timestamps. Claims, steer delivery, and Task moves still worked.
+The [security review](security-review.md) found and fixed missing Wave name
+and cycle validation on imports. At 10,000 rows the ancestry check used the
+Wave primary key and averaged 0.014 ms. Focused Rust, website, and architecture
+checks passed. The full Rust, Desktop, and iOS matrices stay with CI.
 
-- `docs/dev/wire.md`: give run receipts a field table and say claims are ordered by the writing Machine's clock (review note D). `docs/work.md`: `lf wave sync` without a tracker exchanges with the hub too.
-- Release notes: the two steps from choice 11, deleting leftover `refs/loopflow/plan/*` and `refs/loopflow/plan-seen/*`, and that Git-ref sync needs `lf machine hub` or a tracker.
-- Run `lf security-review` on the branch diff and run affected suites via `uv run python scripts/test.py`.
-- **Proves:** Every Done-when requirement passes end-to-end and security review is clean.
+Review the rollout in `release/unreleased/DECISIONS.md` and the remaining
+choices below, including the thin `WorkId` and deletion of Git plan refs.
 
 ## Review targets
 

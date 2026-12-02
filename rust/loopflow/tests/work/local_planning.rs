@@ -3104,7 +3104,9 @@ fn a_sibling_worktree_reads_wave_memory_without_tracker_rows() {
         &["memory", "list", "--wave", "flow", "--json"],
     );
     assert_eq!(notes["entries"][0]["id"], saved["id"]);
-    assert_eq!(notes["entries"][0]["owner"]["id"], wave_id);
+    let owner = serde_json::json!({"kind": "wave", "id": wave_id});
+    assert_eq!(notes["selected"], owner);
+    assert_eq!(notes["entries"][0]["owner"], owner);
     assert_eq!(notes["entries"][0]["source"], "cli");
 
     let child = lf(
@@ -3121,10 +3123,19 @@ fn a_sibling_worktree_reads_wave_memory_without_tracker_rows() {
         ],
     );
     let id = child["task"]["id"].as_str().unwrap();
+    let placed = lf(
+        &sibling,
+        primary_home.path(),
+        &["task", "checkout", id, "--json"],
+    );
     let context = lf(
         &sibling,
         primary_home.path(),
         &["context", "--task", id, "--json"],
+    );
+    git(
+        primary.path(),
+        &["worktree", "remove", placed["worktree"].as_str().unwrap()],
     );
     assert_eq!(context["memory"][0]["id"], saved["id"]);
     assert!(context["memory"][0]["text"]

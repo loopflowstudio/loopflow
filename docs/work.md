@@ -443,8 +443,8 @@ shared fields:
   example, the title on your laptop and the description on the hub), both edits
   survive.
 - When two people claim the same Task before seeing each other, the first claim
-  holds (ordered by claim time): the other's run stops and its work stays in
-  its checkout.
+  holds by the writing Machine's claim time. The other's run stops and its work
+  stays in its checkout.
 - When you name a hub on a Machine that already holds records for a bound
   repository, the first exchange reads the hub first: for any record both hold,
   the hub's copy stands, and the joining Machine sends only the records the hub

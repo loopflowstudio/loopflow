@@ -4557,7 +4557,7 @@
     "MemoryReading": {
       "properties": {
         "entries": {
-          "description": "Notes whose Wave or Task has not reached this Machine stay out until it does.",
+          "description": "Notes whose owning Work has not reached this Machine stay out until it does.",
           "items": {
             "$ref": "#/$defs/MemoryEntry"
           },
@@ -4572,7 +4572,7 @@
               "type": "null"
             }
           ],
-          "description": "The repository's Git and hub delivery status, if a store exists."
+          "description": "The repository's hub delivery status, if a store exists."
         },
         "plan_error": {
           "description": "Why the carrier status could not be read while the notes are available.",

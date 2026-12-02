@@ -184,9 +184,10 @@ reports as the destination's version and its update command; an older server
 answers `incompatible` itself. The client side is `Connection::open_on`.
 
 Another Machine says so in `hello` (`client.kind` is `machine`), and every
-operation it sends then runs here and is never sent on. Its requests and
-subscriptions carry `sender`, what the receiving server cannot know; a
-Machine's null `sender` is `invalid`, and a client on this Machine sends null:
+operation it sends then runs here and is never sent on. Routed commands and
+subscriptions supply the launch context in `sender`. Plan operations carry
+their repository ID in the payload, and terminal attachment can address a
+Session directly. Those requests and local clients use a null `sender`.
 
 ```text
 → {"type":"hello","revision":10,"min_revision":10,"client":{"kind":"machine",…}}
@@ -522,7 +523,8 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `session.rename`, `.bind`, `.resume`, `.new` | `lf session <verb>`, `lf resume` | write |
 | `session.steer` | `lf [--wave <wave>] steer [<id>] <message>` | write; the saved steer ID and delivery receipt |
 | `session.boundary` | none; provider hooks through `lf __context-block` ([Turn and tool boundaries](#turn-and-tool-boundaries)) | server |
-| `plan.changes`, `plan.apply` | none; another Machine whose hub this is (`lf machine hub`), over `lf server connect` | server; changed fields to the hub and whole records back (plan protocol v1). `plan.apply` names refused records so the spoke keeps them unsent. |
+| `plan.changes`, `plan.apply` | another Machine whose hub this is (`lf machine hub`), over `lf server connect` | server; changed fields to the hub and whole records back. `plan.apply` names refused records so the spoke keeps them unsent. See [Work on the wire](../../../../docs/dev/wire.md). |
+| `plan.sync` | `lf task sync`, or `lf wave sync` without a tracker | local Unix socket; ask this Machine's worker to exchange now. A request with a null directory wakes the worker to reread hub configuration. |
 | `session.status` | `lf session observe-status <id> --terminal <terminal> --stream <stream> --sequence <n>`, the snapshot on stdin | write; one Program Status reading from the terminal showing a Session. A stream's first reading replaces any earlier stream; a late reading never replaces a newer one |
 | `wave.list`, `wave.graph` | `lf wave list`, `lf wave graph show` | read |
 | `wave.plan` | `lf wave plan <wave>` | read |

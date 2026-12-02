@@ -12,8 +12,9 @@ Wave, Project, or Task across Machines.
 {"kind":"repository","id":"repo_33333333333333333333333333333333"}
 ```
 
-Waves use UUIDs. Projects and Tasks use `proj_` and `task_` IDs. The Machine
-resolves old repository locators to the selected repository ID. Task memory
+Waves use UUIDs. Repositories, Projects, and Tasks use `repo_`, `proj_`, and
+`task_` IDs. `WorkId` is the bare ID used by the model. The Machine resolves
+old repository locators to the selected repository ID. Task memory
 follows parent Tasks, the Project, its Wave, parent Waves, and the repository.
 Memory on a retired Wave follows its nearest surviving ancestor.
 
@@ -22,12 +23,13 @@ Memory on a retired Wave follows its nearest surviving ancestor.
 The hub protocol types are declared in
 [`loopflow-model::plan`](../../rust/loopflow-model/src/plan.rs). Each operation
 carries a `protocol_version` in both directions. Different versions require an
-upgrade on the older Machine.
+upgrade on the older Machine. The request names the repository in its payload
+and uses a null `sender`.
 
 | Operation | Request | Response |
 | --- | --- | --- |
 | `plan.apply` | Repository ID and a page of records | Records the hub could not take, each with a kind, ID, and reason |
-| `plan.changes` | Repository ID and the last applied hub sequence, or null | A page of records, the next sequence, and whether another page follows |
+| `plan.changes` | Repository ID and the last applied hub sequence, or null | A page of whole records, the last sequence covered, and whether another page follows |
 
 Each record has a `kind`, an `id`, and typed `fields`. Field names and values
 are shared with local writes and tracker ingestion. Comments and memory each
@@ -36,15 +38,23 @@ have their own record kind. A memory note's owner field carries a Work reference
 The hub assigns plan order as it takes writes. A Machine server exchanges
 its local changes and reads from its saved sequence. When Linear or Asana
 owns the repository's Tasks and Projects, the hub carries Waves and memory.
-Claims keep their own first-wins ordering by claim time and the claim the
-writer had seen. A synchronized claim comment carries that ordering.
+Claims keep their first-wins ordering by the writing Machine's clock and the
+claim the writer had seen. A synchronized claim comment carries that ordering.
 
 ## Run receipts
 
-A run receipt is an append-only record addressed to Work. Its planned fields
-are a receipt ID, Work reference, run and step identifiers, and the step's
-recorded model, token usage, and cost. Model, token, and cost measurements can
-be unavailable. LOO-1198 owns emission and retrieval of these receipts.
+A run receipt is an append-only record addressed to Work. LOO-1198 owns
+emission and retrieval of these receipts.
+
+| Field | Value |
+| --- | --- |
+| `id` | Stable receipt identifier |
+| `work` | Tagged Work reference |
+| `run_id` | Run that produced the receipt |
+| `step_id` | Step within that Run |
+| `model` | Recorded model identifier, or null when unavailable |
+| `tokens` | Usage object with `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, and `reasoning_tokens`. Each count is an integer or null. |
+| `cost_usd` | Recorded cost in US dollars, or null when unavailable |
 
 ## Live execution
 

@@ -268,16 +268,14 @@ lost action retires when it is answered: a later save of its subject
 newer revision ("changed again in Linear"), or `answer_lost` over action ids
 of any owner (`lf repo tracker answer <id> --keep-theirs | --use-mine`, served
 as `repo.tracker.answer` for Desktop's Keep / Use mine on every line; `lf task sync
---keep-theirs | --use-mine` answers a Task's whole slice). Without a tracker,
-`lf repo tracker` has one line per carrier, `Plan: Git origin, 2 unsent.` and
-`Hub mini.`, each with its unsent records by identifier, its last error and
-what it brought that was not taken (`Plan: Git origin, 3 not taken.`), or
-`Plan: this Machine.` with no remote and no hub; `--json` carries the same as
-`plan: {git, hub}`, each `{remote | machine, unsent, records, error,
-failing_since, not_taken: {count, reason} | null}` or null; `unsent` counts and `records` names the first twenty. Linear checks run
-at the boundaries described below. A short save attempts delivery after its
-answer. No resident, whole-store callback, scheduler or
-implicit turn/Graph replay is involved.
+--keep-theirs | --use-mine` answers a Task's whole slice). With a hub,
+`lf repo tracker` shows its exchange status, for example
+`Hub mini, 2 unsent.` or `Hub mini, 3 not taken.` With neither a tracker nor
+a hub it prints `Plan: this Machine.` JSON carries `plan.hub` as null or
+`{machine, unsent, records, error, failing_since, not_taken}`.
+`unsent` counts records and `records` names the first twenty. Linear checks run
+at the boundaries described below. A short save attempts tracker delivery
+after its answer. The Machine server runs the hub exchange.
 
 `--machine` sends portable pushed-code requirements and a Task selector, then the
 target resolves its own configured planning. Linear mappings resolve independently

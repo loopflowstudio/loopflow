@@ -1,0 +1,21 @@
+# Moving plan sync to a hub
+
+Development builds that shared a plan through Git refs move to an SSH hub.
+
+1. Let all Machines exchange with the old build before upgrading. Make sure
+   the Machine that will become the hub has the latest plan.
+2. Upgrade the Machines together, bind each clone to the repository ID printed
+   by `lf config repo` in the hub checkout, and run `lf machine hub <machine>`
+   on each spoke before editing shared records. The hub's copy of each
+   existing record stands on the first exchange. New records on a spoke still
+   travel to the hub.
+
+Trackerless plan sync now requires a named hub. Linear and Asana still carry
+their own planning records. Work memory needs a hub to travel between
+Machines.
+
+After checking the shared plan, list obsolete remote refs with
+`git ls-remote origin 'refs/loopflow/plan/*'`. Delete each listed ref with
+`git push origin --delete <ref>`. In each clone, list the cached refs with
+`git for-each-ref refs/loopflow/plan-seen/` and delete each listed ref with
+`git update-ref -d <ref>`.

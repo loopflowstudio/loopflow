@@ -17,7 +17,7 @@ Every term the docs use, in one plain sentence.
 | **Wave** | An ongoing area of work with a `GOAL.md`, curated memory, its Project, and shared defaults for its Tasks. |
 | **Plan** | Shared Waves, Projects, and Tasks (`lf wave plan`, `lf plan list`). |
 | **Project** | A Wave's Tasks as one thing that starts and ends, with a name and a status; each Wave is exactly one, a Linear Project when Linear is connected. |
-| **Memory** | Discrete notes attached to a repository, Wave, or Task (`lf memory`), inherited by descendant work and synced across Machines through any configured hub. |
+| **Memory** | Discrete notes attached to a repository, Wave, Project, or Task (`lf memory`), inherited by descendant work and synced across Machines through the configured hub. |
 | **Session** (**LfSession**) | A continuable agent conversation (interactive or headless) with identity, steers, and native provider history. |
 | **Work session** | A Task, Wave, or repository conversation running in a held terminal; survives window close and `lf install`, and wakes on steers. |
 | **Worker** | A headless step of a Task Graph whose turns are reported to the server. |

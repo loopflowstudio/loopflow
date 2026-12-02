@@ -963,11 +963,7 @@ fn validate_wave_parent(
     repo: &str,
     parent: Option<&WaveId>,
 ) -> StoreResult<()> {
-    if name.is_empty() || name.contains(['/', '\\']) || matches!(name, "." | "..") {
-        return Err(StoreError::InvalidData(format!(
-            "Wave name must be one segment: {name:?}"
-        )));
-    }
+    crate::work::edit::validate_wave_name(name)?;
     if let Some(parent) = parent {
         let parent_repo: String = conn.query_row(
             "SELECT repo FROM waves WHERE id=?1 AND retired_at IS NULL",
@@ -979,21 +975,26 @@ fn validate_wave_parent(
                 "Wave directory parent belongs to another repository".into(),
             ));
         }
-        let cycle: bool = conn.query_row(
+        validate_wave_ancestry(conn, id.as_str(), parent.as_str())?;
+    }
+    Ok(())
+}
+
+fn validate_wave_ancestry(conn: &Connection, id: &str, parent: &str) -> StoreResult<()> {
+    let cycle: bool = conn
+        .prepare_cached(
             "WITH RECURSIVE ancestors(id, parent_wave_id) AS (
                 SELECT id, parent_wave_id FROM waves WHERE id = ?1
                 UNION
                 SELECT w.id, w.parent_wave_id FROM waves w
                 JOIN ancestors a ON w.id = a.parent_wave_id
              ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id = ?2)",
-            params![parent, id],
-            |row| row.get(0),
-        )?;
-        if cycle {
-            return Err(StoreError::InvalidData(
-                "Wave parent would create a cycle".into(),
-            ));
-        }
+        )?
+        .query_row(params![parent, id], |row| row.get(0))?;
+    if cycle {
+        return Err(StoreError::InvalidData(
+            "Wave parent would create a cycle".into(),
+        ));
     }
     Ok(())
 }

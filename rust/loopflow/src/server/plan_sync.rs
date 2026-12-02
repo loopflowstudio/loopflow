@@ -252,7 +252,7 @@ trait PlanCarrierClient {
 }
 
 /// A tick can visit several repositories through the same authenticated Machine
-/// connection. Each operation names its repository in the sender and payload.
+/// connection. Each operation names its repository in the payload.
 #[derive(Default)]
 struct HubConnection {
     connection: Option<Connection>,

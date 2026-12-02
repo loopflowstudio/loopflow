@@ -101,9 +101,9 @@ pub(crate) struct MemoryReading {
     /// The selected Work, or null before this checkout is registered.
     /// Its own notes come first, followed by notes from its ancestors.
     selected: Option<WorkRef>,
-    /// Notes whose Wave or Task has not reached this Machine stay out until it does.
+    /// Notes whose owning Work has not reached this Machine stay out until it does.
     pub(crate) entries: Vec<MemoryEntry>,
-    /// The repository's Git and hub delivery status, if a store exists.
+    /// The repository's hub delivery status, if a store exists.
     plan: Option<super::tracker::PlanCarriers>,
     /// Why the carrier status could not be read while the notes are available.
     plan_error: Option<String>,

@@ -1877,6 +1877,14 @@ fn the_owner_server_picks_up_a_steer_from_its_hub() {
 fn the_later_change_shows_on_both_machines_through_the_hub() {
     let fixture = preview_machines();
     let plan = SharedPlan::cloned(&fixture);
+    let repo = &plan._repos[0];
+    repo.create_file(
+        ".lf/graphs/offline-proof.yaml",
+        "- cmd: graph show offline-proof\n",
+    );
+    repo.stage_all();
+    repo.commit("Add offline Graph");
+    repo.push();
     let flags = fixture.root.path().join("ssh-flags");
     hub_ssh(&fixture, &flags);
     let laptop = |args: &[&str]| {
@@ -1892,7 +1900,16 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         assert_success(&output);
         String::from_utf8(output.stdout).unwrap()
     };
-    let bare = plan._repos[0].bare_path();
+    let mini = |args: &[&str]| {
+        let output = mini_command(&fixture, args)
+            .current_dir(&plan.remote_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let bare = repo.bare_path();
     let remote_path = plan.remote_path.to_str().unwrap();
 
     ok(&["wave", "create", "billing"]);
@@ -1925,10 +1942,9 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     assert_eq!(ok(&["repo", "tracker"]).trim(), "Plan: this Machine.");
     assert!(git(bare, &["for-each-ref", "refs/loopflow/plan"]).is_empty());
 
-    let _mini = loopflow_test_support::MachineServer::start(
-        env!("CARGO_BIN_EXE_lf"),
-        &fixture.root.path().join("remote/store"),
-    );
+    let mini_home = fixture.root.path().join("remote/store");
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let mini_server = loopflow_test_support::MachineServer::start(lf, &mini_home);
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
     fs::write(flags.join("down"), "").unwrap();
     for sync in [["task", "sync"], ["wave", "sync"]] {
@@ -1982,8 +1998,14 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         memory_text(&plan.remote, &plan.remote_path),
         "Round line items"
     );
+    let notes: Value =
+        serde_json::from_str(&mini(&["memory", "list", "--wave", "billing", "--json"])).unwrap();
+    assert_eq!(notes["entries"][0]["id"], memory);
 
-    // mini changes the title, then stops answering; the laptop changes it later.
+    // Stop mini's server and hold SSH down so it cannot be started on demand.
+    fs::write(flags.join("down"), "").unwrap();
+    drop(mini_server);
+    mini(&["memory", "edit", memory, "Mini rounds the total"]);
     let revision = plan.remote.task(&task).unwrap().unwrap().revision;
     plan.remote
         .edit_task(
@@ -1995,7 +2017,6 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
             },
         )
         .unwrap();
-    fs::write(flags.join("down"), "").unwrap();
     ok(&["task", "update", &identifier, "--title", "two"]);
     assert!(!laptop(&["task", "sync", &identifier]).status.success());
     let offline = hub_line(&ok(&["repo", "tracker"]));
@@ -2004,7 +2025,9 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     assert!(offline.contains(&format!("  {identifier}\n")), "{offline}");
     assert_eq!(title(&plan.remote).as_deref(), Some("one"));
     ok(&["memory", "edit", memory, "Sum after rounding"]);
-    ok(&["task", "create", "made offline"]);
+    let offline_task: Value =
+        serde_json::from_str(&ok(&["task", "create", "made offline", "--json"])).unwrap();
+    let offline_task = offline_task["task"]["id"].as_str().unwrap();
     let offline = hub_line(&ok(&["repo", "tracker"]));
     assert!(offline.contains(", 3 unsent.\n"), "{offline}");
     assert_eq!(
@@ -2012,9 +2035,19 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         1,
         "{offline}"
     );
+    ok(&["-b", "task", "run", offline_task, "offline-proof"]);
+    let local_work: Value =
+        serde_json::from_str(&ok(&["desktop", "task", offline_task, "--json"])).unwrap();
+    let execution = &local_work["execution"]["work"];
+    assert_eq!(execution["graph"]["position"]["kind"], "at");
+    assert_eq!(execution["graph"]["position"]["step"], "end");
+    assert_eq!(execution["graph_processes"].as_array().unwrap().len(), 1);
 
     // The worker retries when mini answers again. Mini writes the page, but
     // the relay drops the reply and holds reconnects until we read the write.
+    // An explicit failed exchange begins the retry window after the Graph.
+    assert!(!laptop(&["task", "sync", &identifier]).status.success());
+    let _mini = loopflow_test_support::MachineServer::start(lf, &mini_home);
     fs::write(flags.join("drop-apply"), "").unwrap();
     fs::remove_file(flags.join("down")).unwrap();
     let lost = flags.join("drop-apply.lost");
@@ -2037,27 +2070,23 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     // The worker drains the unsent fields; the replay changes nothing on mini.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     let local_path = plan.local_path.to_str().unwrap();
-    while plan
-        .local
-        .plan_unsent(
-            local_path,
-            loopflow_storage::sqlite::plan_carriers::CarrierScope::Full,
-            0,
-        )
-        .unwrap()
-        .count
-        != 0
-        || plan
+    loop {
+        let unsent = plan
             .local
-            .plan_carrier(local_path)
+            .plan_unsent(
+                local_path,
+                loopflow_storage::sqlite::plan_carriers::CarrierScope::Full,
+                0,
+            )
             .unwrap()
-            .unwrap()
-            .error
-            .is_some()
-    {
+            .count;
+        let carrier = plan.local.plan_carrier(local_path).unwrap().unwrap();
+        if unsent == 0 && carrier.error.is_none() && carrier.not_taken.is_none() {
+            break;
+        }
         assert!(
             std::time::Instant::now() < deadline,
-            "server did not drain the plan"
+            "server left {unsent} unsent: {carrier:?}"
         );
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
@@ -2075,6 +2104,26 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         memory_text(&plan.remote, &plan.remote_path),
         "Sum after rounding"
     );
+    assert_eq!(
+        memory_text(&plan.local, &plan.local_path),
+        "Sum after rounding"
+    );
+    let offline_id = loopflow_model::durable::TaskId::parse(offline_task).unwrap();
+    assert_eq!(
+        plan.remote.task(&offline_id).unwrap().unwrap().title,
+        "made offline"
+    );
+
+    mini(&["memory", "edit", memory, "Mini edits after the exchange"]);
+    ok(&["task", "sync", &identifier]);
+    for show in [
+        ok(&["memory", "show", memory, "--json"]),
+        mini(&["memory", "show", memory, "--json"]),
+    ] {
+        let note: Value = serde_json::from_str(&show).unwrap();
+        assert_eq!(note["owner"]["kind"], "wave");
+        assert_eq!(note["body"], "Mini edits after the exchange");
+    }
     assert!(git(bare, &["for-each-ref", "refs/loopflow/plan"]).is_empty());
 }
 

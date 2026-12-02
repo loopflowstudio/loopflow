@@ -687,6 +687,11 @@ fn apply_records(
         }
     }
     planning_write::create(conn, repo, &edits, planning_write::WriteOrigin::Hub)?;
+    for edit in &edits {
+        if let WorkValue::WaveParent(Some(parent)) = &edit.change {
+            super::validate_wave_ancestry(conn, &edit.target, parent)?;
+        }
+    }
     Ok(edits)
 }
 
@@ -1119,23 +1124,18 @@ mod tests {
     fn the_edit_reaching_the_hub_last_wins_on_both_machines() {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
-        at(1_000);
         let (_, task) = task(&laptop, "zero");
         exchange(&laptop, &hub);
 
-        // The hub's edit is later, the laptop's reaches the hub after it.
-        at(2_000);
+        // The laptop edits first. Its edit reaches the hub after the hub's edit.
         retitle(&laptop, &task, "offline");
-        at(3_000);
         retitle(&hub, &task, "later");
         exchange(&laptop, &hub);
         assert_eq!(title(&laptop, &task), "offline");
         assert_eq!(title(&hub, &task), "offline");
 
-        // The laptop's edit is later, and the hub already holds its own.
-        at(4_000);
+        // The hub already holds its edit when the laptop edits again.
         retitle(&hub, &task, "earlier");
-        at(5_000);
         retitle(&laptop, &task, "latest");
         exchange(&laptop, &hub);
         assert_eq!(title(&laptop, &task), "latest");
@@ -1143,34 +1143,57 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_made_after_seeing_another_beats_it_whatever_the_clock_says() {
+    fn memory_edits_follow_hub_order_with_skewed_saved_times() {
+        use loopflow_model::durable::WorkRef;
+
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
-        at(1_000);
-        let (_, task) = task(&laptop, "zero");
+        let (wave, _) = task(&laptop, "A Task");
+        let memory = laptop
+            .add_memory(REPO, &WorkRef::Wave(wave), "Initial note", "cli")
+            .unwrap();
+        let note = |store: &SqliteStore| store.show_memory(REPO, memory.as_str()).unwrap();
+        let now = note(&laptop).created_at;
+        let set_updated_at = |store: &SqliteStore, at| {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE work_memories SET updated_at=?1 WHERE id=?2",
+                    rusqlite::params![at, memory.as_str()],
+                )
+                .unwrap();
+        };
         exchange(&laptop, &hub);
-        // The hub's clock runs an hour fast.
-        at(3_600_000);
-        retitle(&hub, &task, "fast clock");
+
+        laptop.edit_memory(REPO, memory.as_str(), "Laptop").unwrap();
+        hub.edit_memory(REPO, memory.as_str(), "Hub").unwrap();
+        set_updated_at(&laptop, now + 3_600);
+        set_updated_at(&hub, now + 7_200);
+        assert!(note(&laptop).updated_at < note(&hub).updated_at);
         exchange(&laptop, &hub);
-        at(2_000);
-        retitle(&laptop, &task, "seen it");
+        assert_eq!(note(&laptop).body, "Laptop");
+        assert_eq!(note(&hub).body, "Laptop");
+
+        hub.edit_memory(REPO, memory.as_str(), "Hub again").unwrap();
+        set_updated_at(&laptop, now + 3_600);
+        set_updated_at(&hub, now + 1);
+        assert!(note(&hub).updated_at < note(&laptop).updated_at);
         exchange(&laptop, &hub);
-        assert_eq!(title(&laptop, &task), "seen it");
-        assert_eq!(title(&hub, &task), "seen it");
+        assert_eq!(note(&laptop).body, "Hub again");
+        assert_eq!(note(&hub).body, "Hub again");
     }
 
     #[test]
     fn a_stale_laptop_meeting_the_hub_for_the_first_time_takes_the_newer_value() {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
-        at(1_000);
         let (_, task) = task(&laptop, "stale");
         // The hub got the Task some other way, then changed it.
         let page = laptop.plan_records_since(REPO, 0, usize::MAX).unwrap();
         hub.apply_plan_records(REPO, &page.records, None, &Default::default())
             .unwrap();
-        at(2_000);
         retitle(&hub, &task, "newer");
         exchange(&laptop, &hub);
         assert_eq!(title(&laptop, &task), "newer");
@@ -1319,6 +1342,43 @@ mod tests {
             .apply_plan_records(REPO, &[record], None, &Default::default())
             .unwrap();
         assert_eq!(store.revisions().unwrap(), rev);
+    }
+
+    #[test]
+    fn the_hub_refuses_invalid_wave_paths_and_parent_cycles() {
+        use loopflow_model::plan::{PlanRecord, PlanRecordKind};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = machine(&dir, "hub");
+        let (parent, _) = task(&store, "A Task");
+        let child =
+            Wave::new(WaveId::new(), "child".into(), REPO.into()).with_parent(parent.clone());
+        crate::test_fixture::wave(&store, &child);
+        let page = || store.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        let before = page();
+        for (field, reason) in [
+            (WorkValue::WaveName("invalid/name".into()), "one segment"),
+            (
+                WorkValue::WaveParent(Some(child.id().to_string())),
+                "would create a cycle",
+            ),
+        ] {
+            let rejected = store
+                .apply_plan_records(
+                    REPO,
+                    &[PlanRecord {
+                        kind: PlanRecordKind::Wave,
+                        id: parent.to_string(),
+                        fields: vec![field],
+                    }],
+                    None,
+                    &Default::default(),
+                )
+                .unwrap();
+            assert_eq!(rejected.len(), 1);
+            assert!(rejected[0].reason.contains(reason), "{rejected:?}");
+            assert_eq!(page(), before);
+        }
     }
 
     #[test]

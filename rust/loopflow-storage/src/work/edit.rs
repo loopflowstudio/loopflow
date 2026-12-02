@@ -73,6 +73,7 @@ pub fn known_values(values: Value) -> StoreResult<Vec<WorkValue>> {
 
 pub(crate) fn validate(value: &WorkValue) -> StoreResult<()> {
     match value {
+        WorkValue::WaveName(name) => return validate_wave_name(name),
         WorkValue::MemoryText(text) if text.trim().is_empty() => {
             return Err(StoreError::InvalidData("memory body is empty".into()))
         }
@@ -80,6 +81,15 @@ pub(crate) fn validate(value: &WorkValue) -> StoreResult<()> {
             return Err(StoreError::InvalidData("invalid completion value".into()))
         }
         _ => {}
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_wave_name(name: &str) -> StoreResult<()> {
+    if name.is_empty() || name.contains(['/', '\\']) || matches!(name, "." | "..") {
+        return Err(StoreError::InvalidData(format!(
+            "Wave name must be one segment: {name:?}"
+        )));
     }
     Ok(())
 }

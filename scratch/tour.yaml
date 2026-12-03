@@ -1,7 +1,7 @@
-at: c61328524d09401da59e76cbf47c0ed090c8f7ff
+at: 8bf8bbb5d46e147e6bd5e152866568bc30939c5e
 first:
   - path: rust/loopflow/src/server/README.md
-    why: Scope of the Swift client and Rust protocol
+    why: Typed Swift requests and forwarded page actions
   - path: swift/Loopflow/Services/RegistryQuery.swift
     why: Removed served cases, including the steer request
   - path: swift/Loopflow/Services/ServerProtocol.swift
@@ -11,11 +11,15 @@ first:
   - path: swift/Loopflow/Models/WorkLink.swift
     why: The retained Work link payload
   - path: swift/Loopflow/Models/SessionEvent.swift
-    why: Unused history answer with live types relocated
+    why: Removed history payload and its surviving types
+  - path: swift/Loopflow/Services/JSONValue.swift
+    why: Shared JSON encoding, decoding, and field lookup
   - path: swift/LoopflowTests/ServerProtocolTests.swift
-    why: Shared inventory for schema and fixture coverage
+    why: Swift request coverage and Rust envelope fixtures
   - path: swift/LoopflowTests/DTOFixtureTests.swift
     why: Fixture coverage for the retained Swift payloads
+  - path: swift/LoopflowTests/DesktopPerformanceTests.swift
+    why: Session card reader shared by both Desktop fixtures
 hide:
   - path: scratch/concept-review.html
     why: Rendered copy of the planning review

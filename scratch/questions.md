@@ -7,3 +7,4 @@
 - Second concept review Q2 (argv spelling): still 2a, its own Task after this lands; left in Deferred findings for ship-review to file.
 - `SessionEvent.swift` also held three live types. Put `AgentSessionId` and `AgentProcessId` with `SessionRecord`, and `JSONValue` beside `RawJSON`. Their encoding and decoding are unchanged.
 - Both passes removed 27 served cases, four `ServerOperation` cases, and 19 unread answer types.
+- Compression leaves diagnostics and hook-boundary payload checks to Rust. The Swift fixture sweep still decodes both response envelopes.

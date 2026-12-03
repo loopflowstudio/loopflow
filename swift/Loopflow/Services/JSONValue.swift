@@ -10,6 +10,12 @@ public enum JSONValue: Codable, Sendable, Hashable {
     case array([JSONValue])
     case object([String: JSONValue])
 
+    /// An object's field, or `.null` if absent or the value is not an object.
+    public subscript(field: String) -> JSONValue {
+        if case .object(let fields) = self { return fields[field] ?? .null }
+        return .null
+    }
+
     public init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer()
         if value.decodeNil() { self = .null }

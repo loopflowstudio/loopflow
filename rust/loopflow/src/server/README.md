@@ -269,9 +269,10 @@ No routed operation falls back to a local checkout, shell or Session.
 
 `machine/wire.rs` owns the envelope, endpoint and native request types;
 `server/wire.rs` instantiates the envelope with the CLI read/write operations.
-The Machine client and runtime depend on those values without importing dispatch;
+The Machine client and runtime depend on those values without importing dispatch.
 `swift/Loopflow/Services/ServerProtocol.swift` and `RegistryQuery.swift` mirror
-the envelope and the operations Desktop or iOS send. Executable fixtures live in
+the envelope and the operations Desktop or iOS constructs in Swift. Desktop also
+forwards review-page operations as JSON. Executable fixtures live in
 `rust/loopflow-execution/tests/fixtures/dto/server/`.
 `nc -U machine.sock` is a debugging tool: type `{"type":"status"}`.
 
@@ -491,10 +492,9 @@ Every operation names its `kind` as a dotted resource and verb, beside its
 fields. `lf/commands/read.rs` (`Read`) and `lf/commands/write.rs` (`Write`) own
 the shared kinds; `wire::ServerOperation` owns the server's own.
 
-Rust variants use the kind's PascalCase spelling (`SessionList`); Swift defines
-cases only for operations Desktop or iOS send, using lowerCamelCase
-(`sessionList`). Dots and underscores separate words. Each case names one
-operation, including distinct claim/unassign and pin/unpin writes.
+Rust variants use the kind's PascalCase spelling (`SessionList`) and Swift cases
+use lowerCamelCase (`sessionList`). Dots and underscores separate words. Each
+case names one operation, including distinct claim/unassign and pin/unpin writes.
 
 | API kind | CLI | Engine |
 | --- | --- | --- |

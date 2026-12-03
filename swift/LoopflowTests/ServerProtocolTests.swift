@@ -6,8 +6,10 @@ struct ServerProtocolTests {
     private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
 
+    private var fixtures: URL { root.appendingPathComponent("rust/loopflow-execution/tests/fixtures/dto/server") }
+
     private func fixture(_ name: String) throws -> Data {
-        try Data(contentsOf: root.appendingPathComponent("rust/loopflow-execution/tests/fixtures/dto/server/\(name).json"))
+        try Data(contentsOf: fixtures.appendingPathComponent("\(name).json"))
     }
 
     /// What `lf server describe --json` prints; a Rust test holds it to the wire types.
@@ -142,17 +144,6 @@ struct ServerProtocolTests {
         #expect(status.clients.first?.requests == 12)
     }
 
-    @Test func diagnosticsResponseDecodes() throws {
-        guard case .response("diagnostics-1", _, let result, nil) = try message("server_diagnostics_answer"),
-              case .object(let diagnostics) = try result.decode(JSONValue.self) else {
-            Issue.record("Missing diagnostics response"); return
-        }
-        #expect(diagnostics["threads"] == .integer(16))
-        #expect(diagnostics["store_opens"] == .integer(4))
-        #expect(diagnostics["spawns"] == .integer(2))
-        #expect(diagnostics["held_facts"] == .integer(11))
-    }
-
     @Test func errorsBranchOnTheirCode() {
         let unknown = ServerError(code: "outcome_unknown", message: "launch ended without a result", data: .null)
         #expect(unknown.code == .outcomeUnknown)
@@ -206,7 +197,7 @@ struct ServerProtocolTests {
         #expect(issued["expires_in_ms"] == .integer(60000))
         let attach = ServerClientMessage.request(id: "terminal-1", operation: .sessionAttach(
             session: "session_5e55105e000040008000000000000001", task: nil), select: nil, requestID: nil)
-        #expect(try encoded(attach) == self.value("attach"))
+        #expect(try encoded(attach) == value("attach"))
         // The bridge presents the ticket on a connection of its own.
         #expect(try encoded(.attach(ticket: ticket)) == value("attach_ticket"))
         // A held terminal outlives server restarts and is named by its terminal.
@@ -243,15 +234,6 @@ struct ServerProtocolTests {
         #expect(try encoded(.request(id: "shell-2", operation: .taskShellAttach(
             issue: issue, shellID: "mobile-\(issue)"), select: nil, requestID: nil)) == value("task_shell_attach"))
         #expect(try encoded(.subscribe(id: "tasks-1", operation: .viewSelect(expression: "kind:task state:open"), select: nil, resume: nil)) == value("view_select"))
-    }
-
-    @Test func hookBoundaryResponseDecodes() throws {
-        guard case .response(_, _, .object(let answer)) = try answer("session_boundary_answer") else {
-            Issue.record("Missing boundary answer"); return
-        }
-        #expect(answer["steers"] == .null)
-        #expect(answer["update"] == .null)
-        #expect(answer["waiting"] == .bool(false))
     }
 
     @Test func primarySessionSelectionUsesTheSharedViewPlanRead() throws {
@@ -440,10 +422,10 @@ struct ServerProtocolTests {
         let (tagged, direct) = try encodedOperations(in: protocolSource)
         let encodedKinds = direct.union(tagged.map(\.kind))
         let tests = try source("swift/LoopflowTests/ServerProtocolTests.swift")
-        let directory = root.appendingPathComponent("rust/loopflow-execution/tests/fixtures/dto/server")
-        for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+        for url in try FileManager.default.contentsOfDirectory(at: fixtures, includingPropertiesForKeys: nil) {
             let name = url.deletingPathExtension().lastPathComponent
-            let object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            let data = try Data(contentsOf: url)
+            let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
             let type = try #require(object["type"] as? String)
             if client[type] == Set(object.keys).subtracting(["type"]) {
                 // Only a request from another Machine's lf carries a sender.
@@ -453,7 +435,7 @@ struct ServerProtocolTests {
                 let encodedHere = tests.contains("\"\(name)\"")
                 #expect(encodedHere, "No test here encodes the client fixture \(name)")
             } else {
-                #expect(throws: Never.self, "\(name)") { try message(name) }
+                #expect(throws: Never.self, "\(name)") { try ServerMessage(line: data) }
             }
         }
     }

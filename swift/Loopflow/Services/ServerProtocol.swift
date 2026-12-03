@@ -452,14 +452,6 @@ public enum ServerMessage: Sendable {
     }
 }
 
-extension JSONValue {
-    /// One field of an object result; `.null` for anything else.
-    public subscript(field: String) -> JSONValue {
-        if case .object(let fields) = self { return fields[field] ?? .null }
-        return .null
-    }
-}
-
 public struct ServerWelcome: Decodable, Sendable {
     /// The server's name for this connection, as `lf server status` lists it.
     public let clientID: String

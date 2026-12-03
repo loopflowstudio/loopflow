@@ -1506,12 +1506,8 @@ actor SnapshotReads {
     }
 
     func records(binary: String, home: String, cwd: String, fixture: DesktopNativeSessionFixture? = nil) async throws -> [SessionRecord] {
-        struct Card: Decodable { let session: SessionRecord }
-        let ids = try snapshotSessionIDs(home: home)
-        var records: [SessionRecord] = []
-        for id in ids {
-            let output = try await read(binary: binary, home: home, args: ["session", "card", id, "--json"], cwd: cwd).get()
-            records.append(try JSONDecoder().decode(Card.self, from: Data(output.utf8)).session)
+        var records = try await snapshotSessionRecords(home: home) { args in
+            try await self.read(binary: binary, home: home, args: args, cwd: cwd).get()
         }
         if let fixture { records += try await fixture.records() }
         return records
@@ -1523,7 +1519,18 @@ actor SnapshotReads {
     }
 }
 
-func snapshotSessionIDs(home: String) throws -> [String] {
+func snapshotSessionRecords(home: String, read: @Sendable ([String]) async throws -> String) async throws -> [SessionRecord] {
+    struct Card: Decodable { let session: SessionRecord }
+    let decoder = JSONDecoder()
+    var records: [SessionRecord] = []
+    for id in try snapshotSessionIDs(home: home) {
+        let card = try await read(["session", "card", id, "--json"])
+        records.append(try decoder.decode(Card.self, from: Data(card.utf8)).session)
+    }
+    return records
+}
+
+private func snapshotSessionIDs(home: String) throws -> [String] {
     var database: OpaquePointer?
     guard sqlite3_open_v2(home + "/loopflow.db", &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
         if let database { sqlite3_close(database) }

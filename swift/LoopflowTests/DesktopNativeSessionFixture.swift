@@ -50,14 +50,7 @@ struct DesktopNativeSessionFixture: Decodable, Sendable {
     }
 
     func records() async throws -> [SessionRecord] {
-        struct Card: Decodable { let session: SessionRecord }
-        let ids = try snapshotSessionIDs(home: try #require(environment["LF_HOME"]))
-        var records: [SessionRecord] = []
-        for id in ids {
-            let card = try await read(["session", "card", id, "--json"])
-            records.append(try JSONDecoder().decode(Card.self, from: Data(card.utf8)).session)
-        }
-        return records
+        try await snapshotSessionRecords(home: #require(environment["LF_HOME"]), read: read)
     }
 
     func resume(_ record: SessionRecord) async throws -> String {

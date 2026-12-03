@@ -4,7 +4,6 @@ use super::planning_write;
 use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::TransactionBehavior;
 
-use crate::planning_sync::PlanningChange;
 use crate::rows::now_unix;
 use crate::work::task::Task;
 use crate::work::task::TaskUpdate;
@@ -54,14 +53,6 @@ impl SqliteStore {
         }
         tx.commit()?;
         Ok(())
-    }
-
-    pub fn pending_task_changes(&self, task: &TaskId) -> StoreResult<Vec<PlanningChange>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        super::tracker_actions::queued_changes_in(
-            &conn,
-            &super::tracker_actions::ActionOwner::Task(task.clone()),
-        )
     }
 
     /// Move the Task into `wave`'s Project, or out of every Wave with none.

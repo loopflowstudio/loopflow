@@ -73,7 +73,7 @@ pub fn decide(
             Decision::Send if parent_uncreated => Decision::Hold,
             decision => decision,
         },
-        ActionKind::State => state(action, observed),
+        ActionKind::State => field(action, observed),
         ActionKind::Order => order(action, observed),
         ActionKind::Comment => comment(action, observed),
         ActionKind::Delete => delete(action, observed),
@@ -137,13 +137,20 @@ fn field(action: &TrackerAction, observed: Option<&Observed>) -> Decision {
     if same(remote, &value) || original_move_landed {
         return confirmed(observed);
     }
-    match action
+    let at_base = action
         .base
         .as_ref()
         .and_then(|base| work_value(&base["value"]))
-    {
-        Some(base) if same(&base, remote) => Decision::Send,
-        _ => keep_tracker_value(),
+        .is_some_and(|base| same(&base, remote));
+    if !at_base {
+        return keep_tracker_value();
+    }
+    // State can leave the baseline and return to it after a lost reply.
+    // Only the provider's history distinguishes that from a send that never landed.
+    match (action.kind, observed.state_history) {
+        (ActionKind::State, Some(StateHistory::Unknown)) => Decision::Hold,
+        (ActionKind::State, Some(StateHistory::Changed)) => keep_tracker_value(),
+        _ => Decision::Send,
     }
 }
 
@@ -151,38 +158,6 @@ fn keep_tracker_value() -> Decision {
     Decision::Resolve(Resolution::Retire {
         reason: "the tracker kept a different value".into(),
     })
-}
-
-/// State is a field, except that a provider keeping state history can say
-/// whether a lost write landed while the state now reads as its base: no
-/// history holds, an unchanged history re-sends, a changed one adopts.
-fn state(action: &TrackerAction, observed: Option<&Observed>) -> Decision {
-    let history = observed.and_then(|observed| observed.state_history);
-    let (Some(observed), Some(history), ActionPhase::Sent) = (observed, history, action.phase)
-    else {
-        return field(action, observed);
-    };
-    let Some(remote) = observed
-        .values
-        .iter()
-        .find(|v| matches!(v, WorkValue::Disposition(_)))
-    else {
-        return field(action, Some(observed));
-    };
-    let at_base = action
-        .base
-        .as_ref()
-        .and_then(|base| work_value(&base["value"]))
-        .is_some_and(|base| same(&base, remote));
-    let decision = field(action, Some(observed));
-    if !at_base || decision != Decision::Send {
-        return decision;
-    }
-    match history {
-        StateHistory::Unknown => Decision::Hold,
-        StateHistory::Unchanged => Decision::Send,
-        StateHistory::Changed => keep_tracker_value(),
-    }
 }
 
 /// Only a complete list says where Tasks are; without one nothing is sent.

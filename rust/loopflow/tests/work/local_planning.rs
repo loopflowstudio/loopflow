@@ -1300,13 +1300,8 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         };
         if mapped {
             for (id, alias) in [(&first, "FIX-1"), (&second, "FIX-2")] {
-                conn.execute(
-                    "UPDATE tasks SET external_issue_id=?2,issue_identifier=?2 WHERE id=?1",
-                    rusqlite::params![id.as_str(), alias],
-                )
-                .unwrap();
                 let mut item = observed_issue(
-                    alias,
+                    id.as_str().strip_prefix("task_").unwrap(),
                     &project.id,
                     "Independent same title",
                     "Original notes",
@@ -1350,9 +1345,9 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         );
         // Edits are queued once the Task has a tracker object or a queued
         // creation; otherwise its creation will carry them.
-        let pending = store.pending_task_changes(&second).unwrap();
+        let pending = store.pending_task_fields(&second).unwrap();
         assert_eq!(pending.len(), if mapped || connected { 3 } else { 0 });
-        assert!(store.pending_task_changes(&first).unwrap().is_empty());
+        assert!(store.pending_task_fields(&first).unwrap().is_empty());
         assert_eq!(
             unconfirmed(
                 &store,
@@ -1394,10 +1389,10 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         assert!(!failed.status.success());
         conn.execute_batch("DROP TRIGGER fail_task_save").unwrap();
         assert_eq!(store.task(&second).unwrap().unwrap(), edited);
-        assert_eq!(store.pending_task_changes(&second).unwrap(), pending);
+        assert_eq!(store.pending_task_fields(&second).unwrap(), pending);
         assert_eq!(revision(), before_failure);
         lf(repo.path(), home.path(), &edit);
-        assert_eq!(store.pending_task_changes(&second).unwrap(), pending);
+        assert_eq!(store.pending_task_fields(&second).unwrap(), pending);
         assert_eq!(
             store.task(&second).unwrap().unwrap().revision,
             edited.revision
@@ -1509,14 +1504,18 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             assert_eq!(retained.rank, 0);
             assert_eq!(retained.assignee.as_deref(), Some("person-id"));
             assert_eq!(retained.state.as_deref(), Some("completed"));
-            let changes = store.pending_task_changes(&second).unwrap();
+            let mut changes = store.pending_task_fields(&second).unwrap();
             for field in ["task_title", "task_assignee"] {
-                assert!(changes.iter().any(|change| change.value.field() == field));
+                assert!(changes.iter().any(|change| change.value["field"] == field));
             }
             incoming.name = "Saved offline".into();
             incoming.assignee = Some("person-id".into());
             incoming.description.clear();
             incoming.revision = Some("2026-10-08T12:00:00Z".into());
+            for change in &mut changes {
+                change.base =
+                    Some(serde_json::json!({"revision": incoming.revision, "value": change.value}));
+            }
             store
                 .seed_issue(
                     &canonical.to_string(),
@@ -1528,7 +1527,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
                     },
                 )
                 .unwrap();
-            assert_eq!(store.pending_task_changes(&second).unwrap(), changes);
+            assert_eq!(store.pending_task_fields(&second).unwrap(), changes);
         }
         lf(repo.path(), home.path(), &["task", "unassign", selector]);
         let reopened = loopflow_execution::store::open_sqlite(&path).unwrap();
@@ -1575,8 +1574,6 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             lf(repo.path(), home.path(), &["wave", "add", name, "--json"]);
             let mut project = store.seed_project(wave.id()).unwrap();
             if mapped {
-                // Bind through the writer so foreground Git exchange sees the same
-                // identity as SQLite, rather than restoring a pre-binding journal.
                 project.tracker_id =
                     Some(loopflow_execution::linear::LinearProjectId::new(name).unwrap());
                 store.insert_project(&project).unwrap();
@@ -1619,15 +1616,12 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 )
                 .unwrap(),
                 due_date: None,
-                id: TaskId::new(),
+                id: TaskId::from_issue("provider-issue"),
                 project_id: Some(projects[0].id.clone()),
                 title: "Refile me".into(),
                 description: "Original".into(),
             })
             .unwrap();
-        if mapped {
-            db.execute("UPDATE tasks SET external_issue_id='provider-issue',issue_identifier='FIX-1',planning_team_id='fixture-team' WHERE id=?1", [task.id.as_str()]).unwrap();
-        }
         let original = crate::test_linear_input::IssueFixture {
             item: observed_issue("provider-issue", "source", "Refile me", "Original"),
             project: observations.first().cloned(),
@@ -1638,6 +1632,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 .seed_issue(&canonical.to_string(), "linear", &original)
                 .unwrap();
         }
+        let task = store.task(&task.id).unwrap().unwrap();
         let args = ["task", "move", task.id.as_str(), "--wave", "destination"];
         let revision = || {
             db.query_row(
@@ -1659,7 +1654,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             store.task(&task.id).unwrap().unwrap().project_id,
             Some(projects[0].id.clone())
         );
-        assert!(store.pending_task_changes(&task.id).unwrap().is_empty());
+        assert!(store.pending_task_fields(&task.id).unwrap().is_empty());
         assert_eq!(revision(), before);
         let output = command(repo.path(), home.path(), &args).output().unwrap();
         assert!(
@@ -1678,15 +1673,14 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
         assert!(moved.worktree.is_none());
         // An unmapped Task has no tracker object to edit: its creation carries
         // the new membership.
-        let changes = store.pending_task_changes(&task.id).unwrap();
+        let changes = store.pending_task_fields(&task.id).unwrap();
         assert_eq!(changes.len(), usize::from(mapped));
         if !mapped {
             continue;
         }
-        assert_eq!(changes[0].value.field(), "task_project");
         assert_eq!(
             changes[0].value,
-            WorkValue::TaskProject(Some(projects[1].id.to_string()))
+            serde_json::json!(WorkValue::TaskProject(Some(projects[1].id.to_string())))
         );
         // A repeated command may refresh exchange status, but cannot edit the Task
         // or enqueue another membership effect.
@@ -1697,7 +1691,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             .status
             .success());
         assert_eq!(store.task(&task.id).unwrap().unwrap(), before);
-        assert_eq!(store.pending_task_changes(&task.id).unwrap(), changes);
+        assert_eq!(store.pending_task_fields(&task.id).unwrap(), changes);
         if mapped {
             let mut incoming = original.clone();
             incoming.item.description = "Incoming after refiling".into();
@@ -1709,7 +1703,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             let retained = store.task(&task.id).unwrap().unwrap();
             assert_eq!(retained.project_id, Some(projects[1].id.clone()));
             assert_eq!(retained.description, "Incoming after refiling");
-            assert_eq!(store.pending_task_changes(&task.id).unwrap(), changes);
+            assert_eq!(store.pending_task_fields(&task.id).unwrap(), changes);
             let mut other = incoming.project.clone().unwrap();
             // Preserve the duplicate slug: exact provider IDs must beat names.
             other.id = "competing".into();
@@ -1723,7 +1717,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 .unwrap();
             // The unsent refiling is sent after Linear's move and wins, rebased
             // onto the move it replaces.
-            let rebased = store.pending_task_changes(&task.id).unwrap();
+            let rebased = store.pending_task_fields(&task.id).unwrap();
             assert_eq!(rebased.len(), 1);
             assert_eq!(
                 (&rebased[0].id, &rebased[0].value),
@@ -1749,8 +1743,8 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             Some(projects[1].id.clone())
         );
         assert_eq!(
-            reopened.pending_task_changes(&task.id).unwrap(),
-            store.pending_task_changes(&task.id).unwrap()
+            reopened.pending_task_fields(&task.id).unwrap(),
+            store.pending_task_fields(&task.id).unwrap()
         );
         // Membership moves retain the original start, even without a checkout.
         db.execute("INSERT INTO task_events(task_id,kind_json,created_at) VALUES(?1,'{\"kind\":\"started\"}',17)", [task.id.as_str()]).unwrap();

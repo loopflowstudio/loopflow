@@ -194,7 +194,7 @@ async fn refresh_returns_saved_task_fields_without_replacing_pending_edits() {
                     },
                 )
                 .unwrap();
-            let pending = fixture.store.sqlite.pending_task_changes(&task.id).unwrap();
+            let pending = fixture.store.sqlite.pending_task_fields(&task.id).unwrap();
             let fetched = super::fetch_task(&repo, "issue-1", LinearRefresh::Never)
                 .await
                 .unwrap();
@@ -202,7 +202,7 @@ async fn refresh_returns_saved_task_fields_without_replacing_pending_edits() {
             assert_eq!(fetched.assignee.as_deref(), Some("pending-assignee"));
             assert_eq!(fetched.title, "Saved during disconnection");
             assert_eq!(
-                fixture.store.sqlite.pending_task_changes(&task.id).unwrap(),
+                fixture.store.sqlite.pending_task_fields(&task.id).unwrap(),
                 pending
             );
             assert_eq!(fetched.worktree, task.worktree);

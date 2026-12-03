@@ -144,3 +144,7 @@ pending records across two repositories.
 55. **One name for plan status and "send now"** (question 1). Recommended b,
     `lf repo plan` / `lf repo plan --sync`, as its own Task before the next
     release. Not filed from this headless run.
+
+56. **Tracker queue fixtures.** Only tests read the old pending-field
+    projection. They now inspect the queued and sent actions directly, so a
+    duplicate send would show up in their assertions.

@@ -1,4 +1,4 @@
-at: 52bcf0b8a3b46794698a57fc3851205c8029fd7b
+at: 3ff0b045bf093371177289dd21d561fb003e5e0f
 first:
   - path: docs/work.md
     why: Explains hub placement, tracker delivery and the retirement notice.
@@ -11,15 +11,17 @@ first:
   - path: release/unreleased/DECISIONS.md
     why: Gives the laptop and mini upgrade sequence.
   - path: rust/loopflow-model/src/durable.rs
-    why: Defines the shared Work reference.
+    why: Defines Work references and Task identity from tracker UUIDs.
   - path: rust/loopflow-model/src/plan.rs
     why: Defines uploads, replay receipts and change pages.
   - path: rust/loopflow-storage/src/migrations/work_plan_carrier.sql
     why: Stores plan delivery and retires historical tracker conflicts.
   - path: rust/loopflow-storage/src/planning/rules.rs
-    why: Decides when to send, confirm or retire.
+    why: Decides field and state sends from one tracker reading.
   - path: rust/loopflow-storage/src/sqlite/tracker_actions.rs
-    why: Keeps newer queued changes and records retirements.
+    why: Matches creation receipts and keeps the latest pending field.
+  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
+    why: Applies readings and records Task state changes.
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
     why: Imports hub pages and reads Machine-wide delivery.
   - path: rust/loopflow-storage/src/sqlite/planning_write.rs

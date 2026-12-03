@@ -330,6 +330,10 @@ requirements), `docs/index.md`, `docs/config.md` (tracker row),
 `docs/work.md`: the hub keeps your Machines' plans the same and, in a Linear or
 Asana repository, is the one Machine that talks to the tracker. Prose only.
 
+The compression pass ran 25 focused Rust tests across storage, both tracker
+adapters and the offline CLI. With 10,000 Tasks in 100 repositories,
+`EXPLAIN QUERY PLAN` used indexes on all four tables for the creation receipt.
+
 ## Deferred findings
 
 - **Status and "send now" have four commands** (concept review question 1):

@@ -1,6 +1,6 @@
 //! Accept supplied Linear facts and canonical Work in one SQL transaction.
 
-use super::tracker_actions::{self, ActionKind, Resolution, TrackerAction};
+use super::tracker_actions::{self, ActionKind, TrackerAction};
 use super::{self as sqlite, planning_write, SqliteStore};
 use crate::planning::{
     revision_nanos, ProjectInventory, StateHistory, TrackerItem, TrackerProject,
@@ -599,39 +599,10 @@ fn apply_items(
     tracker: &str,
     state_history: Option<(&str, StateHistory)>,
 ) -> StoreResult<()> {
-    let item_ids = serde_json::to_string(&items.iter().map(|item| &item.id).collect::<Vec<_>>())?;
-    let mut query = tx.prepare_cached(
-        "SELECT i.id,i.revision,i.name,i.description,i.assignee,p.id,i.assignee_observed,i.project_id_observed,i.claimed_project_id
-         FROM tracker_items i LEFT JOIN projects p ON p.external_project_id=i.project_id
-             AND EXISTS(SELECT 1 FROM waves WHERE id=p.wave_id AND retired_at IS NULL)
-         WHERE i.repo=?1 AND i.tracker=?3 AND i.needs_refresh=0
-         AND i.id IN (SELECT value FROM json_each(?2))",
-    )?;
-    let observed = query
-        .query_map(params![repo, item_ids, tracker], |row| {
-            let mut edits = vec![
-                Edit::TaskTitle(Some(row.get(2)?)),
-                Edit::TaskDescription(Some(row.get(3)?)),
-            ];
-            if row.get::<_, bool>(6)? {
-                edits.push(Edit::TaskAssignee(row.get(4)?));
-            }
-            if let Some(project) = row.get::<_, Option<String>>(5)? {
-                edits.push(Edit::TaskProject(Some(project)));
-            } else if row.get::<_, bool>(7)? && row.get::<_, Option<String>>(8)?.is_none() {
-                edits.push(Edit::TaskProject(None));
-            }
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                edits,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    drop(query);
-    for (id, revision, edits) in observed {
-        tracker_actions::attach_in(tx, repo, &id, revision.as_deref(), &edits)?;
+    for item in items {
+        tracker_actions::attach_in(tx, repo, tracker, &item.id)?;
     }
+    let item_ids = serde_json::to_string(&items.iter().map(|item| &item.id).collect::<Vec<_>>())?;
     // Admission and refresh share one accepted observation. A Linear issue
     // determines its Task ID. An Asana item can be attached to a Task created here.
     let mut query = tx.prepare(&format!(
@@ -692,14 +663,14 @@ fn apply_items(
         };
         edits.push(Edit::Disposition(disposition.clone()));
         if existing.is_some() {
-            let resolved = tracker_actions::reconcile_in(
+            let retired = tracker_actions::reconcile_in(
                 tx,
                 &tracker_actions::ActionOwner::Task(id.clone()),
                 revision.as_deref(),
                 &mut edits,
                 state_history,
             )?;
-            record_adoptions(tx, &id, &resolved, Some(&disposition))?;
+            record_retirements(tx, &id, &retired, Some(&disposition))?;
             edits.retain(|edit| !matches!(edit, Edit::TaskRank(_)));
         }
         planning_write::create(
@@ -752,14 +723,14 @@ fn observe_parents(
     drop(query);
     for (id, parent, revision) in moved {
         let mut edits = [parent];
-        let resolved = tracker_actions::reconcile_in(
+        let retired = tracker_actions::reconcile_in(
             tx,
             &tracker_actions::ActionOwner::Task(id.clone()),
             revision.as_deref(),
             &mut edits,
             None,
         )?;
-        record_adoptions(tx, &id, &resolved, None)?;
+        record_retirements(tx, &id, &retired, None)?;
         planning_write::tracker(
             tx,
             &crate::work::edit::WorkEdit::for_target(id.as_str(), &edits),
@@ -770,15 +741,15 @@ fn observe_parents(
 
 /// What acceptance resolved against local intent and the Task shows for it: an
 /// adopted state is a Task event; a removal the tracker undid restores the Task.
-fn record_adoptions(
+fn record_retirements(
     tx: &Transaction<'_>,
     task: &loopflow_model::durable::TaskId,
-    resolved: &[(TrackerAction, Resolution)],
+    retired: &[TrackerAction],
     observed_state: Option<&Disposition>,
 ) -> StoreResult<()> {
-    for (action, resolution) in resolved {
-        match (action.kind, resolution) {
-            (ActionKind::State, Resolution::Retire { .. }) => {
+    for action in retired {
+        match action.kind {
+            ActionKind::State => {
                 if let Some(observed) = observed_state {
                     let remote = observed.planning_state.as_deref().unwrap_or("unknown");
                     let local = action.value["value"]["planning_state"]
@@ -793,7 +764,7 @@ fn record_adoptions(
                     )?;
                 }
             }
-            (ActionKind::Delete, Resolution::Retire { .. }) => {
+            ActionKind::Delete => {
                 planning_write::tracker(
                     tx,
                     &crate::work::edit::WorkEdit::for_target(
@@ -824,7 +795,7 @@ mod tests {
     #[test]
     fn linear_and_a_spoke_upload_admit_one_task() {
         use crate::planning_sync::TrackerKind::Linear;
-        use crate::sqlite::tracker_actions::{ActionKind, ActionOwner};
+        use crate::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
         use loopflow_model::durable::TaskId;
         use loopflow_model::plan::WorkValue;
         use loopflow_model::plan::{PlanApplyRequest, PlanRecordKind, PLAN_PROTOCOL_VERSION};
@@ -936,13 +907,17 @@ mod tests {
         );
         assert_eq!(hub.task(&task).unwrap().unwrap().title, "Spoke title");
 
+        assert!(hub.attempt_tracker_action(&actions[0]).unwrap());
         let issue = &mut inventory.items[0];
         issue.name = "Linear title".into();
         issue.revision = Some("2026-11-01T00:00:02Z".into());
         super::accept_linear_inventory_in(&hub, &project.wave_id, &inventory, 3).unwrap();
         crate::test_fixture::exchange(&laptop, repo, &hub, repo);
         assert_eq!(laptop.task(&task).unwrap().unwrap().title, "Linear title");
-        assert!(hub.repository_tracker_actions(repo).unwrap().is_empty());
+        let notices = hub.repository_tracker_actions(repo).unwrap();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].id, actions[0].id);
+        assert_eq!(notices[0].phase, ActionPhase::Retired);
     }
 
     #[test]

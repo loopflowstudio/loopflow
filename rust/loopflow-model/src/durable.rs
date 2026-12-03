@@ -86,6 +86,12 @@ impl TaskId {
                 format!("https://linear.app/issue/{id}").as_bytes(),
             )
         });
+        Self::from(uuid)
+    }
+}
+
+impl From<uuid::Uuid> for TaskId {
+    fn from(uuid: uuid::Uuid) -> Self {
         Self(format!("task_{}", uuid.simple()))
     }
 }

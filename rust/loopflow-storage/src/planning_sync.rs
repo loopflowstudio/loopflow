@@ -4,27 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::sqlite::tracker_actions::{ActionKind, ActionPhase};
 
-/// A pending field edit and its provider baseline, independent of connection state.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PlanningChange {
-    pub id: String,
-    pub value: loopflow_model::plan::WorkValue,
-    pub base: Option<PlanningBaseline>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PlanningBaseline {
-    pub revision: Option<String>,
-    /// None retains an explicitly null membership claim; no baseline means omission.
-    pub value: Option<loopflow_model::plan::WorkValue>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TaskDeletion {
-    pub id: String,
-    pub base_revision: Option<String>,
-}
-
 /// An owner's open tracker actions read with its repository, before observing
 /// whether that repository still names a tracker.
 #[derive(Debug, Clone)]

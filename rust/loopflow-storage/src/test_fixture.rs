@@ -9,6 +9,7 @@ use rusqlite::OptionalExtension;
 use super::migration_runner::{MigrationBuild, MigrationObservers};
 use super::sqlite::scope_defaults::TaskScope;
 use super::sqlite::task_ownership::{OwnershipFacts, Person};
+use super::sqlite::tracker_actions::{unconfirmed_for_in, ActionKind, ActionOwner, TrackerAction};
 use super::sqlite::SqliteStore;
 use super::{ProcessIdentityEvidence, StoreResult};
 use crate::planning::{LinearIssueId, LinearProjectId};
@@ -156,6 +157,22 @@ pub fn wave(store: &SqliteStore, wave: &crate::work::wave::Wave) {
 }
 
 impl SqliteStore {
+    pub fn pending_task_fields(&self, task: &TaskId) -> StoreResult<Vec<TrackerAction>> {
+        self.pending_fields(&ActionOwner::Task(task.clone()))
+    }
+
+    pub fn pending_project_fields(&self, project: &ProjectId) -> StoreResult<Vec<TrackerAction>> {
+        self.pending_fields(&ActionOwner::Project(project.clone()))
+    }
+
+    fn pending_fields(&self, owner: &ActionOwner) -> StoreResult<Vec<TrackerAction>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(unconfirmed_for_in(&conn, owner)?
+            .into_iter()
+            .filter(|action| action.kind == ActionKind::Field)
+            .collect())
+    }
+
     pub fn seed_project(&self, wave: &WaveId) -> StoreResult<Project> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;

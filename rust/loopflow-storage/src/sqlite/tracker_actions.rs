@@ -6,7 +6,9 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::Value;
 
 use super::SqliteStore;
-use crate::planning_sync::{ActionOwnerKind, PlanningBaseline, TrackerActionStatus, TrackerKind};
+use crate::planning::rules::{decide, Decision, Observed};
+use crate::planning::{revision_nanos, StateHistory};
+use crate::planning_sync::{ActionOwnerKind, TrackerActionStatus, TrackerKind};
 use crate::rows::now_unix;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{ProjectId, TaskId};
@@ -460,17 +462,17 @@ pub(crate) fn enqueue_change(
         ActionKind::Field => Some(value.field()),
         _ => subject,
     };
+    let Some(tracker) = owner_tracker(conn, &owner)? else {
+        return Ok(());
+    };
     let base = match kind {
         ActionKind::Field => field_baseline(conn, &owner, value)?,
         ActionKind::State => state_baseline(conn, &owner)?,
         ActionKind::Delete => observed_revision(conn, &owner)?.map(|revision| PlanningBaseline {
             revision,
-            value: Some(WorkValue::TaskDeletedAt(None)),
+            value: WorkValue::TaskDeletedAt(None),
         }),
         _ => None,
-    };
-    let Some(tracker) = owner_tracker(conn, &owner)? else {
-        return Ok(());
     };
     let base = base.map(serde_json::to_value).transpose()?;
     insert(
@@ -605,6 +607,12 @@ fn observed_revision(
         .optional()?)
 }
 
+#[derive(serde::Serialize)]
+struct PlanningBaseline {
+    revision: Option<String>,
+    value: WorkValue,
+}
+
 fn state_baseline(conn: &Connection, owner: &ActionOwner) -> StoreResult<Option<PlanningBaseline>> {
     let ActionOwner::Task(id) = owner else {
         return Ok(None);
@@ -619,11 +627,11 @@ fn state_baseline(conn: &Connection, owner: &ActionOwner) -> StoreResult<Option<
             |row| {
                 Ok(PlanningBaseline {
                     revision: row.get(0)?,
-                    value: Some(WorkValue::Disposition(loopflow_model::plan::Disposition {
+                    value: WorkValue::Disposition(loopflow_model::plan::Disposition {
                         planning_state: row.get(1)?,
                         planning_completed: i64::from(row.get::<_, bool>(2)?),
                         planning_completed_at: row.get(3)?,
-                    })),
+                    }),
                 })
             },
         )
@@ -664,9 +672,9 @@ fn field_baseline(
             let value = Value::from(row.get::<_, Option<String>>(1)?);
             Ok(PlanningBaseline {
                 revision: row.get(0)?,
-                value: Some(serde_json::from_value(
+                value: serde_json::from_value(
                     serde_json::json!({"field": edit.field(), "value": value}),
-                )?),
+                )?,
             })
         })?
         .next()
@@ -765,93 +773,73 @@ pub(crate) fn unconfirmed_for_in(
         .collect()
 }
 
-/// The newest unconfirmed value of each field an owner has queued.
-pub(crate) fn queued_changes_in(
+/// A read from before the send's baseline cannot settle it.
+fn resolve_observed_in(
     conn: &Connection,
-    owner: &ActionOwner,
-) -> StoreResult<Vec<crate::planning_sync::PlanningChange>> {
-    let mut changes: Vec<crate::planning_sync::PlanningChange> = Vec::new();
-    for action in unconfirmed_for_in(conn, owner)? {
-        if action.kind != ActionKind::Field {
-            continue;
-        }
-        let change = crate::planning_sync::PlanningChange {
-            id: action.id,
-            value: serde_json::from_value(action.value)?,
-            base: action.base.map(serde_json::from_value).transpose()?,
-        };
-        changes.retain(|older| older.value.field() != change.value.field());
-        changes.push(change);
+    action: &TrackerAction,
+    observed: &Observed,
+    seen: Option<i64>,
+) -> StoreResult<Option<Resolution>> {
+    if action.phase != ActionPhase::Sent {
+        return Ok(None);
     }
-    Ok(changes)
+    let base = action
+        .base
+        .as_ref()
+        .and_then(|base| base["revision"].as_str());
+    if seen < revision_nanos(base)? {
+        return Ok(None);
+    }
+    match decide(action, Some(observed), false) {
+        Decision::Resolve(resolution) if resolve_in(conn, &action.id, &resolution)? => {
+            Ok(Some(resolution))
+        }
+        _ => Ok(None),
+    }
 }
 
-/// Acceptance of the tracker's copy of `owner` at `revision`, before it is
-/// written: sent actions the copy answers resolve (the rule the drain
-/// uses), unsent values rebase onto it, and every unconfirmed value replaces the
-/// observed one in `edits`, so the write keeps local intent until it resolves.
-/// Returns the resolutions made, so the caller can tell what was adopted.
+/// Resolve sent actions against the tracker, then overlay the newest outstanding
+/// intent for each observed field. Task readback records retired states and deletions.
 pub(crate) fn reconcile_in(
     conn: &Connection,
     owner: &ActionOwner,
     revision: Option<&str>,
     edits: &mut [WorkValue],
-    state_history: Option<(&str, crate::planning::StateHistory)>,
-) -> StoreResult<Vec<(TrackerAction, Resolution)>> {
-    let actions: Vec<TrackerAction> = unconfirmed_for_in(conn, owner)?
-        .into_iter()
-        .filter(|action| {
-            matches!(
-                action.kind,
-                ActionKind::Field | ActionKind::State | ActionKind::Delete
-            )
-        })
-        .collect();
-    let mut observed = crate::planning::rules::Observed {
+    state_history: Option<(&str, StateHistory)>,
+) -> StoreResult<Vec<TrackerAction>> {
+    let mut observed = Observed {
         revision: revision.map(str::to_owned),
         values: edits.to_vec(),
         ..Default::default()
     };
-    let seen = crate::planning::revision_nanos(revision)?;
-    let mut resolved = Vec::new();
-    for action in &actions {
-        if action.phase != ActionPhase::Sent {
-            continue;
-        }
-        // An older copy than the one the action was based on says nothing.
-        let base = action
-            .base
-            .as_ref()
-            .and_then(|base| base["revision"].as_str());
-        if seen < crate::planning::revision_nanos(base)? {
+    let seen = revision_nanos(revision)?;
+    let mut retired = Vec::new();
+    let mut pending = std::collections::HashMap::new();
+    for action in unconfirmed_for_in(conn, owner)? {
+        if !matches!(
+            action.kind,
+            ActionKind::Field | ActionKind::State | ActionKind::Delete
+        ) {
             continue;
         }
         observed.state_history = state_history
             .filter(|(id, _)| *id == action.id)
             .map(|(_, history)| history);
-        if let crate::planning::rules::Decision::Resolve(resolution) =
-            crate::planning::rules::decide(action, Some(&observed), false)
-        {
-            if resolve_in(conn, &action.id, &resolution)? {
-                resolved.push((action.clone(), resolution));
+        if let Some(resolution) = resolve_observed_in(conn, &action, &observed, seen)? {
+            if matches!(resolution, Resolution::Retire { .. }) {
+                retired.push(action);
             }
+            continue;
+        }
+        if action.kind == ActionKind::Delete {
+            continue;
+        }
+        if let Ok(value) = serde_json::from_value::<WorkValue>(action.value.clone()) {
+            pending.insert(value.field(), (action, value));
         }
     }
-    // The newest unconfirmed value of each field is the one local intent holds.
-    let mut overlaid = std::collections::HashSet::new();
-    for action in actions.iter().rev() {
-        if resolved.iter().any(|(done, _)| done.id == action.id)
-            || action.kind == ActionKind::Delete
-        {
-            continue;
-        }
-        let Ok(value) = serde_json::from_value::<WorkValue>(action.value.clone()) else {
-            continue;
-        };
-        if !overlaid.insert(value.field()) {
-            continue;
-        }
-        let Some(edit) = edits.iter_mut().find(|edit| edit.field() == value.field()) else {
+    for edit in edits {
+        let Some((action, value)) = pending.remove(edit.field()) else {
             continue;
         };
         let base = action
@@ -866,14 +854,14 @@ pub(crate) fn reconcile_in(
                     action.id,
                     serde_json::to_string(&PlanningBaseline {
                         revision: revision.map(str::to_owned),
-                        value: Some(edit.clone()),
+                        value: edit.clone(),
                     })?
                 ],
             )?;
         }
         *edit = value;
     }
-    Ok(resolved)
+    Ok(retired)
 }
 
 /// Called by every Task ingestion path before it can allocate a new local
@@ -884,63 +872,65 @@ pub(crate) fn reconcile_in(
 pub(crate) fn attach_in(
     conn: &Connection,
     repo: &str,
+    tracker: &str,
     external: &str,
-    revision: Option<&str>,
-    observed: &[WorkValue],
 ) -> StoreResult<()> {
     let Ok(uuid) = uuid::Uuid::parse_str(external) else {
         return Ok(());
     };
-    let sql =
-        "SELECT o.id,e.id,e.value_json FROM tasks o JOIN repository_plans w ON w.id=o.repository_id
-         JOIN tracker_actions e ON e.task_id=o.id AND e.kind='create' AND e.phase='sent'
-         WHERE w.repo=?1 AND o.external_issue_id IS NULL AND substr(o.id,6)=?2
-         ORDER BY e.seq DESC LIMIT 1";
-    let created: Option<(String, String, String)> = conn
-        .query_row(sql, params![repo, uuid.simple().to_string()], |row| {
+    let task = TaskId::from(uuid);
+    // A delayed response can arrive after a newer read. Bind against the
+    // accepted tracker item even when its Project is outside this inventory.
+    let created: Option<(String, String, Option<String>)> = conn
+        .prepare_cached(
+            "SELECT e.id,e.value_json,i.revision FROM tasks t
+             JOIN repository_plans r ON r.id=t.repository_id
+             JOIN tracker_actions e ON e.task_id=t.id AND e.kind='create' AND e.phase='sent'
+             JOIN tracker_items i ON i.repo=r.repo AND i.tracker=?3 AND i.id=?4 AND i.needs_refresh=0
+             WHERE t.id=?1 AND r.repo=?2 AND t.external_issue_id IS NULL
+             ORDER BY e.seq DESC LIMIT 1",
+        )?
+        .query_row(params![task.as_str(), repo, tracker, external], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })
         .optional()?;
-    let Some((id, action, baseline)) = created else {
+    let Some((action, baseline, revision)) = created else {
         return Ok(());
     };
-    let owner = ActionOwner::Task(TaskId::from_raw(id.clone()));
     resolve_in(
         conn,
         &action,
         &Resolution::Confirmed {
-            revision: revision.map(str::to_owned),
+            revision: revision.clone(),
             remote_id: Some(external.to_owned()),
         },
     )?;
-    let column = owner.column();
-    let mut bases: Vec<(ActionKind, Option<&str>, WorkValue)> = Vec::new();
-    let baseline = crate::work::edit::known_values(serde_json::from_str(&baseline)?)?;
-    for value in &baseline {
-        bases.push((ActionKind::Field, Some(value.field()), value.clone()));
-    }
-    if let Some(state) = observed
-        .iter()
-        .find(|value| matches!(value, WorkValue::Disposition(_)))
-    {
-        bases.push((ActionKind::State, None, state.clone()));
-    }
-    bases.push((ActionKind::Delete, None, WorkValue::TaskDeletedAt(None)));
+    let fields = crate::work::edit::known_values(serde_json::from_str(&baseline)?)?;
+    let bases = fields
+        .into_iter()
+        .map(|value| (ActionKind::Field, Some(value.field()), value))
+        .chain([(ActionKind::Delete, None, WorkValue::TaskDeletedAt(None))]);
     for (kind, subject, value) in bases {
         let base = PlanningBaseline {
-            revision: revision.map(str::to_owned),
-            value: Some(value),
+            revision: revision.clone(),
+            value,
         };
         conn.execute(
-            &format!(
-                "UPDATE tracker_actions SET base_json=?4 WHERE {column}=?1 AND kind=?2 AND subject IS ?3
-                 AND base_json IS NULL AND phase IN ('queued','sent')"
-            ),
-            params![id, kind.as_str(), subject, serde_json::to_string(&base)?],
+            "UPDATE tracker_actions SET base_json=?4 WHERE task_id=?1 AND kind=?2 AND subject IS ?3
+             AND base_json IS NULL AND phase IN ('queued','sent')",
+            params![
+                task.as_str(),
+                kind.as_str(),
+                subject,
+                serde_json::to_string(&base)?
+            ],
         )?;
     }
     let bind = WorkValue::TaskLinearId(Some(external.to_owned()));
-    super::planning_write::tracker(conn, &crate::work::edit::WorkEdit::for_target(&id, &[bind]))?;
+    super::planning_write::tracker(
+        conn,
+        &crate::work::edit::WorkEdit::for_target(task.as_str(), &[bind]),
+    )?;
     Ok(())
 }
 

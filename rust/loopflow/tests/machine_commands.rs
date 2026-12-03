@@ -1841,8 +1841,8 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     let rented_id = rental_store.saved_local_machine().unwrap().id;
     let _rental_server = MachineServer::start(lf, &rental);
 
-    // The laptop has neither the template nor the provider key. Its SSH only
-    // reaches mini. The provider and the rental bootstrap answer only mini.
+    // The laptop has no provider key and its SSH only reaches mini. The
+    // provider and the rental bootstrap answer only mini.
     let hub_ssh_flags = root.join("ssh-flags");
     hub_ssh(&fixture, &hub_ssh_flags);
     fs::create_dir_all(mini_home.join(".ssh")).unwrap();
@@ -1859,33 +1859,6 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
         ),
     );
     let hub_path = format!("{}:/usr/bin:/bin", mini_bin.display());
-    let mini_command = |args: &[&str]| {
-        Command::new(&mini_lf)
-            .env_clear()
-            .env("HOME", &mini_home)
-            .env("LF_HOME", &mini_home)
-            .env("PATH", &hub_path)
-            .current_dir(&mini_home)
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
-    };
-    assert_success(&mini_command(&[
-        "ondemand",
-        "add",
-        "code",
-        "--provider",
-        "daytona",
-        "--vcpus",
-        "4",
-        "--memory-gb",
-        "8",
-        "--max",
-        "1",
-        "--max-usd-per-hour",
-        "1",
-    ]));
     executable(
         &mini_bin.join("uv"),
         &format!(
@@ -1934,6 +1907,36 @@ esac
     );
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
     let hub = open_sqlite(&mini_home.join("loopflow.db")).unwrap();
+    let missing = fixture.run(&["ondemand", "rent", "code"]);
+    assert!(!missing.status.success());
+    let error = String::from_utf8_lossy(&missing.stderr);
+    assert!(error.contains("rent from code on mini"), "{error}");
+    assert!(error.contains("lf ondemand add code"), "{error}");
+    assert!(!provider_request.exists());
+    for name in ["code", "spare"] {
+        assert_success(&fixture.run(&[
+            "ondemand",
+            "add",
+            name,
+            "--provider",
+            "daytona",
+            "--vcpus",
+            "4",
+            "--memory-gb",
+            "8",
+            "--max",
+            "1",
+            "--max-usd-per-hour",
+            "1",
+        ]));
+    }
+    assert_success(&fixture.run(&["ondemand", "remove", "spare"]));
+    assert_success(&fixture.run(&["ondemand", "max", "code", "2"]));
+    let listings = fixture.json(&["ondemand", "list", "--json"]);
+    assert_eq!(listings.as_array().unwrap().len(), 1);
+    assert_eq!(listings[0]["name"], "code");
+    assert_eq!(listings[0]["max_machines"], 2);
+
     let replay = Connection::open()
         .unwrap()
         .request_with_id(
@@ -1973,6 +1976,9 @@ esac
     assert!(request["guardian"].as_str().unwrap().contains("deadline"));
 
     let local = open_sqlite(&root.join("local/loopflow.db")).unwrap();
+    assert!(loopflow_execution::store::rentals::ondemands(&local)
+        .unwrap()
+        .is_empty());
     assert!(local.rentals(None).unwrap().is_empty());
     assert!(local.saved_machine(&rented_id).unwrap().is_none());
     let registered = loopflow_execution::store::machines::machine_by_id(&hub, &rented_id)

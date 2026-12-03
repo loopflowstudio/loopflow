@@ -16,8 +16,10 @@ use time::OffsetDateTime;
 use super::task_row::TaskReading;
 use super::work_route::TaskPeer;
 use crate::lf::{OndemandCommand, PoolCommand};
+use loopflow_execution::command::CommandIo;
 use loopflow_execution::installation::{ArtifactIdentity, ArtifactRole};
 use loopflow_execution::machine::client::Connection;
+use loopflow_execution::machine::ssh::{build_preamble, run_ssh_io, EXPECTED_MACHINE_ID_ENV};
 use loopflow_execution::machine::wire::RentalRented;
 use loopflow_execution::machine::{forward, login};
 use loopflow_execution::machine_records::CopyCounts;
@@ -164,9 +166,33 @@ struct RentalListing {
     copied: Option<CopyCounts>,
 }
 
-pub fn run_ondemand(cmd: &OndemandCommand, batch: bool) -> anyhow::Result<()> {
+pub fn run_ondemand(cmd: &OndemandCommand, batch: bool, args: &[String]) -> anyhow::Result<()> {
     let store = open_store()?;
     let sqlite = &store.sqlite;
+    // An SSH-addressed command manages templates on that Machine, even if it
+    // has selected a hub of its own. Paid rent requests use the server below.
+    let hub = if std::env::var_os(EXPECTED_MACHINE_ID_ENV).is_some() {
+        loopflow_execution::store::machines::local_machine(sqlite)?
+    } else {
+        plan_hub::hub(sqlite)?
+    };
+    if !hub.is_local() && !matches!(cmd, OndemandCommand::Rent { .. }) {
+        let command = std::iter::once("lf".to_owned())
+            .chain(args.iter().cloned())
+            .collect::<Vec<_>>();
+        let script = build_preamble(&command, &[(EXPECTED_MACHINE_ID_ENV, hub.id.as_str())]);
+        return run_ssh_io(
+            &hub.route,
+            false,
+            &script,
+            false,
+            &mut CommandIo {
+                input: &mut std::io::empty(),
+                output: &mut std::io::stdout(),
+                error: &mut std::io::stderr(),
+            },
+        );
+    }
     match cmd {
         OndemandCommand::Add {
             name,
@@ -263,7 +289,6 @@ pub fn run_ondemand(cmd: &OndemandCommand, batch: bool) -> anyhow::Result<()> {
             max_usd,
             json,
         } => {
-            let hub = plan_hub::hub(sqlite)?;
             anyhow::ensure!(
                 hours.is_none_or(f64::is_finite),
                 "rental hours must be finite"
@@ -485,16 +510,13 @@ fn rent_on_hub(
         .rent(&hub.id, name, hours, max_usd)
         .map_err(|error| {
             if Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::OutcomeUnknown {
-                let target = loopflow_execution::machine::ssh::sh_quote(&hub.name());
                 Error::new(
                     ErrorCode::OutcomeUnknown,
-                    format!(
-                        "The hub may have rented from {name}. Check `lf --machine {target} ondemand list` before retrying"
-                    ),
+                    format!("The hub may have rented from {name}. Check `lf ondemand list` before retrying"),
                 )
                 .into()
             } else {
-                error
+                error.context(format!("rent from {name} on {}", hub.name()))
             }
         })
 }

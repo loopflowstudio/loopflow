@@ -16,12 +16,12 @@ use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store::Store;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
 
-pub fn run(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
+pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result<()> {
     // Rentals own their runtimes, so they dispatch before this one opens.
     match cmd {
         MachineCommand::End { label, force } => return super::rental::end(label, *force),
         MachineCommand::Pool { cmd } => return super::rental::run_pool(cmd),
-        MachineCommand::Ondemand { cmd } => return super::rental::run_ondemand(cmd, batch),
+        MachineCommand::Ondemand { cmd } => return super::rental::run_ondemand(cmd, batch, args),
         MachineCommand::Prune { json } => return prune(*json),
         _ => {}
     }

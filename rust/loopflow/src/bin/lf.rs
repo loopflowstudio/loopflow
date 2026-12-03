@@ -3257,7 +3257,9 @@ fn execute_command(
             }
         }
         Some(Commands::Server { cmd }) => loopflow::lf::commands::server::run(cmd),
-        Some(Commands::Machine { cmd }) => loopflow::lf::commands::machine::run(cmd, cli.batch),
+        Some(Commands::Machine { cmd }) => {
+            loopflow::lf::commands::machine::run(cmd, cli.batch, &args[1..])
+        }
         Some(Commands::Pr { cmd }) => in_repo_runtime(args, |_| {
             loopflow::lf::commands::ops::run_pr(cmd.as_ref(), cli.agent.as_deref())
         }),

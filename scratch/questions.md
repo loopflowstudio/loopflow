@@ -11,3 +11,5 @@ Taken headless with the concept review's recommendation; ship-review decides.
 
 7. **Receiving notes installs the exclusion.** A moved Task can arrive in a fresh clone without a Session. The writer installs `/scratch/` before writing notes, alongside Session launch, staging, and legacy untracking. Checkout creation, selected commits, and `--no-add` no longer install it. A fresh checkout whose only action is raw Git has no Loopflow launch or staging to install the rule.
 8. **Rental notes are copied at give-back.** The launched command gets note bytes through the existing SSH forwarding stream. The final copy checks for a successful transfer into local worktrees before deletion. Periodic Session collection leaves checkout files alone.
+
+9. **Configurable directory rollout.** Keep the current Task's plan and review pages readable at their existing paths through concept review. The revised plan records the unresolved overlap between legacy cleanup and ordinary source under top-level `scratch/`. File the cleanup follow-up once the rollout path is settled.

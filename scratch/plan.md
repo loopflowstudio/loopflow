@@ -1,115 +1,154 @@
-# Plan: Exclude branch-added `scratch/` via `.git/info/exclude` and carry notes across Machines (LOO-1229)
+# LOO-1229 — Keep checkout notes out of Git
+
+## Direction
+
+“Direction change: the scratch directory becomes configurable, default `.lf/scratch/` instead of `scratch/`.” — Jack Heart, 2026-12-03
+
+A top-level `scratch/` can belong to the repository. In a disposable Git
+checkout with new files in both directories, the rule from Pass 1,
+`/scratch/`, caused raw `git add -A` to omit `scratch/catalog.md` and stage
+`.lf/scratch/plan.md`. Using `/.lf/scratch/` staged just
+`scratch/catalog.md`. The prior plan's fixed path breaks the revised outcome at
+Git staging and in every consumer that classifies notes by path. Pass 3 stopped
+path-dependent edits for concept review and realign. Keep the revised work in
+LOO-1229.
 
 ## Outcome
 
-A Task's notes (`scratch/plan.md`, review pages, `questions.md`, screenshots) stay out of feature-branch commits and PR diffs, even under raw `git add -A && git commit`. Files already tracked under `scratch/` on `main` and nested `foo/scratch/` stay ordinary tracked files. Notes go wherever the Task's checkout goes: `lf task move --machine`, `lf session send`/`receive`, and remote/rented runs. Branches opened before this ships still get their committed notes out of the PR at delivery, and keep them on disk.
+The checkout's working notes live in `.lf/scratch/` by default. The repository
+can put them elsewhere with a repository-relative `scratch:` in
+`.lf/config.yaml`. One resolved path drives Git exclusion, context, file
+browsing, review pages, sync, prune, and Machine transfer. Tracked files under
+the resolved directory remain tracked. Ordinary top-level `scratch/` files
+can be source content. Remove this repository's `scratch/.gitkeep` and the
+filename exception in legacy cleanup. Loopflow creates the notes directory
+when it writes the first file.
 
-The rule a person can hold: **notes are the part of the checkout Git does not carry.** They live in the checkout, go where it goes, and are deleted with it. (Replaces "notes go wherever the conversation goes": move, rental give-back, prune and merge all act on the checkout, and the conversation outlives each of them; second concept review.)
+Notes live and move with the checkout. They go with Task Machine moves,
+`lf session send` / `receive` that carry a checkout, and remote and rented runs.
+Pruning a checkout removes its notes. Recent note edits postpone stale pruning.
+Delivery still drains branch-added notes committed under legacy `scratch/`
+before the rollout and leaves their contents on disk.
 
-## Demo
+## Demo and verification
 
-```bash
-lf task checkout LOO-1229
-grep -qx '/scratch/' "$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude"
-printf '# Plan\n' > scratch/plan.md; mkdir -p sub/scratch; printf 'n\n' > sub/scratch/keep.md
-git add -A && git commit -m work     # commits sub/scratch/keep.md; scratch/plan.md stays out
-lf task files LOO-1229 scratch       # still lists scratch/plan.md
-lf task move LOO-1229 --machine mini # mini's worktree has scratch/plan.md
-git ls-remote origin 'refs/lf/*'     # nothing: no side refs on GitHub
-lf pr publish                        # draft PR, no notes in the diff, CI matrix deferred
-```
-
-## Acceptance check
-
-Two Machines sharing a bare `origin` (fixtures as in `rust/loopflow/tests/machine_commands.rs` and `scratch_tests.rs`):
-
-1. A Task whose `main` tracks `scratch/.gitkeep` and `scratch/existing.md`: after a Session launch, `<git-common-dir>/info/exclude` holds `/scratch/`; `.gitignore` is untouched.
-2. Create `scratch/plan.md`, `scratch/nested/new [notes].md`, binary `scratch/shot.png`; edit `scratch/existing.md`; add `src/work.txt`, `sub/scratch/keep.md`. `lf commit -m work --push`: `HEAD` and `origin/<branch>` have `src/work.txt`, `sub/scratch/keep.md` and the edit, none of the three new notes.
-3. `lf task files` (root and `scratch`, `show_ignored = false`), `lf task find`, `lf task grep`, `TaskFilesWatch` see `scratch/plan.md`; `lf sync` / `with_preserved_edits` and `lf wt prune` keep it.
-4. `lf task move <ID> --machine mini`: mini's worktree has exact bytes for the three notes, clean `git status --porcelain`, `/scratch/` excluded.
-5. On mini edit `scratch/plan.md`, add `scratch/ship-review.html`, delete `scratch/nested/new [notes].md`, move back: A's existing worktree has the edit and the page, not the deleted note; `scratch/existing.md` and `.gitkeep` intact.
-6. A remote/rented run of a Task with notes starts with them, and the notes written there come back on give-back; a rental whose only output is notes is not given back before they are copied.
-7. An old branch with committed `scratch/legacy.md`: `lf scratch clear` and `lf land --local` take it out of `HEAD`, leave it on disk (ignored), keep tracked edits to `scratch/existing.md`.
-
-## Decisions (headless; marked for ship-review)
-
-These follow `scratch/concept-review.html` recommendations. Q1 and Q2 are also in `scratch/questions.md`.
-
-1. **Notes ride the checkout record (`MovedCheckout.notes`), not a ref on `origin`.** The brief offers either carrier. Pass over `refs/lf/scratch/<branch>`: LOO-1187 is deleting Git-ref plan exchange (`plan_git.rs`) after ~3.5k lines of dual ref+hub hardening, and the direction recorded 2026-12-02 is a cloud hub, not Git refs. A ref namespace written into every repository's GitHub remote is hard to withdraw once released; a field on `Move` is not. The plan's earlier size argument fails: transcripts, larger than any notes directory, already travel as `MovedFile`s in `Move` and sit in `task_moves.payload` (`ops/human_session/moves.rs:116-132`). Lost by this choice: notes on a Machine the Task never moved to, and notes written since the last copy when a rental is preempted (the step reruns). Alternative kept open: (b) the side ref, (c) wait for LOO-1187's hub.
-2. **CI keys checkpoint-vs-candidate on draft state.** `.github/workflows/ci.yml:88-117` (`scratch-clear`) treats any file under `scratch/` besides `.gitkeep` as "checkpoint, defer the matrix". With notes ignored that is always false, so every `lf pr publish` would run the full Linux+macOS matrix. Choice: `lf pr publish` leaves the PR a draft (as `lf pr open` does, `ops/pr.rs` `draft`); `lf pr submit`, `lf pr arm`, `lf land` mark it ready; the matrix keys on `github.event.pull_request.draft` and the trigger adds `ready_for_review`. Alternative: a `checkpoint` label (publish looks unchanged, one more thing on the PR). The queue's "reject scratch artifacts" check stays until old branches drain.
-3. **Delivery untracks old branches' notes instead of deleting them.** `clear_for_delivery` / `lf scratch clear` commit `git rm --cached` for branch-added `scratch/` files, so an old branch behaves like a new one from that commit on and notes stay on disk after landing. Alternative: keep deleting from disk (old and new branches then differ).
-4. **Install the exclusion at Session launch, stage-all, legacy untracking, and note arrival.** Arrival needs the rule before writing notes because a move can receive a checkout without starting a Session. Worktree creation, selected commits, and `--no-add` leave the rule alone. Review the fresh checkout case where raw Git is used before any of the four entry points. The selected-path staging partition still stages tracked edits and deletions inside an ignored directory.
-5. **A finished Task's notes go with its worktree** (second review, question 1, taken as (a)). What should outlast the Task goes into the PR body, docs or memory before landing. Not recoverable later for Tasks that land in between: with notes out of Git, the PR's commit history no longer holds old plans. Alternative (b): keep a finished Task's last notes readable from the Task, a separate Task needing a store/hub home. Marked for ship-review.
-
-## Design
-
-### Exclusion
-- `git::exclude` (`git/mod.rs:1543`) today shells out to `git rev-parse --git-path`, writes unlocked and non-atomically; three callers (`.lf/prompts/`, `.lf/tmp/`, the journal) share it. Rewrite in place: resolve via `worktrees::git_common_dir`, unlocked fast path when the line exists, else take `config::files::lock(&exclude)` (the lock `protect_private_file` holds, `config/files.rs:324`), re-read, append, atomic `NamedTempFile` + `persist`.
-- Add `git::ensure_scratch_excluded(repo)` writing `/scratch/`. Outside a Git repo: `Ok(())`.
-
-### Readers and staging (two bugs probed with `/scratch/` excluded)
-- `ops/task/directory.rs:117-122`: `directory_snapshot` drops ignored entries when `show_ignored == false`, hiding every note. Exempt `scratch` and `scratch/*`. Notes are the person's, not build output; find/grep/changes/watch/prompt context already read them from disk.
-- `ops/commit.rs:77` `commit_selected_with`: `git add -A -- scratch/<tracked>` exits 1 ("paths are ignored") for modified or deleted tracked files under an excluded dir; `git add -u` stages both. Partition selected paths against the temp index (`ls-files -z`): tracked → `add -u`, untracked → `add -A`. Fixes `lf scratch clear`, `clear_for_delivery`, `lf commit -p scratch/<tracked>`.
-
-### Carrier
-- `MovedCheckout.notes` is a required nullable array of untracked regular files under top-level `scratch/`. Receive replaces the untracked set and skips tracked paths. An empty array carries deletions. `Move::decode` still accepts a released sender with no key, whose notes are on its pushed branch. LOO-1233 removes that read path.
-- `git/scratch.rs` shares its file walk with Task files, plus a reader and a writer used by Moves and rentals. A transfer refuses an incomplete walk so it cannot mistake unseen notes for deletions.
-- A remote Task launch passes the snapshot over SSH stdin beside the small `TaskSource` environment value. The destination seeds its new checkout from pushed code and keeps its notes on later launches. A branch with only notes can start from the published default branch without a separate push. Final rental export adds checkout snapshots to the Session history stream. Give-back waits for successful import into local checkouts. Periodic collection still reads only Session history.
-
-### Prune
-- `git/worktrees.rs` stale check (~1739-1744): with no Task and no PR, staleness is days since `HEAD` moved. Notes no longer move `HEAD`, so a `lf wt create` checkout with a week of `scratch/plan.md` edits reads as untouched and prune deletes it with nothing saved. Count the newest note's mtime alongside `HEAD`'s. Notes still never *retain* a checkout otherwise; `prune_removes_old_checkout_whose_only_changes_are_notes` keeps passing for notes as old as the commit.
-- No step hook, no commit hook, no ref cleanup on branch delete: nothing lives on `origin`.
-
-### In-flight branches
-- `lf scratch clear`, `clear_for_delivery`, `continue_delivery_scratch_conflicts` and the land checks keep working on branches with committed notes, now untracking (Decision 3).
-- File the removal Task in this change, naming what goes once no open branch tracks notes: `ops/scratch.rs`, the legacy diff and untracking functions in `git/scratch.rs`, `lf scratch clear`, `continue_delivery_scratch_conflicts`, the checks in `ops/land.rs`, the `add -u` partition's reason, the queue's scratch check, `scratch/.gitkeep` and CI's `test -d scratch`, and the land/sync/scratch tests that cover them.
+1. Start a Session in a fresh Task checkout. The common Git exclude file holds
+   `/.lf/scratch/`. Add a file to ordinary `scratch/`, a nested
+   `sub/scratch/`, and plan, nested, and binary files to `.lf/scratch/`.
+   Raw `git add -A` stages the ordinary source files. The notes stay visible in
+   `lf task files`, find, grep, Desktop, and the context manifest. Then rerun the
+   exercise in another repository with `scratch: work/notes` and include an
+   edit to a file already tracked there.
+2. Move the Task to a second Machine and back. Edit a note, create an HTML page,
+   and delete a nested note on the second Machine. The returning checkout
+   contains the new bytes and the deletion. Its Git status is clean, tracked
+   files are intact, and `origin` holds no scratch refs. Repeat with the
+   configured directory, including a receiving checkout that starts no Session.
+3. Start a rental with the configured notes. Give it back after writing only
+   notes. Interrupt the final copy once. The rental stays up, and retry
+   transfers the notes before deletion.
+4. Open a plan and compiled review page in the file browser. A note edit
+   refreshes the scratch rail without refreshing the diff. A checkout with an
+   old HEAD and a recent note survives `lf wt prune`.
+5. On a legacy branch with committed working notes under `scratch/`, submit
+   or land. The notes leave the PR and remain on disk. A subsequent
+   `git add -A` keeps them out. Verify a normal repository-owned
+   `scratch/catalog.md` reaches a ready PR.
+6. Publish a draft PR. Hosted CI defers the matrix. Submit it and check that
+   GitHub's `ready_for_review` event runs the matrix. Hosted CI and full Desktop
+   coverage are deferred to CI.
 
 ## Passes
 
-**Pass 1** — `1048613475` installs Git exclusion, keeps notes visible in Task files, untracks legacy notes through delivery (including stacked conflicts), and uses draft PRs to defer CI. Local CLI checks passed for publish and local land. The hosted matrix is deferred to CI (no PR exists yet).
+- Pass 1, `1048613475`, installed the first exclusion, kept notes visible in
+  Task files, untracked legacy notes during delivery, and switched CI deferral
+  to draft PRs. Local publish and land checks passed with the former path.
+- Pass 2, `207428d109`, carried notes through Machine moves and rental launch
+  and give-back, counted note edits for prune, and removed the duplicate
+  engine publishing alias. Seven CLI tests, eight Rust unit tests, and the
+  isolated Swift Move fixture passed with the former path. LOO-1233 tracks
+  removal of the decoder for released senders.
+- Pass 3, `3adcf2c1c`, corrected PR help and delivery skills. Four
+  documented-command tests, the prompt golden, 25 local draft-CI tests, and
+  formatting passed. LOO-1234 tracks consolidation of `lf pr publish` and
+  `lf pr open`. The directory change superseded the remaining docs edits
+  and the planned legacy-removal brief.
 
-The two preservation findings recorded after Pass 1 (`554cb56a5e`) are settled by the checkout rule: prune deletes notes with their checkout (moved Tasks were carried first; finished Tasks per Decision 5), with the staleness fix above; the merge overwrite is deferred (below).
+### Next pass — resolve the directory and use it throughout the checkout
 
-**Pass 2** — `207428d109` carries notes through Machine moves and rental launch and give-back, counts recent notes in prune, and removes the engine PR alias. Seven focused CLI tests, eight Rust unit tests, and the isolated Swift Move fixture passed. LOO-1233 tracks released Move compatibility. The receiver installs the exclusion before writing notes, including moves that start no Session.
+- Start with the repository setting catalogue
+  (`rust/loopflow-execution/src/config/catalog.rs`) and repository-owned config
+  reader (`config.rs::load_repo_config`). Resolve one repository-relative
+  directory and pass it to operations that need its absolute path, membership,
+  or literal Git pattern. Reject paths that escape the checkout or enter Git
+  metadata. Reuse the common-directory, locked atomic exclude writer already
+  built. Test linked worktrees and a literal custom path with spaces and Git
+  glob characters. Do not read Machine or skill preferences for this path.
+- The runtime consumers include `git/scratch.rs`, `git/mod.rs`
+  (`NON_SOURCE_PATHSPECS` affects rescue and prune), `ops/task/{directory,
+  find,snapshot,workspace}.rs`, `context_block.rs`, `prompt/mod.rs`,
+  and the fixed `diff_hidden` default. Keep traversal bounded and ensure
+  the ignored parent `.lf/` can still lead to its notes in the file browser.
+  The manifest already carries the absolute directory as `scratch`, even
+  when there are no files. Resolve the plan filename against that directory.
+- Keep the checkout carrier from Pass 2. Review using directory-relative
+  names on the new `MovedCheckout.notes` field so the receiver can restore
+  files under its own resolved path. Move and rental launch/return share one
+  snapshot and restore path. Keep tracked paths safe and preserve the
+  distinction between an empty snapshot and a released sender with no field.
+  Update the shared DTO fixture and both language checks with the field's
+  settled semantics.
+- Finish the presentation path through the existing Task files projections.
+  Desktop still matches `scratch/` in `TaskFilesStore.swift` and
+  `Views/TaskFilePicker.swift`. `ReviewOrder.swift` hardcodes
+  `scratch/tour.yaml` and `DiffReviewState.swift` hardcodes both the
+  diff filter and the freshness test. Pass the resolved directory or use
+  existing resolved file classifications from Rust. Do not add a Swift config
+  reader.
 
-### Pass 3 — Docs, removal Task, verification
-- User docs already drafted in `write-docs` (keep in sync if implementation changes details): `docs/ops.md`, `.github/CI.md`, `docs/glossary.md`, `docs/agent-api.md`, `docs/config.md`, `README.md`, `docs/index.md`, `docs/getting-started.md`, `docs/orchestration.md`, `docs/dev/delivery.md`, `docs/dev/machines.md`.
-- Remaining in Pass 3: update `AGENTS.md` ("`lf pr submit` and `lf land` run `lf scratch clear`, which removes added files" and "land: clears scratch"), builtins `pr-land`, `pr-submit`, `pr-publish`, and `lf pr publish` Clap help.
-- File the removal Task; its list adds `Selection::UntrackScratch` / `untrack_scratch`, the `scratch-clear` CI job name and `test -d scratch`.
-- File the separate Task folding `lf pr publish` and `lf pr open` into one command (presents the PR when a person ran it, prints the link otherwise; drops a CLI command and wire kind). Fix the `pr-publish` skill's "ready PR" wording here.
-- Reconcile the user docs with the checkout lifetime, the four places that install the exclusion, and the final rental copy. Run the documented command checks and formatting. Hosted draft CI and the full Desktop suite remain CI checks.
+### Following pass — rollout, prompts, and user docs
 
-## Settled review notes (second concept review, `0d97ab7aa8`)
+- Settle how automatic legacy cleanup identifies branch-added working notes
+  under `scratch/` without treating new ordinary source files there as notes.
+  Inspect `ops/scratch.rs`, `ops/land.rs`,
+  `ops/sync.rs::continue_delivery_scratch_conflicts`, and the temp-index
+  `Selection::UntrackScratch`. The old branch diff alone cannot distinguish
+  notes from source files, and ignoring the whole old path after untracking
+  recreates the Git failure above. Review a narrow legacy classification and
+  whether exact-path exclusion or relocation of untracked old notes best
+  preserves them. Keep the manual legacy command through rollout.
+- Remove `scratch/.gitkeep`. Drop the CI check requiring the directory to
+  exist so a checkout with no legacy notes is a candidate. Keep PR draft state
+  as the matrix selector and check legacy cleanup on ready PRs and queue
+  runs during rollout. Once the survival path is known, file the Task that
+  removes legacy cleanup and its tests after affected branches drain.
+- Update builtin skills, `LOOPFLOW.md`, headless directions, and Graph
+  annotations to refer to the scratch directory from injected context.
+  `lf page build` already derives output from its source path. Update help,
+  its page examples, and review-page and tour instructions to use that path.
+  Check prompt goldens, documented commands, and focused launch fixtures.
+- Reconcile `docs/ops.md`, `.github/CI.md`, `docs/glossary.md`,
+  `docs/agent-api.md`, `docs/config.md`, `README.md`, `docs/index.md`,
+  `docs/getting-started.md`, `docs/orchestration.md`,
+  `docs/dev/{delivery,machines}.md`, `AGENTS.md`, and the related QA guides.
+  Explain checkout lifetime, how the exclusion is installed, and the final
+  rental note copy. Check the demo in both configurations.
 
-- `--ready` on `lf pr publish`: dropped. Ready without sync is `gh pr ready`; with sync, `lf pr submit` (finding 6).
-- Target "no `refs/lf/*` on a remote": met (only writer is local `refs/lf/pruned/`).
-- Target "publish skips the matrix": met in code (`ci.yml` candidate=false on draft; `create_or_update_pr` marks ready when `draft` is false); not seen on GitHub.
-- Target "removal Task filed": not yet (Pass 3).
+## Review questions
 
-## Review targets
-
-The next concept-review passes when:
-- `lf task move --machine` there and back carries notes exactly (text, binary, nested, spaces/brackets, deletions), leaves `git status --porcelain` clean, and never writes them into a tracked path; `notes` sits on `MovedCheckout`, read and written by one pair of functions that the rental path also uses.
-- A rental whose only output is `scratch/` notes is not reported as holding nothing, and its notes arrive in the local worktree on give-back.
-- A non-Task checkout whose `HEAD` is old but whose notes were edited inside the stale window survives `lf wt prune`.
-- Receiving notes installs the exclusion before writing them. Worktree creation and named-path commits do not install it.
-- `engine/pr.rs` has one publish function; no `publish as open` alias.
-
-## Deferred findings
-
-- Merge replaces an ignored note when `main` gains a tracked file at that path (`git merge --no-ff --no-commit`, Git 2.50.1; `--no-overwrite-ignore` covers only fast-forwards; `with_preserved_edits` sees a clean status). Needs notes already tracked on `main`; here `main` tracks only `scratch/.gitkeep` and the queue rejects the rest. Would take: before a merge, set aside untracked notes whose paths the incoming tree adds.
-- `lf commit -p scratch/plan.md` on an ignored note fails with Git's "paths are ignored". Nothing in lf selects a note for commit.
-- A ready PR stays ready: after `lf pr submit` every push runs the full matrix (previously a notes-re-adding step commit deferred it). Intended reading of "ready"; nothing converts back to draft.
-- This branch tracks its own `scratch/` notes (committed by released lf); it drains through Pass 1's untracking at delivery.
-- Path/symlink/tamper validation for an untrusted remote ref: moot under the Move carrier; the sender is a Machine you added and `write_file` already refuses escaping paths.
-- Notes on a fresh checkout of a branch on a Machine the Task never moved to: not carried (Decision 1). Would take the hub (LOO-1187) or the side ref.
-- Notes written since the last copy on a preempted rental: lost, step reruns. LOO-1187's continuous record copy would narrow this.
-
-## Done when
-
-- `/scratch/` is in `<git-common-dir>/info/exclude` before any note can reach a commit: Session start (incl. `lf init`), lf's stage-everything (`lf commit`, step commits), legacy untracking, and note arrival install it idempotently; `.gitignore` untouched.
-- New `scratch/` files are ignored by Git across the main repo and linked worktrees; tracked `scratch/` files on `main` and nested `foo/scratch/` stay tracked.
-- `lf task files`/`find`/`grep`/`changes`, `TaskFilesWatch`, `lf page open`, `lf sync` see and keep notes; `lf wt prune` keeps a checkout whose notes are still being edited and otherwise deletes notes with their checkout.
-- `lf task move --machine`, `lf session send`/`receive` and remote/rented runs carry notes with the checkout (text, HTML, nested, binary, deletions) without adding any to `refs/heads/<branch>`.
-- Old branches' committed notes leave the PR through `lf scratch clear`, `lf pr submit`, `lf land`.
-- CI still defers the matrix for checkpoint PRs.
+- Git's exclude file is shared by linked worktrees. A change to the repository
+  setting must avoid leaving behind a Loopflow-owned old rule that silently
+  hides source, while allowing two branches with different config to run.
+  Never delete an old unmarked rule that a person may have authored.
+- Worktree creation followed only by raw Git lacks a Session or stage-all to
+  install the rule today. Settle the placement path against the fresh-checkout
+  demo before updating docs.
+- An integration merge can overwrite an ignored note when the incoming tree
+  starts tracking that path. The former plan deferred it because this
+  repository had only a sentinel and rejected every other file under the
+  old path. Custom directories make the collision plausible. Test sync with
+  such an incoming addition before choosing what to do.
+- The released CLI can be strict about new repository settings. Keep this
+  repository on the implicit default while the old CLI still reads its
+  config. The active Task's legacy plan and pages remain readable during the
+  Graph until the new implementation moves the full workflow.

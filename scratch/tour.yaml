@@ -1,7 +1,13 @@
-at: 207428d109d63d6f38a9fc7d772205112e41cd4e
+at: 3adcf2c1c96cb1a16ae075951574f80fab56aac8
 first:
+  - path: scratch/plan.md
+    why: Configurable scratch direction and remaining implementation
   - path: docs/ops.md
-    why: Scratch visibility, Machine moves, and rental give-back
+    why: Draft user docs pending the directory change
+  - path: rust/loopflow-definitions/src/builtins/ops/skill/pr-publish.md
+    why: Publishing creates a draft PR
+  - path: .github/workflows/ci.yml
+    why: Draft PRs defer the matrix
   - path: rust/loopflow-execution/src/ops/human_session/moves.rs
     why: Checkout wire shape and the send and receive paths
   - path: rust/loopflow-execution/src/git/scratch.rs

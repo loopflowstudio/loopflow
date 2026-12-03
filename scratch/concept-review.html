@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1225 concept review: delivery verbs after pass 4</title>
+<title>LOO-1225 concept review: delivery after the move under wt</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,25 +847,24 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1225 concept review: delivery verbs after pass 4</h1>
+<h1>LOO-1225 concept review: delivery after the move under <code>wt</code></h1>
 
-<p><strong>Area taken:</strong> delivery, from "the change is on a branch" to "the Task is done": <code>lf publish</code>, <code>lf submit</code>, <code>lf land</code>, the landing watcher and <code>ci-fix</code>, <code>lf task complete</code>, the Graph step that lands (in the file and in the store), the builtin skills that wrap the verbs, and what is left of the served protocol. <strong>Use it serves:</strong> one person with agents running Graphs on a laptop and an always-on Machine. Nearly every delivery is a Task's Graph reaching its landing step; now and then a person or an agent types a verb. Reviewed as the whole branch against its base, built and committed through pass 4 (HEAD <code>cd5752f8df</code>).</p>
+<p><strong>Area taken:</strong> delivery, from "the change is on a branch" to "the Task is done", as a person and an agent meet it: the front page of <code>lf --help</code>, <code>lf wt</code> and its five delivery verbs, the one publishing skill, the Graph step that lands, what a Task already in flight carries through the upgrade, and the other repositories on this Machine that write Graphs against these names. <strong>Use it serves:</strong> one person with agents running Graphs on a laptop and an always-on Machine, across loopflow, manabot and fantasia. Nearly every delivery is a Task's Graph reaching its publish and landing steps; now and then someone types a verb. Reviewed as the whole branch against its base at HEAD <code>aecb5e880d</code>, with the branch build run in an empty home and this Machine's store read read-only.</p>
 
-<p><strong>Short version.</strong> All eight review targets hold, including the one that failed last time: Tasks already in flight keep a landing step that runs. The commands, the Graph step, the store and the wire now tell one story. What is left is small: one duplicate struct and two stale strings (finding 1), and a naming question that belongs with LOO-1229 rather than here (finding 2). Nothing on this page asks for another design pass.</p>
+<p><strong>Short version.</strong> The commands, the Graph step and the wire agree, and all seven review targets hold inside the repository. The mismatch is one level down: a Task does not only keep the <em>steps</em> it took up, it keeps a copy of every builtin prompt, and those copies still tell the agent to run <code>lf pr publish</code>. All 48 open Tasks on this Machine hold one. The migration renamed the step's label and left the sentence the agent reads. Two smaller things sit at the front door: the five everyday verbs are no longer on <code>lf --help</code>, and thirteen Graph files in manabot and fantasia name the skill this branch renamed.</p>
 
 <h2>Review targets</h2>
 
 <table>
 <thead><tr><th>#</th><th>Target</th><th>Met?</th><th>What was seen</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>Removed spellings exit 2; help lists the three verbs</td><td><strong>met</strong></td><td>Ran the branch build in an empty home. <code>lf pr</code>, <code>lf pr publish</code>, <code>lf pr view</code>, <code>lf arm</code>: exit 2, "skill or graph not found". <code>lf land --wait-and-fix</code>, <code>lf publish --draft</code>: exit 2, "unexpected argument". <code>lf repo people</code>: exit 2, "unrecognized subcommand". <code>lf --help</code> lists <code>publish submit land</code> side by side.</td></tr>
-<tr><td>2</td><td>Bare <code>lf land</code> watches and repairs; <code>--no-wait</code> says nothing is watching; ci-fix re-arms without a second watcher</td><td><strong>met</strong> (read, not run)</td><td><code>land_in</code> waits unless <code>no_wait</code>; the other branch prints "armed for auto-merge at &lt;head&gt;; nothing is watching. Run `lf land` to watch and repair CI." <code>ci-fix.md</code> says <code>lf land --no-wait</code> four times, never the bare form. <code>waited_task_landing_*</code> and <code>nonwaiting_land_returns_and_lets_its_graph_finish</code> cover both.</td></tr>
-<tr><td>3</td><td>A hand-merged PR completes on the first <code>lf task complete</code></td><td><strong>met</strong> (read, not run)</td><td><code>task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache</code>.</td></tr>
-<tr><td>4</td><td>Landing step recognized for new Tasks and for stored Graphs after the migration</td><td><strong>met</strong></td><td>The migration's pattern was run read-only against this Machine's store: it matches 587 of 886 stored Graphs, every one that holds the old landing command. The 2 others that contain the text <code>--wait-and-fix</code> hold it inside captured skill prose and are left alone. One Task stands at <code>land --wait-and-fix</code> today and becomes <code>land</code>. No other column holds a Graph body with the flag (<code>graph_processes.graph</code> and <code>task_summaries.graph</code> are names). <code>a_saved_waiting_land_step_still_resumes_after_upgrade</code> seeds a released schema and checks the upgraded step with the live parser.</td></tr>
-<tr><td>5</td><td>No <code>Waiting</code> outcome for an unwatched landing; <code>pending_landing_at</code>, <code>pending_pr_landings</code> gone</td><td><strong>met</strong></td><td>Neither name exists outside <code>scratch/</code>.</td></tr>
-<tr><td>6</td><td><code>server_schema.json</code> differs only by removals and <code>REVISION</code>; no Swift case or fixture names the removed operations</td><td><strong>met</strong></td><td>Against the base: 16 definitions removed, none added. <code>Action</code>, <code>Outcome</code>, <code>Read</code> and <code>Write</code> changed by losing arms; <code>Review2</code> became <code>Review</code>. No Swift file names <code>prPublish</code>, <code>prSubmit</code> or <code>prLand</code>. <code>served_reads.rs</code> names the three kinds only in the list it expects to be refused.</td></tr>
-<tr><td>7</td><td>No skill, doc or runbook names a retired spelling</td><td><strong>met</strong></td><td>Outside <code>release/</code> notes, the retired spellings appear only in tests that assert they fail and in the builtin-skill check that forbids them.</td></tr>
-<tr><td>8</td><td><code>Finalize::AutoMerge</code> doc, <code>heartbeat_pr_landing</code>, <code>lf land --help</code></td><td><strong>met</strong></td><td>The doc reads "Arm exact-head auto-merge for the `lf land` watcher." The heartbeat is gone from storage and execution. Help now has a line each for <code>--no-wait</code>, <code>--strict</code> and <code>--local</code>.</td></tr>
+<tr><td>1</td><td>Retired spellings exit 2; <code>lf wt --help</code> lists the five verbs</td><td><strong>met</strong> (run)</td><td><code>lf pr</code>, <code>lf pr publish</code>, <code>lf arm</code>, <code>lf pr-land</code>, <code>lf pr-publish</code>: exit 2, "skill or graph not found". <code>lf land --wait-and-fix</code>, <code>lf land --local</code>, <code>lf publish --draft</code>: exit 2, "unexpected argument". <code>lf repo people</code>: exit 2. <code>lf wt --help</code> lists <code>commit sync publish submit land</code> first, then <code>create switch list timing prune delete</code>. <code>lf land --help</code> prints <code>Usage: lf wt land</code>.</td></tr>
+<tr><td>2</td><td>Bare <code>lf land</code> watches and repairs; <code>--no-wait</code> says nothing watches; ci-fix re-arms with <code>--no-wait</code></td><td><strong>met</strong> (read)</td><td><code>carry_land</code> waits unless <code>no_wait</code>, and otherwise prints "armed for auto-merge at &lt;head&gt;; nothing is watching. Run `lf land` to watch and repair CI." <code>ci-fix.md</code> says <code>lf land --no-wait</code> four times and never the bare form.</td></tr>
+<tr><td>3</td><td>A hand-merged PR completes on the first <code>lf task complete</code></td><td><strong>met</strong> (read)</td><td><code>task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache</code> is still there; not re-run.</td></tr>
+<tr><td>4</td><td><code>cmd: land</code> is a landing step for new Tasks and stored Graphs</td><td><strong>met</strong></td><td><code>command_merges</code> now asks whether the argv parses as <code>wt land</code>; <code>landing_name</code> lost its skill-name branch. The store today: 593 of 892 Graphs hold the old landing command, 43 of them on open Tasks. No stored Graph uses <code>--local</code>, <code>pr-land</code> or <code>pr-submit</code>.</td></tr>
+<tr><td>5</td><td>No <code>Waiting</code> outcome; <code>pending_landing_at</code>, <code>pending_pr_landings</code>, <code>heartbeat_pr_landing</code> gone</td><td><strong>met</strong></td><td>None of the three names exists outside <code>scratch/</code>.</td></tr>
+<tr><td>6</td><td><code>server_schema.json</code> differs only by the removed operations and <code>REVISION</code></td><td><strong>met</strong> (read)</td><td>1,054 lines removed, 42 added. The added lines are <code>Review2</code> becoming <code>Review</code> and context the removals shifted; <code>task.wait</code>, which shows up among them, is already on the base.</td></tr>
+<tr><td>7</td><td>No skill, doc or runbook outside release notes names a retired spelling</td><td><strong>met in the repository; not met where the names were copied to.</strong></td><td>In the tree, the retired spellings appear only in tests that assert they fail and the builtin check that forbids them. They are also in 605 stored Graphs as prompt text (finding 1) and in thirteen Graph files in two other repositories (finding 3).</td></tr>
 </tbody>
 </table>
 
@@ -874,178 +873,194 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <table>
 <thead><tr><th>What a person knows and does</th><th>In code</th><th>Lines up?</th></tr></thead>
 <tbody>
-<tr><td>Show my change: push it, write the PR, target the right base</td><td><code>lf publish</code>, <code>engine::pr::publish</code></td><td><strong>yes</strong></td></tr>
-<tr><td>Hand it to a person to merge</td><td><code>lf submit</code>, <code>Finalize::UserMerge</code>, <code>PrMergeMode::User</code>; the board says which head to merge</td><td><strong>yes</strong></td></tr>
-<tr><td>Merge it and keep it green until it merges</td><td><code>lf land</code>, <code>Finalize::AutoMerge</code>, <code>PrLanding</code>, <code>wait_for_merge</code>, <code>ci-fix</code></td><td><strong>yes</strong>. The short command is the whole delivery.</td></tr>
-<tr><td>Arm auto-merge and walk away</td><td><code>lf land --no-wait</code>, <code>LandInput.no_wait</code></td><td><strong>yes</strong>. The flag and the field now have the same sense.</td></tr>
-<tr><td>My Task lands itself when its Graph gets there</td><td><code>cmd: land</code> in the Graph file; <code>{"command":"land","args":[]}</code> in <code>task_graphs.graph</code>; <code>command_merges</code> recognizes both</td><td><strong>yes</strong>. Last review's mismatch. One spelling in the file and in the store after the upgrade.</td></tr>
-<tr><td>Notice a PR merged by hand</td><td><code>lf task complete</code> reads GitHub fresh</td><td><strong>yes</strong></td></tr>
-<tr><td>Look at the PR, its checks, logs and reviews; ask for review</td><td><code>gh</code></td><td><strong>yes</strong></td></tr>
-<tr><td>Ask Desktop or another Machine to deliver</td><td>nothing</td><td><strong>yes</strong>. Nobody can do it, and the wire no longer says they can.</td></tr>
-<tr><td>The options I pass to submit or land</td><td><code>engine::pr::LandInput</code> and <code>ops::LandOptions</code>: the same seven fields, three renamed, plus <code>no_wait</code></td><td><strong>no</strong>, small. One thing, two structs. Finding 1.</td></tr>
-<tr><td>Ask an agent to publish, submit or land for me</td><td>Builtin skills <code>pr-publish</code>, <code>pr-submit</code>, <code>pr-land</code>; <code>landing_name</code> treats a skill named <code>pr-land</code> as a step that merges</td><td><strong>no</strong>. Three ideas, six names, and the skills carry the name of the group this branch retired. Finding 2.</td></tr>
-<tr><td><code>lf land --local</code>: merge into the local default branch, no push, no PR</td><td><code>LandOptions.local</code></td><td><strong>one name, two ideas</strong>, as on the base. A note below.</td></tr>
+<tr><td>Save, catch up, show, hand over, merge: the five things done to a branch in a checkout</td><td><code>WtCommand::{Commit, Sync, Publish, Submit, Land}</code>; short forms by owner elision, with <code>sync</code> and <code>publish</code> pinned to <code>wt</code> because Task, Wave, memory and release commands share those words</td><td><strong>yes</strong>. One owner, one spelling people type.</td></tr>
+<tr><td>Find those five from nothing</td><td>Root help's <code>Commands</code> grid lists <code>wt</code>; none of the five appears on the page, and the elision example is <code>lf resume</code></td><td><strong>no</strong>. The commands used most are the ones the front page stopped naming. Finding 4.</td></tr>
+<tr><td>Merge it and keep it green until it merges</td><td><code>lf land</code>, <code>engine::pr::carry_land</code>, <code>PrLanding</code>, <code>wait_for_merge</code>, <code>ci-fix</code></td><td><strong>yes</strong></td></tr>
+<tr><td>Arm auto-merge and walk away</td><td><code>lf land --no-wait</code></td><td><strong>yes</strong></td></tr>
+<tr><td>Hand it to a person to merge</td><td><code>lf submit</code>, <code>Finalize::UserMerge</code></td><td><strong>yes</strong>, though nothing here uses it from a Graph. Question 2.</td></tr>
+<tr><td>Ask an agent to check the change and publish it</td><td>One builtin skill, <code>review-and-publish</code>; <code>pr-land</code> and <code>pr-submit</code> are gone</td><td><strong>yes</strong>. Three ideas, four names, down from six.</td></tr>
+<tr><td>Options for submit and land</td><td><code>DeliveryArgs</code> into <code>ops::LandOptions</code>; <code>LandInput</code> is gone</td><td><strong>yes</strong>. One struct. <code>-w, --worktree</code> remains: a note below.</td></tr>
+<tr><td>My Task lands itself when its Graph gets there</td><td><code>cmd: land</code> in the file, <code>{"command":"land","args":[]}</code> in the store after the migration</td><td><strong>yes</strong></td></tr>
+<tr><td>"The Graph my Task took up": the steps it will run</td><td><code>task_graphs.graph</code>: the steps <em>and a full copy of each builtin skill's prompt</em> as it read on the day the Task started</td><td><strong>no</strong>. A concept the code has and the person never sees. The copy names commands; the commands moved. Findings 1 and 2.</td></tr>
+<tr><td>A Graph file in my other repository</td><td>Names builtin skills by name; resolved against whichever lf is installed</td><td><strong>no</strong> for this release: thirteen files name <code>pr-publish</code>. Finding 3.</td></tr>
+<tr><td>Look at the PR, its checks and logs; ask for review</td><td><code>gh</code></td><td><strong>yes</strong></td></tr>
 </tbody>
 </table>
 
-<h2>What pass 4 did to the store</h2>
+<h2>The biggest mismatch: the upgrade renamed the step and left the instruction</h2>
 
-<p>The rewrite last review asked for, as built. It drops the trigger that fixes a Task's Graph, rewrites the one landing command, and puts the trigger back unchanged:</p>
+<p>When a Task takes up a Graph, each skill step is stored with its prompt. At launch a stored prompt wins over the catalog:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migrations/remove_github_people.sql"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/migrations/remove_github_people.sql</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,14 @@</td></tr>
-<tr class="lf-add lf-code-row" data-line="1"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1</td><td class="lf-sign">+</td><td>-- leaving: github_people LOO-1225</td></tr>
-<tr class="lf-add lf-code-row" data-line="2"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="3"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3</td><td class="lf-sign">+</td><td>-- Landing now waits by default. Keep the captured step and its saved position</td></tr>
-<tr class="lf-add lf-code-row" data-line="4"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign">+</td><td>-- in agreement without changing the Graph&#39;s topology or its run history.</td></tr>
-<tr class="lf-add lf-code-row" data-line="5"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign">+</td><td>DROP TRIGGER task_graph_is_fixed;</td></tr>
-<tr class="lf-add lf-code-row" data-line="6"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign">+</td><td>UPDATE task_graphs</td></tr>
-<tr class="lf-add lf-code-row" data-line="7"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign">+</td><td>SET graph = replace(graph,</td></tr>
-<tr class="lf-add lf-code-row" data-line="8"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign">+</td><td>    &#39;&quot;Command&quot;:{&quot;item&quot;:{&quot;command&quot;:&quot;land&quot;,&quot;args&quot;:[&quot;--wait-and-fix&quot;]}&#39;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="9"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign">+</td><td>    &#39;&quot;Command&quot;:{&quot;item&quot;:{&quot;command&quot;:&quot;land&quot;,&quot;args&quot;:[]}&#39;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="10"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign">+</td><td>    step = CASE step WHEN &#39;land --wait-and-fix&#39; THEN &#39;land&#39; ELSE step END</td></tr>
-<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td>WHERE instr(graph, &#39;&quot;Command&quot;:{&quot;item&quot;:{&quot;command&quot;:&quot;land&quot;,&quot;args&quot;:[&quot;--wait-and-fix&quot;]}&#39;) &gt; 0;</td></tr>
-<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td>CREATE TRIGGER task_graph_is_fixed BEFORE UPDATE OF graph ON task_graphs BEGIN</td></tr>
-<tr class="lf-add lf-code-row" data-line="13"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign">+</td><td>    SELECT RAISE(ABORT,&#39;A Task Graph is fixed when taken up; take up another to replace it&#39;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="14"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign">+</td><td>END;</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/graph/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/graph/mod.rs:1134-1145</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1134"><td class="lf-ln lf-ln-single">1134</td><td>fn resolve_skill_reference(skill: &amp;Skill, catalog: &amp;SkillCatalog) -&gt; Result&lt;Skill, LoadError&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1135"><td class="lf-ln lf-ln-single">1135</td><td>    if skill.content.is_some() {</td></tr>
+<tr class="lf-code-row" data-line="1136"><td class="lf-ln lf-ln-single">1136</td><td>        return Ok(skill.clone());</td></tr>
+<tr class="lf-code-row" data-line="1137"><td class="lf-ln lf-ln-single">1137</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1138"><td class="lf-ln lf-ln-single">1138</td><td></td></tr>
+<tr class="lf-code-row" data-line="1139"><td class="lf-ln lf-ln-single">1139</td><td>    let mut resolved = catalog.load_skill(&amp;skill.name)?;</td></tr>
+<tr class="lf-code-row" data-line="1140"><td class="lf-ln lf-ln-single">1140</td><td></td></tr>
+<tr class="lf-code-row" data-line="1141"><td class="lf-ln lf-ln-single">1141</td><td>    if let Some(action_style) = &amp;skill.action_style {</td></tr>
+<tr class="lf-code-row" data-line="1142"><td class="lf-ln lf-ln-single">1142</td><td>        resolved.action_style = Some(action_style.clone());</td></tr>
+<tr class="lf-code-row" data-line="1143"><td class="lf-ln lf-ln-single">1143</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1144"><td class="lf-ln lf-ln-single">1144</td><td>    Ok(resolved)</td></tr>
+<tr class="lf-code-row" data-line="1145"><td class="lf-ln lf-ln-single">1145</td><td>}</td></tr>
 </tbody></table></div></div>
 
-<p>The pattern is anchored on <code>"Command":{"item":…</code>, so a skill whose captured text mentions the flag is not touched. Read-only against <code>~/.lf/loopflow.db</code>:</p>
+<p>Every stored <code>pr-publish</code> step on this Machine carries its prompt (600 of 600 steps; none is stored by name alone). So the second half of this branch's migration changes what the step is <em>called</em>, and the agent still reads the old text. Read-only against <code>~/.lf/loopflow.db</code>, open Tasks only:</p>
 
-<pre>task_graphs rows                                    886
-  matched by the migration's pattern                587
-  contain "--wait-and-fix" but are not matched        2   (captured skill prose)
-  standing at step `land --wait-and-fix`              1   → `land`
-  hold {"command":"pr",…}                             1   (completed LOO-1068)</pre>
+<pre>open Tasks holding a Graph                                48
+  where they stand: start 20 · ship-review 13 · end 6 · other 9
 
-<h2>The biggest remaining mismatch: three verbs, six names</h2>
+captured step     steps   says `lf pr publish`   `lf pr open`/`arm`   `lf pr checks`   `lf land --wait-and-fix`
+pr-publish           48                 48                   3                0                         0
+ship-review          32                  0                   0                0                        30
+gate                  8                  4                   2                4                         4</pre>
 
-<p>The branch retired <code>pr</code> as a group because lf claims delivery, not the pull request. The skills an agent or a person reaches for still carry that prefix, and each sits beside the command it runs:</p>
+<p>What the branch build answers when an agent follows that prompt:</p>
+
+<pre>$ lf pr publish
+error: skill or graph not found: pr. Run `lf list skill` or `lf list graph` to discover definitions, or `lf : &lt;message&gt;` to send a message
+exit=2</pre>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>As built</p>
-<pre>commands           skills
-lf publish         lf pr-publish
-lf submit          lf pr-submit
-lf land            lf pr-land
+<p>As built: after the upgrade, a Task that started last week</p>
+<pre>step label   review-and-publish     (renamed by the migration)
+prompt       "…Then run `lf pr publish`. It pushes,
+              creates or updates the PR…"   (unchanged)
 
-Graphs on this Machine (886 stored):
-  pr-publish   592
-  pr-submit      0
-  pr-land        0
-  cmd: land    587</pre>
-<p>Publishing in a Graph is a skill step; landing is a command step. <code>pr-land</code> and <code>pr-submit</code> exist for someone who says "land this" in a conversation.</p>
+lf pr publish  →  exit 2, "skill or graph not found: pr"</pre>
+<p>The agent has to work out that publishing moved, from an error that talks about skills. It will usually get there, by <code>lf help</code> or by reaching for <code>gh pr create</code>, which skips the PR copy and the stack parent. The 20 Tasks standing at <code>start</code> all pass through this step.</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>Proposed, with LOO-1229 (not built)</p>
-<pre>commands           skills
-lf publish         publish-ready   (or the name it earns)
-lf submit          —
-lf land            —
-
-landing_name: a step merges when its
-argv parses as `land`. No skill name.</pre>
-<p>Once scratch is out of commits, the paragraph in <code>pr-land</code> and <code>pr-submit</code> about moving notes into the PR copy has nothing to say. What is left of each is "run the command and read its output".</p>
+<p>Proposed (not built): the migration also rewrites the sentence</p>
+<pre>UPDATE task_graphs SET graph =
+  replace(replace(replace(replace(replace(graph,
+    'lf pr publish',          'lf publish'),
+    'lf pr open',             'lf publish'),
+    'lf pr arm',              'lf land --no-wait'),
+    'lf pr checks',           'gh pr checks'),
+    'lf land --wait-and-fix', 'lf land')
+WHERE instr(graph, 'lf pr ') > 0
+   OR instr(graph, 'lf land --wait-and-fix') > 0;</pre>
+<p>Plain text replacement inside the existing trigger drop: none of these strings holds a character JSON escapes, so the Graph stays valid, and the command steps are stored as <code>"command":"land"</code> with separate arguments, which this does not touch. 605 rows match.</p>
 
   </div>
 </div>
 
 
-<p>The skill as it stands after this branch. Lines 9 to 12 are the part LOO-1229 removes:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/ops/skill/pr-land.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/ops/skill/pr-land.md:6-21</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td></td></tr>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>Check the outcome wanted, the diff and what was run against it, and fix</td></tr>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>readiness gaps first. Landing clears the files this branch added under</td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>`scratch/`, so first move into the PR copy what the code and git history can&#39;t</td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>tell a later reader: considered direction that shaped it, what a run showed, and</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>checks that can only run after merge. Leave unrelated work out.</td></tr>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td></td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>```bash</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>lf land            # watch until merged, repairing failing CI</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>lf land --no-wait  # arm exact-head auto-merge and return</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>```</td></tr>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td></td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>`lf land` commits, clears added scratch files, syncs, publishes and requests</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>auto-merge for the exact head. It writes the PR copy itself; pass a title or</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>body only to override on purpose, then read the PR for claims the work doesn&#39;t</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>back. Don&#39;t repeat its Git or GitHub steps or start a second watcher.</td></tr>
+<p>The migration as it stands, for reference. The second statement is the label rename:</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migrations/retire_github_people_and_update_land_steps.sql"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/migrations/retire_github_people_and_update_land_steps.sql</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,64 @@</td></tr>
+<tr class="lf-add lf-code-row" data-line="1"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1</td><td class="lf-sign">+</td><td>-- leaving: github_people LOO-1225</td></tr>
+<tr class="lf-add lf-code-row" data-line="2"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="3"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3</td><td class="lf-sign">+</td><td>-- Landing now waits by default. Rewrite `land` arguments, including steps</td></tr>
+<tr class="lf-add lf-code-row" data-line="4"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign">+</td><td>-- nested in XOR paths. The saved position uses the command and its arguments</td></tr>
+<tr class="lf-add lf-code-row" data-line="5"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign">+</td><td>-- joined by spaces. Leave every other command and the run history alone.</td></tr>
+<tr class="lf-add lf-code-row" data-line="6"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign">+</td><td>DROP TRIGGER task_graph_is_fixed;</td></tr>
+<tr class="lf-add lf-code-row" data-line="7"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign">+</td><td>UPDATE task_graphs</td></tr>
+<tr class="lf-add lf-code-row" data-line="8"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign">+</td><td>SET (graph, step) = (</td></tr>
+<tr class="lf-add lf-code-row" data-line="9"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign">+</td><td>    WITH RECURSIVE land_steps AS (</td></tr>
+<tr class="lf-add lf-code-row" data-line="10"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign">+</td><td>        SELECT row_number() OVER (ORDER BY node.fullkey) AS ordinal,</td></tr>
+<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td>               node.fullkey || &#39;.item.args&#39; AS path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td>               json_group_array(arg.value ORDER BY arg.key)</td></tr>
+<tr class="lf-add lf-code-row" data-line="13"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign">+</td><td>                   FILTER (WHERE arg.value &lt;&gt; &#39;--wait-and-fix&#39;) AS args,</td></tr>
+<tr class="lf-add lf-code-row" data-line="14"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign">+</td><td>               &#39;land&#39; || group_concat(&#39; &#39; || arg.value, &#39;&#39; ORDER BY arg.key) AS old_step,</td></tr>
+<tr class="lf-add lf-code-row" data-line="15"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign">+</td><td>               &#39;land&#39; || coalesce(group_concat(&#39; &#39; || arg.value, &#39;&#39; ORDER BY arg.key)</td></tr>
+<tr class="lf-add lf-code-row" data-line="16"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign">+</td><td>                   FILTER (WHERE arg.value &lt;&gt; &#39;--wait-and-fix&#39;), &#39;&#39;) AS new_step</td></tr>
+<tr class="lf-add lf-code-row" data-line="17"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign">+</td><td>        FROM json_tree(task_graphs.graph) AS node</td></tr>
+<tr class="lf-add lf-code-row" data-line="18"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign">+</td><td>        JOIN json_each(task_graphs.graph, node.fullkey || &#39;.item.args&#39;) AS arg</td></tr>
+<tr class="lf-add lf-code-row" data-line="19"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign">+</td><td>        WHERE node.key = &#39;Command&#39; AND node.type = &#39;object&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td>          AND task_graphs.graph -&gt;&gt; (node.fullkey || &#39;.item.command&#39;) = &#39;land&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>        GROUP BY node.fullkey</td></tr>
+<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>        HAVING count(*) FILTER (WHERE arg.value = &#39;--wait-and-fix&#39;) &gt; 0</td></tr>
+<tr class="lf-add lf-code-row" data-line="23"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign">+</td><td>    ), rewritten(ordinal, graph, step) AS (</td></tr>
+<tr class="lf-add lf-code-row" data-line="24"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign">+</td><td>        SELECT 0, task_graphs.graph, task_graphs.step</td></tr>
+<tr class="lf-add lf-code-row" data-line="25"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign">+</td><td>        UNION ALL</td></tr>
+<tr class="lf-add lf-code-row" data-line="26"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign">+</td><td>        SELECT land.ordinal, json_set(rewritten.graph, land.path, json(land.args)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="27"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign">+</td><td>               CASE WHEN task_graphs.step = land.old_step THEN land.new_step ELSE rewritten.step END</td></tr>
+<tr class="lf-add lf-code-row" data-line="28"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign">+</td><td>        FROM rewritten JOIN land_steps AS land ON land.ordinal = rewritten.ordinal + 1</td></tr>
+<tr class="lf-add lf-code-row" data-line="29"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign">+</td><td>    )</td></tr>
+<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td>    SELECT graph, step FROM rewritten ORDER BY ordinal DESC LIMIT 1</td></tr>
+<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>)</td></tr>
+<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td>WHERE instr(graph, &#39;&quot;--wait-and-fix&quot;&#39;) &gt; 0;</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>-- Rename the captured publishing skill. Its prompt, settings and explicit</td></tr>
+<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>-- step IDs belong to the captured Graph, including inside XOR paths.</td></tr>
+<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>UPDATE task_graphs</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>SET (graph, step) = (</td></tr>
+<tr class="lf-add lf-code-row" data-line="38"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign">+</td><td>    WITH RECURSIVE skills AS (</td></tr>
+<tr class="lf-add lf-code-row" data-line="39"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign">+</td><td>        SELECT row_number() OVER (ORDER BY node.fullkey) AS ordinal,</td></tr>
+<tr class="lf-add lf-code-row" data-line="40"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign">+</td><td>               node.fullkey || CASE node.key</td></tr>
+<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td>                   WHEN &#39;Skill&#39; THEN &#39;.skill.name&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="42"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign">+</td><td>                   ELSE &#39;.router.name&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>               END AS path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>               node.key = &#39;Xor&#39; OR coalesce(node.value -&gt;&gt; &#39;interactive_name&#39;, node.value -&gt;&gt; &#39;id&#39;) IS NULL</td></tr>
+<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>                   AS uses_skill_name</td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>        FROM json_tree(task_graphs.graph) AS node</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>        WHERE node.type = &#39;object&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>          AND ((node.key = &#39;Skill&#39; AND node.value -&gt;&gt; &#39;$.skill.name&#39; = &#39;pr-publish&#39;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>            OR (node.key = &#39;Xor&#39; AND node.value -&gt;&gt; &#39;$.router.name&#39; = &#39;pr-publish&#39;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>    ), rewritten(ordinal, graph, step) AS (</td></tr>
+<tr class="lf-add lf-code-row" data-line="51"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign">+</td><td>        SELECT 0, task_graphs.graph, task_graphs.step</td></tr>
+<tr class="lf-add lf-code-row" data-line="52"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign">+</td><td>        UNION ALL</td></tr>
+<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign">+</td><td>        SELECT skill.ordinal, json_set(rewritten.graph, skill.path, &#39;review-and-publish&#39;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign">+</td><td>               CASE WHEN skill.uses_skill_name AND rewritten.step = &#39;pr-publish&#39;</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>                    THEN &#39;review-and-publish&#39; ELSE rewritten.step END</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td>        FROM rewritten JOIN skills AS skill ON skill.ordinal = rewritten.ordinal + 1</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>    )</td></tr>
+<tr class="lf-add lf-code-row" data-line="58"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign">+</td><td>    SELECT graph, step FROM rewritten ORDER BY ordinal DESC LIMIT 1</td></tr>
+<tr class="lf-add lf-code-row" data-line="59"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign">+</td><td>)</td></tr>
+<tr class="lf-add lf-code-row" data-line="60"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign">+</td><td>WHERE instr(graph, &#39;&quot;pr-publish&quot;&#39;) &gt; 0;</td></tr>
+<tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td>CREATE TRIGGER task_graph_is_fixed BEFORE UPDATE OF graph ON task_graphs BEGIN</td></tr>
+<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>    SELECT RAISE(ABORT,&#39;A Task Graph is fixed when taken up; take up another to replace it&#39;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>END;</td></tr>
 </tbody></table></div></div>
 
-<p>And the second way a step counts as landing, by the skill's name:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/task_graph.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/task_graph.rs:99-113</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>/// The name a Task waits at before a step that merges, such as `lf land` or the</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>/// `pr-land` skill.</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>pub fn landing_name(</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>    step: &amp;ConcreteStep,</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    mut merges: impl FnMut(&amp;[String]) -&gt; bool,</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>) -&gt; Option&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>    match step {</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        ConcreteStep::Command(command) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>            merges(&amp;command.item.argv()).then(|| command.item.display_name())</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>        ConcreteStep::Skill(skill) if skill.skill.name == &quot;pr-land&quot; =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>            Some(names(step)[0].to_owned())</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>        _ =&gt; None,</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    }</td></tr>
-</tbody></table></div></div>
+<h2>The front door</h2>
+
+<p><code>lf --help</code> on the branch build. On the base, <code>commit</code>, <code>sync</code> and <code>pr</code> were in this grid and the last line read "lf land → lf pr land":</p>
+
+<pre>Run
+  lf pursue [message]        build a change through to a published PR
+  …
+Commands
+  task          memory        wave          steer         session
+  open          page          :             graph         skill
+  desktop       plan          wt            server        holder
+  machine       repo          config        self          list
+  help          docs          context       scratch
+…
+Omit owners when a command is unique: lf resume → lf session resume.</pre>
+
+<p>The short forms work, and the docs and skills all use them. The help page is the one place that no longer says they exist. <code>lf list</code> has the same gap: its COMMAND section shows <code>wt</code> and no verb.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Small leftovers in the area</span>
+    <span class="lf-decision-title">1. Open Tasks carry prompts that name the retired commands</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p><strong>This work</strong>, minutes each, and none needs another review.</p>
+<p><strong>This work.</strong> It is the same promise the branch already made for the landing step (review target 4): a Task in flight keeps working through the upgrade. The step was migrated; the instruction inside it was not.</p>
+<p><strong>Recommended:</strong> the five <code>replace()</code> calls above, in this Task's migration, which already drops and restores the trigger that fixes a Task's Graph. A fixture row whose captured prompt says <code>lf pr publish</code> and is read back as <code>lf publish</code> covers it.</p>
+<p><strong>Passed over:</strong></p>
 <ul>
-<li><strong><code>LandInput</code> is <code>LandOptions</code> again.</strong> It was the wire shape of <code>pr.submit</code> and <code>pr.land</code>. With those gone it has one caller, the CLI, which fills it so <code>engine::pr</code> can copy it field by field into <code>LandOptions</code>, renaming <code>message</code>, <code>title</code> and <code>body</code> on the way. The CLI can build <code>LandOptions</code> and pass <code>no_wait</code> beside it.</li>
+<li><em>Leave it.</em> Agents recover from a bad command more often than not. But the recovery here is silent and uneven: one finds <code>lf publish</code>, another opens the PR with <code>gh</code> against <code>main</code> on a stacked Task. 48 Tasks is the whole open board.</li>
+<li><em>Make <code>lf pr …</code> print where it went.</em> A table of retired names, which the plan already declined.</li>
+<li><em>Rewrite only open Tasks.</em> The existing statements rewrite every row; a finished Task that is reopened should read the same.</li>
 </ul>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/pr.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/pr.rs:36-63</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>/// Arguments shared by `lf submit` and `lf land`.</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>#[derive(Debug, Clone, Default, PartialEq, Eq)]</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>pub struct LandInput {</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    pub strict: bool,</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    /// Keep everything on this Machine: no push, no PR.</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    pub local: bool,</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    /// Arm auto-merge and return without watching or repairing CI.</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    pub no_wait: bool,</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    pub worktree: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>    pub message: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    pub title: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    pub body: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>    pub agent: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td></td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>impl LandInput {</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>    fn options(&amp;self) -&gt; LandOptions {</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>        LandOptions {</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>            strict: self.strict,</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>            local: self.local,</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>            worktree: self.worktree.clone(),</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>            commit_message: self.message.clone(),</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>            pr_title: self.title.clone(),</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>            pr_body: self.body.clone(),</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>            agent: self.agent.clone(),</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>}</td></tr>
-</tbody></table></div></div>
-<ul>
-<li><code>Prepared.pr</code> is documented as "null when `local` kept everything on this Machine". <code>lf submit</code> has no <code>--local</code>; the CLI passes <code>false</code>.</li>
-<li><code>lf submit</code> ends with "Ready to land — click merge on the PR once checks pass." "Land" is now the name of the other verb. "Ready to merge" says what the person does.</li>
-<li>The migration file is <code>remove_github_people.sql</code> and now also rewrites every stored landing step. It has not merged, so its name can still say both, or say "delivery verbs".</li>
-</ul>
-<p><strong>Passed over:</strong> folding <code>engine/pr.rs</code> into the CLI altogether. <code>land_in</code> holds the already-merged check and the wait, and <code>Published</code>, <code>Prepared</code> and <code>Landed</code> are what <code>--json</code> prints. The module stays; the copied struct goes.</p>
+<p><strong>Counterexample kept:</strong> a repository's own skill, captured into a Task, that says <code>lf pr publish</code> is rewritten too. That is the wanted result: the command is gone for it as well.</p>
 </div>
-  <div data-choice="f1" data-label="1. Small leftovers in the area">
+  <div data-choice="f1" data-label="1. Open Tasks carry prompts that name the retired commands">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1055,20 +1070,16 @@ argv parses as `land`. No skill name.</pre>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. After LOO-1229: what submit is, and what the pr-* skills still say</span>
+    <span class="lf-decision-title">2. A Task pins the builtin prompts of the lf that started it</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><strong>Separate outcome</strong>, one Task, after LOO-1229 lands. It replaces the plan's deferred "what submit is" item and adds the skills to it, because the same change empties both:</p>
-<ul>
-<li><code>publish</code> and <code>submit</code> then differ by a sync and by the recorded intent that a person merges. Decide whether <code>publish</code> syncs too.</li>
-<li><code>pr-land</code> and <code>pr-submit</code> lose their scratch paragraph. No stored Graph here uses either. Decide whether they are deleted, with <code>landing_name</code>'s skill-name branch, or kept under names without <code>pr-</code>.</li>
-<li><code>pr-publish</code> does real work the command does not (reads the diff against the outcome, syncs, resolves conflicts) and 592 stored Graphs name it. If it is renamed, stored Graphs need the same kind of rewrite pass 4 just did.</li>
-</ul>
-<p><strong>Passed over:</strong> (a) renaming or deleting now. The scratch instruction in both skills is still true until LOO-1229, a skill cannot be called <code>land</code> because commands take precedence, and a <code>pr-publish</code> rename is a second stored-Graph migration in a branch that set out to remove wrappers around <code>gh</code>. (b) Dropping it. The prefix will read as a leftover to anyone who learns the verbs first.</p>
-<p><strong>Can't be quietly undone:</strong> skill names are typed by people, written into other repositories' Graph files and captured into stored Graphs. That is the reason to decide it once, with the change that settles what the skills contain.</p>
+<p><strong>Separate outcome</strong>, one Task. Finding 1 is the patch; this is the cause. A builtin skill ships inside the binary, like the command set, and its text names those commands. Copying it into each Task ties the Task to one release's vocabulary while the binary under it moves. This branch needed three store rewrites to rename one group: the command step, the skill label, and the prose. The next rename needs them again, and prose cannot always be rewritten by pattern.</p>
+<p><strong>Simpler model:</strong> a captured Graph holds a builtin skill by name and a repository's own skill by copy. <code>resolve_skill_reference</code> already loads by name when no prompt is stored, so the change is at capture, plus one migration that clears stored prompts equal to a shipped builtin. An upgrade then upgrades prompts and commands together.</p>
+<p><strong>What changes on purpose:</strong> a Task mid-flight gets the new builtin prompt after an install. A repository skill, or a builtin someone customized, stays exactly as captured.</p>
+<p><strong>Asks to revisit a prior constraint:</strong> "A Task Graph is fixed when taken up" (the <code>task_graph_is_fixed</code> trigger). The steps would stay fixed; builtin wording would not. Question 1.</p>
 </div>
-  <div data-choice="f2" data-label="2. After LOO-1229: what submit is, and what the pr-* skills still say">
+  <div data-choice="f2" data-label="2. A Task pins the builtin prompts of the lf that started it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1076,48 +1087,75 @@ argv parses as `land`. No skill name.</pre>
 </div>
 
 
-<h3>Notes, not fixes</h3>
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">3. Thirteen Graph files in manabot and fantasia name pr-publish</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+<p><strong>This work, as a step left outside the repository.</strong> The plan checked other repositories for <code>land --wait-and-fix</code> and found none. The skill rename came later and was not checked:</p>
+<pre>manabot/.lf/graphs/   academy coverage engine-performance experiment experiment-performance ml-research
+fantasia/.lf/graphs/  the same six, plus .lf/flows/build.yaml
+each:                 - pr-publish</pre>
+<p>Once this build is installed, a new Task in either repository cannot take up those Graphs: the skill does not resolve. Tasks already started there are covered by the migration. The fix is a one-word edit per file, made in those repositories when this installs, and named in the PR as a step after merge.</p>
+<p><strong>Passed over:</strong> keeping <code>pr-publish</code> as a second name for the skill (the compatibility layer this Task avoids), and not renaming at all (the direction recorded for this pass was to rename).</p>
+</div>
+  <div data-choice="f3" data-label="3. Thirteen Graph files in manabot and fantasia name pr-publish">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. The five verbs are missing from lf --help and lf list</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+<p><strong>This work.</strong> Moving them under <code>wt</code> took them off the page a new person reads first. Recommended: a block beside <code>Run</code>, and the elision example changed back to the command people type most.</p>
+<pre>Deliver
+  lf commit · lf sync        save, and catch up with the base
+  lf publish                 push and open or update the PR
+  lf submit · lf land        hand the merge to a person, or merge and keep CI green
+
+Omit owners when a command is unique: lf land → lf wt land.</pre>
+<p><strong>Passed over:</strong> listing them in the <code>Commands</code> grid as if they were top-level. The grid is the owners; a labelled block says they are shortcuts without a second list to keep in step.</p>
+</div>
+  <div data-choice="f4" data-label="4. The five verbs are missing from lf --help and lf list">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<h2>Notes</h2>
+
 <ul>
-<li><em><code>lf land --local</code>.</em> A second meaning of "land": merge into the local default branch, no PR, no watcher. Unchanged from the base, now with a help line. No doc or builtin Graph uses it; two tests do. If nobody runs it, deleting it would leave <code>land</code> with one meaning. That needs someone who knows whether it is used.</li>
-<li><em>What a retired spelling prints.</em> <code>lf pr view</code> answers "skill or graph not found: pr". It points at definitions, not at <code>gh pr view</code>. An agent recovers from <code>lf --help</code>; a table of retired names is the layer this Task set out not to keep. Left alone.</li>
-<li><em>Install skew.</em> An older <code>lf</code> still running during the upgrade reads a rewritten step as bare <code>land</code>, which in that build arms and returns. It lasts until that process exits and leaves auto-merge armed on the right head.</li>
-<li><em>Graph files elsewhere.</em> A repository Graph file that spells <code>land --wait-and-fix</code> fails with "unexpected argument" until edited. None on this Machine does.</li>
-<li><em>Speculative.</em> A Task pending on a merge could settle itself when any read observes the merge. Graph landings already do; nobody waits on the rest.</li>
-<li><em>Speculative.</em> Two Machines landing one PR, or an older <code>lf</code> sending a removed operation: neither happens in the served setup.</li>
+<li><strong><code>-w, --worktree</code> on <code>submit</code> and <code>land</code></strong> has no help text and sits under a group whose root already takes <code>--wt &lt;name&gt;</code>. No doc, skill or Graph in the tree passes it. Small, this work: delete it, or give it a help line if something does use it.</li>
+<li><strong><code>lf wt pr</code> runs <code>prune</code></strong> (exit 0, as an abbreviation). The root now refuses <code>pr</code> as a prefix; under <code>wt</code> it still resolves. Someone told "delivery moved under <code>wt</code>" may type it. Prune saves what it removes under <code>refs/lf/pruned/</code>, so this is a surprise and not a loss. Speculative; no fix asked.</li>
+<li><strong>"Create, sync, and deliver worktrees."</strong> The thing delivered is the branch in the checkout, and <code>lf commit</code> works in the main checkout too. The grouping was chosen on purpose and the short forms hide the word; noted, not reopened.</li>
+<li><strong><code>engine::pr</code>, <code>"pr.land"</code> Process label, <code>lf-pr-landing.lock</code></strong> keep the old noun in code. They name the pull request being landed, which is accurate, and nobody types them.</li>
+<li><strong><code>loopflow/.lf/skills/hotfix.md</code> on the main checkout</strong> still says <code>lf pr publish</code>; this branch's copy says <code>lf publish</code>. It arrives with the merge.</li>
 </ul>
-
-<h2>Built and committed, taken without a person</h2>
-
-<p>Each was chosen headless on a review's recommendation and is in the branch. Command names and stored Graph steps are hard to reverse once docs and other repositories follow them. Reply with the letter to reverse one.</p>
-
-<table>
-<thead><tr><th></th><th>Built</th><th>The alternative</th></tr></thead>
-<tbody>
-<tr><td>A</td><td>No <code>pr</code> group; <code>lf publish</code>, <code>lf submit</code>, <code>lf land</code></td><td>Keep <code>lf pr</code> with three verbs</td></tr>
-<tr><td>B</td><td>Bare <code>lf land</code> watches and repairs; <code>--no-wait</code> arms and returns; <code>--wait-and-fix</code> removed</td><td>Bare arms and returns</td></tr>
-<tr><td>C</td><td>No draft creation; a draft is <code>lf publish</code> then <code>gh pr ready --undo</code></td><td><code>lf publish --draft</code></td></tr>
-<tr><td>D</td><td>Desktop and other Machines cannot ask a Machine to publish, submit or land; the three unused operations are removed with the other eight</td><td>Keep them for a future Land button</td></tr>
-<tr><td>E</td><td><code>lf pr reconcile</code> deleted; <code>lf task complete</code> reads GitHub fresh</td><td>Keep it for cron; nothing schedules it</td></tr>
-<tr><td>F</td><td>Tasks in flight are rewritten once in the upgrade so their last step is <code>land</code></td><td>Keep <code>--wait-and-fix</code> working as an old spelling</td></tr>
-</tbody>
-</table>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. The pr-publish, pr-submit and pr-land skills">
-<p>1. You can type <code>lf land</code>, or ask an agent with <code>lf pr-land</code>; the same for submit and publish. The skills still carry the <code>pr-</code> name the commands dropped, and two of them will have almost nothing to say once scratch notes stop being committed. Either (a) decide their names and whether <code>pr-land</code> and <code>pr-submit</code> survive in one Task after LOO-1229; (b) rename or delete them in this branch, which means one more rewrite of stored Graphs for <code>pr-publish</code>; or (c) leave the names as they are. Recommended: a.</p>
-<button data-value="a">a. One Task, after LOO-1229</button>
-<button data-value="b">b. In this branch</button>
-<button data-value="c">c. Leave the names</button>
+<div data-choice="q1" data-label="1. After an lf upgrade, should a Task already in flight get the new builtin prompts?">
+<p>Today a Task started last week keeps last week's wording of every builtin skill until it finishes, even after you install a newer lf. That protects a running Task from prompt changes, and it is why 48 open Tasks would be told to run a command that no longer exists. The alternative: a running Task always uses the installed lf's builtin prompts, and only keeps a fixed copy of skills your repository wrote or customized.</p>
+<button data-value="a">1a. Running Tasks follow the installed lf's builtins (file the Task in finding 2)</button>
+<button data-value="b">1b. Keep copying; rewrite stored prompts by migration whenever a command moves</button>
 </div>
 
-<div data-choice="q2" data-label="2. lf land --local">
-<p>2. <code>lf land --local</code> merges your branch into the default branch on this Machine: no push, no pull request, nothing to watch. It is the only way <code>land</code> means something other than "deliver through a PR". If you use it, it stays. If you don't, removing it leaves one meaning. This review could not tell which.</p>
-<button data-value="keep">I use it; keep</button>
-<button data-value="remove">Unused; file its removal</button>
+<div data-choice="q2" data-label="2. Is lf submit still a separate thing to you?">
+<p><code>lf publish</code> pushes and opens the PR. <code>lf submit</code> first catches the branch up with its base, then does the same, and marks the PR on the board as waiting for a person to merge that exact commit. No Graph on this Machine has ever run it as a step (0 of 892), and the publishing skill already catches up before it publishes. If you never type it, publish could catch up too and submit could go. Not traced for this review: what the board shows differently for a submitted PR.</p>
+<button data-value="a">2a. I use it; keep both</button>
+<button data-value="b">2b. Fold it into publish (a separate Task)</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1225"},"directory":"/Users/jack/src/loopflow.loo-1225-aggressively-remove-thin","base":"d32d4889853c2020b1eb776c6b2a06b6b9083439","head":"cd5752f8df","path":"scratch/concept-review.html","build_id":"9a70e2a7fdfb6319","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1225"},"directory":"/Users/jack/src/loopflow.loo-1225-aggressively-remove-thin","base":"204fd597896db09ce2e9c6a33949a93564e0eedd","head":"aecb5e880d","path":"scratch/concept-review.html","build_id":"acf0653aa14bab08","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

@@ -22,16 +22,6 @@ fn push_branch(repo: &TestRepo, name: &str) {
         .status();
 }
 
-fn local_branch_exists(repo: &TestRepo, name: &str) -> bool {
-    Command::new("git")
-        .args(["show-ref", "--verify", &format!("refs/heads/{name}")])
-        .current_dir(repo.path())
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
 fn remote_branch_exists(repo: &TestRepo, name: &str) -> bool {
     Command::new("git")
         .arg("--git-dir")
@@ -292,122 +282,9 @@ fn agent_script() -> String {
 }
 
 #[test]
-fn land_local_merges_the_feature_branch_into_main() {
-    let _env = EnvGuard::new(&[]);
-    let repo = TestRepo::new();
-    repo.create_branch("feature");
-    repo.create_file("feature.txt", "feature");
-    repo.stage_all();
-    repo.commit("feature work");
-    push_branch(&repo, "feature");
-    let feature_head = repo.head_sha();
-
-    land(
-        repo.path(),
-        &LandOptions {
-            strict: true,
-            local: true,
-            worktree: None,
-            commit_message: None,
-            pr_title: None,
-            pr_body: None,
-            agent: None,
-        },
-        &NullProgress,
-    )
-    .expect("land");
-
-    let output = Command::new("git")
-        .args(["rev-parse", "--abbrev-ref", "HEAD"])
-        .current_dir(repo.path())
-        .output()
-        .expect("git rev-parse");
-    let branch = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    assert_eq!(branch, "main");
-    assert_eq!(
-        loopflow_execution::git::rev_parse(repo.path(), "HEAD^2").unwrap(),
-        feature_head
-    );
-    assert!(!local_branch_exists(&repo, "feature"));
-    assert!(repo.path().join("feature.txt").exists());
-}
-
-#[test]
-fn land_preserves_main_on_failure() {
-    let _env = EnvGuard::new(&[]);
-    let repo = TestRepo::new();
-    repo.create_branch("feature");
-    repo.create_file("conflict.txt", "feature");
-    repo.stage_all();
-    repo.commit("feature work");
-    push_branch(&repo, "feature");
-
-    repo.checkout("main");
-    repo.create_file("conflict.txt", "main");
-    repo.stage_all();
-    repo.commit("main work");
-    repo.push();
-    let main_head = repo.head_sha();
-
-    repo.checkout("feature");
-    let result = land(
-        repo.path(),
-        &LandOptions {
-            strict: true,
-            local: true,
-            worktree: None,
-            commit_message: None,
-            pr_title: None,
-            pr_body: None,
-            agent: None,
-        },
-        &NullProgress,
-    );
-
-    assert!(result.is_err());
-    let _ = Command::new("git")
-        .args(["merge", "--abort"])
-        .current_dir(repo.path())
-        .status();
-    let _ = Command::new("git")
-        .args(["reset", "--hard"])
-        .current_dir(repo.path())
-        .status();
-    repo.checkout("main");
-    assert_eq!(repo.head_sha(), main_head);
-}
-
-#[test]
-fn land_cleans_up_remote_branch() {
-    let _env = EnvGuard::new(&[]);
-    let repo = TestRepo::new();
-    repo.create_branch("feature");
-    repo.create_file("feature.txt", "feature");
-    repo.stage_all();
-    repo.commit("feature work");
-    push_branch(&repo, "feature");
-
-    land(
-        repo.path(),
-        &LandOptions {
-            strict: true,
-            local: true,
-            worktree: None,
-            commit_message: None,
-            pr_title: None,
-            pr_body: None,
-            agent: None,
-        },
-        &NullProgress,
-    )
-    .expect("land");
-
-    assert!(!remote_branch_exists(&repo, "feature"));
-}
-
-#[test]
 fn land_cleans_added_scratch_and_retains_existing_edits() {
-    let _env = EnvGuard::new(&[]);
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_home(&[("gh", &gh_no_pr_script())], Some(home.path()));
     let repo = TestRepo::new();
     repo.create_file("scratch/research.md", "original research");
     repo.create_file("scratch/untouched.md", "keep this");
@@ -433,11 +310,10 @@ fn land_cleans_added_scratch_and_retains_existing_edits() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: true,
             worktree: None,
             commit_message: None,
-            pr_title: None,
-            pr_body: None,
+            pr_title: Some("Feature".to_string()),
+            pr_body: Some("Ship the feature and updated research".to_string()),
             agent: None,
         },
         &NullProgress,
@@ -515,7 +391,6 @@ fn final_preparation_keeps_published_history_and_merges_main_only_on_conflict() 
         let _env = EnvGuard::with_lf_home(&[("gh", script.as_str())], home.path());
         let options = LandOptions {
             strict: true,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("reviewed change".to_string()),
@@ -623,7 +498,6 @@ fi
         support::seed_store(&home.path().join(".lf"));
         let options = LandOptions {
             strict: true,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: None,
@@ -697,7 +571,6 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("merged change".to_string()),
@@ -776,7 +649,6 @@ fn land_refuses_when_clearing_scratch_leaves_no_authored_change() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("notes only".to_string()),
@@ -848,7 +720,6 @@ fn land_does_not_push_when_target_already_contains_the_authored_patch() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("already upstream".to_string()),
@@ -905,7 +776,6 @@ fn land_creates_missing_pr_without_an_extra_flag() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("cached title".to_string()),
@@ -915,7 +785,7 @@ fn land_creates_missing_pr_without_an_extra_flag() {
         &NullProgress,
     );
 
-    assert_eq!(result.unwrap().unwrap().pr.number, 1);
+    assert_eq!(result.unwrap().pr.number, 1);
 }
 
 #[test]
@@ -943,7 +813,6 @@ fn submit_and_land_make_no_presentation_attempt() {
             submit_repo.path(),
             &LandOptions {
                 strict: true,
-                local: false,
                 worktree: None,
                 commit_message: None,
                 pr_title: Some("test title".to_string()),
@@ -979,7 +848,6 @@ fn submit_and_land_make_no_presentation_attempt() {
             land_repo.path(),
             &LandOptions {
                 strict: true,
-                local: false,
                 worktree: None,
                 commit_message: None,
                 pr_title: Some("test title".to_string()),
@@ -1014,7 +882,6 @@ fn submit_preserves_assignments_and_skips_auto_merge() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1078,7 +945,6 @@ fn auto_merge_follows_repository_methods_and_queue_policy() {
             repo.path(),
             &LandOptions {
                 strict: true,
-                local: false,
                 worktree: None,
                 commit_message: None,
                 pr_title: Some("Feature".into()),
@@ -1127,7 +993,6 @@ fn submit_records_user_merge_for_a_managed_task() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1177,7 +1042,6 @@ fn land_clears_the_durable_request_when_auto_arm_fails() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1226,7 +1090,6 @@ fn same_head_publication_preserves_the_armed_merge_request() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1289,7 +1152,6 @@ fn repeated_identical_land_preserves_the_armed_task_request() {
     let task = register_task_with_pr(home.path(), repo.path(), branch, &base);
     let options = LandOptions {
         strict: true,
-        local: false,
         worktree: None,
         commit_message: None,
         pr_title: Some("test title".to_string()),
@@ -1377,7 +1239,6 @@ fi
 
     let mut options = LandOptions {
         strict: true,
-        local: false,
         worktree: None,
         commit_message: None,
         pr_title: Some("revised title".to_string()),
@@ -1463,7 +1324,6 @@ fn assert_non_task_land_publishes_changed_source(committed: bool) {
         repo.path(),
         &LandOptions {
             strict: committed,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1521,7 +1381,6 @@ fn submit_does_not_rotate_worktree() {
         &worktree.path,
         &LandOptions {
             strict: true,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1737,7 +1596,6 @@ fn persistent_submit_keeps_scratch_and_post_commit_edits() {
         &persistent.path,
         &LandOptions {
             strict: false,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("Document memory".into()),
@@ -2962,7 +2820,6 @@ fn noop_delivery_clears_committed_scratch_and_pushes_once() {
         &persistent.path,
         &LandOptions {
             strict: false,
-            local: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("Persistent memory".into()),

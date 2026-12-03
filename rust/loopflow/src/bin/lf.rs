@@ -2691,20 +2691,18 @@ fn dispatch_here(
             cli.command,
             Some(Commands::Task {
                 cmd: TaskCommand::Run { .. } | TaskCommand::Unpause { run: true, .. }
-            }) | Some(Commands::Sync(_))
-                | Some(Commands::Land { .. })
-                | Some(Commands::Repo {
-                    cmd: Some(loopflow::lf::RepoCommand::Release {
-                        cmd: loopflow::lf::ReleaseCommand::Run { .. }
-                    }),
-                    ..
-                })
-                | Some(Commands::Skill {
-                    cmd: SkillCommand::External(_)
-                })
-                | Some(Commands::Graph {
-                    cmd: GraphCommand::External(_)
-                })
+            }) | Some(Commands::Wt {
+                cmd: loopflow::lf::WtCommand::Sync(_) | loopflow::lf::WtCommand::Land { .. }
+            }) | Some(Commands::Repo {
+                cmd: Some(loopflow::lf::RepoCommand::Release {
+                    cmd: loopflow::lf::ReleaseCommand::Run { .. }
+                }),
+                ..
+            }) | Some(Commands::Skill {
+                cmd: SkillCommand::External(_)
+            }) | Some(Commands::Graph {
+                cmd: GraphCommand::External(_)
+            })
         )
     {
         loopflow_execution::engine::launch::expect();
@@ -3249,73 +3247,9 @@ fn execute_command(
         }
         Some(Commands::Server { cmd }) => loopflow::lf::commands::server::run(cmd),
         Some(Commands::Machine { cmd }) => loopflow::lf::commands::machine::run(cmd, cli.batch),
-        Some(Commands::Publish { title, body, json }) => in_repo_runtime(args, |repo| {
-            loopflow::lf::commands::ops::run_publish(
-                repo,
-                title.as_deref(),
-                body.as_deref(),
-                cli.agent.as_deref(),
-                *json,
-            )
+        Some(Commands::Wt { cmd }) => in_repo_runtime(args, |repo| {
+            loopflow::lf::commands::ops::run_wt(repo, cmd, cli.agent.as_deref())
         }),
-        Some(Commands::Submit(delivery)) => in_repo_runtime(args, |repo| {
-            loopflow::lf::commands::ops::run_submit(repo, delivery, cli.agent.as_deref())
-        }),
-        Some(Commands::Land {
-            delivery,
-            local,
-            no_wait,
-        }) => in_repo_runtime(args, |repo| {
-            loopflow::lf::commands::ops::run_land(
-                repo,
-                delivery,
-                *local,
-                *no_wait,
-                cli.agent.as_deref(),
-            )
-        }),
-        Some(Commands::Wt { cmd }) => {
-            in_repo_runtime(args, |_| loopflow::lf::commands::ops::run_wt(cmd))
-        }
-        Some(Commands::Commit {
-            step: Some(step), ..
-        }) => in_repo_runtime(args, |_| {
-            loopflow::lf::commands::ops::run_step_commit(step, cli.agent.as_deref())
-        }),
-        Some(Commands::Commit {
-            message,
-            no_push,
-            no_add,
-            paths,
-            json,
-            step: None,
-        }) => in_repo_runtime(args, |_| {
-            loopflow::lf::commands::ops::run_commit(
-                message.as_deref(),
-                !*no_push,
-                *no_add,
-                paths,
-                cli.agent.as_deref(),
-                *json,
-            )
-        }),
-        Some(Commands::Sync(sync)) => {
-            let repo =
-                loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf sync")?;
-            with_runtime(&repo, args, || {
-                loopflow::lf::commands::ops::run_sync(
-                    &loopflow_execution::engine::checkout::SyncInput {
-                        onto: sync.onto.as_deref(),
-                        preview: sync.plan,
-                        manual: sync.manual,
-                        continue_sync: sync.continue_sync,
-                        abort: sync.abort,
-                        adopt: sync.adopt,
-                    },
-                    sync.json,
-                )
-            })
-        }
         Some(Commands::Repo { cmd: Some(cmd), .. }) => dispatch_repository(cmd, args),
         // Bare `lf repo`: the identity read `lf config repo` keeps for its edits.
         Some(Commands::Repo { cmd: None, json }) => in_directory_runtime(args, |_| {
@@ -3917,7 +3851,7 @@ mod tests {
             .to_vec();
         assert_eq!(
             reorder_args(loopflow::lf::navigation::normalize_args(args).unwrap()),
-            vec!["lf", "--wave", "goals", "commit", "-m", "ship it"]
+            vec!["lf", "--wave", "goals", "wt", "commit", "-m", "ship it"]
         );
     }
 

@@ -105,6 +105,8 @@ lf land                               # repair failing CI until merged
 lf land --no-wait                     # arm exact-head auto-merge and return
 ```
 
+`lf wt` owns these commands and `sync`. Their short forms work at the root.
+
 `publish` creates or refreshes the current PR. After settlement, continued work
 starts a new PR and retains the previous delivery. The publishing intent is
 durable before the remote call, so retries resolve the same PR. Already-delivered

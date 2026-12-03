@@ -9,7 +9,6 @@ tests/e2e/test_smoke.sh
 Long-running workflow tests for mechanical `lf` commands:
 
 ```bash
-tests/e2e/test_full_cycle.sh
 tests/e2e/test_sync_safety.sh
 ```
 

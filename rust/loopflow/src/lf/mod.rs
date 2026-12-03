@@ -271,9 +271,12 @@ impl Cli {
                     ..
                 } | SessionCommand::Move { .. }
             ),
-            Some(Commands::Commit { message, .. }) => message.is_none(),
-            Some(Commands::Sync(args)) => !args.plan && !args.abort && !args.manual,
-            Some(Commands::Publish { .. } | Commands::Submit(_) | Commands::Land { .. }) => true,
+            Some(Commands::Wt { cmd }) => match cmd {
+                WtCommand::Commit { message, .. } => message.is_none(),
+                WtCommand::Sync(args) => !args.plan && !args.abort && !args.manual,
+                WtCommand::Publish { .. } | WtCommand::Submit(_) | WtCommand::Land { .. } => true,
+                _ => false,
+            },
             Some(Commands::Repo {
                 cmd: Some(RepoCommand::Release { cmd }),
                 ..
@@ -550,50 +553,7 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: PlanCommand,
     },
-    /// Push and create or update a ready PR, targeting the stack parent
-    Publish {
-        #[arg(long = "title")]
-        title: Option<String>,
-        #[arg(long = "body")]
-        body: Option<String>,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Sync and publish the exact head for a person to merge
-    Submit(DeliveryArgs),
-    /// Sync, arm exact-head auto-merge, and repair CI until merged
-    Land {
-        /// Return once auto-merge is armed, without watching or repairing CI
-        #[arg(long)]
-        no_wait: bool,
-        /// Merge into the local default branch without pushing or creating a PR
-        #[arg(long)]
-        local: bool,
-        #[command(flatten)]
-        delivery: DeliveryArgs,
-    },
-    /// Commit changes and push unless on the default branch
-    Commit {
-        #[arg(short = 'm', long = "message")]
-        message: Option<String>,
-        /// Keep the commit local
-        #[arg(long)]
-        no_push: bool,
-        #[arg(long = "no-add")]
-        no_add: bool,
-        /// Commit only these paths, preserving other staged and unstaged edits
-        #[arg(value_name = "PATH", conflicts_with = "no_add")]
-        paths: Vec<String>,
-        /// Print what the commit left
-        #[arg(long)]
-        json: bool,
-        /// Commit everything a finished skill step left, titled `lf <SKILL>: …`, and push
-        #[arg(long, value_name = "SKILL", conflicts_with_all = ["message", "no_add", "no_push", "paths", "json"])]
-        step: Option<String>,
-    },
-    /// Merge upstream into the current branch (default: main or stack parent)
-    Sync(SyncArgs),
-    /// Worktree operations
+    /// Create, sync, and deliver worktrees
     Wt {
         #[command(subcommand)]
         cmd: WtCommand,
@@ -1136,11 +1096,10 @@ impl Commands {
             Self::Skill { cmd } => cmd.changes_work(),
             Self::Desktop { cmd } => cmd.changes_work(),
             Self::Plan { cmd } => cmd.changes_work(),
-            Self::Publish { .. } | Self::Submit(_) | Self::Land { .. } => true,
             Self::Wt { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
             Self::Server { .. } | Self::Holder { .. } => false,
-            Self::Commit { .. } | Self::Sync(_) | Self::Steer { .. } => true,
+            Self::Steer { .. } => true,
             Self::Repo { cmd, .. } => cmd.as_ref().is_some_and(|cmd| cmd.changes_work()),
             Self::Config { cmd } => cmd.changes_work(),
             Self::Self_ { cmd } => cmd.changes_work(),
@@ -1346,7 +1305,13 @@ impl WtCommand {
         match self {
             Self::Switch { .. } | Self::List { .. } | Self::Timing { .. } => false,
             Self::Prune { dry_run, .. } => !dry_run,
-            Self::Create { .. } | Self::Delete { .. } => true,
+            Self::Create { .. }
+            | Self::Delete { .. }
+            | Self::Commit { .. }
+            | Self::Sync(_)
+            | Self::Publish { .. }
+            | Self::Submit(_)
+            | Self::Land { .. } => true,
         }
     }
 }
@@ -3260,6 +3225,46 @@ pub enum ReleaseCommand {
 
 #[derive(Subcommand, Debug)]
 pub enum WtCommand {
+    /// Commit changes and push unless on the default branch
+    Commit {
+        #[arg(short = 'm', long = "message")]
+        message: Option<String>,
+        /// Keep the commit local
+        #[arg(long)]
+        no_push: bool,
+        #[arg(long = "no-add")]
+        no_add: bool,
+        /// Commit only these paths, preserving other staged and unstaged edits
+        #[arg(value_name = "PATH", conflicts_with = "no_add")]
+        paths: Vec<String>,
+        /// Print what the commit left
+        #[arg(long)]
+        json: bool,
+        /// Commit everything a finished skill step left, titled `lf <SKILL>: …`, and push
+        #[arg(long, value_name = "SKILL", conflicts_with_all = ["message", "no_add", "no_push", "paths", "json"])]
+        step: Option<String>,
+    },
+    /// Merge upstream into the current branch (default: main or stack parent)
+    Sync(SyncArgs),
+    /// Push and create or update a ready PR, targeting the stack parent
+    Publish {
+        #[arg(long = "title")]
+        title: Option<String>,
+        #[arg(long = "body")]
+        body: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Sync and publish the exact head for a person to merge
+    Submit(DeliveryArgs),
+    /// Sync, arm exact-head auto-merge, and repair CI until merged
+    Land {
+        /// Return once auto-merge is armed, without watching or repairing CI
+        #[arg(long)]
+        no_wait: bool,
+        #[command(flatten)]
+        delivery: DeliveryArgs,
+    },
     /// Create a low-level worktree following the repository's existing layout
     Create {
         /// Worktree name
@@ -3594,7 +3599,7 @@ mod tests {
         for args in [
             vec!["lf", "list"],
             vec!["lf", "wave", "list", "--json"],
-            vec!["lf", "publish"],
+            vec!["lf", "wt", "publish"],
             vec!["lf", "--wave", "product", "steer", "keep attribution"],
             vec!["lf", "--repo", "loopflow", "steer", "keep attribution"],
             vec!["lf", "steer", "session_1", "keep attribution"],
@@ -3966,18 +3971,19 @@ mod tests {
     #[test]
     fn land_waits_by_default_and_accepts_no_wait() {
         for (args, expected) in [
-            (vec!["lf", "land"], false),
-            (vec!["lf", "land", "--no-wait"], true),
+            (vec!["lf", "wt", "land"], false),
+            (vec!["lf", "wt", "land", "--no-wait"], true),
         ] {
             let cli = Cli::try_parse_from(args).unwrap();
             assert!(matches!(
                 cli.command,
-                Some(Commands::Land { no_wait, .. }) if no_wait == expected
+                Some(Commands::Wt { cmd: WtCommand::Land { no_wait, .. } }) if no_wait == expected
             ));
         }
         for args in [
-            vec!["lf", "land", "--wait-and-fix"],
-            vec!["lf", "publish", "--draft"],
+            vec!["lf", "wt", "land", "--wait-and-fix"],
+            vec!["lf", "wt", "land", "--local"],
+            vec!["lf", "wt", "publish", "--draft"],
             vec!["lf", "repo", "people"],
         ] {
             assert_eq!(Cli::try_parse_from(args).unwrap_err().exit_code(), 2);
@@ -4278,21 +4284,21 @@ mod tests {
 
     #[test]
     fn sync_manual_recovery_modes_are_explicit_and_exclusive() {
-        let manual = Cli::try_parse_from(["lf", "sync", "--manual", "origin/main"])
+        let manual = Cli::try_parse_from(["lf", "wt", "sync", "--manual", "origin/main"])
             .expect("parse manual sync");
         assert!(matches!(
             manual.command,
-            Some(Commands::Sync(SyncArgs {
+            Some(Commands::Wt { cmd: WtCommand::Sync(SyncArgs {
                 manual: true,
                 continue_sync: false,
                 abort: false,
                 onto: Some(ref onto),
                 ..
-            })) if onto == "origin/main"
+            }) }) if onto == "origin/main"
         ));
 
-        assert!(Cli::try_parse_from(["lf", "sync", "--continue", "--abort"]).is_err());
-        assert!(Cli::try_parse_from(["lf", "sync", "--plan", "--manual"]).is_err());
+        assert!(Cli::try_parse_from(["lf", "wt", "sync", "--continue", "--abort"]).is_err());
+        assert!(Cli::try_parse_from(["lf", "wt", "sync", "--plan", "--manual"]).is_err());
     }
 
     #[test]

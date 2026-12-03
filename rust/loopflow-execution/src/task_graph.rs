@@ -96,8 +96,7 @@ fn names(step: &ConcreteStep) -> Vec<&str> {
         .collect()
 }
 
-/// The name a Task waits at before a step that merges, such as `lf land` or the
-/// `pr-land` skill.
+/// The name a Task waits at before a command that merges, such as `lf land`.
 pub fn landing_name(
     step: &ConcreteStep,
     mut merges: impl FnMut(&[String]) -> bool,
@@ -105,9 +104,6 @@ pub fn landing_name(
     match step {
         ConcreteStep::Command(command) => {
             merges(&command.item.argv()).then(|| command.item.display_name())
-        }
-        ConcreteStep::Skill(skill) if skill.skill.name == "pr-land" => {
-            Some(names(step)[0].to_owned())
         }
         _ => None,
     }
@@ -1582,22 +1578,11 @@ pub(crate) mod tests {
         assert!(!post_merge.reaches_landing(&post_stop, false, test_merges));
         assert!(!post_merge.reaches_landing(&post_stop, true, test_merges));
 
-        // Interactive landing skill stops before landing unless running through.
-        write(
-            repo.path(),
-            ".lf/graphs/interactive-land.yaml",
-            "- interactive: pr-land\n",
-        );
-        let interactive_land = load("interactive-land");
-        let start = interactive_land.find("start").unwrap();
-        assert!(!interactive_land.reaches_landing(&start, false, test_merges));
-        assert!(interactive_land.reaches_landing(&start, true, test_merges));
-
         // XOR: any branch reaching land returns true; a trailing land is only blocked when every branch stops.
         write(
             repo.path(),
             ".lf/graphs/xor-merge.yaml",
-            "- xor:\n    paths:\n      ship:\n        description: Land it\n        steps:\n          - pr-land\n      hold:\n        description: Wait\n        steps:\n          - interactive: demo\n",
+            "- xor:\n    paths:\n      ship:\n        description: Land it\n        steps:\n          - cmd: land\n      hold:\n        description: Wait\n        steps:\n          - interactive: demo\n",
         );
         let xor_merge = load("xor-merge");
         assert!(xor_merge.reaches_landing(&xor_merge.find("start").unwrap(), false, test_merges));

@@ -611,7 +611,7 @@ mod tests {
                     "realign",
                     "compress",
                     "qa",
-                    "pr-publish",
+                    "review-and-publish",
                 ],
                 &[(5, 4), (7, 4)],
             ),

@@ -134,7 +134,7 @@
   },
   {
     "id": "ordinary_scratch_delivery",
-    "skill": "pr-submit",
+    "skill": null,
     "no_loopflow": false,
     "context": "The PR is ready for reviewer handoff. The branch edits scratch/research.md, which existed at the base, and adds scratch/design.md. Cleanup should retain the edited research and remove only the added design. No Graph is selected.",
     "request": "Prepare this PR for my merge click.",

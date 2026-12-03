@@ -2403,19 +2403,14 @@ os.execv(lf, [lf, *sys.argv[1:]])"#,
 }
 
 #[test]
-fn pause_during_land_finishes_the_merge_and_stops_before_the_next_step() {
+fn pause_during_commit_finishes_the_commit_and_stops_before_the_next_step() {
     let task = GraphTask::new();
-    task.repo.push_new_branch("main");
     task.repo.create_file(
-        ".lf/graphs/landing.yaml",
-        "- cmd: land --local\n- cmd: task sync --plan\n",
+        ".lf/graphs/commit-then-sync.yaml",
+        "- cmd: commit --no-push -m drain\n- cmd: task sync --plan\n",
     );
-    task.repo.create_file("feature.txt", "land this change");
-    task.repo.stage_all();
-    task.repo.commit("Land the change locally");
-    let feature = task.repo.head_sha();
-    task.repo.push_new_branch("launch-proof");
-    let hook = task.repo.path().join(".git/hooks/pre-merge-commit");
+    task.repo.create_file("feature.txt", "commit this change");
+    let hook = task.repo.path().join(".git/hooks/pre-commit");
     task.publish(false);
     pause_fixture(
         &task,
@@ -2426,21 +2421,21 @@ assert 'pausing' in paused.stdout and 'finishing' in paused.stdout, paused.stdou
 status = task('status', '--json')
 assert status.returncode == 0, status.stderr
 graph = json.loads(status.stdout)['graph']
-assert graph['control'] == {'action': 'pausing', 'label': 'Pausing: land --local'}, graph
+assert graph['control'] == {'action': 'pausing', 'label': 'Pausing: commit --no-push -m drain'}, graph
 sentence = graph['sentence']
-assert 'land --local is finishing' in sentence, sentence
+assert 'commit --no-push -m drain is finishing' in sentence, sentence
 unpause = task('unpause', '--run')
 assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"#,
     );
 
-    let ran = task.task_run(&["-b", "task", "run", "INF-123", "landing"]);
+    let ran = task.task_run(&["-b", "task", "run", "INF-123", "commit-then-sync"]);
     assert_eq!(ran.code, Some(130), "{}", ran.text);
-    assert!(Command::new("git")
-        .args(["merge-base", "--is-ancestor", &feature, "main"])
-        .current_dir(task.repo.path())
-        .status()
-        .unwrap()
-        .success());
+    assert_eq!(
+        loopflow_execution::git::git_stdout(task.repo.path(), &["log", "-1", "--format=%s"])
+            .unwrap()
+            .trim(),
+        "drain"
+    );
     let graphs = support::recorded_graphs(task.home.path());
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0].1.len(), 1, "the next command started");
@@ -2454,7 +2449,9 @@ assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"
     let status = task.run(&["task", "status", "INF-123"]);
     let status = String::from_utf8_lossy(&status.stdout);
     assert!(
-        status.contains("land --local finished; the Task is paused before its next step"),
+        status.contains(
+            "commit --no-push -m drain finished; the Task is paused before its next step"
+        ),
         "{status}"
     );
     task.task_run_ok(&["task", "unpause", "INF-123", "--run"]);
@@ -2464,24 +2461,19 @@ assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"
     assert_eq!(
         graphs[1].1.len(),
         1,
-        "unpause --run must run only task sync --plan, not rerun land --local"
+        "unpause --run must run only task sync --plan, not rerun commit --no-push -m drain"
     );
 }
 
 #[test]
 fn draining_command_before_interactive_step_arrives_under_pause_hold() {
     let task = GraphTask::new();
-    task.repo.push_new_branch("main");
     task.repo.create_file(
-        ".lf/graphs/landing-demo.yaml",
-        "- cmd: land --local\n- interactive: demo\n",
+        ".lf/graphs/commit-demo.yaml",
+        "- cmd: commit --no-push -m drain\n- interactive: demo\n",
     );
-    task.repo.create_file("feature.txt", "land before demo");
-    task.repo.stage_all();
-    task.repo.commit("Land before demo");
-    let feature = task.repo.head_sha();
-    task.repo.push_new_branch("launch-proof");
-    let hook = task.repo.path().join(".git/hooks/pre-merge-commit");
+    task.repo.create_file("feature.txt", "commit this change");
+    let hook = task.repo.path().join(".git/hooks/pre-commit");
     task.publish(false);
     pause_fixture(
         &task,
@@ -2490,14 +2482,14 @@ fn draining_command_before_interactive_step_arrives_under_pause_hold() {
 assert paused.returncode == 0, paused.stderr"#,
     );
 
-    let ran = task.task_run(&["task", "run", "INF-123", "landing-demo"]);
+    let ran = task.task_run(&["task", "run", "INF-123", "commit-demo"]);
     assert!(ran.success(), "{}", ran.text);
-    assert!(Command::new("git")
-        .args(["merge-base", "--is-ancestor", &feature, "main"])
-        .current_dir(task.repo.path())
-        .status()
-        .unwrap()
-        .success());
+    assert_eq!(
+        loopflow_execution::git::git_stdout(task.repo.path(), &["log", "-1", "--format=%s"])
+            .unwrap()
+            .trim(),
+        "drain"
+    );
     let graphs = support::recorded_graphs(task.home.path());
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0].1.len(), 1);
@@ -2513,7 +2505,7 @@ assert paused.returncode == 0, paused.stderr"#,
         "Paused at demo. `lf task unpause` lifts the hold."
     );
 
-    // Plain unpause lands directly in Active waiting at demo without rerunning land.
+    // Plain unpause waits at demo without committing again.
     task.ok(&["task", "unpause", "INF-123"]);
     assert_eq!(task.state(), "active");
     let unpaused = task.graph();
@@ -2533,15 +2525,12 @@ assert paused.returncode == 0, paused.stderr"#,
 #[test]
 fn draining_final_command_arrives_at_paused_end_without_completing() {
     let task = GraphTask::new();
-    task.repo.push_new_branch("main");
-    task.repo
-        .create_file(".lf/graphs/landing-only.yaml", "- cmd: land --local\n");
-    task.repo.create_file("feature.txt", "land final step");
-    task.repo.stage_all();
-    task.repo.commit("Land final step");
-    let feature = task.repo.head_sha();
-    task.repo.push_new_branch("launch-proof");
-    let hook = task.repo.path().join(".git/hooks/pre-merge-commit");
+    task.repo.create_file(
+        ".lf/graphs/commit-only.yaml",
+        "- cmd: commit --no-push -m drain\n",
+    );
+    task.repo.create_file("feature.txt", "commit this change");
+    let hook = task.repo.path().join(".git/hooks/pre-commit");
     task.publish(false);
     pause_fixture(
         &task,
@@ -2550,14 +2539,14 @@ fn draining_final_command_arrives_at_paused_end_without_completing() {
 assert paused.returncode == 0, paused.stderr"#,
     );
 
-    let ran = task.task_run(&["-b", "task", "run", "INF-123", "landing-only"]);
+    let ran = task.task_run(&["-b", "task", "run", "INF-123", "commit-only"]);
     assert!(ran.success(), "{}", ran.text);
-    assert!(Command::new("git")
-        .args(["merge-base", "--is-ancestor", &feature, "main"])
-        .current_dir(task.repo.path())
-        .status()
-        .unwrap()
-        .success());
+    assert_eq!(
+        loopflow_execution::git::git_stdout(task.repo.path(), &["log", "-1", "--format=%s"])
+            .unwrap()
+            .trim(),
+        "drain"
+    );
     assert_eq!(task.state(), "paused");
     let paused = task.graph();
     assert_eq!(paused["position"], at("end"));

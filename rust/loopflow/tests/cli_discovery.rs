@@ -454,7 +454,7 @@ fn command_targets_compose_and_captured_operations_remain_readable() {
     let repo = fixture();
     fs::write(
         repo.path().join(".lf/graphs/commands.yaml"),
-        "- cmd: land --local\n",
+        "- cmd: land --no-wait\n",
     )
     .unwrap();
     let graph = load_graph("commands", repo.path()).unwrap();
@@ -462,12 +462,12 @@ fn command_targets_compose_and_captured_operations_remain_readable() {
     let ConcreteStep::Command(step) = &steps[0] else {
         panic!("expected command")
     };
-    assert_eq!(step.item.argv(), ["lf", "land", "--local"]);
+    assert_eq!(step.item.argv(), ["lf", "land", "--no-wait"]);
     let adapted = Target::Command(step.item.clone()).into_graph();
     assert_eq!(adapted.items, graph.items);
 
     let saved = serde_json::json!({"Command": {
-        "item": {"command": "land", "args": ["--local"]},
+        "item": {"command": "land", "args": ["--no-wait"]},
         "sources": ["commands"]
     }});
     let restored: ConcreteStep = serde_json::from_value(saved.clone()).unwrap();
@@ -475,7 +475,7 @@ fn command_targets_compose_and_captured_operations_remain_readable() {
         panic!("expected saved command");
     };
     let canonical = normalize_args(captured.item.argv()).unwrap();
-    assert_eq!(canonical, ["lf", "land", "--local"]);
+    assert_eq!(canonical, ["lf", "wt", "land", "--no-wait"]);
     assert_eq!(serde_json::to_value(restored).unwrap(), saved);
 
     fs::write(repo.path().join(".lf/graphs/commands.yaml"), "- op: land\n").unwrap();
@@ -495,7 +495,7 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
     );
     assert_eq!(
         normalized(&["lf", "land", "--no-wait"]),
-        ["lf", "land", "--no-wait"]
+        ["lf", "wt", "land", "--no-wait"]
     );
     assert_eq!(
         normalized(&["lf", "task", "frobnicate", "status"]),
@@ -533,7 +533,7 @@ fn help_preserves_location_without_promoting_query_filters() {
 }
 
 #[test]
-fn open_and_publish_have_separate_root_commands() {
+fn open_remains_a_root_command() {
     let composed = Cli::try_parse_from([
         "lf",
         "--task",
@@ -555,8 +555,6 @@ fn open_and_publish_have_separate_root_commands() {
     let saved: loopflow_execution::graph::Command =
         serde_json::from_value(serde_json::json!({"command": "open", "args": []})).unwrap();
     assert_eq!(saved.clone().current().argv(), ["lf", "open"]);
-    assert!(Cli::try_parse_from(["lf", "publish", "--help"])
-        .is_err_and(|error| { error.kind() == clap::error::ErrorKind::DisplayHelp }));
 }
 
 #[test]
@@ -723,45 +721,27 @@ fn transitive_lookup_prefers_exact_names_and_derives_unique_prefixes() {
 }
 
 #[test]
-fn git_commands_sit_at_the_root_not_under_task() {
-    let tree = loopflow::lf::navigation::command_tree();
-    for name in ["publish", "submit", "land", "wt", "sync", "commit"] {
-        assert!(tree.find_subcommand(name).is_some());
-        if name == "sync" {
-            continue;
-        } // Task planning sync is separate from Git sync.
-        assert!(tree
-            .find_subcommand("task")
-            .unwrap()
-            .find_subcommand(name)
-            .is_none());
-    }
-}
-
-#[test]
-fn delivery_verbs_appear_in_help_and_pr_wrappers_are_unknown() {
+fn worktree_delivery_help_rejects_retired_pr_wrappers_and_flags() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    let help = String::from_utf8(success(run(repo.path(), home.path(), &["--help"]))).unwrap();
-    for verb in ["publish", "submit", "land"] {
+    let help =
+        String::from_utf8(success(run(repo.path(), home.path(), &["wt", "--help"]))).unwrap();
+    for verb in ["commit", "sync", "publish", "submit", "land"] {
         assert!(help.split_whitespace().any(|word| word == verb), "{help}");
     }
     let land_help =
         String::from_utf8(success(run(repo.path(), home.path(), &["land", "--help"]))).unwrap();
-    for (flag, description) in [
-        ("--strict", "Refuse uncommitted changes"),
-        ("--local", "Merge into the local default branch"),
-    ] {
-        assert!(
-            land_help.contains(flag) && land_help.contains(description),
-            "{land_help}"
-        );
-    }
+    assert!(
+        land_help.contains("Refuse uncommitted changes"),
+        "{land_help}"
+    );
+    assert!(!land_help.contains("--local"), "{land_help}");
     for args in [
         vec!["pr"],
         vec!["pr", "publish"],
         vec!["arm"],
         vec!["land", "--wait-and-fix"],
+        vec!["land", "--local"],
         vec!["publish", "--draft"],
         vec!["repo", "people"],
     ] {
@@ -797,6 +777,11 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
     let home = tempfile::tempdir().unwrap();
     let tree = Cli::command();
     for (short, path) in [
+        (vec!["commit"], vec!["wt", "commit"]),
+        (vec!["sync"], vec!["wt", "sync"]),
+        (vec!["publish"], vec!["wt", "publish"]),
+        (vec!["submit"], vec!["wt", "submit"]),
+        (vec!["land"], vec!["wt", "land"]),
         (vec!["pool"], vec!["machine", "pool"]),
         (vec!["release", "run"], vec!["repo", "release", "run"]),
         (vec!["ci"], vec!["repo", "ci"]),

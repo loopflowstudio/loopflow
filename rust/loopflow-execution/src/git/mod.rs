@@ -1443,27 +1443,6 @@ pub fn push(
     Ok(())
 }
 
-pub(crate) fn merge_local_branch(
-    worktree: &Path,
-    feature_branch: &str,
-    main_branch: &str,
-) -> Result<(), GitError> {
-    git_stdout(worktree, &["checkout", main_branch])?;
-    git_stdout(
-        worktree,
-        &[
-            "merge",
-            "--no-ff",
-            feature_branch,
-            "-m",
-            &format!("Merge {feature_branch}"),
-        ],
-    )?;
-    // Once merged, Git may still keep the branch (e.g. another worktree holds it).
-    run_git(worktree, &["branch", "-d", feature_branch])?;
-    Ok(())
-}
-
 /// List file paths changed between two commits.
 pub fn diff_names(repo: &Path, old: &str, new: &str) -> Result<Vec<PathBuf>, GitError> {
     let output = git_stdout(repo, &["diff", "--name-only", old, new])?;

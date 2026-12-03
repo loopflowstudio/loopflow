@@ -64,6 +64,8 @@ pub fn resolve_child(
             "resume" => Some("session"),
             // `lf release` stays the release command.
             "release" => Some("repository"),
+            // These also name Task/Wave planning and repository release commands.
+            "sync" | "publish" => Some("wt"),
             // `lf set` and `lf unset` stay the everyday spelling of `config set|unset`.
             "set" | "unset" => Some("config"),
             _ => None,
@@ -674,7 +676,12 @@ fn definition_help(
 pub fn command_merges(argv: &[String]) -> bool {
     normalize_args(argv.to_vec())
         .and_then(|args| COMMAND_TREE.clone().try_get_matches_from(args))
-        .is_ok_and(|matches| matches.subcommand_name() == Some("land"))
+        .is_ok_and(|matches| {
+            matches
+                .subcommand_matches("wt")
+                .and_then(|wt| wt.subcommand_name())
+                == Some("land")
+        })
 }
 
 #[cfg(test)]
@@ -710,7 +717,7 @@ mod landing_tests {
     }
 
     #[test]
-    fn a_saved_waiting_land_step_still_resumes_after_upgrade() {
+    fn captured_delivery_steps_still_resume_after_upgrade() {
         use loopflow_execution::store::migrations::{
             apply_before_migration, upgrade_from_migration,
         };
@@ -759,6 +766,28 @@ mod landing_tests {
         }
 
         assert_eq!(saved("task_landing_prose").0, prose);
+
+        let (graph, step) = saved("task_publish");
+        assert_eq!(step, "review-and-publish");
+        let graph: CapturedGraph = serde_json::from_str(&graph).unwrap();
+        assert!(graph.find(&step).is_some());
+        let loopflow_execution::graph::ConcreteStep::Skill(publish) = &graph.steps[0] else {
+            panic!("expected a captured publishing skill");
+        };
+        assert_eq!(
+            publish.skill.content.as_deref(),
+            Some("Keep the captured prompt.")
+        );
+        let loopflow_execution::graph::ConcreteStep::Xor(branch) = &graph.steps[1] else {
+            panic!("expected an XOR branch");
+        };
+        let loopflow_execution::graph::ConcreteStep::Skill(review) =
+            &branch.paths["review.pr"].steps[0]
+        else {
+            panic!("expected a nested publishing skill");
+        };
+        assert_eq!(review.skill.name, "review-and-publish");
+        assert_eq!(review.interactive_step(), Some("publication-review"));
     }
 
     #[test]
@@ -838,6 +867,8 @@ mod landing_tests {
     fn landing_semantics_keep_shortcuts_flags_and_explicit_definition_kinds() {
         for (words, merges) in [
             ("lf land --no-wait", true),
+            ("lf wt land --strict", true),
+            ("lf land --local", false),
             ("lf task pr land", false),
             ("lf pr arm", false),
             ("lf --batch land", true),

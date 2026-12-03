@@ -1549,7 +1549,7 @@ mod tests {
 
         // A block's last step returns to its first; nesting needs no names.
         let nested = compile(
-            "- kickoff\n- loop:\n    - loop:\n        - implement\n        - cmd: sync\n        - realign\n    - qa\n    - concept-review\n- pr-publish\n",
+            "- kickoff\n- loop:\n    - loop:\n        - implement\n        - cmd: sync\n        - realign\n    - qa\n    - concept-review\n- review-and-publish\n",
         )
         .unwrap();
         assert_eq!(
@@ -2206,7 +2206,7 @@ Design the feature.
         fs::write(tmp.path().join(".lf/skills/work.md"), "Captured work").unwrap();
         fs::write(
             tmp.path().join(".lf/graphs/inner.yaml"),
-            "- interactive:\n    name: work\n    id: review\n- cmd: land --local\n",
+            "- interactive:\n    name: work\n    id: review\n- cmd: land --no-wait\n",
         )
         .unwrap();
         fs::write(tmp.path().join(".lf/graphs/outer.yaml"),
@@ -2237,7 +2237,7 @@ Design the feature.
         let ConcreteStep::Command(command) = &branch.paths["proceed"].steps[1] else {
             panic!("command")
         };
-        assert_eq!(command.item.argv(), ["lf", "land", "--local"]);
+        assert_eq!(command.item.argv(), ["lf", "land", "--no-wait"]);
     }
 
     #[test]

@@ -1701,9 +1701,6 @@ fn prepare_release_in_worktree(
     let armed = finish_arm_after_sync(wt_path, &options, progress, &|command| {
         lock.inherit(command);
         lease.inherit(command);
-    })?
-    .ok_or_else(|| {
-        OpsError::Message("release land completed without a pull request".to_string())
     })?;
     let pr = armed.pr;
     let head_sha = pr.head_sha.ok_or_else(|| {
@@ -1761,7 +1758,6 @@ fn arm_resumed_release(
 fn release_land_options(copy: Option<PrCopy>) -> LandOptions {
     LandOptions {
         strict: true,
-        local: false,
         worktree: None,
         commit_message: None,
         pr_title: copy.as_ref().map(|copy| copy.title.clone()),

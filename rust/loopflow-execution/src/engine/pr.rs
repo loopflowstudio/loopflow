@@ -23,13 +23,13 @@ pub struct Published {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Prepared {
     /// The PR GitHub reported during preparation.
-    pub pr: Option<PrInfo>,
+    pub pr: PrInfo,
 }
 
 /// What `lf land` reached.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Landed {
-    /// The PR armed or merged; null when it had already merged or `local`.
+    /// The PR armed or merged; null when it had already merged.
     pub pr: Option<PrInfo>,
     /// The PR is merged, by this land or before it.
     pub merged: bool,
@@ -97,15 +97,13 @@ pub fn carry_land(
                 .unwrap_or_else(|| "the checkout".into())
         ),
     )?;
-    if !options.local {
-        let (checkout, _) = crate::ops::land::resolve_repos(repo, options.worktree.as_deref())?;
-        if let Some(status) = merged_task_status(&checkout)? {
-            progress.status(&status);
-            return Ok(Landed {
-                pr: None,
-                merged: true,
-            });
-        }
+    let (checkout, _) = crate::ops::land::resolve_repos(repo, options.worktree.as_deref())?;
+    if let Some(status) = merged_task_status(&checkout)? {
+        progress.status(&status);
+        return Ok(Landed {
+            pr: None,
+            merged: true,
+        });
     }
 
     let armed =
@@ -116,12 +114,6 @@ pub fn carry_land(
                 crate::ops::arm(repo, options, progress)
             }
         })?;
-    let Some(armed) = armed else {
-        return Ok(Landed {
-            pr: None,
-            merged: false,
-        });
-    };
     if no_wait {
         let head = armed
             .pr

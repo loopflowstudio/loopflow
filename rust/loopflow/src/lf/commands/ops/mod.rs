@@ -1,4 +1,4 @@
-use crate::lf::{DeliveryArgs, ReleaseCommand, WtCommand};
+use crate::lf::{DeliveryArgs, ReleaseCommand, SyncArgs, WtCommand};
 use anyhow::{anyhow, Result};
 use loopflow_execution::engine::{pr, Diagnostics};
 use loopflow_execution::git::worktree_name::WorktreeName;
@@ -30,10 +30,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 impl DeliveryArgs {
-    fn options(&self, local: bool, agent: Option<&str>) -> LandOptions {
+    fn options(&self, agent: Option<&str>) -> LandOptions {
         LandOptions {
             strict: self.strict,
-            local,
             worktree: self.worktree.clone(),
             commit_message: self.message.clone(),
             pr_title: self.title.clone(),
@@ -43,8 +42,8 @@ impl DeliveryArgs {
     }
 }
 
-pub fn run_submit(repo: &Path, args: &DeliveryArgs, agent: Option<&str>) -> Result<()> {
-    let prepared = pr::submit(repo, &args.options(false, agent), &CliProgress)?;
+fn run_submit(repo: &Path, args: &DeliveryArgs, agent: Option<&str>) -> Result<()> {
+    let prepared = pr::submit(repo, &args.options(agent), &CliProgress)?;
     if args.json {
         print_json(&prepared)?;
     }
@@ -52,14 +51,8 @@ pub fn run_submit(repo: &Path, args: &DeliveryArgs, agent: Option<&str>) -> Resu
     Ok(())
 }
 
-pub fn run_land(
-    repo: &Path,
-    args: &DeliveryArgs,
-    local: bool,
-    no_wait: bool,
-    agent: Option<&str>,
-) -> Result<()> {
-    let landed = pr::carry_land(repo, &args.options(local, agent), no_wait, &CliProgress)?;
+fn run_land(repo: &Path, args: &DeliveryArgs, no_wait: bool, agent: Option<&str>) -> Result<()> {
+    let landed = pr::carry_land(repo, &args.options(agent), no_wait, &CliProgress)?;
     if args.json {
         print_json(&landed)?;
     }
@@ -71,7 +64,7 @@ fn print_json(value: &impl serde::Serialize) -> Result<()> {
     Ok(())
 }
 
-pub fn run_publish(
+fn run_publish(
     repo: &Path,
     title: Option<&str>,
     body: Option<&str>,
@@ -180,15 +173,17 @@ impl Progress for CliProgress {
     }
 }
 
-pub fn run_sync(
-    input: &loopflow_execution::engine::checkout::SyncInput<'_>,
-    json: bool,
-) -> Result<()> {
-    let repo_root =
-        loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf sync")?;
-    let outcome =
-        loopflow_execution::engine::checkout::carry_sync(&repo_root, input, &CliProgress)?;
-    if json {
+fn run_sync(repo: &Path, args: &SyncArgs) -> Result<()> {
+    let input = loopflow_execution::engine::checkout::SyncInput {
+        onto: args.onto.as_deref(),
+        preview: args.plan,
+        manual: args.manual,
+        continue_sync: args.continue_sync,
+        abort: args.abort,
+        adopt: args.adopt,
+    };
+    let outcome = loopflow_execution::engine::checkout::carry_sync(repo, &input, &CliProgress)?;
+    if args.json {
         println!("{}", serde_json::to_string(&outcome)?);
     } else {
         println!("{}", outcome.render());
@@ -234,7 +229,8 @@ pub fn run_sync_skills(yes: bool, no_prune: bool, repo: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn run_commit(
+fn run_commit(
+    repo: &Path,
     message: Option<&str>,
     push: bool,
     no_add: bool,
@@ -242,9 +238,8 @@ pub fn run_commit(
     agent_override: Option<&str>,
     json: bool,
 ) -> Result<()> {
-    let repo_root = find_repo_root()?;
     let committed = loopflow_execution::engine::checkout::commit(
-        &repo_root,
+        repo,
         message,
         push,
         no_add,
@@ -259,9 +254,8 @@ pub fn run_commit(
 }
 
 /// `lf commit --step <skill>`: everything a finished skill step left, as one commit.
-pub fn run_step_commit(step: &str, agent_override: Option<&str>) -> Result<()> {
-    let repo_root = find_repo_root()?;
-    loopflow_execution::ops::commit_step(&repo_root, step, agent_override, &Diagnostics)?;
+fn run_step_commit(repo: &Path, step: &str, agent_override: Option<&str>) -> Result<()> {
+    loopflow_execution::ops::commit_step(repo, step, agent_override, &Diagnostics)?;
     Ok(())
 }
 
@@ -686,8 +680,33 @@ fn release_status_cmd(target_name: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-pub fn run_wt(cmd: &WtCommand) -> Result<()> {
+pub fn run_wt(repo: &Path, cmd: &WtCommand, agent: Option<&str>) -> Result<()> {
     match cmd {
+        WtCommand::Commit {
+            step: Some(step), ..
+        } => run_step_commit(repo, step, agent),
+        WtCommand::Commit {
+            message,
+            no_push,
+            no_add,
+            paths,
+            json,
+            step: None,
+        } => run_commit(
+            repo,
+            message.as_deref(),
+            !*no_push,
+            *no_add,
+            paths,
+            agent,
+            *json,
+        ),
+        WtCommand::Sync(args) => run_sync(repo, args),
+        WtCommand::Publish { title, body, json } => {
+            run_publish(repo, title.as_deref(), body.as_deref(), agent, *json)
+        }
+        WtCommand::Submit(delivery) => run_submit(repo, delivery, agent),
+        WtCommand::Land { delivery, no_wait } => run_land(repo, delivery, *no_wait, agent),
         WtCommand::Create {
             name,
             plan,
@@ -695,9 +714,8 @@ pub fn run_wt(cmd: &WtCommand) -> Result<()> {
             stack,
             json,
         } => {
-            let repo_root = find_repo_root()?;
             let checkout = loopflow_execution::engine::checkout::create(
-                &repo_root,
+                repo,
                 name,
                 *plan,
                 *persistent,

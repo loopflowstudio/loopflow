@@ -154,7 +154,7 @@ outer loop, then runs `compress` and `qa` once after the design settles.
     - realign              # iterate until "Done when" holds and review targets pass
 - compress                 # simplify what the branch touched
 - qa                       # exercise the real change end to end
-- pr-publish
+- review-and-publish
 ```
 
 Any Skill can be the deciding step of a loop: it returns `advance`, `iterate`
@@ -443,7 +443,7 @@ lf task auto off LOO-12             # LOO-12: auto off
 - The run reads auto at each interactive step, not at launch: turn it on while
   `build` runs and that run stands in at `ship-review` when it gets there.
 - `lf task auto off` kills nothing. The run waits at its next interactive step,
-  or before a merging step (`lf land`, `pr-land`): "Waiting at land: auto is
+  or before a merging step (`lf land`): "Waiting at land: auto is
   off (Maya). `lf task auto on INF-1` lands it." Auto-merge that Loopflow
   armed is disarmed.
 - Off stands: only `lf task auto on` turns it back on; an `auto: on` in

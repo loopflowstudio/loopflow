@@ -16,4 +16,13 @@ VALUES('task_landing_args','{"name":"ship","steps":[
 INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
 VALUES('task_landing_prose','repo_landing','LAND-3',1);
 INSERT INTO task_graphs(task_id,graph,step,updated_at)
-VALUES('task_landing_prose','{"prose":"Run `lf land \"--wait-and-fix\"`, \"--wait-and-fix\", to land."}','start',2);
+VALUES('task_landing_prose','{"prose":["Run `lf land`", "--wait-and-fix", "pr-publish"]}','start',2);
+INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+VALUES('task_publish','repo_landing','LAND-4',1);
+INSERT INTO task_graphs(task_id,graph,step,updated_at)
+VALUES('task_publish','{"name":"build","steps":[
+    {"Skill":{"skill":{"name":"pr-publish","content":"Keep the captured prompt."},"interactive":false,"sources":["build"]}},
+    {"Xor":{"router":{"name":"route"},"paths":{"review.pr":{"description":"Review first","steps":[
+        {"Skill":{"skill":{"name":"pr-publish"},"interactive":true,"id":"publication-review","sources":["build"]}}
+    ]}},"sources":["build"]}}
+]}','pr-publish',2);

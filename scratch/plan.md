@@ -16,14 +16,11 @@ The brief's second bullet also names "non-error `StructuredOutput` tool results"
 
 ## Review targets
 
-The next `concept-review` passes when, against the built code:
+Pass 1 (d2a28bb2a8) met the first six targets; the concept review of the built code (`scratch/concept-review.html`, 2026-12-03) confirmed each against the tests named there. Pass 2 must make these true:
 
-1. A `2cfdbe8a`-shaped replay test exists and passes: `prose end_turn` → `[structured-output-enforce]` (meta, no `turnOrigin`) → `StructuredOutput #1` + `toolEndsTurn` → `<task-notification>` → prose `end_turn` → enforce → `StructuredOutput #2` + `toolEndsTurn` → `<synthetic>` "No response requested." → unanswered `<task-notification>` → `<lf:message>` steer → `StructuredOutput #3` + `toolEndsTurn`. It shows: `claude::read` yields ended turns `u1`, `n1` (`continuation: true`), `u2` (`continuation: false`); `last_assistant_message` gives `u1` → #2 and `u2` → #3; `facts::record` writes `u1` and `u2` as `completed` with separate usage and no conflicting receipt.
-2. A `turnOrigin: "peer"` meta row still starts its own turn; a meta row without `turnOrigin` (caveat, reminder, enforce, stop-hook) never does.
-3. A schema-rejected `StructuredOutput` (`is_error: true`, no `toolEndsTurn`) leaves the turn open and is not returned as the answer; a later successful one wins.
-4. An `isApiErrorMessage: true` synthetic row stays visible as an agent message.
-5. The claude.rs user-row rule reads Claude's fields (`turnOrigin`, `toolEndsTurn`) — no `promptId` tracking, no `has_pending_wake`, `Turns::resolve` signature unchanged.
-6. `cargo test -p loopflow-harness --lib transcript::` and `cargo test -p loopflow-execution --lib transcript::` pass.
+1. **One answer per turn.** A single function in `rust/loopflow-execution/src/transcript/answer.rs` takes the turns and a position and returns that turn's answer across its following `continuation` turns. `last_assistant_message` and `facts::usage` (`facts.rs:133`) both call it; the one-turn `final_message` wrapper is gone. `claude_structured_output_turns_record_separate_completed_usage` asserts history keeps `{"summary":"Build passed"}` for `u1` (today it keeps "Build pending"). First write still wins (`record_turn_final_message` NULL guard unchanged) and `n1` keeps its own usage row.
+2. **A notification is known one way.** `is_task_notification` in `rust/loopflow-harness/src/transcript/claude.rs` reads `turnOrigin == "task_notification"` only; the `<task-notification>` text test is gone. The three fixture rows written before the field existed (claude.rs tests at "build finished" and "Cleanup finished.", `rust/loopflow-execution/src/ops/human_session/provider_conversation.rs:364`) carry `turnOrigin: "task_notification"`. A test shows an `sdk` steer whose text mentions `<task-notification>` is not a continuation and does not extend the previous step's answer.
+3. `cargo test -p loopflow-harness --lib transcript::` and `cargo test -p loopflow-execution --lib transcript::` pass, plus the `provider_conversation` test touched by target 2.
 
 ## Row facts (scans of `~/.claude/projects/`, 2026-12-02/03)
 
@@ -64,14 +61,14 @@ if is_interruption(row) {
 // a meta row with no turnOrigin is inside the turn it follows
 ```
 
-`is_task_notification`: `turnOrigin == "task_notification"` or text contains `<task-notification>` (old fixtures lack the field). A nudge after `end_turn` wakes nothing; the next assistant row re-opens the same turn through `Turns::current` (`mod.rs:652`). Non-meta rows still wake without `turnOrigin`, so `a_turn_starts_at_what_woke_the_agent_and_holds_input_queued_before_it_ends` stands.
+`is_task_notification`: `turnOrigin == "task_notification"` (choice G; pass 1 also matched the text, pass 2 removes it). A nudge after `end_turn` wakes nothing; the next assistant row re-opens the same turn through `Turns::current` (`mod.rs:652`). Non-meta rows still wake without `turnOrigin`, so `a_turn_starts_at_what_woke_the_agent_and_holds_input_queued_before_it_ends` stands.
 
 Assistant rows: skip `model == "<synthetic>" && isApiErrorMessage != true` before `turns.current()` and the usage tally.
 
 ### `rust/loopflow-execution/src/transcript/answer.rs`
 
-- `final_message(turn)` stays one reverse scan, preferring a non-`Failed` `StructuredOutput` input over trailing text (two passes over the same items, or scan for the tool first then text).
-- `last_assistant_message` finds the target turn (Pi fallback unchanged), extends across following turns with `continuation: true`, and returns the latest structured output in that span, else the latest final text. The structured-then-text helpers stay private to this walk.
+- One private `final_answer` scan over a span of turns prefers the latest non-`Failed` `StructuredOutput` input, else the final text.
+- Pass 2: one function takes the turns and a position, extends across following `continuation` turns, and returns that span's answer. `last_assistant_message` (after finding the turn; Pi fallback unchanged) and `facts::usage` both call it; `final_message` goes (target 1).
 
 ### Tests
 
@@ -93,6 +90,10 @@ D. **Skip synthetic rows on `isApiErrorMessage != true`, not on the text.**
 
 E. **Ignore `Lifecycle::Failed` `StructuredOutput` in answers.** `Running` (fixtures without a result row) still counts.
 
+F. **A turn's kept answer follows its continuation turns** (review question 1 → 1a, taken headless; recommended). `lf history show --final` on a chat request returns what the agent said after a background job finished, the same rule a Graph step routes on. For a `claude -p` step the decoder holds the completion until the background turn ends, so the span is whole at the first write. In an interactive Session the first turn's message is written at its own end, before the notification, and keeps that first answer; target 1 doesn't change that. Passed over: 1b, following background jobs only for Graph steps, which keeps two answer rules. Reversible; no schema change.
+
+G. **Drop the text test for notifications** (review finding 2). Passed over: field first, `starts_with` fallback when absent — two rules kept for transcripts older than a month (4 of 12,456 files lack `turnOrigin`) whose steps were already routed.
+
 ## Consumers (no code change beyond tests)
 
 Graph routing (`rust/loopflow/src/lf/commands/graph.rs`, `answer::input_final_answer`), PR repair (`ops/pr_landing.rs`), `lf history show --final`, `facts::record` / `record_ended`, live state (`live::read_current`, `human_session/turns.rs`), conversation logs and `history_transcript` (filler disappears). Codex, Pi, OpenCode and Antigravity readers are untouched; Codex enforces schemas natively, Antigravity already ignores `SYSTEM_MESSAGE` rows.
@@ -101,15 +102,18 @@ Error states kept: missing transcript or unknown turn id still errors naming fil
 
 Out of scope: `ClaudeDecoder`, `history.turns` schema, `input_recorded_answer`, how `isApiErrorMessage` rows affect `TurnState`. No migration, no DTO change, no security surface.
 
-## Pass
+## Passes
 
-One pass builds all of the above and the tests; it teaches whether the `turnOrigin` rule holds on the old fixtures and whether the replay lines up with real `2cfdbe8a` rows.
+1. **Built** (d2a28bb2a8): reader rule, `continuation`, answer walk, replay fixture `rust/loopflow-harness/src/transcript/testdata/claude_structured_output.jsonl`, tests. The `turnOrigin` rule held on the old fixtures except the three notification rows that predate the field.
+2. **Next:** concept review findings 1 and 2 (targets above). Small; teaches nothing new beyond whether any other caller depends on `final_message`'s one-turn shape.
 
 ## Demo
 
 The two focused suites, with the `2cfdbe8a` replay test showing every step's latest `StructuredOutput` resolved and every finished turn `completed`.
 
 ## Deferred findings
+
+- **`Turns` has three wake constructors** (`wake`, `wake_continuation`, `wake_from`) and `start` builds a `Wake` by hand; one `wake(Wake)` would read the same. Cosmetic; fold in if pass 2 touches `mod.rs`, else leave.
 
 - **`is_user_input` vs `turnOrigin: "human"`** (concept review finding 4): two answers to "did a person type this". They disagree today (801 human rows start with `<`, slash commands among them); replacing the twelve-marker deny-list changes what `RequestSource::Person` means in logs and history. Would take a comparison over real rows and a decision on slash commands. Separate Task.
 - **Nothing detects a Claude release renaming `turnOrigin` or `toolEndsTurn`.** Symptom would be `interrupted` rows and peer messages merging into turns. A drift check would take a periodic scan; not needed for this Task.

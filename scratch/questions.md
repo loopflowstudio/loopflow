@@ -2,3 +2,4 @@
 
 - Concept review Q1 (session shows working vs finished between an in-turn nudge and the model's next row): took 1a, finished until the agent speaks — same as today. Plan choice A.
 - Concept review Q2 (rely on `toolEndsTurn` or also match `StructuredOutput` by name): took 2a, the flag alone. Plan choice B.
+- Built-code review Q1 (`lf history show --final` on a chat request whose agent spoke again after a background job): took 1a, the later words — one rule for chats and Graph steps. Plan choice F.

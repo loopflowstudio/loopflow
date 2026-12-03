@@ -1,15 +1,17 @@
-at: 164bfb9d36314730d64e5fc04bf066627b700c40
+at: 95b01c6371d516e538f64c6b4ca477d98283bcd9
 first:
   - path: release/README.md
     why: Candidate and promotion commands, cadence, and retries.
   - path: .github/workflows/release.yml
-    why: Plan, package, sign, and publish on main.
+    why: Candidate inputs, publication order, and promotion deployment.
   - path: scripts/ci_release.py
-    why: Dev build selection, public tags, and R2 publication.
+    why: Candidate commit selection, public tags, and R2 publication.
   - path: .github/workflows/package-build.yml
-    why: Dev acceptance and stamped native release packages.
+    why: Native packages and shared signed Mac app.
+  - path: .github/workflows/main-packages.yml
+    why: Green main builds call the shared package workflow.
   - path: .github/workflows/website-deploy.yml
-    why: Promotion triggers the verified stable website deploy.
+    why: Promoted tag deploys in-run, manual dispatch uses Latest.
   - path: scripts/deploy_website.py
     why: Fly deployment, production health check, and rollback.
   - path: scripts/bootstrap-cron-host.sh
@@ -23,9 +25,11 @@ first:
   - path: release/install.sh
     why: Preview selection during a fresh install.
   - path: python/tests/test_ci_release.py
-    why: Dev build selection and interrupted publication.
+    why: Named and default commits, interrupted publication.
   - path: python/tests/test_release_automation.py
-    why: Workflow inputs, staging credentials, and deployment conditions.
+    why: Shared app packaging and deployed tag selection.
+  - path: scripts/check_actions_secrets.py
+    why: Audit secret reads in the receiving workflow jobs.
   - path: scratch/security-review.md
     why: Credential trace and production settings still pending.
   - path: scratch/plan.md

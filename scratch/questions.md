@@ -21,3 +21,5 @@ Choices taken headless from the concept review's recommendations; each is in `sc
 15. **R2 DMG copies** (third review Q2, same as 5): still open for ship-review.
 16. **`ref=` cuts a named commit even without a successful dev build** (fourth review Q4a, headless). Alternative: refuse until its dev build succeeds.
 17. **A promotion run ends by deploying the site; a failed deploy turns it red** (fourth review Q1a, headless). Alternative: a separate run triggered by title, as built in pass 5.
+18. **Reusable callers forward named secrets.** GitHub requires each name to be passed. The called jobs supply the values through their environments. The settings check follows same-name arguments to local workflows and checks the jobs that read them. [GitHub reusable workflow secrets](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
+19. **Late promotion retries.** A failed website job can be retried after a newer promotion deploys. It still uses its original tag, so it could redeploy the older version. Ship-review can consider this alongside the older-candidate case.

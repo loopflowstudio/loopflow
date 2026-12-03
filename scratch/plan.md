@@ -1,12 +1,12 @@
 # LOO-1223: Publish Loopflow releases from GitHub Actions
 
-A release becomes a run of one workflow, `.github/workflows/release.yml`, started by hand on `main`. The Git tag is the version; binaries and `Loopflow.app` stamp it at build time; no release PR lands first. Candidates (`vX.Y.Z-rc.N`, GitHub prerelease) feed `preview`; promoting a candidate rebuilds its exact commit as `vX.Y.Z`, which feeds `stable`. The website deploys from a separate workflow after a real version publishes.
+A release is a run of `.github/workflows/release.yml` started by hand on `main`. Binaries and `Loopflow.app` stamp the Git tag as their version at build time. Candidates (`vX.Y.Z-rc.N`, GitHub prereleases) feed `preview`. A promotion rebuilds its candidate's exact commit as `vX.Y.Z`, advances `stable`, and ends by deploying the website from that tag.
 
 The host path (`lf release run` on the cron host + `scripts/publish_release.py`) stops publishing in this change: its publisher moves into the workflow, and its schedule leaves the host. The `lf release` command and `ops/release.rs` stay until the follow-up Task deletes them (the brief's fence).
 
 ## Review targets
 
-Pass 5's three targets held in the 2026-12-03 review of `a6256411a0`. Pass 6 takes a recorded steer and the review's two fix-here findings.
+Pass 5's three targets held in the 2026-12-03 review of `a6256411a0`. Pass 6 implements the recorded steer and the review's two workflow changes.
 
 1. **`ref=` names a candidate's commit.** Steer, quoted from the review: "Add an optional ref input to release.yml for candidate=: when set, cut that commit (validated as an origin/main ancestor), as etude and manabot build the commit they are pointed at; when empty, default to the newest successful Packages (main) run (Q14a). promote= is unchanged. Test both paths in python/tests/test_ci_release.py and note it in release/README.md." A named commit with no successful dev build is cut anyway (review Q4a, taken headless; alternative: refuse until its dev build succeeds). `promote=` with `ref=` fails in the planner beside the other input errors. The README shows `--ref main -f candidate=… -f ref=<sha>` in one line.
 2. **A promotion run ends with the site deployed.** `release.yml` gains a `website` job (`needs: [plan, publish]`, `if: inputs.promote != ''`) calling `website-deploy.yml` via `workflow_call` with the promoted tag; the deploy resolves GitHub Latest only when no tag is given (manual `workflow_dispatch`). `workflow_run`, the `Promote release` title match and the `run-name` comment go; a failed site deploy turns the promotion run red and `gh run rerun <id> --failed` redoes it. README says the promotion ends by deploying. Review Q1a, taken headless (alternative: separate run, as built in pass 5).
@@ -31,7 +31,7 @@ Taken from the concept review in this headless run, **for ship-review** (each is
 - **D. No daily candidate** (Q4; alternative: keep the timer). Matches the 2026-12-03 release-shape direction ("nightlies are separate dated builds, not numbered releases"). Preview moves when someone cuts a candidate; daily builds stay `lf install --dev`.
 
 - **E. A failed attempt keeps its number** (2026-12-03 review Q3, taken headless; alternative: every attempt gets the next `-rc.N`, counted from drafts and R2 objects too). Passed over because it leaves an orphan draft and a public R2 file for a version nobody could install, and makes the first published candidate `rc.2`. Reversible until people script against rc numbers.
-- **F. Stable stays at `v0.15.1` until `v0.17.0` is promoted** (review Q2, taken headless; alternative: mark `v0.16.0` Latest and hand-write `appcast-stable.xml` before merge). That is a release decision outside this change; target 2 keeps the manual deploy from acting on the gap.
+- **F. Stable stays at `v0.15.1` until `v0.17.0` is promoted** (review Q2, taken headless; alternative: mark `v0.16.0` Latest and hand-write `appcast-stable.xml` before merge). The promotion deploys its own tag. Manual deploy still reads GitHub Latest, so it waits until cutover.
 
 Known and accepted: an installed 0.16.0 on `preview` skips prereleases in `lf install` (its own `newest_release` filters them) until 0.17.0; its Desktop app sees candidates through Sparkle and brings the new `lf` with it.
 
@@ -114,6 +114,18 @@ installation, and Fly deployment.
 
 All pass-5 targets held (`_newest_dev_commit` uses the same filter as `published.rs`; the last 30 `Packages (main)` runs report the commit CI passed). Findings taken into pass 6: the `ref=` steer, the promotion as two runs joined by a title (the biggest mismatch: `gh run watch` ends before the site deploys, and the deploy reads Latest instead of the tag), and the `desktop-app`/`sign` copy (60 lines, differing in four). Notes left as they are: "newest" means newest-started package run (seen 0 times in 30); "Re-run all jobs" on a published candidate cuts the next rc; Apple's reaction to `0.17.0-rc.1` and an eight-digit build number waits for the first candidate. A Task for deleting `lf release` was not found in `lf task list`; filing it is a ship-review step.
 
+### Pass 6 — Named commits, one app build, in-run deploy
+
+Built in `95b01c637`. The live read-only planner chose `03907e4313` by
+default and `dc202b50b7` with `ref=origin/main^`. The tests also covered a
+named commit without a dev build, off-main refs, ref with promotion, the
+shared DMG build, and manual and called website tag selection. All 80 focused
+Python tests passed, along with actionlint, Ruff, the architecture check, and
+the action pin check. The live settings check still found both missing
+environments and `DEPENDABOT_MERGE_TOKEN`. The original hosted candidate and
+promotion remain the checks for notarization, public installation, and Fly.
+[Packages (main) run](https://github.com/loopflowstudio/loopflow/actions/runs/47206221748)
+
 ## Docs written up front
 
 (`release/README.md` failure promise and install wording corrected in the build-review realign.)
@@ -164,7 +176,7 @@ After the first CI release: remove the host-local `loopflow-release-publisher`; 
 
 - Deleting `lf release` / `ops/release.rs` (follow-up). That follow-up also owns the thin front door the release-shape direction keeps: two verbs, candidate and promote, each a dispatch and a wait.
 - A public nightly feed (separate dated builds).
-- Other repositories; `main-packages.yml` / `lf install --dev`; `AppUpdater.swift` (feed URLs unchanged).
+- Other repositories, dev artifact selection in `lf install --dev`, and `AppUpdater.swift`.
 
 ## Done when
 

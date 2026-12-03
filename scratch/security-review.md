@@ -11,14 +11,17 @@ The source checks and credential paths in the proposed workflows:
 
 - The release planner receives dispatch strings through the environment. It
   parses the tag grammar and checks the selected commit against `origin/main`.
-  It has `actions: read` to find the newest successful `Packages (main)` run
-  for a candidate. The signing job and artifact builds consume the planned SHA.
-- A successful promotion can start the website deploy. The deploy takes the
-  current stable tag, checks its commit against `origin/main`, and verifies
-  the exact Linux CLI archive before generating the command reference. The
-  Fly token is passed only to Fly subprocesses within the deploy step.
-- The protected jobs read named environment secrets. Only the publication job
-  has release write permission. Checkout does not persist its tokens.
+  It resolves a candidate's `ref` to a SHA or uses `actions: read` to find the
+  newest successful `Packages (main)` run. The shared app signing job and
+  artifact builds consume the planned SHA.
+- The promotion run deploys its own tag after publication and verification.
+  Manual dispatch resolves GitHub Latest. The deploy checks the tag's commit
+  against `origin/main` and verifies the exact Linux CLI archive before
+  generating the command reference. The Fly token is passed only to Fly
+  subprocesses within the deploy step.
+- The shared app build and website deploy name the environments that supply
+  their secrets. The settings check audits those reads in the receiving jobs.
+  Only the publication job has release write permission.
 - Draft staging verifies all seven GitHub asset digests and uses only the
   GitHub token. A fresh dispatch can replace a stale draft. Publication
   verifies the signature against the packaged commit's public key, makes the

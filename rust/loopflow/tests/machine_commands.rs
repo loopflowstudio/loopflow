@@ -1836,7 +1836,8 @@ while True:
         os._exit(255)
     sys.stdout.buffer.write(line)
     sys.stdout.buffer.flush()
-sys.exit(child.wait())
+# The upstream thread may still be blocked on stdin after the peer exits.
+os._exit(child.wait())
 "#,
             flags = flags.to_str().unwrap(),
             remote = remote.to_str().unwrap(),
@@ -1919,7 +1920,7 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     executable(
         &mini_lf,
         &format!(
-            "#!/bin/sh\nunset DAYTONA_API_KEY\nexport CLAUDE_CODE_OAUTH_TOKEN=fixture-agent-token LF_BIN='{lf}' LF_RENT_LINUX_BIN='{lf}'\nexec '{lf}' \"$@\"\n"
+            "#!/bin/sh\nunset DAYTONA_API_KEY\nexport MODAL_TOKEN_ID=modal-fixture MODAL_TOKEN_SECRET=modal-fixture CLAUDE_CODE_OAUTH_TOKEN=fixture-agent-token LF_BIN='{lf}' LF_RENT_LINUX_BIN='{lf}'\nexec '{lf}' \"$@\"\n"
         ),
     );
     executable(
@@ -1936,8 +1937,12 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
         &mini_bin.join("uv"),
         &format!(
             r#"#!/bin/sh
-[ "$DAYTONA_API_KEY" = provider-fixture ] || exit 90
-for op do :; done
+for arg do provider=$op; op=$arg; done
+case "$provider" in
+  daytona) [ "$DAYTONA_API_KEY" = provider-fixture ] || exit 90 ;;
+  modal) [ "$MODAL_TOKEN_ID" = modal-fixture ] && [ "$MODAL_TOKEN_SECRET" = modal-fixture ] || exit 90 ;;
+  *) exit 90 ;;
+esac
 case "$op" in
   create)
     if [ ! -e '{created}' ]; then
@@ -2563,7 +2568,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
     laptop(&["machine", "hub", "mini"]);
     laptop(&["task", "sync"]);
 
-    let worktree = plan.remote_path.with_file_name("hub-pr");
+    let worktree = fixture.root.path().canonicalize().unwrap().join("hub-pr");
     git(
         &plan.remote_path,
         &[
@@ -2670,7 +2675,12 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
             fixture.root.path().join("bin").display()
         ),
     );
-    let worktree = plan.local_path.with_file_name("laptop-pr");
+    let worktree = fixture
+        .root
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("laptop-pr");
     git(
         &plan.local_path,
         &[
@@ -2721,7 +2731,6 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
         &laptop_pr,
     )
     .unwrap();
-    plan.local.insert_task_pr(&laptop_pr).unwrap();
     laptop_pr.merge_commit = Some("merged".into());
     plan.local.settle_task_pr(&laptop_pr).unwrap();
 

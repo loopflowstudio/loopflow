@@ -16,7 +16,7 @@ Base: LOO-1145 (#2069) has merged into this branch. Ship review kept the tagged 
 - **Repository pairing:** `lf machine hub mini` starts sharing repositories with an origin. When mini has no checkout for a repository ID, the laptop server prepares it over SSH. Mini clones if needed and binds the checkout without replacing an existing identity. A failed clone appears on the hub line. Repositories without a remote still bind by hand until LOO-1199.
 - **Hub-owned rentals:** A rental requested on the laptop is created through mini. Mini owns the route, provider credentials, per-rental costs and deadline recovery. A rental exchanges the repository plan like any other spoke. Mini exchanges the plan and collects Session history while the laptop sleeps, then finishes both before give-back. The laptop reaches the rental's live Session over SSH ProxyJump through mini.
 - **Held connections:** An awake spoke dials its hub. The hub dials each live rental. A rental has no route or address for the hub, and the exchange needs no public listener. A held connection carries a changed nudge. Its recipient runs the same cursor exchange as it does at connect and reconnect. Slow polling catches a missed nudge.
-- **Hub-owned tracker exchange:** The hub reads and writes Linear and Asana under one rate budget. Tracker-bound edits from spokes enter the hub's queue in plan order. The hub sends tracker events back as plan records and reports tracker errors once on its hub line. With a local hub, tracker behavior stays as it is today.
+- **Hub-owned tracker exchange:** The hub reads and writes Linear and Asana under one rate budget. Tracker-bound edits from spokes enter the hub's queue in plan order. The hub sends tracker events back as plan records and reports tracker errors once on its hub line. Local, spoke, rental, and tracker edits use the same ordering rule.
 
 ## Demo and acceptance check
 
@@ -294,28 +294,18 @@ backups and zero changes on the second run. `docs/work.md` places lost lines
 on the hub or self-hub. Live tracker delivery, the live pair's cutover and
 the full suites remain for CI and ship review.
 
-### Open for a person (ship review)
+### Live cutover
 
-- **Q45: your edit vs. a Linear edit to one field** (finding 1). Today it
-  depends where you typed: arrival order at mini for spoke and rental edits; a
-  lost line for edits typed on mini or on a self-hub. The review recommends
-  one rule everywhere (later edit stands, one notice line) as its own Task; it
-  deletes released commands (`lf repo tracker answer`, `lf task sync
-  --keep-theirs/--use-mine`, Desktop Keep / Use mine) and revisits the brief's
-  "a Machine that is its own hub keeps its existing tracker behavior". The
-  fence stays here; this Task only documents the two rules (target 4).
 - **Hand cutover on the real pair**: 533 laptop Tasks still carry an id that
   differs from the issue's; both Machines run 0.16.0, neither has a hub set,
   mini last written 25 November.
 
-### Pass 11: ship-review fixes (answers in scratch/ship-review-answers.md)
+### Pass 11a complete (`d38a4a2ef`). Machine-wide hub status, clear-hub queue, tracker age, memory and config output, and immediate tracker visibility for uploaded Tasks (f2–f5, f7).
 
-- **One rule for same-field edits, everywhere (f1, Q45 a, fix here).** The later edit to reach the ordering Machine stands on every Machine, with one notice line naming the overwritten value; this holds for spokes, rentals, a self-hub and Linear/Asana edits alike. Delete lost lines and their answer path: `lf repo tracker answer`, `lf task sync --keep-theirs/--use-mine`, Desktop's Keep / Use mine (Swift: remove the buttons and their protocol cases), the lost-line storage and docs. The brief's "a Machine that uses itself as hub keeps its existing tracker behavior" changes to this rule.
-- **Bare `lf machine hub` (f2):** sum `plan_carriers` from SQLite: `Hub mini, failing since …, 7 unsent in 2 repositories.`; healthy reads `Hub mini.`
-- **`lf machine hub --clear` (f3):** name what stays queued for the tracker on the old hub ("7 tracker edits stay queued on mini; they reach Linear when mini signs in") from the saved reading.
-- **Tracker hub line age (f4):** print the age only when the hub is failing, the refresh failed, or the reading is several polls old.
-- **Output bugs (f5):** `lf memory list` shows Wave-only notes; `lf memory show … | head` exits quietly on a closed pipe; `lf config set --shared` stops printing `DomainAction`.
-- **New Task visible at once (f7):** a Task sent to the hub but not yet in the saved tracker reading still shows on the laptop (refresh the reading right after an exchange that sent records, or list it as sent and awaiting the hub).
+### Pass 11b: one rule for same-field edits (f1, Q45 a).
+
+- The later edit to reach the ordering Machine stands everywhere, with one notice line naming the overwritten value. The same rule applies to spokes, rentals, a self-hub, Linear and Asana. Start with the split at `tracker_actions::reconcile_in`, `planning/rules.rs`, and `planning_order.rs`. Check both arrival orders.
+- Delete lost lines and their answer path: `lf repo tracker answer`, `lf task sync --keep-theirs/--use-mine`, Desktop's Keep / Use mine and their protocol cases, the lost-line storage reads and docs. Use the staged removal rules for existing storage. Keep exact Task sync by shared Task ID.
 - Before delivery: `lf security-review` on the branch (credentials on the hub, Doppler lookup, rental routes and host keys, ProxyJump, tracker commands on the hub postdate `scratch/security-review.md`).
 
 ## Deferred findings
@@ -339,12 +329,9 @@ the full suites remain for CI and ship review.
   the case above; note, no fix.
 - **`flow` has no committed `id:` in this repository**: committing one makes
   it agree on the next pull regardless; outside this Task.
-- **A page below the hub's saved sequence is answered "all taken"** (review note M, `plan_carriers.rs:649-655`): a spoke whose store went backwards (restored `~/.lf` backup, a home copied to a second running laptop) has those fields cleared from `plan_unsent` without a line anywhere. Would take: answering with a refusal so it shows on the hub line. Speculative for one laptop and one mini.
 - **`sender_machine` is self-reported** (note N): right over your own SSH login; LOO-1188's hosted hub must take it from the signed-in connection.
 - **Hub tables key a repository two ways**: `plan_carriers`, `plan_unsent`, `plan_changes` by checkout path; `plan_outgoing`, `plan_received` by repository id. The older three move with LOO-1199's storage collapse (note F).
-- **Mini's private server exited once without a log line during QA**; cause not found. Worth its own look before relying on an always-on hub.
 - **`plan.sync` with a null directory means "reread the hub setting"** (note H). Dropping it deletes `plan_hub::wake`, the reload flag and a nullable field, at up to 15 s before the first exchange after `lf machine hub`. Local socket only.
-- **Hub standing is per repository** (note I): a hub outage shows once per repository under `lf repo tracker`. A Machine-wide answer from `lf machine hub` belongs with LOO-1206.
 - **Launching on the hub needs the laptop's server** (note K, `lf/commands/ssh.rs:517`); it fails with the server-not-running message. Says how to fix it.
 - **Unsent count before the first read is the whole plan** (post-Pass-2 note A): `lf repo tracker` can read thousands unsent for one exchange, then send nothing. Cosmetic; lasts one exchange.
 - **`scope_defaults.rs:52-61` walks Wave parents itself** (note C): folds into `WorkAncestry` with LOO-1199's one parent relation. `DefaultScope` stays, being narrower in a true way.
@@ -365,16 +352,6 @@ the full suites remain for CI and ship review.
   that minute.
 - **Unnaming then renaming a hub** reopens the first-read window: unsent fields are recorded only while a hub has been read (`plan_carriers.rs:176-181`).
 
-- **Bare `lf machine hub` prints only the name** (review finding 2): with
-  mini down it still says `Hub mini.`. It could sum `plan_carriers` from
-  SQLite ("Hub mini, failing since …, 7 unsent in 2 repositories"). Earlier
-  deferred to LOO-1206 as Desktop; the review calls the CLI line this work's
-  front door. Would take one read over `plan_carriers` and a CLI test; for
-  ship review to take here or file.
-- **The tracker hub line always carries its age** (finding 4,
-  `lf/commands/tracker.rs:373-386`): "Tracker queue read less than a minute
-  ago." on every healthy reading. Would take: print the age only when the hub
-  is failing, the refresh failed or the reading is several polls old.
 - **Which tracker a repository uses lives in mini's working tree** (note A):
   the mismatch notice asks for a `git pull` on mini. Moves to a plan field with
   LOO-1199's protocol bump.
@@ -403,4 +380,4 @@ On a laptop and a second Machine named as hub, a Wave, a Task, and a memory note
 
 Every Machine resolves a hub, including a fresh Machine. With mini as hub, mini creates a rental requested from the laptop and holds its provider credentials, cost cap and deadline guardian. An agent on the rental files a Task in its Wave, which appears on the laptop within seconds. A Task filed on the rental outside its Wave appears on the laptop. The laptop can resume the rental's Task Session through SSH ProxyJump. Mini keeps taking rental edits and collecting Session history while the laptop sleeps, and waits for the rental's unsent plan records and final history copy before give-back. Killing a held connection loses no writes.
 
-With mini as hub and Linear connected, a Task edit on the laptop reaches Linear only from mini. An edit in Linear reaches the laptop through mini. Stopping mini queues the laptop's tracker edits until it returns. Asana uses the same hub-owned path, tracker errors appear on the hub line, and a Machine that uses itself as hub keeps its existing tracker behavior.
+With mini as hub and Linear connected, a Task edit on the laptop reaches Linear only from mini. An edit in Linear reaches the laptop through mini. Stopping mini queues the laptop's tracker edits until it returns. Asana uses the same hub-owned path and tracker errors appear on the hub line. Both hub placements use the same rule for competing edits with the tracker.

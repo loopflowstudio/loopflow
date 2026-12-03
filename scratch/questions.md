@@ -78,7 +78,7 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
     A Task sync captures its shared ID before exchange can change its identifier.
 
 45. **Your edit vs. a Linear edit to one field** (concept review `644b956e68`
-    question 1). Open for a person. a (recommended, own Task): the later edit
+    question 1). Ship review chose a in LOO-1187: the later edit
     stands on every Machine, one notice line, and the answer commands, flags
     and Desktop buttons go, also for people who never name a hub. b: keep both
     rules and document that a hub-sent edit is never a lost line (done in this
@@ -97,3 +97,17 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 47. Acknowledgments identify the frozen upload by repository, hub and sender
     sequence. The spoke and rental can both recover its fields from the saved
     page. The receipt and stored page formats stay at version 1.
+
+48. Show the saved tracker age after a minute (four normal polls), or
+    immediately on a failed exchange or queue refresh. Clearing the hub
+    reports counts by tracker from the last saved queue.
+49. A bare memory list with no ambient Work lists the repository's notes
+    across all owners. The reading has no selected Work. Scoped lists and
+    launch context keep reading the selected Work and its ancestors.
+
+Pass 11a's held-reply test found that the hub had saved a creation intent
+without putting it in the tracker queue. The upload now uses the same queue
+writer as the poll for the new Task ID. At 10,000 Tasks, the eligibility read
+used the Task's primary key and took about 9 µs in SQLite. The Machine-wide
+delivery read used the outbox and plan indexes and took about 4 ms for 10,000
+pending records across two repositories.

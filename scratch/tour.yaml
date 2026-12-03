@@ -1,4 +1,4 @@
-at: d52756726a0a5efe0f7cb1f2900a8d4fbe2e379c
+at: d38a4a2ef0f1129ba587b2e76d188a07fdc2d6da
 first:
   - path: docs/work.md
     why: Shows plan sharing and tracker behavior during outages.
@@ -23,19 +23,25 @@ first:
   - path: rust/loopflow-storage/src/migrations/work_plan_carrier.sql
     why: Stores pending fields, frozen pages and replay receipts.
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Imports hub pages and acknowledges each frozen upload.
+    why: Imports hub pages and reads Machine-wide delivery.
   - path: rust/loopflow-storage/src/sqlite/planning_write.rs
-    why: Queues tracker actions for accepted changes.
+    why: Queues tracker actions and creations for accepted changes.
+  - path: rust/loopflow-storage/src/sqlite/tracker_actions.rs
+    why: Shares creation logic between uploads and tracker polls.
   - path: rust/loopflow-storage/src/sqlite/wave_definitions.rs
     why: Adopts a shared Wave and moves its Work.
   - path: rust/loopflow-execution/src/ops/plan_hub.rs
     why: Selects the hub and enrolls repositories.
   - path: rust/loopflow/src/server/plan_sync.rs
     why: Runs spoke and rental exchanges across held connections.
+  - path: rust/loopflow/src/lf/commands/machine.rs
+    why: Reports the current hub and its saved queue.
   - path: rust/loopflow-execution/src/ops/tracker.rs
     why: Resolves the tracker and its owning Machine.
   - path: rust/loopflow/src/lf/commands/tracker.rs
     why: Shows delivery progress and routes tracker commands.
+  - path: rust/loopflow/src/lf/commands/memory.rs
+    why: Reads scoped and repository-wide memory.
   - path: rust/loopflow/src/server/README.md
     why: Describes how requests reach the Task owner.
   - path: rust/loopflow/src/lf/commands/work_route.rs

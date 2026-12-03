@@ -1,0 +1,58 @@
+<h1>LOO-1227 QA: Swift drops the operations no app sends</h1>
+
+<p>The change removes Swift cases, helpers and answer types; it changes no Rust and no view. People would notice it only if a kept operation stopped reaching the server or an answer stopped decoding. QA drove the library's production request path against a branch server on a private Machine, and re-ran the acceptance suites on the compressed head (<code>53bebfb2fc</code>, after the last recorded pass).</p>
+
+<h2>1. Kept operations over the real socket</h2>
+
+<p>A probe package depending on <code>swift/</code> by path opened <code>ServerLink</code> to a branch <code>lf server run</code> on a fresh <code>LF_HOME</code> and Git repository, then called the same <code>RegistryQuery.served</code> methods Desktop and iOS call. Transcript:</p>
+
+<pre>welcome revision ServerWelcome(clientID: "a137ac61-b569-462b-a22a-0350cef7f23c", revision: 11, serverRevision: 11, minRevision: 10, instance: "1572b033-602e-4d67-8f7a-aa85a17ca358", build: "0.16.0+53bebfb2f", executableSHA256: "98
+ok   wave.create (addWave): WaveAdded(id: "53862393-2175-48aa-8d34-0341f9efd287", name: "qa-wave", created: true, mainCheckout: "/private/tmp/lf-qa-1227/repo", files: Loopflow.WaveRemoval.AuthoredFiles.committed(commit: "46e0b87
+ok   wave.list (allWaves): qa-wave
+ok   task.create (createTask): TaskCreated(receipt: Loopflow.TaskCreateReceipt(task: Loopflow.TaskCreateReceipt.CreatedTask(id: "task_c6a13b7d603a472bb61b2a36d6eb3027", identifier: "c6a13b", 
+ok   task.detail: TaskDetail(task: Loopflow.TaskPlanningSnapshot(trackerState: Loopflow.TrackerState(state: Loopflow.TrackerState.State.available, syncedAt: nil), sync: Loopflow.
+ok   task.history: 0 entries
+ok   session.list (sessionPage): SessionPage(entries: [], next: nil)
+FAIL task.pause: ServerError(code: Optional(Loopflow.ServerErrorCode.conflict), message: "Task has not started; nothing to pause", data: Loopflow.JSONValue.null, revisions: nil)
+FAIL task.unpause run:false: ServerError(code: Optional(Loopflow.ServerErrorCode.conflict), message: "Task is not paused", data: Loopflow.JSONValue.null, revisions: nil)
+argv unpause run:true  = ["task", "unpause", "task_c6a13b7d603a472bb61b2a36d6eb3027", "--json", "--run"]
+argv unpause run:false = ["task", "unpause", "task_c6a13b7d603a472bb61b2a36d6eb3027", "--json"]
+ok   skill.list: ReadOutput(json: Loopflow.RawJSON(bytes: 19949 bytes), unreadable: Optional("This Loopflow (qa) can\'t read what the server (0.16.0+53bebfb2f) sent."))
+ok   removed op plan.board stays server-only: 718 bytes via task.detail
+IDENT task_c6a13b7d603a472bb61b2a36d6eb3027</pre>
+
+<p>What it shows:</p>
+<ul>
+  <li><code>wave.create</code>, kept because Desktop's Waves view calls it, registered the Wave and committed its files (<code data-no-check>46e0b87 lf wave add: qa-wave</code> in the repository).</li>
+  <li><code>task.create</code>, <code>task.detail</code>, <code>task.history</code>, <code>session.list</code> and <code>skill.list</code> answered and decoded.</li>
+  <li><code>task.pause</code> and <code>task.unpause</code> got the server's <code>conflict</code> answers for an unstarted Task. The server decoded both; an unknown operation answers "this server has no operation".</li>
+  <li><code>taskUnpause</code>'s argv, where the branch inlined the removed <code>flags</code> helper, still adds <code>--run</code> only when asked, and <code>lf task unpause &lt;id&gt; --json --run</code> parses (it answers "Task is not paused").</li>
+</ul>
+
+<h2>2. Acceptance suites on the compressed head</h2>
+
+<p><code>scripts/test_desktop.sh --filter "ServerProtocolTests|DTOFixtureTests|RegistryQueryTests"</code>, headless, with <code>LOOPFLOW_MIGRATION_ORDER</code> pointing at <code>target/loo-1227-migration-order.txt</code>:</p>
+<pre>Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-03 13:07:52.513.
+Test Suite 'Selected tests' passed at 2026-12-03 13:07:52.513.
+◇ Test run started.
+✔ Suite "DTO Fixtures" passed after 0.049 seconds.
+✔ Suite "RegistryQuery" passed after 0.004 seconds.
+✔ Suite ServerProtocolTests passed after 0.038 seconds.
+✔ Test run with 87 tests in 3 suites passed after 0.094 seconds.</pre>
+<p>87 tests, down from the 89 the plan recorded at <code>c61328524d</code>: the compress commit deleted the diagnostics and session-boundary decode tests, and the fixture sweep still decodes those envelopes.</p>
+
+<h2>What works now</h2>
+<ul>
+  <li>Every kept operation tried reaches the branch server and its answer decodes.</li>
+  <li><code>LoopflowMac</code>, <code>LoopflowMobile</code> and the tests compile: the suites build the app first.</li>
+</ul>
+
+<h2>What wasn't reached</h2>
+<ul>
+  <li><strong>Mounted Desktop window.</strong> The keyboard was in use throughout (<code>HIDIdleTime</code> under 0.3 s), and a mounted Dev run takes focus. The change touches no view, and removing an enum case that a view still used would fail the build, so the probe covers the risk. The Desktop wave-creation and tour buttons were not clicked.</li>
+  <li><strong>iOS Simulator.</strong> CI runs the iOS suite. No iOS file changed; <code>LoopflowMobile</code> compiled.</li>
+  <li><strong><code>skill.run</code></strong> (kept for Desktop's tour) was not sent: it launches an agent, and this Machine has no stand-in for one. It encodes through <code>everyEncodedOperationIsTheDescribedOperation</code>.</li>
+</ul>
+
+<h2>Still wrong</h2>
+<p>Nothing found in this change. The probe needed its own socket carrier because Desktop's <code>UnixSocketCarrier</code> lives in the app target; the steps are in <code>.lf/qa/desktop.md</code>.</p>

@@ -220,9 +220,12 @@ moves, reveal local documents and folders in Finder. Desktop refuses
 to open apps, scripts, Terminal profiles, and executables. It also refuses malformed links
 and targets containing control characters or bidirectional text controls.
 
-New held terminals set `TERM_PROGRAM=ghostty` and clear
-`TERM_PROGRAM_VERSION` so programs can detect hyperlink support from
-Desktop, Graph workers, or another terminal.
+New held terminals drop the launching shell's terminal-host variables (Rex,
+cmux, Herdr, tmux, `LF_DESKTOP`, and `TERM_PROGRAM_VERSION`) and set
+`TERM_PROGRAM=ghostty` so programs detect hyperlink support without claiming
+the pane that started them. Each attaching viewer records its own host
+placement so `lf open --focus` and agent `lf open --tab` follow the current
+view.
 
 ### Changes show at once
 

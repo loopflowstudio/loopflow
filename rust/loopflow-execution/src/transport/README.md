@@ -139,8 +139,10 @@ any older holder, and no field has a default:
 When starting a held terminal, the server fills missing or empty `TERM` with
 `xterm-256color` and `COLORTERM` with `truecolor`. Programs launched from
 Desktop can detect color, and a terminal caller keeps its color settings.
-Every held terminal sets `TERM_PROGRAM=ghostty` and clears
-`TERM_PROGRAM_VERSION` so programs can detect hyperlink support.
+Every held terminal strips the launching shell's `HOST_CONTEXT` variables
+(Rex, cmux, Herdr, tmux, `LF_DESKTOP`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`)
+and sets `TERM_PROGRAM=ghostty` so programs detect hyperlink support without
+inheriting the caller's pane.
 
 Anything else answers `error {message}` and the connection keeps taking
 requests. A `TerminalId` names one PTY and is never reused: a `read` of a
@@ -244,6 +246,16 @@ started on bridge failure. Clients that speak only the server protocol, such
 as the phone, use the same ticket ([server protocol](../../../loopflow/src/server/README.md)).
 The [server boundary](../../../../docs/dev/server.md) separates client access
 from Machine routing.
+
+The attaching viewer owns placement (`attached_terminal_id`). Both initial
+delegation (`delegate`) and every reattach (`attach`) record the viewer's
+`current_terminal_id().or_else(host_placement)` on the Session's attachment for
+Rex, cmux, Herdr, tmux, and Desktop. The write is best-effort (failures log at
+`debug` and never fail the view) and skipped for remote SSH viewers. The held
+child never writes placement while running inside a held terminal
+(`transport::current().is_some()`); only a direct launch outside a held
+terminal records its own pane. When the last viewer detaches, the last recorded
+placement stays until another viewer attaches.
 
 A view counts PTY bytes, not bytes sent to it. Its `out` frames are exactly
 the PTY's output; a `position` frame follows a snapshot and any stretch it

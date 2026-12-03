@@ -70,6 +70,43 @@ and the `NO_COLOR`, `PAGER` and locale values Codex also sets. lf's hooks
 still read `CLAUDE_CODE_MESSAGING_SOCKET`: they run inside the new provider,
 which sets its own.
 
+## Terminal-host context
+
+Background work and held terminals have no owning terminal pane. Detached
+launches (`os_process::detached::spawn`), `lf server run`, `lf holder run`,
+headless agent launches across every member of `HarnessKind::ALL` (including
+Codex `app-server`), the OS link receiver, and held terminals strip the
+launching shell's terminal-host context (`HOST_CONTEXT` in
+`rust/loopflow-execution/src/terminal_host.rs`). Held terminals then set
+`TERM_PROGRAM=ghostty`. Direct interactive chats (`lf`, `lf -i`, Codex's direct
+TUI client) run inside the caller's pane and keep these variables.
+
+```bash
+# From a Rex, cmux, Herdr, or tmux pane:
+lf -b : 'printf "rex=%s tmux=%s term=%s\n" "${REX_BLOCK:-}" "${TMUX_PANE:-}" "${TERM_PROGRAM:-}"'
+# rex= tmux= term=
+```
+
+| Host | Removed |
+|---|---|
+| Rex | `REX_BIN_DIR`, `REX_SERVER`, `REX_SESSION`, `REX_BLOCK`, `REX_CLIENT` |
+| cmux | `CMUX_WORKSPACE_ID`, `CMUX_SOCKET_PATH`, `CMUX_SURFACE_ID` |
+| Herdr | `HERDR_ENV`, `HERDR_SOCKET_PATH`, `HERDR_WORKSPACE_ID`, `HERDR_PANE_ID` |
+| tmux | `TMUX`, `TMUX_PANE` |
+| Loopflow Desktop | `LF_DESKTOP` |
+| Terminal identity | `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` |
+
+Removal matches exact variable names, not prefixes, so user-set values such as
+`TMUX_TMPDIR` pass through to headless agents that run their own tools.
+Desktop's pane launcher (`swift/LoopflowMac/Services/ProcessEnvironment.swift`)
+keeps its wider prefix scrub (including `REX_`) because Desktop panes start as
+fresh terminals.
+
+Because held children see no host variables from the launching shell, the
+attaching viewer records its host placement (`attached_terminal_id`) on launch
+and reattach; the held child writes placement only on direct launches outside a
+held terminal.
+
 ## Native authentication and forwarded credentials
 
 Native clients own login selection. Explicit `forward.env` and `forward.files`

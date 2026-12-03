@@ -75,9 +75,17 @@ Add `"REX_"` to `launcherTerminalPrefixes` in `swift/LoopflowMac/Services/Proces
 - Server/holder wire shapes (`ServerOperation::SessionStart`, `terminal_holder::wire::Launch`) and Swift `ServerProtocol.swift` unchanged.
 - No security review needed: only local terminal routing variables change.
 
+### Docs
+
+Updated in place for review before implementation:
+- `docs/sessions.md`
+- `docs/surfaces.md`
+- `docs/dev/environment.md`
+- `rust/loopflow-execution/src/transport/README.md`
+
 ## Passes
 
-1. **Build it end to end** (next). `HOST_CONTEXT` + `remove_host_context`; the five strip sites; the single placement writer with the `human_session.rs` block deleted and the child's write gated; Swift `REX_`; `transport/README.md` updated for who records placement. Tests:
+1. **Build it end to end** (next). `HOST_CONTEXT` + `remove_host_context`; the five strip sites; the single placement writer with the `human_session.rs` block deleted and the child's write gated; Swift `REX_`; verify the docs above match what lands. Tests:
    - `terminal_host`: list contents; `remove_host_context` clears each name.
    - `os_process::detached`: a child spawned from an environment carrying every `HOST_CONTEXT` name prints none of them.
    - `installation::server` detached builder: strips host context while setting `LF_HOME`/`LF_BIN`.

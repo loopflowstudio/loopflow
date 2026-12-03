@@ -69,6 +69,24 @@ Antigravity conversation always starts an independent Session (never a nested
 child), inheriting your `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and API keys without
 leaking the parent conversation's session markers.
 
+Detached runs (`lf task auto on`, detached `lf task run`), headless batches and
+workers (`lf -b`), and held work sessions also drop the launching shell's
+terminal-host variables (Rex, cmux, Herdr, tmux, Desktop, and
+`TERM_PROGRAM`/`TERM_PROGRAM_VERSION`), so background or held agents never act
+on the pane that started them. Direct interactive chats (`lf`, `lf -i`) run in
+your pane and keep them:
+
+```bash
+# Inside a Rex or tmux pane:
+lf -b : 'printf "rex=%s tmux=%s\n" "${REX_BLOCK:-}" "${TMUX_PANE:-}"'
+# rex= tmux=
+```
+
+Held work sessions set `TERM_PROGRAM=ghostty` inside their own PTY and track
+location on the attaching viewer instead: opening the conversation from Rex,
+cmux, Herdr, tmux, or Desktop records that viewer's pane so `lf open --focus`
+and agent `lf open --tab` follow the view you are using.
+
 ## Survive updates without interrupting work
 
 ```bash

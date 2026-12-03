@@ -76,3 +76,18 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
     command and share one polling result per repository across subscriptions.
     Use the spoke's retained Task and Project names and its unsent count.
     A Task sync captures its shared ID before exchange can change its identifier.
+
+45. **Your edit vs. a Linear edit to one field** (concept review `644b956e68`
+    question 1). Open for a person. a (recommended, own Task): the later edit
+    stands on every Machine, one notice line, and the answer commands, flags
+    and Desktop buttons go, also for people who never name a hub. b: keep both
+    rules and document that a hub-sent edit is never a lost line (done in this
+    Task as the interim). c: lost lines everywhere, answered on the hub and
+    written back as a plan record. a removes released commands and revisits
+    the brief's self-hub tracker line.
+46. **Where `lf repo tracker` reads the hub's queue** (question 2). Taken
+    headless (a): the server's plan worker saves mini's tracker reading after
+    each exchange; the command reads SQLite and shows the answer's age.
+    Alternative b: ask mini on every run (as built under Q44), current but
+    waits up to 10 s when mini is unreachable. Reversible; supersedes Q44's
+    read path.

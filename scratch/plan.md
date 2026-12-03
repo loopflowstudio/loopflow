@@ -275,26 +275,57 @@ and averaged about 2 µs with 10,000 rows in each table.
 
 ## Review targets
 
-Met at `7eed5a6ed7` (concept review, as read): a Wave at the same path is the
-same Wave (the QA script and refusal fixture now use that rule). The next review checks:
+Met at `644b956e68` (concept review, as read, no tests run): one Linear issue
+is one Task on every Machine; the plan carries what a tracker is told; the hub
+carries the whole plan (`CarrierScope` and the tracker-owned refusal gone);
+tracker commands act on the hub. `docs/dev/data.md:34` no longer says a tracker
+owns records (fixed in realign).
 
-1. **One Linear issue is one Task on every Machine.** The overlap test ends
-   with one row per issue on both Machines and nothing refused. Live routing
-   sends the same ID. The two stopped stores use the hand step before cutover.
-2. **The plan carries what a tracker is told.** No spoke holds a tracker queue
-   when a remote hub is selected (`ops/task.rs:3513` gone); a PR opened or
-   merged on a rental shows on the laptop's `lf task list` with or without a
-   tracker and reaches Linear once, from mini; settled PRs learned at cutover
-   send nothing to Linear (Q38 a).
-3. **The hub carries the whole plan.** `CarrierScope` (25 lines), the
-   tracker-owned refusal (`plan_carriers.rs:792`) and the rental Linear connect
-   step are gone; repositories paired under the old scope restart from a first
-   read; the hub clone's config decides the tracker.
-4. **Tracker commands act on the hub.** `lf repo tracker`, its `answer` and
-   `lf task sync <id>` on the laptop read and act on mini's queue; the hub line
-   says first when mini lacks a tracker sign-in.
+### Pass 10e: tracker readings without waiting on the hub
 
-`scratch/security-review.md` names the self-reported `sender_machine` that ship review added (note N).
+The review found one contradiction of "zero hub wait" and two small gaps.
+The next review checks:
+
+1. **`lf repo tracker` never waits on the hub** (finding 2; Q46 a, taken
+   headless, **surface at ship-review**). The server's plan worker asks mini
+   for its tracker reading after each exchange and saves it beside the
+   carrier's error. `lf repo tracker` and Desktop's subscription read SQLite
+   and print how old mini's answer is; with mini stopped it prints at once.
+   `read_hub_tracker`, `Fact::MachineRead` and `require_direct_hub` leave the
+   read path; `answer` and `lf task sync <id>` keep their SSH road. Q44's
+   per-repository polling goes with it. *Passed over:* asking mini on every
+   read (current, but up to a 10 s pause per repository, repeated every 15 s
+   by Desktop).
+2. **A tracker the hub's clone does not know is named** (finding 3). When
+   this checkout's `.lf/config.yaml` names a tracker and the hub's reading
+   names none or another, the hub line says so and gives the pull to run on
+   mini, instead of dropping the `Tracker:` line. The tracker as a plan field
+   belongs with LOO-1199.
+3. **The Task id cutover survives landing** (finding 4). The hand step sits in
+   `release/unreleased/DECISIONS.md` beside the Git-ref steps, and
+   `rekey_linear_tasks.py` lives where `lf land` won't delete it (`scripts/`
+   until both stores are done, or the PR body).
+4. **Docs say a hub-sent edit is never a lost line** (finding 1, option b
+   wording, keeps the brief's fence). `docs/work.md` lost-line text (around
+   lines 456 and 590) says lost lines arise on the hub or a self-hub only.
+
+Teaches: whether a saved hub reading is fresh enough to trust in Desktop
+without a second road; checked in the two-Machine CLI fixture with mini
+stopped.
+
+### Open for a person (ship review)
+
+- **Q45: your edit vs. a Linear edit to one field** (finding 1). Today it
+  depends where you typed: arrival order at mini for spoke and rental edits; a
+  lost line for edits typed on mini or on a self-hub. The review recommends
+  one rule everywhere (later edit stands, one notice line) as its own Task; it
+  deletes released commands (`lf repo tracker answer`, `lf task sync
+  --keep-theirs/--use-mine`, Desktop Keep / Use mine) and revisits the brief's
+  "a Machine that is its own hub keeps its existing tracker behavior". The
+  fence stays here; this Task only documents the two rules (target 4).
+- **Hand cutover on the real pair**: 533 laptop Tasks still carry an id that
+  differs from the issue's; both Machines run 0.16.0, neither has a hub set,
+  mini last written 25 November.
 
 ## Deferred findings
 
@@ -342,6 +373,18 @@ same Wave (the QA script and refusal fixture now use that rule). The next review
   the hub's copy at the first read (review note D). Needs Linear unreachable at
   that minute.
 - **Unnaming then renaming a hub** reopens the first-read window: unsent fields are recorded only while a hub has been read (`plan_carriers.rs:176-181`).
+
+- **"My hub" is two records** (review note A): `plan_hub::carries_tracker`
+  reads the config key and the `plan_carriers` row because a rental has no
+  config. Writing the hub into a rental's config at placement would leave one
+  source; speculative gain.
+- **Naming a hub retires open lost lines with queued edits** (note B,
+  `tracker_actions.rs:365-377`). Needs a lost line open at cutover; vanishes
+  under Q45 a.
+- **An Asana item keeps the id of a locally made Task** (note C,
+  `linear_events.rs:662-665`). Safe while only the hub reads Asana; no Asana
+  rows in either store.
+- **`hub.is_local()` on 25 non-test lines** (note D); target 1 removes three.
 
 ## Done when
 

@@ -31,7 +31,7 @@ Retired history stores and intermediate branch schemas have no runtime readers.
 | Fact | Owner |
 | --- | --- |
 | Authored goal and memory files, Skills, Graphs and code | Repository files and Git |
-| Saved planning | Each Machine stores Work, comments and memory notes in SQLite. The hub orders shared edits. A connected tracker owns Projects, Tasks and comments. |
+| Saved planning | Each Machine stores Work, comments and memory notes in SQLite. The hub orders shared edits and is the one Machine that reads and writes a connected tracker. |
 | Commits, PR heads, checks and merge | Git and GitHub |
 | Actual lf command process, causal parent and observed command outcome | `processes` while it runs or a current record names it; history and turns name it for 30 days after it finished |
 | The provider's OS process, its served Session, original parent and current attachment | AgentProcess rows in `processes` |

@@ -1,11 +1,11 @@
-at: 1ad3ed9c04745a1921b363c4691de9c36b1851ea
+at: a8f132222a39b1c3a2fb518e4f98f3767b279c38
 first:
   - path: docs/config.md
-    why: Skill precedence and what sync writes and prunes
+    why: Skill precedence, export destinations, prune and skip behavior
   - path: rust/loopflow-execution/src/skills/catalog.rs
     why: Loopflow precedence and provider cache exclusions
   - path: rust/loopflow-execution/src/skills/mod.rs
-    why: Export selection and tests for stale generated copies
+    why: Graph menu precedence, destination conflicts, and pruning
   - path: rust/loopflow/tests/global_commands.rs
     why: Disposable home acceptance through sync and list
 hide:

@@ -1925,7 +1925,7 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     executable(
         &mini_bin.join("doppler"),
         &format!(
-            "#!/bin/sh\n[ \"$PWD\" = '{home}' ] && [ -f '{available}' ] && \
+            "#!/bin/sh\n[ . -ef '{home}' ] && [ -f '{available}' ] && \
              [ \"$*\" = 'secrets get DAYTONA_API_KEY --plain' ] || exit 1\nprintf '%s\\n' provider-fixture\n",
             home = mini_home.display(),
             available = provider_available.display(),
@@ -2670,14 +2670,26 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
             fixture.root.path().join("bin").display()
         ),
     );
+    let worktree = plan.local_path.with_file_name("laptop-pr");
+    git(
+        &plan.local_path,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "laptop-pr",
+            worktree.to_str().unwrap(),
+            "main",
+        ],
+    );
     let now = time::OffsetDateTime::now_utc();
     let mut laptop_pr = TaskPr {
         id: TaskPrId::new(),
         task_id: task.clone(),
         sequence: 1,
-        slug: "hub-pr".into(),
-        branch: "hub-pr".into(),
-        base_commit: git(&plan.local_path, &["rev-parse", "HEAD"]),
+        slug: "laptop-pr".into(),
+        branch: "laptop-pr".into(),
+        base_commit: git(&worktree, &["rev-parse", "HEAD"]),
         parent_pr_id: None,
         publication: None,
         merge_commit: None,
@@ -2701,6 +2713,14 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
         merge: None,
     };
     laptop_pr.publication = Some(publication(41));
+    loopflow_execution::store::ownership::place_task(
+        &plan.local,
+        &task,
+        &worktree,
+        "laptop-pr",
+        &laptop_pr,
+    )
+    .unwrap();
     plan.local.insert_task_pr(&laptop_pr).unwrap();
     laptop_pr.merge_commit = Some("merged".into());
     plan.local.settle_task_pr(&laptop_pr).unwrap();
@@ -2708,8 +2728,6 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
     let mut draft = TaskPr {
         id: TaskPrId::new(),
         sequence: 2,
-        slug: "next".into(),
-        branch: "next".into(),
         publication: None,
         merge_commit: None,
         ..laptop_pr.clone()

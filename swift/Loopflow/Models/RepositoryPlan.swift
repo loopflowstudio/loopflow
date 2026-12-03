@@ -3,37 +3,24 @@ import Foundation
 /// How a repository's work travels, as `lf repo tracker --json` answers it.
 public struct RepositoryPlan: Decodable, Sendable, Equatable {
     public let tracker: TrackerKind?
-    public let plan: PlanCarriers?
+    public let hub: HubCarrier?
 
-    enum CodingKeys: String, CodingKey { case tracker, plan }
+    enum CodingKeys: String, CodingKey { case tracker, hub }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         tracker = try values.decode(TrackerKind?.self, forKey: .tracker)
-        plan = try values.decode(PlanCarriers?.self, forKey: .plan)
+        hub = try values.decode(HubCarrier?.self, forKey: .hub)
     }
 
     /// The line `lf repo tracker` starts with: `Tracker: linear.`,
     /// `Hub mini.` or `Plan: this Machine.`
     public var line: String {
         if let tracker { return "Tracker: \(tracker.rawValue)." }
-        return plan?.line ?? "Plan: this Machine."
-    }
-}
-
-/// How Loopflow's records reach other Machines.
-public struct PlanCarriers: Decodable, Sendable, Equatable {
-    /// The Machine `lf machine hub` names; nil without one.
-    public let hub: HubCarrier?
-
-    enum CodingKeys: String, CodingKey { case hub }
-
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        hub = try values.decode(HubCarrier?.self, forKey: .hub)
+        return hubLine
     }
 
-    public var line: String {
+    public var hubLine: String {
         hub?.line ?? "Plan: this Machine."
     }
 }

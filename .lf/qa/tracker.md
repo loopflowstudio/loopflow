@@ -41,7 +41,7 @@ origin, an SSH stand-in, a hub outage and a lost apply reply.
   `lf task list` so the assertion also exercises repository selection.
 * Disconnect the hub route and save locally. After an exchange attempt,
   `lf repo tracker --json` shows the error, failing time and unsent count
-  under `plan.hub`. Restore the route and watch the count drain.
+  under `hub`. Restore the route and watch the count drain.
 * Create a Wave named `design` on both Machines while disconnected. After
   reconnecting, `lf task sync` reports the name collision. Other records
   still arrive. Rename one Wave, sync again, and check both lists.

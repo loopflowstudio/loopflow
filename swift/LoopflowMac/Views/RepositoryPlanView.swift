@@ -11,8 +11,8 @@ struct RepositoryPlanView: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             if let plan = reading.value {
                 Text(plan.line)
-                if plan.tracker != nil, let carriers = plan.plan { Text(carriers.line) }
-                if let hub = plan.plan?.hub {
+                if plan.tracker != nil { Text(plan.hubLine) }
+                if let hub = plan.hub {
                     deliveryDetails(hub)
                 }
             } else if reading.isLoading {

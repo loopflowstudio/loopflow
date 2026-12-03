@@ -111,19 +111,12 @@ pub(crate) fn subscribe_status(
 pub(crate) struct TrackerStatus {
     /// `linear` or `asana`; `null` when the plan is in Loopflow's store.
     tracker: Option<String>,
-    /// How Loopflow's records travel; `null` when there is no store.
-    plan: Option<PlanCarriers>,
+    /// The repository's hub delivery status, or `null` without a hub reading.
+    hub: Option<HubCarrier>,
     /// What the tracker has yet to confirm (open: `queued`, `sent`), in send
     /// order, and each value it kept over a local one (lost: `conflicted`)
     /// until it is answered.
     actions: Vec<TrackerActionStatus>,
-}
-
-/// How Loopflow's records reach other Machines.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct PlanCarriers {
-    /// The Machine `lf machine hub` names; `null` without one.
-    hub: Option<HubCarrier>,
 }
 
 /// The hub's line: `Hub mini, failing since Nov 18 14:02, 2 unsent.`
@@ -186,13 +179,13 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     let Some(store) = store else {
         return Ok(TrackerStatus {
             tracker: tracker.map(|tracker| tracker.as_str().to_owned()),
-            plan: None,
+            hub: None,
             actions: Vec::new(),
         });
     };
     Ok(TrackerStatus {
         tracker: tracker.map(|tracker| tracker.as_str().to_owned()),
-        plan: Some(plan_carriers(store, repo)?),
+        hub: hub_status(store, repo)?,
         actions: if tracker.is_some() {
             store.sqlite.repository_tracker_actions(repo)?
         } else {
@@ -201,9 +194,9 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     })
 }
 
-pub(crate) fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
+pub(crate) fn hub_status(store: &Store, repo: &str) -> Result<Option<HubCarrier>> {
     let Some(hub) = plan_hub::hub(&store.sqlite)? else {
-        return Ok(PlanCarriers { hub: None });
+        return Ok(None);
     };
     let scope = plan_hub::scope(repo);
     let held = store
@@ -220,20 +213,18 @@ pub(crate) fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
             )
         })
         .unwrap_or_default();
-    Ok(PlanCarriers {
-        hub: Some(HubCarrier {
-            machine: hub.name().to_owned(),
-            unsent: unsent.count,
-            records: unsent
-                .first
-                .iter()
-                .map(|(table, id)| record_name(store, table, id))
-                .collect::<Result<_>>()?,
-            error,
-            failing_since,
-            not_taken,
-        }),
-    })
+    Ok(Some(HubCarrier {
+        machine: hub.name().to_owned(),
+        unsent: unsent.count,
+        records: unsent
+            .first
+            .iter()
+            .map(|(table, id)| record_name(store, table, id))
+            .collect::<Result<_>>()?,
+        error,
+        failing_since,
+        not_taken,
+    }))
 }
 
 async fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
@@ -261,14 +252,12 @@ async fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
             print_actions(store, &actions)?;
         }
     }
-    if let Some(plan) = status.plan {
-        print_plan(&plan);
-    }
+    print_hub(status.hub.as_ref());
     Ok(())
 }
 
-fn print_plan(plan: &PlanCarriers) {
-    let Some(hub) = &plan.hub else {
+fn print_hub(hub: Option<&HubCarrier>) {
+    let Some(hub) = hub else {
         println!("Plan: this Machine.");
         return;
     };

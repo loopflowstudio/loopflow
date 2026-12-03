@@ -310,19 +310,17 @@
       "unavailable": null,
       "body": {
         "tracker": null,
-        "plan": {
-          "hub": {
-            "machine": "mini",
-            "unsent": 1,
-            "records": [
-              "3e1c9a07"
-            ],
-            "error": "ssh: mini: Operation timed out",
-            "failing_since": 1763474520,
-            "not_taken": {
-              "count": 3,
-              "reason": "wave design has the name of a Wave here; `lf wave rename design <new name>` on either Machine lets both arrive"
-            }
+        "hub": {
+          "machine": "mini",
+          "unsent": 1,
+          "records": [
+            "3e1c9a07"
+          ],
+          "error": "ssh: mini: Operation timed out",
+          "failing_since": 1763474520,
+          "not_taken": {
+            "count": 3,
+            "reason": "wave design has the name of a Wave here; `lf wave rename design <new name>` on either Machine lets both arrive"
           }
         },
         "actions": []

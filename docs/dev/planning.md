@@ -271,7 +271,7 @@ as `repo.tracker.answer` for Desktop's Keep / Use mine on every line; `lf task s
 --keep-theirs | --use-mine` answers a Task's whole slice). With a hub,
 `lf repo tracker` shows its exchange status, for example
 `Hub mini, 2 unsent.` or `Hub mini, 3 not taken.` With neither a tracker nor
-a hub it prints `Plan: this Machine.` JSON carries `plan.hub` as null or
+a hub it prints `Plan: this Machine.` JSON carries `hub` as null or
 `{machine, unsent, records, error, failing_since, not_taken}`.
 `unsent` counts records and `records` names the first twenty. Linear checks run
 at the boundaries described below. A short save attempts tracker delivery

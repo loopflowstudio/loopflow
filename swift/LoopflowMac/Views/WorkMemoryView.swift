@@ -83,7 +83,7 @@ struct WorkMemoryView: View {
             }
             if let value = reading.value {
                 deliveryStatus(value)
-                if let editing = Binding($draft) { editor(editing, plan: value.plan) }
+                if let editing = Binding($draft) { editor(editing, reading: value) }
                 SearchBox {
                     TextField("Search notes", text: $filter).textFieldStyle(.plain)
                         .accessibilityIdentifier("work-memory-search")
@@ -142,7 +142,7 @@ struct WorkMemoryView: View {
             if let error = value.planError {
                 FailureLine("Memory delivery status did not load.", machine: error)
             }
-            if let hub = value.plan?.hub, hub.unsent > 0 || hub.error != nil || hub.notTaken != nil {
+            if let hub = value.hub, hub.unsent > 0 || hub.error != nil || hub.notTaken != nil {
                 Text(hub.line)
                     .help(hub.error ?? hub.notTaken?.reason ?? "Changes are saved on this Machine and waiting to sync.")
             }
@@ -151,17 +151,17 @@ struct WorkMemoryView: View {
         .foregroundStyle(palette.textSecondary)
     }
 
-    private func sharing(_ plan: PlanCarriers?) -> String {
-        if let hub = plan?.hub {
+    private func sharing(_ reading: WorkMemoryReading) -> String {
+        if let hub = reading.hub {
             return "Notes travel through hub \(hub.machine) and enter descendant agents’ prompts."
         }
-        if plan == nil {
+        if reading.selected == nil || reading.planError != nil {
             return "Notes travel through the configured hub and enter descendant agents’ prompts."
         }
         return "Notes stay on this Machine and enter descendant agents’ prompts."
     }
 
-    private func editor(_ editing: Binding<Draft>, plan: PlanCarriers?) -> some View {
+    private func editor(_ editing: Binding<Draft>, reading: WorkMemoryReading) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             TextEditor(text: editing.body)
                 .font(Typography.text)
@@ -170,7 +170,7 @@ struct WorkMemoryView: View {
                 .padding(Spacing.xs)
                 .background(fieldBackground)
                 .accessibilityLabel("Note")
-            Text(sharing(plan) + " Keep secrets out of memory.")
+            Text(sharing(reading) + " Keep secrets out of memory.")
                 .foregroundStyle(palette.textSecondary)
                 .font(Typography.meta)
             HStack {

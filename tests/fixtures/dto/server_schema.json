@@ -4563,16 +4563,16 @@
           },
           "type": "array"
         },
-        "plan": {
+        "hub": {
           "anyOf": [
             {
-              "$ref": "#/$defs/PlanCarriers"
+              "$ref": "#/$defs/HubCarrier"
             },
             {
               "type": "null"
             }
           ],
-          "description": "The repository's hub delivery status, if a store exists."
+          "description": "The repository's hub delivery status, or `null` without a hub reading."
         },
         "plan_error": {
           "description": "Why the carrier status could not be read while the notes are available.",
@@ -4596,7 +4596,7 @@
       "required": [
         "selected",
         "entries",
-        "plan",
+        "hub",
         "plan_error"
       ],
       "type": "object"
@@ -5302,26 +5302,6 @@
         "state",
         "pr",
         "waiting_on"
-      ],
-      "type": "object"
-    },
-    "PlanCarriers": {
-      "description": "How Loopflow's records reach other Machines.",
-      "properties": {
-        "hub": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/HubCarrier"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The Machine `lf machine hub` names; `null` without one."
-        }
-      },
-      "required": [
-        "hub"
       ],
       "type": "object"
     },
@@ -7645,17 +7625,15 @@
                 "updated_at": 1794000000
               }
             ],
-            "plan": {
-              "hub": {
-                "error": null,
-                "failing_since": null,
-                "machine": "mini",
-                "not_taken": null,
-                "records": [
-                  "memory mem_11111111111111111111111111111111"
-                ],
-                "unsent": 1
-              }
+            "hub": {
+              "error": null,
+              "failing_since": null,
+              "machine": "mini",
+              "not_taken": null,
+              "records": [
+                "memory mem_11111111111111111111111111111111"
+              ],
+              "unsent": 1
             },
             "plan_error": null,
             "selected": {
@@ -16309,16 +16287,16 @@
           },
           "type": "array"
         },
-        "plan": {
+        "hub": {
           "anyOf": [
             {
-              "$ref": "#/$defs/PlanCarriers"
+              "$ref": "#/$defs/HubCarrier"
             },
             {
               "type": "null"
             }
           ],
-          "description": "How Loopflow's records travel; `null` when there is no store."
+          "description": "The repository's hub delivery status, or `null` without a hub reading."
         },
         "tracker": {
           "description": "`linear` or `asana`; `null` when the plan is in Loopflow's store.",
@@ -16330,7 +16308,7 @@
       },
       "required": [
         "tracker",
-        "plan",
+        "hub",
         "actions"
       ],
       "type": "object"

@@ -677,10 +677,11 @@ fn subscribe_frames_carry_each_reads_json_result() {
             }
             "plan_home" => {
                 assert_eq!(body["tracker"], serde_json::Value::Null);
-                assert_eq!(body["plan"]["hub"]["machine"], "mini");
-                assert_eq!(body["plan"]["hub"]["unsent"], 1);
-                assert_eq!(body["plan"]["hub"]["not_taken"]["count"], 3);
-                assert!(body["plan"]["hub"]["not_taken"]["reason"]
+                assert!(body.get("plan").is_none());
+                assert_eq!(body["hub"]["machine"], "mini");
+                assert_eq!(body["hub"]["unsent"], 1);
+                assert_eq!(body["hub"]["not_taken"]["count"], 3);
+                assert!(body["hub"]["not_taken"]["reason"]
                     .as_str()
                     .unwrap()
                     .starts_with("wave design "));

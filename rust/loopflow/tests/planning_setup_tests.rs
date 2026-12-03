@@ -63,11 +63,8 @@ fn without_a_tracker_the_plan_is_on_this_machine() {
         let status: Value =
             serde_json::from_str(&run(repo.path(), home.path(), &["status", "--json"])).unwrap();
         assert_eq!(status["tracker"], Value::Null, "{config:?}");
-        assert_eq!(
-            status["plan"],
-            serde_json::json!({ "hub": null }),
-            "{config:?}"
-        );
+        assert_eq!(status.get("hub"), Some(&Value::Null), "{config:?}");
+        assert!(status.get("plan").is_none());
         assert_eq!(
             run(repo.path(), home.path(), &["status"]),
             "Plan: this Machine."
@@ -89,7 +86,7 @@ fn a_linear_repository_reports_its_tracker_and_memory_carrier() {
     let status: Value =
         serde_json::from_str(&run(repo.path(), home.path(), &["status", "--json"])).unwrap();
     assert_eq!(status["tracker"], "linear");
-    assert_eq!(status["plan"], serde_json::json!({ "hub": null }));
+    assert_eq!(status.get("hub"), Some(&Value::Null));
     for retired in ["connect", "use", "select", "associate", "key", "journal"] {
         assert!(!invoke(repo.path(), home.path(), &[retired])
             .status

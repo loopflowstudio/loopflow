@@ -939,16 +939,16 @@ struct DTOFixtureTests {
         let body = try #require(frame["body"] as? [String: Any])
         let plan = try JSONDecoder().decode(RepositoryPlan.self, from: JSONSerialization.data(withJSONObject: body))
         #expect(plan.tracker == nil)
-        #expect(plan.plan?.hub?.machine == "mini")
-        #expect(plan.plan?.hub?.records == ["3e1c9a07"])
+        #expect(plan.hub?.machine == "mini")
+        #expect(plan.hub?.records == ["3e1c9a07"])
         #expect(plan.line.hasPrefix("Hub mini, failing since "))
         #expect(plan.line.hasSuffix(", 1 unsent, 3 not taken."))
-        #expect(plan.plan?.hub?.notTaken?.reason.hasPrefix("wave design ") == true)
-        let linear = #"{"tracker":"linear","plan":null,"actions":[]}"#
+        #expect(plan.hub?.notTaken?.reason.hasPrefix("wave design ") == true)
+        let linear = #"{"tracker":"linear","hub":null,"actions":[]}"#
         #expect(try JSONDecoder().decode(RepositoryPlan.self, from: Data(linear.utf8)).line == "Tracker: linear.")
-        let here = #"{"tracker":null,"plan":{"hub":null}}"#
+        let here = #"{"tracker":null,"hub":null,"actions":[]}"#
         #expect(try JSONDecoder().decode(RepositoryPlan.self, from: Data(here.utf8)).line == "Plan: this Machine.")
-        for key in ["tracker", "plan"] {
+        for key in ["tracker", "hub"] {
             var object = body
             object.removeValue(forKey: key)
             #expect(throws: (any Error).self) {
@@ -986,7 +986,7 @@ struct DTOFixtureTests {
         #expect(!sessions.includesHeadless)
         #expect(activity.scope.task == "LOO-1")
         #expect(reading.repo == "/src/loopflow")
-        #expect(reading.plan.plan?.hub?.machine == "mini")
+        #expect(reading.plan.hub?.machine == "mini")
         guard case .task(nil) = frames[3].content else {
             Issue.record("a failed reading has no body")
             return

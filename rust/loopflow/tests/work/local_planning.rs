@@ -3027,6 +3027,8 @@ fn memory_list_leaves_a_fresh_repository_unregistered() {
 
     assert_eq!(reading.get("selected"), Some(&Value::Null));
     assert_eq!(reading["entries"], serde_json::json!([]));
+    assert_eq!(reading.get("hub"), Some(&Value::Null));
+    assert!(reading.get("plan").is_none());
     assert!(!home.path().join("loopflow.db").exists());
 
     let missing = command(

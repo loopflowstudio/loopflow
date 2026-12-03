@@ -475,19 +475,22 @@ mod tests {
     }
 
     #[test]
-    fn a_memory_reading_requires_selected_even_when_no_work_is_registered() {
+    fn a_memory_reading_requires_selected_and_hub_even_when_null() {
         let schema = describe();
         let read = &operations(&schema)["memory.list"]["x-result"];
         let validator = validator(&schema, read);
-        let mut reading = serde_json::json!({
+        let reading = serde_json::json!({
             "selected": null,
             "entries": [],
-            "plan": null,
+            "hub": null,
             "plan_error": null,
         });
         assert!(validator.is_valid(&reading));
-        reading.as_object_mut().unwrap().remove("selected");
-        assert!(!validator.is_valid(&reading));
+        for key in ["selected", "hub"] {
+            let mut incomplete = reading.clone();
+            incomplete.as_object_mut().unwrap().remove(key);
+            assert!(!validator.is_valid(&incomplete), "{key} is required");
+        }
     }
 
     #[test]

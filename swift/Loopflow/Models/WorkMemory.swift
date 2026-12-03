@@ -69,11 +69,11 @@ public struct WorkMemoryReading: Decodable, Equatable, Sendable {
     /// The selected Work, or nil before this checkout is registered.
     public let selected: WorkReference?
     public let entries: [WorkMemoryEntry]
-    public let plan: PlanCarriers?
+    public let hub: HubCarrier?
     public let planError: String?
 
     private enum CodingKeys: String, CodingKey {
-        case selected, entries, plan
+        case selected, entries, hub
         case planError = "plan_error"
     }
 
@@ -81,7 +81,7 @@ public struct WorkMemoryReading: Decodable, Equatable, Sendable {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         selected = try fields.decode(WorkReference?.self, forKey: .selected)
         entries = try fields.decode([WorkMemoryEntry].self, forKey: .entries)
-        plan = try fields.decode(PlanCarriers?.self, forKey: .plan)
+        hub = try fields.decode(HubCarrier?.self, forKey: .hub)
         planError = try fields.decode(String?.self, forKey: .planError)
     }
 

@@ -85,8 +85,17 @@ struct ServerProtocolTests {
         #expect(notes.entries.map(notes.isLocal) == [true, false])
         #expect(notes.entries.map(\.ownerName) == ["LOO-1", "repository"])
         #expect(notes.entries.first?.id == id)
-        #expect(notes.plan?.hub?.unsent == 1)
+        #expect(notes.hub?.unsent == 1)
         #expect(try saved.decode([String: String].self) == ["id": id])
+    }
+
+    @Test func memoryReadingRequiresHubEvenWhenNull() throws {
+        let absent = #"{"selected":null,"entries":[],"hub":null,"plan_error":null}"#
+        #expect(try JSONDecoder().decode(WorkMemoryReading.self, from: Data(absent.utf8)).hub == nil)
+        let incomplete = #"{"selected":null,"entries":[],"plan_error":null}"#
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(WorkMemoryReading.self, from: Data(incomplete.utf8))
+        }
     }
 
     @Test func helloAndWelcomeNegotiateTheRevision() throws {

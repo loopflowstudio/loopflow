@@ -103,8 +103,8 @@ pub(crate) struct MemoryReading {
     selected: Option<WorkRef>,
     /// Notes whose owning Work has not reached this Machine stay out until it does.
     pub(crate) entries: Vec<MemoryEntry>,
-    /// The repository's hub delivery status, if a store exists.
-    plan: Option<super::tracker::PlanCarriers>,
+    /// The repository's hub delivery status, or `null` without a hub reading.
+    hub: Option<super::tracker::HubCarrier>,
     /// Why the carrier status could not be read while the notes are available.
     plan_error: Option<String>,
 }
@@ -132,7 +132,7 @@ async fn list(
         return Ok(MemoryReading {
             selected: None,
             entries: Vec::new(),
-            plan: None,
+            hub: None,
             plan_error: None,
         });
     };
@@ -143,14 +143,14 @@ async fn list(
     let (selected, entries) = store
         .sqlite
         .list_memory(repo, &owner, args.local, args.retired)?;
-    let (plan, plan_error) = match super::tracker::plan_carriers(&store, repo) {
-        Ok(plan) => (Some(plan), None),
+    let (hub, plan_error) = match super::tracker::hub_status(&store, repo) {
+        Ok(hub) => (hub, None),
         Err(error) => (None, Some(format!("{error:#}"))),
     };
     Ok(MemoryReading {
         selected: Some(selected),
         entries,
-        plan,
+        hub,
         plan_error,
     })
 }

@@ -1989,6 +1989,13 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     ok(&["wave", "sync", "billing"]);
     assert_eq!(title(&plan.remote).as_deref(), Some("hub smoke"));
     assert_eq!(hub_line(&ok(&["repo", "tracker"])).trim(), "Hub mini.");
+    let tracker: Value = serde_json::from_str(&ok(&["repo", "tracker", "--json"])).unwrap();
+    let notes: Value =
+        serde_json::from_str(&ok(&["memory", "list", "--wave", "billing", "--json"])).unwrap();
+    assert_eq!(tracker["hub"]["machine"], "mini");
+    assert_eq!(notes["hub"], tracker["hub"]);
+    assert!(tracker.get("plan").is_none());
+    assert!(notes.get("plan").is_none());
     let memory_text = |store: &loopflow_execution::store::sqlite::SqliteStore, path: &Path| {
         store
             .show_memory(path.to_str().unwrap(), memory)

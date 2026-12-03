@@ -67,7 +67,7 @@ struct DesktopHeadlessTests {
         let roadmap = String(decoding: try Data(contentsOf: fixtures.appendingPathComponent("roadmap_snapshot.json")), as: UTF8.self)
         let model = WorkModel(query: RegistryQuery { args, cwd in
             if args == ["repo", "tracker", "--json"], cwd == "/src/loopflow" {
-                return #"{"tracker":"linear","plan":{"hub":{"machine":"mini","unsent":1,"records":["memory mem_1234"],"error":null,"failing_since":null,"not_taken":null}},"actions":[]}"#
+                return #"{"tracker":"linear","hub":{"machine":"mini","unsent":1,"records":["memory mem_1234"],"error":null,"failing_since":null,"not_taken":null},"actions":[]}"#
             }
             if args.first == "roadmap" { return roadmap }
             if args.first == "wave" { return "[]" }
@@ -75,7 +75,7 @@ struct DesktopHeadlessTests {
             throw RegistryQueryError("Unexpected command: \(args)")
         }, repoPath: "/src/loopflow")
         await model.refresh()
-        #expect(model.repositoryPlan.value?.plan?.hub?.machine == "mini")
+        #expect(model.repositoryPlan.value?.hub?.machine == "mini")
         let view = RoadmapView(model: model, onOpenWave: { _ in }, onOpenTask: { _, _ in })
         let planView = try view.inspect().find(RepositoryPlanView.self)
         #expect(try planView.find(text: "Tracker: linear.").string() == "Tracker: linear.")

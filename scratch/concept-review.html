@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1229 concept review: what a Task&#39;s notes belong to</title>
+<title>LOO-1229 concept review: one scratch directory, in Loopflow&#39;s own corner</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,60 +847,63 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1229 concept review: what a Task's notes belong to</h1>
+<h1>LOO-1229 concept review: one scratch directory, in Loopflow's own corner</h1>
 
-<p><strong>Area taken:</strong> a Task's working notes (<code>scratch/plan.md</code>, review pages,
-<code>questions.md</code>) from the moment an agent writes one to the moment its checkout is gone: who
-sees them, what a PR shows, what CI does with the PR, how they reach another Machine, and when they are
-deleted. <strong>Use served:</strong> one person with a laptop, an always-on Machine and the occasional
-rental, one PR per Task on GitHub, landing with <code>lf land</code>.</p>
+<p><strong>Area taken:</strong> the scratch directory of a checkout (the plan, questions, review pages,
+tour) across everything that touches it: where it is, how Git is kept off it, who reads it (context,
+Task files, Desktop, pages), how it travels with the checkout, what prune and delivery do with it, and
+how Tasks started before the change get across. Reviewed as the branch would stand after the revised
+plan, not only the plan's next pass. <strong>Use served:</strong> one person, a laptop, an always-on
+Machine and the occasional rental; a handful of repositories that run lf; dozens of Tasks in flight at
+the moment of upgrade, each with a committed <code>scratch/plan.md</code>.</p>
 
-<p><strong>Where the branch stands.</strong> Pass 1 is committed: Git ignores <code>/scratch/</code>,
-Task file listings still show notes, delivery untracks old branches' notes instead of deleting them, and
-<code>lf pr publish</code> leaves a draft so CI can tell a checkpoint from a candidate. Not built: any
-carrier (Pass 2), the removal Task, builtin and <code>AGENTS.md</code> wording (Pass 3). The branch is
-not shippable until Pass 2 is in: with Pass 1 alone, a moved Task arrives without its plan.</p>
+<p><strong>Where the branch stands.</strong> Built and committed against the old fixed path
+<code>scratch/</code>: the exclusion (Pass 1), notes carried on <code>MovedCheckout</code> and through
+rental launch and give-back, prune counting note edits (Pass 2), PR help and delivery skills (Pass 3).
+Not built: anything of the new direction. No code resolves a directory; <code>.lf/scratch/</code>
+appears nowhere outside the plan.</p>
 
-<p><strong>Verdict.</strong> Pass 1's shape is right. One sentence in the plan is not: "a Task's notes
-go wherever its conversation goes." Every event that decides what happens to a note (move, rental
-give-back, prune, merge) is an event on the <em>checkout</em>, and the conversation outlives all of
-them. Saying "notes are the part of the checkout Git does not carry" settles both open preservation
-findings without new machinery and puts the wire field in a better place.</p>
+<p><strong>Verdict.</strong> Moving the default into <code>.lf/</code> is a bigger simplification than
+the plan uses. The plan reads it as "the same path-literal work, with a variable". It is more than
+that: once notes are in lf's own directory and ignored from birth, about a third of the places that
+name <code>scratch/</code> stop needing to know the directory at all and should be deleted rather than
+re-pointed, and two of them become bugs if they are re-pointed or left. The plan's four review
+questions each have an answer below; three of them go away under one choice (question 1).</p>
 
-<h2>Review targets from the plan</h2>
+<h2>The plan's review questions</h2>
+
+<p>The plan has no <code>## Review targets</code>; it has four questions it asked review to settle.</p>
 
 <table>
-  <thead><tr><th>Target</th><th>Met?</th><th>What was seen</th></tr></thead>
+  <thead><tr><th>Plan question</th><th>Answer</th></tr></thead>
   <tbody>
     <tr>
-      <td>No <code>refs/lf/*</code> written to any remote</td>
-      <td><strong>Yes</strong></td>
-      <td>The only <code>refs/lf/</code> writer in the tree is <code>refs/lf/pruned/</code>, a local
-      <code>update-ref</code> in <code>git/worktrees.rs</code>. Nothing pushes it.</td>
+      <td>The exclude file is shared by linked worktrees; a config change must not leave an old rule
+      that hides source, and two branches with different config must both work.</td>
+      <td><strong>Goes away</strong> if the directory ignores itself (finding 2). No shared file holds a
+      path, so nothing can go stale and each worktree follows its own branch's config.</td>
     </tr>
     <tr>
-      <td><code>lf pr publish</code> with only notes changed skips the matrix; submit and land run it</td>
-      <td><strong>In code, yes. On GitHub, not seen.</strong></td>
-      <td><code>ci.yml</code> returns <code>candidate=false</code> for a draft;
-      <code>create_or_update_pr</code> marks ready whenever <code>draft</code> is false, which is what
-      submit, arm and land pass. This branch has no PR yet, so no hosted run has shown the skip.</td>
+      <td>A fresh worktree touched only by raw Git has no rule installed.</td>
+      <td><strong>Settled by ownership:</strong> the scratch directory is part of a checkout, so whatever
+      makes a checkout (<code>lf wt create</code>, Task checkout, receiving a moved Task) makes the
+      directory. Launch covers checkouts lf did not make. Seen in a throwaway repository: a linked
+      worktree with a hand-made <code>.lf/scratch/plan.md</code> and no marker stages it on
+      <code>git add -A</code>; with the marker it stages nothing.</td>
     </tr>
     <tr>
-      <td>A rental whose only output is notes is not "holding nothing"; its notes arrive on give-back</td>
-      <td><strong>No</strong> (Pass 2)</td>
-      <td><code>HOLDINGS</code> is unchanged and still asks <code>git status --porcelain</code>, which
-      omits ignored files.</td>
+      <td>An integration merge can overwrite an ignored note when the incoming tree starts tracking that
+      path.</td>
+      <td><strong>A note, not a fix.</strong> Nothing tracks <code>.lf/scratch/</code>. It needs a custom
+      directory that also receives tracked files from another branch; nobody has that setup (question 2
+      below closes it by definition).</td>
     </tr>
     <tr>
-      <td>Landing an old branch leaves notes on disk and out of <code>main</code>; removal Task filed</td>
-      <td><strong>Half</strong></td>
-      <td>Untracking is built (<code>git rm --cached</code> through <code>untrack_scratch</code>, and in
-      stacked conflicts). No removal Task exists: <code>lf task list</code> shows nothing for it.</td>
-    </tr>
-    <tr>
-      <td>Exclusion entry points match Decision 4 and the older-checkout paths</td>
-      <td><strong>No: seven call sites, Decision 4 says three</strong></td>
-      <td>See finding 4.</td>
+      <td>The released CLI can be strict about new repository settings.</td>
+      <td><strong>Confirmed strict:</strong> the repository config types are
+      <code>deny_unknown_fields</code>, so a released lf fails to load a config with <code>scratch:</code>.
+      This repository stays on the implicit default, and the rollout below never needs a repository to
+      set the key.</td>
     </tr>
   </tbody>
 </table>
@@ -908,184 +911,189 @@ findings without new machinery and puts the wire field in a better place.</p>
 <h2>Do the concepts line up?</h2>
 
 <table>
-  <thead><tr><th>What a person knows</th><th>Code on this branch</th><th>Lines up?</th></tr></thead>
+  <thead><tr><th>What a person knows</th><th>Code today (and what the plan does)</th><th>Lines up?</th></tr></thead>
   <tbody>
     <tr>
-      <td><strong>Notes</strong>: the plan and pages beside the work</td>
-      <td>Untracked files under <code>scratch/</code>, ignored through the clone's
-      <code>info/exclude</code>; <code>lf task files</code> exempts them from its ignored-file filter</td>
-      <td><strong>Yes.</strong></td>
+      <td><strong>The scratch directory</strong>: where this checkout's plan and pages are</td>
+      <td>No type. The literal <code>scratch</code> in 33 Rust source files, 6 Swift files and 89 lines
+      of 39 builtin skills. The plan threads a resolved path to each.</td>
+      <td><strong>No: the biggest mismatch.</strong> One concept, a hundred spellings, and the plan keeps
+      every reader (finding 1).</td>
     </tr>
     <tr>
-      <td><strong>The PR</strong>: the code being shipped</td>
-      <td>Branch tree, no notes</td>
-      <td><strong>Yes.</strong> The win of the Task, built.</td>
+      <td>One word for it: <strong>scratch</strong></td>
+      <td><code>scratch:</code> (planned key), <code>lf scratch</code>, <code>scratch_pages</code>,
+      <code>DocumentSource::Scratch</code>, the manifest's <code>scratch</code>; but
+      <code>MovedCheckout.notes</code>, <code>read_notes</code>, <code>write_notes</code>,
+      <code>latest_note</code></td>
+      <td><strong>No: one idea, two names,</strong> and one of them is about to be a wire field
+      (finding 5).</td>
+    </tr>
+    <tr>
+      <td>Nothing. "Git leaves scratch alone" is just true</td>
+      <td><code>ensure_scratch_excluded</code> writes <code>/scratch/</code> to the clone's shared
+      <code>info/exclude</code>; the plan makes the line follow config</td>
+      <td><strong>No, once the path can vary.</strong> A per-branch setting written into a per-clone
+      file (finding 2).</td>
+    </tr>
+    <tr>
+      <td><strong>The Diff</strong>: the code this Task changes</td>
+      <td><code>diff_hidden</code> defaults to <code>[scratch/]</code>; Desktop repeats it as a default
+      pattern and again in the tour freshness check</td>
+      <td><strong>No, and it turns into a bug.</strong> Ignored files are in no diff. The default now
+      only hides a repository's real <code>scratch/</code> source (finding 1).</td>
+    </tr>
+    <tr>
+      <td><strong>Cleaning up</strong> (<code>lf wt prune</code>): source changes are saved, notes go</td>
+      <td><code>NON_SOURCE_PATHSPECS = [":(exclude)scratch", ":(exclude).lf"]</code>;
+      <code>source_is_clean</code> treats untracked <code>scratch/</code> as clean</td>
+      <td><strong>No, same reason.</strong> Left alone, prune drops a repository's uncommitted
+      <code>scratch/</code> source without saving it (finding 1).</td>
+    </tr>
+    <tr>
+      <td><strong>Moving a Task, renting a Machine</strong>: scratch goes along</td>
+      <td><code>MovedCheckout.notes: [{path: "scratch/plan.md", …}]</code>, one reader and one writer
+      shared by Move and rentals</td>
+      <td><strong>Yes in shape.</strong> Paths should be relative to the directory, as the plan says:
+      the receiver's check becomes "no <code>..</code>", and the sender's layout stops being on the
+      wire.</td>
+    </tr>
+    <tr>
+      <td><strong>The plan</strong></td>
+      <td><code>const PLAN: &amp;str = "scratch/plan.md"</code></td>
+      <td><strong>Yes</strong> once it is <code>plan.md</code> inside the resolved directory.</td>
+    </tr>
+    <tr>
+      <td><strong>Scratch in the file browser and rail</strong></td>
+      <td>Rust lists and stamps pages; Swift re-derives membership with
+      <code>hasPrefix("scratch/")</code> in four places</td>
+      <td><strong>No: a predicate with two owners.</strong> Rust already sends
+      <code>inventory.scratch</code> and <code>scratchPages</code>; it sends the directory too and Swift
+      stops testing prefixes.</td>
+    </tr>
+    <tr>
+      <td>Nothing. Nobody thinks "branch-added under the old path"</td>
+      <td><code>git::scratch::added</code>, <code>Selection::UntrackScratch</code>,
+      <code>lf scratch clear</code>, the stacked-conflict path in sync, CI's <code>scratch-clear</code></td>
+      <td><strong>No, on purpose, while old branches drain.</strong> But the classification no longer
+      works once <code>scratch/</code> may be source (finding 3).</td>
     </tr>
     <tr>
       <td><strong>Checkpoint or ready</strong></td>
-      <td>GitHub draft state; CI job still named <code>scratch-clear</code> with output
-      <code>candidate</code></td>
-      <td><strong>Yes</strong>, by a real GitHub fact instead of a side effect. The job's name now
-      describes the drain, not what it decides; it goes with the removal Task.</td>
-    </tr>
-    <tr>
-      <td><strong>Publishing a PR</strong></td>
-      <td><code>lf pr publish</code> and <code>lf pr open</code>; wire kinds <code>pr.publish</code> and
-      <code>pr.open</code>; in the engine <code>pub use publish as open</code></td>
-      <td><strong>No: one idea under two names.</strong> The only difference left is whether a review
-      surface opens afterwards (finding 3).</td>
-    </tr>
-    <tr>
-      <td><strong>The checkout</strong>: where the Task's work is on this Machine</td>
-      <td>A worktree; on the wire, <code>MovedCheckout { repository_id, origin, branch, commit }</code>:
-      "a pushed commit on a branch"</td>
-      <td><strong>No, since Pass 1.</strong> A checkout used to be fully described by a pushed commit.
-      It now also holds files no commit has, and no record says so.</td>
-    </tr>
-    <tr>
-      <td><strong>Moving a Task, running it on a rental</strong>: the work goes there and comes back</td>
-      <td>Three paths: <code>Move</code>, the rental launch with <code>copy_up</code>, a remote run.
-      None carries notes yet</td>
-      <td><strong>No</strong> (Pass 2). Three transports is older than this Task; notes should not
-      become three more walkers and writers (finding 1).</td>
-    </tr>
-    <tr>
-      <td><strong>Cleaning up finished work</strong> (<code>lf wt prune</code>)</td>
-      <td>"Changes under <code>scratch/</code> and <code>.lf/</code> never retain it"; staleness is days
-      since <code>HEAD</code> moved</td>
-      <td><strong>Mostly.</strong> The rule is the right one. "Stale" stopped being true for
-      notes-only work (finding 2).</td>
-    </tr>
-    <tr>
-      <td>Nothing. "Git ignores notes here" is just true</td>
-      <td><code>ensure_scratch_excluded</code> from seven places</td>
-      <td><strong>Yes</strong> to the person; too many owners in the code (finding 4).</td>
-    </tr>
-    <tr>
-      <td>Nothing. Nobody thinks "branch-added" versus "already on main"</td>
-      <td><code>git::scratch::added</code>, <code>Selection::UntrackScratch</code>, the
-      <code>add -u</code> / <code>add -A</code> partition</td>
-      <td><strong>No, on purpose, until old branches drain.</strong> The removal Task is what makes
-      this temporary, and it is not filed.</td>
+      <td>GitHub draft state selects the CI matrix</td>
+      <td><strong>Yes.</strong> Built in Pass 1 and unaffected by the directory.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: notes follow the checkout, not the conversation</h2>
+<h2>The biggest mismatch: every consumer is treated as a reader</h2>
 
-<p>The plan's rule is "a Task's notes go wherever its conversation goes", and Pass 2 puts
-<code>notes</code> on <code>Move</code> beside <code>session</code> and <code>history</code>. Walk the
-events:</p>
+<p>The places that name <code>scratch/</code> are two different groups. The plan lists them together
+and gives each the resolved path.</p>
 
-<table>
-  <thead><tr><th>Event</th><th>Conversation</th><th>Checkout</th><th>Notes</th></tr></thead>
-  <tbody>
-    <tr><td>Task moves to mini</td><td>moves</td><td>moves</td><td>must move</td></tr>
-    <tr><td>Rental given back</td><td>exported to the store</td><td>deleted with the rental</td><td>must be copied first</td></tr>
-    <tr><td><code>lf wt prune</code> after merge</td><td><strong>stays</strong> in the store and the provider's home</td><td>deleted</td><td>deleted</td></tr>
-    <tr><td><code>lf sync</code> merges main</td><td>untouched</td><td>updated</td><td>at risk only here</td></tr>
-    <tr><td>A Task with no conversation yet moves</td><td>none</td><td>moves</td><td>must move</td></tr>
-    <tr><td>A conversation with no checkout moves</td><td>moves</td><td>none</td><td>none exist</td></tr>
-  </tbody>
-</table>
-
-<p>Notes agree with the checkout on every row and with the conversation on two. The record that already
-means "the Task's files on that Machine" is:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/human_session/moves.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/human_session/moves.rs:106-114</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>/// Where the conversation&#39;s code is: a pushed commit on a branch.</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>pub struct MovedCheckout {</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>    pub repository_id: RepositoryId,</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>    /// Where a Machine without a checkout of the repository clones it from.</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>    pub origin: String,</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>    pub branch: String,</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    pub commit: String,</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>}</td></tr>
-</tbody></table></div></div>
+<ul>
+  <li><strong>Readers.</strong> They need the directory because they look inside it: the context block
+  and its manifest, the plan filename, <code>lf task files</code> / find / grep and the one exemption
+  that shows ignored scratch, the page list and stamps, the checkout snapshot for Move and rentals,
+  prune's "newest note" time, <code>lf page build</code>. These take one resolved value.</li>
+  <li><strong>Fences.</strong> They knew the path only to keep notes out of something meant for source:
+  the <code>diff_hidden</code> default, Desktop's default hidden pattern and tour freshness filter,
+  <code>NON_SOURCE_PATHSPECS</code>, <code>source_is_clean</code>. Git now answers for all of them:
+  an ignored file is in no diff, no <code>git add -A</code> and no <code>status</code>. Re-pointing
+  them at <code>.lf/scratch/</code> keeps dead code; leaving them at <code>scratch/</code> hides or
+  drops real source.</li>
+</ul>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Plan, Pass 2 (not built)</strong></p>
-    <pre>Move {
-  session, checkout, history, task,
-  notes: Option&lt;Vec&lt;MovedFile&gt;&gt;,
-  // None  = sender carried none, leave disk alone
-  // Some([]) = emptied
-}</pre>
-    <p>Notes can be present with no checkout to write them into. Two "empty" states to tell apart. The
-    rental path grows its own walker and copy beside <code>copy_up</code>. Prune and merge are left as
-    open questions because the rule does not cover them.</p>
+    <p><strong>Today, and under the plan with the string swapped for a variable</strong></p>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/git/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/git/mod.rs:725</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="725"><td class="lf-ln lf-ln-single">725</td><td>pub(crate) const NON_SOURCE_PATHSPECS: [&amp;str; 2] = [&quot;:(exclude)scratch&quot;, &quot;:(exclude).lf&quot;];</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/git/scratch.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/git/scratch.rs:107-123</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>/// Clean outside untracked scratch, including in checkouts opened by older lf.</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>pub(crate) fn source_is_clean(repo: &amp;Path) -&gt; Result&lt;bool, GitError&gt; {</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>    let status = git_stdout(</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>        repo,</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>        &amp;[</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>            &quot;status&quot;,</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>            &quot;--porcelain&quot;,</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>            &quot;-z&quot;,</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            &quot;--untracked-files=normal&quot;,</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>            &quot;--no-renames&quot;,</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>        ],</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>    )?;</td></tr>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>    Ok(status</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>        .split_terminator(&#39;\0&#39;)</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        .all(|entry| entry.starts_with(&quot;?? scratch/&quot;)))</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td></td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/config/catalog.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/config/catalog.rs:343</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>    diff_hidden: Vec&lt;String&gt; = &quot;[scratch/]&quot;, Repository, AppendReset, Portable, NextRead, Desktop, &quot;Path patterns a Task&#39;s Diff leaves out; every layer adds, [] clears lower ones&quot;;</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/LoopflowMac/DiffReviewState.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/DiffReviewState.swift:339</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>    var hidden = [HiddenPattern(pattern: &quot;scratch/&quot;, source: &quot;Default&quot;)] { didSet { arrange(); readShown() } }</td></tr>
+</tbody></table></div></div>
+    <p>Four places agree, by hand, on which directory is not source.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed</strong></p>
-    <pre>/// Where the Task's files are: a pushed commit on a
-/// branch, and the notes no commit holds.
-MovedCheckout {
-  repository_id, origin, branch, commit,
-  notes: Vec&lt;MovedFile&gt;,   // untracked files under scratch/
-}</pre>
-    <p>No checkout, no notes: unspellable otherwise. The receiver replaces the untracked set under
-    <code>scratch/</code> with what arrived, so an empty list means emptied. One reader and one writer
-    for "a checkout's notes", used by <code>Move</code> and by the rental's launch and
-    <code>copy_up</code>. The rule a person holds: <strong>notes live in the checkout, go where it
-    goes, and are deleted with it.</strong></p>
+    <p><strong>Proposed (not built)</strong></p>
+    <pre>// one value, resolved once per checkout from repository config
+pub struct ScratchDir { root: PathBuf, relative: PathBuf }   // default ".lf/scratch"
+
+impl ScratchDir {
+    pub fn resolve(checkout: &amp;Path) -> Self;      // config `scratch:` or the default
+    pub fn ensure(&amp;self) -> io::Result&lt;()&gt;;       // mkdir + the self-ignoring marker
+    pub fn path(&amp;self) -> &amp;Path;                  // absolute
+    pub fn contains(&amp;self, repo_relative: &amp;Path) -> bool;
+    pub fn plan(&amp;self) -> PathBuf;                // &lt;dir&gt;/plan.md
+}
+
+NON_SOURCE_PATHSPECS = [":(exclude).lf"]   // scratch entry deleted
+source_is_clean      = git::is_clean       // function deleted
+diff_hidden default  = []                  // entry deleted, Rust and Swift
+tour freshness       = any changed file    // filter deleted</pre>
+    <p>The wire carries the directory once (the manifest already does; the Task workspace snapshot gains
+    it) and Swift builds <code>tour.yaml</code> and the rail from that.</p>
   
   </div>
 </div>
 
 
-<p><strong>What the rule answers.</strong> The plan's two "Preservation findings for review":</p>
-<ul>
-  <li><strong>Prune.</strong> No change to the rule that notes never retain a checkout. A merged or
-  finished Task's notes go with its checkout, which is what a person sees today: delivery's clearing
-  commit already deleted them from disk at land. A moved Task's notes were carried before the old
-  checkout is pruned. What does change is covered by question 1 and finding 2.</li>
-  <li><strong>Merge.</strong> Reproduced below; a note, not a fix.</li>
-</ul>
-
-<p><strong>Released peers.</strong> A released sender's <code>MovedCheckout</code> has no
-<code>notes</code> key, and its notes are on the branch it pushed, so nothing is missing. Follow
-<code>MovedTask.auto</code>, which is already "absent from a released sender": the field is nullable for
-that one reason and the comment names the Task that makes it required. This is the part that is hard to
-change once shipped; <code>tests/fixtures/dto/move.json</code> takes it.</p>
-
-<p><strong>Passed over.</strong> Keeping notes with the Task record in the store so they outlive the
-checkout: a second home under files agents edit with ordinary tools, and the hub (LOO-1187) is where
-that would belong if wanted. A side ref on <code>origin</code>: the previous review's reasons stand and
-target 1 holds.</p>
+<p><strong>Tested against the normal path.</strong> A Task writes <code>.lf/scratch/plan.md</code>;
+<code>git add -A</code>, the Diff, prune's rescue commit and <code>status</code> never see it, with no
+lf code involved. Context, the rail and Move read it through <code>ScratchDir</code>.
+<strong>Against a likely failure.</strong> A repository with its own <code>scratch/catalog.md</code>
+edited and uncommitted when its worktree is pruned: with <code>:(exclude)scratch</code> left in, the
+rescue commit omits it and the worktree is removed. With the entry deleted it is saved like any source.
+<strong>Counterexample kept.</strong> A legacy branch whose notes are still tracked under
+<code>scratch/</code> would show them in the Diff once the default pattern goes. Finding 3 moves them out
+at the next launch, so the window is one launch.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Notes are a field of MovedCheckout, with one reader and one writer</span>
+    <span class="lf-decision-title">1. Resolve the directory once; delete the fences instead of re-pointing them</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work; it is Pass 2 with the field moved and the rental sharing the code. The rental check
-  that decides give-back becomes the same question, "does this checkout hold notes nobody copied":</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/rental/recovery.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/rental/recovery.rs:412-421</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td>/// Live agent processes and repositories with work not on any remote.</td></tr>
-<tr class="lf-code-row" data-line="413"><td class="lf-ln lf-ln-single">413</td><td>const HOLDINGS: &amp;str = r#&quot;pgrep -u &quot;$(id -u)&quot; -x lf | wc -l</td></tr>
-<tr class="lf-code-row" data-line="414"><td class="lf-ln lf-ln-single">414</td><td>pgrep -u &quot;$(id -u)&quot; -x claude | wc -l</td></tr>
-<tr class="lf-code-row" data-line="415"><td class="lf-ln lf-ln-single">415</td><td>for d in &quot;$HOME&quot;/src/*/; do</td></tr>
-<tr class="lf-code-row" data-line="416"><td class="lf-ln lf-ln-single">416</td><td>  [ -e &quot;$d/.git&quot; ] || continue</td></tr>
-<tr class="lf-code-row" data-line="417"><td class="lf-ln lf-ln-single">417</td><td>  [ -n &quot;$(git -C &quot;$d&quot; status --porcelain 2&gt;/dev/null)&quot; ] &amp;&amp; echo &quot;unpushed $d uncommitted changes&quot;</td></tr>
-<tr class="lf-code-row" data-line="418"><td class="lf-ln lf-ln-single">418</td><td>  n=$(git -C &quot;$d&quot; rev-list --count HEAD --not --remotes 2&gt;/dev/null || echo 0)</td></tr>
-<tr class="lf-code-row" data-line="419"><td class="lf-ln lf-ln-single">419</td><td>  [ &quot;$n&quot; != 0 ] &amp;&amp; echo &quot;unpushed $d $n commit(s) not on a remote&quot;</td></tr>
-<tr class="lf-code-row" data-line="420"><td class="lf-ln lf-ln-single">420</td><td>done</td></tr>
-<tr class="lf-code-row" data-line="421"><td class="lf-ln lf-ln-single">421</td><td>true&quot;#;</td></tr>
-</tbody></table></div></div>
-  <p>Pass 2's open item ("does <code>lf --machine M task run</code> need its own carry") gets the same
-  answer: whatever creates a checkout elsewhere from <code>TaskSource</code> writes the notes with the
-  one writer.</p>
+  <p>This work: it is the plan's next pass with a shorter consumer list. Readers take
+  <code>ScratchDir</code>. The four fences above are deleted. Two of them are data-affecting if kept:
+  <code>NON_SOURCE_PATHSPECS</code> (prune and rescue skip a repository's <code>scratch/</code> source)
+  and the <code>diff_hidden</code> default (a Task's Diff hides it). Verify in the pass that the Task
+  Diff lists no ignored untracked file before removing the default; that was read from Git's behaviour,
+  not run through Desktop.</p>
+  <p>The setting belongs to the repository layer only, as the plan says. Builtin skills say "the
+  scratch directory" and take the path from the context block, which already prints it.</p>
 </div>
-  <div data-choice="f1" data-label="1. Notes are a field of MovedCheckout, with one reader and one writer">
+  <div data-choice="f1" data-label="1. Resolve the directory once; delete the fences instead of re-pointing them">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1095,29 +1103,37 @@ target 1 holds.</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. A notes-only checkout is not stale while its notes are being edited</span>
+    <span class="lf-decision-title">2. The directory ignores itself; nothing is written to the shared exclude file</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work, small, and caused by it. With no Task and no PR, a checkout is pruned when
-  <code>HEAD</code> has not moved for the stale window:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/git/worktrees.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/git/worktrees.rs:1739-1744</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1739"><td class="lf-ln lf-ln-single">1739</td><td>/// `scratch/` and `.lf/` never retain it; other changes do. `all` removes every</td></tr>
-<tr class="lf-code-row" data-line="1740"><td class="lf-ln lf-ln-single">1740</td><td>/// checkout except the current one, the default branch, persistent checkouts,</td></tr>
-<tr class="lf-code-row" data-line="1741"><td class="lf-ln lf-ln-single">1741</td><td>/// unfinished Tasks&#39; and those a running process holds. Unpushed commits and</td></tr>
-<tr class="lf-code-row" data-line="1742"><td class="lf-ln lf-ln-single">1742</td><td>/// source changes are saved under `refs/lf/pruned/` before removal.</td></tr>
-<tr class="lf-code-row" data-line="1743"><td class="lf-ln lf-ln-single">1743</td><td>pub fn prune_worktrees(</td></tr>
-<tr class="lf-code-row" data-line="1744"><td class="lf-ln lf-ln-single">1744</td><td>    repo: &amp;Path,</td></tr>
+  <p>This work, and it replaces the mechanism in the Task's title, so it is flagged for a decision
+  (question 1). Today:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/git/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/git/mod.rs:1538-1541</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1538"><td class="lf-ln lf-ln-single">1538</td><td>/// Install the root scratch rule in the Git directory shared by linked worktrees.</td></tr>
+<tr class="lf-code-row" data-line="1539"><td class="lf-ln lf-ln-single">1539</td><td>pub fn ensure_scratch_excluded(repo: &amp;Path) -&gt; std::io::Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1540"><td class="lf-ln lf-ln-single">1540</td><td>    exclude(repo, &quot;/scratch/&quot;)</td></tr>
+<tr class="lf-code-row" data-line="1541"><td class="lf-ln lf-ln-single">1541</td><td>}</td></tr>
 </tbody></table></div></div>
-  <p>Before, <code>lf commit</code> and step commits put notes on the branch, so design work moved
-  <code>HEAD</code> and unpushed commits were saved under <code>refs/lf/pruned/</code>. Now a
-  <code>lf wt create</code> checkout where a week went into <code>scratch/plan.md</code> reads as
-  untouched since creation, and prune deletes the plan with nothing saved. Count the newest note's
-  modification time alongside <code>HEAD</code>'s. Task checkouts are unaffected (an unfinished Task
-  holds its checkout). <code>prune_removes_old_checkout_whose_only_changes_are_notes</code> keeps
-  passing for notes as old as the commit.</p>
+  <p>A fixed line in a per-clone file was right for a fixed path. With <code>scratch:</code> read from a
+  tracked, per-branch config, the same file would hold a line per path any branch ever configured, and a
+  line outlives the config that asked for it: the old directory keeps hiding new files in that clone
+  with nothing in the repository saying why. That is the plan's first review question, and the plan's
+  answer needs marked lines, a rule for deleting them and escaping for spaces and glob characters.</p>
+  <p><strong>Proposed:</strong> <code>ScratchDir::ensure</code> creates the directory with an untracked
+  <code>.gitignore</code> containing <code>*</code>. Run in a throwaway repository: with markers in
+  <code>.lf/scratch/</code> and in <code>work/no tes[1]/</code>, <code>git add -A</code> staged only
+  <code>scratch/catalog.md</code> and <code>.lf/config.yaml</code>; a file already tracked inside the
+  directory still showed as modified. The rule lives and dies with the directory, follows each
+  worktree's own config, and needs no path in any pattern.</p>
+  <p><strong>Passed over:</strong> the shared exclude line. Its one advantage is covering every linked
+  worktree of a clone after a single launch. The marker covers a worktree when lf makes or enters it:
+  <code>ensure</code> is called where a checkout is created or received, at Session launch and before
+  lf stages. Readers skip the marker file; the checkout snapshot does not carry it.</p>
+  <p><strong>Note.</strong> A custom directory that already tracks its own <code>.gitignore</code> is
+  left as it is; see question 2.</p>
 </div>
-  <div data-choice="f2" data-label="2. A notes-only checkout is not stale while its notes are being edited">
+  <div data-choice="f2" data-label="2. The directory ignores itself; nothing is written to the shared exclude file">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1127,75 +1143,53 @@ target 1 holds.</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. lf pr publish and lf pr open are now the same operation</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">3. In-flight Tasks: move their notes into the scratch directory, once</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>Caused by this work; folding the public names is a separate outcome. What Pass 1 left:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/pr.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/pr.rs</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -118,43 +118,19 @@ impl LandInput {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="118" data-line="118"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="119" data-line="119"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="120"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-del lf-code-row" data-old-line="121"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// `pr.publish`: push and create or refresh a ready PR, as `lf pr publish`</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="122"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// does; no review surface opens.</td></tr>
-<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>/// Push the branch and create a draft PR or refresh an existing PR at its current readiness.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="122"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign"> </td><td>pub fn publish(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="124" data-line="123"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign"> </td><td>    directory: &amp;Path,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="125" data-line="124"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign"> </td><td>    title: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="125"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign"> </td><td>    body: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="126"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign"> </td><td>    agent: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="127"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign"> </td><td>    progress: &amp;impl Progress,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="129"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>) -&gt; Result&lt;Published&gt; {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="130"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    prepare(directory, title, body, agent, false, progress)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="131"><td class="lf-ln lf-ln-old">131</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>}</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="132"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
-<tr class="lf-del lf-code-row" data-old-line="133"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// `pr.open`: push and create or refresh a draft PR, as `lf pr open` does;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="134"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// an existing ready PR stays ready. The CLI then presents it for review.</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>pub fn open(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="136"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    directory: &amp;Path,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    title: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="138"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    body: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="139"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    agent: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    progress: &amp;impl Progress,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>) -&gt; Result&lt;Published&gt; {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    prepare(directory, title, body, agent, true, progress)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>}</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
-<tr class="lf-del lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn prepare(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    directory: &amp;Path,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    title: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    body: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    agent: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    draft: bool,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    progress: &amp;impl Progress,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="152" data-line="128"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign"> </td><td>) -&gt; Result&lt;Published&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="153" data-line="129"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign"> </td><td>    let repo = repo_root(directory)?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="130"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign"> </td><td>    let result = crate::ops::create_or_update_pr(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="131"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign"> </td><td>        &amp;repo,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="132"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign"> </td><td>        &amp;crate::ops::PrOptions {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="157"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            draft,</td></tr>
-<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>            draft: true,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="134"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign"> </td><td>            title: title.map(str::to_owned),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="135"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td>            body: body.map(str::to_owned),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="136"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td>            agent: agent.map(str::to_owned),</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -169,6 +145,8 @@ fn prepare(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="169" data-line="145"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign"> </td><td>    })</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="170" data-line="146"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="171" data-line="147"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>pub use publish as open;</td></tr>
-<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="172" data-line="150"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>/// `pr.submit`: sync, clear committed scratch additions and mark the PR</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="173" data-line="151"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>/// ready for a teammate&#39;s merge, as `lf pr submit` does.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="174" data-line="152"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>pub fn submit(directory: &amp;Path, input: &amp;LandInput, progress: &amp;impl Progress) -&gt; Result&lt;Prepared&gt; {</td></tr>
+  <p>This work; it replaces the plan's open item on legacy classification. Two things break for a Task
+  started before the upgrade. Its plan is tracked at <code>scratch/plan.md</code>, where a new lf no
+  longer looks, so the next step launches without it. And delivery's cleanup selects by path:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/git/scratch.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/git/scratch.rs:19-39</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>/// Renames retain existing content; .gitkeep is never a disposable note.</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>pub fn added(repo: &amp;Path, base: &amp;str, tree: &amp;str) -&gt; Result&lt;Vec&lt;String&gt;, GitError&gt; {</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    let paths = git_stdout(</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        repo,</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        &amp;[</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>            &quot;diff&quot;,</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>            &quot;--name-only&quot;,</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>            &quot;--diff-filter=A&quot;,</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>            &quot;--find-renames&quot;,</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            &quot;-z&quot;,</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>            base,</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>            tree,</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>        ],</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    )?;</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    Ok(paths</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        .split(&#39;\0&#39;)</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        // Detect renames across the whole tree before selecting scratch paths.</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        .filter(|path| path.starts_with(&quot;scratch/&quot;) &amp;&amp; *path != &quot;scratch/.gitkeep&quot;)</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>        .map(str::to_owned)</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        .collect())</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>}</td></tr>
 </tbody></table></div></div>
-  <p>Here: delete the <code>pub use publish as open</code> alias and have both wire kinds call
-  <code>publish</code>, so the engine has one function under one name. Separately (question 2): one
-  command that presents the PR when someone is there and prints it when nobody is, which removes a
-  CLI command, a wire kind and a distinction the <code>pr-publish</code> skill has to explain. The
-  skill's description still says "ready PR"; Pass 3 already lists it.</p>
+  <p>After the change, a branch that adds <code>scratch/catalog.md</code> as source matches the same
+  filter and would be stripped from its PR. The plan notes the diff alone cannot tell the two apart and
+  that ignoring the old path after untracking recreates the failure.</p>
+  <p><strong>Proposed:</strong> one step, run at Session launch and at the start of delivery. If the
+  branch added <code>scratch/plan.md</code> and the scratch directory has no plan, commit the untracking
+  of the branch-added <code>scratch/</code> files (the existing <code>Selection::UntrackScratch</code>
+  commit) and move those files into the scratch directory. After it the checkout is an ordinary new
+  one: nothing at the old path to ignore, no legacy case in sync, prune or the Diff. The plan file is
+  the marker because every lf Task has one and source named <code>scratch/plan.md</code> added on a
+  branch is not something a repository has.</p>
+  <p><strong>Passed over:</strong> a repository setting <code>scratch: scratch</code> while its old
+  branches drain. It makes the config key the rollout tool, but the released lf rejects the key, and
+  each in-flight branch would see it only after syncing <code>main</code>.</p>
+  <p>The <code>.gitkeep</code> exception goes with the file. The removal Task then deletes this one
+  step, <code>lf scratch clear</code> and CI's emptiness check together.</p>
 </div>
-  <div data-choice="f3" data-label="3. lf pr publish and lf pr open are now the same operation">
+  <div data-choice="f3" data-label="3. In-flight Tasks: move their notes into the scratch directory, once">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1205,26 +1199,38 @@ target 1 holds.</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Three owners for the exclude line, each with a reason</span>
+    <span class="lf-decision-title">4. Carried files are named relative to the scratch directory</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work, and smaller. Seven call sites today; a note reaches a commit only three ways:</p>
-  <table>
-    <thead><tr><th>Call site</th><th>Keep?</th><th>Why</th></tr></thead>
-    <tbody>
-      <tr><td><code>harness/drive.rs</code>, <code>harness/native_session.rs</code> (Session launch)</td><td>Yes</td><td>An agent writes notes and may run raw <code>git add -A</code></td></tr>
-      <tr><td><code>git::stage_all</code></td><td>Yes</td><td>lf's own "stage everything"</td></tr>
-      <tr><td><code>git::scratch::untrack</code></td><td>Yes</td><td>An untracked note with no rule is re-added by the next <code>git add -A</code></td></tr>
-      <tr><td><code>worktree_add_inheriting</code></td><td>No</td><td>A new checkout has no notes until something launches in it</td></tr>
-      <tr><td><code>commit_selected_with</code>, <code>Selection::Stage</code></td><td>No</td><td>The paths are named; the rule changes nothing about them</td></tr>
-      <tr><td><code>commit_workflow</code>, <code>--no-add</code></td><td>No</td><td>The person staged; lf adds nothing</td></tr>
-    </tbody>
-  </table>
-  <p>The <code>add -u</code> / <code>add -A</code> partition in <code>commit_selected_with</code> stays:
-  it is needed because the rule exists, not because that function installs it.</p>
+  <p>This work; the plan already leans this way. The receiver validates against the literal:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/git/scratch.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/git/scratch.rs:152-168</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -31,9 +38,255 @@ pub fn added(repo: &amp;Path, base: &amp;str, tree: &amp;str) -&gt; Result&lt;Vec&lt;String&gt;, GitErro</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>pub(crate) fn write_notes(repo: &amp;Path, files: &amp;[MovedFile]) -&gt; anyhow::Result&lt;()&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>    let tracked = tracked_paths(repo)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>    let mut incoming = HashSet::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>    let mut writes = Vec::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>    for file in files {</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>        let path = file.relative()?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>        ensure!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>            path.starts_with(&quot;scratch&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>                &amp;&amp; path != Path::new(&quot;scratch&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>                &amp;&amp; !path</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>                    .components()</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>                    .any(|part| part == Component::Normal(&quot;.git&quot;.as_ref())),</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>            &quot;moved note {} is outside scratch&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>            file.path</td></tr>
+<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>        if tracked</td></tr>
+<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>            .iter()</td></tr>
+</tbody></table></div></div>
+  <p>With <code>plan.md</code> instead of <code>scratch/plan.md</code> on the wire, the check is
+  <code>MovedFile::relative</code> alone, the receiver writes under its own resolved directory, and the
+  fixture stops encoding a layout. The field is unreleased, so this costs nothing now and a decoder
+  later. Keep the built distinction between an empty list and a released sender's missing field
+  (LOO-1233).</p>
 </div>
-  <div data-choice="f4" data-label="4. Three owners for the exclude line, each with a reason">
+  <div data-choice="f4" data-label="4. Carried files are named relative to the scratch directory">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1234,16 +1240,16 @@ target 1 holds.</p>
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">5. File the removal Task now</span>
+    <span class="lf-decision-title">5. One word on the wire: scratch</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work, unchanged from the plan, still owed. Until it exists the "branch-added" concept has no
-  end date. Its list gains two items Pass 1 created: <code>Selection::UntrackScratch</code> with
-  <code>untrack_scratch</code>, and the <code>scratch-clear</code> CI job's name and
-  <code>test -d scratch</code>.</p>
+  <p>This work, because <code>MovedCheckout.notes</code> ships with it. The config key, the command, the
+  manifest key, the DTO field <code>scratch_pages</code> and the directory all say scratch; "notes" is
+  how the docs describe what is in it. Rename the field and the three functions before the first
+  release carries them. Prose keeps "working notes".</p>
 </div>
-  <div data-choice="f5" data-label="5. File the removal Task now">
+  <div data-choice="f5" data-label="5. One word on the wire: scratch">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1253,16 +1259,16 @@ target 1 holds.</p>
 
 <div class="lf-decision" data-decision-id="f6">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">6. No --ready flag on lf pr publish</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">6. CI&#39;s scratch-clear job is named for the drain, not for what it decides</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>Answers the plan's "Docs-surfaced question". A ready PR without syncing is
-  <code>gh pr ready</code>, one command a GitHub user already knows; with syncing it is
-  <code>lf pr submit</code>. A flag would be a third spelling. Under finding 3 the question disappears
-  with the command.</p>
+  <p>A separate outcome, already implied by the removal Task: the job's lasting role is "is this PR a
+  candidate" from draft state. With <code>.gitkeep</code> gone its directory-must-exist check fails, so
+  this pass drops that check and keeps "no files under <code>scratch/</code> on a ready PR" only as
+  this repository's own guard during the drain. Rename when the guard is removed.</p>
 </div>
-  <div data-choice="f6" data-label="6. No --ready flag on lf pr publish">
+  <div data-choice="f6" data-label="6. CI&#39;s scratch-clear job is named for the drain, not for what it decides">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1270,57 +1276,53 @@ target 1 holds.</p>
 </div>
 
 
-<h3>Notes, not fixes</h3>
+<h2>Notes (not fixes)</h2>
 <ul>
-  <li><strong>Speculative: a merge replaces a note.</strong> Reproduced in a temporary repository with
-  Git 2.50.1: <code>/scratch/</code> excluded, local <code>scratch/plan.md</code> containing
-  <code>MINE</code>, <code>main</code> gains a tracked <code>scratch/plan.md</code>;
-  <code>git merge --no-ff --no-commit main</code> reports "Automatic merge went well" and the file
-  reads <code>THEIRS</code>. <code>--no-overwrite-ignore</code> did not stop it (it only covers
-  fast-forwards). <code>with_preserved_edits</code> does not help: status is clean, and
-  <code>stash --include-untracked</code> skips ignored files. It needs notes already tracked on
-  <code>main</code>, which takes an old branch merged around <code>lf land</code> in a repository
-  without the queue's scratch check. Here <code>main</code> tracks only <code>scratch/.gitkeep</code>
-  and the queue rejects the rest. If it is ever wanted: before a merge, set aside the untracked notes
-  whose paths the incoming tree adds. Not recommended now.</li>
-  <li><strong>Speculative:</strong> <code>lf commit -p scratch/plan.md</code> on an ignored note fails
-  with Git's "paths are ignored" text. Nothing in lf selects a note for commit.</li>
-  <li><strong>A ready PR stays ready.</strong> After <code>lf pr submit</code>, every later push runs
-  the full matrix; before, a step commit that re-added notes deferred it again. That is the honest
-  reading of "ready", and <code>ci-fix</code> wants those runs. <code>converted_to_draft</code> is in
-  the trigger and nothing in lf converts back.</li>
-  <li><strong>This branch is its own drain case:</strong> it tracks <code>scratch/plan.md</code>,
-  <code>questions.md</code> and both review files, committed by the released <code>lf</code>.</li>
+  <li><strong>Merge overwriting an ignored note.</strong> Git overwrites ignored files that an incoming
+  tree starts tracking. Reachable only with a custom directory that another branch commits into.</li>
+  <li><strong>A repository that ignores all of <code>.lf/</code>.</strong> Notes are ignored twice;
+  harmless. The file browser's exemption for ignored scratch already handles a hidden parent, and needs
+  the directory's ancestors exempted too so <code>.lf</code> is listed.</li>
+  <li><strong>What the knob costs.</strong> Under findings 1 and 2 a custom directory is the same code
+  path as the default: no extra rule, no escaping, no cleanup. The plan's custom-path tests shrink to
+  one: a directory name with a space resolves and round-trips through a Move.</li>
+  <li><strong>Unreleased <code>/scratch/</code> lines.</strong> Only clones where a Pass 1 or Pass 2
+  build launched a Session have one. This clone's <code>info/exclude</code> has none.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Notes after the checkout is gone">
-  <p><strong>1. Once a Task has merged and its worktree is pruned, should its plan and review pages
-  still exist anywhere?</strong> Today they are deleted from disk at land but every version stays in
-  the PR's commit history on GitHub, so an old plan can be dug out. With notes out of Git, that copy
-  stops existing for new Tasks. This cannot be recovered later for Tasks that land in between.</p>
-  <button type="button" data-value="a">a. No. Notes are working files; they go with the worktree. What should outlast the Task goes into the PR body, the docs or memory before landing, as the style guide already says. (recommended)</button>
-  <button type="button" data-value="b">b. Yes. A finished Task keeps its last plan and pages, readable from the Task after the worktree is gone. A separate Task: it needs a home for files in the store or the hub.</button>
+<div data-choice="q1" data-label="1. How Git is kept off the scratch directory">
+  <p><strong>1. The Task's title says the rule goes in <code>.git/info/exclude</code>. With a
+  configurable directory, which do you want?</strong> You would notice the difference in two cases
+  only.</p>
+  <button type="button" data-value="a">a. The directory ignores itself: lf puts a hidden ignore file inside it. Changing the setting, or two branches with different settings, never leaves anything behind. A worktree made by hand that lf has never entered is not covered until lf enters it. (recommended)</button>
+  <button type="button" data-value="b">b. Keep the shared exclude file. One launch covers every worktree of the clone. After a repository changes its setting, the old directory stays ignored in existing clones until someone edits the file by hand.</button>
 </div>
 
-<div data-choice="q2" data-label="2. One command or two for publishing a PR">
-  <p><strong>2. <code>lf pr publish</code> and <code>lf pr open</code> now both push and leave a draft
-  PR. The only difference: <code>open</code> then shows you the PR.</strong></p>
-  <button type="button" data-value="a">a. One command. It shows the PR when you run it yourself and only prints the link when an agent runs it. The other name goes away, in its own Task. (recommended)</button>
-  <button type="button" data-value="b">b. Keep both names as they are.</button>
+<div data-choice="q2" data-label="2. What a custom scratch directory may contain">
+  <p><strong>2. When a repository sets <code>scratch: work/notes</code>, is that directory given over
+  to scratch, or may the repository also keep committed files there?</strong> The plan's demo edits a
+  tracked file inside it.</p>
+  <button type="button" data-value="a">a. Given over to scratch. Files someone force-commits there stay tracked and are never overwritten by a Move, but lf promises nothing more about mixing. (recommended)</button>
+  <button type="button" data-value="b">b. Mixed use is supported: committed files and scratch side by side, including a merge that brings in a newly committed file where a note already sits. More cases to build and test; say which repository wants it.</button>
 </div>
 
-<div data-choice="q3" data-label="3. How notes reach another Machine">
-  <p><strong>3. Still open from the last review, taken headless as (a): when a Task moves or runs on a
-  rental, how do its notes get there?</strong> The lasting part is a new field in what one Machine
-  sends another.</p>
-  <button type="button" data-value="a">a. With the Task's checkout. Notes arrive when you move a Task and come back when a rental is given back. A branch checked out on a Machine the Task never moved to has no notes. A rental killed mid-step loses that step's notes and reruns it. (recommended)</button>
-  <button type="button" data-value="b">b. Through GitHub, as a hidden ref per branch. Notes appear on any Machine and survive a killed rental; Loopflow must clean the refs up, while LOO-1187 removes the same kind of ref for plans.</button>
-  <button type="button" data-value="c">c. Wait for LOO-1187's hub. LOO-1229 stops at Pass 1 and cannot ship until then.</button>
+<div data-choice="q3" data-label="3. Tasks already in flight at upgrade">
+  <p><strong>3. Dozens of Tasks have their plan committed at <code>scratch/plan.md</code>. What
+  happens to those files the first time a new lf touches the Task?</strong></p>
+  <button type="button" data-value="a">a. They move to <code>.lf/scratch/</code> and leave the branch in one small commit. The Task carries on with its plan; its PR loses the notes right then. (recommended)</button>
+  <button type="button" data-value="b">b. They stay where they are until the Task lands, and lf reads both places meanwhile. The PR keeps showing notes until delivery, and a repository cannot use <code>scratch/</code> for its own files until the old branches are gone.</button>
+</div>
+
+<div data-choice="q4" data-label="4. The name on the wire">
+  <p><strong>4. What one Machine sends another calls these files <code>notes</code>; everything else
+  calls them <code>scratch</code>. This is the last free moment to pick.</strong></p>
+  <button type="button" data-value="a">a. <code>scratch</code> everywhere in commands, settings and data; "working notes" only in sentences. (recommended)</button>
+  <button type="button" data-value="b">b. <code>notes</code> in the data, <code>scratch</code> for the directory and setting.</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1229"},"directory":"/Users/jack/src/loopflow.loo-1229-exclude-branch-added","base":"d32d4889853c2020b1eb776c6b2a06b6b9083439","head":"554cb56a5e","path":"scratch/concept-review.html","build_id":"21d0b7ce834332ec","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1229"},"directory":"/Users/jack/src/loopflow.loo-1229-exclude-branch-added","base":"57f0f075c8319db526647d53a211b9e946f89a06","head":"839acd42c0","path":"scratch/concept-review.html","build_id":"69f3135b1f5e5de1","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

@@ -55,10 +55,11 @@ the versioned plan exchange.
 Each record has a `kind`, an `id`, and typed `fields`. Field names and values
 are shared with local writes and tracker ingestion. Comments and memory each
 have their own record kind. A memory note's owner field carries a Work reference.
-A Task's `task_pull_request` field carries the current published PR's `number`,
-`url`, and `phase` (`open`, `merged`, or `abandoned`). A null value clears
-the current PR. Its branch, head, checks, and publication history stay with
-the Task's execution.
+A Task's `task_pull_request` field carries the last published PR's `number`,
+`url`, and `phase` (`open`, `merged`, or `abandoned`). Tasks that have yet
+to publish omit the field. On the first exchange, a spoke sends its last
+publication if the hub has none. Branch, head, checks, and publication history
+stay with the Task's execution.
 
 The spoke saves each page and its increasing sender sequence before sending,
 and waits for the answer before sending another page for that repository. The

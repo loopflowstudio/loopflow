@@ -710,18 +710,11 @@ impl SqliteStore {
                 "unstarted"
             };
             if abandoned {
-                let archived: Option<Option<String>> = tx
-                    .query_row(
-                        "UPDATE task_prs SET historical=1
-                     WHERE task_id=?1 AND historical=0 AND abandoned_at IS NOT NULL
-                     RETURNING github_url",
-                        [id.as_str()],
-                        |row| row.get(0),
-                    )
-                    .optional()?;
-                if archived.flatten().is_some() {
-                    write_published_pr(&tx, id, None)?;
-                }
+                tx.execute(
+                    "UPDATE task_prs SET historical=1
+                     WHERE task_id=?1 AND historical=0 AND abandoned_at IS NOT NULL",
+                    [id.as_str()],
+                )?;
                 if checkout_removed {
                     tx.execute("DELETE FROM task_checkouts WHERE task_id=?1", [id.as_str()])?;
                 }
@@ -1091,9 +1084,6 @@ impl SqliteStore {
                     "UPDATE task_prs SET historical=1 WHERE id=?1",
                     [previous.id.as_str()],
                 )?;
-                if previous.github().is_some() && pr.github().is_none() {
-                    write_published_pr(&tx, &pr.task_id, None)?;
-                }
                 tx.execute(
                     "UPDATE tasks SET completion_request=NULL,completion_error=NULL WHERE id=?1",
                     [pr.task_id.as_str()],
@@ -2010,7 +2000,7 @@ fn published_pr(pr: &TaskPr) -> Option<PublishedPullRequest> {
 fn write_published_pr(
     conn: &Connection,
     task: &TaskId,
-    pr: Option<PublishedPullRequest>,
+    pr: PublishedPullRequest,
 ) -> StoreResult<()> {
     planning_write::local(
         conn,
@@ -2069,7 +2059,7 @@ fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
         ],
     )?;
     if let Some(published) = published_pr(pr) {
-        write_published_pr(conn, &pr.task_id, Some(published))?;
+        write_published_pr(conn, &pr.task_id, published)?;
     }
     Ok(())
 }
@@ -2143,7 +2133,9 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
         ],
     )?;
     if changed != 0 && publication_changed {
-        write_published_pr(conn, &pr.task_id, published_pr(pr))?;
+        if let Some(published) = published_pr(pr) {
+            write_published_pr(conn, &pr.task_id, published)?;
+        }
     }
     Ok(changed)
 }

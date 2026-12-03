@@ -72,7 +72,7 @@ pub(crate) fn validate(value: &WorkValue) -> StoreResult<()> {
         WorkValue::Disposition(v) if !matches!(v.planning_completed, 0 | 1) => {
             return Err(StoreError::InvalidData("invalid completion value".into()))
         }
-        WorkValue::TaskPullRequest(Some(pr))
+        WorkValue::TaskPullRequest(pr)
             if pr.number == 0
                 || !(pr.url.starts_with("https://") || pr.url.starts_with("http://"))
                 || pr.url.chars().any(char::is_whitespace)

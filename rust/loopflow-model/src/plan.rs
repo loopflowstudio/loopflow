@@ -201,7 +201,7 @@ work_values! {
     (TaskUrl, "task_url", Option<String>),
     (TaskBranch, "task_branch", Option<String>),
     (TaskTeam, "task_team", Option<String>),
-    (TaskPullRequest, "task_pull_request", Option<PublishedPullRequest>),
+    (TaskPullRequest, "task_pull_request", PublishedPullRequest),
     (CommentTask, "comment_task", String),
     (Disposition, "disposition", Disposition),
     (CommentContent, "comment_content", CommentContent),

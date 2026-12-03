@@ -109,16 +109,19 @@ CREATE TABLE rental_repositories (
     PRIMARY KEY(rental_id,repository_id)
 ) WITHOUT ROWID;
 
--- The shared PR line comes from the current published PR at upgrade.
+-- Keep the last publication even if newer work has no GitHub PR yet.
 -- Execution history and provider observations stay in task_prs.
 ALTER TABLE tasks ADD COLUMN planning_pull_request TEXT;
+WITH last_publication AS (
+    SELECT task_id,max(sequence) AS sequence FROM task_prs
+    WHERE github_number IS NOT NULL AND github_url IS NOT NULL GROUP BY task_id
+)
 UPDATE tasks SET planning_pull_request=json_object(
     'number',pr.github_number,'url',pr.github_url,'phase',
     CASE WHEN pr.abandoned_at IS NOT NULL THEN 'abandoned'
          WHEN pr.merge_commit IS NOT NULL THEN 'merged' ELSE 'open' END)
-FROM task_prs pr
-WHERE pr.task_id=tasks.id AND pr.historical=0
-  AND pr.github_number IS NOT NULL AND pr.github_url IS NOT NULL;
+FROM last_publication last JOIN task_prs pr ON pr.task_id=last.task_id AND pr.sequence=last.sequence
+WHERE pr.task_id=tasks.id;
 
 DROP TRIGGER store_revision_tasks_update;
 CREATE TRIGGER store_revision_tasks_update AFTER UPDATE ON tasks

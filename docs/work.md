@@ -415,7 +415,7 @@ mini's checkout and run `lf config repo --bind <id>` in the laptop's checkout.
 For a repository without an origin, read the ID with `lf config repo` on the
 laptop and run `lf config repo --bind <id>` in the hub's checkout.
 
-Without a tracker, Waves, Projects, Tasks, their current pull requests,
+Without a tracker, Waves, Projects, Tasks, their last published pull requests,
 comments, ordering, and [work memory](#memory) created or edited on either
 Machine appear on the other through the hub. In a fresh clone, create the
 Wave before filing a Task in it:
@@ -439,7 +439,8 @@ Hub this Machine.
 ```
 
 `lf task list` shows a published PR's number and state, with its URL in JSON.
-The hub carries that PR line for Tasks in the shared plan.
+The hub carries that PR line for Tasks in the shared plan. The line stays
+visible when new work starts and changes when the Task next publishes.
 
 Planning records and work memory travel through the hub. Each Machine keeps
 its own checkout, Sessions, transcripts, prompts, Graphs, processes, and
@@ -482,8 +483,9 @@ shared fields:
   stays in its checkout.
 - When you name a hub on a Machine that already holds records for a bound
   repository, the first exchange reads the hub first: for any record both hold,
-  the hub's copy stands, and the joining Machine sends only the records the hub
-  lacks. From then on it sends only what changes locally.
+  the hub's copy stands. The joining Machine sends records the hub lacks and
+  fills in the last published PR on Tasks where the hub has yet to learn one.
+  From then on it sends only what changes locally.
 
 **Offline, unbound clones, and mismatches.** When the hub is unreachable, local
 writes and launches keep working and unsent changes wait in SQLite until the

@@ -18831,14 +18831,7 @@
               "type": "string"
             },
             "value": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/PublishedPullRequest"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "$ref": "#/$defs/PublishedPullRequest"
             }
           },
           "required": [

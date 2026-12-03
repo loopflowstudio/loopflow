@@ -801,10 +801,24 @@ fn apply_plan_page(
         let mut clear = tx.prepare_cached(
             "DELETE FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3 AND field=''",
         )?;
+        let mut preserve_publication = tx.prepare_cached(
+            "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+             SELECT ?1,'tasks',id,'task_pull_request' FROM tasks
+             WHERE id=?2 AND planning_pull_request IS NOT NULL",
+        )?;
         for record in &records {
             let table = table(record.kind);
             if !refused.contains(&(table, record.id.as_str())) {
-                clear.execute(params![repo, table, record.id])?;
+                let cleared = clear.execute(params![repo, table, record.id])?;
+                if cleared != 0
+                    && record.kind == Task
+                    && !record
+                        .fields
+                        .iter()
+                        .any(|field| matches!(field, WorkValue::TaskPullRequest(_)))
+                {
+                    preserve_publication.execute(params![repo, record.id])?;
+                }
             }
         }
     }
@@ -1186,6 +1200,60 @@ mod tests {
 
     fn title(store: &SqliteStore, task: &TaskId) -> String {
         store.task(task).unwrap().unwrap().title
+    }
+
+    #[test]
+    fn the_first_hub_read_sends_the_publication_it_lacks() {
+        use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (_, task) = task(&hub, "Published before pairing");
+        exchange(&laptop, &hub);
+        laptop.forget_carrier().unwrap();
+
+        let publication = |number| PublishedPullRequest {
+            number,
+            url: format!("https://github.com/fixture/repo/pull/{number}"),
+            phase: PublishedPrPhase::Open,
+        };
+        let publish = |store: &SqliteStore, number| {
+            let mut conn = store.conn.lock().unwrap();
+            let tx = conn.transaction().unwrap();
+            planning_write::local(
+                &tx,
+                &WorkEdit::for_target(
+                    task.as_str(),
+                    &[WorkValue::TaskPullRequest(publication(number))],
+                ),
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        };
+        let read = |store: &SqliteStore| {
+            planning_write::read(&store.conn.lock().unwrap(), "tasks", task.as_str()).unwrap()
+        };
+        assert!(!read(&hub)
+            .iter()
+            .any(|value| matches!(value, WorkValue::TaskPullRequest(_))));
+        assert!(serde_json::from_value::<WorkValue>(
+            serde_json::json!({"field": "task_pull_request", "value": null})
+        )
+        .is_err());
+
+        publish(&laptop, 7);
+        exchange(&laptop, &hub);
+        assert_eq!(unsent(&laptop), 0);
+        for store in [&hub, &laptop] {
+            assert!(read(store).contains(&WorkValue::TaskPullRequest(publication(7))));
+        }
+
+        publish(&laptop, 8);
+        exchange(&laptop, &hub);
+        for store in [&hub, &laptop] {
+            assert!(read(store).contains(&WorkValue::TaskPullRequest(publication(8))));
+            assert!(!read(store).contains(&WorkValue::TaskPullRequest(publication(7))));
+        }
     }
 
     #[test]

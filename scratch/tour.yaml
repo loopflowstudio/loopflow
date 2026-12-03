@@ -1,13 +1,11 @@
-at: 77a274745a9f42ffc247965e8bc03aec38b80498
+at: 10734cccfbc42eb9b66dbe5b2fd59c60768ce35a
 first:
   - path: docs/ops.md
-    why: Maintenance release commands and expected outcome
-  - path: scratch/security-review.md
-    why: Release PR collision to resolve before shipping
+    why: Maintenance branch setup, fix PR, and release commands
   - path: docs/config.md
-    why: Release hook inputs and working directories
+    why: Config source and hook working directories
   - path: rust/loopflow-execution/src/ops/release.rs
-    why: Branch selection, release history, and candidate ancestry
+    why: Config resolution, PR identity, and candidate ancestry
   - path: rust/loopflow/src/lf/mod.rs
     why: Branch input on the four release commands
   - path: rust/loopflow/src/lf/commands/ops/mod.rs
@@ -15,5 +13,5 @@ first:
   - path: rust/loopflow-execution/src/ops/land.rs
     why: Selected base branch for the release PR
   - path: rust/loopflow/tests/release_tests.rs
-    why: CLI proof with divergent branches and an interrupted PR
+    why: Release from a linked checkout with conflicting config
 hide: []

@@ -2,6 +2,8 @@
 
 ## Finding
 
+Resolved in `10734cccfb`. A unit test checks the heads for both branch names.
+
 **High. Two branches can claim the same open release PR.**
 `rust/loopflow-execution/src/ops/release.rs:1343` flattens the branch name
 into the generated head. Git accepts both `release/v0.5` and `release-v0.5`,

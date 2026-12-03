@@ -37,7 +37,7 @@ lf repo release run patch --branch release/v0.5 --json
 1. `check --branch release/v0.5` reports `previous_tag: "v0.5.2"`, `branch: "release/v0.5"`, and only the fix commit/PR.
 2. `run minor` / `run major --branch release/v0.5` fail before any worktree, PR or tag.
 3. `run patch --branch release/v0.5` opens the PR with `--base release/v0.5`, the `prepare` hook sees `LF_RELEASE_BRANCH=release/v0.5`, notes cover `v0.5.2..origin/release/v0.5`, the candidate builds the merged `release/v0.5` commit, `v0.5.3` is tagged on it after verification, finalize passes `--latest=false`, and `v0.6.0` stays `Latest`.
-4. Re-entry: with an open `0.5.3` release PR against `main` (head `…-v0-5-3`), `run patch --branch release/v0.5` leaves it alone, opens `…-v0-5-3-on-release-v0-5`, and `origin/main` does not move.
+4. Re-entry: with an open `0.5.3` release PR against `main` (head `…-v0-5-3`), `run patch --branch release/v0.5` leaves it alone, opens `…-v0-5-3-on-release-v0-5-6ec2b261`, and `origin/main` does not move.
 5. `run 0.5.3` without `--branch` (main at `v0.6.0`) is refused before any worktree, PR or tag.
 6. A second `run patch --branch release/v0.5` returns `NoChanges` with `latest_tag: "v0.5.3"`; `check` on `main` still reports `v0.6.0`.
 
@@ -100,11 +100,7 @@ cargo test -p loopflow-definitions release_run_names_its_durable_restart_contrac
 
 1. **Branch-scoped release end to end** — built in `fcf8cb0565`. The maintenance CLI fixture and 14 focused release regressions passed.
 2. **Docs, skill, security review** — `77a274745a`. Documented-command, prompt golden, release skill contract and CLI parser checks passed. Security review (`scratch/security-review.md`) found the head-name collision; concept review 3 (`scratch/concept-review.html`, against HEAD) met every earlier target and raised F1–F3.
-3. **Settle the shipped shapes** (next) — three small changes, no new fixture:
-   - F1: `resolve_release_line` calls `resolve_repo_and_target` and adds the line; its own `load_config_or_default(discover_repo_root(...))` goes. `docs/config.md:524` and `release-run.md:48` say "the main checkout's `.lf/config.yaml`".
-   - F3: digest suffix in `release_worktree_name`; unit test beside `release_worktree_names_are_flat` (`release.rs:5299`) that `release/v0.5` and `release-v0.5` give different names; the fixture literal at `release_tests.rs:1204` moves. The security review's two-branch CLI fixture is passed over: the unit test fails if the digest goes, which is the feature.
-   - F2: `docs/ops.md` `### Maintenance branches` opens with the two steps before release — `git push origin v0.5.2:refs/heads/release/v0.5` once, then the fix PR with `gh pr create --base release/v0.5`, merged on GitHub — and warns that `lf land` lands on the default branch and retargets an open PR to it. Mirror the warning in `release-run.md`.
-   - Checks: `cargo test -p loopflow-execution --lib ops::release::`, `cargo test -p loopflow --test release_tests maintenance_branch`, `cargo test -p loopflow-definitions release_run_names_its_durable_restart_contract`, `documented_commands`.
+3. **Settle the shipped shapes** — built in `10734cccfb`. One main-checkout config loader, eight SHA-256 hex characters on maintenance PR heads, and the branch and fix PR steps in the guide. The maintenance CLI fixture ran from a linked checkout with a failing local hook and completed `v0.5.3` using the main checkout's config. The focused release, documented-command, release skill, and prompt golden checks passed.
 
 This shallow checkout ran the focused Rust tests with `LOOPFLOW_MIGRATION_ORDER=$PWD/target/loo-1220-migration-order.txt`, generated from first-parent history and checked against the packaged order and all 49 slugs.
 

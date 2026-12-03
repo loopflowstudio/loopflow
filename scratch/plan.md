@@ -6,10 +6,9 @@ The host path (`lf release run` on the cron host + `scripts/publish_release.py`)
 
 ## Review targets
 
-Pass 6's three targets held in the 2026-12-03 review of `000dee051a`. Pass 7 takes that review's findings 1 and 2.
+Pass 7's two targets held in the 2026-12-03 review of `7fc0b44541`. Pass 8 takes that review's finding 1, and only that; after it, a review raising only findings below the bar advances.
 
-1. **A site deploy deploys the tag it is given, on both triggers.** `website-deploy.yml`'s `workflow_dispatch` gains a required `tag` input like `workflow_call`; the "Resolve the stable release to deploy" step, its `GH_TOKEN` and the `steps.release.outputs.tag` indirection go, and later steps read `inputs.tag`. The tag-on-`origin/main` check, checksum-verified CLI, `/healthz` proof, rollback and "unchanged" stay. The website test loses its manual-Latest parameter and its "or GitHub Latest" name. `release/README.md` and `.github/CI.md` show `gh workflow run website-deploy.yml --ref main -f tag=v0.16.0`; `scripts/deploy_website.py:114`'s "publisher checkout" wording goes. The cutover warning leaves "Outside the repository". Review Q1a, taken headless (alternative: keep the Latest lookup and the PR-body warning; it leaves a second rule that today would put production back to `v0.15.1`). A hand-started deploy can now put any tag on `main` on the site, including a candidate or older version, on purpose.
-2. **`package-build.yml` describes its two callers.** `revision` is `required: true` with no "empty packages the triggering ref" comment; `LOOPFLOW_MAIN_PACKAGE_RUN` reads `inputs.release_tag == '' && github.run_id || ''`; the job a release skips is named `acceptance` (reference in `python/tests/test_release_automation.py`; `release/v0.15.1/NOTES.md` is shipped and stays). No behavior change.
+1. **Only a `promote=` run moves stable in this repository.** `.lf/config.yaml`'s `release.targets.default.completion` is `workflow`, not `github-release`, so `lf release promote` (and `--dry-run`) stop at `resolve_stable_target`'s existing "release target default has no stable stream" message and change nothing. The rest of the `release:` block stays (it stops a stray `lf release run` falling back to the default target that tags `main`). `python/tests/test_release_automation.py`, beside its assertion that the publisher is gone (~line 173), asserts the target does not complete on a GitHub Release. Run `lf repo release promote --dry-run` once from the branch build and record the refusal. No Rust changes. Review Q1a, taken headless (alternatives: as built, where one `lf release promote` marks `v0.16.0` Latest while `appcast-stable.xml` and `Loopflow-latest.dmg` stay `0.15.1`; or land LOO-1224 with this change, which crosses the brief's fence).
 
 ## Decisions
 
@@ -111,7 +110,7 @@ installation, and Fly deployment.
 
 ### Fourth build review (2026-12-03, `a6256411a0`), for pass 6
 
-All pass-5 targets held (`_newest_dev_commit` uses the same filter as `published.rs`; the last 30 `Packages (main)` runs report the commit CI passed). Findings taken into pass 6: the `ref=` steer, the promotion as two runs joined by a title (the biggest mismatch: `gh run watch` ends before the site deploys, and the deploy reads Latest instead of the tag), and the `desktop-app`/`sign` copy (60 lines, differing in four). Notes left as they are: "newest" means newest-started package run (seen 0 times in 30); "Re-run all jobs" on a published candidate cuts the next rc; Apple's reaction to `0.17.0-rc.1` and an eight-digit build number waits for the first candidate. A Task for deleting `lf release` was not found in `lf task list`; filing it is a ship-review step.
+All pass-5 targets held (`_newest_dev_commit` uses the same filter as `published.rs`; the last 30 `Packages (main)` runs report the commit CI passed). Findings taken into pass 6: the `ref=` steer, the promotion as two runs joined by a title (the biggest mismatch: `gh run watch` ends before the site deploys, and the deploy reads Latest instead of the tag), and the `desktop-app`/`sign` copy (60 lines, differing in four). Notes left as they are: "newest" means newest-started package run (seen 0 times in 30); "Re-run all jobs" on a published candidate cuts the next rc; Apple's reaction to `0.17.0-rc.1` and an eight-digit build number waits for the first candidate. 
 
 ### Pass 6 — Named commits, one app build, in-run deploy
 
@@ -138,6 +137,10 @@ actionlint, Ruff, and the action pin check. The first hosted candidate and
 promotion still cover notarization, public install, Fly, and environment secrets.
 Ship-review also has the OpenCode signing and R2 credential question in
 [questions.md](questions.md).
+
+### Sixth build review (2026-12-03, `7fc0b44541`), for pass 8
+
+Both pass-7 targets held. Biggest mismatch: stable has two writers. The branch deleted the host publisher lines, so `lf release promote` now goes straight to `gh release edit <tag> --latest` with no app files; read-only on 2026-12-03, `lf repo release promote --dry-run` said `Stable: v0.15.1 (would move to v0.16.0)`. That breaks decision F (stable stays `v0.15.1` until `v0.17.0` is promoted): pass 8. `docs/ops.md:170-173` still teaches `lf repo release promote` as "move stable now"; those docs serve other repositories and leave with LOO-1224. Why Latest has not already moved under the old 7-day rule was not determined. `--ref main` in documented `gh workflow run` commands is the default and could go (nicer shape, not taken).
 
 ## Docs written up front
 
@@ -186,7 +189,7 @@ After the first CI release: remove the host-local `loopflow-release-publisher`; 
 
 ## Not in this Task
 
-- Deleting `lf release` / `ops/release.rs` (follow-up). That follow-up also owns the thin front door the release-shape direction keeps: two verbs, candidate and promote, each a dispatch and a wait.
+- Deleting `lf release` / `ops/release.rs`: LOO-1224 ("Remove lf release; release notes become a skill", unstarted). That follow-up also owns the thin front door the release-shape direction keeps: two verbs, candidate and promote, each a dispatch and a wait.
 - A public nightly feed (separate dated builds).
 - Other repositories, dev artifact selection in `lf install --dev`, and `AppUpdater.swift`.
 
@@ -201,7 +204,7 @@ After the first CI release: remove the host-local `loopflow-release-publisher`; 
 
 - Promoting an older candidate when a newer one exists, `rc` numbers above 998, artifact retention across a long Apple outage: no design beyond the plan (review: speculative).
 - Rename `CandidateIdentity` and the install code's "candidate"/"promotion" vocabulary (~300 uses under `rust/loopflow/src/lf/commands/install/`) to "downloaded build"/"switch"; mechanical, its own Task. Same Task: `CandidateIdentity.package_version` read once as a fallback (`install.rs:76`), and `rental_cli` asking "is this a published release" twice (`is_release()` and `contains('+')`).
-- File the follow-up Task that deletes `lf release`, `ops/release.rs`, the `release:` block and the release skills (none found on 2026-12-03); ship-review.
-- `run-name` can carry the version (`inputs.candidate`/`inputs.promote`) now nothing matches on the title; the runs list shows "Cut release candidate" with no version. One line; nicer shape.
+- LOO-1224 exists and should own, per the sixth review: the builtin `release-run` skill an agent picks for "cut a release" (it runs `lf repo release run`, which ends at a dispatch `release.yml` refuses); `docs/ops.md:155-173` and `README.md:126`; the rest of the `release:` block; a dispatch-and-wait front door; what LOO-1173 and LOO-524 keep for other repositories. Ship-review checks its brief.
+- `run-name` can carry the version: `format('Promote {0}', inputs.promote)` / `format('Cut {0} candidate', inputs.candidate)` (`release.yml:3`). Nothing matches on the title since pass 6. One line; the sixth review recommended fixing here, but it is a nicer shape, below the bar.
 - A dispatch-and-wait front door (`gh run watch` without an id needs a terminal) belongs with the `lf release` removal Task.
 - Dropping the R2 DMG copies (see Build review): a later deletion if ship-review picks GitHub-only downloads. Raised again as the third review's question 2 (recommended: GitHub only, plus a Cloudflare redirect for `Loopflow-latest.dmg`).

@@ -156,7 +156,6 @@ mod tests {
         "plan_stamps",
         // Which commit of another Machine's plan ref was read; views read the plan.
         "plan_refs",
-        "blob_tokens",
         // A lookup cache `lf repo people` fills; no Work projection reads it.
         "github_people",
         // Refresh attempts and watermarks do not change displayed Work.
@@ -186,6 +185,8 @@ mod tests {
         "task_update_readings",
         // Wave retry receipts are read only by explicit lifecycle operations.
         "wave_lifecycle_operations",
+        // Leaving (LOO-1228).
+        "blob_tokens",
         // Leaving (LOO-954): nothing reads or writes these.
         "ondemands",
         "pm_project_name_cutover",

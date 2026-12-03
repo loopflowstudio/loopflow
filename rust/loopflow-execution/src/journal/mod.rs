@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -130,7 +130,6 @@ thread_local! {
 // Only the executable entry point sets this. Library calls retain their own
 // outer with_runtime scope; inherited environment cannot opt into or out of it.
 static PROCESS_STARTED_AT: OnceLock<i64> = OnceLock::new();
-static PROCESS_START: OnceLock<Instant> = OnceLock::new();
 static EFFECT_FREE_READ: AtomicBool = AtomicBool::new(false);
 
 /// A command that touches no store never becomes a Process: neither admission
@@ -222,11 +221,6 @@ struct ProcessContext {
     run_owners: Arc<Mutex<Vec<RunOwner>>>,
 }
 
-/// Time since this lf process entered its entry point; `None` in a library caller.
-pub(crate) fn process_elapsed() -> Option<Duration> {
-    PROCESS_START.get().map(Instant::elapsed)
-}
-
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LfNode {
@@ -307,9 +301,6 @@ pub fn with_process(run: impl FnOnce() -> anyhow::Result<()>) -> anyhow::Result<
     PROCESS_STARTED_AT
         .set(OffsetDateTime::now_utc().unix_timestamp())
         .expect("one lf entry point per process");
-    PROCESS_START
-        .set(Instant::now())
-        .expect("one lf entry point per process");
     let result = run();
     crate::agent::wait_for_interrupt_cleanup();
     // A read admits no Process, but a step its Graph minted still writes its end.
@@ -330,7 +321,6 @@ pub fn with_process(run: impl FnOnce() -> anyhow::Result<()>) -> anyhow::Result<
     if let Some(context) = current_context() {
         finish_runtime(&context.cwd, &result);
     }
-    crate::ops::wt_timing::finish(result.is_ok());
     result
 }
 

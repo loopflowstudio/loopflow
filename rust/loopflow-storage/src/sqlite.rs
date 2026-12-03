@@ -1504,36 +1504,6 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// Cached line/token counts for a git blob. Content-addressed, so a hit is
-    /// always correct and a miss only costs one tokenization.
-    pub fn blob_tokens(&self, sha: &str) -> StoreResult<Option<(i64, i64, i64)>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let row = conn
-            .query_row(
-                "SELECT lines, bytes, tokens FROM blob_tokens WHERE sha = ?1",
-                params![sha],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()?;
-        Ok(row)
-    }
-
-    pub fn put_blob_tokens(
-        &self,
-        sha: &str,
-        lines: i64,
-        bytes: i64,
-        tokens: i64,
-    ) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "INSERT INTO blob_tokens (sha, lines, bytes, tokens) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(sha) DO NOTHING",
-            params![sha, lines, bytes, tokens],
-        )?;
-        Ok(())
-    }
-
     /// Write a Process row the way a released lf does; fixtures for the
     /// upgrade bridge and the released-lf readers LOO-965 deletes seed with it.
     #[cfg(any(test, feature = "test-support"))]

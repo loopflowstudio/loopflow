@@ -543,7 +543,7 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `plan.board` | `lf plan board` | read |
 | `repo.tracker` | `lf repo tracker` | read |
 | `repo.tracker.answer` | `lf repo tracker answer <id>` | write |
-| `repo.people`, `.tokens`, `.path` | `lf repo people`, `lf repo tokens`, `lf repo path` | read |
+| `repo.people`, `.path` | `lf repo people`, `lf repo path` | read |
 | `repo.release` | `lf repo release run [<version>] [-t <target>]`; the other `release` verbs are its steps, CLI only | write, detached; `engine::repo::release` |
 | `repo.ci` | `lf repo ci [--since <since>] [--wave <wave>] [--repo <repo>]` | read; `engine::repo::ci` |
 | `graph.list`, `graph.customize` | `lf graph list`, `lf graph customize` | read, write |

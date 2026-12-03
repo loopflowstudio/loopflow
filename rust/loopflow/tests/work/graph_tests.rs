@@ -2253,38 +2253,36 @@ fn wave_context_keeps_task_location_and_rejects_another_owner() {
     use loopflow_test_support::TestRepo;
 
     let repo = TestRepo::new();
+    let checkout = repo.path().canonicalize().unwrap();
     repo.create_branch("wave-context");
     let home = TempDir::new().unwrap();
     let task =
-        support::register_task_with_pr(home.path(), repo.path(), "wave-context", &repo.head_sha());
+        support::register_task_with_pr(home.path(), &checkout, "wave-context", &repo.head_sha());
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let other = Wave::new(
         WaveId::new(),
         "other".into(),
-        repo.path().display().to_string(),
+        checkout.display().to_string(),
     );
     runtime.block_on(task.store.create_wave(&other)).unwrap();
     let output = run_lf(
         repo.path(),
         home.path(),
-        &["--wave", "other", "ops", "tokens", "--json"],
+        &["--wave", "other", "repo", "--json"],
         None,
     );
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("does not own Task"));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("does not own Task"),
+        "{output:?}"
+    );
     assert!(output.stdout.is_empty());
-    let output = run_lf(
+    let identity = lf_json(
         repo.path(),
         home.path(),
-        &["--wave", "task-pr-tests", "ops", "tokens", "--json"],
-        None,
+        &["--wave", "task-pr-tests", "repo", "--json"],
     );
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(serde_json::from_slice::<serde_json::Value>(&output.stdout).is_ok());
+    assert_eq!(identity["id"], task.task.repository_id.as_str());
 }
 
 #[test]
@@ -2293,18 +2291,16 @@ fn worktree_selector_uses_the_named_checkout_without_changing_the_caller() {
     let repo = TestRepo::new();
     let home = TempDir::new().unwrap();
     let selected = repo.create_named_worktree("selected");
-    fs::create_dir_all(selected.join("selected-only")).unwrap();
-    fs::write(selected.join("selected-only/proof.rs"), "fn proof() {}\n").unwrap();
-    assert!(Command::new("git")
-        .args(["add", "selected-only"])
-        .current_dir(&selected)
-        .status()
-        .unwrap()
-        .success());
+    write_skill(
+        &selected,
+        "checkout-proof",
+        "Inspect the selected checkout.",
+    );
+    write_graph(&selected, "selected-only", "- checkout-proof\n");
     let output = run_lf(
         repo.path(),
         home.path(),
-        &["--wt", "selected", "ops", "tokens", "--json"],
+        &["--wt", "selected", "graph", "show", "selected-only"],
         None,
     );
     assert!(
@@ -2312,13 +2308,14 @@ fn worktree_selector_uses_the_named_checkout_without_changing_the_caller() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("selected-only"));
-    assert!(!repo.path().join("selected-only").exists());
-    write_skill(
-        &selected,
-        "checkout-proof",
-        "Inspect the selected checkout.",
+    assert!(String::from_utf8_lossy(&output.stdout).contains("checkout-proof"));
+    let output = run_lf(
+        repo.path(),
+        home.path(),
+        &["graph", "show", "selected-only"],
+        None,
     );
+    assert!(!output.status.success(), "{output:?}");
     for args in [
         vec!["--wt", "selected", "help", "skill", "checkout-proof"],
         vec!["--wt", "selected", "skill", "checkout-proof", "--help"],

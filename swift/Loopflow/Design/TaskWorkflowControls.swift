@@ -84,8 +84,8 @@ public struct TaskWorkflowControls<Items: View>: View {
     }
 
     private func stepLabel(_ step: TaskGraph.Step, index: Int) -> some View {
-        WorkflowStepLabel(step: step)
-            .foregroundStyle(index < actions.chip ? palette.textSecondary : palette.textTertiary)
+        WorkflowStepLabel(step: step, outlinedBreakpoint: actions.auto == .on && index > actions.chip)
+            .foregroundStyle(index < actions.chip && !quietTrack ? palette.textSecondary : palette.textTertiary)
             .padding(.horizontal, Spacing.xs)
             .frame(height: transport)
     }
@@ -133,10 +133,10 @@ public struct TaskWorkflowControls<Items: View>: View {
                 }
                 Image(systemName: "chevron.down").imageScale(.small)
             }
-            .foregroundStyle(ink)
+            .foregroundStyle(quietTrack ? palette.textSecondary : ink)
             .padding(.horizontal, Spacing.sm)
             .frame(height: transport)
-            .background(RoundedRectangle(cornerRadius: 6).fill(ink.opacity(0.12)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(quietTrack ? palette.surfaceMuted : ink.opacity(0.12)))
             .contentShape(Rectangle())
         }
         .menuIndicator(.hidden)
@@ -147,10 +147,21 @@ public struct TaskWorkflowControls<Items: View>: View {
 
     // MARK: ▶/⏸
 
-    /// The fill says what the Task is doing: running (green with Auto on),
-    /// held, done, or waiting for a click.
+    private var breakpointReady: Bool {
+        actions.control?.action == .continue && !task.runControl.held
+    }
+
+    private var quietTrack: Bool {
+        guard task.lifecycle == .idle else { return false }
+        switch actions.control?.action {
+        case .run, .continue, nil: return !breakpointReady
+        default: return false
+        }
+    }
+
     private var ink: Color {
         switch actions.control?.action {
+        case .continue where breakpointReady: palette.accentInk
         case .pause: actions.auto == .on ? palette.success : palette.working
         case .pausing: palette.warning
         case .done: palette.success
@@ -160,6 +171,7 @@ public struct TaskWorkflowControls<Items: View>: View {
 
     private var filled: Bool {
         switch actions.control?.action {
+        case .continue: breakpointReady
         case .pause, .pausing, .done: true
         default: false
         }
@@ -194,9 +206,9 @@ public struct TaskWorkflowControls<Items: View>: View {
         return Button { primaryAction?() } label: {
             Image(systemName: glyph)
                 .imageScale(.small)
-                .foregroundStyle(filled ? palette.background : ink)
+                .foregroundStyle(breakpointReady ? palette.accentText : filled ? palette.background : ink)
                 .frame(width: transport, height: transport)
-                .background(RoundedRectangle(cornerRadius: 6).fill(filled ? ink : ink.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(breakpointReady ? palette.accent : filled ? ink : ink.opacity(0.08)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

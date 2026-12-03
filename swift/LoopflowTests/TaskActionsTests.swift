@@ -84,6 +84,45 @@ struct TaskActionsTests {
         #expect(throws: (any Error).self) { try idle.find(viewWithAccessibilityIdentifier: "task-workflow-move-demo") }
     }
 
+    @MainActor @Test func aReadyBreakpointAccentsPlayAndTheChipUntilHeld() throws {
+        let palette = LoopflowPalette.light
+        let work = try work(.init(action: .continue, label: "Continue"), breakpoint: (3, nil))
+        for held in [false, true] {
+            let row = try row(lifecycle: held ? "idle" : "active", held: held)
+            let bar = try TaskWorkflowControls(task: row, actions: TaskActions(work: work, row: row, execution: nil),
+                pending: nil, run: { _ in }, pause: {}, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
+            let play = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary").find(ViewType.Image.self)
+            #expect(try play.actualImage().name() == "play.fill")
+            #expect(try play.foregroundStyleShapeStyle(Color.self) == (held ? palette.text : palette.accentText))
+            #expect(try play.background().shape(0).fillShapeStyle(Color.self)
+                == (held ? palette.text.opacity(0.08) : palette.accent))
+            let chip = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-move").menu().labelView().hStack()
+            #expect(try chip.foregroundStyleShapeStyle(Color.self) == (held ? palette.textSecondary : palette.accentInk))
+            #expect(try chip.background().shape(0).fillShapeStyle(Color.self)
+                == (held ? palette.surfaceMuted : palette.accentInk.opacity(0.12)))
+            if !held {
+                _ = try chip.find(ViewType.Image.self) { try $0.actualImage().name() == "person.fill" }
+            }
+        }
+    }
+
+    @MainActor @Test func autoUsesGreenRunningControlsAndOutlinesUpcomingMarkers() throws {
+        let palette = LoopflowPalette.light
+        let work = try work(.init(action: .pause, label: "build · implement"))
+        for auto in [false, true] {
+            let row = try row(lifecycle: "moving", auto: auto)
+            let bar = try TaskWorkflowControls(task: row, actions: TaskActions(work: work, row: row, execution: nil),
+                pending: nil, run: { _ in }, pause: {}, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
+            let pause = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary").find(ViewType.Image.self)
+            #expect(try pause.actualImage().name() == "pause.fill")
+            #expect(try pause.background().shape(0).fillShapeStyle(Color.self) == (auto ? palette.success : palette.working))
+            let earlier = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-step-1")
+            #expect(try earlier.find(ViewType.Image.self).actualImage().name() == "person.fill")
+            let upcoming = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-step-3")
+            #expect(try upcoming.find(ViewType.Image.self).actualImage().name() == (auto ? "person" : "person.fill"))
+        }
+    }
+
     @MainActor @Test func aPendingPauseShowsTheHeldGlyph() throws {
         let row = try row(lifecycle: "moving")
         let actions = TaskActions(work: try work(.init(action: .pause, label: "build · implement")), row: row, execution: nil)

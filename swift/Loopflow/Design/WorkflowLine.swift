@@ -59,11 +59,12 @@ public struct WorkflowLine: View {
 
 struct WorkflowStepLabel: View {
     let step: TaskGraph.Step
+    var outlinedBreakpoint = false
 
     var body: some View {
         HStack(spacing: Spacing.xxs) {
             if step.kind != .stage {
-                Image(systemName: "person.fill").font(Typography.meta)
+                Image(systemName: outlinedBreakpoint ? "person" : "person.fill").font(Typography.meta)
                     .accessibilityLabel(step.kind == .breakpoint ? "Breakpoint: \(step.name)" : "You take part")
             }
             if step.kind != .breakpoint { Text(step.name) }

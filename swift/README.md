@@ -402,16 +402,20 @@ grows into a chip that says what is happening there.
 ```
 
 Click ⏸ to pause the worker and keep talking in the Task conversation. The chip
-reads **Paused: build · implement**. Click ▶ to resume an interrupted step.
-If you pause while reviewing a breakpoint, ▶ lifts the hold and returns to
-the same review. Standalone breakpoints appear as person icons. A stage that
-contains a breakpoint shows its name beside the icon. Continue takes the
-worker's recommendation or you can reply in the Task conversation. When a
-worker is blocked, the track shows its reason and waits for a reply.
+reads **Pausing: build · implement** while cleanup finishes, then
+**Run: build · implement**. Click ▶ to restart the stopped step.
+The track recedes while the Task is idle. When a breakpoint is ready for your
+review, ▶ and the current chip pick up the accent color. Standalone breakpoints
+appear as person icons. A stage that contains a breakpoint shows its name beside
+the icon. Continue takes the worker's recommendation or you can reply in the
+Task conversation. If you paused while reviewing, ▶ lifts the hold and continues
+from that review. When a worker is blocked, the track shows its reason and waits
+for a reply.
 
 Click a work stage to start from it. The chip menu can pick a starting point,
 interrupt a running step or pause at review. The Auto switch takes the
-recommended path through each breakpoint. The checkmark completes the Task
+recommended path through each breakpoint. The running controls turn green and
+upcoming breakpoint icons become outlines. The checkmark completes the Task
 and lights up when its PR merges or its Graph reaches the end.
 
 ```text

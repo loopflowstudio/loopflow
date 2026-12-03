@@ -1,3 +1,7 @@
 # Open choices made for review
 
-- **Desktop Telemetry codebase cards (`TelemetryDashboardView.swift`):** `CodebaseGrowthChart` ("Codebase over time · 12 months") and `CodeFlame` ("Codebase flame") are backed by `ServedRead.repoTokens` (`repo.tokens`). The plan deletes those two cards along with `CodeNode`, `CodeSnapshot`, `CodeSlice`, and `import Charts`, keeping the repo picker (`localCodebases` / `shown(in:)`) for `DirectSessionUsageList`, `RetentionCard`, and ledger health. Passed over: keeping `repo.tokens` as a server-only read after removing `lf repo tokens`.
+Headless choices follow `scratch/concept-review.html`; the plan's **Decisions** section carries them.
+
+1. **Telemetry codebase cards** — removed (Q1a). Alternatives: keep the two cards with a Desktop-only `repo.tokens` read (Q1b), or keep codebase size everywhere and drop this part of the Task (Q1c).
+2. **`lf wt timing`** — deleted; the v0.13.9 one-second p95 target is checked only with `scripts/benchmarks/wt-list/profile.py` from now on (Q2a). Alternative: keep recording until the target is met (Q2b).
+3. **Move checkout retirement into `lf server`?** Would delete the per-minute `com.loopflow.cleanup` job and hidden `lf task retire`. Separate from LOO-1228; not filed. Needs a person's call on whether to file the Task.

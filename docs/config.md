@@ -401,40 +401,48 @@ What enters a launch:
 
 ## Skill and Graph discovery
 
-Skills are discovered in order: **repository > personal (`~/.lf/skills`) >
-builtins**. Within each scope, Loopflow checks `.lf/skills`, `.claude/skills`,
-`.claude/commands`, `.agents/skills`, `.codex/skills`, and `.codex/prompts`
-(supporting both single `.md` files and `<name>/SKILL.md` bundles). Inspect
-resolution with `lf list skill` and `lf help <skill>`.
-
-Every harness also lists Loopflow's skills and Graphs in its own skill menu.
-`lf install` writes them; run the sync yourself after adding a personal skill:
-
 ```bash
-lf self sync-skills --yes
+lf list skill                 # resolved source for every runnable skill
+lf help qa                    # resolved source and instructions for qa
+lf self sync-skills --yes     # export Loopflow skills and Graphs to harness menus
 # synced skills (3 written, 0 pruned, 0 skipped)
 agy -p "/skills" | cut -f1    # implement, kickoff, code, … beside Antigravity's own
 ```
 
-| Harness | Personal skills and builtins | `--repo`: this repository's skills and Graphs |
+Loopflow looks for a skill in **repository `.lf/skills`, personal
+`~/.lf/skills`, then builtins**. Native skills in `.claude/skills`,
+`.claude/commands`, `.agents/skills`, `.codex/skills`, and `.codex/prompts`
+add names you can run with `lf <name>`. Loopflow checks those directories in
+order within the repository, then within the home directory. Each directory
+supports `<name>/SKILL.md` bundles. `.lf/skills`, `.claude/commands`, and
+`.codex/prompts` also accept `<name>.md` files.
+To extend or replace a builtin, run `lf skill customize <name>` or put a file
+in `.lf/skills`. Discovery skips hidden files and directories such as
+`.codex/skills/.system`. It also skips Claude Desktop's `.claude/skills/synced/`
+cache when that directory has no `SKILL.md` of its own.
+
+`lf install` and `lf self sync-skills` export only Loopflow's skills and Graphs
+to harness menus. Run `lf self sync-skills --yes` after adding a personal
+skill. Add `--repo` to export this repository's definitions.
+
+| Harness | Personal (`~/.lf/skills`), builtins, and builtin Graphs | `--repo`: repository `.lf/skills` and `.lf/graphs` |
 |---|---|---|
 | Claude Code | `~/.claude/skills` | `.claude/skills` |
 | Codex, OpenCode, Pi, Antigravity | `~/.agents/skills` | `.agents/skills` |
 
-Antigravity doesn't scan `~/.agents/skills` on its own, so sync adds that
-directory to `~/.gemini/config/skills.json`, keeping the file's other entries;
-it then also lists skills other tools installed there. Both home directories
-are written whichever harnesses are installed. A
-session that was already open picks up the change with `/skills reload` in
-Antigravity or `/reload` in Pi. Pi loads a repository's `.agents/skills` only
-in a project you trust: answer its prompt or run `/trust`; `pi -p` needs
-`--approve`.
+Global sync writes both directories and adds `~/.agents/skills` to
+`~/.gemini/config/skills.json`, keeping existing entries. Antigravity then
+lists the skills installed there by any tool. In an open session, run
+`/skills reload` in Antigravity or `/reload` in Pi. Pi loads repository
+skills in trusted projects. Answer its prompt or run `/trust`. For `pi -p`,
+use `--approve`.
 
-Generated files carry `loopflow: true` in their frontmatter. Sync replaces and
-prunes only those (`--no-prune` keeps the stale ones); a skill you or another
-tool put under the same name is kept and counted as skipped. Graph exports
-carry `disable-model-invocation: true`, so a harness that honors the key
-(Claude Code, Pi) runs a Graph only when you name it.
+Sync updates files marked `loopflow: true` and prunes stale ones, including
+copies of provider-managed and third-party skills. Use `--no-prune` to keep
+those copies. An original file at an export's destination stays in place and counts
+as skipped for that directory. When a Loopflow skill and Graph share a menu
+name, the skill wins. Graph exports carry `disable-model-invocation: true`, so
+Claude Code and Pi run a Graph only when you name it.
 
 ## Concurrent build jobs
 

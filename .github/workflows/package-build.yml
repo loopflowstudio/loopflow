@@ -6,9 +6,8 @@ on:
       release_tag:
         required: false
         type: string
-      # The main commit to package; empty packages the triggering ref.
       revision:
-        required: false
+        required: true
         type: string
     secrets:
       APPLE_CERTIFICATE_BASE64:
@@ -27,7 +26,7 @@ env:
   LOOPFLOW_RELEASE_TAG: ${{ inputs.release_tag }}
 
 jobs:
-  release-acceptance:
+  acceptance:
     if: inputs.release_tag == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -73,7 +72,7 @@ jobs:
           shared-key: packages-${{ matrix.target }}
       - name: Build package binaries
         env:
-          LOOPFLOW_MAIN_PACKAGE_RUN: ${{ inputs.revision != '' && inputs.release_tag == '' && github.run_id || '' }}
+          LOOPFLOW_MAIN_PACKAGE_RUN: ${{ inputs.release_tag == '' && github.run_id || '' }}
         run: >-
           cargo build --release --target ${{ matrix.target }} -p loopflow
           --bin lf

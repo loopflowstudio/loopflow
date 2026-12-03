@@ -64,12 +64,18 @@ and rebuilds that exact commit as `v0.17.0` so signed bytes, `lf --version`,
 as GitHub `Latest` with generated notes since the previous real version, writes
 both `appcast-preview.xml` and `appcast-stable.xml` plus `Loopflow-latest.dmg`,
 and ends by deploying `loopflow.studio` from `v0.17.0` through
-`.github/workflows/website-deploy.yml`. Run `Website deploy` by hand on `main`
-to redeploy GitHub Latest.
+`.github/workflows/website-deploy.yml`.
 
 Pass exactly one of `candidate` or `promote`. Only `candidate` accepts
 `ref`. GitHub generates release notes. Edit them directly on the GitHub
 Release page.
+
+To redeploy the website by hand, pass a published release tag whose commit is
+on `main`.
+
+```bash
+gh workflow run website-deploy.yml --ref main -f tag=v0.16.0
+```
 
 ### Failure and retry
 
@@ -227,7 +233,7 @@ updater does not execute cleanup. See
 |---------|--------------------|--------------|--------|
 | Green `main` | `Packages (main)` | Builds all four native `lf` tarballs and signs/notarizes `Loopflow.dmg` bundling ARM64 `lf` | `lf install --dev` installs it; artifacts expire after 14 days |
 | Manual (`main`) | `Release` (`release.yml`) | Builds and signs packages, publishes the release, DMG and appcasts, then deploys the site on promotion | Yes (`candidate=` → `preview`, `promote=` → `stable`) |
-| During promotion or manual (`main`) | `Website deploy` (`website-deploy.yml`) | Deploys the promoted tag or GitHub Latest to Fly, verifies `/healthz`, rolls back on failure | Yes, on real versions |
+| During promotion or manual (`main`) | `Website deploy` (`website-deploy.yml`) | Deploys the supplied tag to Fly, verifies `/healthz`, rolls back on failure | Yes |
 | Daily (13:17 UTC) | `Notarization check` (`notarization-check.yml`) | Checks Apple notarization credentials before a package build hits them | No |
 | Local | `scripts/install.py local` | Builds `lf` and `Loopflow.app` into `local-bin/` | No |
 | Local | `lf install` | Downloads, verifies, and switches to your stream's CLI and Mac app | Yes, installed Machine |

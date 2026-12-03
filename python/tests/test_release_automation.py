@@ -7,7 +7,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,7 +30,10 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     assert "head_sha" in packages["with"]["revision"]
     assert workflow["name"] == "Package build"
     assert set(workflow["on"]) == {"workflow_call"}
-    assert set(workflow["on"]["workflow_call"]["inputs"]) == {"release_tag", "revision"}
+    assert workflow["on"]["workflow_call"]["inputs"] == {
+        "release_tag": {"required": "false", "type": "string"},
+        "revision": {"required": "true", "type": "string"},
+    }
     assert "inputs.release_tag" in workflow["env"]["LOOPFLOW_BUILD_PROVENANCE"]
     assert "development" in workflow["env"]["LOOPFLOW_BUILD_PROVENANCE"]
     checkout = workflow["jobs"]["native-packages"]["steps"][0]
@@ -66,7 +68,7 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     ]
     assert not any(term in commands for term in forbidden)
 
-    acceptance = workflow["jobs"]["release-acceptance"]
+    acceptance = workflow["jobs"]["acceptance"]
     assert acceptance["if"] == "inputs.release_tag == ''"
     acceptance_commands = "\n".join(step.get("run", "") for step in acceptance["steps"])
     assert "release_acceptance_recovers_from_a_revoked_selected_account" in acceptance_commands
@@ -135,8 +137,7 @@ def test_release_workflow_builds_and_publishes_the_planned_commit():
     assert stage["env"] == {"GH_TOKEN": "${{ github.token }}"}
 
 
-@pytest.mark.parametrize("input_tag", ["v0.17.0", ""], ids=["promotion", "manual"])
-def test_website_deploy_uses_the_promoted_tag_or_github_latest(input_tag, tmp_path):
+def test_website_deploy_uses_the_tag_supplied_by_both_triggers():
     release = yaml.load(
         (ROOT / ".github/workflows/release.yml").read_text(), Loader=yaml.BaseLoader
     )
@@ -147,6 +148,10 @@ def test_website_deploy_uses_the_promoted_tag_or_github_latest(input_tag, tmp_pa
     assert website["on"]["workflow_call"]["inputs"] == {
         "tag": {"required": "true", "type": "string"}
     }
+    dispatch_inputs = website["on"]["workflow_dispatch"]["inputs"]
+    assert set(dispatch_inputs) == {"tag"}
+    assert dispatch_inputs["tag"]["required"] == "true"
+    assert dispatch_inputs["tag"]["type"] == "string"
     caller = release["jobs"]["website"]
     assert caller["needs"] == ["plan", "publish"]
     assert caller["if"] == "inputs.promote != ''"
@@ -156,36 +161,10 @@ def test_website_deploy_uses_the_promoted_tag_or_github_latest(input_tag, tmp_pa
     job = website["jobs"]["deploy"]
     assert job["if"] == "github.ref == 'refs/heads/main'"
     assert job["environment"]["name"] == "website"
-    resolver = job["steps"][1]
-    assert resolver["env"]["TAG"] == "${{ inputs.tag }}"
-    assert job["steps"][2]["with"]["ref"] == "refs/tags/${{ steps.release.outputs.tag }}"
-    assert job["steps"][3]["run"] == "git -C site-source merge-base --is-ancestor HEAD origin/main"
-    assert job["steps"][-2]["env"]["TAG"] == "${{ steps.release.outputs.tag }}"
-    assert job["steps"][-1]["env"]["TAG"] == "${{ steps.release.outputs.tag }}"
-
-    gh = tmp_path / "gh"
-    _executable(
-        gh,
-        """test "$*" = 'api repos/{owner}/{repo}/releases/latest --jq .tag_name' || exit 1
-touch "$GH_LOOKUP"
-echo v0.15.1
-""",
-    )
-    lookup = tmp_path / "lookup"
-    output = tmp_path / "output"
-    subprocess.run(
-        ["bash", "-e", "-c", resolver["run"]],
-        check=True,
-        env={
-            **os.environ,
-            "PATH": f"{tmp_path}:{os.environ['PATH']}",
-            "TAG": input_tag,
-            "GITHUB_OUTPUT": str(output),
-            "GH_LOOKUP": str(lookup),
-        },
-    )
-    assert output.read_text() == f"tag={input_tag or 'v0.15.1'}\n"
-    assert lookup.exists() == (not input_tag)
+    assert job["steps"][1]["with"]["ref"] == "refs/tags/${{ inputs.tag }}"
+    assert job["steps"][2]["run"] == "git -C site-source merge-base --is-ancestor HEAD origin/main"
+    assert job["steps"][-2]["env"]["TAG"] == "${{ inputs.tag }}"
+    assert job["steps"][-1]["env"]["TAG"] == "${{ inputs.tag }}"
 
 
 def test_telemetry_bootstrap_has_no_release_credentials():

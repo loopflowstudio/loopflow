@@ -227,8 +227,13 @@ gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 && gh run watch
 ```
 
 The promotion run ends by calling `website-deploy.yml` with the promoted tag.
-Its manual dispatch redeploys GitHub Latest. The release guide covers the
-workflow and retries. [Release guide](../release/README.md)
+To redeploy the website by hand, pass its published release tag.
+
+```bash
+gh workflow run website-deploy.yml --ref main -f tag=v0.16.0
+```
+
+The release guide covers the workflow and retries. [Release guide](../release/README.md)
 
 ### Signing secrets
 

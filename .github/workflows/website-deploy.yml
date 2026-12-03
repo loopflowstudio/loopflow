@@ -10,6 +10,11 @@ on:
       FLY_API_TOKEN:
         required: true
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to deploy
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -30,23 +35,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Resolve the stable release to deploy
-        id: release
-        env:
-          TAG: ${{ inputs.tag }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ -z "$TAG" ]; then
-            TAG="$(gh api 'repos/{owner}/{repo}/releases/latest' --jq .tag_name)"
-          fi
-          printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ steps.release.outputs.tag }}
+          ref: refs/tags/${{ inputs.tag }}
           path: site-source
           fetch-depth: 0
           persist-credentials: false
-      - name: Confirm the stable release is on main
+      - name: Confirm the tagged release is on main
         run: git -C site-source merge-base --is-ancestor HEAD origin/main
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - uses: superfly/flyctl-actions/setup-flyctl@fc53c09e1bc3be6f54706524e3b82c4f462f77be # 1.5
@@ -54,7 +49,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.release.outputs.tag }}
+          TAG: ${{ inputs.tag }}
         run: |
           mkdir "$RUNNER_TEMP/site-cli"
           cd "$RUNNER_TEMP/site-cli"
@@ -65,6 +60,6 @@ jobs:
       - name: Deploy and verify the website
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          TAG: ${{ steps.release.outputs.tag }}
+          TAG: ${{ inputs.tag }}
           LF_BIN: ${{ runner.temp }}/site-cli/lf
         run: python3 scripts/deploy_website.py --tag "$TAG" --repo site-source

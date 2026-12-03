@@ -111,7 +111,7 @@ def _current_image(repo: Path) -> str | None:
 def _verify_tag(repo: Path, tag: str) -> str:
     result = _run(["git", "tag", "--points-at", "HEAD"], repo, capture=True)
     if tag not in result.stdout.splitlines():
-        raise RuntimeError(f"publisher checkout is not tagged {tag}")
+        raise RuntimeError(f"website checkout needs tag {tag} at HEAD")
     return _run(["git", "rev-parse", "HEAD"], repo, capture=True).stdout.strip()
 
 

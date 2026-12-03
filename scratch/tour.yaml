@@ -1,4 +1,4 @@
-at: 99b1996f03d792c348d3877bc48bf3922b3fa703
+at: ae29194c878e961a4d0cba1a5188008243915444
 first:
   - path: scratch/plan.md
     why: Claude row facts and the expected Graph outcome
@@ -9,7 +9,7 @@ first:
   - path: rust/loopflow-execution/src/transcript/answer.rs
     why: Shared final answer selection across continuation turns
   - path: rust/loopflow-storage/src/sqlite/turns.rs
-    why: Later turn ends can replace saved readings
+    why: First completion stays while usage and answer can advance
   - path: rust/loopflow-execution/src/transcript/facts.rs
     why: Stop-hook and exit replay checks answer and usage
   - path: rust/loopflow-harness/src/transcript/testdata/claude_structured_output.jsonl

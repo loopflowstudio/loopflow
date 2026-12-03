@@ -18,11 +18,12 @@ The brief's second bullet also names "non-error `StructuredOutput` tool results"
 
 The concept review after pass 3 (`ed05e45612`, `scratch/concept-review.page.html`) found every pass-3 target met: the Stop-hook-then-exit replay keeps `{"summary":"Build passed"}` and 30 output tokens on `u1`, `n1` and `u2` keep their own completed rows, a second full read writes nothing, and storage `sqlite::turns::` (7), execution `transcript::` (31) and harness `transcript::` (27) passed at `6ad7df5f0e`.
 
-It also found that pass 3's third store rule, a later completion replacing a kept one in `write_completion_in`, never runs: every production caller checks that the turn has no end before writing, and with a panic on that branch 289 tests across execution `transcript::`, `store::`, `harness::fact_writer` and `session_record::` still passed. Two rules for one fact, and the store's is dead. Pass 4 removes it:
+It also found that pass 3's rule allowing a later completion to replace a kept one never runs. Every production caller checks that the turn has no end before writing. With a panic on that branch, 289 tests across execution `transcript::`, `store::`, `harness::fact_writer` and `session_record::` still passed. Pass 4 restored the first-end rule:
 
 - `write_completion_in` (`rust/loopflow-storage/src/sqlite/turns.rs`) is back to its base (`5ab9d6c64f`) behavior: a turn keeps its first end; a second, different completion is a recording-gap conflict. `turn_in` stays for `write_usage_in`.
 - `completion_advances_to_a_later_end_and_conflicts_at_the_same_end` is gone; the module comment says only usage and the answer advance.
-- Unchanged and passing: `claude_exit_replaces_the_stop_hooks_provisional_answer_and_usage` and `usage_advances_to_a_later_end_and_conflicts_at_the_same_end`, plus storage `sqlite::turns::` and execution `transcript::`.
+- Storage `sqlite::turns::` (6) and execution `transcript::` (31) passed, including the usage check and Stop-hook replay. The recovered-completion and Claude recency tests also passed.
+- On 100,000 seeded turns, SQLite used the integer primary key for both the restored completion lookup and its update.
 
 ## Row facts (scans of `~/.claude/projects/`, 2026-12-02/03)
 
@@ -111,7 +112,7 @@ Out of scope: `ClaudeDecoder`, `history.turns` schema (pass 3 changes write rule
 1. **Built** (d2a28bb2a8): reader rule, `continuation`, answer walk, replay fixture `rust/loopflow-harness/src/transcript/testdata/claude_structured_output.jsonl`, tests. The `turnOrigin` rule held on the old fixtures except the three notification rows that predate the field.
 2. **Built** (3f3726f2a6): transcript reads and saved history use the same continuation-aware answer; the notification origin also drives human-input recency; a steer quoting the notification tag has its own answer.
 3. **Built** (99b1996f03): later ends can replace usage and completion, changed final messages replace saved answers, and the Stop hook and exit replay keeps the structured result.
-4. **Next**: drop the unreached completion-replacement rule (review targets above). Teaches nothing new; makes the store's completion rule the one callers run.
+4. **Built** (ae29194c87): restore the first recorded completion. Later reads can still update usage and the final answer.
 
 ## Demo
 

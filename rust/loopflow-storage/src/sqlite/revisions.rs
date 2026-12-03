@@ -152,6 +152,9 @@ mod tests {
         "planning_peer_imports",
         "planning_peer_observed",
         "planning_peer_routes",
+        // Hub replay bookkeeping. Work reads the records and their delivery status.
+        "plan_outgoing",
+        "plan_received",
         // A lookup cache `lf repo people` fills; no Work projection reads it.
         "github_people",
         // Refresh attempts and watermarks do not change displayed Work.
@@ -167,6 +170,8 @@ mod tests {
         "provider_session_accounts",
         "provider_tokens",
         "rentals",
+        // Only the hub's rental exchange reads this repository list.
+        "rental_repositories",
         "schema_migrations",
         // Delivery diagnostics are explicit CLI reads, not workspace projections.
         // A busy Session's pending move; its Stop hook reads it, no view does.
@@ -181,6 +186,9 @@ mod tests {
         "task_update_readings",
         // Wave retry receipts are read only by explicit lifecycle operations.
         "wave_lifecycle_operations",
+        // Leaving (LOO-1187).
+        "plan_refs",
+        "plan_stamps",
         // Leaving (LOO-1228).
         "blob_tokens",
         // Leaving (LOO-954): nothing reads or writes these.

@@ -19,13 +19,17 @@ Development builds that shared a plan through Git refs move to an SSH hub.
    Task IDs and their references, and resets saved hub cursors for the
    first exchange. Check that the second command reports zero IDs and zero
    cursors before restarting either Machine.
-3. Upgrade the Machines together and run `lf machine hub <machine>` on each
+3. Before pairing existing checkouts, compare their IDs with `lf config repo`
+   on each Machine. If the IDs differ, use the ID of the checkout that already
+   holds Tasks. If both hold Tasks, reconcile the IDs before pairing. Rebinding
+   a checkout keeps its existing Tasks under their old ID and hides them from
+   `lf task list` and the Desktop dashboard.
+4. Upgrade the Machines together and run `lf machine hub <machine>` on each
    spoke before editing shared records. The hub prepares new checkouts from
-   their origins. If the hub already holds the plan under another ID, read that
-   ID with `lf config repo` in the hub checkout and run `lf config repo --bind
-   <id>` in each spoke checkout. For a repository without an origin, bind the
-   hub checkout by hand if it has no ID. The hub's copy of each existing record
-   stands on the first exchange. New records on a spoke still travel to the hub.
+   their origins. For a repository without an origin, run `lf config repo --bind
+   <id>` in the hub checkout if it has no ID. The hub's copy of each existing
+   record stands on the first exchange. New records on a spoke still travel to
+   the hub.
 
 Each Machine is its own hub by default. Select the same hub on your other
 Machines to share the plan and work memory. The hub's checkout decides

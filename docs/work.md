@@ -414,8 +414,11 @@ On the first exchange, mini prepares a checkout from the repository's
 `origin` under its `repo_root` (`~/src` by default) and binds it to the shared
 repository ID. Mini uses its own Git credentials. Check `lf repo tracker` on
 the laptop if the clone fails or the checkout already has a different ID.
-To join the plan mini already holds, read its ID with `lf config repo` in
-mini's checkout and run `lf config repo --bind <id>` in the laptop's checkout.
+If the checkouts have different IDs, run `lf config repo` in the checkout
+holding the Tasks and `lf config repo --bind <id>` in the empty checkout.
+When both already hold Tasks, reconcile the IDs before binding. Earlier Tasks
+in a rebound checkout keep their old ID and disappear from `lf task list`
+and the Desktop dashboard.
 For a repository without an origin, read the ID with `lf config repo` on the
 laptop and run `lf config repo --bind <id>` in the hub's checkout.
 

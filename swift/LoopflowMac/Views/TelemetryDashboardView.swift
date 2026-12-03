@@ -24,7 +24,7 @@ struct TelemetryDashboardView: View {
                         "Session usage · 30 days",
                         subtitle: "Provider-authored cumulative counters. Dashes are unknown; final receipts and evidence gaps remain explicit."
                     ) {
-                        DirectSessionUsageList(history: usage)
+                        SessionUsageList(history: usage)
                     }
 
                     card(
@@ -125,14 +125,10 @@ struct TelemetryDashboardView: View {
         defer { isLoading = false }
         do {
             usage = try await RegistryQueryLocal.shared.usage()
+            doctor = try await RegistryQueryLocal.shared.doctor()
             errorMessage = nil
-            do {
-                doctor = try await RegistryQueryLocal.shared.doctor()
-            } catch {
-                doctor = nil
-                errorMessage = error.localizedDescription
-            }
         } catch {
+            doctor = nil
             errorMessage = error.localizedDescription
         }
         do {
@@ -153,21 +149,17 @@ struct TelemetryDashboardView: View {
     }
 }
 
-private struct DirectSessionUsageList: View {
+private struct SessionUsageList: View {
     @Environment(\.palette) private var palette
     let history: [SessionHistory]
 
-    private var visible: [SessionHistory] {
-        Array(history.prefix(30))
-    }
-
     var body: some View {
-        if visible.isEmpty {
+        if history.isEmpty {
             EmptyCardHint(message: "No provider usage in this window")
         } else {
             VStack(spacing: 0) {
                 row("WORK", "RUN", "INPUT", "OUTPUT", "FINAL", "GAPS", heading: true)
-                ForEach(visible) { run in
+                ForEach(history.prefix(30)) { run in
                     Divider()
                     row(
                         work(run),

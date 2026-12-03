@@ -1237,10 +1237,6 @@ pub(crate) fn remote_tags(repo: &Path) -> Result<HashSet<String>, RemoteFailure>
         .collect())
 }
 
-fn list_remote_branches(repo: &Path) -> Result<HashSet<String>, RemoteFailure> {
-    remote_heads(repo).map(|heads| heads.into_keys().collect())
-}
-
 /// Worktree states from local Git alone. No network calls.
 ///
 /// `squash_merged` and `fresh` come from local history. `merged` is always
@@ -1309,105 +1305,71 @@ fn local_states(
         .collect()
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct RemoteFacts {
-    /// PR evidence matched to the observed local heads; absent evidence retains work.
+    /// PR evidence matched to the observed local heads.
     pull_requests: HashMap<String, PullRequestState>,
-    /// Empty when the remote could not be read.
-    branches: HashSet<String>,
+    /// A known set may be empty when GitHub confirms every queried ref is gone.
+    branches: Option<HashSet<String>>,
 }
 
-/// Ask the remote which branches exist and what PR state their heads have.
-///
-/// GitHub answers both together. Any other remote, or an unavailable
-/// GitHub, is asked for its branches directly. Each call ends within
-/// `REMOTE_LIMIT`, and a GitHub call that reached it is not followed by another.
-fn remote_facts(
-    repo: &Path,
-    default_branch: &str,
-    items: &[(PathBuf, Option<String>)],
-    branches: &HashMap<String, String>,
-) -> RemoteFacts {
-    let branch_heads: Vec<(String, String)> = items
-        .iter()
-        .filter_map(|(_, branch)| branch.as_ref())
-        .filter(|b| b.as_str() != default_branch)
-        .filter_map(|b| Some((b.clone(), branches.get(b)?.clone())))
-        .collect();
-    if branch_heads.is_empty() {
-        return RemoteFacts {
-            pull_requests: HashMap::new(),
-            branches: HashSet::new(),
-        };
+/// Ask GitHub for branch and PR state together, falling back to Git for refs.
+fn remote_facts(repo: &Path, names: &[String], heads: &HashMap<String, String>) -> RemoteFacts {
+    if names.is_empty() {
+        return RemoteFacts::default();
     }
-    let Some(nwo) = github_repo_nwo(repo) else {
-        return RemoteFacts {
-            pull_requests: HashMap::new(),
-            branches: list_remote_branches(repo).unwrap_or_default(),
-        };
-    };
-    let names: Vec<String> = branch_heads
-        .iter()
-        .map(|(branch, _)| branch.clone())
-        .collect();
-    match github_branches(repo, nwo, &names) {
-        Ok(mut github) => {
-            // The listing compares against the default branch's remote head,
-            // so a set naming no worktree branch still means "all gone".
-            github.existing.insert(default_branch.to_string());
-            let pull_requests = branch_heads
-                .iter()
-                .filter_map(|(branch, head)| {
-                    let node = head_pull_request(github.pull_requests.get(branch)?, head)?;
-                    Some((branch.clone(), node.state))
-                })
-                .collect();
-            RemoteFacts {
-                pull_requests,
-                branches: github.existing,
+    if let Some(nwo) = github_repo_nwo(repo) {
+        match github_branches(repo, nwo, names) {
+            Ok(github) => {
+                let pull_requests = github
+                    .pull_requests
+                    .into_iter()
+                    .filter_map(|(branch, nodes)| {
+                        let node = head_pull_request(&nodes, heads.get(&branch)?)?;
+                        Some((branch, node.state))
+                    })
+                    .collect();
+                return RemoteFacts {
+                    pull_requests,
+                    branches: Some(github.existing),
+                };
             }
+            // A request that used the whole limit leaves no time for a fallback.
+            Err(RemoteFailure::TimedOut) => return RemoteFacts::default(),
+            Err(_) => {}
         }
-        // PR state stays unknown whatever the fallback learns about branches.
-        // A GitHub that used the whole limit leaves none for a second call.
-        Err(failure) => RemoteFacts {
-            pull_requests: HashMap::new(),
-            branches: match failure {
-                RemoteFailure::TimedOut => HashSet::new(),
-                _ => list_remote_branches(repo).unwrap_or_default(),
-            },
-        },
+    }
+    RemoteFacts {
+        // An empty ls-remote has no branch against which to classify a checkout.
+        branches: remote_heads(repo)
+            .ok()
+            .filter(|refs| !refs.is_empty())
+            .map(|refs| refs.into_keys().collect()),
+        ..RemoteFacts::default()
     }
 }
 
 fn apply_network_enrichment(
     states: &mut [WorktreeState],
     default_branch: &str,
-    pr_states: &HashMap<String, PullRequestState>,
-    remote_branches: &HashSet<String>,
+    remote: &RemoteFacts,
 ) {
-    for state in states.iter_mut() {
-        let is_default = state.branch.as_deref() == Some(default_branch);
-        if is_default {
+    for state in states {
+        let Some(branch) = state.branch.as_deref() else {
+            continue;
+        };
+        if branch == default_branch {
             continue;
         }
-
-        state.pull_request = state
-            .branch
-            .as_deref()
-            .and_then(|branch| pr_states.get(branch))
-            .copied();
-
-        if !state.merged && state.pull_request == Some(PullRequestState::Merged) {
+        state.pull_request = remote.pull_requests.get(branch).copied();
+        if state.pull_request == Some(PullRequestState::Merged) {
             state.merged = true;
             state.fresh = false;
         }
-
-        if !remote_branches.is_empty() {
-            state.remote_gone = state
-                .branch
-                .as_deref()
-                .is_some_and(|b| !remote_branches.contains(b));
-        }
+        state.remote_gone = remote
+            .branches
+            .as_ref()
+            .is_some_and(|refs| !refs.contains(branch));
     }
 }
 
@@ -1429,17 +1391,18 @@ pub fn worktree_listing(repo: &Path) -> Result<Listing, GitError> {
         )
     });
     let (default_branch, items) = (default_branch?, items?);
+    let worktree_branches: Vec<_> = items
+        .iter()
+        .filter_map(|(_, branch)| branch.as_deref())
+        .filter(|&branch| branch != default_branch && branches.contains_key(branch))
+        .map(str::to_owned)
+        .collect();
     let (remote, mut worktrees) = thread::scope(|scope| {
-        let remote = scope.spawn(|| remote_facts(repo, &default_branch, &items, &branches));
-        let worktrees = local_states(repo, &default_branch, items.clone(), &branches);
+        let remote = scope.spawn(|| remote_facts(repo, &worktree_branches, &branches));
+        let worktrees = local_states(repo, &default_branch, items, &branches);
         (remote.join().expect("listing worker panicked"), worktrees)
     });
-    apply_network_enrichment(
-        &mut worktrees,
-        &default_branch,
-        &remote.pull_requests,
-        &remote.branches,
-    );
+    apply_network_enrichment(&mut worktrees, &default_branch, &remote);
     Ok(Listing {
         default_branch,
         worktrees,
@@ -2185,8 +2148,8 @@ mod tests {
         head_pull_request, list_worktrees, move_default_agent_to_worktree, parse_existing_branches,
         parse_graphql_budget, parse_pull_request_nodes, plan_placement, remote_stdout,
         wave_agent_segment, whole_github_answer, worktree_path, GithubBranches, GraphqlBudget,
-        PlacementError, PlacementStrategy, PullRequestNode, PullRequestState, RemoteFailure,
-        WorktreePruneReason, WorktreeSegment, WorktreeState,
+        PlacementError, PlacementStrategy, PullRequestNode, PullRequestState, RemoteFacts,
+        RemoteFailure, WorktreePruneReason, WorktreeSegment, WorktreeState,
     };
     use std::collections::{HashMap, HashSet};
     use std::fs;
@@ -2322,9 +2285,12 @@ mod tests {
             },
         ];
 
-        let pr_states = HashMap::from([("old".to_string(), PullRequestState::Merged)]);
-        let remote_branches = HashSet::from(["old".to_string(), "new".to_string()]);
-        apply_network_enrichment(&mut states, "main", &pr_states, &remote_branches);
+        let remote = RemoteFacts {
+            pull_requests: HashMap::from([("old".to_string(), PullRequestState::Merged)]),
+            branches: Some(HashSet::new()),
+        };
+        apply_network_enrichment(&mut states, "main", &remote);
+        assert!(states.iter().all(|state| state.remote_gone));
 
         let old = states
             .iter()

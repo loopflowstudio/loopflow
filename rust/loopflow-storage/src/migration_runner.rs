@@ -1570,7 +1570,6 @@ pub fn canonical_fixture(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::sync_channel;
     use std::time::Duration;
 
     use super::has_table;
@@ -6972,29 +6971,8 @@ mod tests {
         conn.execute_batch("PRAGMA journal_mode = WAL").unwrap();
         const INSERT_PROBE: &str = "INSERT INTO waves (id, name, repo, created_at)
                                    VALUES ('writer-probe', 'writer-probe', '/writer-probe', 1)";
-        let writer_path = path.clone();
-        let (start_writer, writer_start) = sync_channel(0);
-        let (first_attempt, observe_first_attempt) = sync_channel(1);
-        let (retry_writer, writer_retry) = sync_channel(0);
-        let (writer_done, observe_writer) = sync_channel(1);
-        let writer = std::thread::spawn(move || {
-            writer_start.recv().unwrap();
-            let writer = rusqlite::Connection::open(writer_path).unwrap();
-            writer.busy_timeout(Duration::ZERO).unwrap();
-            let blocked = writer.execute(INSERT_PROBE, []).is_err_and(|error| {
-                matches!(
-                    error.sqlite_error_code(),
-                    Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
-                )
-            });
-            first_attempt.send(blocked).unwrap();
-            writer_retry.recv().unwrap();
-            writer.busy_timeout(Duration::from_secs(5)).unwrap();
-            writer.execute(INSERT_PROBE, []).unwrap();
-            writer_done
-                .send(latest_version_sqlite(&build(), &writer).unwrap())
-                .unwrap();
-        });
+        let writer = rusqlite::Connection::open(&path).unwrap();
+        writer.busy_timeout(Duration::ZERO).unwrap();
 
         super::apply_sqlite_transaction(
             &build(),
@@ -7003,45 +6981,42 @@ mod tests {
             &observers(),
             |conn| {
                 backup_before_migration(&build(), conn, &path)?;
-                start_writer.send(()).unwrap();
+                let error = writer.execute(INSERT_PROBE, []).unwrap_err();
                 assert!(
-                    observe_first_attempt
-                        .recv_timeout(Duration::from_secs(2))
-                        .unwrap(),
-                    "competing writer committed between backup and migration"
+                    matches!(
+                        error.sqlite_error_code(),
+                        Some(
+                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                        )
+                    ),
+                    "competing write after backup: {error}"
                 );
                 Ok(())
             },
         )
         .unwrap();
 
-        retry_writer.send(()).unwrap();
-        assert_eq!(observe_writer.recv().unwrap(), latest_known_version());
-        writer.join().unwrap();
+        writer.execute(INSERT_PROBE, []).unwrap();
         assert_eq!(
-            conn.query_row(
-                "SELECT id FROM waves WHERE id = 'writer-probe'",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-            .unwrap(),
-            "writer-probe"
+            latest_version_sqlite(&build(), &writer).unwrap(),
+            latest_known_version()
         );
         let backup = rusqlite::Connection::open(find_backup(
             directory.path(),
             "loopflow.db.backup-0.10.001_initial-",
         ))
         .unwrap();
-        assert_eq!(
-            backup
+        let has_probe = |connection: &rusqlite::Connection| {
+            connection
                 .query_row(
-                    "SELECT count(*) FROM waves WHERE id = 'writer-probe'",
+                    "SELECT EXISTS(SELECT 1 FROM waves WHERE id = 'writer-probe')",
                     [],
-                    |row| row.get::<_, i64>(0)
+                    |row| row.get::<_, bool>(0),
                 )
-                .unwrap(),
-            0
-        );
+                .unwrap()
+        };
+        assert!(has_probe(&conn));
+        assert!(!has_probe(&backup));
     }
 
     #[test]

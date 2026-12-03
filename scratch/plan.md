@@ -272,16 +272,6 @@ and averaged about 2 µs with 10,000 rows in each table.
 
 ## Review targets
 
-Set by the concept review at `137b2f714b` (read at `73abeb2001`, no tests run). The next pass must make these true:
-
-1. **One tracker rule on every Machine.** An edit not yet sent is always sent; sent and Linear shows it, confirmed; sent and Linear still shows the baseline, sent again; sent and Linear shows anything else, Linear's value stands and the action is retired with a reason. Same result typed on mini, on a self-hub, on the laptop as spoke and on a rental. Checks: both arrival orders at mini; a matching read confirming a send while a newer edit is queued, which then goes out; a re-rendered description (Linear's markdown echo) neither asking nor dropping the next edit; a tracker write between mini's read and its send ending with the sent value. Run for both hub placements, Linear and Asana.
-2. **No question left.** `hub_ordered`, the separate spoke enqueue road (`enqueue_spoke`, `send_spoke_order_in`), `ActionPhase::Conflicted`, `LostAnswer`, `retire_changed_again`, `lf repo tracker answer`, `lf task sync --keep-theirs/--use-mine`, Desktop Keep / Use mine and their protocol cases are gone (`conflict_json` marked `-- leaving:`). The migration retires open lost lines with a reason (56 on the laptop). Exact Task sync by shared ID stays.
-3. **A retired send shows one line for a day, with nothing to answer** (keeps ship review's "one notice line"; see choice 13).
-4. **A Daytona lease never appears as a route.** The hub stores a credential-free alias as `Machine.route` and keeps the token in private connection configuration; `a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub` checks the stand-in lease is absent from `lf machine list` (text and JSON) and from connection failures.
-5. **`plan.apply`, `plan.changes` and `plan.tracker` refuse the mobile carrier** like `plan.watch` and `plan.replica`, checked in the existing mobile carrier tests.
-
-Earlier targets (one Linear issue is one Task; the plan carries what a tracker is told; the hub carries the whole plan; tracker commands act on the hub) stay met.
-
 ### Pass 10e complete (`7b4ddea884`). The CLI and Desktop subscription read mini's saved tracker queue during an outage, explain config mismatches, and leave tracker answers and exact Task sync on SSH.
 
 Q46 was chosen headless and goes to ship review. Both two-Machine fixtures
@@ -303,19 +293,28 @@ the full suites remain for CI and ship review.
 
 ### Pass 11a complete (`d38a4a2ef`). Machine-wide hub status, clear-hub queue, tracker age, memory and config output, and immediate tracker visibility for uploaded Tasks (f2–f5, f7).
 
-### Pass 11b (next): one tracker rule, no lost lines, and the two security fixes
+### Pass 11b complete (`52bcf0b8a3`). Local and uploaded edits share tracker reconciliation, unanswered conflicts retire, and recent retirements appear for one day. Daytona uses a private alias for new rentals. Plan exchange and tracker reads require the SSH Machine connection.
 
-Built so far in 11: hub outage line, clear-hub queue, tracker age, memory/config output, immediate tracker visibility (11a), and a two-Machine test that naming a hub leaves Task runs, Graph steps and chats on the laptop (`3f680434be`, documented in `docs/work.md`). Not built: the same-field rule.
+Linear and Asana stand-ins covered sent readback and a newer queued edit. The
+store matrix checked both hub placements, both arrival orders and rendered
+descriptions. The upgrade fixture retired conflicts from both queue formats
+and retained a sent action. The two-Machine fixture read the notice while mini
+was offline. The rental fixture checked direct alias listings, a failed SSH
+probe and the private endpoint returned to the spoke. The mobile fixture
+refused uploads, downloads and tracker reads. Focused Desktop and protocol
+checks passed. At 10,000 Tasks and 50,000 actions the repository read used
+both queue indexes and averaged 0.27 ms.
 
-**What the store taught.** The laptop (0.16.0, its own hub) has 56 open lost lines, oldest 18 November. 54 of 55 description lines hold Linear's markdown re-rendering of the text lf sent, not a coworker edit. The hub-ordered branch at `tracker_actions::reconcile_in` (`tracker_actions.rs:877-908`) retires a queued spoke action on any newer differing reading without checking whether it was sent, so the echo of a first quick edit can drop the second (read, not reproduced). Generalising that branch, as Pass 11b first planned, would spread both faults.
+The tracker read and mutation are separate. A queued edit can overwrite a
+tracker edit made after the read. The one-day notice follows Q50. The
+laptop's December 3 store held 56 open losses, 54 of them descriptions Linear
+had re-rendered.
 
-**Shape.** Two orderers: the hub orders the plan between Machines; Linear orders what Linear holds; toward Linear the hub delivers. Start from `planning/rules.rs::field`: `adopt` becomes a retire with a reason; then delete the `hub_ordered` branch in `reconcile_in` and `planning_order.rs`, then the answer path out to the CLI, server protocol, Swift and docs (about 160 mentions). Keep lost-reply handling (look, resend, confirm on match), send order per Task, rate-limit holds, deletion restored in the tracker, and the adopted-state Task event. Desktop tracker DTO loses one phase; plan protocol unchanged. Then the Daytona alias (security finding 1) and the mobile-carrier refusal (finding 2).
-
-**Dropped on purpose** (cannot be kept without conditional writes, which neither Linear's GraphQL update nor Asana's task PUT offers): "Linear never receives a value older than one it shows" and a notice naming every replaced value. Counterexample kept for ship review: mini offline an hour, a coworker renames the issue, the queued older title replaces it; Linear's history keeps theirs.
-
-**Live cutover after land (Q3, revised):** after merge the Task conversation rekeys both stopped stores with `scripts/rekey_linear_tasks.py`, runs `lf machine hub mini` on the laptop, checks live Linear delivery from mini, then deletes the script (Q2).
-
-Verification so far: local launches, hub reconnect and replay, hub-owned rentals, four documented-command checks. The shallow checkout uses the merged migration order from Pass 6. Full suites stay with CI.
+After merge, the Task conversation rekeys both stopped stores with
+`scripts/rekey_linear_tasks.py`, names mini as the laptop's hub and checks
+live Linear delivery. Sessions and Task launches stay on the laptop by
+default. Remove the rekey script after both Machines are cut over. Full
+suites stay with CI.
 
 ## Deferred findings
 
@@ -374,9 +373,6 @@ Verification so far: local launches, hub reconnect and replay, hub-owned rentals
   reads the config key and the `plan_carriers` row because a rental has no
   config. Writing the hub into a rental's config at placement would leave one
   source; speculative gain.
-- **Naming a hub retires open lost lines with queued edits** (note B,
-  `tracker_actions.rs:365-377`). Needs a lost line open at cutover; vanishes
-  under Q45 a.
 - **An Asana item keeps the id of a locally made Task** (note C,
   `linear_events.rs:662-665`). Safe while only the hub reads Asana; no Asana
   rows in either store.

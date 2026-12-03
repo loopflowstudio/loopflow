@@ -5,7 +5,7 @@ decoding, repository selection and SQLite. The Pass 11 review also traced hub
 tracker commands, provider credential loading, rental start and give-back, and
 live attachment through the SSH jump.
 
-## Findings for ship review
+## Pass 11b fixes
 
 - **Daytona's lease reaches ordinary Machine output.** The provider bridge
   embeds its SSH access token in the URI username
@@ -30,6 +30,11 @@ live attachment through the SSH jump.
   `plan.replica`, checkout and rental operations. If the same SSH/local
   authority is intended here, enforce it for those three operations and add
   their refusal to the existing mobile carrier tests.
+
+The hub now records a credential-free Daytona alias. The lease and host pins
+live in its private SSH configuration. The rental fixture checks text and JSON
+Machine listings and failed SSH probes. The mobile carrier fixture verifies
+that all three plan operations refuse the connection before reading the store.
 
 ## Fixed
 

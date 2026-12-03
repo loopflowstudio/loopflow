@@ -122,3 +122,14 @@ pending records across two repositories.
     Taken as a: the queued edit is delivered and stands wherever it was
     typed; Linear's issue history keeps the coworker's value. Matches ship
     review's Q45 a.
+
+
+52. **A sent field with no saved baseline.** Confirm a matching read. If
+    the tracker shows a different value, retire the send. Without a saved
+    baseline, the worker cannot establish that it is safe to retry over
+    what the tracker holds. An unsent save still goes out.
+
+53. **Rental alias storage.** Write the provider endpoint under the Machine
+    home's private SSH directory so the alias survives a restart. The branch
+    installs it when it rents a Daytona sandbox. Check old Daytona
+    connection settings during the stopped-store cutover.

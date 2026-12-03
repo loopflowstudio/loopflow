@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1187 concept review: one Task, one id, before mini takes over Linear</title>
+<title>LOO-1187 concept review: mini has taken over Linear; what a person now meets</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,69 +847,66 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1187 concept review: one Task, one id, before mini takes over Linear</h1>
+<h1>LOO-1187 concept review: mini has taken over Linear; what a person now meets</h1>
 
-<p><strong>Area taken:</strong> how two Machines recognise a Wave, its Project and a Task as the
-same thing when <code>lf machine hub mini</code> joins their plans, and the tracker cutover (Pass
-10b, 10c) that waits on it. <strong>Use served:</strong> one person, a laptop, mini as always-on
-hub, occasional rentals, repositories in Linear. No teammates, nothing hosted. The whole branch is
-reviewed against its base; the last page reviewed <code>d1accd5295</code> and this one replaces
-it.</p>
+<p><strong>Area taken:</strong> the whole branch against its base as it stands with Pass 10b and
+10c built: naming a hub, the plan exchange, tracker delivery from the hub, and the commands that
+tell a person where an edit is. <strong>Use served:</strong> one person, a laptop, mini as
+always-on hub, occasional rentals, repositories in Linear. No teammates, nothing hosted. The last
+page reviewed <code>7eed5a6ed7</code>; this one replaces it.</p>
 
-<p><strong>Built and committed since then:</strong> a Wave at the same path takes the hub's id
-(<code>872088b1ac</code>; last page's finding 1, question 1 a, taken with nobody there).
-<strong>Not built:</strong> Pass 10b and 10c. 10b stopped again, this time on Tasks: the plan
-records that one Linear issue can sit under two Task ids and asks for a rule.</p>
+<p><strong>Built and committed since then:</strong> one Task id per Linear issue
+(<code>38f8cb9077</code>), the hub carries the whole plan and sends tracker actions
+(<code>1ac1ae669a</code>), tracker commands reach the hub (<code>9491bd36c8</code>).
+<strong>Not done:</strong> the hand cutover on the real pair. Nothing on this page has been
+built.</p>
 
-<p>This review read code, docs and the plan, and ran no tests. It also counted rows, read-only, in
-this laptop's store and in mini's (<code>ssh mini-heart</code>, <code>sqlite3 -readonly</code>),
-because the question is whether two Machines hold one issue under two ids, and that can be looked
-up.</p>
+<p>This review read code, docs and the plan and ran no tests. It counted rows read-only in both
+stores again (<code>sqlite3 -readonly</code>, <code>ssh mini-heart</code>).</p>
 
-<h2>What the two stores hold today</h2>
+<h2>The real pair today</h2>
 
 <table>
 <thead><tr><th></th><th>Laptop</th><th>mini</th></tr></thead>
 <tbody>
-<tr><td>Tasks with a Linear link</td><td>1,898</td><td>47</td></tr>
-<tr><td>…whose id is not the one worked out from the issue</td><td>533 (made 14 Jul to 11 Oct; 69
-still open, 5 of those have runs)</td><td>0</td></tr>
-<tr><td>Issues both hold</td><td colspan="2">47, all under the same id on both</td></tr>
-<tr><td>Projects connected to Linear</td><td>one per Wave</td><td>none</td></tr>
-<tr><td>Wave ids for <code>flow</code>, <code>runtime</code>, <code>list</code>,
-<code>apps</code>, <code>growth</code></td><td colspan="2">equal on both, including
-<code>flow</code>, which has no committed <code>id:</code></td></tr>
+<tr><td>Installed <code>lf</code></td><td colspan="2">0.16.0+544205074 on both; neither runs this branch</td></tr>
+<tr><td><code>hub</code> in <code>~/.lf/config.yaml</code></td><td>unset</td><td>unset</td></tr>
+<tr><td>Tasks with a Linear link</td><td>1,908</td><td>47</td></tr>
+<tr><td>…whose id is not the one worked out from the issue</td><td>533, unchanged</td><td>0</td></tr>
+<tr><td>Store last written</td><td>today</td><td>25 November</td></tr>
 </tbody>
 </table>
 
-<p>Two things follow. No Task collides today: the plan's probe built its collision by hand. And
-the cutover is where one would be made. Mini has no Linear Projects; it learns them from the
-laptop's first upload, which sends Projects before their Tasks. Once mini is the Machine that reads
-Linear (10b), it starts reading about 1,900 issues for those Projects while the laptop's Task pages
-are still arriving. For each of the 533 that Linear reaches first, mini makes the worked-out id,
-the laptop's row arrives under its old one, and mini refuses it with
-<code>UNIQUE constraint failed: tasks.external_issue_id</code>. Nothing the person can run fixes
-that line. This is read from the code and the row counts, not run.</p>
+<p>The product now assumes every Linear Task has the worked-out id (Q42, a decision, not reopened
+here). The step that makes it true on this laptop is <code>scratch/rekey_linear_tasks.py</code>,
+and landing clears <code>scratch/</code>. The plan says to save the script from the PR first;
+<code>release/unreleased/DECISIONS.md</code> does not mention the step at all (finding 4).</p>
 
 <h2>Review targets</h2>
 
 <table>
 <thead><tr><th>Target</th><th>At HEAD</th></tr></thead>
 <tbody>
-<tr><td>1. A Wave at the same path is the same Wave</td>
-<td>Met, as read, with two stale lines. <code>why_not_taken</code> and the docs section are gone;
-the cut-off first read and the running Graph are in
-<code>an_interrupted_first_read_keeps_tasks_notes_and_a_running_graph_under_the_hubs_wave</code>;
-the pulled-id case is in <code>registering_a_pulled_wave_id_moves_the_tasks_at_its_path</code>.
-The rename hint is still in <code>tests/fixtures/dto/subscribe_frames.json:325</code> and
-<code>.lf/qa/tracker.md:45-47</code> (finding 3).</td></tr>
+<tr><td>1. One Linear issue is one Task on every Machine</td>
+<td>Met in code, as read. Linear ingestion always works the id out from the issue
+(<code>linear_events.rs:662-667</code>); <code>linear_and_a_spoke_upload_admit_one_task</code>
+overlaps the hub's Linear read with the spoke's upload and ends with one row and nothing refused;
+live routing sends the <code>TaskId</code> (<code>peer_task_id</code> and the issue selector are
+gone). The hand step on the two stopped stores has not been run: 533 rows still differ.</td></tr>
 <tr><td>2. The plan carries what a tracker is told</td>
-<td>Not met. A spoke still queues its own link (<code>ops/task.rs:3513</code>).</td></tr>
+<td>Met, as read. <code>enqueue_pr_link</code> is deleted; a Machine with a hub queues nothing
+(<code>owner_tracker</code> answers none); the hub queues a link from the applied PR field, only
+when it arrives open or changes a PR it holds (<code>planning_write.rs:298-309</code>).</td></tr>
 <tr><td>3. The hub carries the whole plan</td>
-<td>Not met. <code>CarrierScope</code> is named on 25 lines; the "tracker owns that record" refusal
-is at <code>plan_carriers.rs:792</code>.</td></tr>
+<td>Met, as read. <code>CarrierScope</code> has no mention left in Rust, Swift or docs; the
+tracker-owned refusal is gone; rental preparation skips Linear and Asana sign-in
+(<code>rental.rs:1188</code>); selecting a hub resets the cursor to a first read. One stale
+sentence: <code>docs/dev/data.md:34</code> still says "A connected tracker owns Projects, Tasks
+and comments."</td></tr>
 <tr><td>4. Tracker commands act on the hub</td>
-<td>Not met. Unchanged since the last page.</td></tr>
+<td>Met, at a price (finding 2). <code>lf repo tracker</code>, <code>answer</code> and
+<code>lf task sync &lt;id&gt;</code> run on mini by repository id; the hub line names a missing
+sign-in first (<code>tracker_status_answers_and_task_sync_use_the_hub</code>).</td></tr>
 </tbody>
 </table>
 
@@ -918,120 +915,116 @@ is at <code>plan_carriers.rs:792</code>.</td></tr>
 <table>
 <thead><tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr></thead>
 <tbody>
-<tr><td>A piece of Work</td><td><code>WorkRef</code>, <code>WorkAncestry</code></td><td>yes</td><td></td></tr>
-<tr><td>"My hub"; "my rentals live with it"; "nothing I run waits on it"</td>
-<td><code>plan_hub::hub</code>, <code>rental.*</code> on the hub, one server worker</td>
+<tr><td>A piece of Work; "LOO-412 is one Task, here and on mini"</td>
+<td><code>WorkRef</code>, <code>WorkAncestry</code>, <code>TaskId::from_issue</code> on both
+planes</td><td>yes</td><td>Fixed since the last page.</td></tr>
+<tr><td>"My hub"</td>
+<td><code>hub</code> in the Machine's config, and a <code>plan_carriers</code> row per repository
+(a rental has only the row)</td><td>yes</td>
+<td>Two records, one question: <code>carries_tracker</code> reads both. Note A.</td></tr>
+<tr><td>"When two edits meet, the later one to reach mini stands"</td>
+<td>Hub sequence for Machines. For Linear: arrival order if the edit was typed on a spoke or a
+rental; a lost line and a question if it was typed on mini</td>
+<td>no</td><td>One event, two rules, chosen by which Machine you typed on. Biggest
+mismatch.</td></tr>
+<tr><td>"Did my edit reach Linear?"</td>
+<td><code>lf repo tracker</code>: this Machine's unsent count from SQLite, plus mini's queue read
+over SSH by the command itself</td>
+<td>no</td><td>A read that waits on the hub. Finding 2.</td></tr>
+<tr><td>"This repository is in Linear"</td>
+<td>The tracker key in the hub's clone, as checked out there; the laptop's own
+<code>.lf/config.yaml</code> is not consulted</td>
+<td>no</td><td>The answer lives in a checkout nobody works in or pulls. Finding 3.</td></tr>
+<tr><td>"Nothing I run waits on the hub"</td>
+<td>One server worker exchanges; writes and launches read SQLite</td>
+<td>yes, except the row above</td><td></td></tr>
+<tr><td>"My rentals live with the hub"</td><td><code>rental.*</code> on the hub, ProxyJump for
+live Sessions</td><td>yes</td><td></td></tr>
+<tr><td>"A Task's pull request"</td>
+<td><code>task_pull_request</code> in the plan; the hub derives the Linear link</td>
 <td>yes</td><td></td></tr>
-<tr><td>"The <code>flow</code> Wave"</td>
-<td>A <code>WaveId</code>; at the same path the hub's id is taken</td>
-<td>yes</td><td>Fixed since the last page. On this pair the ids already agreed.</td></tr>
-<tr><td>"LOO-412 is one Task, here and on mini"</td>
-<td>Two identities. On the plan plane a <code>TaskId</code>, compared by equality. On the live
-plane a "portable selector": the Linear issue id when there is one, translated back to a local
-<code>TaskId</code> on arrival</td>
-<td>no</td>
-<td>One idea under two names, and the two planes disagree about which is the Task. The doc
-comments say every Machine works out the same <code>TaskId</code>; 533 rows here say otherwise.
-Biggest mismatch.</td></tr>
-<tr><td>"When I name mini, what each Machine knows is put together"</td>
-<td>For a record both hold, the hub's copy stands. "Both hold" means equal ids</td>
-<td>no, for those Tasks</td>
-<td>Right for Waves now. A Task both hold under two ids is refused instead.</td></tr>
-<tr><td>"A Wave's Project"</td>
-<td><code>ProjectId::for_wave</code> beside ids made from the Linear Project
-(<code>made_as</code>)</td>
-<td>yes, on this pair</td><td>Two ways to work out one id; note B.</td></tr>
-<tr><td>"This repository's Tasks are in Linear"; "did my edit reach Linear?"</td>
-<td>Each Machine's own <code>tracker_actions</code>; local <code>lf repo tracker</code></td>
-<td>no, until 10b and 10c</td><td>Targets 2 to 4, as planned.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: a Task from Linear has two ids, and each plane picks a different one</h2>
+<h2>Biggest mismatch: your edit and a Linear edit to one field have two outcomes</h2>
 
-<p>The plan frames this as something for the carrier to reconcile:</p>
+<p>The direction for this Task is "The hub orders writes. Machines never merge each other's
+records." Linear is one more writer the hub hears from. For an edit that came from a spoke or a
+rental, the hub does treat it that way: if Linear changes the field after the upload arrived and
+before the hub sent it, the upload's action is retired and Linear's value stands, with no
+question.</p>
 
-<div class="lf-codeblock" data-path="scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scratch/plan.md:222-229</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>**Replan before resetting scoped cursors.** Wave adoption in `872088b1ac`</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>passed the two-Machine CLI demo and the interrupted-read test with a running</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>Graph. The Tasks in that test were distinct. Two Machines can already hold</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>the same Linear issue under different Task IDs. The released migration</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>`0.11.031_durable_input_spine.sql` minted a random Task ID for each retained</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>issue. Current tracker ingestion uses `TaskId::from_issue` for new rows and</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>keeps a bound row&#39;s ID. The canonical-ID migration normalizes the existing</td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>Task and tracker IDs independently.</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/tracker_actions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/tracker_actions.rs:878-906</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="878"><td class="lf-ln lf-ln-single">878</td><td>        if action</td></tr>
+<tr class="lf-code-row" data-line="879"><td class="lf-ln lf-ln-single">879</td><td>            .base</td></tr>
+<tr class="lf-code-row" data-line="880"><td class="lf-ln lf-ln-single">880</td><td>            .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="881"><td class="lf-ln lf-ln-single">881</td><td>            .is_some_and(|base| base[&quot;hub_ordered&quot;] == true)</td></tr>
+<tr class="lf-code-row" data-line="882"><td class="lf-ln lf-ln-single">882</td><td>        {</td></tr>
+<tr class="lf-code-row" data-line="883"><td class="lf-ln lf-ln-single">883</td><td>            let base = action</td></tr>
+<tr class="lf-code-row" data-line="884"><td class="lf-ln lf-ln-single">884</td><td>                .base</td></tr>
+<tr class="lf-code-row" data-line="885"><td class="lf-ln lf-ln-single">885</td><td>                .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="886"><td class="lf-ln lf-ln-single">886</td><td>                .expect(&quot;a hub-ordered action records its base&quot;);</td></tr>
+<tr class="lf-code-row" data-line="887"><td class="lf-ln lf-ln-single">887</td><td>            let previous = base</td></tr>
+<tr class="lf-code-row" data-line="888"><td class="lf-ln lf-ln-single">888</td><td>                .get(&quot;value&quot;)</td></tr>
+<tr class="lf-code-row" data-line="889"><td class="lf-ln lf-ln-single">889</td><td>                .and_then(|value| serde_json::from_value::&lt;WorkValue&gt;(value.clone()).ok());</td></tr>
+<tr class="lf-code-row" data-line="890"><td class="lf-ln lf-ln-single">890</td><td>            let desired = serde_json::from_value::&lt;WorkValue&gt;(action.value.clone()).ok();</td></tr>
+<tr class="lf-code-row" data-line="891"><td class="lf-ln lf-ln-single">891</td><td>            let newer = seen &gt; crate::planning::revision_nanos(base[&quot;revision&quot;].as_str())?;</td></tr>
+<tr class="lf-code-row" data-line="892"><td class="lf-ln lf-ln-single">892</td><td>            if newer</td></tr>
+<tr class="lf-code-row" data-line="893"><td class="lf-ln lf-ln-single">893</td><td>                &amp;&amp; edits.iter().any(|value| {</td></tr>
+<tr class="lf-code-row" data-line="894"><td class="lf-ln lf-ln-single">894</td><td>                    desired</td></tr>
+<tr class="lf-code-row" data-line="895"><td class="lf-ln lf-ln-single">895</td><td>                        .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="896"><td class="lf-ln lf-ln-single">896</td><td>                        .is_some_and(|desired| value.field() == desired.field() &amp;&amp; value != desired)</td></tr>
+<tr class="lf-code-row" data-line="897"><td class="lf-ln lf-ln-single">897</td><td>                        &amp;&amp; previous.as_ref() != Some(value)</td></tr>
+<tr class="lf-code-row" data-line="898"><td class="lf-ln lf-ln-single">898</td><td>                })</td></tr>
+<tr class="lf-code-row" data-line="899"><td class="lf-ln lf-ln-single">899</td><td>            {</td></tr>
+<tr class="lf-code-row" data-line="900"><td class="lf-ln lf-ln-single">900</td><td>                let resolution = Resolution::Retire {</td></tr>
+<tr class="lf-code-row" data-line="901"><td class="lf-ln lf-ln-single">901</td><td>                    reason: &quot;superseded by a later tracker edit&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-line="902"><td class="lf-ln lf-ln-single">902</td><td>                };</td></tr>
+<tr class="lf-code-row" data-line="903"><td class="lf-ln lf-ln-single">903</td><td>                if resolve_in(conn, &amp;action.id, &amp;resolution)? {</td></tr>
+<tr class="lf-code-row" data-line="904"><td class="lf-ln lf-ln-single">904</td><td>                    resolved.push((action.clone(), resolution));</td></tr>
+<tr class="lf-code-row" data-line="905"><td class="lf-ln lf-ln-single">905</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="906"><td class="lf-ln lf-ln-single">906</td><td>                continue;</td></tr>
 </tbody></table></div></div>
 
-<p>The id is already meant to follow from the issue. The model says how, and a test says every
-Machine does it:</p>
+<p>An edit typed on mini itself, or made by an agent running there, takes the older road: the
+action is marked <code>conflicted</code>, both values are kept, and a person is asked.</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/durable.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-model/src/durable.rs:80-91</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>impl TaskId {</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>    /// Linear UUIDs are also the creation UUID used by locally authored Tasks.</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>    pub fn from_issue(id: &amp;str) -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>        let uuid = uuid::Uuid::parse_str(id).unwrap_or_else(|_| {</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>            uuid::Uuid::new_v5(</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>                &amp;uuid::Uuid::NAMESPACE_URL,</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>                format!(&quot;https://linear.app/issue/{id}&quot;).as_bytes(),</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>            )</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        });</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        Self(format!(&quot;task_{}&quot;, uuid.simple()))</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>}</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/tracker.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/tracker.rs:600-602</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="600"><td class="lf-ln lf-ln-single">600</td><td>    /// Linear and Asana carry the creation ID as the issue&#39;s identity, and</td></tr>
-<tr class="lf-code-row" data-line="601"><td class="lf-ln lf-ln-single">601</td><td>    /// every Machine imports an issue as `TaskId::from_issue`: a Task created</td></tr>
-<tr class="lf-code-row" data-line="602"><td class="lf-ln lf-ln-single">602</td><td>    /// here keeps its ID, and its notes, on every other Machine.</td></tr>
-</tbody></table></div></div>
-
-<p>Ingestion keeps whatever id an older row already has, which is where the 533 come from:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/linear_events.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/linear_events.rs:661-665</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="661"><td class="lf-ln lf-ln-single">661</td><td>    for (existing, observed_at, external, revision, mut edits, disposition) in observations {</td></tr>
-<tr class="lf-code-row" data-line="662"><td class="lf-ln lf-ln-single">662</td><td>        let id = existing.as_ref().map_or_else(</td></tr>
-<tr class="lf-code-row" data-line="663"><td class="lf-ln lf-ln-single">663</td><td>            || loopflow_model::durable::TaskId::from_issue(&amp;external),</td></tr>
-<tr class="lf-code-row" data-line="664"><td class="lf-ln lf-ln-single">664</td><td>            loopflow_model::durable::TaskId::from_raw,</td></tr>
-<tr class="lf-code-row" data-line="665"><td class="lf-ln lf-ln-single">665</td><td>        );</td></tr>
+<div class="lf-codeblock" data-path="docs/work.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/work.md:584-599</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="584"><td class="lf-ln lf-ln-single">584</td><td>$ lf repo tracker</td></tr>
+<tr class="lf-code-row" data-line="585"><td class="lf-ln lf-ln-single">585</td><td>Tracker: linear. 3 open · 1 lost.</td></tr>
+<tr class="lf-code-row" data-line="586"><td class="lf-ln lf-ln-single">586</td><td>  LOO-412            title · queued · Offline</td></tr>
+<tr class="lf-code-row" data-line="587"><td class="lf-ln lf-ln-single">587</td><td>  LOO-412            comment · queued · Offline</td></tr>
+<tr class="lf-code-row" data-line="588"><td class="lf-ln lf-ln-single">588</td><td>  LOO-398            complete · sent, waiting for linear to confirm</td></tr>
+<tr class="lf-code-row" data-line="589"><td class="lf-ln lf-ln-single">589</td><td>  LOO-377  9f2c41d0  title · conflicted · lost: &quot;Offline rename&quot; · linear: &quot;Renamed in Linear&quot;</td></tr>
+<tr class="lf-code-row" data-line="590"><td class="lf-ln lf-ln-single">590</td><td>Answer a lost line: lf repo tracker answer &lt;id&gt; --keep-theirs, or --use-mine.</td></tr>
+<tr class="lf-code-row" data-line="591"><td class="lf-ln lf-ln-single">591</td><td>```</td></tr>
+<tr class="lf-code-row" data-line="592"><td class="lf-ln lf-ln-single">592</td><td></td></tr>
+<tr class="lf-code-row" data-line="593"><td class="lf-ln lf-ln-single">593</td><td>- **Waiting to confirm:** sent, reply not yet observed. Loopflow reads the</td></tr>
+<tr class="lf-code-row" data-line="594"><td class="lf-ln lf-ln-single">594</td><td>  tracker before sending more edits for that Task (at most once every 10</td></tr>
+<tr class="lf-code-row" data-line="595"><td class="lf-ln lf-ln-single">595</td><td>  minutes; run `lf task sync LOO-398` to check now).</td></tr>
+<tr class="lf-code-row" data-line="596"><td class="lf-ln lf-ln-single">596</td><td>- **Conflicted (lost):** a coworker edited the same field before yours arrived,</td></tr>
+<tr class="lf-code-row" data-line="597"><td class="lf-ln lf-ln-single">597</td><td>  so the tracker&#39;s value won. Both values stay visible until you run</td></tr>
+<tr class="lf-code-row" data-line="598"><td class="lf-ln lf-ln-single">598</td><td>  `lf repo tracker answer 9f2c41d0 --keep-theirs` or `--use-mine` (or click</td></tr>
+<tr class="lf-code-row" data-line="599"><td class="lf-ln lf-ln-single">599</td><td>  **Keep** / **Use mine** in Desktop, or run `lf task sync LOO-377 --keep-theirs`).</td></tr>
 </tbody></table></div></div>
 
-<p>The live plane met the same rows earlier and answered with a second identity. A command sent to
-another Machine names the Task by its Linear issue, and the receiving side looks its own id up:</p>
+<p>The road is picked by a flag written into the action's baseline JSON:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/task.rs:36-46</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>            // Linear mappings resolve independently retained Task IDs on the target.</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>            if arg == &quot;--task&quot; {</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>                iter.next();</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>            result.push(format!(</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>                &quot;--task={}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>                source</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>                    .issue_id</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>                    .as_deref()</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>                    .unwrap_or(source.task_id.as_str())</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>            ));</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work_route.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work_route.rs:147-160</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>/// Translate a peer&#39;s portable Task selector to this repository&#39;s local Task ID.</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>pub(crate) fn peer_task_id(repository: &amp;RepositoryId, issue: &amp;str) -&gt; Result&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>    let missing = || {</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>        loopflow_execution::engine::Error::new(</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>            loopflow_execution::engine::ErrorCode::NotFound,</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>            format!(&quot;Task {issue} was not found in repository {repository}&quot;),</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>        )</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>    let store = read_registry()?.ok_or_else(missing)?;</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    let id = store</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>        .repository_task_id(repository, issue)?</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>        .ok_or_else(missing)?;</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>    Ok(id.to_string())</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/tracker_actions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/tracker_actions.rs:519-523</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="519"><td class="lf-ln lf-ln-single">519</td><td>    let mut base = base.map(serde_json::to_value).transpose()?;</td></tr>
+<tr class="lf-code-row" data-line="520"><td class="lf-ln lf-ln-single">520</td><td>    if spoke_tracker.is_some() {</td></tr>
+<tr class="lf-code-row" data-line="521"><td class="lf-ln lf-ln-single">521</td><td>        let base = base.get_or_insert_with(|| serde_json::json!({}));</td></tr>
+<tr class="lf-code-row" data-line="522"><td class="lf-ln lf-ln-single">522</td><td>        base[&quot;hub_ordered&quot;] = Value::Bool(true);</td></tr>
+<tr class="lf-code-row" data-line="523"><td class="lf-ln lf-ln-single">523</td><td>    }</td></tr>
 </tbody></table></div></div>
 
-<p>So a branch titled "one Work identity on the wire" carries two for a Task: the plan exchange
-sends <code>TaskId</code> and trusts it; live routing sends the issue id because it does not. The
-set of rows that makes them differ is closed. Nothing has made a new one since 11 October, and once
-the hub is the only Machine that reads Linear, a spoke never makes an id for an issue at all.</p>
+<p>So with mini as hub, the same collision is silent when you retitle a Task on the laptop and a
+question when an agent on mini does it. The question then shows on the laptop's
+<code>lf repo tracker</code>, about an edit made elsewhere, and answering it is a second SSH
+command to mini. On a Machine that is its own hub every collision is a question. The brief asks for
+that last part ("A Machine that is its own hub keeps its existing tracker behavior"), and lost
+lines are in v0.16.0, so this is the newer direction meeting an older fence rather than a slip in
+the branch.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
@@ -1039,11 +1032,12 @@ the hub is the only Machine that reads Linear, a spoke never makes an id for an 
     
 <p><strong>At HEAD</strong></p>
 <ul>
-<li>A Linear Task's id is worked out from the issue, except for rows made before 11 October.</li>
-<li>Plan exchange compares ids; one issue under two ids is refused with a raw SQLite line.</li>
-<li>Live routing sends the issue id and translates on arrival
-(<code>peer_task_id</code>, <code>TaskSource.issue_id</code>).</li>
-<li>10b waits for a reconciliation rule in <code>plan_carriers.rs</code>.</li>
+<li>Typed on a spoke or rental: arrival order at the hub decides. Nothing to answer.</li>
+<li>Typed on the hub, or on a Machine that is its own hub: a lost line until answered with
+<code>--keep-theirs</code> or <code>--use-mine</code>.</li>
+<li><code>hub_ordered</code> in <code>base_json</code> tells the two apart.</li>
+<li><code>lf repo tracker answer</code> and <code>lf task sync --keep-theirs</code> are forwarded
+to the hub.</li>
 </ul>
 
   </div>
@@ -1052,84 +1046,64 @@ the hub is the only Machine that reads Linear, a spoke never makes an id for an 
     
 <p><strong>Recommended (proposed, not built)</strong></p>
 <ul>
-<li>A Task with a tracker link has the id worked out from that link, in every store. Each store
-gives its older rows that id once, on upgrade.</li>
-<li>"Both hold" is equal ids, with no exception, and the carrier gets no new rule.</li>
-<li>Live routing sends the <code>TaskId</code>; the translation and the issue selector go.</li>
-<li>10b's blocker becomes an upgrade step with a test, and its cutover test starts from a hub that
-learns its Projects from the laptop.</li>
+<li>One rule on every Machine: the hub hears Linear like any other writer, and the edit that
+reaches it later stands.</li>
+<li>The overwritten value is shown once on the hub line ("LOO-377 title: Linear's value replaced
+yours"), with nothing to answer.</li>
+<li>The <code>conflicted</code> phase, <code>LostAnswer</code>, <code>lf repo tracker answer</code>,
+the two flags on <code>lf task sync</code>, the <code>hub_ordered</code> flag, the answer
+forwarding and Desktop's Keep / Use mine go.</li>
 </ul>
 
   </div>
 </div>
 
 
-<p><strong>How a store gives a row its id.</strong> The id changes in <code>tasks</code> and in
-every column that names a Task: 31 tables in this store, 28 of them by foreign key, plus recorded
-events. The canonical-id release already rewrote the spelling of every such column in one
-transaction, with a check for running processes before it starts
-(<code>canonical_ids::preflight</code>), so the list of columns and the fencing exist. On this
-laptop it touches 533 Tasks, 2,152 comments and no memory notes. Every tracker link here is a
-Linear UUID, so the new id is a string operation on the link.</p>
+<p><strong>Normal path.</strong> You retitle LOO-377 on the laptop while offline; meanwhile you
+renamed it in Linear. The laptop reconnects, mini takes the title, reads Linear before sending,
+sees the newer rename and keeps it. The laptop reads the rename back. Same if the retitle was typed
+on mini.</p>
 
-<p><strong>Normal path.</strong> Install on both Machines. Each store rewrites its older Task ids
-on first open; mini has none. Name mini. The 47 Tasks both hold have equal ids and mini's copy
-stands. The laptop sends the rest. Mini reads Linear for the Projects it just learned; whichever
-arrives first, the id is the same, so the other is an edit to a record mini holds.</p>
+<p><strong>Likely failure.</strong> You wanted the offline title. Today, on a self-hub, both values
+wait for you. Under one rule the offline value is gone from the Task and survives only in the
+notice. For one person who made both edits, typing it again is the recovery. For a team in Linear
+it is a coworker's edit beating yours without a choice, which is the case lost lines were built
+for.</p>
 
-<p><strong>Likely failure.</strong> An agent is running in one of the 5 open, older Tasks that have
-runs when the laptop upgrades. Its environment and hooks carry the old id. The canonical-id
-release met the same thing and waited for or fenced those processes; this needs the same answer,
-checked with a run in progress, before anything else is built on it.</p>
+<p><strong>What must survive.</strong> No edit is dropped without a line somewhere saying so.
+Linear never receives a value older than one it already shows.</p>
 
-<p><strong>What must survive.</strong> Checkouts, Sessions, PR history, comments, steers and
-ownership for the 533; <code>lf resume --task</code> by LOO-number and by either long id typed from
-an old PR body or note; a run in progress.</p>
-
-<p><strong>What changes on purpose.</strong> The long <code>task_…</code> id of 533 Tasks on this
-laptop. LOO-numbers, branches and PRs do not change. A PR body or note that quoted the old long id
-no longer resolves unless old ids are kept as a lookup (question 1).</p>
+<p><strong>What changes on purpose.</strong> Released behavior: <code>lf repo tracker answer</code>
+and the flags stop existing, also for people who never name a hub.</p>
 
 <p><strong>Counterexamples kept.</strong></p>
 <ul>
-<li><em>A link that is not a UUID (Asana).</em> The id is a hash of it, which SQL cannot compute,
-so the rewrite runs in Rust beside the migration as the canonical-id step did. No such row exists
-in either store.</li>
-<li><em>The new id is already taken by another row.</em> Would need two rows with one link, which
-the unique index forbids.</li>
-<li><em>Passed over: translate at the carrier.</em> Each store keeps its ids and the exchange sends
-the worked-out id, as live routing does today. No store is rewritten and nothing can go wrong at
-upgrade. Every id that crosses Machines then needs translating (records, a comment's Task, a
-parent Task, a note's owner, rental placement, steers), and <code>lf task list --json</code> shows
-a different id for one Task on each Machine for good. The wire carries the same ids either way, so
-this can be built first and the rewrite done later without a protocol change.</li>
-<li><em>Passed over: take the hub's id at the first read, as Waves do.</em> The same rewrite, at a
-moment nobody chose, depending on what the hub happened to hold. A Wave needed the hub because
-nothing else names it; a Linear Task's issue already does.</li>
-<li><em>Passed over: send Tasks before the Project's Linear link so mini cannot read Linear
-early.</em> A few lines, and right only while the laptop is the first and only spoke with older
-rows.</li>
+<li><em>Passed over: lost lines everywhere.</em> Carry the spoke's edit as a question too. Then a
+question about a laptop edit lives in mini's queue, and answering "use mine" has to write a plan
+record on mini that travels back. More machinery for the rarer taste.</li>
+<li><em>Passed over: leave it.</em> Cheapest. The rule a person has to learn is "it depends where I
+typed", and about 280 non-test lines keep serving edits made on the hub.</li>
 </ul>
 
-<p>The rewrite cannot be undone on a store once run. It does not change the wire.</p>
+<p>Removing the commands is a release note and cannot be quietly undone once people script against
+their absence; it does not touch the plan protocol.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. A Task with a tracker link has one id on every Machine</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. One rule when an edit meets a Linear edit</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p>This work: it is the identity the Task's title promises, and 10b cannot move tracker reading to
-mini safely without it. Recommended: rewrite the older ids once per store, then delete
-<code>peer_task_id</code>, <code>TaskSource.issue_id</code> and the "independently retained Task
-IDs" branch of live routing, and change <code>server_routed_task_workspace</code> to one id. The
-smaller step, if the rewrite is too much for this pass, is the carrier translation above; it
-unblocks 10b and leaves the rewrite for LOO-1199, which rebuilds these tables anyway. Question
-1.</p>
+<p>A separate outcome, because it removes released commands and revisits a line of the brief; it
+needs a person's yes (question 1). It would take: deleting the conflicted road in
+<code>planning/rules.rs</code> and <code>tracker_actions.rs</code>, the <code>answer</code>
+subcommand and flags, the Desktop buttons, and adding the one notice line. If the answer is to keep
+lost lines, the smaller fix here is to say in <code>docs/work.md</code> that an edit sent through a
+hub is never a lost line.</p>
 </div>
-  <div data-choice="f1" data-label="1. A Task with a tracker link has one id on every Machine">
+  <div data-choice="f1" data-label="1. One rule when an edit meets a Linear edit">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1139,18 +1113,49 @@ unblocks 10b and leaves the rewrite for LOO-1199, which rebuilds these tables an
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. 10b&#39;s cutover test should start from mini as it is</span>
+    <span class="lf-decision-title">2. lf repo tracker waits on the hub, including during the outage it reports</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>This work, already planned, with one change. The plan's demo gives mini the Linear Tasks before
-the laptop joins. On the real pair mini holds 47 Tasks and no Linear Projects, and learns the
-Projects from the laptop. The test that matters: laptop with older-id Tasks under a connected
-Project, mini with none of them; name mini; mini's Linear read and the laptop's upload overlap;
-both end with one row per issue and nothing refused. The rest of 10b and 10c need no new
-decision.</p>
+<p>This work: the brief says no command talks to a hub, and the docs tell you to run this command
+when the hub is down.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/tracker.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/tracker.rs:284-306</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>    let hub = plan_hub::hub(&amp;store.sqlite)?;</td></tr>
+<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>    let mut carrier = read_hub_status(store, repo, &amp;hub)?;</td></tr>
+<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>    let (tracker, mut actions, needs_sign_in) = if hub.is_local() {</td></tr>
+<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>        local_tracker_status(store, repo)?</td></tr>
+<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>    } else {</td></tr>
+<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>        match read_hub_tracker(store, repo, &amp;hub) {</td></tr>
+<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>            Ok(Some(status)) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>                // A local hub&#39;s only carrier error is a missing tracker sign-in.</td></tr>
+<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>                let needs_sign_in = status.hub.is_some_and(|hub| hub.error.is_some());</td></tr>
+<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>                let tracker = status</td></tr>
+<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>                    .tracker</td></tr>
+<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>                    .as_deref()</td></tr>
+<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>                    .map(TrackerKind::parse)</td></tr>
+<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>                    .transpose()?;</td></tr>
+<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>                (tracker, status.actions, needs_sign_in)</td></tr>
+<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>            Ok(None) =&gt; (None, Vec::new(), false),</td></tr>
+<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>            Err(error) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>                carrier.error.get_or_insert_with(|| format!(&quot;{error:#}&quot;));</td></tr>
+<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>                (None, Vec::new(), false)</td></tr>
+<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>    };</td></tr>
+</tbody></table></div></div>
+<p>With a remote hub, every reading runs <code>lf repo tracker --json</code> on mini over SSH from
+the reading process, for every repository, tracker or not. Unreachable, that is up to a 10-second
+connect timeout before the outage line prints, and Desktop's subscription repeats it every 15
+seconds per repository. Simpler: the server worker already holds the connection; it asks for the
+hub's tracker reading after an exchange and saves it beside the carrier's error. The command reads
+SQLite and says how old the hub's answer is. <code>read_hub_tracker</code>,
+<code>Fact::MachineRead</code> and <code>require_direct_hub</code> on the read path go.
+<code>answer</code> and <code>lf task sync &lt;id&gt;</code> are deliberate acts and can keep
+waiting. Counterexample: a reading up to one exchange old shows an action as queued that mini just
+sent; it corrects on the next nudge.</p>
 </div>
-  <div data-choice="f2" data-label="2. 10b&#39;s cutover test should start from mini as it is">
+  <div data-choice="f2" data-label="2. lf repo tracker waits on the hub, including during the outage it reports">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1160,24 +1165,62 @@ decision.</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Two places still tell the person to rename a Wave</span>
+    <span class="lf-decision-title">3. Which tracker a repository uses is read from mini&#39;s clone, which nothing pulls</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>This work; review target 1 asks for none left.</p>
-<div class="lf-codeblock" data-path="tests/fixtures/dto/subscribe_frames.json"><div class="lf-codeblock-header"><span class="lf-codeblock-path">tests/fixtures/dto/subscribe_frames.json:323-326</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>          &quot;not_taken&quot;: {</td></tr>
-<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td>            &quot;count&quot;: 3,</td></tr>
-<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>            &quot;reason&quot;: &quot;wave design has the name of a Wave here; `lf wave rename design &lt;new name&gt;` on either Machine lets both arrive&quot;</td></tr>
-<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>          }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path=".lf/qa/tracker.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.lf/qa/tracker.md:45-47</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>* Create a Wave named `design` on both Machines while disconnected. After</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>  reconnecting, `lf task sync` reports the name collision. Other records</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>  still arrive. Rename one Wave, sync again, and check both lists.</td></tr>
-</tbody></table></div></div>
+<p>This work, small. Mini clones a repository at first exchange and reads its tracker key from
+that working tree from then on (<code>plan_sync.rs:104-112</code>,
+<code>ops/tracker.rs:101-110</code>). Nothing fetches it. Connect a repository to Linear after
+naming the hub, or change its team, and the laptop stops sending (it has a hub) while mini still
+reads the old file: edits reach no tracker, and <code>lf repo tracker</code> on the laptop drops
+its <code>Tracker:</code> line without saying why. Likely for any repository that starts without a
+tracker. Smallest honest fix: when this checkout names a tracker and the hub's reading names none
+or another, the hub line says so and gives the pull to run on mini. The larger answer, the tracker
+choice as a repository field in the plan, belongs with LOO-1199 and removes the clone dependency
+note F already records.</p>
 </div>
-  <div data-choice="f3" data-label="3. Two places still tell the person to rename a Wave">
+  <div data-choice="f3" data-label="3. Which tracker a repository uses is read from mini&#39;s clone, which nothing pulls">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. The cutover step lives only in scratch/</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+<p>This work. Q42 makes the hand rewrite a precondition of the product, and
+<code>lf land</code> deletes the script and the paragraph that explains it. Add the step to
+<code>release/unreleased/DECISIONS.md</code> beside the Git-ref steps, and keep the script
+somewhere that survives landing (the PR body, as the plan says, or <code>scripts/</code> until both
+stores are done). Skipping it on this laptop means 533 Tasks refused with a SQLite constraint
+line.</p>
+</div>
+  <div data-choice="f4" data-label="4. The cutover step lives only in scratch/">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">5. Stale sentence in docs/dev/data.md</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+<div class="lf-codeblock" data-path="docs/dev/data.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/dev/data.md:34</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>| Saved planning | Each Machine stores Work, comments and memory notes in SQLite. The hub orders shared edits. A connected tracker owns Projects, Tasks and comments. |</td></tr>
+</tbody></table></div></div>
+<p>The hub carries the whole plan now; a tracker no longer owns records.</p>
+</div>
+  <div data-choice="f5" data-label="5. Stale sentence in docs/dev/data.md">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1187,50 +1230,63 @@ decision.</p>
 
 <h3>Notes (not fixes)</h3>
 <ul>
-<li><strong>A. Wave adoption serves a case this pair does not have today.</strong> All five Wave
-ids checked agree on the laptop and mini, including <code>flow</code>; the last page said they
-would differ and was wrong about this pair. The rule still replaces a refusal with an answer for
-two Machines that each make a Wave of one name before exchanging, and the plan already marks it
-for ship review.</li>
-<li><strong>B. A Project's id is worked out two ways.</strong> <code>ProjectId::for_wave</code>,
-and from the Linear Project (<code>flow</code>'s Project here is the Linear Project's UUID). When
-adoption finds no Project under the hub's Wave it makes the <code>for_wave</code> one; a hub
-Project under another id for that Wave is not matched to it, as read. Mini has no Projects, so
-this pair cannot meet it. Belongs with LOO-1199's one-table rebuild.</li>
-<li><strong>C. <code>hub.is_local()</code></strong> is still on twenty-two lines. 10b is the pass
-that lowers it.</li>
-<li><strong>D. Mini's store was last written on 25 November</strong> (4.9 MB). Whatever runs there
-is not exchanging with this laptop yet; the first real exchange is still ahead.</li>
+<li><strong>A. "My hub" is two records.</strong> <code>plan_hub::carries_tracker</code> reads the
+config key and the <code>plan_carriers</code> row because a rental has no config and a spoke can
+name a hub before any repository is enrolled. Q43 already records the leftover row when the config
+is edited by hand. Writing the hub into a rental's config at placement would leave one source;
+speculative gain.</li>
+<li><strong>B. Naming a hub retires this Machine's open tracker lines</strong>, lost ones
+included, with "the hub took over tracker delivery" (<code>tracker_actions.rs:365-377</code>).
+Right for queued edits (the first read takes the hub's copy; deferred note D). An unanswered lost
+line disappears with them. Needs a lost line open at the minute of cutover; none would exist under
+finding 1.</li>
+<li><strong>C. An Asana item keeps the id of a Task made locally</strong>
+(<code>linear_events.rs:662-665</code>). Safe while only the hub reads Asana. No Asana rows exist
+in either store.</li>
+<li><strong>D. <code>hub.is_local()</code></strong> is on 25 non-test lines, up from 22. Half are
+rental and sign-in routing, which is the honest branch. Finding 2 removes three.</li>
 <li><strong>Still standing from the plan's deferred list:</strong> a page below the hub's saved
 sequence is answered "all taken"; <code>sender_machine</code> is self-reported; hub tables key a
-repository two ways; four parent field names on the wire; <code>task_prs</code> history does not
-travel; mini's server exited once without a log line during QA.</li>
+repository two ways; four parent field names on the wire; two roads to the hub for commands;
+mini's server exited once without a log line during QA; the first real exchange with mini is still
+ahead.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Older Tasks and their long ids">
-<p><strong>1. 533 Tasks on your laptop, made before 11 October, have a long <code>task_…</code> id
-that no other Machine would give them.</strong> LOO-numbers are the same everywhere and do not
-change under any option.</p>
-<p>With a, installing this build changes those 533 long ids once, on each Machine, to the one that
-follows from the Linear issue. After that every Machine shows the same id for a Task, and naming
-mini as hub joins them with nothing to do. An old long id pasted in a PR body or note still opens
-the Task only if old ids are kept as a lookup; say if you want that. Agents running in those Tasks
-at install have to be waited for. It cannot be undone on a store.</p>
-<p>With b, nothing in your store changes. Machines agree on an id only while talking to each
-other, so <code>lf task list --json</code> on the laptop and on mini show different long ids for
-those Tasks for good. Naming mini still works. The change in a can follow later.</p>
-<p>With c, nothing is added. If mini hears about one of those Tasks from Linear before your
-laptop's copy reaches it, <code>lf repo tracker</code> shows that Task as not sent, with no command
-that clears it.</p>
-<p>Recommended: a, or b now with a in LOO-1199 if this Task should end sooner.</p>
-<button data-value="a">a. Change the 533 ids once</button>
-<button data-value="b">b. Keep ids, agree only between Machines</button>
-<button data-value="c">c. Leave it</button>
+<div data-choice="q1" data-label="1. Your edit and a Linear edit to the same field">
+<p><strong>1. You change a Task's title in lf, and the title is also changed in Linear before
+yours gets there. What should happen?</strong></p>
+<p>Today it depends on where you typed. On the laptop (with mini as hub) or a rental, whichever
+reaches mini later stands and nothing asks you. On mini, or on a Machine with no hub named,
+Linear's title stands and <code>lf repo tracker</code> shows a "lost" line holding yours until you
+answer keep-theirs or use-mine.</p>
+<p>With a, it is the same everywhere: the later one stands, and <code>lf repo tracker</code> shows
+one line saying your value was replaced, with nothing to answer. The answer commands and Desktop's
+Keep / Use mine buttons are removed, for everyone. A coworker's Linear edit can replace yours
+without asking.</p>
+<p>With b, nothing changes, and the docs say an edit sent through a hub never becomes a lost
+line.</p>
+<p>With c, an edit from the laptop also becomes a lost line you answer; more to build.</p>
+<p>Recommended: a, as its own Task. It removes commands people on v0.16.0 have.</p>
+<button data-value="a">a. Later edit stands everywhere</button>
+<button data-value="b">b. Keep both rules, document it</button>
+<button data-value="c">c. Lost lines everywhere</button>
+</div>
+
+<div data-choice="q2" data-label="2. How fresh the tracker queue is on the laptop">
+<p><strong>2. On the laptop, <code>lf repo tracker</code> shows what mini still has to send to
+Linear. Should it ask mini each time?</strong></p>
+<p>With a, it prints at once from what the laptop last heard, with the time of that answer, and
+works the same when mini is off. It can be a few seconds behind.</p>
+<p>With b, as built, it asks mini every time: always current, a pause on each run, and up to ten
+seconds when mini is unreachable.</p>
+<p>Recommended: a.</p>
+<button data-value="a">a. Last heard, instant</button>
+<button data-value="b">b. Ask mini every time</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1187"},"directory":"/Users/jack/src/loopflow.loo-1187-one-work-identity","base":"74cd55af773218c4bc9e0a0f5380c75b848aca73","head":"8002d116fd","path":"scratch/concept-review.html","build_id":"410a0eec0609e8b3","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1187"},"directory":"/Users/jack/src/loopflow.loo-1187-one-work-identity","base":"5ab9d6c64f9efa9ea4730e66430b8bbc17ace19e","head":"508ec7c2ee","path":"scratch/concept-review.html","build_id":"5ca41c97365e546d","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

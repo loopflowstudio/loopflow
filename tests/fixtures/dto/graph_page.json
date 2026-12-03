@@ -4,6 +4,7 @@
       "id": "00000000-0000-0000-0000-000000000001",
       "name": "feature",
       "state": "stopped",
+      "continued_by": null,
       "task_id": null,
       "wave_id": null,
       "updated_at": 17,

@@ -460,7 +460,7 @@ async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedG
         graph
             .latest()
             .filter(|step| live(&step.run))
-            .map(|step| graph.label(step))
+            .map(|step| step.label(&graph.compiled))
     });
     let processes: Vec<Execution> = graphs
         .into_iter()
@@ -670,7 +670,7 @@ pub async fn receive(store: &SharedStore, moved: Move) -> Result<Option<LfSessio
     let task = task.task_id.clone();
     let _cleanup = crate::ops::task::pause::cleanup_lock(&task)?;
     let here = crate::store::machines::local_machine(&store.sqlite)?.id;
-    // After a lost reply the person may already have unpaused here.
+    // After a lost reply the Task may already have run here.
     // Acknowledge the original arrival without reapplying its settings.
     if store.sqlite.task_move_arrived_on(&task, &here)? {
         return match &moved.session {

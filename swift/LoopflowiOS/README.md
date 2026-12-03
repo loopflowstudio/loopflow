@@ -38,8 +38,7 @@ own pair.
 
 The list shows one repository at a time: tap the title to switch, or pick
 **All repositories** to see each under its name. The filter button chooses what
-to show — **Working** (Desktop's sidebar, grouped into **Active**, **Shipping**,
-and **Paused**), **Ready for you**, **Working now**, **Backlog** or **Done** —
+to show — **Working** (Desktop's sidebar, grouped into **Active** and **Shipping**), **Ready for you**, **Working now**, **Backlog** or **Done** —
 in the Machine's order, within one Wave when you pick it there. Tasks
 with a conversation come first; started Tasks nobody has opened a conversation
 for fold under "N without a conversation". Search covers title and checkout
@@ -82,13 +81,13 @@ the filter is empty, **Clear search** when the search matches nothing.
 Opening a Task fits its conversation to the phone. The workflow bar above it
 shows ▶/⏸ and the step the Task stands at. Tap ⏸ beside **build · implement** to
 pause the worker while keeping the conversation open. Tap ▶ to resume the
-interrupted step. At a human step such as ship-review, ▶ lifts the hold and
-waits for you. The next tap runs the step the chip names after **next:**.
+interrupted step. At a breakpoint, ▶ accepts the saved decision and continues.
 
-Tap the chip to pick a starting point, pause at review, or interrupt the worker.
-Cleanup disables unpause until the worker stops.
-The **Auto** switch stays armed during a hold and can be switched off.
-Tap ✓ to complete the Task. **…** opens its PR, Sessions, Wave moves and copy actions.
+Tap **…** to pick a starting point, pause at review, or interrupt the worker.
+The menu also offers assignment and Task lifecycle actions, its PR, Sessions,
+Wave moves and copy actions. Cleanup disables Run until the worker stops.
+The **Auto** switch stays armed while paused and can be switched off.
+Tap ✓ to complete the Task.
 
 Under it, **Session · Files · Changes · Shell** switch what the screen shows.
 The paired Machine reaches the Task wherever it runs. When another Machine

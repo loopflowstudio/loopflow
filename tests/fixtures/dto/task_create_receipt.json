@@ -171,13 +171,15 @@
         "outlook": null
       },
       "run_control": {
+        "held": false,
         "pausing": false,
         "unavailable": null
       },
       "pr": null,
       "section": "working",
       "owned_by_you": true,
-      "runs_on": null
+      "runs_on": null,
+      "breakpoint_arrival": null
     },
     "parent": null
   },
@@ -302,13 +304,15 @@
         "outlook": null
       },
       "run_control": {
+        "held": false,
         "pausing": false,
         "unavailable": null
       },
       "pr": null,
       "section": "working",
       "owned_by_you": true,
-      "runs_on": null
+      "runs_on": null,
+      "breakpoint_arrival": null
     },
     "parent": null
   }

@@ -175,8 +175,7 @@ personal: true}`, `lf set --global default_agent claude`, a stand-in `claude`
 on `PATH`) running the branch `lf server run`. A repository Graph whose
 `cmd: help graph` step an `LF_BIN` wrapper turns into
 `while [ ! -f <dir>/go ]; do sleep 1; done; exit 0` holds the Task "running"
-at that step; `touch <dir>/go` moves it to the next interactive step
-("Waiting for you at …"). Killing a held step fails it, and `lf task run`
+at that step. `touch <dir>/go` moves it to the next breakpoint ("At breakpoint …"). Killing a held step fails it, and `lf task run`
 starts it again. Put the held step in a sub-Graph (`- graph: make`, with
 `.lf/graphs/make.yaml`) so the bar's top-level step differs from the running
 concrete step. Run the wrapper and `lf` through a script that does
@@ -189,7 +188,10 @@ concrete step. Run the wrapper and `lf` through a script that does
   LOOPFLOW_UI_TEST_WIDTH=… "<bundle>" --args --repo <repo>`. Width 760 is
   where the workflow bar keeps only its sentence.
 - Select the Task with `open -g -b <bundle id> 'loopflow://<repo name>/task/<id>'`
-  (from `lf open --task <id> --link`). `lf desktop view 'task:<id>'` opens a
+  (`<repo name>` is the checkout's directory name; `lf open --task <id> --link`
+  prints the title and a command around the URL, not a bare link). One
+  `open -n` launch per Task gives one `LOOPFLOW_UI_TEST_SNAPSHOT_PATH` capture;
+  quit with `osascript` between them. `lf desktop view 'task:<id>'` opens a
   Dashboard named for the expression instead.
 - Test modes serve no Desktop control socket (`LoopflowApp.init` starts
   `DesktopServer` only when `AppTestMode.current()` is nil). To switch the

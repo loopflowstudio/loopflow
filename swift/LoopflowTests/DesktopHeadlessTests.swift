@@ -114,7 +114,7 @@ struct DesktopHeadlessTests {
         #expect(answers.map(\.2) == [.keepTheirs, .useMine])
     }
 
-    @Test("A builtin Workflow offers Customize beside its interactive steps")
+    @Test("A builtin Workflow offers Customize beside its breakpoints")
     func customizedWorkflow() async throws {
         var entries = try #require(JSONSerialization.jsonObject(with: Data(contentsOf:
             fixtures.appendingPathComponent("graph_catalog.json"))) as? [[String: Any]])
@@ -398,7 +398,7 @@ struct DesktopHeadlessTests {
         _ = try invalid.inspect().find(button: "Edit")
     }
 
-    @Test("A Task's Workflow shows its running run, offers a stopped one again, continues after an interactive step, and starts from any step")
+    @Test("A Task's Workflow shows its running run, offers a stopped one again, continues from a breakpoint, and starts from any runnable step")
     func taskWorkflow() async throws {
         let planning = try Data(contentsOf: fixtures.appendingPathComponent("roadmap_snapshot.json"))
         let roadmap = try JSONDecoder().decode(RoadmapSnapshot.self, from: planning)
@@ -424,8 +424,9 @@ struct DesktopHeadlessTests {
                     workflow["control"] = ["action": "run", "label": "Run: implement"]
                 } else if position["step"] as? String == "end" {
                     workflow["control"] = ["action": "done", "label": "Done"]
-                } else {
-                    workflow["control"] = ["action": "run", "label": "Run: end"]
+                } else if position["kind"] as? String == "breakpoint" {
+                    workflow["current_step"] = 3
+                    workflow["control"] = ["action": "continue", "label": "demo"]
                 }
             }
             wire["graph"] = workflow
@@ -445,19 +446,19 @@ struct DesktopHeadlessTests {
         #expect(try header.inspect().find(viewWithAccessibilityIdentifier: "task-workflow-position").text().string()
             == "build is running implement. You are next needed at demo.")
         _ = try running.inspect().find(text: "build · implement")
-        _ = try running.inspect().find(button: "Interrupt step")
 
         // Stopped, it holds the Task and is offered again.
         let process = "11111111-1111-4111-8111-111111111111"
         let stopped = try view(position: ["kind": "run", "step": "review-design", "at": "implement", "lf_process_id": process, "running": false])
         _ = try stopped.inspect().find(text: "Run: implement")
 
-        // At `demo` the one action continues after it; going into `end` is auto's too.
-        let waiting = try view(position: ["kind": "at", "step": "demo"])
+        // A continued review is scoped to the visit the bar displayed.
+        let review = try work(position: ["kind": "breakpoint", "step": "demo", "arrival": process, "blocker": NSNull()])
+        let waiting = TaskWorkflowBar(model: model, task: task, work: .available(review))
         let next = try waiting.inspect().find(viewWithAccessibilityIdentifier: "task-workflow-primary").button()
-        _ = try waiting.inspect().find(text: "Run: end")
+        #expect(throws: (any Error).self) { try waiting.inspect().find(text: "demo") }
         try next.tap()
-        #expect(try await tapped(1) == ["task", "run", task.task.identifier, "--json"])
+        #expect(try await tapped(1) == ["task", "run", task.task.identifier, "--at-arrival", process, "--json"])
         // The chip says the run is starting until the Machine answers.
         for _ in 0..<200 where model.pendingChanges.controlRequest(for: task.task.identifier) != nil { try await Task.sleep(for: .milliseconds(5)) }
         // Auto-Ship sits in the Workflow bar, not in the detail page's Workflow header.
@@ -482,13 +483,16 @@ struct DesktopHeadlessTests {
         #expect(try await tapped(3) == ["task", "run", task.task.identifier, "--json"])
         for _ in 0..<200 where model.pendingChanges.controlRequest(for: task.task.identifier) != nil { try await Task.sleep(for: .milliseconds(5)) }
 
-        // A direct step pick restarts the Graph at the chosen place.
-        for step in ["start", "review-design", "demo"] {
-            _ = try waiting.inspect().find(viewWithAccessibilityIdentifier: "task-workflow-move-\(step)")
+        // The Task menu lists `start` and each top-level runnable work step.
+        let menu = try TaskActionItems(model: model, task: task, wave: nil, work: review).inspect()
+        for step in ["start", "plan", "review-design", "build"] {
+            _ = try menu.find(viewWithAccessibilityIdentifier: "task-workflow-move-\(step)")
         }
-        try waiting.inspect().find(viewWithAccessibilityIdentifier: "task-workflow-move-review-design").button().tap()
-        #expect(try await tapped(4) == ["task", "run", task.task.identifier, "--from", "review-design", "--json"])
-        for _ in 0..<200 where model.pendingChanges.controlRequest(for: task.task.identifier) != nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(throws: (any Error).self) {
+            try menu.find(viewWithAccessibilityIdentifier: "task-workflow-move-demo")
+        }
+        try menu.find(viewWithAccessibilityIdentifier: "task-workflow-move-plan").button().tap()
+        #expect(try await tapped(4) == ["task", "run", task.task.identifier, "--from", "plan", "--json"])
 
         // Completion has its own operation and does not move the Workflow.
         model.select(.task(id: task.id))
@@ -532,13 +536,13 @@ struct DesktopHeadlessTests {
         let lifecycle = state == "completed" ? "done" : state == "canceled" ? "abandoned" : "unstarted"
         row["lifecycle"] = lifecycle
         let refusal: Any = state == "unstarted" ? NSNull() : "Reopen the Task"
-        row["run_control"] = ["pausing": false, "unavailable": refusal]
+        row["run_control"] = ["held": false, "pausing": false, "unavailable": refusal]
         let task = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
         #expect(task.id == original.id)
         let model = WorkModel(query: RegistryQuery { _, _ in throw RegistryQueryError("Rendering must not mutate") })
-        let view = TaskWorkflowBar(model: model, task: task,
-            work: .available(TaskOverview(sessions: [], graphProcesses: [], graph: nil)))
-        let menu = try view.inspect().find(viewWithAccessibilityIdentifier: "task-workflow-move")
+        let work = TaskOverview(sessions: [], graphProcesses: [], graph: nil)
+        let view = TaskWorkflowBar(model: model, task: task, work: .available(work))
+        let menu = try TaskActionItems(model: model, task: task, wave: nil, work: work).inspect()
         if state == "unstarted" {
             _ = try view.inspect().find(viewWithAccessibilityIdentifier: "task-complete")
             // The fixture Task has no owner, so the assignment control offers Claim.
@@ -553,7 +557,7 @@ struct DesktopHeadlessTests {
         }
     }
 
-    @Test("The chip's menu holds steps and lifecycle actions; metadata stays on right-click")
+    @Test("The workflow highlights the active step and the Task menu offers actions")
     func workflowBarMenus() throws {
         let roadmap = try JSONDecoder().decode(RoadmapSnapshot.self, from: loadFixtureData("roadmap_snapshot.json"))
         let task = try #require(roadmap.waves.first?.tasks.items.first { !$0.isCompleted })
@@ -564,9 +568,11 @@ struct DesktopHeadlessTests {
         // The running step is the chip; the others are steps to start from.
         _ = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-step-0")
         #expect(throws: (any Error).self) { try bar.find(viewWithAccessibilityIdentifier: "task-workflow-step-2") }
-        let steps = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-move")
-        for action in ["build", "demo", "Interrupt step", "Abandon…"] { _ = try steps.find(button: action) }
-        #expect(throws: (any Error).self) { try steps.find(button: "Copy Task ID") }
+        let chip = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-position-chip")
+        _ = try chip.find(text: "build · implement")
+        #expect(throws: (any Error).self) { try chip.menu() }
+        let menu = try TaskActionItems(model: model, task: task, wave: nil, work: work).inspect()
+        for action in ["Interrupt step", "Abandon…", "Copy Task ID"] { _ = try menu.find(button: action) }
         _ = try bar.find(viewWithAccessibilityIdentifier: "task-complete")
     }
 

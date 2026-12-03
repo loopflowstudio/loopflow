@@ -229,8 +229,7 @@ fn launch_task(cli: &Cli) -> Option<&str> {
             cmd:
                 TaskCommand::Claim { issue, .. }
                 | TaskCommand::Unassign { issue, .. }
-                | TaskCommand::Pause { issue, .. }
-                | TaskCommand::Unpause { issue, .. },
+                | TaskCommand::Pause { issue, .. },
         }) => Some(issue.as_str()),
         _ => cli.task.as_deref(),
     }

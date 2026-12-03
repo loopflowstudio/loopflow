@@ -147,13 +147,10 @@ impl Watcher {
                 .min();
         }
         self.seen = Some((revisions, now));
-        let held = |session: &LfSessionId| {
-            terminals.session_terminal(session).is_some()
-                || terminals.pending_terminal(session, None).is_some()
-        };
+        let held = |session: &LfSessionId| terminals.held_terminal(session).is_some();
         let start = |conversation: &TaskConversation, request: String| {
             let launch = super::service::recovery_launch(&conversation.session, &request)?;
-            terminals.start(loopflow_execution::transport::registry::Start {
+            terminals.start_unless_held(loopflow_execution::transport::registry::Start {
                 session: Some(conversation.session.clone()),
                 request,
                 launch,

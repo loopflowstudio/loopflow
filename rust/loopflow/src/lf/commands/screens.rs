@@ -332,10 +332,7 @@ mod tests {
         ))
         .unwrap();
         let decoded: TaskDetail = serde_json::from_value(detail.clone()).unwrap();
-        assert_eq!(
-            decoded.state,
-            loopflow_execution::durable::TaskState::Paused
-        );
+        assert_eq!(decoded.state, loopflow_execution::durable::TaskState::Idle);
         assert_eq!(
             decoded.section,
             loopflow_execution::durable::TaskSection::Working

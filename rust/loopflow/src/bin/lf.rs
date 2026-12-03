@@ -733,8 +733,14 @@ fn print_task_snapshot(
             }
         };
         for graph in &snapshot.work.graph_processes {
+            let continued = graph
+                .summary
+                .continued_by
+                .as_ref()
+                .map(|next| format!(" · continued by {next}"))
+                .unwrap_or_default();
             println!(
-                "  Graph: {}  {}  {:?}{}",
+                "  Graph: {}  {}  {:?}{continued}{}",
                 graph.summary.id,
                 graph.summary.name,
                 graph.summary.state,
@@ -1438,41 +1444,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             }
             Ok(())
         }
-        TaskCommand::Unpause {
-            issue, run: true, ..
-        } if loopflow_execution::engine::launch::expected() => {
-            loopflow::lf::commands::graph::carry_unpaused_task(cli, repo, issue)
-        }
-        TaskCommand::Unpause { issue, run, json } => {
-            let receipt = loopflow_execution::engine::task::unpause(
-                repo,
-                issue,
-                *run,
-                cli.agent.as_deref(),
-                cli.batch,
-                &[],
-                loopflow::lf::navigation::command_merges,
-            )?;
-            if *json {
-                println!("{}", serde_json::to_string(&receipt)?);
-            } else {
-                println!("{issue} unpaused");
-                match receipt {
-                    Some(started) => {
-                        if let Some(text) = started.render() {
-                            println!("{text}");
-                        }
-                    }
-                    None if *run => {
-                        if let Some(text) = loopflow_execution::ops::task::pause::parked(issue)? {
-                            println!("{text}");
-                        }
-                    }
-                    None => {}
-                }
-            }
-            Ok(())
-        }
         TaskCommand::Interrupt { issue, json } => {
             let result = loopflow_execution::engine::task::interrupt(issue)?;
             print_task_control(&result, *json)
@@ -1487,10 +1458,10 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 .as_deref()
                 .map(loopflow_execution::config::parse_duration)
                 .transpose()?;
-            let until = if until == "submitted" {
-                loopflow_execution::ops::task::TaskWaitUntil::Open
-            } else {
-                loopflow_execution::ops::task::TaskWaitUntil::Terminal
+            let until = match until.as_str() {
+                "breakpoint" => loopflow_execution::ops::task::TaskWaitUntil::Breakpoint,
+                "submitted" => loopflow_execution::ops::task::TaskWaitUntil::Open,
+                _ => loopflow_execution::ops::task::TaskWaitUntil::Terminal,
             };
             let waited = loopflow_execution::engine::task::wait(
                 issue,
@@ -2270,6 +2241,8 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
             TaskCommand::Run {
                 graph,
                 from,
+                at_arrival,
+                decision,
                 name,
                 stack_on,
                 directive,
@@ -2286,13 +2259,15 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
                 name: name.clone(),
                 graph: graph.clone(),
                 from: from.clone(),
+                at_arrival: at_arrival.clone(),
+                decision: *decision,
                 stack_on: stack_on.clone(),
                 directive: directive.clone(),
                 branch: None,
                 from_last_fetch: false,
                 auto_on: false,
             },
-            cli.batch || cli.interactive,
+            cli.task_run_mode(),
         )?;
         if json {
             println!("{}", serde_json::to_string_pretty(&report)?);
@@ -2690,7 +2665,7 @@ fn dispatch_here(
         || matches!(
             cli.command,
             Some(Commands::Task {
-                cmd: TaskCommand::Run { .. } | TaskCommand::Unpause { run: true, .. }
+                cmd: TaskCommand::Run { .. }
             }) | Some(Commands::Sync(_))
                 | Some(Commands::Pr {
                     cmd: Some(loopflow::lf::PrCommand::Land { .. })
@@ -2705,7 +2680,7 @@ fn dispatch_here(
                     cmd: SkillCommand::External(_)
                 })
                 | Some(Commands::Graph {
-                    cmd: GraphCommand::External(_)
+                    cmd: GraphCommand::External(_) | GraphCommand::Continue { .. }
                 })
         )
     {
@@ -2775,6 +2750,26 @@ fn dispatch_here(
             .map(|name| CwdGuard::enter(&loopflow::lf::commands::ops::resolve_worktree(name)?))
             .transpose()?;
         return loopflow::lf::commands::page::run(&cli, cmd);
+    }
+
+    if let Some(Commands::Graph {
+        cmd:
+            GraphCommand::Continue {
+                run,
+                decision,
+                reason,
+            },
+    }) = &cli.command
+    {
+        let continuation = loopflow::lf::commands::graph::StandaloneContinuation::read(
+            run,
+            *decision,
+            reason.as_deref(),
+        )?;
+        let _cwd = CwdGuard::enter(&continuation.cwd)?;
+        journal::admit_process(&continuation.cwd, args);
+        loopflow_execution::config::remote::receive(Some(&continuation.cwd))?;
+        return finish_command(continuation.run(&cli));
     }
 
     let _worktree_cwd = cli
@@ -2915,6 +2910,8 @@ fn dispatch_here(
                 issue,
                 graph,
                 from,
+                at_arrival,
+                decision,
                 name,
                 stack_on,
                 directive,
@@ -2941,6 +2938,8 @@ fn dispatch_here(
                 name: name.clone(),
                 graph: graph.clone(),
                 from: from.clone(),
+                at_arrival: at_arrival.clone(),
+                decision: *decision,
                 stack_on: stack_on.clone(),
                 directive: directive.clone(),
                 branch: None,

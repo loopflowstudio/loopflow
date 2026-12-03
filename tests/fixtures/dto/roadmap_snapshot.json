@@ -148,6 +148,7 @@
             "id": "3f2c7a10-1b6e-4d8e-9a55-0c7f0b1e2d34",
             "name": "feature",
             "state": "current",
+            "continued_by": null,
             "task_id": null,
             "wave_id": null,
             "updated_at": 1,
@@ -162,7 +163,6 @@
                 "id": "design",
                 "label": "task-design",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [
                   "feature"
@@ -174,7 +174,6 @@
                 "id": "implement",
                 "label": "implement",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [
                   "feature",
@@ -187,7 +186,6 @@
                 "id": null,
                 "label": "realign",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [
                   "feature",
@@ -200,7 +198,6 @@
                 "id": "decide",
                 "label": "loop-or-next",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": 1,
                 "sources": [
                   "feature",
@@ -212,8 +209,7 @@
                 "key": 4,
                 "id": "demo",
                 "label": "demo",
-                "kind": "skill",
-                "interactive": true,
+                "kind": "breakpoint",
                 "returns_to": null,
                 "sources": [
                   "feature",
@@ -226,7 +222,6 @@
                 "id": "decide_delivery",
                 "label": "loop-or-next",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": 1,
                 "sources": [
                   "feature",
@@ -239,7 +234,6 @@
                 "id": null,
                 "label": "xor-route",
                 "kind": "xor",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [
                   "feature"
@@ -254,7 +248,6 @@
                         "id": "patch",
                         "label": "patch",
                         "kind": "skill",
-                        "interactive": false,
                         "returns_to": null,
                         "sources": [],
                         "paths": []
@@ -273,7 +266,6 @@
                 "id": null,
                 "label": "pr land -c",
                 "kind": "op",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [
                   "feature",
@@ -316,6 +308,7 @@
           "outlook": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
           "unavailable": null
         },
@@ -327,7 +320,8 @@
           "moving",
           "backlog",
           "auto"
-        ]
+        ],
+        "breakpoint_arrival": null
       },
       {
         "task": {
@@ -415,6 +409,7 @@
             "id": "3f2c7a10-1b6e-4d8e-9a55-0c7f0b1e2d34",
             "name": "feature",
             "state": "stopped",
+            "continued_by": null,
             "task_id": null,
             "wave_id": null,
             "updated_at": 1,
@@ -429,7 +424,6 @@
                 "id": "design",
                 "label": "task-design",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [
                   "feature"
@@ -441,7 +435,6 @@
                 "id": "implement",
                 "label": "implement",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [
                   "feature",
@@ -454,7 +447,6 @@
                 "id": null,
                 "label": "realign",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [
                   "feature",
@@ -467,7 +459,6 @@
                 "id": "decide",
                 "label": "loop-or-next",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": 1,
                 "sources": [
                   "feature",
@@ -479,8 +470,7 @@
                 "key": 4,
                 "id": "demo",
                 "label": "demo",
-                "kind": "skill",
-                "interactive": true,
+                "kind": "breakpoint",
                 "returns_to": null,
                 "sources": [
                   "feature",
@@ -493,7 +483,6 @@
                 "id": "decide_delivery",
                 "label": "loop-or-next",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": 1,
                 "sources": [
                   "feature",
@@ -506,7 +495,6 @@
                 "id": null,
                 "label": "xor-route",
                 "kind": "xor",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [
                   "feature"
@@ -521,7 +509,6 @@
                         "id": "patch",
                         "label": "patch",
                         "kind": "skill",
-                        "interactive": false,
                         "returns_to": null,
                         "sources": [],
                         "paths": []
@@ -540,7 +527,6 @@
                 "id": null,
                 "label": "pr land -c",
                 "kind": "op",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [
                   "feature",
@@ -585,6 +571,7 @@
           "outlook": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
           "unavailable": null
         },
@@ -623,7 +610,8 @@
           "open",
           "unstarted",
           "backlog"
-        ]
+        ],
+        "breakpoint_arrival": null
       },
       {
         "task": {
@@ -692,6 +680,7 @@
           "outlook": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
           "unavailable": null
         },
@@ -702,7 +691,8 @@
         "selection_states": [
           "unstarted",
           "backlog"
-        ]
+        ],
+        "breakpoint_arrival": null
       },
       {
         "task": {
@@ -795,6 +785,7 @@
           "outlook": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
           "unavailable": null
         },
@@ -804,7 +795,8 @@
         "working_group": null,
         "selection_states": [
           "done"
-        ]
+        ],
+        "breakpoint_arrival": null
       }
     ],
     "truncated": false

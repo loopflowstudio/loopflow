@@ -1,0 +1,61 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>LOO-1096 QA · workflow controls derived in Rust (Dec 3)</title>
+<style>
+body{font:15px/1.5 -apple-system,system-ui,sans-serif;max-width:1000px;margin:2em auto;padding:0 1em;color:#222}
+pre{background:#f5f2ec;padding:.8em;overflow:auto;font-size:13px}
+img{width:100%;border:1px solid #ddd;margin:.5em 0}
+td,th{border-bottom:1px solid #eee;padding:.3em .6em;text-align:left;vertical-align:top}
+table{border-collapse:collapse}
+</style></head><body>
+<h1>LOO-1096 QA · workflow controls derived in Rust (Dec 3)</h1>
+<p>Branch HEAD <code>54e5c79622</code> (compress: <code>TaskGraphPosition::control</code> decides action and label; Swift bars forward it).
+Branch <code>lf</code> on a private Machine (<code>/tmp/lfq1</code>, git planning, bare origin, stand-in <code>claude</code>), command-only Graph
+<code>help task → breakpoint review → help graph → breakpoint second → help session</code>. Isolated Dev bundle <code>com.loopflow.mac.qa1096.dev</code> in live snapshot mode.</p>
+
+<h2>1 · Park, pause, continue at the arrival</h2>
+<pre>$ lf task status 58ff34 --json   .graph
+control  {action: continue, label: review}
+position {kind: breakpoint, step: review, arrival: dbd00986…}
+sentence At breakpoint review.
+
+$ lf task pause 58ff34          → 58ff34 paused
+control  {action: continue, label: review}
+sentence Paused at review. `lf task run` continues it.
+action: no_action  (Task is paused. `lf task run 58ff34` continues it.)
+
+$ lf task run --at-arrival dbd00986… --reason 'looks good, option 1'   (from the checkout)
+58ff34 · qa from help graph running as Graph run f0615fd0…
+control  {action: done, label: Done}   At its end.
+5482da68…  Completed  qa · continued by f0615fd0…</pre>
+<p>The review steer named the exact <code>lf task run --at-arrival …</code> command. Continuing from a pause lifted it.</p>
+
+<h2>2 · Plain run while paused; stale arrival; wrong place; wrong decision</h2>
+<pre>$ lf task pause f124a2; lf task run f124a2      → reaches `second`, new arrival 2bb66e55…
+$ lf task run --at-arrival cadc2100… (old review)
+Error: Task f124a2 is now at second in qa; that review has ended
+$ lf task run --at-arrival 2bb66e55…   (from main checkout or /tmp)
+Error: No Task selected; name a Task or run from its checkout
+$ lf task run f124a2 --at-arrival 2bb66e55… --decision iterate
+Error: this breakpoint has no loop decision            (position unchanged)
+$ lf task run --at-arrival not-an-id
+error: invalid value 'not-an-id' for '--at-arrival'</pre>
+<p>The consumed <code>review</code> steer was gone from the Session; only <code>second</code>'s remained. Naming the Task finished the run; history chained three runs by <code>continued by</code>.</p>
+
+<h2>3 · Desktop workflow bar, three states</h2>
+<table>
+<tr><th>Task</th><th><code>.graph.control</code></th><th>Bar</th></tr>
+<tr><td>Parked at review</td><td>continue · review</td><td>accent ▶, person marker at review highlighted; sidebar <em>Waiting</em>, “At breakpoint review.”</td></tr>
+<tr><td>Paused at review</td><td>continue · review</td><td>muted ▶, marker still at review; sidebar <em>Idle</em></td></tr>
+<tr><td>Running a held step</td><td>pause · help graph</td><td>⏸, <code>help graph</code> highlighted; sidebar <em>Moving</em></td></tr>
+</table>
+<img src="qa/parked.png" alt="parked at review">
+<img src="qa/paused.png" alt="paused at review">
+<img src="qa/running.png" alt="running help graph">
+<p>Releasing the held step moved that Task to <code>continue · second</code>, “At breakpoint second.”</p>
+
+<h2>Result</h2>
+<p><b>Works:</b> the Rust-derived control agrees with the CLI sentence and the Mac bar in parked, paused, running and done states; continuation at an arrival, from a pause and by plain run; stale and malformed input refused without moving the Task.</p>
+<p><b>Not reached:</b> clicking ▶ / ⏸ and the shared Start from menu in the Mac bar (snapshot mode serves no control socket and the run was headless); iPhone overflow menu (covered by Pass 13's Simulator tests, not re-run on this commit); worker verdicts and <code>--decision</code> on a loop breakpoint (needs a stand-in worker; covered on Dec 2).</p>
+<p><b>Still odd, minor:</b> while paused, <code>lf task status</code> prints <code>action: no_action</code> beside a <code>continue</code> control. The first is lf's own next move (it won't resume a paused Task), the second is the person's button — both correct, but the plain-text status shows only the former. No fix made.</p>
+<p>Notes updated: <code>.lf/qa/desktop.md</code> (task links and one capture per launch), <code>.lf/qa/graph-breakpoints.md</code> (naming the Task for <code>--at-arrival</code>, reading <code>.graph.control</code>).</p>
+</body></html>

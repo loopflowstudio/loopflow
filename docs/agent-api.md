@@ -43,9 +43,8 @@ blocker in front of you; resolve that inline.
 **Children:** pass `--parent <ID>` on `lf task create` (or `lf task update <ID>
 --parent <parent|none>`) to attach or detach a child Task; plain `lf task
 create` always files top-level work. The parent's interactive conversations
-conduct its direct children: they hear when a child stops at an interactive
-step, a run of it fails or stops, its PR merges, or it is completed or
-abandoned. Acting on that notice is in scope. Steers saved for a child are not
+conduct its direct children: they hear when a child reaches a breakpoint, its
+run fails or stops, its PR merges, or it is completed or abandoned. Acting on that notice is in scope. Steers saved for a child are not
 delivered to its parent.
 
 **Stacking rule:** always use `lf task run --stack-on <ID>` or `lf sync <ID>`
@@ -82,7 +81,7 @@ lf --repo . steer "hold merges"                       # every Session in the rep
 lf session steers SESSION --json                      # deliveries and reasons for waiting
 lf task interrupt INF-123                             # stop its running Graph; stay in Working
 lf task pause INF-123                                 # hold the Graph and keep its conversation open
-lf task unpause INF-123 --run                         # lift pause and continue from the interrupted step
+lf task run INF-123                                   # continue from the saved position
 ```
 
 Running Sessions read steers after a tool call or on their next turn. Idle
@@ -99,8 +98,7 @@ including while the Graph is [paused](work.md#pause-a-task). If the harness
 is missing or has no login here, `lf session steers SESSION` and
 `lf session list` show why. The next steer queues another start.
 
-A paused Task refuses `lf task run` and `lf task auto on` until
-`lf task unpause INF-123`.
+Once pause cleanup settles, `lf task run` and `lf task auto on` lift the hold.
 Use `lf -b steer SESSION TEXT` to run a stopped conversation’s turn here. Use `lf task report` for progress notes so they are not
 delivered back as steers.
 

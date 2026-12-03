@@ -2558,12 +2558,12 @@ final class WorkModel {
     /// after the step the Task waits at, taking up its Wave's or repository's default first.
     /// The outcome settles only the Task and repository that started it; a
     /// refusal is kept on that Task's draft and changes nothing else.
-    func startTaskFromInput(_ graph: String?, from step: String? = nil, task: RoadmapTask) {
+    func startTaskFromInput(_ graph: String?, from step: String? = nil, arrival: String? = nil, task: RoadmapTask) {
         let owner = navigation.performanceOwner
         Perf.userAction(.startTask, scenario: "start_to_typing", id: task.id, repository: repoPath,
                         machine: machineKind, liveSessions: liveSessionCount, owner: owner) {
             Perf.acknowledged(.startTask, id: task.id, owner: owner)
-            startTask(graph, from: step, task: task) {
+            startTask(graph, from: step, arrival: arrival, task: task) {
                 Perf.finish(.startTask, id: task.id, owner: owner, outcome: .failed)
             }
         }
@@ -2606,10 +2606,10 @@ final class WorkModel {
         }
     }
 
-    func startTask(_ graph: String?, from: String? = nil, task: RoadmapTask, refused: @escaping @MainActor () -> Void = {}) {
+    func startTask(_ graph: String?, from: String? = nil, arrival: String? = nil, task: RoadmapTask, refused: @escaping @MainActor () -> Void = {}) {
         let issue = task.task.identifier
         change(task, .run(task: issue), .taskRun(directory: directory(task), issue: issue, graph: graph,
-                                                 from: from, agent: nil, approve: false), "started", refused: refused)
+                                                 from: from, agent: nil, approve: false, atArrival: arrival, decision: nil, reason: nil), "started", refused: refused)
     }
 
     /// The graph a new Task in each scope would take up, keyed by repository and
@@ -2741,8 +2741,8 @@ final class WorkModel {
         change(task, .interrupt(task: issue), .taskInterrupt(directory: directory(task), issue: issue), "interrupted")
     }
 
-    func setPause(_ action: TaskActions.Pause, task: RoadmapTask) {
-        pendingChanges.setPause(action, issue: task.task.identifier, directory: directory(task), notices: navigation.notices,
+    func pauseTask(_ task: RoadmapTask) {
+        pendingChanges.pause(issue: task.task.identifier, directory: directory(task), notices: navigation.notices,
                                 show: Notice.Action("Show") { [weak self] in self?.select(.task(id: task.id)) }) { [weak self] in
             try? await self?.confirmWorkUpdate()
         }

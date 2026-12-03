@@ -422,7 +422,7 @@
       "type": "object"
     },
     "AutoState": {
-      "description": "Auto, a setting on the Task: whether its interactive steps run headless,\nstanding in for the person, and whether its landing may merge.",
+      "description": "Auto, a setting on the Task: whether its Graph runs through breakpoints\non the default path, and whether its landing may merge.",
       "oneOf": [
         {
           "const": "on",
@@ -3117,6 +3117,14 @@
         }
       ]
     },
+    "GraphDecision": {
+      "enum": [
+        "advance",
+        "iterate",
+        "blocked"
+      ],
+      "type": "string"
+    },
     "GraphDefault": {
       "properties": {
         "name": {
@@ -3141,9 +3149,6 @@
             "null"
           ]
         },
-        "interactive": {
-          "type": "boolean"
-        },
         "key": {
           "format": "uint32",
           "minimum": 0,
@@ -3153,7 +3158,7 @@
           "$ref": "#/$defs/GraphNodeKind"
         },
         "label": {
-          "description": "Literal skill name, operation, or XOR router.",
+          "description": "Literal skill name, operation, breakpoint, or XOR router.",
           "type": "string"
         },
         "paths": {
@@ -3185,7 +3190,6 @@
         "id",
         "label",
         "kind",
-        "interactive",
         "returns_to",
         "sources",
         "paths"
@@ -3194,6 +3198,7 @@
     },
     "GraphNodeKind": {
       "enum": [
+        "breakpoint",
         "skill",
         "op",
         "xor"
@@ -3272,6 +3277,17 @@
     "GraphProcessInventoryEntry": {
       "description": "A Graph as its Graph process records it; Current says nothing about a live process.",
       "properties": {
+        "continued_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LfProcessId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Graph run that continued this breakpoint, if one registered."
+        },
         "ended_at": {
           "format": "int64",
           "type": [
@@ -3321,6 +3337,7 @@
         "id",
         "name",
         "state",
+        "continued_by",
         "task_id",
         "wave_id",
         "updated_at",
@@ -3353,14 +3370,18 @@
     "GraphProcessSummaryState": {
       "oneOf": [
         {
-          "enum": [
-            "completed"
-          ],
+          "const": "current",
+          "description": "The Graph process has no recorded exit.",
           "type": "string"
         },
         {
-          "const": "current",
-          "description": "The Graph process has no recorded exit.",
+          "const": "completed",
+          "description": "The run exited successfully and has no pending breakpoint.",
+          "type": "string"
+        },
+        {
+          "const": "breakpoint",
+          "description": "The run is waiting at a breakpoint.",
           "type": "string"
         },
         {
@@ -3695,30 +3716,6 @@
         "skill",
         "occurrence",
         "settings"
-      ],
-      "type": "object"
-    },
-    "InteractiveStep": {
-      "description": "A step where a person takes part.",
-      "properties": {
-        "description": {
-          "description": "One line saying what the person does here: the skill's first line of prose.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "name": {
-          "type": "string"
-        },
-        "skill": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "skill",
-        "description"
       ],
       "type": "object"
     },
@@ -8495,6 +8492,16 @@
         "actions": {
           "$ref": "#/$defs/TaskActionModel"
         },
+        "breakpoint_arrival": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LfProcessId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "condition": {
           "$ref": "#/$defs/TaskConditionSnapshot"
         },
@@ -8623,6 +8630,7 @@
         "latest_graph_process",
         "execution",
         "run_control",
+        "breakpoint_arrival",
         "pr",
         "section",
         "working_group",
@@ -9066,7 +9074,6 @@
             "idle",
             "active",
             "moving",
-            "paused",
             "working",
             "done"
           ],
@@ -9095,6 +9102,11 @@
         {
           "const": "auto",
           "description": "Setting axis: the open Task's auto setting is on.",
+          "type": "string"
+        },
+        {
+          "const": "breakpoint",
+          "description": "Graph axis: the open Active Task is parked at a Graph breakpoint.",
           "type": "string"
         }
       ]
@@ -14396,6 +14408,13 @@
     "TaskGraph": {
       "description": "One Task's Graph as `lf task status --json` carries it.",
       "properties": {
+        "breakpoints": {
+          "description": "Every breakpoint in order, including composed Graphs and XOR paths.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "control": {
           "$ref": "#/$defs/WorkflowControl"
         },
@@ -14408,12 +14427,6 @@
             "null"
           ]
         },
-        "interactive_steps": {
-          "items": {
-            "$ref": "#/$defs/InteractiveStep"
-          },
-          "type": "array"
-        },
         "name": {
           "type": "string"
         },
@@ -14421,7 +14434,7 @@
           "$ref": "#/$defs/TaskGraphPosition"
         },
         "sentence": {
-          "description": "Where the Task stands, in one sentence: \"build is running implement.\nYou are next needed at ship-review.\"",
+          "description": "Where the Task stands, in one sentence: \"build is running implement.\nYou are next needed at after-ship-review.\"",
           "type": "string"
         },
         "steps": {
@@ -14435,7 +14448,7 @@
       "required": [
         "control",
         "name",
-        "interactive_steps",
+        "breakpoints",
         "position",
         "steps",
         "current_step",
@@ -14446,7 +14459,7 @@
     "TaskGraphPosition": {
       "oneOf": [
         {
-          "description": "The Task stands at `start`, at `end`, or at this interactive step,\nwaiting on a person in the Task conversation.",
+          "description": "The Task stands at `start`, at `end`, at a landing wait (`auto: off`),\nor at a step its run stopped before.",
           "properties": {
             "kind": {
               "const": "at",
@@ -14459,6 +14472,34 @@
           "required": [
             "kind",
             "step"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The Task is parked at breakpoint `step` for visit `arrival`.",
+          "properties": {
+            "arrival": {
+              "$ref": "#/$defs/LfProcessId"
+            },
+            "blocker": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "breakpoint",
+              "type": "string"
+            },
+            "step": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "step",
+            "arrival",
+            "blocker"
           ],
           "type": "object"
         },
@@ -15170,7 +15211,7 @@
           "type": "string"
         },
         "step": {
-          "description": "The step it stands at (`start`, `end` or an interactive step); `null` while a run carries it.",
+          "description": "The step it stands at (`start`, `end`, a breakpoint or a landing wait); `null` while a run carries it.",
           "type": [
             "string",
             "null"
@@ -15249,7 +15290,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Nothing runs: the Task now waits at this interactive step.",
+          "description": "Auto is off and the Graph reached its landing step.",
           "properties": {
             "issue": {
               "type": "string"
@@ -15291,8 +15332,12 @@
     },
     "TaskRunControl": {
       "properties": {
+        "held": {
+          "description": "A hold suppresses automatic execution until the next explicit run.",
+          "type": "boolean"
+        },
         "pausing": {
-          "description": "A pause is still stopping work. Unpause must wait.",
+          "description": "A pause is still stopping work.",
           "type": "boolean"
         },
         "unavailable": {
@@ -15304,6 +15349,7 @@
       },
       "required": [
         "unavailable",
+        "held",
         "pausing"
       ],
       "type": "object"
@@ -15411,7 +15457,7 @@
         },
         {
           "const": "working",
-          "description": "Someone's idle, active, moving or paused Task, or a Task owned on another Machine.",
+          "description": "A held Task, someone's idle, active or moving Task, or a Task owned on another Machine.",
           "type": "string"
         }
       ]
@@ -15695,22 +15741,17 @@
         },
         {
           "const": "idle",
-          "description": "A checkout, no Graph running and not at an interactive step: before its first run,\nor after a stopped one.",
+          "description": "Before the first run, after a stopped run, or while execution is held.",
           "type": "string"
         },
         {
           "const": "active",
-          "description": "Between Graphs at an interactive step, in a conversation in its Task Session.",
+          "description": "Waiting for a person at a step, breakpoint or landing with Auto off.",
           "type": "string"
         },
         {
           "const": "moving",
-          "description": "A Graph runs for it. Its auto setting says whether the run stands in\nat interactive steps or stops there for a person.",
-          "type": "string"
-        },
-        {
-          "const": "paused",
-          "description": "Execution is held until explicitly unpaused.",
+          "description": "A Graph runs for it. Its auto setting says whether the run passes\nbreakpoints or stops there for a person.",
           "type": "string"
         },
         {
@@ -15875,6 +15916,11 @@
     "TaskWaitUntil": {
       "description": "What `lf task wait --until` waits for.",
       "oneOf": [
+        {
+          "const": "breakpoint",
+          "description": "It waits at a breakpoint, its Graph reached `end`, or it finished first.",
+          "type": "string"
+        },
         {
           "const": "submitted",
           "description": "Its PR is open, or it finished first.",
@@ -17253,10 +17299,9 @@
     "WorkflowAction": {
       "enum": [
         "run",
+        "continue",
         "pause",
         "pausing",
-        "unpause",
-        "resume",
         "wait",
         "done"
       ],
@@ -17281,15 +17326,15 @@
     "WorkflowOutline": {
       "description": "A Graph as the workflow line shows it before any Task stands on it.",
       "properties": {
-        "interactive_steps": {
-          "description": "Every step where a person takes part, as `TaskGraph` carries them.",
+        "breakpoints": {
+          "description": "Every breakpoint in order, including composed Graphs and XOR paths.",
           "items": {
-            "$ref": "#/$defs/InteractiveStep"
+            "type": "string"
           },
           "type": "array"
         },
         "sentence": {
-          "description": "\"You take part at explore and ship-review.\" or \"Runs on its own.\"",
+          "description": "\"You take part at after-explore and after-ship-review.\" or \"Runs on its own.\"",
           "type": "string"
         },
         "start": {
@@ -17306,7 +17351,7 @@
       "required": [
         "start",
         "steps",
-        "interactive_steps",
+        "breakpoints",
         "sentence"
       ],
       "type": "object"
@@ -17314,9 +17359,8 @@
     "WorkflowStep": {
       "description": "One top-level step of a Task's Graph.",
       "properties": {
-        "interactive": {
-          "description": "A person takes part somewhere inside it, XOR paths included.",
-          "type": "boolean"
+        "kind": {
+          "$ref": "#/$defs/WorkflowStepKind"
         },
         "name": {
           "type": "string"
@@ -17324,16 +17368,31 @@
       },
       "required": [
         "name",
-        "interactive"
+        "kind"
       ],
       "type": "object"
+    },
+    "WorkflowStepKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "stage",
+            "breakpoint"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "stage_with_breakpoint",
+          "description": "Runnable stage with a breakpoint, including composed Graphs and XOR paths.",
+          "type": "string"
+        }
+      ]
     },
     "WorkingGroup": {
       "description": "The groups inside Working, in sidebar order.",
       "enum": [
         "active",
-        "shipping",
-        "paused"
+        "shipping"
       ],
       "type": "string"
     },
@@ -17774,11 +17833,14 @@
             {
               "agent": "claude",
               "approve": false,
+              "at_arrival": null,
+              "decision": null,
               "directory": "/repo",
               "from": "implement",
               "graph": null,
               "issue": "LOO-1",
-              "kind": "task.run"
+              "kind": "task.run",
+              "reason": null
             }
           ],
           "properties": {
@@ -17790,6 +17852,26 @@
             },
             "approve": {
               "type": "boolean"
+            },
+            "at_arrival": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LfProcessId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "decision": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GraphDecision"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "directory": {
               "type": "string"
@@ -17812,6 +17894,12 @@
             "kind": {
               "const": "task.run",
               "type": "string"
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -17821,7 +17909,10 @@
             "graph",
             "from",
             "agent",
-            "approve"
+            "approve",
+            "at_arrival",
+            "decision",
+            "reason"
           ],
           "type": "object",
           "x-result": {
@@ -18096,50 +18187,6 @@
           "type": "object",
           "x-result": {
             "type": "string"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "Lift the hold. With run, resume automatic work. Return the run or null when the Task stays at its step.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "issue": "LOO-1",
-              "kind": "task.unpause",
-              "run": true
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.unpause",
-              "type": "string"
-            },
-            "run": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "issue",
-            "run"
-          ],
-          "type": "object",
-          "x-result": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/TaskRun"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         {

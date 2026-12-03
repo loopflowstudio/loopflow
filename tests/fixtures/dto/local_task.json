@@ -55,6 +55,7 @@
       "workspace": null
     },
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": null
     },
@@ -101,6 +102,7 @@
     "selection_states": [
       "unstarted",
       "backlog"
-    ]
+    ],
+    "breakpoint_arrival": null
   }
 }

@@ -28,8 +28,8 @@ private actor HeldServer: ServerCarrier {
         var contents = try XCTUnwrap(plan["contents"] as? [[String: Any]])
         for index in contents.indices {
             contents[index]["identifier"] = "LOO-\(index + 1)"
-            contents[index]["working_group"] = paused ? "paused" : "active"
-            contents[index]["states"] = paused ? ["open", "paused", "working"] : ["open", "working", "idle", "available"]
+            contents[index]["working_group"] = "active"
+            contents[index]["states"] = paused ? ["open", "idle", "working"] : ["open", "working", "idle", "available"]
             contents[index]["open_children"] = openChildren[index] ?? 0
         }
         plan["contents"] = contents
@@ -120,7 +120,7 @@ final class TaskFeedTests: XCTestCase {
         }
     }
 
-    func testUnpauseStaysInWorkingAndARefusalRestoresItsState() async throws {
+    func testAHeldTaskStaysInWorkingWhileRunIsPending() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, paused: true)
         let feed = TaskFeed(client: client(server, machineID: machineID), notices: NoticeCenter())
@@ -130,13 +130,15 @@ final class TaskFeedTests: XCTestCase {
         let expression = await server.expression
         XCTAssertEqual(expression, "kind:task state:working")
         await server.refuse("land is still finishing")
-        feed.pendingChanges.setPause(.unpause, issue: "LOO-2", directory: "/repo", notices: feed.notices, show: nil) {}
-        XCTAssertEqual(feed.pendingChanges.controlRequest(for: "LOO-2"), "Unpausing…")
+        feed.change(.run(task: "LOO-2"), issue: "LOO-2", verb: "started",
+                    write: .taskRun(directory: "/repo", issue: "LOO-2", graph: nil, from: nil, agent: nil,
+                                    approve: false, atArrival: nil, decision: nil, reason: nil))
+        XCTAssertEqual(feed.pendingChanges.controlRequest(for: "LOO-2"), "Starting…")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertTrue(feed.shownRepositories.first?.tasks[1].states.contains(.idle) == true)
         try await until { feed.notices.current != nil }
-        XCTAssertEqual(feed.shownRepositories.first?.tasks[1].workingGroup, .paused)
-        XCTAssertEqual(feed.shownRepositories.first?.tasks[1].status?.word, "Paused")
+        XCTAssertEqual(feed.shownRepositories.first?.tasks[1].workingGroup, .active)
+        XCTAssertEqual(feed.shownRepositories.first?.tasks[1].status?.word, "Idle")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 

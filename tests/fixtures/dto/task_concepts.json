@@ -345,8 +345,8 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
         },
         "runs_on": null,
@@ -397,7 +397,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -442,8 +443,8 @@
           "workspace": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": null
         },
         "runs_on": null,
@@ -494,7 +495,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -539,8 +541,8 @@
           "workspace": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Linear Task is canceled"
         },
         "runs_on": null,
@@ -581,7 +583,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -626,8 +629,8 @@
           "workspace": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task is complete"
         },
         "runs_on": null,
@@ -676,7 +679,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       }
     ]
   },
@@ -1028,8 +1032,8 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
         },
         "runs_on": null,
@@ -1080,7 +1084,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -1144,8 +1149,8 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
         },
         "runs_on": null,
@@ -1197,7 +1202,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -1242,8 +1248,8 @@
           "workspace": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Linear Task is canceled"
         },
         "runs_on": null,
@@ -1284,7 +1290,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -1329,8 +1336,8 @@
           "workspace": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task is complete"
         },
         "runs_on": null,
@@ -1379,7 +1386,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       }
     ]
   },
@@ -1740,8 +1748,8 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
         },
         "runs_on": null,
@@ -1792,7 +1800,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -1856,8 +1865,8 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
         },
         "runs_on": null,
@@ -1909,7 +1918,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -1954,8 +1964,8 @@
           "workspace": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Linear Task is canceled"
         },
         "runs_on": null,
@@ -1996,7 +2006,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -2041,8 +2052,8 @@
           "workspace": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task is complete"
         },
         "runs_on": null,
@@ -2091,7 +2102,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       }
     ]
   },
@@ -2452,8 +2464,8 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
         },
         "runs_on": null,
@@ -2504,7 +2516,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -2568,8 +2581,8 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
         },
         "runs_on": null,
@@ -2612,7 +2625,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -2657,8 +2671,8 @@
           "workspace": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Linear Task is canceled"
         },
         "runs_on": null,
@@ -2699,7 +2713,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -2744,8 +2759,8 @@
           "workspace": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task is complete"
         },
         "runs_on": null,
@@ -2794,7 +2809,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       }
     ]
   },
@@ -3166,8 +3182,8 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
         },
         "runs_on": null,
@@ -3221,7 +3237,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -3274,8 +3291,8 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
         },
         "runs_on": null,
@@ -3326,7 +3343,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -3371,8 +3389,8 @@
           "workspace": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Linear Task is canceled"
         },
         "runs_on": null,
@@ -3413,7 +3431,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -3458,8 +3477,8 @@
           "workspace": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
-
           "unavailable": "Task is complete"
         },
         "runs_on": null,
@@ -3508,7 +3527,8 @@
             "synced_at": null
           },
           "wave_id": "11111111-1111-1111-1111-111111111111"
-        }
+        },
+        "breakpoint_arrival": null
       }
     ]
   }

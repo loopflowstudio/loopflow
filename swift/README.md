@@ -398,23 +398,25 @@ Under the jump bar, the workflow track shows the Task’s steps. The step it sta
 grows into a chip that says what is happening there.
 
 ```text
-[⏸]  plan  build · implement ▾  👤ship-review  deliver            Auto ◉  ✓
+[⏸]  plan  build · implement  ship-review  👤  deliver            Auto ◉  ✓
 ```
 
-Click ⏸ to pause the worker and keep talking in the Task conversation; the chip reads
-**Paused: build · implement**. Click ▶ to resume the interrupted step. At a human stop, ▶ lifts
-the hold and the Task waits there for you. Once you finish the review, the chip reads
-**ship-review · next: deliver** and ▶ runs deliver. A failed or interrupted run offers
-its saved step again.
+Click ⏸ to pause the worker and keep talking in the Task conversation. The chip
+reads **Pausing: build · implement** while cleanup finishes, then
+**Run: build · implement**. Click ▶ to restart the stopped step.
+The track recedes while the Task is idle. When a breakpoint is ready for your
+review, ▶ and the current chip pick up the accent color. Standalone breakpoints
+appear as person icons. A stage that contains a breakpoint shows its name beside
+the icon. Continue takes the worker's recommendation or you can reply in the
+Task conversation. If you paused while reviewing, ▶ resumes the Task and continues
+from that review. When a worker is blocked, the track shows its reason and waits
+for a reply.
 
-Click any other step to start from it. Click the chip to pick a starting point,
-interrupt a running step, or pause at review; the same menu has Claim or Unassign and
-**Abandon…**. On a narrow pane only ▶, the chip and its menu stay. The Auto switch runs
-through the remaining human steps when armed. You can switch it off while paused.
-The checkmark completes the Task and lights up when its PR merges or its Graph reaches
-the end. If a post-merge step stops after merge, **Run: `<step>`** is still available beside the
-checkmark. Right-click the Task in the sidebar for conversations, Wave moves, links and
-copy actions.
+Click a work stage to start from it. The Task context menu offers **Start from…**,
+**Interrupt step**, and **Pause**. The Auto switch takes the
+recommended path through each breakpoint. The running controls turn green and
+upcoming breakpoint icons become outlines. The checkmark completes the Task
+and lights up when its PR merges or its Graph reaches the end.
 
 ```text
 ⌘T          new shell tab in the Task’s Shell tool
@@ -782,8 +784,10 @@ When the selected Task's lifecycle becomes completed or abandoned, it stays
 visible with a green **Done** or red **Abandoned** header. Navigating away restores the ordinary
 sidebar filters. **Back** (⌘[) returns to the retained workspace and its sidebar
 row, preserving conversations, files and drafts without starting execution.
-Open the step label to pick a stage or human step. Each pick runs
-`lf task run ISSUE --from STEP`. **Complete** changes Task status independently: the row leaves the list in the
+The track highlights the current position, including the person icon when
+paused at a breakpoint. Press **▶** to continue from that position. To jump
+to another stage, click it or choose **Start from…** in the Task menu. Each
+pick runs `lf task run ISSUE --from STEP`. **Complete** changes Task status independently: the row leaves the list in the
 click and the next Task opens. A refused completion brings the row back with a
 Notice saying why; completing again never replays the Graph.
 Linear completion leaves the displayed Workflow and live Processes intact.

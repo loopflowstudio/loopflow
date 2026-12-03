@@ -453,6 +453,7 @@ mod tests {
                 None,
                 Some("/active/checkout"),
                 None,
+                None,
             )
             .unwrap();
         store
@@ -463,6 +464,7 @@ mod tests {
                 &ExecutionStart::reserved(now - 500),
                 None,
                 Some("/ended/checkout"),
+                None,
                 None,
             )
             .unwrap();

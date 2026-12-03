@@ -238,29 +238,12 @@ writes! {
     TaskRun {
         directory: PathBuf,
         issue: String,
-        graph: Option<String>,
-        from: Option<String>,
-        agent: Option<String>,
-        approve: bool,
+        #[serde(flatten)]
+        request: task::TaskRunRequest,
     } => task::TaskRun;
-    {
-        issue,
-        from,
-        graph,
-        agent,
-        approve,
-        ..
-    } => match remote {
+    { issue, request, .. } => match remote {
         Some(remote) => remote.call()?,
-        None => task::run(
-            directory,
-            issue,
-            from.as_deref(),
-            graph.as_deref(),
-            agent.as_deref(),
-            *approve,
-            environment,
-        )?,
+        None => task::run(directory, issue, request, environment)?,
     },
 
     /// `lf task auto on <issue> --json`, started detached: turns auto on and returns the run, as
@@ -342,22 +325,6 @@ writes! {
     { issue, .. } => match remote {
         Some(remote) => remote.call()?,
         None => loopflow_execution::ops::task::pause::pause(issue)?,
-    },
-
-    /// Lift the hold. With run, resume automatic work. Return the run or null when the Task stays at its step.
-    #[serde(rename = "task.unpause")]
-    TaskUnpause { directory: PathBuf, issue: String, run: bool } => Option<task::TaskRun>;
-    { issue, run, .. } => match remote {
-        Some(remote) => remote.call()?,
-        None => task::unpause(
-            directory,
-            issue,
-            *run,
-            None,
-            false,
-            environment,
-            crate::lf::navigation::command_merges,
-        )?,
     },
 
     /// `lf task interrupt <issue> --json`.
@@ -1188,7 +1155,6 @@ macro_rules! directory_of {
             | Write::TaskSteer { directory, .. }
             | Write::TaskReport { directory, .. }
             | Write::TaskPause { directory, .. }
-            | Write::TaskUnpause { directory, .. }
             | Write::TaskInterrupt { directory, .. }
             | Write::TaskMove { directory, .. }
             | Write::TaskSave { directory, .. }
@@ -1288,11 +1254,6 @@ impl Write {
             Self::TaskRun { issue, .. } | Self::TaskAutoOn { issue, .. } => {
                 (remote_task(issue, None)?, true)
             }
-            Self::TaskUnpause {
-                issue,
-                run,
-                directory,
-            } => (remote_task(issue, Some(directory))?, *run),
             Self::TaskPause { issue, directory } => (remote_pause(issue, Some(directory))?, false),
             Self::TaskSave {
                 issue, directory, ..
@@ -1323,7 +1284,6 @@ impl Write {
         } else if let Self::TaskRun { issue, .. }
         | Self::TaskAutoOn { issue, .. }
         | Self::TaskPause { issue, .. }
-        | Self::TaskUnpause { issue, .. }
         | Self::TaskAutoOff { issue, .. }
         | Self::TaskClaim { issue, .. }
         | Self::TaskUnassign { issue, .. } = &mut write
@@ -1690,10 +1650,15 @@ pub(super) fn run_task(
     let write = Write::TaskRun {
         directory: directory.to_path_buf(),
         issue: issue.to_owned(),
-        graph: None,
-        from: from.map(str::to_owned),
-        agent: None,
-        approve: false,
+        request: task::TaskRunRequest {
+            graph: None,
+            from: from.map(str::to_owned),
+            agent: None,
+            approve: false,
+            at_arrival: None,
+            decision: None,
+            reason: None,
+        },
     };
     let WriteResult::TaskRun(run) = write.run()? else {
         unreachable!("task.run answers with a run")
@@ -1802,7 +1767,7 @@ mod tests {
             r#"{"kind":"session.resume","directory":"/r","id":null,"task":null,"wave":null,"agent":null}"#,
             r#"{"kind":"session.new","directory":"/r","request_id":"new-thread","id":"session_1","task":"FIX-1","agent":"codex"}"#,
             r#"{"kind":"task.save","directory":"/","issue":"FIX-1","path":"a.txt","revision":"r","content":"text"}"#,
-            r#"{"kind":"task.run","directory":"/r","issue":"FIX-1","graph":null,"from":"implement","agent":"claude","approve":false}"#,
+            r#"{"kind":"task.run","directory":"/r","issue":"FIX-1","graph":null,"from":"implement","agent":"claude","approve":false,"at_arrival":null,"decision":null,"reason":null}"#,
             r#"{"kind":"task.auto.on","directory":"/r","issue":"FIX-1"}"#,
             r#"{"kind":"task.steer","directory":"/r","issue":"FIX-1","message":"keep the API"}"#,
             r#"{"kind":"task.report","directory":"/r","issue":"FIX-1","message":"landed"}"#,

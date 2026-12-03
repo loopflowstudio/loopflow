@@ -381,12 +381,12 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
                 cmd: GraphCommand::Show { name, json },
             } => {
                 // A name no authored Graph has may be a run's id.
-                if let Err(loopflow_execution::error::LoadError::GraphNotFound(_)) =
-                    loopflow_execution::graph::load_authored_graph(name, &repo)
+                if matches!(
+                    loopflow_execution::graph::load_authored_graph(name, &repo),
+                    Err(loopflow_execution::error::LoadError::GraphNotFound(_))
+                ) && crate::lf::commands::graph_inventory::show_run(name, *json)?
                 {
-                    if let Some(run) = crate::lf::commands::graph_inventory::find(name)? {
-                        return crate::lf::commands::graph_inventory::print(&run, *json);
-                    }
+                    return Ok(());
                 }
                 if *json {
                     let entry =
@@ -613,7 +613,7 @@ fn definition_help(
 ) -> Result<String> {
     let target = resolve_definition(repo, name, kind)?;
     let (name, kind, description, source) = match &target {
-        Target::Command(_) | Target::Xor(_) | Target::Loop(_) => {
+        Target::Breakpoint(_) | Target::Command(_) | Target::Xor(_) | Target::Loop(_) => {
             anyhow::bail!("{name} is not a named skill or graph")
         }
         Target::Skill(skill) => (

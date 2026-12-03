@@ -78,7 +78,7 @@ Tracker acceptance uses mini as hub for a Linear repository. Edit a Task from th
 
 - **`loopflow-model`** (`rust/loopflow-model/src/durable.rs`, new `plan.rs`): `WorkRef::Repository(RepositoryId)`, removal of `MemoryOwner`, `WorkValue` with `ProjectStatus` / `Disposition` / `CommentContent` moved from `loopflow-storage`, `PLAN_PROTOCOL_VERSION`, `PlanApplyRequest` / `PlanApplyResponse`, `PlanChangesRequest` / `PlanChangesResponse`, `PlanRecord` (`{kind, id, fields: [WorkValue]}`), `PlanRecordKind`, `NotTakenRecord`.
 - **`loopflow-storage`** (`work/ancestry.rs`, `work/edit.rs`, `sqlite/planning_write.rs`, `sqlite/plan_carriers.rs`, `sqlite/work_memories.rs`, `sqlite/task_ownership.rs`, `sqlite/task_comments.rs`, `sqlite/repositories.rs`, `sqlite/revisions.rs`, `query_plans.rs`, `SCHEMA.md`, new migration): public `WorkAncestry` on `WorkRef`, `plan_unsent` table, hub-ordered apply/import, first-exchange rule, `-- leaving:` marks for `plan_stamps` and `plan_refs`.
-- **`loopflow-execution`** (`ops/plan_hub.rs`, `ops/plan_carriers.rs`, `ops/planning_sync.rs`, `ops/memory.rs`, `ops/task.rs`, `ops/task_ownership.rs`, `ops/wave_lifecycle.rs`, `ops/tracker_events.rs`, `ops/session_move.rs`, `machine/wire.rs`, `machine/task.rs`, `prompt/mod.rs`): `PlanCarrierClient` trait + `SshPlanCarrier`, `ServerOperation::PlanSync`, removal of all direct hub/carrier network calls from CLI/hook/Graph paths, deletion of `ops/plan_git.rs`.
+- **`loopflow-execution`** (`ops/plan_hub.rs`, `ops/plan_carriers.rs`, `ops/planning_sync.rs`, `ops/memory.rs`, `ops/task.rs`, `ops/task_ownership.rs`, `ops/wave_lifecycle.rs`, `ops/tracker_events.rs`, `ops/session_move.rs`, `machine/wire.rs`, `machine/task.rs`, `prompt/mod.rs`): `PlanCarrierClient` trait + `PlanConnection`, `ServerOperation::PlanSync`, removal of all direct hub/carrier network calls from CLI/hook/Graph paths, deletion of `ops/plan_git.rs`.
 - **`loopflow` CLI & server** (`server/plan_sync.rs`, `server/service.rs`, `server/maintenance.rs`, `server/subscriptions.rs`, `server/schema.rs`, `lf/commands/memory.rs`, `lf/commands/tracker.rs`, `lf/commands/machine.rs`, `lf/commands/waves.rs`, `lf/commands/write.rs`): server-owned plan-sync worker watching `StoreChanges` + periodic pull + `plan.sync` dispatch; CLI `lf task sync` calling the local server's `plan.sync` (`lf memory sync` removed); `lf machine hub` waking the local server best-effort.
 - **DTO fixtures & Swift decoders:** `tests/fixtures/dto/server_schema.json`, `rust/loopflow-execution/tests/fixtures/dto/server/memory_reading.json`, `tests/fixtures/dto/subscribe_frames.json`, `swift/Loopflow/Models/{WorkMemory,WorkStatus,RepositoryPlan}.swift`, `swift/Loopflow/Services/ServerProtocol.swift`, minimal compile updates in `WorkModel.swift` / `RepositoryPlanView.swift` / `WorkMemoryView.swift`, and `swift/LoopflowTests/{ServerProtocolTests,DTOFixtureTests}.swift`.
 - **Docs:** User docs drafted in place (`docs/work.md`, `docs/agent-api.md`, `docs/ops.md`, `docs/glossary.md`, `docs/security.md`, `docs/config.md`, `README.md`, `docs/index.md`); developer docs remain for Pass 1 (`docs/dev/wire.md`) and Pass 4 (`docs/dev/planning.md`, `docs/dev/reference.md`, `rust/loopflow/src/server/README.md`).
@@ -208,14 +208,7 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 8d complete (`9e8cf1751a`). The three-Machine fixture checked Graph selection, the requested starting step, Session preparation and follow-on Task dispatch through mini, lease-token redaction in the login probe, and final drain. Real OpenSSH reached a loopback rental through the jump and refused a changed host key. Schema, dispatch, direct-resume, and documented-command checks passed.
 
-### Pass 9: Exchange when a held connection announces changes.
-
-Extend the Machine SSH connection and `server/plan_sync.rs` so each awake spoke
-keeps one connection to its hub and the hub keeps one to each live rental.
-Deliver changed nudges on those connections. Both reconnect and a nudge
-request an ordinary cursor exchange. Keep slow polling as a fallback. Run the
-three-Machine demo with a dropped connection and verify delivery within seconds
-while connected and convergence after reconnect.
+### Pass 9 complete (`63e07dd24b`). Held `plan.watch` requests woke ordinary cursor exchanges across both SSH links within the eight-second fixture window. Reconnect drained offline edits and lost-reply replay kept the hub's later edit. All 21 focused Rust and 28 Swift protocol checks passed. At 10,000 change rows SQLite read the last row in about 1.5 µs. Full suites and Clippy stay with CI.
 
 ### Pass 10: Have the hub own tracker exchange.
 
@@ -260,7 +253,7 @@ Pass 10 adds one target (review finding 3, question 3 a, taken as recommended): 
 - **Launching on the hub needs the laptop's server** (note K, `lf/commands/ssh.rs:517`); it fails with the server-not-running message. Says how to fix it.
 - **Scope stored and derived** (note L): resolved by Pass 10 (review target above deletes `CarrierScope`).
 - **Unsent count before the first read is the whole plan** (post-Pass-2 note A): `lf repo tracker` can read thousands unsent for one exchange, then send nothing. Cosmetic; lasts one exchange.
-- **Two version checks** (note B): `SshPlanCarrier::open` refuses a hub with server revision < 12 beside `protocol_version`. Deletable when `MIN_REVISION` passes 12; a hosted hub never needs it.
+- **Two version checks** (note B): `PlanConnection::connect` refuses a hub with server revision < 12 beside `protocol_version`. Deletable when `MIN_REVISION` passes 12; a hosted hub never needs it.
 - **`scope_defaults.rs:52-61` walks Wave parents itself** (note C): folds into `WorkAncestry` with LOO-1199's one parent relation. `DefaultScope` stays, being narrower in a true way.
 - **Four parent field names on the wire** (note E): `wave_parent`, `project_wave`, `task_project`, `task_parent`; LOO-1199 makes them one with a protocol bump. LOO-1199 should land before LOO-1188.
 - **The hub must hold a clone of every repository it carries** (note F): plan rows are keyed by checkout path, so a hosted hub can't work this way. Storage collapse, outside this Task.

@@ -234,8 +234,9 @@ first. Within an owner, everything waits behind an unconfirmed `create`; otherwi
 only actions on the same subject wait behind each other. A Task naming a Project
 still being created, and a relation to a Task with no tracker object, hold
 without a request. A pass with nothing unconfirmed asks the tracker nothing.
-`lf task sync <id>` drains one owner now, looking for every sent action at
-once. Without a tracker it asks the Machine server to exchange the plan with its hub.
+`lf task sync <id>` exchanges the local plan, then drains that owner on the hub,
+looking for every sent action at once. `lf task sync` exchanges the repository's
+plan through its Machine server.
 
 `planning::rules::decide` confirms each kind against what the tracker holds,
 for the drain and for inbound events alike, or marks it conflicted: a field
@@ -284,6 +285,9 @@ when there is a Machine registry.
 `unsent` counts records and `records` names the first twenty. Linear checks run
 at the boundaries described below. A short save attempts tracker delivery
 after its answer. The Machine server runs the hub exchange.
+With a remote hub, tracker reads and answers use one SSH command addressed by
+repository ID. The spoke supplies the carrier counts. The hub supplies its
+tracker queue and any missing sign-in, using its own settings and credentials.
 
 `--machine` sends portable pushed-code requirements and a Task selector, then the
 target resolves the Task by the ID shared in the plan. A Task can travel

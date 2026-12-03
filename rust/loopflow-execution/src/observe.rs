@@ -64,6 +64,7 @@ enum Fact {
     CheckoutFiles(PathBuf),
     Git(PathBuf, Vec<String>),
     Github(PathBuf, Vec<String>),
+    MachineRead(loopflow_model::durable::MachineId, String, Vec<String>),
     File(PathBuf),
     Bytes(PathBuf, usize),
     Directory(PathBuf),
@@ -100,6 +101,7 @@ struct FileMetadata {
 enum Answer {
     CheckoutFiles(Result<Arc<TaskFileInventory>, Failure>),
     Output(Result<Output, Failure>),
+    MachineRead(Result<Vec<u8>, Failure>),
     File(Result<String, Failure>),
     Directory(Result<Vec<PathBuf>, Failure>),
     Bytes(Result<(u64, Vec<u8>), Failure>),
@@ -118,6 +120,7 @@ impl PartialEq for Answer {
                 a.status == b.status && a.stdout == b.stdout && a.stderr == b.stderr
             }
             (Self::Output(Err(a)), Self::Output(Err(b))) => a == b,
+            (Self::MachineRead(a), Self::MachineRead(b)) => a == b,
             (Self::CheckoutFiles(a), Self::CheckoutFiles(b)) => a == b,
             (Self::File(a), Self::File(b)) => a == b,
             (Self::Directory(a), Self::Directory(b)) => a == b,
@@ -208,6 +211,7 @@ impl Fact {
         Duration::from_secs(match self {
             Self::Git(..) | Self::CheckoutFiles(..) => 3,
             Self::Github(..) | Self::Clock => 60,
+            Self::MachineRead(..) => 15,
             // Transcript watches say when to look sooner; these bound a missed event.
             Self::Turn(..) => TURN_RECONCILE.as_secs(),
             Self::RawConversations => 10,
@@ -232,6 +236,17 @@ impl Fact {
                     command.env("GIT_OPTIONAL_LOCKS", "0");
                 }
                 Answer::Output(retained(command.output()))
+            }
+            Self::MachineRead(machine, route, args) => {
+                record_spawn();
+                let answer = crate::runtime::block_on(crate::machine::ssh::request_at(
+                    machine,
+                    route,
+                    args,
+                    None,
+                    Duration::from_secs(5),
+                ));
+                Answer::MachineRead(retained(answer.map_err(io::Error::other)))
             }
             Self::File(path) => Answer::File(retained(std::fs::read_to_string(path))),
             Self::Directory(path) => Answer::Directory(retained((|| {
@@ -1194,6 +1209,21 @@ pub fn github(path: &Path, args: &[&str]) -> io::Result<Output> {
         args.iter().map(|s| s.to_string()).collect(),
     )) else {
         unreachable!("GitHub returns output")
+    };
+    restored(answer)
+}
+
+/// A read-only command answered by the addressed Machine.
+pub fn machine_read(
+    machine: &loopflow_model::durable::Machine,
+    args: Vec<String>,
+) -> io::Result<Vec<u8>> {
+    let Answer::MachineRead(answer) = read(Fact::MachineRead(
+        machine.id.clone(),
+        machine.route.clone(),
+        args,
+    )) else {
+        unreachable!("Machine reads return command output")
     };
     restored(answer)
 }

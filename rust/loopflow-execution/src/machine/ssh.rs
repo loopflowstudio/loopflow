@@ -70,17 +70,25 @@ pub async fn request(
     args: &[String],
     input: Option<&[u8]>,
 ) -> anyhow::Result<Vec<u8>> {
+    let bound = std::time::Duration::from_secs(if input.is_some() { 300 } else { 20 });
+    request_at(&machine.id, &machine.route, args, input, bound).await
+}
+
+pub async fn request_at(
+    machine: &loopflow_model::durable::MachineId,
+    route: &str,
+    args: &[String],
+    input: Option<&[u8]>,
+    bound: std::time::Duration,
+) -> anyhow::Result<Vec<u8>> {
     use tokio::io::AsyncWriteExt;
     let cmd = std::iter::once("lf".to_string())
         .chain(args.iter().cloned())
         .collect::<Vec<_>>();
-    let preamble = build_lf_preamble(&cmd, &[(EXPECTED_MACHINE_ID_ENV, machine.id.as_str())]);
+    let preamble = build_lf_preamble(&cmd, &[(EXPECTED_MACHINE_ID_ENV, machine.as_str())]);
     let mut command = tokio::process::Command::new("ssh");
     command
-        .args(crate::machine_route::bounded_ssh_args(
-            &machine.route,
-            false,
-        )?)
+        .args(crate::machine_route::bounded_ssh_args(route, false)?)
         .arg(preamble)
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -90,7 +98,6 @@ pub async fn request(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let bound = std::time::Duration::from_secs(if input.is_some() { 300 } else { 20 });
     let exchange = async {
         let mut child = command.spawn()?;
         if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
@@ -104,10 +111,7 @@ pub async fn request(
     let said = String::from_utf8_lossy(&output.stderr);
     // SSH's own failure: no `lf` ran, and what SSH said names the check.
     if matches!(output.status.code(), Some(255) | None) {
-        return Err(super::connection::transport_failure(
-            &machine.route,
-            said.trim(),
-        ));
+        return Err(super::connection::transport_failure(route, said.trim()));
     }
     anyhow::ensure!(
         output.status.success(),

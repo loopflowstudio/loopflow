@@ -969,7 +969,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 _ => None,
             };
             let status = match issue {
-                Some(issue) => loopflow_execution::ops::task::task_sync(repo, issue, answer)?,
+                Some(issue) => loopflow::lf::commands::tracker::sync_task(repo, issue, answer)?,
                 None => loopflow_execution::ops::task::sync_plan(repo)?,
             };
             println!("{status}");

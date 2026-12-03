@@ -3722,7 +3722,7 @@
       "description": "The hub's line: `Hub mini, failing since Nov 18 14:02, 2 unsent.`",
       "properties": {
         "error": {
-          "description": "The current exchange error.",
+          "description": "The current exchange error or tracker sign-in command.",
           "type": [
             "string",
             "null"

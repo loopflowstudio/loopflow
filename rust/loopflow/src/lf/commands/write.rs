@@ -295,7 +295,7 @@ writes! {
         issue: String,
         answer: Option<loopflow_execution::store::planning_sync::LostAnswer>,
     } => String;
-    { issue, answer, .. } => loopflow_execution::ops::task::task_sync(
+    { issue, answer, .. } => super::tracker::sync_task(
         &task_repo(issue)?,
         issue,
         *answer,
@@ -310,7 +310,7 @@ writes! {
         action: String,
         answer: loopflow_execution::store::planning_sync::LostAnswer,
     } => loopflow_execution::store::planning_sync::TrackerActionStatus;
-    { directory, action, answer } => loopflow_execution::ops::planning_sync::answer_lost(
+    { directory, action, answer } => super::tracker::answer_lost(
         directory,
         action,
         *answer,

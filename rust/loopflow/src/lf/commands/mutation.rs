@@ -381,7 +381,7 @@ pub fn selected_task_repository(
     selector: Option<&str>,
 ) -> anyhow::Result<std::path::PathBuf> {
     let repo = loopflow_execution::ops::task::task_repository(directory, selector)?;
-    if cli.repo.is_some() {
+    if cli.repo.is_some() || cli.repository.is_some() {
         anyhow::ensure!(
             loopflow_execution::repository::discover(directory)?
                 == loopflow_execution::repository::discover(&repo)?,

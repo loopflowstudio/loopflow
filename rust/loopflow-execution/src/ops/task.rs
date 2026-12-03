@@ -3287,29 +3287,17 @@ fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
     super::plan_hub::sync(&store.sqlite, repo).map_err(|error| task_error(format!("{error:#}")))
 }
 
-/// `lf task sync`: exchange the Task with its tracker now. Linear and Asana
-/// look for every sent action and resend what the tracker lacks; without a
-/// tracker, the repository's plan is exchanged with its hub so a Task another
-/// Machine made can be found there. An `answer` first
-/// settles every value the Task lost; `lf repo tracker answer` settles one.
+/// `lf task sync` on the hub: exchange the Task with its tracker now. Linear
+/// and Asana look for every sent action and resend what the tracker lacks.
+/// An `answer` first settles every value the Task lost.
 pub fn task_sync(repo: &Path, issue: &str, answer: Option<LostAnswer>) -> OpsResult<String> {
     block_on_task(async move {
         let store = task_store().await?;
-        let mut saved = store.get_task_by_issue(issue).await.map_err(task_error)?;
-        let repository = match &saved {
-            Some(task) => repository_for_task(&store, task)?,
-            None => crate::git::worktrees::main_repo_root(repo).map_err(task_error)?,
-        };
+        let repository = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
         let repo = repository.to_string_lossy();
         let tracker = super::tracker::local_tracker(&store.sqlite, &repository);
-        let pulled = saved.is_none() && tracker.is_none();
-        if pulled {
-            sync_hub_plan(&store, &repository)?;
-        }
-        if saved.is_none() {
-            saved = super::planning_sync::find_task(&store, &repo, issue)?;
-        }
-        let task = saved.ok_or_else(|| task_error(format!("Task {issue} is unavailable")))?;
+        let task = super::planning_sync::find_task(&store, &repo, issue)?
+            .ok_or_else(|| task_error(format!("Task {issue} is unavailable")))?;
         if let Some(answer) = answer {
             let mut lost = store
                 .sqlite
@@ -3323,22 +3311,9 @@ pub fn task_sync(repo: &Path, issue: &str, answer: Option<LostAnswer>) -> OpsRes
                 .map_err(task_error)?;
         }
         let Some(tracker) = tracker else {
-            if !pulled {
-                sync_hub_plan(&store, &repository)?;
-            }
-            return Ok(format!(
-                "{}: {}",
-                task.identifier,
-                carrier_status(&store, &repo)?
-            ));
+            return Ok(format!("{}: nothing unsent", task.identifier));
         };
-        let tracked = sync_tracked_task(&store, &repo, &task, tracker).await;
-        if let Err(error) = sync_hub_plan(&store, &repository) {
-            crate::journal::request::diagnostic(format_args!(
-                "Plan carrier sync is pending. See `lf repo tracker`. {error}"
-            ));
-        }
-        tracked
+        sync_tracked_task(&store, &repo, &task, tracker).await
     })
 }
 

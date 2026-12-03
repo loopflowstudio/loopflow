@@ -57,7 +57,16 @@ pub struct PlanCarrier {
 }
 
 /// Records refused during an exchange, with the first refusal's reason.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, serde::Serialize, schemars::JsonSchema)]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    thiserror::Error,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[error("{count} not taken: {reason}")]
 pub struct NotTaken {
     /// How many records.

@@ -1801,6 +1801,9 @@ open(os.path.join(flags, "dialed"), "a").close()
 if any(os.path.exists(os.path.join(flags, flag)) for flag in ("down", "drop-apply.lost")):
     sys.stderr.write("ssh: connect to host mini port 22: Operation timed out\n")
     sys.exit(255)
+if "'server' 'connect'" not in sys.argv[-1]:
+    os.chdir(remote)
+    os.execve("/bin/bash", ["bash", "-c", sys.argv[-1]], {{"HOME": remote, "PATH": "/usr/bin:/bin"}})
 child = subprocess.Popen(["bash", "-c", sys.argv[-1]], cwd=remote,
     env={{"HOME": remote, "PATH": "/usr/bin:/bin"}},
     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -1852,6 +1855,181 @@ os._exit(child.wait())
             remote = remote.to_str().unwrap(),
         ),
     );
+}
+
+#[test]
+fn tracker_status_answers_and_task_sync_use_the_hub() {
+    use loopflow_model::durable::TaskId;
+    use loopflow_model::plan::WorkValue;
+    use loopflow_storage::planning::TrackerItem;
+    use loopflow_storage::planning_sync::TrackerKind;
+    use loopflow_storage::sqlite::tracker_actions::{ActionPhase, Resolution};
+    use std::time::Duration;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let root = fixture.root.path();
+    let flags = root.join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let remote_config = plan.remote_path.join(".lf/config.yaml");
+    fs::create_dir_all(remote_config.parent().unwrap()).unwrap();
+    fs::write(&remote_config, "tracker: {linear: {team: fixture-team}}\n").unwrap();
+    assert_success(&fixture.run(&["machine", "hub", "mini"]));
+
+    let laptop = |args: &[&str]| {
+        let output = fixture
+            .command(args)
+            .current_dir(&plan.local_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let read = || serde_json::from_str::<Value>(&laptop(&["repo", "tracker", "--json"])).unwrap();
+    let created: Value =
+        serde_json::from_str(&laptop(&["task", "create", "A new Task", "--json"])).unwrap();
+    let task = TaskId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
+    let temporary = created["task"]["identifier"].as_str().unwrap();
+    let first = read();
+    assert_eq!(first["tracker"], "linear", "{first}");
+    assert_eq!(first["hub"]["records"], serde_json::json!([temporary]));
+    assert!(first["hub"]["line"]
+        .as_str()
+        .unwrap()
+        .starts_with("Hub mini needs a sign-in for Linear"));
+    assert!(first["hub"]["error"]
+        .as_str()
+        .unwrap()
+        .contains("On mini, run `doppler run -- lf machine login linear`"));
+
+    let revision = "2026-11-20T11:00:00Z";
+    let issue = TrackerItem {
+        revision: Some(revision.into()),
+        id: uuid::Uuid::parse_str(task.as_str().trim_start_matches("task_"))
+            .unwrap()
+            .to_string(),
+        identifier: "LOO-42".into(),
+        branch_name: None,
+        url: None,
+        name: "A new Task".into(),
+        description: String::new(),
+        rank: 0,
+        completed: false,
+        completed_at: None,
+        due_date: None,
+        state: Some("unstarted".into()),
+        project_id: None,
+        team_id: Some("fixture-team".into()),
+        assignee: None,
+        parent_id: None,
+        parent_observed: true,
+    };
+    loopflow_storage::sqlite::linear_events::accept_linear_issue_in(
+        &plan.remote,
+        plan.remote_path.to_str().unwrap(),
+        &issue,
+        None,
+        1,
+        TrackerKind::Linear,
+    )
+    .unwrap();
+    let lost = |field: &str, local: WorkValue, tracker: WorkValue| {
+        // Seed the receipt of a tracker-side conflict without an OAuth account.
+        let id = uuid::Uuid::new_v4().to_string();
+        let conn = rusqlite::Connection::open(root.join("remote/store/loopflow.db")).unwrap();
+        conn.execute(
+            "INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker)
+             VALUES(?1,?2,?3,'field',?4,'queued','linear')",
+            rusqlite::params![
+                id,
+                task.as_str(),
+                field,
+                serde_json::to_string(&local).unwrap()
+            ],
+        )
+        .unwrap();
+        assert!(plan
+            .remote
+            .resolve_tracker_action(
+                &id,
+                &Resolution::Conflicted {
+                    remote: serde_json::json!({"revision": revision, "value": tracker}),
+                },
+            )
+            .unwrap());
+        id
+    };
+    let title = lost(
+        "task_title",
+        WorkValue::TaskTitle(Some("Losing title".into())),
+        WorkValue::TaskTitle(Some(issue.name)),
+    );
+    let description = lost(
+        "task_description",
+        WorkValue::TaskDescription(Some("Losing description".into())),
+        WorkValue::TaskDescription(Some(String::new())),
+    );
+    let reading = read();
+    assert_eq!(reading["actions"][0]["id"], title);
+    assert_eq!(reading["actions"][1]["id"], description);
+    let answer = laptop(&["repo", "tracker", "answer", &title[..8], "--keep-theirs"]);
+    assert_eq!(answer.trim(), "Kept Linear's title.");
+    assert_eq!(
+        plan.remote.tracker_action(&title).unwrap().unwrap().phase,
+        ActionPhase::Retired
+    );
+    assert!(plan.local.tracker_action(&title).unwrap().is_none());
+
+    let _mini = loopflow_test_support::MachineServer::start(
+        env!("CARGO_BIN_EXE_lf"),
+        &root.join("remote/store"),
+    );
+    // The local subscription can read Mini's queue before any plan exchange.
+    let mut subscription = fixture
+        .command(&["repo", "tracker", "--json", "--subscribe"])
+        .current_dir(&plan.local_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdin = subscription.stdin.take().unwrap();
+    let stdout = subscription.stdout.take().unwrap();
+    let (send, recv) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let frame = std::io::BufRead::lines(std::io::BufReader::new(stdout)).next();
+        send.send(frame).unwrap();
+    });
+    let frame = recv.recv_timeout(Duration::from_secs(10));
+    drop(stdin);
+    let output = subscription.wait().unwrap();
+    reader.join().unwrap();
+    assert!(output.success());
+    let frame: Value = serde_json::from_str(&frame.unwrap().unwrap().unwrap()).unwrap();
+    assert_eq!(frame["body"]["actions"][0]["id"], description);
+
+    let _spoke = loopflow_test_support::MachineServer::start_with_path(
+        env!("CARGO_BIN_EXE_lf"),
+        &root.join("local"),
+        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
+    );
+    // A previously printed temporary identifier may already have changed by
+    // the time the command starts; address the saved Task in that case.
+    let status = laptop(&["task", "sync", task.as_str(), "--keep-theirs"]);
+    assert_eq!(status.trim(), "LOO-42: nothing open");
+    assert_eq!(
+        plan.remote
+            .tracker_action(&description)
+            .unwrap()
+            .unwrap()
+            .phase,
+        ActionPhase::Retired
+    );
+    assert_eq!(
+        plan.local.task(&task).unwrap().unwrap().identifier,
+        "LOO-42"
+    );
+    assert_eq!(read()["actions"], serde_json::json!([]));
 }
 
 #[test]

@@ -19,7 +19,8 @@ them with lf."* [What the skill teaches](https://github.com/loopflowstudio/loopf
 
 Run Tasks in parallel, each in its own worktree and branch. Nothing is hosted:
 conversations stay on your machine, and only the plan and work memory travel,
-through your own hub Machine over SSH or two-way with Linear or Asana.
+through your own hub Machine over SSH. In a Linear or Asana repository the hub
+is also the one Machine that talks to the tracker.
 
 **1. A Task is a conversation with a workflow behind it.**
 
@@ -124,8 +125,8 @@ lf resume                                  # return to this checkout's conversat
   one summary page (`ship-review`).
 - **Your team keeps its tools.** Teammates review PRs on GitHub and comment in
   Linear or Asana without installing `lf`; their comments reach running agents
-  as steers. With no tracker, share the plan across Machines through your own
-  hub Machine over SSH.
+  as steers. Your own hub Machine keeps the plan the same across your Machines
+  over SSH and is the one that talks to the tracker.
 - **Any window.** Use Loopflow Desktop on macOS (and your phone, over
   Tailscale), or stay in Rex, cmux, Herdr, tmux or a plain terminal. They all
   read the same local store and the same `--subscribe --json` streams.

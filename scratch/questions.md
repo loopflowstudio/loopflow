@@ -133,3 +133,14 @@ pending records across two repositories.
     home's private SSH directory so the alias survives a restart. The branch
     installs it when it rents a Daytona sandbox. Check old Daytona
     connection settings during the stopped-store cutover.
+
+54. **What mini starts with at the cutover** (concept review `3f4aced2df`
+    question 2). Irreversible once the first exchange runs; decided in the
+    post-merge cutover, not in this PR. a: mini keeps its 25 November store
+    (old non-Linear fields come back). b: set mini's lf home aside, sign in
+    again, laptop's plan fills it (the tested path). c (recommended): read
+    mini's store first, list Tasks whose non-Linear fields differ from the
+    laptop's, then b unless the list is empty.
+55. **One name for plan status and "send now"** (question 1). Recommended b,
+    `lf repo plan` / `lf repo plan --sync`, as its own Task before the next
+    release. Not filed from this headless run.

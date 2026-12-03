@@ -386,9 +386,11 @@ hearing about any child that is still open.
 
 ## Share the plan with your team
 
-This Machine is its own hub by default (`Hub this Machine.`). Share the
-repository's plan across Machines through an always-on hub over SSH, or
-two-way with coworkers in Linear or Asana.
+Your plan is on every Machine you use. Name one always-on Machine as the hub
+and the others stay the same as it, through SSH. If the repository is in
+Linear or Asana, the hub is also the one Machine that talks to it, so
+coworkers see the same plan there. Until you name one, this Machine is its
+own hub (`Hub this Machine.`).
 
 ```bash
 lf repo tracker                    # how this repository's plan travels, and what's unsent

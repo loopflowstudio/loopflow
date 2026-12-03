@@ -19,7 +19,8 @@ them with lf."* [What the skill teaches](https://github.com/loopflowstudio/loopf
 
 Run Tasks in parallel, each in its own worktree and branch. Nothing is hosted:
 conversations stay on your machine, and only the plan and work memory travel,
-through your own hub Machine over SSH or two-way with Linear or Asana.
+through your own hub Machine over SSH. In a Linear or Asana repository the hub
+is also the one Machine that talks to the tracker.
 
 **1. A Task is a conversation with a workflow behind it.**
 
@@ -121,7 +122,7 @@ lf resume                                  # return to this checkout's conversat
 | Track agent cost and context size by Task, Wave, or week | `lf session usage --weekly` |
 | Run Tasks on your own machine over SSH | `lf --machine mini -b task run <ID>` |
 | Rent a machine from Daytona, Modal, RunPod, or AWS for one Task | `lf task run <ID> --rent <template>` |
-| Share plans through your own hub Machine, or two-way with Linear or Asana | `lf repo tracker` |
+| Keep your Machines' plans the same through your own hub Machine, which also talks to Linear or Asana | `lf machine hub mini` |
 | Record lessons on a repository, Wave, or Task and sync across Machines | `lf memory add "…"` |
 | Cut a release from version bump to tag and GitHub Release | `lf repo release run <version>` |
 | Sign any Machine in to Codex, GitHub, or Linear, approved in your browser | `lf machine login codex mini` |
@@ -133,7 +134,7 @@ lf resume                                  # return to this checkout's conversat
 | macOS or Linux, `git` | Everything |
 | [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), [OpenCode](https://github.com/anomalyco/opencode), [Pi](https://github.com/earendil-works/pi) 1.3+, or [Antigravity](https://antigravity.google/docs/cli/reference), signed in | Running agents (uses your own subscriptions/keys) |
 | [`gh`](https://cli.github.com), signed in | Pull requests (GitHub today) |
-| [Linear](https://linear.app) or Asana | Optional; without a tracker, plans stay local or sync through your own hub Machine (`lf machine hub`) |
+| [Linear](https://linear.app) or Asana | Optional; the hub Machine (`lf machine hub`) sends the plan to it and reads coworkers' edits back |
 
 ## What it touches
 

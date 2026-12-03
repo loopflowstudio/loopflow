@@ -316,7 +316,46 @@ live Linear delivery. Sessions and Task launches stay on the laptop by
 default. Remove the rekey script after both Machines are cut over. Full
 suites stay with CI.
 
+### Concept review `3f4aced2df` (Pass 11b as built)
+
+All four targets from the previous page are met at HEAD: one tracker rule in
+`planning/rules.rs`, the spoke branch gone from `reconcile_in`, the Daytona
+alias in private SSH configuration, and `require_plan_peer` on every `plan.*`
+operation a phone could reach. No review target remains open.
+
+The one finding in this work: user docs still described the deleted
+hub-or-tracker split. Realign rewrote README (intro, feature table,
+requirements), `docs/index.md`, `docs/config.md` (tracker row),
+`docs/glossary.md` (Hub) and the opening of "Share the plan with your team" in
+`docs/work.md`: the hub keeps your Machines' plans the same and, in a Linear or
+Asana repository, is the one Machine that talks to the tracker. Prose only.
+
 ## Deferred findings
+
+- **Status and "send now" have four commands** (concept review question 1):
+  `lf repo tracker`, bare `lf machine hub`, bare `lf task sync`, `lf wave sync`.
+  Review recommends b: `lf repo plan` with `--sync`, bare `lf task sync` goes;
+  `lf repo tracker` and bare `lf task sync` are in no release, so rename before
+  the next one. Its own small Task, not this PR. Would take two Clap entries,
+  the alias table, `documented_commands` and the docs.
+- **Mini's 25 November store at cutover** (question 2): the hub's copy stands
+  for records both hold, so non-Linear fields (Task order, Tasks deleted on the
+  laptop since, Tasks never in Linear) come back from mini's old copy. Not a
+  code change; a choice for the post-merge cutover that can't be undone once
+  the first exchange runs. Review recommends c: read mini's store first, list
+  Tasks whose non-Linear fields differ, then start mini empty (b) unless the
+  list is empty. Q54.
+- **The one-day "retired" notice** (question 3, Q50): built as b; the review
+  recommends dropping it (54 of 55 laptop cases were Linear re-rendering lf's
+  own text). Reverses ship review's "one notice line", so it waits for a
+  person. Dropping it removes `tracker_actions_recent_retirements`, the day
+  window in `sqlite/planning_sync.rs` and a DTO field.
+- **Protocol 1 field names** (note B): four parent names, provider names
+  (`task_linear_id`, `project_linear_id`), storage names (`planning_state`,
+  integer `planning_completed`) belong in LOO-1199's version bump, before
+  LOO-1188.
+- **A 0.16.0 user with Linear Tasks other than this pair gets no rekey from
+  the product** (note E): speculative; nobody else is on 0.16.0 with a hub.
 
 - **Wave adoption serves a case this pair lacks** (review note A): all five
   Wave ids, including `flow`, already agree on laptop and mini. Choice 12 stays

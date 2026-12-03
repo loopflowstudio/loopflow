@@ -44,7 +44,7 @@ work session). Contributors looking for internal runtime contracts can check
 | **Worktree** | A separate on-disk checkout of a Git repo on its own branch, so parallel Tasks never overwrite each other. |
 | **Sync** | Merging updates from `main` (or a stack parent) into a feature branch while keeping its commit history. |
 | **Tracker** | Linear or Asana, when a repository shares its Tasks and Wave plans there with coworkers. |
-| **Hub** | The Machine that orders the plan. Each Machine is its own hub by default. Use `lf machine hub <machine>` to share plans over SSH (the full plan without a tracker, and Wave registrations and work memory alongside Linear or Asana). |
+| **Hub** | The Machine that orders the plan and, in a Linear or Asana repository, exchanges it with the tracker. Each Machine is its own hub until you name another with `lf machine hub <machine>`. |
 | **Pull request** (**PR**) | A proposal to merge a branch into `main` (or a stack parent) on GitHub. |
 | **Land** | Merging a PR into its base branch (`lf land --wait-and-fix` repairs CI until it merges). |
 | **CI** | Automated tests and lint checks that run on every PR. |

@@ -794,3 +794,21 @@ Works on an unlocked display with the window behind others; no real pointer.
 - Teardown: the app by PID, then each stand-in, `server connect`, holder and
   server under the private paths, children first. A held step on mini can
   start a fresh holder while its server stops; list again before deleting.
+
+# Telemetry window (Go → Telemetry)
+
+Test mode opens no secondary window: `LOOPFLOW_UI_TEST_VIEW=telemetry` only
+captures a Telemetry window the bundle's saved state restored, else it prints
+"target window did not open" to stderr (run the bundle's executable directly to
+see it; `open` drops it). Launch in production mode with the QA hook, send
+`menu Telemetry`, wait about a minute for the reads, then `snap`. A theme set
+with `lf set --global theme` reaches the open window.
+
+Real history: `sqlite3 'file:~/.lf/loopflow.db?mode=ro' ".backup <home>/loopflow.db"`
+(and `history.db`) into a private `LF_HOME`. That copy holds `provider_tokens`;
+delete the home when done. Usage rows are `session_events` with
+`kind='captured'`; the `preserve_capture_delete` trigger refuses deletes. Drop it
+to trim, then recreate it from the source schema, or the server refuses the
+store as a different schema. `session.usage` answers over 32 MB (`MAX_BULK`)
+fail with "server message exceeds its carrier limit". 30 days on the main
+laptop was 55 MB; 3 days (20 MB) fits.

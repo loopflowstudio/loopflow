@@ -1,17 +1,19 @@
-at: d2a28bb2a8e95f1ada9cdd2b159abc4cae739f67
+at: 3f3726f2a691010ec861c710f9f2a75f6426701a
 first:
   - path: scratch/plan.md
     why: Claude row facts and the expected Graph outcome
   - path: rust/loopflow-harness/src/transcript/mod.rs
     why: Background notifications can open continuation turns
   - path: rust/loopflow-harness/src/transcript/claude.rs
-    why: Claude rows that resume, end, or wake turns
+    why: Claude fields that resume, end, or wake turns
   - path: rust/loopflow-execution/src/transcript/answer.rs
-    why: Final answer selection through consecutive continuation turns
+    why: Shared final answer selection across continuation turns
+  - path: rust/loopflow-execution/src/transcript/facts.rs
+    why: History keeps the answer and each turn's usage
   - path: rust/loopflow-harness/src/transcript/testdata/claude_structured_output.jsonl
     why: Replay of a background result and a later steer
-  - path: rust/loopflow-execution/src/transcript/facts.rs
-    why: Replay verifies completed history and separate usage
+  - path: rust/loopflow-execution/src/ops/human_session/provider_conversation.rs
+    why: Recency fixture checks Claude's notification origin
 hide:
   - path: scratch/concept-review.html
     why: Rendered copy of the concept review source

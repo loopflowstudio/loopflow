@@ -1853,12 +1853,7 @@ fn record_viewer_placement(terminal: &TerminalId) {
         let attachment = store
             .session_attachment(&session)?
             .context("held Session has no attachment")?;
-        let placement = crate::session_record::current_terminal_id()
-            .or_else(crate::terminal_host::host_placement);
-        anyhow::ensure!(
-            store.terminal_session(terminal)?.as_deref() == Some(session.as_str()),
-            "held terminal changed Sessions"
-        );
+        let placement = crate::terminal_host::current_placement();
         store.record_session_terminal(&session, &attachment, placement.as_deref())?;
         Ok(())
     };
@@ -1893,7 +1888,6 @@ fn view(
     };
     let mut decoder = Decoder::default();
     let mut attached = false;
-    let mut placement_attempted = false;
     let mut returning = None;
     let mut stdin_open = true;
     let mut previous_size = (rows, cols);
@@ -2180,12 +2174,6 @@ fn view(
                             return Ok(());
                         }
                         Event::Return { detach } => {
-                            // A viewer can attach before the child binds its Session.
-                            // Native readiness follows that bind and is replayed to new views.
-                            if let Some(id) = id.filter(|_| attached && !placement_attempted) {
-                                record_viewer_placement(id);
-                                placement_attempted = true;
-                            }
                             // The agent may have exited with its final output and
                             // status still buffered. A readiness write cannot discard them.
                             let acknowledged = send(
@@ -2210,6 +2198,15 @@ fn view(
                             // the terminal's saved screen. Desktop consumes it as readiness.
                             if attached && crate::session_record::current_terminal_id().is_some() {
                                 write_output(&mut terminal, 1, b"\x1b]2;loopflow:input-ready\x07")?;
+                            }
+                            // Every native start follows a Session bind. The holder
+                            // also replays readiness when a new viewer attaches.
+                            if let Some(id) = id.filter(|_| attached && acknowledged) {
+                                let terminal = id.clone();
+                                let _ = std::thread::Builder::new()
+                                    .name("viewer-placement".into())
+                                    .spawn(move || record_viewer_placement(&terminal))
+                                    .inspect_err(|error| tracing::debug!(%error, %id, "cannot start viewer placement recording"));
                             }
                         }
                         Event::Live => {

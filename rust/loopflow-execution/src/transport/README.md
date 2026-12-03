@@ -249,11 +249,13 @@ from Machine routing.
 The attaching viewer owns placement (`attached_terminal_id`). The relay for
 both initial delegation and reattachment records the viewer's pane for Rex,
 cmux, Herdr, tmux, and Desktop. It waits for the native-ready event, which
-follows the child's Session bind and is replayed to new viewers. A failed write
-logs at `debug` and the view continues. Remote SSH viewers leave placement
+follows each provider's Session bind and is replayed to new viewers. After
+reporting readiness, the relay starts a separate thread to open the store,
+look up the host, and record placement. Reconnecting repeats this sequence.
+A failed write logs at `debug` and the view continues. Desktop placement
+includes the pane marker and bundle ID. Remote SSH viewers leave placement
 alone. Direct native launches record their own pane. The last recorded
-placement stays until another viewer attaches, including across a relay's
-connection recovery.
+placement stays until a viewer records a new one.
 
 A view counts PTY bytes, not bytes sent to it. Its `out` frames are exactly
 the PTY's output; a `position` frame follows a snapshot and any stretch it

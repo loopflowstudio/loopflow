@@ -1179,10 +1179,11 @@ pub fn run(cli: &crate::lf::Cli, command: &crate::lf::DesktopCommand) -> Result<
 }
 
 fn inspect_running() -> Result<Option<DesktopInspection>> {
-    if !socket_path().exists() {
+    let bundle = super::open::desktop_bundle();
+    if !socket_path(&bundle).exists() {
         return Ok(None);
     }
-    let result = DesktopConnection::open()
+    let result = DesktopConnection::open(&bundle)
         .and_then(|mut connection| connection.call("inspect", serde_json::json!({})));
     match result {
         Ok(reading) => Ok(Some(reading)),
@@ -1270,8 +1271,22 @@ fn find_conversation(
 }
 
 pub(super) fn focus_conversation(destination: &str) -> Result<()> {
-    let target: DesktopPaneTarget = serde_json::from_str(destination)?;
-    let _: DesktopActionReceipt = DesktopConnection::open()?.call(
+    use loopflow_execution::terminal_host::DesktopLocation;
+    let (mut desktop, target) =
+        if let Ok(location) = serde_json::from_str::<DesktopLocation>(destination) {
+            let mut desktop = DesktopConnection::open(&location.bundle)?;
+            let reading: DesktopInspection = desktop.call("inspect", serde_json::json!({}))?;
+            let (window, pane) = reading
+                .terminal(&location.pane)
+                .context("The recorded Desktop pane is no longer open")?;
+            (desktop, pane.target(window))
+        } else {
+            (
+                DesktopConnection::open(&super::open::desktop_bundle())?,
+                serde_json::from_str::<DesktopPaneTarget>(destination)?,
+            )
+        };
+    let _: DesktopActionReceipt = desktop.call(
         "perform",
         DesktopActionRequest {
             repository: target.repository.clone(),
@@ -1422,7 +1437,8 @@ fn dispatch(cli: &crate::lf::Cli, command: &crate::lf::DesktopCommand) -> Result
     let verb = Verb::parse(command)?;
     require_supported()?;
     let json = cli.json || verb.target.json;
-    let mut desktop = DesktopConnection::open()?;
+    let (bundle, caller) = super::open::desktop_context();
+    let mut desktop = DesktopConnection::open(super::open::named_bundle(bundle.as_deref()))?;
     match verb.kind {
         VerbKind::State => {
             let reading: DesktopInspection = desktop.call("inspect", serde_json::json!({}))?;
@@ -1444,9 +1460,7 @@ fn dispatch(cli: &crate::lf::Cli, command: &crate::lf::DesktopCommand) -> Result
         inspection: &reading,
         resolution: &resolution,
         explicit_work: cli.task.is_some() || cli.wave.is_some(),
-        caller: std::env::var("LF_TERMINAL_ID")
-            .ok()
-            .filter(|id| !id.is_empty()),
+        caller,
     };
     let window = scope
         .window(verb.target.window.as_deref())
@@ -2545,15 +2559,13 @@ struct Scope<'a> {
     resolution: &'a loopflow_execution::ops::context::ContextExplanation,
     /// Root `--task`/`--wave` were given; they outrank the caller's own pane.
     explicit_work: bool,
-    /// `LF_TERMINAL_ID`, trusted for targeting: the terminal this command came from.
+    /// The caller's Desktop pane marker.
     caller: Option<String>,
 }
 
-impl<'a> Scope<'a> {
-    /// The caller's window and pane, when its terminal is still retained.
-    fn caller(&self) -> Option<(&'a DesktopWindowInspection, ResolvedPane<'a>)> {
-        let id = self.caller.as_deref()?;
-        self.inspection.windows.iter().find_map(|window| {
+impl DesktopInspection {
+    fn terminal(&self, id: &str) -> Option<(&DesktopWindowInspection, ResolvedPane<'_>)> {
+        self.windows.iter().find_map(|window| {
             window.workspaces.iter().find_map(|workspace| {
                 workspace.layout.leaves().into_iter().find_map(|leaf| {
                     if leaf.content.as_deref() == Some("session")
@@ -2585,6 +2597,12 @@ impl<'a> Scope<'a> {
                 })
             })
         })
+    }
+}
+
+impl<'a> Scope<'a> {
+    fn caller(&self) -> Option<(&'a DesktopWindowInspection, ResolvedPane<'a>)> {
+        self.inspection.terminal(self.caller.as_deref()?)
     }
 
     fn window(&self, selector: Option<&str>) -> Result<&'a DesktopWindowInspection> {
@@ -3078,12 +3096,11 @@ fn validate_literal_text(text: &str) -> Result<()> {
 /// Mirrors `DesktopServer.version`; a mismatch names the fix instead of guessing.
 const DESKTOP_API_VERSION: u32 = 1;
 
-/// The socket the caller's Desktop serves: `LF_DESKTOP`'s bundle, else the installed app.
-pub(crate) fn socket_path() -> std::path::PathBuf {
+fn socket_path(bundle: &str) -> std::path::PathBuf {
     loopflow_execution::store::lf_home_dir()
         .join("run")
         .join("desktop")
-        .join(format!("{}.sock", super::open::desktop_bundle()))
+        .join(format!("{bundle}.sock"))
 }
 
 /// One client connection; requests are answered in order.
@@ -3112,9 +3129,8 @@ struct DesktopEventFrame {
 }
 
 impl DesktopConnection {
-    fn open() -> Result<Self> {
-        let path = socket_path();
-        let bundle = super::open::desktop_bundle();
+    fn open(bundle: &str) -> Result<Self> {
+        let path = socket_path(bundle);
         let stream = std::os::unix::net::UnixStream::connect(&path).map_err(|error| {
             DesktopError::Unreachable(format!(
                 "Loopflow Desktop ({bundle}) is not running or not serving {} ({error}). Open it with lf open --host desktop, or inspect Work with lf task status <task>.",

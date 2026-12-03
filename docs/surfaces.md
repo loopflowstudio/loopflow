@@ -224,8 +224,10 @@ New held terminals drop the launching shell's
 [terminal-host variables](dev/environment.md#terminal-host-context) and set
 `TERM_PROGRAM=ghostty` so programs detect hyperlink support without claiming
 the pane that started them. Each attaching viewer records its own host
-placement so `lf open --focus` and agent `lf open --tab` follow the current
-view.
+placement so `lf open --focus` can find the view and agents can open sibling
+tabs in the viewing multiplexer. `lf page open` from the conversation opens
+Files in the Desktop app viewing it. Reattach from a terminal such as tmux and
+pages open in the browser.
 
 ### Changes show at once
 

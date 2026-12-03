@@ -2,15 +2,31 @@ import Foundation
 import Loopflow
 import Observation
 
+enum DesktopPlacement {
+    static func paneMarker(_ placement: String) -> String? {
+        let prefix = "desktop:"
+        guard placement.hasPrefix(prefix) else { return placement }
+        struct Location: Decodable { let pane: String }
+        return (try? JSONDecoder().decode(Location.self, from: Data(placement.dropFirst(prefix.count).utf8)))?.pane
+    }
+}
+
 /// The provider named by one Session reading. A conversation Loopflow never
 /// launched has no AgentProcess; that absence is itself the reading.
 struct SessionProviderReading: Equatable, Sendable {
     let agentProcessId: AgentProcessId?
+    let placement: String?
 
-    init(agentProcessId: AgentProcessId?) { self.agentProcessId = agentProcessId }
+    init(agentProcessId: AgentProcessId?) {
+        self.agentProcessId = agentProcessId
+        placement = nil
+    }
 
     init?(record: SessionRecord, terminal: String) {
-        guard record.state == .active, record.terminalIds.contains(terminal) else { return nil }
+        guard record.state == .active,
+              let placement = record.terminalIds.first(where: { DesktopPlacement.paneMarker($0) == terminal })
+        else { return nil }
+        self.placement = placement
         agentProcessId = record.agentProcessId
     }
 }
@@ -82,7 +98,7 @@ final class ProgramStatusSurface {
         if writer == nil {
             association = UUID()
             let association = self.association
-            writer = ProgramStatusWriter(sessionId: sessionId, terminalId: terminalId, provider: provider, send: send) { [weak self] error in
+            writer = ProgramStatusWriter(sessionId: sessionId, terminalId: provider.placement ?? terminalId, provider: provider, send: send) { [weak self] error in
                 Task { @MainActor in
                     guard let self, self.active, self.association == association else { return }
                     self.observationError = error

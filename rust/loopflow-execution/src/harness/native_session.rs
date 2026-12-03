@@ -638,9 +638,7 @@ fn record_direct_placement(owner: &Recording) -> Result<()> {
         owner.store.record_session_terminal(
             &owner.session,
             &owner.attachment,
-            crate::session_record::current_terminal_id()
-                .or_else(crate::terminal_host::host_placement)
-                .as_deref(),
+            crate::terminal_host::current_placement().as_deref(),
         )?;
     }
     Ok(())

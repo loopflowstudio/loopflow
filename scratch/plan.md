@@ -54,17 +54,11 @@ Not strip sites (downstream of the five): `detached.rs::shell_command`'s `unset`
 
 **Choice for review (concept-review finding 4):** Codex `app-server` strips unconditionally even under `ApprovalPolicy::NativeClient`; its TUI client (`NativeClient::new`) keeps host context on direct launches.
 
-### One placement writer
+### Viewer placement
 
-Today `attached_terminal_id` is written by the held child at start (`harness/native_session.rs:534` and `:633`, from `current_terminal_id().or_else(host_placement)`) and again by the reattach path (`ops/human_session.rs:1300-1311`, with `?`, so a failed write fails the open). After stripping, the child's write stores NULL for every multiplexer, and the correct value would depend on write order.
+Initial delegation and reattachment share the relay. Every native-ready event follows the Session bind and is replayed to new viewers. After acknowledging readiness, the relay starts a separate thread to look up the Session by held terminal ID and record its placement under the current attachment fence. That also restores the placement when a new agent's attach write puts the held terminal ID in the column. Placement failures log at `debug`. Remote SSH viewers skip the write. Direct native clients record their own pane.
 
-Initial delegation and reattachment share the relay. A viewer can attach before the held child binds its Session, so the relay records placement on the first native-ready event after attachment. The holder replays that event to new viewers. The relay looks up the Session by terminal ID and records `current_terminal_id().or_else(host_placement)` on its current attachment. Desktop and multiplexers use the same path. Failures log at `debug` and the view continues. Remote SSH viewers (`id` is `None`) skip the write.
-
-- Delete the `human_session.rs:1300-1311` write.
-- The held child's writes in `native_session.rs` run only when `transport::current().is_none()` (a direct launch is its own viewer).
-- Cost: `host_placement()` spawns `rex whoami --json` (2s `HOST_TIMEOUT`) only in Rex, once per attach.
-
-Known and accepted (concept-review Q2, recommended 2a): when the last viewer leaves, the record still names its pane; agent `lf open` targets that host. Same as today.
+A Desktop placement carries the bundle ID and validated pane marker. Agent commands use the recorded placement for routing. Desktop resolves the marker against its retained panes and sends the full stored placement back when reporting Program Status for a direct Session. Older bare markers still match in Swift. The last recorded placement stays when the last viewer leaves.
 
 ### Desktop (Swift)
 
@@ -100,7 +94,7 @@ Not met, taken by pass 2:
 
 - An interactive agent in a held Session viewed from Desktop gets `viewed_placement() == Some((Desktop, …))`; `lf page open` routes to Desktop Files of the viewing app's bundle (a Dev build's pane reaches the Dev socket), and reopening the Session from tmux routes it to the browser. A test reads the Desktop viewer's stored placement through `viewed_placement()`/`placement_host`, not just checks it is stored.
 - Desktop still associates its pane with the Session after the placement shape change (Swift test or the existing association test updated).
-- The relay acknowledges readiness before any store or `rex whoami` work; placement is recorded off the relay loop and a failure only logs at `debug`. The transport README says the relay opens no store before it returns readiness.
+- The relay acknowledges readiness before opening the store or running `rex whoami` for placement. The Desktop fixture holds the Session fence across the input-ready marker, then observes placement after releasing the fence.
 - Placement is recorded on every native-ready event; `placement_attempted` and the redundant Session re-check in `record_viewer_placement` are gone. A provider replaced while viewed ends with the viewer's placement, not the held terminal ID.
 - Still true from review 2: one `HOST_CONTEXT` list, five strip sites, `launch_matrix` both ways, `held_session_placement_follows_the_new_viewer`.
 
@@ -113,3 +107,4 @@ Not met, taken by pass 2:
 - **Three "start in its own session" implementations** (`detached::spawn`, server `detached::start`, holder `spawn`) could be one. Speculative.
 - **Hosts lf has no integration with** (Warp, iTerm, VS Code) still leak their variables to headless agents; nothing reported says it hurts.
 - **Stale placement after the last viewer leaves** (Q2 option 2b): forget the place on last detach. Not wanted now.
+- **Host window titles.** The pre-existing cmux/tmux title observer has its own synchronous reads in the relay. This pass moves placement lookup and recording off it.

@@ -675,7 +675,10 @@ fn first_native_launch_keeps_only_valid_desktop_terminal_placement() {
         let path = fixture.waiting_provider();
         // A bare launch runs directly, from a Desktop pane too.
         let mut command = fixture.command(&["-i", "-a", "claude", ":", "terminal placement"]);
-        command.env("PATH", path).env("LF_SERVER", "1");
+        command
+            .env("PATH", path)
+            .env("LF_SERVER", "1")
+            .env("LF_DESKTOP", "com.loopflow.mac.dev");
         // The stand-in waits on /dev/tty while we read the active attachment.
         take_controlling_terminal(&mut command);
         let mut terminal = Terminal::spawn_with_placement(command, Some(valid));
@@ -692,7 +695,10 @@ fn first_native_launch_keeps_only_valid_desktop_terminal_placement() {
             .unwrap();
         terminal.assert_viewing("bare Desktop conversation");
         terminal.stop();
-        assert_eq!(placement.as_deref(), valid.then_some("desktop-shell"));
+        assert_eq!(
+            placement.as_deref(),
+            valid.then_some(r#"desktop:{"bundle":"com.loopflow.mac.dev","pane":"desktop-shell"}"#)
+        );
     }
 }
 
@@ -794,21 +800,176 @@ read -r answer < /dev/tty
 }
 
 #[test]
-fn held_desktop_launch_links_its_session_to_the_pane() {
+fn held_desktop_view_routes_commands_to_its_pane_and_bundle() {
     let fixture = Fixture::new();
     let _service = ServerProof::start(&fixture, false);
     let path = fixture.waiting_provider();
+    let bundle = "com.loopflow.mac.dev";
+    let placement = r#"desktop:{"bundle":"com.loopflow.mac.dev","pane":"desktop-shell"}"#;
     // The repository's conversation is managed, so a terminal viewing it holds it.
     let mut command = fixture.command(&["-a", "claude", "resume"]);
-    command.env("PATH", path);
+    command.env("PATH", &path).env("LF_DESKTOP", bundle);
     let terminal = Terminal::spawn_with_placement(command, Some(true));
     let launch = fixture.launches(1).pop().unwrap();
     let session = session_of(&fixture.sql(), &launch);
     let held = fixture.terminal_of(&session);
     let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
     let _provider = KillOnDrop(provider);
-    fixture.wait_for_placement(&session, "desktop-shell");
+    fixture.wait_for_placement(&session, placement);
     terminal.stop();
+
+    let store =
+        loopflow_execution::store::open_sqlite(&fixture.home.path().join("loopflow.db")).unwrap();
+    let fence = store
+        .try_lock_session_attachment(&session)
+        .unwrap()
+        .unwrap();
+    let db = fixture.sql();
+    db.execute(
+        "UPDATE agent_sessions SET attached_terminal_id=?2 WHERE id=?1",
+        rusqlite::params![session, held],
+    )
+    .unwrap();
+    let mut command = fixture.command(&["resume", &session]);
+    command.env("PATH", &path).env("LF_DESKTOP", bundle);
+    let mut desktop = Terminal::spawn_with_placement(command, Some(true));
+    // A viewer can report readiness while another operation holds the Session fence.
+    desktop.wait_text("\x1b]2;loopflow:input-ready\x07");
+    fixture.wait_for_placement(&session, &held);
+    drop(fence);
+    fixture.wait_for_placement(&session, placement);
+
+    let (agent, origin): (String, String) = db
+        .query_row(
+            "SELECT agent_process_id, attached_lf_process_id FROM agent_sessions WHERE id=?1",
+            [&session],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    let caller = json!({
+        "session_id": session,
+        "agent_process_id": agent,
+        "origin_exec_id": origin,
+    })
+    .to_string();
+    let page = fixture.repo.path().join("review.html");
+    std::fs::write(&page, "<p>Review</p>").unwrap();
+    #[cfg(target_os = "macos")]
+    {
+        let socket_dir = fixture.home.path().join("run/desktop");
+        std::fs::create_dir_all(&socket_dir).unwrap();
+        let listener = UnixListener::bind(socket_dir.join(format!("{bundle}.sock"))).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut inspection: Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/dto/desktop_inspection.json"
+        ))
+        .unwrap();
+        let panes = &mut inspection["windows"][0]["workspaces"][0]["layout"]["children"];
+        panes[0]["subject"] = session.clone().into();
+        panes[0]["surface"] = "desktop-shell".into();
+        panes[1]["content"] = "browser".into();
+        let receipt: Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/dto/desktop_action.json"
+        ))
+        .unwrap();
+        inspection["windows"][0]["actions"] = receipt["actions"].clone();
+        for (args, action, pane) in [
+            (
+                vec!["open", "--session", &session, "--focus", "--json"],
+                "focus",
+                "session-pane",
+            ),
+            (
+                vec!["page", "open", page.to_str().unwrap()],
+                "files",
+                "files-pane",
+            ),
+        ] {
+            let mut command = fixture.command(&args);
+            command.envs((action == "files").then_some(("LF_AGENT_CALLER", &caller)));
+            let mut child = Terminal::stream(command);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let (mut stream, _) = loop {
+                match listener.accept() {
+                    Ok(accepted) => break accepted,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(
+                            Instant::now() < deadline,
+                            "{action} never reached the Dev socket"
+                        );
+                        child.assert_viewing(action);
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            for method in ["inspect", "perform"] {
+                let mut line = String::new();
+                assert_ne!(
+                    reader.read_line(&mut line).unwrap(),
+                    0,
+                    "{action}: missing {method}"
+                );
+                let request: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(request["method"], method);
+                let result = if method == "inspect" {
+                    &inspection
+                } else {
+                    assert_eq!(request["params"]["action"], action);
+                    assert_eq!(request["params"]["pane"]["pane"], pane);
+                    if action == "files" {
+                        assert_eq!(request["params"]["args"]["path"], page.to_str().unwrap());
+                    }
+                    &receipt["receipt"]
+                };
+                writeln!(stream, "{}", json!({"id": request["id"], "result": result})).unwrap();
+            }
+            let status = child.wait_exit();
+            assert!(
+                status.success(),
+                "{action}: {}",
+                String::from_utf8_lossy(&child.screen.lock().unwrap())
+            );
+        }
+    }
+    desktop.stop();
+
+    let mut command = fixture.command(&["resume", &session]);
+    command
+        .env("PATH", path)
+        .env("TMUX", "/tmp/lf-fixture-tmux,1,0")
+        .env("TMUX_PANE", "%1");
+    let tmux = Terminal::spawn(command);
+    fixture.wait_for_placement(
+        &session,
+        r#"tmux:{"socket":"/tmp/lf-fixture-tmux","pane":"%1"}"#,
+    );
+    let browser = fixture.named_provider(
+        if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        },
+        "#!/bin/sh\nprintf '%s' \"$1\" > \"$HOME/browser-url\"\n",
+    );
+    let output = fixture
+        .command(&["page", "open", page.to_str().unwrap()])
+        .env("PATH", browser)
+        .env("LF_AGENT_CALLER", &caller)
+        .env("LF_DESKTOP", bundle)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        fixture.wait_file("browser-url")
+    );
+    tmux.stop();
     // SAFETY: the pid the fixture's provider recorded for itself.
     unsafe { libc::kill(provider, libc::SIGKILL) };
     fixture.held_ends(&held);
@@ -3555,6 +3716,7 @@ read -r answer < /dev/tty
         }
     };
     let mut generation = ready(0);
+    fixture.wait_for_placement(&session, "desktop-shell");
     assert_eq!(owner(120), wide.id);
     for (keys, marker, focused) in [
         (b"x\x1b[O\x1b[1;1R".as_slice(), "observed-blurred", false),
@@ -3564,6 +3726,15 @@ read -r answer < /dev/tty
         view.wait_text(marker);
         service.stop();
         wait_server_status(&status, "reconnecting", generation + 1);
+        // The Session's attach write can replace the viewer's placement with
+        // the held terminal ID. Replayed readiness must record the pane again.
+        fixture
+            .sql()
+            .execute(
+                "UPDATE agent_sessions SET attached_terminal_id=?2 WHERE id=?1",
+                rusqlite::params![session, held],
+            )
+            .unwrap();
         // Give the new server a sizing view before allowing the relay to reconnect.
         let pid = view.child.id() as libc::pid_t;
         // SAFETY: this fixture owns the live viewer process.
@@ -3574,6 +3745,7 @@ read -r answer < /dev/tty
         // SAFETY: resume the same viewer after its replacement peer is attached.
         assert_eq!(unsafe { libc::kill(pid, libc::SIGCONT) }, 0);
         generation = ready(generation);
+        fixture.wait_for_placement(&session, "desktop-shell");
         assert_eq!(owner(if focused { 80 } else { 120 }) != wide.id, focused);
         if !focused {
             view.wait_text("\x1b[5n");

@@ -857,21 +857,43 @@ fn route(requested: OpenHost) -> OpenRoute {
     }
 }
 
-const DESKTOP: &str = "LF_DESKTOP";
-
 use loopflow_execution::terminal_host::{
-    in_cmux, in_herdr, in_rex, in_tmux, run_host, HOST_TIMEOUT,
+    in_cmux, in_herdr, in_rex, in_tmux, run_host, DesktopLocation, DESKTOP_ENV, HOST_TIMEOUT,
 };
 
 /// The Desktop a caller runs in, else the installed app.
 pub(crate) fn desktop_bundle() -> String {
-    named_bundle(std::env::var(DESKTOP).ok().as_deref()).to_owned()
+    named_bundle(desktop_context().0.as_deref()).to_owned()
 }
 
-fn named_bundle(desktop: Option<&str>) -> &str {
+pub(super) fn named_bundle(desktop: Option<&str>) -> &str {
     desktop
         .filter(|value| !value.is_empty())
         .unwrap_or(DESKTOP_BUNDLE)
+}
+
+/// The Desktop bundle and pane addressed by this invocation.
+pub(super) fn desktop_context() -> (Option<String>, Option<String>) {
+    if loopflow_execution::journal::agent_caller().is_some() {
+        return match viewed_placement() {
+            Some((OpenHost::Desktop, placement)) => {
+                serde_json::from_str::<DesktopLocation>(&placement)
+                    .map(|location| (Some(location.bundle), Some(location.pane)))
+                    .unwrap_or_default()
+            }
+            _ => (None, None),
+        };
+    }
+    (
+        desktop_environment(),
+        std::env::var("LF_TERMINAL_ID")
+            .ok()
+            .filter(|id| !id.is_empty()),
+    )
+}
+
+pub(super) fn desktop_environment() -> Option<String> {
+    std::env::var(DESKTOP_ENV).ok().filter(|id| !id.is_empty())
 }
 
 /// The Desktop an opening reaches. Launch Services resolves a bundle id to any
@@ -879,7 +901,7 @@ fn named_bundle(desktop: Option<&str>) -> &str {
 /// everything else launches the installed app by path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DesktopApp {
-    /// The Desktop this caller runs inside, named by `LF_DESKTOP`, when the
+    /// The Desktop this caller uses, named by bundle ID, when the
     /// installed app is not it.
     Running(String),
     Installed(PathBuf),
@@ -888,7 +910,7 @@ pub(crate) enum DesktopApp {
 impl DesktopApp {
     pub(crate) fn current() -> Option<Self> {
         Self::select(
-            std::env::var(DESKTOP).ok().as_deref(),
+            desktop_context().0.as_deref(),
             loopflow_execution::installation::installed_app(),
         )
     }

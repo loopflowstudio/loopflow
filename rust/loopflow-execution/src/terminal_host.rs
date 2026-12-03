@@ -23,6 +23,7 @@ const HERDR_WORKSPACE: &str = "HERDR_WORKSPACE_ID";
 const HERDR_PANE: &str = "HERDR_PANE_ID";
 const TMUX: &str = "TMUX";
 const TMUX_PANE: &str = "TMUX_PANE";
+pub const DESKTOP_ENV: &str = "LF_DESKTOP";
 /// Terminal-host context carried by a process running in the caller's pane.
 pub(crate) const HOST_CONTEXT: &[&str] = &[
     "REX_BIN_DIR",
@@ -39,7 +40,7 @@ pub(crate) const HOST_CONTEXT: &[&str] = &[
     HERDR_PANE,
     TMUX,
     TMUX_PANE,
-    "LF_DESKTOP",
+    DESKTOP_ENV,
     "TERM_PROGRAM",
     "TERM_PROGRAM_VERSION",
 ];
@@ -64,6 +65,27 @@ pub fn in_herdr() -> bool {
 
 pub fn in_tmux() -> bool {
     set(TMUX) && set(TMUX_PANE)
+}
+
+/// The pane viewing a Session and the Desktop instance that owns it.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct DesktopLocation {
+    pub bundle: String,
+    pub pane: String,
+}
+
+/// The current PTY's placement, including a Desktop pane's owning app.
+pub(crate) fn current_placement() -> Option<String> {
+    match crate::session_record::current_terminal_id() {
+        Some(pane) => match std::env::var(DESKTOP_ENV).ok().filter(|id| !id.is_empty()) {
+            Some(bundle) => Some(format!(
+                "desktop:{}",
+                serde_json::to_string(&DesktopLocation { bundle, pane }).ok()?
+            )),
+            None => Some(pane),
+        },
+        None => host_placement(),
+    }
 }
 
 /// The host endpoint and view identity of this process's workspace.

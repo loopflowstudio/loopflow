@@ -364,15 +364,18 @@ final class GhosttySurfacePool {
                 }
                 continue
             }
-            let matches = records.filter {
-                $0.workspace?.machineId == view.terminal.machineId
-                    && $0.state == .active && $0.terminalIds.contains(marker)
+            let matches = records.compactMap { record -> (SessionRecord, SessionProviderReading)? in
+                guard record.workspace?.machineId == view.terminal.machineId,
+                      let provider = SessionProviderReading(record: record, terminal: marker)
+                else { return nil }
+                return (record, provider)
             }
-            view.observeSessionForMeasurements(matches.count == 1 ? matches[0] : nil)
+            let match = matches.count == 1 ? matches[0] : nil
+            view.observeSessionForMeasurements(match?.0)
             view.programStatus.associate(
-                sessionId: matches.count == 1 ? matches[0].id : nil,
-                terminalId: matches.count == 1 ? marker : nil,
-                provider: matches.count == 1 ? SessionProviderReading(agentProcessId: matches[0].agentProcessId) : nil
+                sessionId: match?.0.id,
+                terminalId: match == nil ? nil : marker,
+                provider: match?.1
             )
         }
     }

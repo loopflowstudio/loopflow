@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use loopflow_execution::machine::client::Connection;
 
-use crate::lf::commands::open::{viewed_placement, OpenHost};
+use crate::lf::commands::open::{desktop_environment, viewed_placement, OpenHost};
 use crate::lf::{Cli, DesktopCommand, DesktopTargetArgs, PageCommand, PageHost};
 use crate::server::wire::{Operation, PageUrl, ServerOperation};
 
@@ -74,7 +74,7 @@ fn decide_open_route(host: PageHost) -> OpenRoute {
         PageHost::Auto => {}
     }
     let caller = loopflow_execution::journal::agent_caller();
-    let in_desktop_env = std::env::var_os("LF_DESKTOP").is_some_and(|value| !value.is_empty());
+    let in_desktop_env = caller.is_none() && desktop_environment().is_some();
     let session_interactive = caller
         .as_ref()
         .and_then(|c| load_session(&c.session_id))
@@ -120,9 +120,7 @@ fn route_for(
         }
         (PageHost::Auto, true) => match session_interactive {
             Some(false) => OpenRoute::PrintQuiet,
-            Some(true) if in_desktop_env || viewed_host == Some(OpenHost::Desktop) => {
-                OpenRoute::Desktop
-            }
+            Some(true) if viewed_host == Some(OpenHost::Desktop) => OpenRoute::Desktop,
             Some(true) => OpenRoute::Browser,
             None => match viewed_host {
                 Some(OpenHost::Desktop) => OpenRoute::Desktop,
@@ -213,7 +211,7 @@ mod tests {
             route_for(PageHost::Auto, false, true, None, None),
             OpenRoute::Desktop
         );
-        // Interactive agent viewed in Desktop (or with LF_DESKTOP) opens Desktop Files.
+        // Interactive agent viewed in Desktop opens Desktop Files.
         assert_eq!(
             route_for(
                 PageHost::Auto,
@@ -225,8 +223,8 @@ mod tests {
             OpenRoute::Desktop
         );
         assert_eq!(
-            route_for(PageHost::Auto, true, true, Some(true), None),
-            OpenRoute::Desktop
+            route_for(PageHost::Auto, true, true, Some(true), Some(OpenHost::Tmux)),
+            OpenRoute::Browser
         );
         // Interactive agent in Rex or a plain terminal (Ghostty/iTerm) opens the browser.
         assert_eq!(

@@ -135,6 +135,17 @@ after initializing the private registry.
 Desktop visual review goes to QA. The full `lf wt prune` CLI fixtures go to
 CI because they also read the installed Machine registry.
 
+### Pass 3 — Built in `f729fe2c6b`: Telemetry opens on All repositories, its header follows the usage filter, and the recorder test is gone.
+
+Both `TelemetryRepositoryFilterTests`, all 27 `ServerProtocolTests`, all four
+`documented_commands` tests from the existing Rust binary, and `cargo fmt --check`
+passed. Desktop QA still needs to check the picker, totals, and refresh with
+live Session history.
+
+For any later storage rebuild, set `LOOPFLOW_MIGRATION_ORDER` to the merged
+migration slugs at the checkout's base. The shared shallow repository lacks
+the first-parent history that `loopflow-storage/build.rs` needs.
+
 ## Done when
 
 - `lf repo tokens` and `lf wt timing` are absent from CLI help and rejected when invoked, with all dead Rust, Swift, schema, and doc code removed.
@@ -147,23 +158,29 @@ CI because they also read the installed Machine registry.
 Concept review at `a237e6070a` met targets 1, 2 and 5; target 3 only in letter; target 4 waits for the PR. The next concept review passes when:
 
 1. Go → Telemetry with two or more local repositories opens on an "All repositories" picker entry; picking one narrows the Session usage card, and the header's Session and evidence-gap counts match what the card shows. `shown(in:)` loses its one-repository special case and the load only clears a selection whose repository vanished; `TelemetryRepositoryFilterTests` drops its "nothing to choose between" assertion.
-2. `git grep -n 'perf/wt-list\|timing_samples'` returns nothing: `wt_list_leaves_existing_timing_samples_untouched` (`rust/loopflow/tests/worktree_tests.rs`) is gone, and the branch adds no test that only checks a removed command or recorder stays removed.
+2. `git grep -n -e 'perf/wt-list' -e 'timing_samples' -- ':!scratch'` returns nothing. The branch adds no test that only checks a removed command or recorder stays removed.
 3. Targets 1, 2 and 5 from the last review still hold (removed-name grep, no Telemetry "codebase", probe test on `waves`).
 4. At submit, the PR body leads with "Telemetry drops its two codebase cards", names `rm -r ~/.lf/perf` as the step left per Machine, and carries the last `lf wt timing` reading below. `lf scratch clear` deletes this plan at submit, so the body is written from it first.
 
-## Pass 3 — next
+## PR body
 
-Delivers targets 1 and 2: the Repo picker becomes a real filter with an off position (`swift/LoopflowMac/Views/TelemetryDashboardView.swift:12,16,30,58-69,87-90,165-167,179-193`, `swift/LoopflowTests/TelemetryRepositoryFilterTests.swift`), and the recorder test goes. Teaches whether the picker shape holds up in QA's Desktop pass. Checks: `swift test --package-path swift --filter TelemetryRepositoryFilterTests`; nothing Rust needs rebuilding for a test deletion.
+Telemetry drops its two codebase cards. Go → Telemetry opens on **All
+repositories** and applies the same repository filter to Session usage and
+the header totals. This removes `lf repo tokens` and the `repo.tokens` server
+read, and marks `blob_tokens` for staged removal.
 
-**Decision marked for review (from review Q1a):** "All repositories" default chosen over removing the picker (Q1b — smaller, but the card shows only the first 30 Sessions, so quieter repositories would never appear) and over leaving it (Q1c — no worse than main, but this branch made the picker a pure filter and renamed it as one).
+`lf wt timing` and the `lf wt list` timing recorder are removed. The benchmark
+at `scripts/benchmarks/wt-list/profile.py` measures listing performance.
+Remove the old samples with `rm -r ~/.lf/perf` on each Machine.
 
-Done since the review: the Task is retitled "Telemetry drops codebase size; remove lf repo tokens and lf wt timing" (review finding 4); the branch name keeps the old wording.
-
-**Build note:** `/Users/jack/src/loopflow/.git/shallow` exists (written 2026-12-03 13:02), so `loopflow-storage`'s `build.rs` gets an empty migration order and fails with `apply graph_process_task: no such column: is_local`. Set `LOOPFLOW_MIGRATION_ORDER` from `git log origin/main --first-parent` for storage builds until the repository is unshallowed.
-
-## Last `lf wt timing` reading (for the PR body; not recoverable after deletion)
-
-Read 2026-12-03 from `~/.lf/perf/wt-list.jsonl` on this laptop with installed `lf wt timing`: 235 samples in 63 version/repository/format buckets; median bucket holds one sample, four hold 20 or more. `~/src/etude`, lf 0.13.11, text: median 0.87s, p95 0.92s (3 samples). `~/src/loopflow`, lf 0.13.14, JSON: median 1.89s, p95 2.83s (3 samples; local git p95 2.63s, remote 2.18s). Best-sampled buckets (20–24 samples, older builds): median 1.08–1.42s, p95 1.47–3.99s. The v0.13.9 one-second online p95 target was unmet on the large repository at last reading.
+The last `lf wt timing` reading on the laptop (2026-12-03) had 235 samples in
+63 buckets by build, repository and format. The median bucket had one sample,
+and four had at least 20. Three text runs on `~/src/etude` with lf 0.13.11 had
+a median of 0.87s and a p95 of 0.92s. Three JSON runs on `~/src/loopflow` with
+lf 0.13.14 had a median of 1.89s and a p95 of 2.83s (local Git p95 2.63s,
+remote p95 2.18s). Buckets with 20–24 samples came from older builds and had
+medians of 1.08–1.42s and p95s of 1.47–3.99s. The large repository missed
+the v0.13.9 one-second online p95 target at the last reading.
 
 ## Deferred findings
 

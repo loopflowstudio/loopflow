@@ -219,32 +219,36 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 10b: The hub takes tracker authority.
 
-**Replan before resetting scoped cursors.** Wave adoption in `872088b1ac`
-passed the two-Machine CLI demo and the interrupted-read test with a running
-Graph. The Tasks in that test were distinct. Two Machines can already hold
-the same Linear issue under different Task IDs. The released migration
-`0.11.031_durable_input_spine.sql` minted a random Task ID for each retained
-issue. Current tracker ingestion uses `TaskId::from_issue` for new rows and
-keeps a bound row's ID. The canonical-ID migration normalizes the existing
-Task and tracker IDs independently.
+**Blocked on Task identity (Q42, irreversible).** Concept review `7eed5a6ed7`
+counted rows read-only on both stores: the laptop holds 1,898 Linear-linked
+Tasks, 533 of them (made 14 Jul to 11 Oct; 69 open, 5 with runs) under an id
+other than `TaskId::from_issue`; mini holds 47, all under the same id as the
+laptop. No Task collides today. The cutover makes one: mini has no Linear
+Projects and learns them from the laptop's first upload (Projects before
+Tasks), so once mini reads Linear it can mint the worked-out id for an issue
+before the laptop's row arrives, and the laptop's row is refused with
+`UNIQUE constraint failed: tasks.external_issue_id` and no command that clears
+it (read from code, not run). The same mismatch already exists on the live
+plane: routing sends the issue id and translates on arrival (`peer_task_id`,
+`TaskSource.issue_id`), while the plan plane sends `TaskId`.
 
-A focused store test used independently registered copies of the same Wave
-path, distinct Task IDs, and one shared Linear issue UUID. It selected the
-carrier and gave `apply_plan_records` the hub's full page from
-`plan_records_since(repo, 0, …)`. Wave adoption went through. The Task import
-returned one refusal, `UNIQUE constraint failed: tasks.external_issue_id`.
-The laptop still read its old title and the carrier's `seen_seq` remained null.
-The temporary check passed and was removed so the suite can assert convergence
-once the reconciliation is implemented.
+Options (Q42): **a** rewrite the 533 ids once per store on upgrade (reuses the
+canonical-id release's column list and `canonical_ids::preflight`; touches 533
+Tasks and 2,152 comments here; then delete `peer_task_id`,
+`TaskSource.issue_id` and the "independently retained Task IDs" branch; cannot
+be undone on a store; old long ids resolve only if kept as a lookup; running
+agents in the 5 open Tasks must be waited for or fenced). **b** translate at
+the carrier: the wire sends the worked-out id, stores keep theirs, every
+cross-Machine id (records, comment Task, parent Task, note owner, placement,
+steers) is translated, and `lf task list --json` differs between Machines;
+reversible, no protocol change, rewrite can follow in LOO-1199. **c** leave it.
+The review recommends a, or b now with a in LOO-1199.
 
-Choose how the carrier reconciles that Task in `plan_carriers.rs` and
-`planning_write.rs` before deleting the scope split. The existing
-`server_routed_task_workspace` fixture in `machine_commands.rs` already models
-different Task IDs for one issue. Extend the cutover demo with that case in
-addition to the three unpublished Tasks. The shared Task needs the hub's
-fields and its existing tracker link, with the laptop's running Graph,
-checkout, Session, comments and notes still reachable. Check the first read
-and its retry before moving delivery to the hub or removing rental sign-in.
+Whichever is taken, the 10b cutover test starts from mini as it is: laptop
+with older-id Tasks under a connected Project, mini with none of them; name
+mini; mini's Linear read and the laptop's upload overlap; both end with one row
+per issue and nothing refused. This replaces the earlier demo where mini
+already holds the Linear Tasks.
 
 1. **Reset cursors when the split goes.** Deleting `plan_carriers.scope` deletes
    the reset at `plan_carriers.rs:330-340`; the migration resets
@@ -300,23 +304,26 @@ and averaged about 2 µs with 10,000 rows in each table.
 
 ## Review targets
 
-Met at `d1accd5295` (concept review, as read): a published PR survives naming
-a hub; rental hints and keys name the hub. The next review checks:
+Met at `7eed5a6ed7` (concept review, as read): a Wave at the same path is the
+same Wave (the `.lf/qa/tracker.md` rename step was rewritten during realign;
+the sample `not_taken` rename reason at `tests/fixtures/dto/subscribe_frames.json:325`
+remains and goes with the next code pass). The next review checks:
 
-1. **A Wave at the same path is the same Wave.** With `flow` registered
-   separately on both Machines (different ids, no committed `id:`), naming the
-   hub leaves one `flow` on both with the laptop's Tasks and notes under the
-   hub's id, nothing refused, no rename hint left in code or docs; a cut-off
-   first read carries on; a Graph run in a moved Task still finds its Wave; a
-   pulled `config.yaml` id for a held name no longer refuses registration.
+1. **One Linear issue is one Task on every Machine.** After Q42 is answered:
+   the overlap test above ends with one row per issue on both Machines and
+   nothing refused; under a, live routing sends `TaskId` and `peer_task_id` /
+   `TaskSource.issue_id` are gone, and an agent running in an older-id Task at
+   upgrade keeps working; under b, every cross-Machine Task id passes the one
+   translation.
 2. **The plan carries what a tracker is told.** No spoke holds a tracker queue
-   when a remote hub is selected; a PR opened or merged on a rental shows on the
-   laptop's `lf task list` with or without a tracker and reaches Linear once,
-   from mini; settled PRs learned at cutover send nothing to Linear (Q38 a).
-3. **The hub carries the whole plan.** `CarrierScope`, the tracker-owned
-   refusal and the rental Linear connect step are gone; repositories paired
-   under the old scope restart from a first read and previously refused Waves
-   join; the hub clone's config decides the tracker.
+   when a remote hub is selected (`ops/task.rs:3513` gone); a PR opened or
+   merged on a rental shows on the laptop's `lf task list` with or without a
+   tracker and reaches Linear once, from mini; settled PRs learned at cutover
+   send nothing to Linear (Q38 a).
+3. **The hub carries the whole plan.** `CarrierScope` (25 lines), the
+   tracker-owned refusal (`plan_carriers.rs:792`) and the rental Linear connect
+   step are gone; repositories paired under the old scope restart from a first
+   read; the hub clone's config decides the tracker.
 4. **Tracker commands act on the hub.** `lf repo tracker`, its `answer` and
    `lf task sync <id>` on the laptop read and act on mini's queue; the hub line
    says first when mini lacks a tracker sign-in.
@@ -325,6 +332,15 @@ a hub; rental hints and keys name the hub. The next review checks:
 
 ## Deferred findings
 
+- **Wave adoption serves a case this pair lacks** (review note A): all five
+  Wave ids, including `flow`, already agree on laptop and mini. Choice 12 stays
+  for ship review as the answer for two Machines that each make a Wave of one
+  name before exchanging.
+- **A Project's id is worked out two ways** (note B): `ProjectId::for_wave` and
+  the Linear Project's UUID; adoption does not match a hub Project under another
+  id for that Wave. Mini has no Projects; belongs with LOO-1199.
+- **Mini's store was last written 25 November** (note D): the first real
+  exchange with this laptop is still ahead.
 - **Two differently named Waves connected to one Linear Project on two
   Machines** (concept review question 2; Q41 a, taken headless): the hub's
   link field stands like any other, applied so the old link is cleared before

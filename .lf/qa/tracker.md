@@ -43,8 +43,8 @@ origin, an SSH stand-in, a hub outage and a lost apply reply.
   `lf repo tracker --json` shows the error, failing time and unsent count
   under `hub`. Restore the route and watch the count drain.
 * Create a Wave named `design` on both Machines while disconnected. After
-  reconnecting, `lf task sync` reports the name collision. Other records
-  still arrive. Rename one Wave, sync again, and check both lists.
+  reconnecting and `lf task sync`, both Machines list one `design` under the
+  hub's id, with each Machine's Tasks and notes under it.
 * For concurrent claims, use
   `of_two_claims_made_apart_the_first_holds_on_both_machines`. For imported
   direction, use `the_owner_server_picks_up_a_steer_from_its_hub`.

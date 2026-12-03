@@ -148,6 +148,20 @@ pub struct ParkedGraphRun {
     pub continued_by: Option<LfProcessId>,
 }
 
+/// How a new Graph run takes up a previously parked Graph.
+#[derive(Debug, Clone, Copy)]
+pub enum GraphContinuation<'a> {
+    Standalone(&'a LfProcessId),
+    TaskCarrier(&'a LfProcessId),
+}
+
+/// The compiled occurrence where a Graph parked and its loop traversal counts.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GraphBreakpointPosition {
+    pub key: u32,
+    pub iterations: Vec<Vec<u32>>,
+}
+
 /// One Graph run as it recorded itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphExecution {
@@ -160,6 +174,9 @@ pub struct GraphExecution {
     pub caller_session: Option<loopflow_model::id::LfSessionId>,
     pub name: String,
     pub compiled: CompiledGraph,
+    pub parked: bool,
+    pub breakpoint_position: Option<GraphBreakpointPosition>,
+    pub continued_by: Option<LfProcessId>,
     /// Steps in launch order. A repeated or corrected step is another entry.
     pub steps: Vec<GraphStep>,
 }
@@ -180,21 +197,21 @@ impl GraphExecution {
     ) -> crate::execution::GraphProcessDetail {
         let finished = entry.summary.state == crate::session::GraphProcessSummaryState::Completed;
         let latest = self.latest();
-        let projection = crate::graph::project_position(
-            &self.compiled,
-            latest.map_or(0, |step| step.key),
-            latest.map_or(&[], |step| &step.iterations),
-            finished,
-        );
+        let (key, iterations): (u32, &[Vec<u32>]) = match &self.breakpoint_position {
+            Some(position) => (position.key, position.iterations.as_slice()),
+            None => (
+                latest.map_or(0, |step| step.key),
+                latest.map_or(&[], |step| step.iterations.as_slice()),
+            ),
+        };
+        let projection = crate::graph::project_position(&self.compiled, key, iterations, finished);
         crate::execution::GraphProcessDetail {
             entry,
             compiled: self.compiled.clone(),
             current: projection.current,
             completed: projection.completed,
             returns: projection.returns,
-            iterations: latest
-                .map(|step| step.iterations.clone())
-                .unwrap_or_default(),
+            iterations: iterations.to_vec(),
             cwd: self.cwd.as_ref().map(std::path::PathBuf::from),
             steps: self
                 .steps

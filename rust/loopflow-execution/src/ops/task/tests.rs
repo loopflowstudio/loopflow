@@ -3189,6 +3189,8 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
             .unwrap();
         }
         let arrival = crate::store::task_work::BreakpointArrival {
+            graph_process: None,
+            position: None,
             id: carrier.clone(),
             cursor: crate::graph::runner::ExecutionCursor {
                 index,
@@ -3601,6 +3603,8 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
             .unwrap();
         }
         let arrival = crate::store::task_work::BreakpointArrival {
+            graph_process: None,
+            position: None,
             id: carrier.clone(),
             cursor,
         };
@@ -3763,6 +3767,8 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
             .unwrap();
         }
         let arrival = crate::store::task_work::BreakpointArrival {
+            graph_process: None,
+            position: None,
             id: carrier.clone(),
             cursor,
         };

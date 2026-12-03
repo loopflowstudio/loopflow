@@ -3373,6 +3373,17 @@
     "GraphProcessInventoryEntry": {
       "description": "A Graph as its Graph process records it; Current says nothing about a live process.",
       "properties": {
+        "continued_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LfProcessId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Graph run that continued this breakpoint, if one registered."
+        },
         "ended_at": {
           "format": "int64",
           "type": [
@@ -3422,6 +3433,7 @@
         "id",
         "name",
         "state",
+        "continued_by",
         "task_id",
         "wave_id",
         "updated_at",
@@ -3454,14 +3466,18 @@
     "GraphProcessSummaryState": {
       "oneOf": [
         {
-          "enum": [
-            "completed"
-          ],
+          "const": "current",
+          "description": "The Graph process has no recorded exit.",
           "type": "string"
         },
         {
-          "const": "current",
-          "description": "The Graph process has no recorded exit.",
+          "const": "completed",
+          "description": "The Graph reached its end.",
+          "type": "string"
+        },
+        {
+          "const": "breakpoint",
+          "description": "The Graph parked at a breakpoint. It keeps this state after continuing.",
           "type": "string"
         },
         {
@@ -15866,7 +15882,7 @@
         },
         {
           "const": "active",
-          "description": "Parked at a breakpoint, its Task conversation presenting what the preceding step produced.",
+          "description": "Waiting for a person at a step, breakpoint or landing with Auto off.",
           "type": "string"
         },
         {

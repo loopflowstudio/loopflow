@@ -826,7 +826,24 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
         assert!(output.status.success(), "{output:?}");
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
-    assert_eq!(continuation_id(&show(first_id)), first_id);
+    assert!(show(first_id).contains("Breakpoint"));
+    let detail = lf_json(
+        repo.path(),
+        home.path(),
+        &["graph", "show", first_id, "--json"],
+    );
+    assert_eq!(detail["entry"]["state"], "breakpoint");
+    assert_eq!(detail["entry"]["continued_by"], serde_json::Value::Null);
+    assert_eq!(detail["current"], 1);
+    assert_eq!(detail["completed"], serde_json::json!([0]));
+    let waiting = || {
+        lf_json(
+            repo.path(),
+            home.path(),
+            &["graph", "list", "--runs", "--state", "breakpoint", "--json"],
+        )
+    };
+    assert_eq!(waiting()["entries"][0]["id"], first_id);
 
     // A bad request leaves the review available, and edits to the authored
     // Graph cannot move a run's saved cursor.
@@ -858,10 +875,20 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let second_id = continuation_id(&second);
     assert_ne!(first_id, second_id);
     assert!(
-        show(first_id).contains(&format!("continued by {second_id}.")),
+        show(first_id).contains(&format!("continued by {second_id}")),
         "{}",
         show(first_id)
     );
+    assert_eq!(
+        lf_json(
+            repo.path(),
+            home.path(),
+            &["graph", "show", first_id, "--json"]
+        )["entry"]["continued_by"],
+        second_id,
+    );
+    assert_eq!(waiting()["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(waiting()["entries"][0]["id"], second_id);
 
     let end = run_lf(
         elsewhere.path(),
@@ -872,6 +899,7 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let end = standalone_review(&end);
     assert!(end.contains("op: graph show code"), "{end}");
     assert!(!end.contains("Continue with"), "{end}");
+    assert!(waiting()["entries"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -2296,6 +2324,34 @@ fn breakpoint_runs_the_released_pending_worker_once() {
         );
         assert_eq!(step_fields(&previous, "key"), [0, 1]);
         assert_eq!(step_fields(&previous, "label"), ["explore", "explore"]);
+        let runs = || lf_json(checkout, home, &["task", "runs", "INF-123", "--json"]);
+        let parked = runs()["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["state"] == "breakpoint")
+            .cloned()
+            .unwrap();
+        let parked_id = parked["id"].as_str().unwrap();
+        assert!(parked["continued_by"].is_null());
+        let text = run_lf(checkout, home, &["task", "runs", "INF-123"], Some(&path));
+        assert!(String::from_utf8_lossy(&text.stdout).contains(&format!("{parked_id}  Breakpoint")));
+        let waiting = lf_json(
+            checkout,
+            home,
+            &[
+                "graph",
+                "list",
+                "--runs",
+                "--state",
+                "breakpoint",
+                "--for-task",
+                "INF-123",
+                "--json",
+            ],
+        );
+        assert_eq!(waiting["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(waiting["entries"][0]["id"], parked_id);
         resume();
         assert_eq!(
             store.task_graph_row(&task.task.id).unwrap().unwrap().step,
@@ -2304,6 +2360,21 @@ fn breakpoint_runs_the_released_pending_worker_once() {
         let contexts = received_contexts(home);
         assert_eq!(contexts.len(), 1);
         assert!(contexts[0].contains("Explore the captured layout."));
+        let waiting = lf_json(
+            checkout,
+            home,
+            &[
+                "graph",
+                "list",
+                "--runs",
+                "--state",
+                "breakpoint",
+                "--for-task",
+                "INF-123",
+                "--json",
+            ],
+        );
+        assert!(waiting["entries"].as_array().unwrap().is_empty());
     });
 }
 
@@ -2365,6 +2436,7 @@ elif "<lf:skill:kickoff>" in turn:
                 String::from_utf8_lossy(&output.stderr)
             );
         };
+        let mut continued = None;
         if matches!(choice, LayoutChoice::Auto) {
             check(&["task", "auto", "on", "INF-123", "--graph", "feature"]);
         } else {
@@ -2382,6 +2454,17 @@ elif "<lf:skill:kickoff>" in turn:
                 "{}",
                 String::from_utf8_lossy(&status.stdout)
             );
+            let parked = stop.graph_process.as_ref().unwrap();
+            assert!(String::from_utf8_lossy(&status.stdout)
+                .contains(&format!("Graph: {parked}  feature  Breakpoint")));
+            let status = lf_json(checkout, home, &["task", "status", "INF-123", "--json"]);
+            assert!(status["graph_processes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["id"] == parked.as_str()
+                    && entry["state"] == "breakpoint"
+                    && entry["continued_by"].is_null()));
             match choice {
                 LayoutChoice::Reply => check(&[
                     "task",
@@ -2394,10 +2477,25 @@ elif "<lf:skill:kickoff>" in turn:
                 ]),
                 _ => check(&["task", "run", "INF-123"]),
             }
+            continued = stop.graph_process;
         }
         wait_for("kickoff to read its planning input", || {
             home.join("holding").exists()
         });
+        if let Some(previous) = continued {
+            let runs = lf_json(checkout, home, &["task", "runs", "INF-123", "--json"]);
+            let entries = runs["entries"].as_array().unwrap();
+            let parked = entries
+                .iter()
+                .find(|entry| entry["id"] == previous.as_str())
+                .unwrap();
+            let next = entries
+                .iter()
+                .find(|entry| entry["state"] == "current")
+                .unwrap();
+            assert_eq!(parked["state"], "breakpoint");
+            assert_eq!(parked["continued_by"], next["id"]);
+        }
         check(&["task", "interrupt", "INF-123"]);
         fs::remove_file(home.join("hold-turn")).unwrap();
         wait_for("the feature Graph to stop", || {

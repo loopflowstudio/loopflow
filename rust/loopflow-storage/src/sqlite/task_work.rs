@@ -251,7 +251,10 @@ fn start_run_in(
     (by, start): (&LfProcessId, &ExecutionStart),
 ) -> StoreResult<bool> {
     let left = tx.execute(
-        "UPDATE task_graphs SET breakpoint=NULL,run_start=?2,lf_process_id=?3,run_pid=?7,run_os_started_at=?8,
+        "UPDATE task_graphs SET continuing_from=CASE
+             WHEN ?6 IS NULL THEN json_extract(breakpoint,'$.graph_process')
+             ELSE continuing_from END,
+            breakpoint=NULL,run_start=?2,lf_process_id=?3,run_pid=?7,run_os_started_at=?8,
             run_died_at=NULL,updated_at=?4
          WHERE task_id=?1 AND step=?5 AND lf_process_id IS ?6 AND json_extract(breakpoint,'$.id') IS ?9 AND graph=?10",
         rusqlite::params![
@@ -391,7 +394,7 @@ fn arrive_in(
     breakpoint: Option<(&str, &str)>,
 ) -> StoreResult<bool> {
     let arrived = tx.execute(
-        "UPDATE task_graphs SET breakpoint=?5,step=?2,run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL,
+        "UPDATE task_graphs SET breakpoint=?5,continuing_from=NULL,step=?2,run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL,
              run_died_at=NULL,
              updated_at=?3,restarts=0,restarted_at=NULL
          WHERE task_id=?1 AND lf_process_id=?4",
@@ -403,7 +406,13 @@ fn arrive_in(
             breakpoint.map(|(record, _)| record)
         ],
     )? > 0;
-    if let Some((_, review)) = breakpoint.filter(|_| arrived) {
+    if let Some((record, review)) = breakpoint.filter(|_| arrived) {
+        tx.execute(
+            "UPDATE graph_processes
+             SET parked=json_object('name',?2,'position',json_extract(?1,'$.position'))
+             WHERE lf_process_id=json_extract(?1,'$.graph_process') AND task_id=?3",
+            rusqlite::params![record, step, task.as_str()],
+        )?;
         super::steers::save_in(
             tx,
             ("task", task.as_str()),
@@ -422,7 +431,7 @@ fn arrive_in(
 
 fn set_step_in(tx: &rusqlite::Transaction<'_>, task: &TaskId, step: &str) -> StoreResult<bool> {
     Ok(tx.execute(
-        "UPDATE task_graphs SET breakpoint=NULL,step=?2,run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL,
+        "UPDATE task_graphs SET breakpoint=NULL,continuing_from=NULL,step=?2,run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL,
              run_died_at=NULL,
              updated_at=?3,restarts=0,restarted_at=NULL WHERE task_id=?1",
         rusqlite::params![task.as_str(), step, crate::rows::now_unix()],
@@ -848,8 +857,8 @@ impl SqliteStore {
             // retaining its checkpoint, carrier identity and recovery history.
             tx.execute(
                 "INSERT OR REPLACE INTO task_graphs
-                 (task_id,graph,step,run_start,lf_process_id,updated_at,run_pid,run_os_started_at,restarts,restarted_at)
-                 SELECT task_id,?2,step,run_start,lf_process_id,updated_at,run_pid,run_os_started_at,restarts,restarted_at
+                 (task_id,graph,step,run_start,lf_process_id,updated_at,run_pid,run_os_started_at,restarts,restarted_at,continuing_from)
+                 SELECT task_id,?2,step,run_start,lf_process_id,updated_at,run_pid,run_os_started_at,restarts,restarted_at,continuing_from
                  FROM task_graphs WHERE task_id=?1",
                 rusqlite::params![task.as_str(), graph],
             )?;

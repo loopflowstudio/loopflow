@@ -256,6 +256,7 @@ fn summary_fixture() -> crate::session::SessionSummary {
             id: "graph".into(),
             name: "retained".into(),
             state: crate::session::GraphProcessSummaryState::Current,
+            continued_by: None,
             task_id: Some(task.clone()),
             wave_id: Some(wave.clone()),
             updated_at: 1,

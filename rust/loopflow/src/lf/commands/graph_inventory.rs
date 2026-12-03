@@ -25,7 +25,8 @@ pub struct GraphProcessInventoryArgs {
     /// Literal name or identity containment
     #[arg(long)]
     pub search: Option<String>,
-    #[arg(long, value_parser = ["current", "completed", "stopped"])]
+    /// Filter runs by state. Breakpoint lists those still waiting for continuation
+    #[arg(long, value_parser = ["current", "completed", "breakpoint", "stopped"])]
     pub state: Option<String>,
     /// Retained Task ID or issue identifier, including completed Tasks
     #[arg(long, conflicts_with = "taskless")]
@@ -57,10 +58,7 @@ pub fn list(args: &GraphProcessInventoryArgs, json: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&page)?);
     } else {
         for entry in page.entries {
-            println!(
-                "{}  {:?}  {}",
-                entry.summary.id, entry.summary.state, entry.summary.name,
-            );
+            print_summary(&entry.summary);
         }
         if let Some(next) = page.next {
             println!("Continue with --after '{}' and the same filters", next);
@@ -106,6 +104,7 @@ pub fn page(directory: &Path, args: &GraphProcessInventoryArgs) -> Result<GraphP
                 .transpose()?,
             state: args.state.as_deref().map(|state| match state {
                 "completed" => GraphProcessSummaryState::Completed,
+                "breakpoint" => GraphProcessSummaryState::Breakpoint,
                 "stopped" => GraphProcessSummaryState::Stopped,
                 _ => GraphProcessSummaryState::Current,
             }),
@@ -130,8 +129,7 @@ pub fn print(detail: &GraphProcessDetail, json: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(detail)?);
         return Ok(());
     }
-    let summary = &detail.entry.summary;
-    println!("{}  {:?}  {}", summary.id, summary.state, summary.name);
+    print_summary(&detail.entry.summary);
     for step in &detail.steps {
         println!(
             "  {}  {}  {}",
@@ -140,10 +138,19 @@ pub fn print(detail: &GraphProcessDetail, json: bool) -> Result<()> {
             step.outcome.as_deref().unwrap_or("no recorded exit"),
         );
     }
-    if let Some(line) = crate::lf::commands::graph::parked_line(&summary.id)? {
-        println!("{line}");
-    }
     Ok(())
+}
+
+fn print_summary(summary: &loopflow_execution::session::GraphProcessSummary) {
+    let continuation = summary
+        .continued_by
+        .as_ref()
+        .map(|next| format!(" · continued by {next}"))
+        .unwrap_or_default();
+    println!(
+        "{}  {:?}  {}{continuation}",
+        summary.id, summary.state, summary.name
+    );
 }
 
 /// `lf graph show <selector>`: one Graph that ran, with its steps.

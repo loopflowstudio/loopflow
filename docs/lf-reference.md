@@ -40,7 +40,7 @@ lf task run EXP-12
 ```
 
 Each launch starts a new Graph run recording its own PID, steps, exit codes,
-and errors (`--state current|completed|stopped`). A standalone Graph prints
+and errors (`--state current|completed|breakpoint|stopped`). A standalone Graph prints
 its result and run ID at a breakpoint. `lf graph continue <run-id>` starts a
 fresh run from that review. For a Task, `lf task run` continues from its saved
 position.

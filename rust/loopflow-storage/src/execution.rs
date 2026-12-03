@@ -60,7 +60,7 @@ pub enum TaskState {
     Unstarted,
     /// Before the first run, after a stopped run, or while execution is held.
     Idle,
-    /// Parked at a breakpoint, its Task conversation presenting what the preceding step produced.
+    /// Waiting for a person at a step, breakpoint or landing with Auto off.
     Active,
     /// A Graph runs for it. Its auto setting says whether the run passes
     /// breakpoints or stops there for a person.

@@ -111,6 +111,7 @@
       "id": "00000005-0000-4000-8000-000000000000",
       "name": "feature",
       "state": "current",
+      "continued_by": null,
       "step": "implement · pass 2",
       "updated_at": "2026-09-23T08:05:00Z"
     }

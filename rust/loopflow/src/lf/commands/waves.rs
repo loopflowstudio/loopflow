@@ -4977,6 +4977,8 @@ mod tests {
             .unwrap();
         }
         let arrival = loopflow_execution::store::task_work::BreakpointArrival {
+            graph_process: None,
+            position: None,
             id: carrier.clone(),
             cursor,
         };

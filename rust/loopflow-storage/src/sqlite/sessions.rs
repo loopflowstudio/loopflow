@@ -486,7 +486,8 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         a.starts_since_turn,a.last_started_at,a.start_failure,
         {here},
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
-         AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL)
+         AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
+        graph.parked IS NOT NULL,graph.continued_by
         FROM page s JOIN agent_sessions a ON a.id=s.id
         LEFT JOIN session_events captured ON captured.seq=s.current_capture
         LEFT JOIN graph_process_steps gs ON gs.lf_process_id=captured.lf_process_id
@@ -532,7 +533,9 @@ fn read_summary(
                     name: row.get(17)?,
                     state: crate::session::GraphProcessSummaryState::of_run(
                         projection.graph_result(&run),
+                        row.get(47)?,
                     ),
+                    continued_by: row.get(48)?,
                     task_id: task_id.clone(),
                     wave_id: wave_id.clone(),
                     updated_at: match run.ended_at {

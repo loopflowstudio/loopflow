@@ -1066,6 +1066,8 @@ pub(crate) mod tests {
         assert_eq!(merge_wait.waiting_step(), None);
 
         let arrival = crate::store::task_work::BreakpointArrival {
+            graph_process: None,
+            position: None,
             id: loopflow_model::id::LfProcessId::new(),
             cursor: graph.find("after-ship-review").unwrap().cursor(),
         };
@@ -1127,6 +1129,8 @@ pub(crate) mod tests {
             summary: "Choose a layout".into(),
         });
         let arrival = crate::store::task_work::BreakpointArrival {
+            graph_process: None,
+            position: None,
             id: loopflow_model::id::LfProcessId::new(),
             cursor,
         };
@@ -1219,6 +1223,8 @@ pub(crate) mod tests {
                 &graph,
                 "after-ship-review".into(),
                 Some(&crate::store::task_work::BreakpointArrival {
+                    graph_process: None,
+                    position: None,
                     id: loopflow_model::id::LfProcessId::new(),
                     cursor: graph.find("after-ship-review").unwrap().cursor(),
                 }),
@@ -1299,6 +1305,8 @@ pub(crate) mod tests {
             &demo,
             "after-demo".into(),
             Some(&crate::store::task_work::BreakpointArrival {
+                graph_process: None,
+                position: None,
                 id: loopflow_model::id::LfProcessId::new(),
                 cursor: demo.find("after-demo").unwrap().cursor(),
             }),

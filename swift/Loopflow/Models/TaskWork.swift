@@ -274,6 +274,7 @@ public struct GraphProcessInventoryEntry: Codable, Sendable, Hashable, Identifia
     public let id: String
     public let name: String
     public let state: GraphProcessSummaryState
+    public let continuedBy: String?
     public let taskId: String?
     public let waveId: String?
     public let updatedAt: Int64
@@ -282,16 +283,43 @@ public struct GraphProcessInventoryEntry: Codable, Sendable, Hashable, Identifia
 
     enum CodingKeys: String, CodingKey {
         case id, name, state, repo
+        case continuedBy = "continued_by"
         case taskId = "task_id"
         case waveId = "wave_id"
         case updatedAt = "updated_at"
         case endedAt = "ended_at"
     }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        state = try values.decode(GraphProcessSummaryState.self, forKey: .state)
+        continuedBy = try values.decode(String?.self, forKey: .continuedBy)
+        taskId = try values.decode(String?.self, forKey: .taskId)
+        waveId = try values.decode(String?.self, forKey: .waveId)
+        updatedAt = try values.decode(Int64.self, forKey: .updatedAt)
+        repo = try values.decode(String?.self, forKey: .repo)
+        endedAt = try values.decode(Int64?.self, forKey: .endedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encode(state, forKey: .state)
+        try values.encode(continuedBy, forKey: .continuedBy)
+        try values.encode(taskId, forKey: .taskId)
+        try values.encode(waveId, forKey: .waveId)
+        try values.encode(updatedAt, forKey: .updatedAt)
+        try values.encode(repo, forKey: .repo)
+        try values.encode(endedAt, forKey: .endedAt)
+    }
 }
 
 /// `current` says nothing about a live process; `stopped` exited before the last step.
 public enum GraphProcessSummaryState: String, Codable, Sendable, Equatable {
-    case current, completed, stopped
+    case current, completed, breakpoint, stopped
 }
 
 extension TaskSession {

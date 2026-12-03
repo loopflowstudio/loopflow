@@ -733,8 +733,14 @@ fn print_task_snapshot(
             }
         };
         for graph in &snapshot.work.graph_processes {
+            let continued = graph
+                .summary
+                .continued_by
+                .as_ref()
+                .map(|next| format!(" · continued by {next}"))
+                .unwrap_or_default();
             println!(
-                "  Graph: {}  {}  {:?}{}",
+                "  Graph: {}  {}  {:?}{continued}{}",
                 graph.summary.id,
                 graph.summary.name,
                 graph.summary.state,

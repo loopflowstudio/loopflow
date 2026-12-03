@@ -106,6 +106,9 @@ struct TaskGraphTests {
     func occurrenceStates() throws {
         let snapshots = try JSONDecoder().decode([GraphProcessDetail].self, from: fixture("graph_process_progress.json"))
         let review = snapshots[1]
+        #expect(review.entry.state == .breakpoint)
+        #expect(review.entry.continuedBy == "00000000-0000-4000-8000-000000000002")
+        #expect(review.presentation.reason == "Stopped at breakpoint demo")
         let states = graphNodeStates(review.compiled, latest: review)
         #expect(states[1] == .completed && states[3] == .completed)
         #expect(states[4] == .stopped)

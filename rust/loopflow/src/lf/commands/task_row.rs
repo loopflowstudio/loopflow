@@ -161,6 +161,8 @@ pub struct TaskGraphRow {
     pub id: String,
     pub name: String,
     pub state: GraphProcessSummaryState,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub continued_by: Option<loopflow_model::id::LfProcessId>,
     /// The current or last step's position, "implement · pass 2"; `null` before a first step.
     pub step: Option<String>,
     /// When its latest step started, or its Graph process exited.
@@ -177,6 +179,7 @@ impl TaskGraphRow {
             id: summary.id,
             name: summary.name,
             state: summary.state,
+            continued_by: summary.continued_by,
         }
     }
 }

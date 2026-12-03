@@ -107,6 +107,7 @@ struct GraphCheckpoint {
     graph: CapturedGraph,
     cursor: ExecutionCursor,
     message: Option<String>,
+    position: Option<loopflow_storage::graph_process::GraphBreakpointPosition>,
 }
 
 #[derive(Debug)]
@@ -150,6 +151,7 @@ impl GraphContinuation {
             graph,
             cursor,
             message,
+            ..
         } = self.checkpoint;
         loopflow_execution::engine::graph::carry(&graph.name)?;
         print_pipeline_header(&graph.name, &graph.steps);
@@ -164,18 +166,6 @@ impl GraphContinuation {
             GraphStart::Continuation(&self.previous),
         )
     }
-}
-
-/// The line `lf graph show` adds for a run that stopped at a breakpoint.
-pub fn parked_line(run: &str) -> Result<Option<String>> {
-    let Ok(run) = run.parse::<LfProcessId>() else {
-        return Ok(None);
-    };
-    let parked = block_on(open_graph_store())?.sqlite.parked_graph(&run)?;
-    Ok(parked.map(|parked| match parked.continued_by {
-        Some(next) => format!("Stopped at a breakpoint; continued by {next}."),
-        None => format!("Stopped at a breakpoint.\nContinue with `lf graph continue {run}`."),
-    }))
 }
 
 /// What `lf graph customize` wrote.
@@ -670,10 +660,11 @@ fn execute(
     binding: Option<&WorkBinding>,
     source: GraphStart<'_>,
 ) -> Result<()> {
-    let (task_run, continued_from) = match source {
+    use loopflow_storage::graph_process::GraphContinuation;
+    let (task_run, continuation) = match source {
         GraphStart::Fresh => (None, None),
-        GraphStart::Task(carrier) => (Some(carrier), None),
-        GraphStart::Continuation(previous) => (None, Some(previous)),
+        GraphStart::Task(carrier) => (Some(carrier), Some(GraphContinuation::TaskCarrier(carrier))),
+        GraphStart::Continuation(previous) => (None, Some(GraphContinuation::Standalone(previous))),
     };
     report_outcome(block_on(async {
         let store = open_graph_store().await?;
@@ -717,7 +708,7 @@ fn execute(
                 journal::current_repo().as_deref(),
                 Some(&running.cwd.display().to_string()),
                 loopflow_execution::transport::held_in().as_ref(),
-                continued_from,
+                continuation,
             )
             .context("could not record the Graph; no steps launched")?;
         journal::mark_run_owner(RunOwner::GraphRun);
@@ -1240,11 +1231,22 @@ impl RunningGraph<'_> {
             );
         }
         eprintln!("{text}");
+        let position = self.breakpoint_position(&cursor)?;
         let arrival = loopflow_execution::store::task_work::BreakpointArrival {
             id: carrier.clone(),
             cursor,
+            graph_process: Some(self.process.clone()),
+            position: Some(position),
         };
         Ok((serde_json::to_string(&arrival)?, text))
+    }
+
+    fn breakpoint_position(
+        &self,
+        cursor: &ExecutionCursor,
+    ) -> Result<loopflow_storage::graph_process::GraphBreakpointPosition> {
+        let (key, iterations) = loopflow_execution::graph::compiled::location(self.steps, cursor)?;
+        Ok(loopflow_storage::graph_process::GraphBreakpointPosition { key, iterations })
     }
 
     fn breakpoint_review(&self, name: &str, cursor: &ExecutionCursor) -> Result<String> {
@@ -1539,6 +1541,7 @@ impl SkillExecutor for &RunningGraph<'_> {
             },
             cursor: cursor.clone(),
             message: self.message.map(str::to_owned),
+            position: Some(self.breakpoint_position(cursor)?),
         };
         let review = self.breakpoint_review(&stop.name, cursor)?;
         self.store

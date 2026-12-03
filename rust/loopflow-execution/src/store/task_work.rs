@@ -307,6 +307,8 @@ impl TaskGraphRow {
 pub struct BreakpointArrival {
     pub id: LfProcessId,
     pub cursor: ExecutionCursor,
+    pub graph_process: Option<LfProcessId>,
+    pub position: Option<loopflow_storage::graph_process::GraphBreakpointPosition>,
 }
 
 impl BreakpointArrival {

@@ -311,7 +311,14 @@ checkout. The continuation uses the Graph captured when the run started.
 lf graph continue <run-id>
 lf graph continue <run-id> --decision iterate --reason "Compare keyboard use"
 lf -b graph continue <run-id>    # follow the defaults at later breakpoints
+lf graph list --runs --state breakpoint   # find runs still waiting
+lf graph show <run-id>                    # inspect a saved run
 ```
+
+Task and standalone runs that stop for review appear as **Breakpoint** in run
+history. After you continue, the earlier run keeps that state and shows the
+successor's ID when a new run starts. In JSON, `continued_by` holds that ID or
+`null`. A run that reaches the end reads **Completed**.
 
 Each parked run can be continued once. `--reason` passes your direction to
 the next step. At a loop breakpoint, `--decision advance` moves past the

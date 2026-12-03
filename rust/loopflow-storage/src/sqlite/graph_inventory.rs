@@ -10,7 +10,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::execution::{GraphProcessFilter, GraphProcessInventoryEntry, GraphProcessPage};
 use crate::graph::CompiledGraph;
 use crate::graph_process::{
-    Execution, ExecutionResult, ExecutionStart, GraphExecution, GraphStep, ParkedGraphRun, RunOwner,
+    Execution, ExecutionResult, ExecutionStart, GraphContinuation, GraphExecution, GraphStep,
+    ParkedGraphRun, RunOwner,
 };
 use crate::session::{GraphProcessSummary, GraphProcessSummaryState};
 use crate::{StoreError, StoreResult};
@@ -18,6 +19,11 @@ use loopflow_model::durable::TaskId;
 use loopflow_model::id::{LfProcessId, WaveId};
 
 use super::SqliteStore;
+
+const WAITING_AT_BREAKPOINT: &str = "g.parked IS NOT NULL AND g.continued_by IS NULL
+    AND (json_type(g.parked,'$.graph') IS NOT NULL OR EXISTS(
+        SELECT 1 FROM task_graphs tg WHERE tg.task_id=g.task_id
+          AND json_extract(tg.breakpoint,'$.graph_process')=g.lf_process_id))";
 
 fn invalid(error: impl std::fmt::Display) -> StoreError {
     StoreError::InvalidData(error.to_string())
@@ -61,7 +67,10 @@ pub(super) fn graphs_in(
 ) -> StoreResult<Vec<GraphExecution>> {
     let graph_processes = conn
         .prepare(&format!(
-            "SELECT {},g.repo,g.cwd,g.graph,g.compiled,g.caller_session_id,g.task_id FROM graph_processes g
+            "SELECT {},g.repo,g.cwd,g.graph,g.compiled,g.caller_session_id,g.task_id,
+                    g.parked IS NOT NULL AS parked,g.continued_by,
+                    json_extract(g.parked,'$.position') AS position
+             FROM graph_processes g
              WHERE ({scope}) ORDER BY g.rowid",
             run_columns("g")
         ))?
@@ -74,6 +83,9 @@ pub(super) fn graphs_in(
                 row.get::<_, String>("compiled")?,
                 row.get::<_, Option<loopflow_model::id::LfSessionId>>("caller_session_id")?,
                 row.get::<_, Option<String>>("task_id")?,
+                row.get::<_, bool>("parked")?,
+                row.get::<_, Option<LfProcessId>>("continued_by")?,
+                row.get::<_, Option<String>>("position")?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -104,21 +116,40 @@ pub(super) fn graphs_in(
     }
     graph_processes
         .into_iter()
-        .map(|(run, repo, cwd, name, compiled, caller_session, task)| {
-            Ok(GraphExecution {
-                task_id: task
-                    .map(|id| TaskId::parse(&id))
-                    .transpose()
-                    .map_err(invalid)?,
-                compiled: serde_json::from_str::<CompiledGraph>(&compiled)?,
-                steps: steps.remove(run.id.as_str()).unwrap_or_default(),
+        .map(
+            |(
                 run,
                 repo,
-                caller_session,
                 cwd,
                 name,
-            })
-        })
+                compiled,
+                caller_session,
+                task,
+                parked,
+                continued_by,
+                position,
+            )| {
+                Ok(GraphExecution {
+                    task_id: task
+                        .map(|id| TaskId::parse(&id))
+                        .transpose()
+                        .map_err(invalid)?,
+                    compiled: serde_json::from_str::<CompiledGraph>(&compiled)?,
+                    steps: steps.remove(run.id.as_str()).unwrap_or_default(),
+                    run,
+                    repo,
+                    caller_session,
+                    cwd,
+                    name,
+                    parked,
+                    continued_by,
+                    breakpoint_position: position
+                        .as_deref()
+                        .map(serde_json::from_str)
+                        .transpose()?,
+                })
+            },
+        )
         .collect()
 }
 
@@ -153,7 +184,8 @@ pub fn entry_of(graph: &GraphExecution, wave_id: Option<WaveId>) -> GraphProcess
         summary: GraphProcessSummary {
             id: run.id.to_string(),
             name: graph.name.clone(),
-            state: GraphProcessSummaryState::of_run(run.result()),
+            state: GraphProcessSummaryState::of_run(run.result(), graph.parked),
+            continued_by: graph.continued_by.clone(),
             task_id: graph.task_id.clone(),
             wave_id,
             updated_at: run
@@ -398,17 +430,26 @@ impl SqliteStore {
         limit: NonZeroU32,
         observe: impl Fn(&Execution) -> crate::graph_process::ExecutionResult,
     ) -> StoreResult<GraphProcessPage> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let graphs = match &filter.task_id {
-            Some(task) => super::task_work::graphs_of_task(&conn, task)?,
-            None => graphs_in(&conn, "1", &[])?,
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = conn.savepoint()?;
+        let graphs = match (filter.state, &filter.task_id) {
+            (Some(GraphProcessSummaryState::Breakpoint), Some(task)) => graphs_in(
+                &conn,
+                &format!("{WAITING_AT_BREAKPOINT} AND g.task_id=?1"),
+                &[&task.as_str()],
+            )?,
+            (Some(GraphProcessSummaryState::Breakpoint), None) => {
+                graphs_in(&conn, WAITING_AT_BREAKPOINT, &[])?
+            }
+            (_, Some(task)) => super::task_work::graphs_of_task(&conn, task)?,
+            (_, None) => graphs_in(&conn, "1", &[])?,
         };
         let search = filter.search.as_deref().map(str::to_lowercase);
         let mut entries = Vec::new();
         for graph in &graphs {
             let mut entry = entry_in(&conn, graph)?;
             if entry.summary.state == GraphProcessSummaryState::Current {
-                entry.summary.state = GraphProcessSummaryState::of_run(observe(&graph.run));
+                entry.summary.state = GraphProcessSummaryState::of_run(observe(&graph.run), false);
             }
             let summary = &entry.summary;
             if filter
@@ -483,7 +524,7 @@ impl SqliteStore {
         Ok(conn
             .query_row(
                 "SELECT cwd,parked,continued_by FROM graph_processes
-                 WHERE lf_process_id=?1 AND parked IS NOT NULL",
+                 WHERE lf_process_id=?1 AND json_type(parked,'$.graph') IS NOT NULL",
                 [id],
                 |row| {
                     Ok(ParkedGraphRun {
@@ -510,7 +551,7 @@ impl SqliteStore {
         repo: Option<&str>,
         cwd: Option<&str>,
         held_terminal: Option<&loopflow_model::id::TerminalId>,
-        continued_from: Option<&LfProcessId>,
+        continuation: Option<GraphContinuation<'_>>,
     ) -> StoreResult<()> {
         let compiled_json = serde_json::to_string(compiled)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -520,17 +561,36 @@ impl SqliteStore {
             cwd.map(std::path::Path::new),
             start.caller_session.as_ref(),
         )?;
-        let tx = conn.transaction()?;
-        if let Some(previous) = continued_from {
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let previous = match continuation {
+            Some(GraphContinuation::Standalone(previous)) => Some(previous.clone()),
+            Some(GraphContinuation::TaskCarrier(carrier)) => tx
+                .query_row(
+                    "SELECT continuing_from FROM task_graphs
+                     WHERE task_id=?1 AND lf_process_id=?2",
+                    params![task.as_ref().map(TaskId::as_str), carrier],
+                    |row| row.get::<_, Option<LfProcessId>>(0),
+                )
+                .optional()?
+                .flatten(),
+            None => None,
+        };
+        if let Some(previous) = previous {
             let claimed = tx.execute(
                 "UPDATE graph_processes SET continued_by=?2
                  WHERE lf_process_id=?1 AND parked IS NOT NULL AND continued_by IS NULL",
                 params![previous, graph_process],
             )?;
-            if claimed == 0 {
+            if claimed == 0 && matches!(continuation, Some(GraphContinuation::Standalone(_))) {
                 return Err(StoreError::Stale(format!(
                     "Graph run {previous} has already been continued"
                 )));
+            }
+            if let Some(GraphContinuation::TaskCarrier(carrier)) = continuation {
+                tx.execute(
+                    "UPDATE task_graphs SET continuing_from=NULL WHERE task_id=?1 AND lf_process_id=?2",
+                    params![task.as_ref().map(TaskId::as_str), carrier],
+                )?;
             }
         }
         tx.execute(

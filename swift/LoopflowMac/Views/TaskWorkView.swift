@@ -808,6 +808,7 @@ struct GraphProcessView: View {
     private var tone: WorkTone? {
         switch graph.state {
         case .current: .running
+        case .breakpoint: .available
         case .stopped: .stopped
         case .completed: nil
         }
@@ -817,6 +818,9 @@ struct GraphProcessView: View {
     private var detail: some View {
         Text(graph.id).font(Typography.mono).foregroundStyle(palette.textTertiary)
             .accessibilityIdentifier("graph-process-id-\(graph.id)")
+        if let next = graph.continuedBy {
+            Text("Continued by \(next)").foregroundStyle(palette.textSecondary)
+        }
         if let run {
             Text([run.presentation.reason, graphIterationLabel(run.iterations)]
                 .compactMap { $0 }.joined(separator: " · "))

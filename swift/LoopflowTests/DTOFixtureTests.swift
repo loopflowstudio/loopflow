@@ -528,16 +528,18 @@ struct DTOFixtureTests {
         }
     }
 
-    @Test("A Graph whose process exited early reads as stopped and requires its name")
+    @Test("A Graph that exited early reads as stopped and requires its continuation key")
     func graphInventoryFixture() throws {
         struct Page: Decodable { let entries: [GraphProcessInventoryEntry] }
         let data = try loadFixtureData("graph_page.json")
         let graph = try #require(try JSONDecoder().decode(Page.self, from: data).entries.first)
         #expect(graph.state == .stopped)
         #expect(graph.endedAt == 18)
+        #expect(graph.continuedBy == nil)
+        #expect(try JSONDecoder().decode(GraphProcessInventoryEntry.self, from: JSONEncoder().encode(graph)) == graph)
         var wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var entry = try #require((wire["entries"] as? [[String: Any]])?.first)
-        entry.removeValue(forKey: "name")
+        entry.removeValue(forKey: "continued_by")
         wire["entries"] = [entry]
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(Page.self, from: JSONSerialization.data(withJSONObject: wire))

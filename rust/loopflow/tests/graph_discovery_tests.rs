@@ -21,7 +21,7 @@ fn graph_inventory_wire_keeps_unknowns_and_requires_metadata() {
     missing["entries"][0]
         .as_object_mut()
         .unwrap()
-        .remove("updated_at");
+        .remove("continued_by");
     assert!(serde_json::from_value::<GraphProcessPage>(missing).is_err());
 }
 

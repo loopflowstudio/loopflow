@@ -3,6 +3,7 @@
     "id": "numeric-nested-capture",
     "name": "nested",
     "state": "current",
+    "continued_by": null,
     "task_id": null,
     "wave_id": null,
     "updated_at": 1,

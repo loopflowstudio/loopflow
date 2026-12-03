@@ -104,6 +104,8 @@ impl Table {
         crate::store::task_work::take_up_task_graph(sqlite, &self.task.id, &graph).unwrap();
         if step == "after-review" {
             let arrival = crate::store::task_work::BreakpointArrival {
+                graph_process: None,
+                position: None,
                 id: loopflow_model::id::LfProcessId::new(),
                 cursor: graph.find(step).unwrap().cursor(),
             };

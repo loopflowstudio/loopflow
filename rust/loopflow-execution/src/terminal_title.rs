@@ -1231,6 +1231,8 @@ mod tests {
                 .unwrap();
             let step = "after-explore";
             let arrival = crate::store::task_work::BreakpointArrival {
+                graph_process: None,
+                position: None,
                 id: loopflow_model::id::LfProcessId::new(),
                 cursor: graph.find(step).unwrap().cursor(),
             };

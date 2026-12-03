@@ -1,5 +1,28 @@
 import Foundation
 
+/// Provider-issued opaque conversation identity; encoded as the provider's string.
+public struct AgentSessionId: RawRepresentable, Codable, Sendable, Hashable {
+    public let rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+}
+
+/// One provider OS process Loopflow launched; never an LfProcess identity.
+public struct AgentProcessId: RawRepresentable, Codable, Sendable, Hashable {
+    public let rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    public init(from decoder: Decoder) throws {
+        rawValue = StructuredIdentity.uuid(try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        try value.encode(rawValue)
+    }
+}
+
 public enum SessionState: String, Codable, Sendable, Hashable {
     /// Metadata has no trustworthy live/closed observation.
     case unknown
@@ -424,33 +447,6 @@ public struct TaskSessionGroups: Sendable, Equatable {
         let primaryFirst = open.filter(\.taskPrimary) + open.filter { !$0.taskPrimary }
         available = primaryFirst.filter { $0.availability == .available }
         working = primaryFirst.filter { $0.availability != .available }
-    }
-}
-
-/// What `lf session move --json` reports: Sessions moved now, Sessions that
-/// move after their turn, and Sessions skipped with why.
-public struct SessionMoveReport: Codable, Sendable, Hashable {
-    public struct Moved: Codable, Sendable, Hashable {
-        public let id: String
-        public let title: String
-        public let how: String
-    }
-
-    public struct Skipped: Codable, Sendable, Hashable {
-        public let id: String
-        public let title: String
-        public let reason: String
-    }
-
-    public let moved: [Moved]
-    public let pending: [Moved]
-    public let skipped: [Skipped]
-
-    /// One line per outcome, as the Desktop shows after a move.
-    public var summary: String {
-        let lines = moved.map { "\($0.title): \($0.how)" } + pending.map { "\($0.title): \($0.how)" }
-            + skipped.map { "\($0.title): skipped, \($0.reason)" }
-        return lines.isEmpty ? "No blocked Sessions." : lines.joined(separator: "\n")
     }
 }
 

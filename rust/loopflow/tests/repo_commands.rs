@@ -32,45 +32,6 @@ fn success(output: Output) -> Vec<u8> {
 }
 
 #[test]
-fn tokens_measures_tracked_source_through_the_repo_owner() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    repo.create_file("source.txt", "alpha beta\ngamma delta\n");
-    repo.stage_all();
-    repo.commit("Add measured source");
-    repo.create_file("untracked.txt", "This is not source evidence.\n");
-
-    let tree: Value = serde_json::from_slice(&success(run(
-        repo.path(),
-        home.path(),
-        &["ops", "tokens", "--json"],
-    )))
-    .unwrap();
-    let source = tree["children"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|node| node["path"] == "source.txt")
-        .unwrap();
-    assert_eq!(source["lines"], 2);
-    assert!(source["tokens"].as_u64().unwrap() > 0);
-    assert!(!tree["children"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|node| node["path"] == "untracked.txt"));
-    let history: Value = serde_json::from_slice(&success(run(
-        repo.path(),
-        home.path(),
-        &["ops", "tokens", "--days", "1", "--json"],
-    )))
-    .unwrap();
-    assert_eq!(history.as_array().unwrap().len(), 1);
-    assert_eq!(history[0]["lines"], tree["lines"]);
-    assert_eq!(history[0]["tokens"], tree["tokens"]);
-}
-
-#[test]
 fn ci_remains_a_read_only_home_report_outside_a_checkout() {
     let dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();

@@ -269,8 +269,11 @@ No routed operation falls back to a local checkout, shell or Session.
 
 `machine/wire.rs` owns the envelope, endpoint and native request types;
 `server/wire.rs` instantiates the envelope with the CLI read/write operations.
-The Machine client and runtime depend on those values without importing dispatch; `swift/Loopflow/Services/ServerProtocol.swift`
-mirrors them. Executable fixtures live in `rust/loopflow-execution/tests/fixtures/dto/server/`.
+The Machine client and runtime depend on those values without importing dispatch.
+`swift/Loopflow/Services/ServerProtocol.swift` and `RegistryQuery.swift` mirror
+the envelope and the operations Desktop or iOS constructs in Swift. Desktop also
+forwards review-page operations as JSON. Executable fixtures live in
+`rust/loopflow-execution/tests/fixtures/dto/server/`.
 `nc -U machine.sock` is a debugging tool: type `{"type":"status"}`.
 
 `lf server describe --json` prints the protocol as one JSON Schema, generated
@@ -489,7 +492,7 @@ Every operation names its `kind` as a dotted resource and verb, beside its
 fields. `lf/commands/read.rs` (`Read`) and `lf/commands/write.rs` (`Write`) own
 the shared kinds; `wire::ServerOperation` owns the server's own.
 
-Rust variants use the kind's PascalCase spelling (`SessionList`); Swift cases
+Rust variants use the kind's PascalCase spelling (`SessionList`) and Swift cases
 use lowerCamelCase (`sessionList`). Dots and underscores separate words. Each
 case names one operation, including distinct claim/unassign and pin/unpin writes.
 
@@ -540,7 +543,7 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `plan.board` | `lf plan board` | read |
 | `repo.tracker` | `lf repo tracker` | read |
 | `repo.tracker.answer` | `lf repo tracker answer <id>` | write |
-| `repo.people`, `.tokens`, `.path` | `lf repo people`, `lf repo tokens`, `lf repo path` | read |
+| `repo.people`, `.path` | `lf repo people`, `lf repo path` | read |
 | `repo.release` | `lf repo release run [<version>] [-t <target>]`; the other `release` verbs are its steps, CLI only | write, detached; `engine::repo::release` |
 | `repo.ci` | `lf repo ci [--since <since>] [--wave <wave>] [--repo <repo>]` | read; `engine::repo::ci` |
 | `graph.list`, `graph.customize` | `lf graph list`, `lf graph customize` | read, write |
@@ -1275,8 +1278,9 @@ by `head_sha` and `observed_at`, with aggregate state and named failing checks;
 null means checks have not been observed. `current_session` is the Task's
 recorded primary conversation, not whichever run started most recently.
 
-Each read has its own Rust DTO mirrored in Swift. Typed clients send
-`select: null` and decode the read's complete DTO, with no field defaults.
+Each read has its own Rust DTO, mirrored in Swift when Desktop or iOS requests
+it (such as `task.detail`). Typed clients send `select: null` and decode the
+read's complete DTO, with no field defaults.
 Use the host's `lf server describe --json` for operation arguments and the
 `x-result` schema. Missing optional data, such as a Task with no PR or current
 Session, is represented by the DTO's optional fields; do not manufacture a PR,

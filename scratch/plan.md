@@ -2,7 +2,7 @@
 
 ## Outcome
 
-Desktop, iOS, and `LoopflowMobile` keep the exact same runtime behavior while `swift/Loopflow` drops every server operation no app sends: 26 `ServedRead`/`ServedWrite` cases (8 reads, 18 writes), 4 `ServerOperation` cases, and their dead encoders, helpers, DTOs and Swift protocol test cases. `ServerProtocolTests` holds Swift to the Rust wire contract for every operation Swift actually encodes without requiring Swift to mirror server operations Desktop and iOS never call.
+Desktop, iOS, and `LoopflowMobile` keep the exact same runtime behavior while `swift/Loopflow` drops every server operation no app sends: 27 `ServedRead`/`ServedWrite` cases (8 reads, 19 writes), 4 `ServerOperation` cases, their dead encoders and helpers, and every answer type no app reads (19) and Swift protocol test cases. `ServerProtocolTests` holds Swift to the Rust wire contract for every operation Swift actually encodes without requiring Swift to mirror server operations Desktop and iOS never call.
 
 ## Source of truth
 
@@ -77,9 +77,15 @@ Checking all 47 `ServedRead` and 60 `ServedWrite` cases across `swift/Loopflow`,
 
 ## Passes
 
-**Single pass complete (`e2060504d8`).** The Swift cleanup built and passed 95 tests across the three focused headless suites. The iOS simulator suite is left to CI.
+**Pass 1 done (`e2060504d8`).** Removed 26 served + 4 `ServerOperation` cases, their helpers and seven answer types. Built and passed 95 tests across the three focused headless suites; iOS simulator suite left to CI.  the 49 merged slugs from `origin/main` in `target/loo-1227-migration-order.txt` as `LOOPFLOW_MIGRATION_ORDER` (the packaged order covered 29).
 
-This shallow checkout needed the 49 merged slugs from `origin/main` in `target/loo-1227-migration-order.txt`. The packaged order covered the first 29. The successful run used that file as `LOOPFLOW_MIGRATION_ORDER` after resolving SwiftPM dependencies.
+**Pass 2 (next): finish applying the rule to the two things the "follow each deleted case" walk could not reach.** From the concept review at `de710ce8a2` (`scratch/concept-review.html`):
+
+- **`ServedWrite.taskSteer`** has no app caller, at base or here (missed by brief, plan and first review because `ServerEvent.taskSteer` shares the name). Remove its declaration and `argv`/`tagged` arms (`swift/Loopflow/Services/RegistryQuery.swift:303,380,498`) and the `task_steer` row in `ServerProtocolTests.swift:309`; `everyFixtureSwiftSendsIsEncodedHere` then skips `task_steer.json` by rule. Desktop steers through the conversation or `TaskHTMLBridge` JSON, which needs no case. Keep `ServerEvent.taskSteer`.
+- **Twelve answer types no app reads** *(choice made for review: concept review Q1 took 1a, remove here; alternatives were a separate Task — a second PR with the same reviewer question and the README wrong in between — or softening the README sentence to keep ~330 lines)*: `ContextExplanation`, `ContextFact`, `TaskRunExplanation`, `TaskRunAction`, `SessionResumeExplanation`, `SessionResumeAction`, `SessionResumeIntent`, `TaskPlanningExplanation`, `TaskPlanningAction`, `TaskCheckoutExplanation`, `TaskCheckoutAction` (all in `swift/Loopflow/Models/ContextExplanation.swift`) and `SessionEvent` (`swift/Loopflow/Models/SessionEvent.swift`). Grep at realign: each referenced only in its own file and `LoopflowTests`. Keep `WorkLink` (used in six app files) — move it to `swift/Loopflow/Models/WorkLink.swift` and delete `ContextExplanation.swift`. Delete `SessionEvent.swift` and the six matching `DTOFixtureTests` cases; Rust keeps those fixtures tested. Keep `JSONValue`, `AgentSessionId`, `AgentProcessId` wherever they live.
+- Rerun the acceptance check; update counts (27 served + 4 operations, 19 answer types) here and in `scratch/questions.md`.
+
+What it teaches: whether the README sentence ("mirrored in Swift when Desktop or iOS requests it") is then true for answers as well as operations.
 
 ## Acceptance check & demo
 
@@ -97,23 +103,23 @@ Expected result:
 
 ## Done when
 
-- None of the 26 unused `ServedRead` (8) / `ServedWrite` (18) cases, dead `prArgv`/`flags`/`runTask` helpers, or dead `PlanBoard` DTO types exist in `swift/`.
-- `ServedWrite.waveCreate` and `ServedWrite.skillRun` still compile and back Desktop wave creation and tour generation.
+- None of the 27 unused served cases (8 `ServedRead`, 19 `ServedWrite` incl. `taskSteer`), the 4 `ServerOperation` cases, dead `prArgv`/`flags`/`runTask` helpers, or the 19 unread answer types exist in `swift/`.
+- `ServedWrite.waveCreate` and `ServedWrite.skillRun` still compile and back Desktop wave creation and tour generation; `WorkLink` still backs its six app files.
 - `scripts/test_desktop.sh --filter "ServerProtocolTests|DTOFixtureTests|RegistryQueryTests"` passes headless.
 - The `ServedRead`, `ServedWrite` and `ServerOperation` doc comments and `rust/loopflow/src/server/README.md` state the rule; `AGENTS.md` and `swift/README.md` are unchanged.
 - `git diff rust/ ':!rust/loopflow/src/server/README.md' tests/` is empty.
 
 ## Review targets
 
-The next concept review passes when:
+Targets 1, 3, 4 and 5 held at the `de710ce8a2` review. The next concept review passes when:
 
-1. `grep -rn` for each of the 30 removed cases (26 served + `sessionStart`, `sessionSteers`, `serverDiagnostics`, `sessionBoundary`), `runTask`, `prArgv`, `PlanBoard`, `BoardPr` and `SessionCard` in `swift/` finds nothing outside fixture JSON names.
-2. Every remaining case of the three enums has a non-test caller in `swift/Loopflow`, `LoopflowMac`, `LoopflowiOS` or `LoopflowMobile`.
-3. The fixture test's name and doc comment say it checks fixtures Swift sends; its encoded-kind set comes from the same helper as `everyEncodedOperationIsTheDescribedOperation`; it has no hardcoded fixture-name list.
-4. The rule appears once per enum as a doc comment and in `rust/loopflow/src/server/README.md`, and nowhere in `AGENTS.md` or `swift/README.md`.
-5. The acceptance check above passes headless and `git diff dc202b50b7 -- rust/ ':!rust/loopflow/src/server/README.md' tests/` is empty.
+1. Every remaining case of `ServedRead`, `ServedWrite` and `ServerOperation` has a non-test caller in `swift/Loopflow`, `LoopflowMac`, `LoopflowiOS` or `LoopflowMobile` — including `taskSteer` gone, checked with same-named cases in other enums excluded.
+2. Every public answer type under `swift/Loopflow/Models` is decoded or read by app code, not only by `LoopflowTests`; `WorkLink` lives in its own file.
+3. Still true from pass 1: none of the removed names appear in `swift/` outside fixture JSON names; the fixture test derives encoded kinds from the shared helper with no hardcoded list; `git diff dc202b50b7 -- rust/ ':!rust/loopflow/src/server/README.md' tests/` is empty.
+4. The acceptance check passes headless after pass 2.
 
 ## Deferred findings
 
 - **Served operations are written twice (wire + argv).** No shipped app runs the argv spelling; ~330 `RegistryQuery { args, _ in … }` test stubs and `DiffScrollMeasurement` use it. Separate outcome after this lands: tests stub `serve`/`write` by operation; delete `argv`, the argv-derived cwd/input fallback and the default closures; `screenReadOperationsKeepCliAndWireNames` loses its CLI half. Keep `RegistryRunner` for execution launches and the direct `run(` calls; `DiffScrollMeasurement` names its own command. Needs a Task (concept review question 2, recommended 2a).
 - **Fixture test only checks the name string appears in the test file.** Pre-existing weakness; this change doesn't widen it.
+- **Not a finding for this rule:** `TaskSessionGroups` (`SessionRecord.swift:418`) is view logic built only by `DesktopHeadlessTests`, not a server answer.

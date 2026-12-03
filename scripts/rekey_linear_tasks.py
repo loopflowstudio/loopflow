@@ -1,7 +1,7 @@
-"""Rekey Tasks and reset hub cursors on the stopped laptop and mini stores.
+"""Rekey Linear Tasks and reset hub cursors on a stopped Machine.
 
 Run with uv. Pass the Machine's loopflow.db and a new backup directory:
-    uv run python scratch/rekey_linear_tasks.py ~/.lf/loopflow.db --apply --backup-dir /path/to/backup
+    uv run python scripts/rekey_linear_tasks.py ~/.lf/loopflow.db --apply --backup-dir /path/to/backup
 
 With no --apply, report the number of Task IDs and hub cursors to change.
 Stop the Machine server and its agents before taking the backup or applying.

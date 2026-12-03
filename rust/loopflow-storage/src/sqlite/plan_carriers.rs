@@ -1,5 +1,5 @@
 //! The hub’s sequence, the spoke’s unsent fields and transactional import.
-use crate::planning_sync::TrackerKind;
+use crate::planning_sync::{TrackerKind, TrackerReading};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -54,6 +54,13 @@ pub struct PlanCarrier {
     /// What its last read brought that could not be written here; `None`
     /// when it took everything.
     pub not_taken: Option<NotTaken>,
+}
+
+/// What the selected hub last reported, and why a refresh failed, if it did.
+#[derive(Debug)]
+pub struct HubTrackerReading {
+    pub saved: Option<(TrackerReading, i64)>,
+    pub error: Option<String>,
 }
 
 /// Records refused during an exchange, with the first refusal's reason.
@@ -344,7 +351,8 @@ impl SqliteStore {
             tx.execute(
                 "INSERT INTO plan_carriers(repo,carrier,peer) VALUES(?1,'hub',?2)
                  ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,
-                   bootstrapped=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL",
+                   bootstrapped=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL,
+                   tracker_reading=NULL,tracker_read_at=NULL,tracker_read_error=NULL",
                 params![repo, peer],
             )?;
             super::tracker_actions::retire_replica_actions(&tx, repo)?;
@@ -542,6 +550,59 @@ impl SqliteStore {
                 "UPDATE plan_carriers SET error=NULL,failing_since=NULL,not_taken=?2,not_taken_reason=?3
                  WHERE repo=?1 AND carrier='hub'",
                 params![repo, refused.map(|r| r.count as i64), refused.map(|r| &r.reason)],
+            )?,
+        };
+        Ok(())
+    }
+
+    pub fn hub_tracker_reading(
+        &self,
+        repo: &str,
+        peer: &MachineId,
+    ) -> StoreResult<Option<HubTrackerReading>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let row = conn
+            .prepare_cached(
+                "SELECT tracker_reading,tracker_read_at,tracker_read_error
+                 FROM plan_carriers WHERE repo=?1 AND carrier='hub' AND peer=?2",
+            )?
+            .query_row(params![repo, peer.as_str()], |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?
+                        .zip(row.get::<_, Option<i64>>(1)?),
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .optional()?;
+        drop(conn);
+        row.map(|(saved, error)| {
+            let saved = saved
+                .map(|(json, at)| serde_json::from_str(&json).map(|reading| (reading, at)))
+                .transpose()?;
+            Ok(HubTrackerReading { saved, error })
+        })
+        .transpose()
+    }
+
+    pub fn record_tracker_reading(
+        &self,
+        repo: &str,
+        peer: &MachineId,
+        result: Result<&TrackerReading, &str>,
+    ) -> StoreResult<()> {
+        match result {
+            Ok(reading) => {
+                let reading = serde_json::to_string(reading)?;
+                self.conn.lock().expect("store mutex poisoned").execute(
+                    "UPDATE plan_carriers SET tracker_reading=?3,tracker_read_at=?4,tracker_read_error=NULL
+                 WHERE repo=?1 AND carrier='hub' AND peer=?2",
+                    params![repo, peer.as_str(), reading, now_unix()],
+                )?
+            }
+            Err(error) => self.conn.lock().expect("store mutex poisoned").execute(
+                "UPDATE plan_carriers SET tracker_read_error=?3
+                 WHERE repo=?1 AND carrier='hub' AND peer=?2 AND tracker_read_error IS NOT ?3",
+                params![repo, peer.as_str(), error],
             )?,
         };
         Ok(())
@@ -1120,13 +1181,14 @@ fn comments_arrived(
 
 #[cfg(test)]
 mod tests {
+    use crate::planning_sync::{TrackerKind, TrackerReading};
     use crate::sqlite::planning_write;
     use crate::sqlite::task_ownership::CLOCK_MS;
     use crate::sqlite::SqliteStore;
     use crate::work::edit::WorkEdit;
     use crate::work::task::{NewTask, TaskUpdate};
     use crate::work::wave::Wave;
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::durable::{MachineId, TaskId};
     use loopflow_model::id::WaveId;
     use loopflow_model::plan::{PlanChangesResponse, WorkValue, PLAN_PROTOCOL_VERSION};
 
@@ -1136,6 +1198,41 @@ mod tests {
         let store = crate::test_fixture::open(&dir.path().join(name)).unwrap();
         crate::test_fixture::repository(&store, REPO);
         store
+    }
+
+    #[test]
+    fn a_hub_tracker_reading_survives_a_failed_refresh_until_the_hub_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let laptop = machine(&dir, "laptop");
+        let mini = MachineId::new();
+        laptop.select_carrier(REPO, mini.as_str()).unwrap();
+        let reading = TrackerReading {
+            tracker: Some(TrackerKind::Linear),
+            actions: Vec::new(),
+            needs_sign_in: true,
+        };
+        laptop
+            .record_tracker_reading(REPO, &mini, Ok(&reading))
+            .unwrap();
+        let saved = laptop.hub_tracker_reading(REPO, &mini).unwrap().unwrap();
+        let received = saved.saved.unwrap();
+        assert_eq!(received.0, reading);
+
+        laptop
+            .record_tracker_reading(REPO, &mini, Err("offline"))
+            .unwrap();
+        let stale = laptop.hub_tracker_reading(REPO, &mini).unwrap().unwrap();
+        assert_eq!(stale.saved, Some(received));
+        assert_eq!(stale.error.as_deref(), Some("offline"));
+
+        let other = MachineId::new();
+        laptop.select_carrier(REPO, other.as_str()).unwrap();
+        laptop
+            .record_tracker_reading(REPO, &mini, Ok(&reading))
+            .unwrap();
+        let empty = laptop.hub_tracker_reading(REPO, &other).unwrap().unwrap();
+        assert!(empty.saved.is_none());
+        assert!(empty.error.is_none());
     }
 
     /// The wall clock every later save in this test reads.

@@ -57,6 +57,15 @@ pub struct TrackerSync {
     pub actions: Vec<TrackerActionStatus>,
 }
 
+/// The hub's tracker configuration and queue, read without contacting the tracker.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TrackerReading {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub tracker: Option<TrackerKind>,
+    pub actions: Vec<TrackerActionStatus>,
+    pub needs_sign_in: bool,
+}
+
 /// One tracker action as a person reads it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TrackerActionStatus {

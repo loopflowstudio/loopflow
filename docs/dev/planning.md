@@ -285,9 +285,13 @@ when there is a Machine registry.
 `unsent` counts records and `records` names the first twenty. Linear checks run
 at the boundaries described below. A short save attempts tracker delivery
 after its answer. The Machine server runs the hub exchange.
-With a remote hub, tracker reads and answers use one SSH command addressed by
-repository ID. The spoke supplies the carrier counts. The hub supplies its
-tracker queue and any missing sign-in, using its own settings and credentials.
+After exchanging with a remote hub, the spoke's server reads the hub's tracker
+queue on the same connection and saves it in the carrier row with its read time.
+`lf repo tracker` and Desktop read the queue, its age, and the carrier counts
+locally. The hub reports missing sign-in using its own settings and credentials.
+Tracker answers and exact Task sync use an SSH command addressed by repository
+ID. A tracker edit arriving in a spoke's upload follows hub order. The lost
+action queue is for edits saved on the hub.
 
 `--machine` sends portable pushed-code requirements and a Task selector, then the
 target resolves the Task by the ID shared in the plan. A Task can travel

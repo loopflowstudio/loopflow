@@ -10974,6 +10974,27 @@
         },
         {
           "additionalProperties": false,
+          "description": "The hub's saved tracker queue for a repository. Machine servers read it\nafter exchanging plan records.",
+          "properties": {
+            "kind": {
+              "const": "plan.tracker",
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/TrackerReading"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "Wait for the Machine's plan to change since the previous watch answer.\nNull reads the current sequence. The sequence is only a wake signal.",
           "properties": {
             "kind": {
@@ -17095,6 +17116,36 @@
         "asana"
       ],
       "type": "string"
+    },
+    "TrackerReading": {
+      "description": "The hub's tracker configuration and queue, read without contacting the tracker.",
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/TrackerActionStatus"
+          },
+          "type": "array"
+        },
+        "needs_sign_in": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrackerKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tracker",
+        "actions",
+        "needs_sign_in"
+      ],
+      "type": "object"
     },
     "TrackerState": {
       "description": "The tracker's last known state for a Task and when it was synced.",

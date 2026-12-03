@@ -2,9 +2,24 @@
 
 Development builds that shared a plan through Git refs move to an SSH hub.
 
-1. Let all Machines exchange with the old build before upgrading. Make sure
-   the Machine that will become the hub has the latest plan.
-2. Upgrade the Machines together and run `lf machine hub <machine>` on each
+1. If you used Git refs to share the plan, let all Machines exchange with
+   the old build before upgrading. Make sure the Machine that will become
+   the hub has the latest plan.
+2. For the laptop and mini cutover (LOO-1187), stop both Machine servers and
+   their agents before starting the new build. On each Machine, run this
+   from the new source checkout, using the Machine's own store and a new
+   backup directory:
+
+   ```bash
+   uv run python scripts/rekey_linear_tasks.py ~/.lf/loopflow.db --apply --backup-dir /path/to/backup
+   uv run python scripts/rekey_linear_tasks.py ~/.lf/loopflow.db
+   ```
+
+   The script backs up the store and its Session history, rewrites Linear
+   Task IDs and their references, and resets saved hub cursors for the
+   first exchange. Check that the second command reports zero IDs and zero
+   cursors before restarting either Machine.
+3. Upgrade the Machines together and run `lf machine hub <machine>` on each
    spoke before editing shared records. The hub prepares new checkouts from
    their origins. If the hub already holds the plan under another ID, read that
    ID with `lf config repo` in the hub checkout and run `lf config repo --bind

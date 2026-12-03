@@ -853,6 +853,7 @@ impl Start {
                 Operation::Server(
                     ServerOperation::PlanApply(_)
                         | ServerOperation::PlanChanges(_)
+                        | ServerOperation::PlanTracker { .. }
                         | ServerOperation::PlanWatch { .. }
                         | ServerOperation::PlanReplica { .. }
                         | ServerOperation::RepoCheckout { .. }
@@ -2503,6 +2504,15 @@ async fn served(
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::changes_here(
                     store, &request,
+                )?)?)
+            })
+            .await
+        }
+        Operation::Server(ServerOperation::PlanTracker { repository }) => {
+            with_machine_store(reservation, move |store| {
+                Ok(serde_json::to_value(super::plan_sync::tracker_here(
+                    store,
+                    &repository,
                 )?)?)
             })
             .await

@@ -452,10 +452,14 @@ whose clone is bound to the same repository ID on both Machines. The hub's
 checkout selects Linear or Asana and the hub sends edits and reads tracker
 changes. The hub sends those changes back with the rest of the plan.
 `lf repo tracker` shows the hub's tracker queue alongside this Machine's
-unsent plan edits. If the hub needs a tracker sign-in, its status line names
-the command to run there. `lf repo tracker answer <id> --keep-theirs` answers
-a lost line on the hub. The hub is reached over SSH as you, and a teammate who
-can SSH to the same Machine can name it as their hub too.
+unsent plan edits. The local Machine server saves that queue after exchanging
+plans. The CLI and Desktop show when it was read, even while the hub is
+stopped. If the hub needs a tracker sign-in or its checkout
+disagrees with yours about which tracker to use, the hub line tells you what to
+run there. `lf repo tracker answer <id> --keep-theirs` answers a lost line
+from an edit made on the hub and needs the hub to be reachable. The hub is
+reached over SSH as you, and a teammate who can SSH to the same Machine can
+name it as their hub too.
 `lf machine hub` shows the current hub, and `lf machine list` marks it.
 `lf machine hub --clear` makes this Machine its own hub again and keeps its
 local plan.
@@ -593,10 +597,12 @@ Answer a lost line: lf repo tracker answer <id> --keep-theirs, or --use-mine.
 - **Waiting to confirm:** sent, reply not yet observed. Loopflow reads the
   tracker before sending more edits for that Task (at most once every 10
   minutes; run `lf task sync LOO-398` to check now).
-- **Conflicted (lost):** a coworker edited the same field before yours arrived,
-  so the tracker's value won. Both values stay visible until you run
+- **Conflicted (lost):** for an edit made on the hub, including a Machine that
+  is its own hub, a coworker edited the same field before yours arrived, so the
+  tracker's value won. Both values stay visible until you run
   `lf repo tracker answer 9f2c41d0 --keep-theirs` or `--use-mine` (or click
   **Keep** / **Use mine** in Desktop, or run `lf task sync LOO-377 --keep-theirs`).
+  Edits sent through a remote hub follow its arrival order and never become lost lines.
 - **Rate limited:** when Linear refuses a request with a 429, Loopflow holds
   back only what Linear limited. A limit on one mutation (Linear limits
   linking PRs more tightly than other writes) holds that mutation until
@@ -618,9 +624,8 @@ queue until `lf wave create <wave>` makes it. Linking another Linear Project
 replaces the one Loopflow made while none of the Wave's Tasks is in Linear yet.
 A Task in no Wave goes to Linear right away, as a team issue.
 
-`lf repo tracker` also shows the [hub](#through-a-hub-machine) with any unsent
-plan entries or exchange errors. When you use a remote hub, the tracker lines
-come from its checkout.
+`lf repo tracker` also shows any unsent plan entries or exchange errors for
+the [hub](#through-a-hub-machine).
 
 ## Waves
 

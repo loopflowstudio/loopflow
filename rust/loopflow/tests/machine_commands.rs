@@ -1817,7 +1817,7 @@ def up():
         message = json.loads(line)
         operation = message.get("operation", {{}})
         kind = operation.get("kind")
-        if kind in ("plan.apply", "plan.changes", "plan.watch", "repo.checkout", "rental.rent", "rental.place", "rental.route", "rental.end"):
+        if kind in ("plan.apply", "plan.changes", "plan.tracker", "plan.watch", "repo.checkout", "rental.rent", "rental.place", "rental.route", "rental.end"):
             assert message.get("sender") is None, "Machine operation sent a launch profile"
         if kind in drops:
             flag = os.path.join(flags, drops[kind])
@@ -1858,12 +1858,13 @@ os._exit(child.wait())
 }
 
 #[test]
-fn tracker_status_answers_and_task_sync_use_the_hub() {
+fn tracker_status_reads_locally_while_answers_and_task_sync_use_the_hub() {
     use loopflow_model::durable::TaskId;
     use loopflow_model::plan::WorkValue;
     use loopflow_storage::planning::TrackerItem;
     use loopflow_storage::planning_sync::TrackerKind;
     use loopflow_storage::sqlite::tracker_actions::{ActionPhase, Resolution};
+    use loopflow_test_support::MachineServer;
     use std::time::Duration;
 
     let fixture = preview_machines();
@@ -1871,9 +1872,11 @@ fn tracker_status_answers_and_task_sync_use_the_hub() {
     let root = fixture.root.path();
     let flags = root.join("ssh-flags");
     hub_ssh(&fixture, &flags);
+    let local_config = plan.local_path.join(".lf/config.yaml");
+    fs::create_dir_all(local_config.parent().unwrap()).unwrap();
+    let tracker_config = "tracker: {linear: {team: fixture-team}}\n";
+    fs::write(&local_config, tracker_config).unwrap();
     let remote_config = plan.remote_path.join(".lf/config.yaml");
-    fs::create_dir_all(remote_config.parent().unwrap()).unwrap();
-    fs::write(&remote_config, "tracker: {linear: {team: fixture-team}}\n").unwrap();
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
 
     let laptop = |args: &[&str]| {
@@ -1892,13 +1895,38 @@ fn tracker_status_answers_and_task_sync_use_the_hub() {
     let task = TaskId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
     let temporary = created["task"]["identifier"].as_str().unwrap();
     let first = read();
-    assert_eq!(first["tracker"], "linear", "{first}");
+    assert!(first["tracker"].is_null(), "{first}");
     assert_eq!(first["hub"]["records"], serde_json::json!([temporary]));
     assert!(first["hub"]["line"]
         .as_str()
         .unwrap()
+        .contains("Waiting for the hub's tracker queue"));
+
+    let start_mini = || MachineServer::start(env!("CARGO_BIN_EXE_lf"), &root.join("remote/store"));
+    let mini = start_mini();
+    let _spoke = MachineServer::start_with_path(
+        env!("CARGO_BIN_EXE_lf"),
+        &root.join("local"),
+        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
+    );
+    laptop(&["task", "sync"]);
+    let mismatch = laptop(&["repo", "tracker"]);
+    assert!(
+        mismatch.contains("This checkout uses Linear, and mini reports no tracker."),
+        "{mismatch}"
+    );
+    assert!(mismatch.contains("On mini, run `git pull`"), "{mismatch}");
+
+    fs::create_dir_all(remote_config.parent().unwrap()).unwrap();
+    fs::write(&remote_config, tracker_config).unwrap();
+    laptop(&["task", "sync"]);
+    let connected = read();
+    assert_eq!(connected["tracker"], "linear", "{connected}");
+    assert!(connected["hub"]["line"]
+        .as_str()
+        .unwrap()
         .starts_with("Hub mini needs a sign-in for Linear"));
-    assert!(first["hub"]["error"]
+    assert!(connected["hub"]["error"]
         .as_str()
         .unwrap()
         .contains("On mini, run `doppler run -- lf machine login linear`"));
@@ -1970,6 +1998,7 @@ fn tracker_status_answers_and_task_sync_use_the_hub() {
         WorkValue::TaskDescription(Some("Losing description".into())),
         WorkValue::TaskDescription(Some(String::new())),
     );
+    laptop(&["task", "sync"]);
     let reading = read();
     assert_eq!(reading["actions"][0]["id"], title);
     assert_eq!(reading["actions"][1]["id"], description);
@@ -1981,11 +2010,28 @@ fn tracker_status_answers_and_task_sync_use_the_hub() {
     );
     assert!(plan.local.tracker_action(&title).unwrap().is_none());
 
-    let _mini = loopflow_test_support::MachineServer::start(
-        env!("CARGO_BIN_EXE_lf"),
-        &root.join("remote/store"),
+    laptop(&["task", "sync"]);
+    fs::write(flags.join("down"), "").unwrap();
+    drop(mini);
+    let local_db = rusqlite::Connection::open(root.join("local/loopflow.db")).unwrap();
+    local_db
+        .execute(
+            "UPDATE plan_carriers SET tracker_read_at=unixepoch()-600 WHERE carrier='hub'",
+            [],
+        )
+        .unwrap();
+
+    let start = std::time::Instant::now();
+    let offline = laptop(&["repo", "tracker"]);
+    assert!(start.elapsed() < Duration::from_secs(3), "{offline}");
+    assert!(
+        offline.contains("Tracker queue read 10 min ago."),
+        "{offline}"
     );
-    // The local subscription can read Mini's queue before any plan exchange.
+    assert!(offline.contains("Losing description"), "{offline}");
+    assert_eq!(read()["actions"][0]["id"], description);
+
+    // Desktop's subscription reads the same queue while mini is stopped.
     let mut subscription = fixture
         .command(&["repo", "tracker", "--json", "--subscribe"])
         .current_dir(&plan.local_path)
@@ -2008,11 +2054,8 @@ fn tracker_status_answers_and_task_sync_use_the_hub() {
     let frame: Value = serde_json::from_str(&frame.unwrap().unwrap().unwrap()).unwrap();
     assert_eq!(frame["body"]["actions"][0]["id"], description);
 
-    let _spoke = loopflow_test_support::MachineServer::start_with_path(
-        env!("CARGO_BIN_EXE_lf"),
-        &root.join("local"),
-        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
-    );
+    let _mini = start_mini();
+    fs::remove_file(flags.join("down")).unwrap();
     // A previously printed temporary identifier may already have changed by
     // the time the command starts; address the saved Task in that case.
     let status = laptop(&["task", "sync", task.as_str(), "--keep-theirs"]);

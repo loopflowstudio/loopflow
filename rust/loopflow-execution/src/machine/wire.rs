@@ -355,6 +355,13 @@ pub enum ServerOperation {
     #[serde(rename = "plan.changes")]
     #[schemars(extend("x-result" = generator.subschema_for::<PlanChangesResponse>()))]
     PlanChanges(PlanChangesRequest),
+    /// The hub's saved tracker queue for a repository. Machine servers read it
+    /// after exchanging plan records.
+    #[serde(rename = "plan.tracker")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_storage::planning_sync::TrackerReading>()))]
+    PlanTracker {
+        repository: loopflow_model::durable::RepositoryId,
+    },
     /// Wait for the Machine's plan to change since the previous watch answer.
     /// Null reads the current sequence. The sequence is only a wake signal.
     #[serde(rename = "plan.watch")]

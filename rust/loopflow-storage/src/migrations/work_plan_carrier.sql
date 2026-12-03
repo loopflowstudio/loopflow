@@ -39,9 +39,14 @@ CREATE TABLE plan_carriers_with_bootstrap (
     not_taken_reason TEXT,
     scope TEXT NOT NULL DEFAULT 'full' CHECK(scope IN ('full','loopflow_only')),
     bootstrapped INTEGER NOT NULL DEFAULT 0,
+    tracker_reading TEXT,
+    tracker_read_at INTEGER,
+    tracker_read_error TEXT,
+    CHECK ((tracker_reading IS NULL) = (tracker_read_at IS NULL)),
     PRIMARY KEY(repo,carrier)
 ) WITHOUT ROWID;
 INSERT INTO plan_carriers_with_bootstrap
+    (repo,carrier,peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope,bootstrapped)
 SELECT repo,carrier,peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope,0
 FROM plan_carriers;
 DROP TABLE plan_carriers;
@@ -56,8 +61,11 @@ WHEN NEW.repo IS NOT OLD.repo OR NEW.carrier IS NOT OLD.carrier OR
     NEW.peer IS NOT OLD.peer OR NEW.sent_seq IS NOT OLD.sent_seq OR
     NEW.seen_seq IS NOT OLD.seen_seq OR NEW.error IS NOT OLD.error OR
     NEW.failing_since IS NOT OLD.failing_since OR NEW.not_taken IS NOT OLD.not_taken OR
-    NEW.not_taken_reason IS NOT OLD.not_taken_reason OR
-    NEW.bootstrapped IS NOT OLD.bootstrapped
+    NEW.not_taken_reason IS NOT OLD.not_taken_reason OR NEW.scope IS NOT OLD.scope OR
+    NEW.bootstrapped IS NOT OLD.bootstrapped OR
+    NEW.tracker_reading IS NOT OLD.tracker_reading OR
+    (NEW.tracker_read_at IS NULL) IS NOT (OLD.tracker_read_at IS NULL) OR
+    NEW.tracker_read_error IS NOT OLD.tracker_read_error
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 
 -- Empty field marks an entire record that may need to be created on the hub.

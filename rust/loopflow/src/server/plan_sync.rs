@@ -20,6 +20,7 @@ use loopflow_model::plan::{
     PLAN_PROTOCOL_VERSION,
 };
 use loopflow_storage::changes::{StoreChanges, StoreWaker};
+use loopflow_storage::planning_sync::TrackerReading;
 use loopflow_storage::sqlite::plan_carriers::{NotTaken, PlanCarrier};
 use loopflow_storage::sqlite::SqliteStore;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
@@ -393,6 +394,7 @@ trait PlanCarrierClient {
     fn connect(&mut self) -> Result<()>;
     fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse>;
     fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse>;
+    fn tracker(&mut self, repository: &RepositoryId) -> Result<TrackerReading>;
     fn prepare_checkout(&mut self, repository: &RepositoryId, origin: String) -> Result<()>;
 }
 
@@ -577,6 +579,16 @@ impl PlanCarrierClient for PlanConnection {
         )
     }
 
+    fn tracker(&mut self, repository: &RepositoryId) -> Result<TrackerReading> {
+        Ok(serde_json::from_value(self.request(
+            ServerOperation::PlanTracker {
+                repository: repository.clone(),
+            },
+            ErrorCode::Unavailable,
+            Some(Instant::now() + EXCHANGE_DEADLINE),
+        )?)?)
+    }
+
     fn prepare_checkout(&mut self, repository: &RepositoryId, origin: String) -> Result<()> {
         self.request(
             ServerOperation::RepoCheckout {
@@ -682,6 +694,16 @@ fn exchange(
         Ok(skipped) => {
             let refused = NotTaken::of(&skipped);
             store.record_carrier_exchange(repo, Ok(refused.as_ref()))?;
+            let reading = client.tracker(&repository);
+            let saved = match &reading {
+                Ok(reading) => store.record_tracker_reading(repo, &hub.id, Ok(reading)),
+                Err(error) => {
+                    store.record_tracker_reading(repo, &hub.id, Err(&format!("{error:#}")))
+                }
+            };
+            if let Err(error) = saved {
+                tracing::debug!(%repo, %error, "could not save hub tracker reading");
+            }
             refused.map_or(Ok(()), |not_taken| Err(not_taken.into()))
         }
         Err(error) => {
@@ -825,6 +847,18 @@ pub(super) fn changes_here(
         seq: page.seq,
         more: page.more,
     })
+}
+
+pub(super) fn tracker_here(
+    store: &SqliteStore,
+    repository: &RepositoryId,
+) -> Result<TrackerReading> {
+    let repo = checkout(store, repository)?;
+    anyhow::ensure!(
+        plan_hub::carries_tracker(store, &repo)?,
+        "this Machine does not carry this repository's tracker"
+    );
+    crate::lf::commands::tracker::local_tracker_reading(store, &repo)
 }
 
 fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
@@ -1054,7 +1088,7 @@ fn send_replica_changes(
 mod tests {
     use super::{
         apply_here, changes_here, exchange, exchange_replica, replica_here, require_version,
-        PlanCarrierClient, PlanReplicaAction,
+        tracker_here, PlanCarrierClient, PlanReplicaAction,
     };
     use anyhow::Result;
     use loopflow_model::durable::{MachineId, RepositoryId};
@@ -1062,6 +1096,7 @@ mod tests {
         PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
         PLAN_PROTOCOL_VERSION,
     };
+    use loopflow_storage::planning_sync::TrackerReading;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::work::task::{NewTask, TaskUpdate};
 
@@ -1078,6 +1113,10 @@ mod tests {
 
         fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse> {
             changes_here(self.0, &request)
+        }
+
+        fn tracker(&mut self, repository: &RepositoryId) -> Result<TrackerReading> {
+            tracker_here(self.0, repository)
         }
 
         fn prepare_checkout(&mut self, repository: &RepositoryId, origin: String) -> Result<()> {

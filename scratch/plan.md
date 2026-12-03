@@ -45,23 +45,25 @@ Unchanged surfaces: CLI flags and summary format of `lf self sync-skills` / `lf 
 
 ## Review targets
 
-- `lf advance`, a Graph step `advance`, and the exported `/advance` resolve to the builtin when `~/.codex/skills/advance/SKILL.md` exists; `lf workos` still runs the native skill.
-- `lf list skill` in a home with `~/.claude/skills/synced/<acct>/pdf` and `~/.codex/skills/.system/openai-docs` lists neither.
-- `lf self sync-skills --yes` writes only Loopflow skills and Graphs, prunes the five stale copies in the acceptance home below, and a repeat run prints `0 written, 0 pruned` with the same skip count. The builtin skill `research` already reserves the builtin Graph's export name.
-- The catalog has one collector (no `loopflow_sources`), and `render_skill` has no native-dialect branch.
-- `docs/config.md` states the order the code follows.
+Pass 1 met every earlier target (concept review of `1ad3ed9c04`: 100 → 66 listed skills on a copy of this Machine's homes, `31 written, 74 pruned, 4 skipped`, repeat `0 written, 0 pruned, 4 skipped`, `advance (builtin)`). Pass 2 makes these true:
+
+- **"Skipped" means a file that isn't Loopflow's sat at an export path.** A Graph that shares its menu name with a Loopflow skill (builtin `research`, `deep-clean`) yields silently: not pushed to `report.skipped`. A clean home sync prints `0 skipped`, matching `docs/config.md:408`; a third-party file at the exact export path is still kept and counted (`writable_target`).
+- **Graph menu names follow the skill rule (review question 1 → 1a, made for review).** `reserved` in `sync_skills` (`rust/loopflow-execution/src/skills/mod.rs:146`) becomes the catalog's Loopflow names only; the redundant `|| skills.contains_key` goes. With a third-party `plan` only in `~/.claude/skills`, `/plan` stays theirs in Claude Code (the file blocks that path) and is Loopflow's Graph in `~/.agents/skills`. `portable_graph_export_yields_to_third_party_skills_in_any_scope` flips to assert that (rename to match). Alternative 1b (as built: any skill anywhere removes the Graph from every menu) passed over because skills already follow "Loopflow's names win" and 1b leaves Codex with no `/plan` at all.
+- Focused checks: `cargo test -p loopflow-execution --lib skills::` and `global_skill_sync_exports_loopflow_and_prunes_native_copies`; the acceptance home below repeats with `0 skipped`.
 
 ## Deferred findings
 
-- `lf list skill` does not name a native file that lost to a Loopflow skill of the same name; the catalog keeps only the winner. Would take keeping shadowed sources in `SkillCatalog` and a listing line. Matters for the kept counterexample (repo `.claude/skills/qa`).
+- `lf list skill` does not name a native file that lost to a Loopflow skill of the same name; the catalog keeps only the winner (before this branch it printed `replaces builtin`). Would take keeping shadowed sources in `SkillCatalog` and a listing line. Matters for the kept counterexample (repo `.claude/skills/qa`). Review recommends a follow-up Task (question 4a); not filed.
 - Rename `lf self sync-skills` to `lf self export-skills` (and `lf install --export-skills`, summary "exported skills (…)"): names the one-way action, stops sharing a word with Claude Desktop's `synced/`. Separate Task; touches Clap, `install/published.rs`, `rental.rs`, docs.
 - `lf skill .system/imagegen` stops resolving. Codex loads those itself; nobody is known to run them through `lf`.
 - `SkillDialect::Codex` also covers `.agents/skills`; after this the useful split is Loopflow vs not, and Claude/Codex matters only to `invocation.rs` porting. Leave it.
+- The `synced/SKILL.md` exception in `collect` has half a test; harmless, could be dropped.
+- Unchecked: which of a Graph and a native skill of the same name a bare `lf <name>` runs.
 - Record the real prune count from this Machine's next `lf install` beside the throwaway-home "5 pruned".
 
 ## Pass
 
-The end-to-end pass is built. The skills and harness checks passed (45 tests), as did the CLI acceptance, discovery and documented-command checks (18 tests). The CLI fixture used a disposable home, pruned five stale copies, kept the originals, and made no writes or prunes on repeat.
+Pass 1 (export only Loopflow's, Loopflow names win) is built in `1ad3ed9c04`, docs in `20e9c45a88`. The skills and harness checks passed (45 tests), as did the CLI acceptance, discovery and documented-command checks (18 tests). The CLI fixture used a disposable home, pruned five stale copies, kept the originals, and made no writes or prunes on repeat.
 
 ## Demo and acceptance check
 
@@ -105,7 +107,7 @@ env -u LF_HOME -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$tmp" cargo run -p loopf
 ```
 
 Expected result:
-- `synced skills (... written, 5 pruned, ... skipped)`. Repeat prints `0 written, 0 pruned` with the same skip count.
+- `synced skills (... written, 5 pruned, 0 skipped)`. Repeat prints `0 written, 0 pruned, 0 skipped`.
 - `$tmp/.claude/skills/mine/SKILL.md` and `$tmp/.agents/skills/mine/SKILL.md` exist (plus builtins and builtin Graphs).
 - No `pdf-*`, `system-openai-docs`, or `$tmp/.agents/skills/workos` exists.
 - Originals under `$tmp/.claude/skills/synced/`, `$tmp/.codex/skills/.system/`, and `$tmp/.claude/skills/workos/SKILL.md` are intact.

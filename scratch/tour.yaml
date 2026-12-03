@@ -1,0 +1,17 @@
+at: d2a28bb2a8e95f1ada9cdd2b159abc4cae739f67
+first:
+  - path: scratch/plan.md
+    why: Claude row facts and the expected Graph outcome
+  - path: rust/loopflow-harness/src/transcript/mod.rs
+    why: Background notifications can open continuation turns
+  - path: rust/loopflow-harness/src/transcript/claude.rs
+    why: Claude rows that resume, end, or wake turns
+  - path: rust/loopflow-execution/src/transcript/answer.rs
+    why: Final answer selection through consecutive continuation turns
+  - path: rust/loopflow-harness/src/transcript/testdata/claude_structured_output.jsonl
+    why: Replay of a background result and a later steer
+  - path: rust/loopflow-execution/src/transcript/facts.rs
+    why: Replay verifies completed history and separate usage
+hide:
+  - path: scratch/concept-review.html
+    why: Rendered copy of the concept review source

@@ -1,9 +1,13 @@
-at: 123901663fce64e6693c38c093ad62dce41e90c7
+at: ceaaa22b4dbde043f3d8e5ce9028e8bf92acebb6
 first:
   - path: docs/dev/environment.md
     why: Terminal-host variables and the viewer's placement
   - path: rust/loopflow-execution/src/terminal_host.rs
     why: Shared environment scrub and viewer locations
+  - path: rust/loopflow-execution/src/harness/mod.rs
+    why: Headless launches drop terminal-host variables
+  - path: rust/loopflow-execution/src/harness/codex.rs
+    why: The app-server uses the native client's mode
   - path: rust/loopflow-execution/src/transport.rs
     why: Readiness precedes the asynchronous placement write
   - path: rust/loopflow-execution/src/harness/native_session.rs

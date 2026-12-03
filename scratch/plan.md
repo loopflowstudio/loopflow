@@ -71,15 +71,15 @@ Add `"REX_"` to `launcherTerminalPrefixes` in `swift/LoopflowMac/Services/Proces
 
 ### Docs
 
-Updated: `docs/sessions.md`, `docs/surfaces.md`, `docs/dev/environment.md`, `rust/loopflow-execution/src/transport/README.md`. `environment.md` owns the variable table; `surfaces.md` and the transport README now link to it instead of restating the list (realign after review 2; `surfaces.md` had omitted `TERM_PROGRAM`). `sessions.md` keeps its one-line promise and example.
+Updated: `docs/sessions.md`, `docs/surfaces.md`, `docs/dev/environment.md`, and the execution harness and transport READMEs. `environment.md` owns the variable table. The surfaces guide and both READMEs link to it. `sessions.md` keeps its one-line promise and example.
 
 ## Review 3 (concept-review of `920c31b9e4`, `scratch/concept-review.html`)
 
 Met: every review-2 target. Desktop viewer → `viewed_placement()` answers Desktop and routes pages to the viewing bundle, tmux reattach routes to the browser (`held_desktop_view_routes_commands_to_its_pane_and_bundle`); Swift associates both stored shapes (`SessionsStoreTests`); placement runs on a thread started after the readiness ack and input-ready marker; `placement_attempted` and the second Session read are gone. A provider replaced under a live viewer is modelled (fixture overwrites the column), not run; only Antigravity replaces providers. Read from code; review 3 ran no tests.
 
-Not met, taken by pass 3:
+Finding fixed in pass 3:
 
-- **Direct Codex chat loses its pane** (finding 1). `configure_agent_env` strips unconditionally and Codex's app-server, which owns the conversation, hooks and tool shells, is built through it for chats too (`harness/codex.rs:596`). `launch_matrix.rs:331` encodes the exception (`harness != Codex || remote_client`), and `docs/dev/environment.md:81` promises the pane to "Codex's direct TUI client". Contradicts Done-when "direct interactive launches keep them". Fix moves the fact to the decision: `configure_agent_env` strips only for `Mode::Headless` (Codex already derives the mode from its approval policy a few lines below the call).
+- **Direct Codex chat lost its pane** (finding 1). Pass 2 stripped terminal-host variables from Codex's app-server, which runs the conversation, hooks and tool shells. Pass 3 restricts the strip to headless mode and applies the same matrix expectation to every provider process.
 
 Answered, no change:
 
@@ -91,7 +91,7 @@ Answered, no change:
 
 1. **Built end to end** in `debe726757`. Reviewed in review 2.
 2. **Built end to end** in `123901663f`. Desktop bundle and pane route through the stored placement; readiness precedes each placement write. Reviewed in review 3: targets met.
-3. **Direct chats keep the pane for every harness.** `configure_agent_env` takes the launch `Mode`; matrix rule without a harness name; docs drop the Codex wording. Teaches whether any headless path reaches `configure_agent_env` with `Mode::Interactive` (it must not).
+3. **Built in `ceaaa22b4d`.** Direct chats keep pane context across every harness, including Codex's app-server.
 4. **Review and land.**
 
 ## Pass 2 verification
@@ -100,6 +100,12 @@ Answered, no change:
 - Held-session CLI test focused the Dev pane and opened Files through its bundle socket; after tmux reattached, the command opened the browser. Desktop relay reported readiness while the Session fence was held.
 - Relay restored placement on reconnect after the fixture overwrote the column with the held terminal ID.
 - Formatting, documented commands, Session capture and viewer tests passed; focused Desktop run passed 13 tests, including pane association for both stored shapes.
+
+## Pass 3 verification
+
+- The launch matrix passed all 40 combinations of harness, launch kind and permission setting. It checks each observed provider process, including Codex's app-server and its configuration probe.
+- The original batch demo printed `clean` with all 17 host variables for `lf -b` (Claude) and `lf -b -a codex`. Isolated provider stand-ins executed the same shell command. Formatting and documented commands passed.
+- The shallow checkout needed `LOOPFLOW_MIGRATION_ORDER`. The temporary order from the base's first-parent migration history matched the packaged prefix and covered every current slug.
 
 ## Review targets
 

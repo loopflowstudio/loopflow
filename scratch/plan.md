@@ -161,16 +161,15 @@ the first-parent history that `loopflow-storage/build.rs` needs.
 
 ## Review targets
 
-Concept review at `c4534ad688` met targets 2 and 3; target 1 only in letter (the picker lists checkouts); target 4 waits for the PR. The next concept review passes when:
+Concept review at `0093a5ef1a` met targets 1 and 2; target 3 waits for submit. Its one in-area finding was the docs sentence this branch added claiming the header "counts Sessions" (it counts usage rows: 33,945 rows, 22,656 Sessions on this laptop); realign rewrote that sentence to describe the card only. The header count itself is unchanged from main and is deferred below. What remains:
 
-1. Go → Telemetry has no Repo picker: it opens on Session usage from every repository with ledger health and Retention, and the header's Session and evidence-gap counts cover everything loaded. `git grep -n -E -e '\<selectedRepo\>' -e localRepositories -e 'shown\(in:' -e TelemetryRepositoryFilterTests -- swift docs` returns nothing, and `docs/telemetry.md` / `swift/README.md` describe no repository filter.
-2. Earlier targets still hold: removed-name grep (only Leaving rows, the migration, `revisions.rs`, historical SQL fixtures), no "codebase" in `swift/` or `docs/telemetry.md`, probe test on `waves`, `git grep -e 'perf/wt-list' -e timing_samples -- ':!scratch'` empty.
-3. At submit, the PR body leads with "Telemetry drops its two codebase cards", says the Repo picker goes with them, names `rm -r ~/.lf/perf` as the step left per Machine, and carries the last `lf wt timing` reading below. `lf scratch clear` deletes this plan at submit, so the body is written from it first.
+1. Earlier targets still hold: no Repo picker (`git grep -n -E -e '\<selectedRepo\>' -e localRepositories -e 'shown\(in:' -e TelemetryRepositoryFilterTests -- swift docs` empty), removed-name grep (only Leaving rows, the migration, `revisions.rs`, historical SQL fixtures), no "codebase" in `swift/` or `docs/telemetry.md`, probe test on `waves`, `git grep -e 'perf/wt-list' -e timing_samples -- ':!scratch'` empty, and `docs/telemetry.md` makes no claim about what the header counts.
+2. At submit, the PR body leads with "Telemetry drops its two codebase cards", says the Repo picker goes with them, names `rm -r ~/.lf/perf` as the step left per Machine, and carries the last `lf wt timing` reading below. `lf scratch clear` deletes this plan at submit, so the body is written from it first.
 
 ## PR body
 
 Telemetry drops its two codebase cards and the Repo picker that chose their
-directory; Session usage lists the latest Sessions from every repository
+directory; Session usage lists the latest inputs from every repository
 (`lf session usage --task/--wave` still narrow). This removes `lf repo tokens` and the `repo.tokens` server
 read, and marks `blob_tokens` for staged removal.
 
@@ -190,7 +189,7 @@ the v0.13.9 one-second online p95 target at the last reading.
 ## Deferred findings
 
 - **Sessions don't record their repository (separate outcome, review 2 finding 2).** `SessionHistory.repo` holds the launch directory (equal to `worktree` on 22,727 of 22,740 local rows), so "what did loopflow cost this month?" has no answer on any surface, and the CLI's REPO column prints checkout names. Takes: record the repository at capture, carry it on `SessionHistory` (Rust, Swift, DTO fixture), print it in REPO, add `lf session usage --repo`. Old rows stay without one. The wire name is the irreversible choice (`repo` = repository, `worktree` = directory). Not filed; question 6 in `scratch/questions.md`.
-- **Header count vs card.** Header counts every Session in 30 days (33,914 here) above a card showing the first 30, and Desktop decodes every row to show 30. Same on main; belongs with the finding above.
+- **Header counts usage rows as "Sessions" (review 3, finding 1; same on main).** `TelemetryDashboardView.swift:56` prints `usage.count` — one row per captured input — as Sessions: 33,945 rows vs 22,656 distinct `session_id` on this laptop. Recommended (review Q1a): count distinct `sessionId`, one expression in `header`; alternatives: label it "inputs"/"runs" (Q1b) or leave as on main (Q1c). Not taken here because the count predates the branch and Done when doesn't cover it; the false docs sentence this branch added was rewritten instead. Also: the card shows the first 30 rows under a "30 days" title while Desktop decodes every row. Question 7 in `scratch/questions.md`.
 
 - **Move checkout retirement into the server (separate outcome).** `com.loopflow.cleanup` starts `lf task retire` every minute beside an `lf server` that already runs hourly history pruning. A server timer would delete the job, its plist/cron line, `workspace-retirement.log` and the hidden command. Takes: a server timer, an install step removing the retired job, and updating `.lf/qa/` notes that call `lf task retire <task>`. Unchecked: whether cleanup must run while the server is down. Not filed; question 3 in `scratch/questions.md`.
 - **Two spellings for machine-only commands.** Root uses a `__` prefix (enforced by `only_provider_side_commands_are_hidden_and_the_root_hides_no_flag`); nested ones (`task retire`, `desktop shell`, seven under `install`, `session restart`) use `hide = true`. Nobody trips on it today.

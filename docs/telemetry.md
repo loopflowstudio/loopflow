@@ -6,9 +6,8 @@ Telemetry shows what each conversation cost, what each command did, what is runn
 whether Loopflow's own records are sound. Desktop's Telemetry view shows the
 same records; it keeps no copy of its own.
 
-In **Go → Telemetry**, the header counts Sessions and evidence gaps across all
-repositories for the last 30 days. The usage card shows up to 30 of the latest
-Sessions in that window.
+In **Go → Telemetry**, the usage card lists the 30 latest inputs from every
+repository in the last 30 days, beside ledger health and provider retention.
 
 Missing evidence stays missing. Usage a provider never reported reads as `-`,
 never as zero, and a process with no exit record is unknown, not still running.

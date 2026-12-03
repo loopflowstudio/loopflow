@@ -97,7 +97,7 @@ keeps the surviving operation arms identical. The 54 focused Rust tests, 28
 Swift tests, migration validation, schema page, and architecture checks passed.
 CI runs the full matrix.
 
-Pass 5 — `a4927bb93` moves delivery under `wt`, keeps the short forms, renames the publication skill, migrates captured Graphs, and removes local landing.
+Pass 5 — `a4927bb937` moves delivery under `wt`, keeps the short forms, renames the publication skill, migrates captured Graphs, and removes local landing.
 
 The focused Rust runs covered command ownership, short invocations, captured
 delivery steps, pause and resume, manual merge preparation, watched landing
@@ -108,17 +108,18 @@ architecture checks passed. The one-time migration rewrote 1,000 of 10,000
 synthetic Graphs of about 40 KB each in 3.3 seconds in memory. CI runs the
 full matrix.
 
+Pass 6 (next) — migrate the prose inside captured prompts, put the delivery verbs back on the front help page, settle `-w`, and name the cross-repository Graph edits in the PR. It teaches whether pattern rewrites of captured text hold up, which feeds review question 1.
+
 ## Review targets
 
-Concept review at `1cdeda325d` (`scratch/concept-review.html`) found all eight met, including target 4 for Tasks already in flight: the migration's pattern matched 587 of 886 stored Graphs read-only, left the 2 skill-prose mentions alone, and moves the one Task standing at `land --wait-and-fix` to `land`. No open target remains; a later review checks that these still hold:
+Concept review at `aecb5e880d` (`scratch/concept-review.html`): the seven earlier targets hold in the repository (retired spellings exit 2, bare `lf land` watches, hand-merged completion, `cmd: land` migrated, no `Waiting` outcome, schema removals only). It found the instruction inside captured skills was not migrated. Pass 6 must make these true:
 
-1. `lf pr`, `lf pr publish`, `lf arm`, `lf land --wait-and-fix`, `lf publish --draft`, `lf repo people` exit 2; `lf wt --help` lists `commit`, `sync`, `publish`, `submit`, and `land`.
-2. Bare `lf land` watches and repairs; `lf land --no-wait` says nothing is watching; ci-fix re-arms with `--no-wait`.
-3. A hand-merged PR completes on the first `lf task complete <ID>`.
-4. `cmd: land` is a landing step for new Tasks and for stored Graphs after the migration.
-5. No `Waiting` outcome for an unwatched landing; `pending_landing_at`, `pending_pr_landings`, `heartbeat_pr_landing` gone.
-6. `server_schema.json` differs from main only by the eleven removed operations and `REVISION`.
-7. No skill, doc or runbook outside release notes names a retired spelling.
+1. **Captured prompts name live commands.** `retire_github_people_and_update_land_steps.sql` (`rust/loopflow-storage/src/migrations/`) also rewrites prose in every `task_graphs.graph` row, inside the existing trigger drop/restore: `lf pr publish` → `lf publish`, `lf pr open` → `lf publish`, `lf pr arm` → `lf land --no-wait`, `lf pr checks` → `gh pr checks`, `lf land --wait-and-fix` → `lf land`. Read-only on 2026-12-03: 605 rows match; all 48 open Tasks hold a `pr-publish` prompt saying `lf pr publish`; 30 `ship-review` and 4 `gate` captures say `lf land --wait-and-fix`. A released-schema fixture row whose captured prompt says `lf pr publish` reads back `lf publish`, and the Graph JSON still parses. Check the replacements read sensibly in the builtin texts they hit (e.g. no `lf publish --draft` left behind).
+2. **Root help names the delivery verbs.** `lf --help` shows a Deliver block beside Run (`lf commit · lf sync`, `lf publish`, `lf submit · lf land`) and the elision example reads `lf land → lf wt land`. `lf list`'s COMMAND section gets the same if it shares the source. A `cli_discovery` test fails if the block disappears.
+3. **`-w, --worktree` on `submit`/`land`** is deleted if nothing in the tree passes it, else given a help line.
+4. **The PR body names the post-merge step**: once this lf installs, edit `- pr-publish` → `- review-and-publish` in `manabot/.lf/graphs/{academy,coverage,engine-performance,experiment,experiment-performance,ml-research}.yaml` and the same six in `fantasia/.lf/graphs/` plus `fantasia/.lf/flows/build.yaml` (hand edits in those repositories; no loopflow code migrates them).
+
+Earlier targets a later review re-checks: retired spellings exit 2 and `lf wt --help` lists the five verbs; `lf land --no-wait` says nothing watches; `server_schema.json` differs only by the eleven removals and `REVISION`.
 
 ## Deferred findings
 
@@ -128,6 +129,11 @@ Left alone:
 - **Two Machines landing one PR / older lf sending removed ops**: not in the served setup; the "invalid kind" error suffices.
 - **Install skew**: an older lf mid-upgrade reads the rewritten step as bare `land`, which there arms and returns, leaving auto-merge armed on the right head.
 - **Retired spellings' error text** (`lf pr view` → "skill or graph not found"): a table of retired names is the compatibility layer this Task avoids.
+
+- **Builtin skills captured by name, not copy** (concept review finding 2; asks to revisit "A Task Graph is fixed when taken up", the `task_graph_is_fixed` trigger): a captured Graph would hold a builtin by name and a repository or customized skill by copy, so an install upgrades prompts with commands. Separate Task; target 1 is the patch either way. Question 1 in `questions.md` for ship-review.
+- **Fold `lf submit` into `lf publish`** (review question 2): 0 of 892 stored Graphs run it as a step. Separate Task if wanted; what the board shows for a submitted PR is untraced.
+- **`lf wt pr` resolves to `prune`** by abbreviation: prune saves to `refs/lf/pruned/`, a surprise rather than a loss. Speculative.
+- `engine::pr`, the `pr.land` Process label and `lf-pr-landing.lock` keep the PR noun; accurate, nobody types them.
 
 ## Done when
 

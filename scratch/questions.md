@@ -35,3 +35,8 @@ Ship-review chose `wt` as the command owner, kept B–F, and moved the skill cle
 Open outside this pass:
 
 - `lf sync <Task ID> --plan` fails: `git rev-list --count LOO-1229..HEAD: unknown revision`. The plan path treats a Task ID as a git revision; the non-plan path resolves it.
+
+From the concept review at `aecb5e880d` (for ship-review):
+
+7. **Should running Tasks follow the installed lf's builtin prompts?** Today a Task keeps last week's copy of every builtin skill; that is why 48 open Tasks hold `lf pr publish`. This pass rewrites the prose by migration (1b). Alternative 1a: capture builtins by name and keep copies only of repository or customized skills — revisits the fixed-Graph constraint; filed as a separate Task if chosen.
+8. **Keep `lf submit`?** No stored Graph has run it. Alternative: fold its sync into `lf publish` in a separate Task.

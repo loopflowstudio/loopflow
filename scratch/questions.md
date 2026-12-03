@@ -7,3 +7,4 @@
 - Pass 3 compares usage against its saved `usage_at`. The Stop hook can save usage before there is a completion. Identical usage stays a no-op when a resumed transcript only changes the inferred end of an interrupted turn.
 - Concept review after pass 4, Q1 (a background job's wake in `lf session history`: one turn or two): open for ship-review. Reviewer recommends 1a (fold into the request's turn, delete the `continuation` flag); not built because Done when holds and each review since pass 2 raised a new target. Revisits plan choice C.
 - Compression keeps notification IDs and separate usage rows through ship review.
+- Headless ship-review advances with the existing turn split. Real-Claude QA confirmed routing and the final answer work on the first attempt. Filed LOO-1222 for the stale notification status and split usage because changing the turn model also affects chat history and Stop-hook reads. The turn model for that follow-up remains open.

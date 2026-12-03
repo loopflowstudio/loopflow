@@ -1,19 +1,21 @@
-at: 848a059a666f7f2f8047befff653cbba3e7befa2
+at: 18b1136e929f594329e0e7f289a5f087bff2648b
 first:
-  - path: scratch/plan.md
-    why: Graph outcome and open history question
-  - path: rust/loopflow-harness/src/transcript/testdata/claude_structured_output.jsonl
-    why: One background result followed by a separate steer
+  - path: .lf/qa/transcripts.md
+    why: Reproduce the router failure with real Claude
   - path: rust/loopflow-harness/src/transcript/mod.rs
     why: A wake carries its origin into the turn
   - path: rust/loopflow-harness/src/transcript/claude.rs
     why: Which Claude rows resume, wake, or end turns
   - path: rust/loopflow-execution/src/transcript/answer.rs
-    why: Selects the answer across consecutive notifications
+    why: Chooses the final answer across consecutive notifications
   - path: rust/loopflow-execution/src/transcript/facts.rs
-    why: Stop hook and exit read the same replay
+    why: Stop hook and exit share answer selection
   - path: rust/loopflow-storage/src/sqlite/turns.rs
     why: Later readings update usage and the saved answer
+  - path: rust/loopflow-harness/src/transcript/testdata/claude_structured_output.jsonl
+    why: Replay a background result followed by another steer
 hide:
   - path: scratch/concept-review.html
     why: Generated from the concept review source
+  - path: scratch/qa.html
+    why: Generated from the QA source

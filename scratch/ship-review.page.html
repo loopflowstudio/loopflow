@@ -1,0 +1,131 @@
+<h1>Claude routers finish on their first turn</h1>
+<p>LOO-1221 · <a href="https://github.com/loopflowstudio/loopflow/pull/2080">PR #2080</a></p>
+
+<h2>What was built</h2>
+<p>A Claude router can wait for a background job and use its result to choose a Graph path on the first attempt. In real-Claude QA, the release failed with a missing turn. The branch selected <code>alpha</code>, sent no retry steer, and recorded the step as <code>completed</code>. Reading the release's failed Session with the branch also recovered <code>{"path":"alpha"}</code> from its saved transcript.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Release · exit 1</strong></p>
+    <pre>[1/1] pick
+…
+Error: read the final answer of 40951e9d… from
+  ~/.claude/projects/-private-tmp-lf-qa-1221b-repo/e88a69e9-….jsonl
+
+Caused by:
+    it has no turn 7463aba4-ed77-4ad4-bd61-bc5c266601f8</pre>
+  </div>
+  <div slot="after">
+    <p><strong>Branch · exit 0</strong></p>
+    <pre>[1/1] pick
+The background job is running … waiting for its completion notification…
+The background job hasn't finished yet. …
+
+$ lf session history show session_52d1… --final
+{"path":"alpha"}
+
+$ lf session history session_52d1…
+turn 4544f22d… 82594747… completed input=134894 output=921
+turn 4544f22d… 0e953def… running   input=71235  output=171</pre>
+  </div>
+</lf-component>
+
+<p><strong>How to try it.</strong> With the branch binary and a Claude login, run <code>lf -b -a claude:haiku graph route</code> from a Git repository with the following two files.</p>
+<pre># .lf/graphs/route.yaml
+- xor:
+    router: pick
+    paths:
+      alpha: { description: "The background job printed ALPHA" }
+      beta:  { description: "The background job printed anything else" }
+
+# .lf/skills/pick.md
+Start `sleep 15; echo ALPHA` with run_in_background. Don't poll; end your
+turn saying you are waiting. When the completion notification arrives,
+read its output and choose the path.</pre>
+<p>QA also ran an immediate router and a schema-less batch. The router kept its JSON after writing prose. The batch's <code>--final</code> returned <code>the job printed DONE-MARKER.</code> after the notification.</p>
+
+<h2>How it works</h2>
+<p>The schema nudge lets the next assistant row resume the captured request's turn. A peer row with a turn origin can wake its own turn, as can a steer after a closing tool result.</p>
+<lf-diff path="rust/loopflow-harness/src/transcript/claude.rs" lines="47-63">
+  <lf-note line="50">The result has already resolved its tool call. This marker closes the turn at the result's timestamp.</lf-note>
+  <lf-note line="60">Skipping synthetic filler before opening a turn also keeps it out of usage and message history. API errors still appear.</lf-note>
+</lf-diff>
+
+<p>The live decoder waits for outstanding background work under the captured request. The transcript reader gives an answered notification its own turn, so answer selection follows consecutive notification turns from the captured ID.</p>
+<lf-file path="rust/loopflow-harness/src/claude_decode.rs" lines="90-95"></lf-file>
+<lf-diff path="rust/loopflow-execution/src/transcript/answer.rs" lines="103-139">
+  <lf-note line="111">The first independent turn ends the scan, even if a steer quotes a notification tag.</lf-note>
+  <lf-note line="137">The latest structured call that has no recorded failure takes precedence over trailing prose.</lf-note>
+</lf-diff>
+
+<p>The Stop hook can save prose and usage before Claude resumes. At exit the same answer scan sees the full transcript. Changed usage from a later end and the final JSON can replace the provisional readings.</p>
+<lf-diff path="rust/loopflow-execution/src/transcript/facts.rs" lines="133-148"></lf-diff>
+<lf-diff path="rust/loopflow-storage/src/sqlite/turns.rs" lines="164-189"></lf-diff>
+
+<h2>Key data structures and APIs</h2>
+<dl>
+  <dt>Claude JSONL → <code>transcript::Turn</code></dt>
+  <dd>The starting row's <code>uuid</code> identifies the turn. <code>isMeta</code>, <code>turnOrigin</code>, and <code>toolEndsTurn</code> supply the wake and end signals. The private <code>Wake</code> carries the ID, timestamp, and notification flag until an assistant row arrives. <code>Turn.continuation</code> is reader metadata and is skipped in transcript JSON.</dd>
+  <dt><code>input_final_answer</code> and <code>input_final_answer_for_people</code></dt>
+  <dd>Routing follows the input's recorded turn ID to its transcript. History uses the same answer selection and can fall back to the saved answer when the transcript read errors.</dd>
+  <dt><code>history.turns</code></dt>
+  <dd>The existing row records completion in <code>ended_at</code> and <code>status</code>, observed usage in <code>usage_at</code> and the usage columns, and the saved answer in <code>final_message</code>. The change needs no migration.</dd>
+</dl>
+
+<h2>Trade-offs and invariants going forward</h2>
+<ul>
+  <li>Turn identity follows the provider's origin markers. A nudge without an origin leaves the Session looking finished until Claude speaks again. An unanswered notification can be superseded by an independent steer.</li>
+  <li><code>toolEndsTurn</code> is the closing signal. The scan of saved Claude rows found it on every successful structured result and on none of the failed ones. The reader relies on the flag alone.</li>
+  <li>Chats and Graph steps share answer selection. When a background job wakes a chat, <code>--final</code> can return the words spoken after that wake. The notification still has its own usage row.</li>
+  <li>The first stored completion remains authoritative. Identical or older usage reads are no-ops. Differing usage with the same end second is a recording gap. A differing final answer is saved when it arrives. Pass 4 restored the first-completion rule after pass 3 briefly let completion advance. The final compression preserved that behavior.</li>
+  <li>Provider JSONL is external input. This PR changes which rows supply a Graph answer. The Graph still decodes the selected value against the declared output before it routes. Run <code>lf security-review</code> before delivery to review the transcript-to-routing path.</li>
+</ul>
+<lf-file path="rust/loopflow/src/lf/commands/graph.rs" lines="1421-1431"></lf-file>
+
+<h2>Findings</h2>
+<lf-component name="decision" id="notification-history" title="Finished Claude notifications still show as running" recommendation="File Task">
+  <p>Filed as <a href="https://linear.app/loopflow/issue/LOO-1222/make-claude-background-job-completion-accurate-in-session-history">LOO-1222</a>. Real QA showed a completed router alongside a notification with usage and no completion status. The CLI prints an absent status as <code>running</code>. The review matched 293 such notification rows to a 14-day sample on one Machine. Session totals include their usage. A cost read confined to the original turn would omit it, and the review found no such display.</p>
+  <p>Keep the existing split for this delivery. The follow-up needs to settle what counts as a turn across chats and Graphs, including when long chats can save the added usage. The router and its final answer already work.</p>
+</lf-component>
+
+<lf-component name="decision" id="atomic-reading" title="A saved answer and its usage have separate write rules" recommendation="Drop">
+  <p>One store operation could reduce time on the shared write lock and give both values the same ordering. An older answer can theoretically arrive last. The reviews found no instance of that race or measured lock cost, and no differing same-second usage among the sampled resumed nudge turns.</p>
+</lf-component>
+
+<lf-component name="decision" id="usage-model" title="A later usage reading can clear the model" recommendation="Drop">
+  <p>The newer reading now supplies the model column directly. No later reading with a missing model was observed.</p>
+</lf-component>
+
+<lf-component name="decision" id="human-origin" title="Claude human origin and Loopflow request classification differ" recommendation="Drop">
+  <p>Some Claude <code>human</code> rows start with <code>&lt;</code>, including slash commands. Switching classifiers would change what logs and history call a person request. The review found no user-visible failure that this switch would resolve.</p>
+</lf-component>
+
+<lf-component name="decision" id="queued-history" title="Other queued turns can also lack a completion status" recommendation="Drop">
+  <p>The sample found rows started by people, peers, and schedules without an end. That predates this change. LOO-1222 has a reproduced notification case. The other origins need their own reproduction before expanding the work.</p>
+</lf-component>
+
+<lf-component name="decision" id="claude-marker-drift" title="Future Claude releases could change the JSONL markers" recommendation="Drop">
+  <p>There is no evidence of a marker rename. Fixtures cover the current markers and the live router exercised them. A periodic drift check would be separate operational work.</p>
+</lf-component>
+
+<lf-component name="decision" id="remaining-qa" title="Some transcript cases were replayed only" recommendation="Drop">
+  <p>QA did not see a timed live steer after <code>toolEndsTurn</code> or a synthetic filler row. The reader tests exercise both. The Stop hook's timing before a cut-off or check-in was unverified in a live run. A resumed read uses the later-usage rule whether the early hook ran or not.</p>
+</lf-component>
+
+<lf-component name="decision" id="batch-output-spacing" title="Headless output joins two messages without a separator" recommendation="Drop">
+  <p>Both builds printed <code>…notification arrives.the job printed DONE-MARKER.</code> in the schema-less batch. The transcript and final-answer changes leave stream formatting alone.</p>
+</lf-component>
+
+<lf-component name="decision" id="taskless-history-feed" title="The aggregate history command omits Taskless batches" recommendation="Drop">
+  <p>Both builds printed <code>No Session activity recorded in this window.</code> without a Session ID. Looking up the Session by ID worked. The aggregate feed is documented around Task and Wave activity.</p>
+</lf-component>
+
+<h2>Questions</h2>
+<div data-choice="q1" data-label="1. How should a background-job wake appear in Session history?">
+  <p><strong>1.</strong> For LOO-1222, an agent answers, then speaks again when its background job finishes. How should history represent that?</p>
+  <p><strong>1a (recommended).</strong> One request turn with one final answer and all its usage. In a chat it may briefly show as running from its original start time, and a long chat may save the additional tokens at exit.</p>
+  <p><strong>1b.</strong> Keep the notification's own turn, start time, and usage. Give that row an accurate completion status.</p>
+  <button data-value="1a">1a · One request turn</button>
+  <button data-value="1b">1b · Separate notification turn</button>
+</div>
+<p>Question 1 is still open for the follow-up. The headless decision is to advance PR #2080 to delivery with the demonstrated router fix.</p>

@@ -1390,7 +1390,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::WorkResolve { .. }
         | Read::RepoPath { .. }
         | Read::WaveGraph { .. }
-        | Read::RepoTokens { .. }
         | Read::SessionRetention
         | Read::MachineDoctor
         | Read::RepoCi { .. }
@@ -1580,14 +1579,6 @@ fn server_operations_match_their_lf_commands() {
                     after: None,
                     limit: Some(100),
                     task: Some("INF-123".into()),
-                },
-                Read::RepoTokens {
-                    directory: repo.path().to_owned(),
-                    days: None,
-                },
-                Read::RepoTokens {
-                    directory: repo.path().to_owned(),
-                    days: Some(1),
                 },
                 Read::SessionRetention,
                 Read::MachineDoctor,

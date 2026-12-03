@@ -6970,6 +6970,8 @@ mod tests {
         )
         .unwrap();
         conn.execute_batch("PRAGMA journal_mode = WAL").unwrap();
+        const INSERT_PROBE: &str = "INSERT INTO waves (id, name, repo, created_at)
+                                   VALUES ('writer-probe', 'writer-probe', '/writer-probe', 1)";
         let writer_path = path.clone();
         let (start_writer, writer_start) = sync_channel(0);
         let (first_attempt, observe_first_attempt) = sync_channel(1);
@@ -6979,30 +6981,16 @@ mod tests {
             writer_start.recv().unwrap();
             let writer = rusqlite::Connection::open(writer_path).unwrap();
             writer.busy_timeout(Duration::ZERO).unwrap();
-            let blocked = writer
-                .execute(
-                    "INSERT INTO blob_tokens (sha, lines, bytes, tokens)
-                     VALUES ('writer-probe', 1, 2, 3)",
-                    [],
+            let blocked = writer.execute(INSERT_PROBE, []).is_err_and(|error| {
+                matches!(
+                    error.sqlite_error_code(),
+                    Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
                 )
-                .is_err_and(|error| {
-                    matches!(
-                        error.sqlite_error_code(),
-                        Some(
-                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
-                        )
-                    )
-                });
+            });
             first_attempt.send(blocked).unwrap();
             writer_retry.recv().unwrap();
             writer.busy_timeout(Duration::from_secs(5)).unwrap();
-            writer
-                .execute(
-                    "INSERT INTO blob_tokens (sha, lines, bytes, tokens)
-                     VALUES ('writer-probe', 1, 2, 3)",
-                    [],
-                )
-                .unwrap();
+            writer.execute(INSERT_PROBE, []).unwrap();
             writer_done
                 .send(latest_version_sqlite(&build(), &writer).unwrap())
                 .unwrap();
@@ -7032,7 +7020,7 @@ mod tests {
         writer.join().unwrap();
         assert_eq!(
             conn.query_row(
-                "SELECT sha FROM blob_tokens WHERE sha = 'writer-probe'",
+                "SELECT id FROM waves WHERE id = 'writer-probe'",
                 [],
                 |row| row.get::<_, String>(0),
             )
@@ -7046,8 +7034,11 @@ mod tests {
         .unwrap();
         assert_eq!(
             backup
-                .query_row("SELECT count(*) FROM blob_tokens", [], |row| row
-                    .get::<_, i64>(0))
+                .query_row(
+                    "SELECT count(*) FROM waves WHERE id = 'writer-probe'",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
                 .unwrap(),
             0
         );

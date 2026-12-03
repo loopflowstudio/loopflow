@@ -687,8 +687,7 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
     loopflow_harness::HarnessKind::parse(name).ok_or_else(|| format!("unknown harness {name}"))
 }
 
-/// `repository.*`: one repository's planning exchange, releases, CI, people,
-/// size and checkout.
+/// `repository.*`: one repository's planning exchange, releases, CI, people, and checkout.
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
     /// Show how the repository's plan travels: its tracker and open and lost actions, or its Git remote and hub
@@ -730,15 +729,6 @@ pub enum RepoCommand {
     People {
         #[arg(long)]
         json: bool,
-    },
-    /// Measure this codebase: lines and tokens per directory (tracked files only)
-    Tokens {
-        /// Emit as JSON
-        #[arg(long)]
-        json: bool,
-        /// Walk git history instead: the codebase's size on each day it changed
-        #[arg(long, value_name = "DAYS")]
-        days: Option<u32>,
     },
 }
 
@@ -1320,7 +1310,7 @@ impl RepoCommand {
                 None => false,
             },
             Self::Release { cmd } => cmd.changes_work(),
-            Self::Path | Self::Ci { .. } | Self::People { .. } | Self::Tokens { .. } => false,
+            Self::Path | Self::Ci { .. } | Self::People { .. } => false,
         }
     }
 }

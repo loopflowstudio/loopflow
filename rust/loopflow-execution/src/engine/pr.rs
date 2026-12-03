@@ -110,7 +110,6 @@ impl LandInput {
             local: self.local,
             wait_and_fix: self.wait_and_fix,
             worktree: self.worktree.clone(),
-            base_branch: None,
             commit_message: self.message.clone(),
             pr_title: self.title.clone(),
             pr_body: self.body.clone(),
@@ -310,7 +309,7 @@ fn land_in(repo: &Path, options: &LandOptions, progress: &impl Progress) -> anyh
     let pr =
         crate::ops::sync_execution::with_sync_retry(repo, "land", progress, |repo, integrated| {
             if integrated {
-                crate::ops::finish_arm_after_sync(repo, options, progress, &|_| {})
+                crate::ops::finish_arm_after_sync(repo, None, options, progress, &|_| {})
             } else {
                 crate::ops::arm(repo, options, progress)
             }

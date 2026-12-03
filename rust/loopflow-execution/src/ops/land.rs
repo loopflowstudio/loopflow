@@ -19,7 +19,6 @@ pub struct LandOptions {
     pub local: bool,
     pub wait_and_fix: bool,
     pub worktree: Option<String>,
-    pub base_branch: Option<String>,
     pub commit_message: Option<String>,
     pub pr_title: Option<String>,
     pub pr_body: Option<String>,
@@ -38,9 +37,9 @@ enum Finalize {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Integration {
+enum Integration<'a> {
     Required,
-    Completed,
+    Completed { base_branch: Option<&'a str> },
 }
 
 /// Prepare one PR: commit, merge main when GitHub needs it, clear branch-added
@@ -51,7 +50,7 @@ fn prepare_pr(
     repo: &Path,
     options: &LandOptions,
     finalize: Finalize,
-    integration: Integration,
+    integration: Integration<'_>,
     progress: &impl Progress,
     inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<Option<PrInfo>> {
@@ -67,6 +66,7 @@ fn prepare_pr(
         ));
     }
     crate::ops::pr::reject_control_plane_pr(&repo_root)?;
+    // After sync the caller has already verified and pushed the head to deliver.
     if matches!(integration, Integration::Required) {
         crate::ops::sync::restart_landed_branch(&repo_root)?;
     }
@@ -146,13 +146,13 @@ fn prepare_pr(
     };
     match integration {
         Integration::Required => prepare_land(&repo_root, options, progress)?,
-        Integration::Completed if !is_clean(&repo_root)? => {
+        Integration::Completed { .. } if !is_clean(&repo_root)? => {
             return Err(OpsError::Message(
                 "recovered integration left uncommitted changes; refusing to mutate the verified head before PR finalization"
                     .to_string(),
             ));
         }
-        Integration::Completed => {}
+        Integration::Completed { .. } => {}
     }
     // Refuse an already-empty Task before cleanup or any GitHub command observes it.
     crate::ops::task::require_task_pr_range_nonempty(&repo_root)?;
@@ -185,11 +185,13 @@ fn prepare_pr(
             crate::ops::task::require_task_pr_range_nonempty(&repo_root)?;
             crate::ops::commit::push_with_upstream_if_needed(&repo_root, &|_| {})?;
         }
-        Integration::Completed => {}
+        Integration::Completed { .. } => {}
     }
-    let base_branch = match &options.base_branch {
-        Some(branch) => branch.clone(),
-        None => get_default_branch(&main_repo)?,
+    let base_branch = match integration {
+        Integration::Completed {
+            base_branch: Some(branch),
+        } => branch.to_owned(),
+        _ => get_default_branch(&main_repo)?,
     };
     // Sync may advance the fork point. Re-run the authoritative proof to heal
     // the recorded base and refuse an empty range before any `gh pr` side effect.
@@ -276,7 +278,7 @@ pub fn arm(
         &|_| {},
     )?;
     if let Some(pr) = &pr {
-        crate::ops::pr_landing::record_armed_pr(repo, options, pr)?;
+        crate::ops::pr_landing::record_armed_pr(repo, options.worktree.as_deref(), pr)?;
     }
     Ok(pr)
 }
@@ -284,6 +286,7 @@ pub fn arm(
 /// Continue land after owned recovery already verified and pushed integration.
 pub fn finish_arm_after_sync(
     repo: &Path,
+    base_branch: Option<&str>,
     options: &LandOptions,
     progress: &impl Progress,
     inherit_pr: &impl Fn(&mut Command),
@@ -292,12 +295,12 @@ pub fn finish_arm_after_sync(
         repo,
         options,
         Finalize::AutoMerge,
-        Integration::Completed,
+        Integration::Completed { base_branch },
         progress,
         inherit_pr,
     )?;
     if let Some(pr) = &pr {
-        crate::ops::pr_landing::record_armed_pr(repo, options, pr)?;
+        crate::ops::pr_landing::record_armed_pr(repo, options.worktree.as_deref(), pr)?;
     }
     Ok(pr)
 }
@@ -330,7 +333,7 @@ pub fn finish_submit_after_sync(
         repo,
         options,
         Finalize::UserMerge,
-        Integration::Completed,
+        Integration::Completed { base_branch: None },
         progress,
         &|_| {},
     )

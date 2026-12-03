@@ -3294,28 +3294,31 @@ pub enum MachineCredentialCommand {
     Receive,
 }
 
+#[derive(Args, Debug)]
+pub struct ReleaseLineArgs {
+    #[arg(short = 't', long)]
+    target: Option<String>,
+    /// Branch on origin (default: the repository's default branch)
+    #[arg(long)]
+    branch: Option<String>,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum ReleaseCommand {
     /// Run the full release workflow end-to-end
     Run {
         /// Version to release: patch|minor|major|X.Y.Z (default: patch)
         version: Option<String>,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-        /// Branch on origin (default: the repository's default branch)
-        #[arg(long)]
-        branch: Option<String>,
+        #[command(flatten)]
+        line: ReleaseLineArgs,
         /// Print the outcome
         #[arg(long)]
         json: bool,
     },
     /// Check for changes since the last release on a branch
     Check {
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-        /// Branch on origin (default: the repository's default branch)
-        #[arg(long)]
-        branch: Option<String>,
+        #[command(flatten)]
+        line: ReleaseLineArgs,
     },
     /// Generate release notes for a version
     Notes {
@@ -3326,11 +3329,8 @@ pub enum ReleaseCommand {
         /// Print notes without updating manifests or release archives
         #[arg(long)]
         preview: bool,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-        /// Branch on origin (default: the repository's default branch)
-        #[arg(long)]
-        branch: Option<String>,
+        #[command(flatten)]
+        line: ReleaseLineArgs,
     },
     /// Bump version in manifest files
     Bump {
@@ -3362,11 +3362,8 @@ pub enum ReleaseCommand {
     },
     /// Check release workflow status
     Status {
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-        /// Branch on origin (default: the repository's default branch)
-        #[arg(long)]
-        branch: Option<String>,
+        #[command(flatten)]
+        line: ReleaseLineArgs,
     },
     /// List the regressions reported against a release, and what they hold
     Issues {

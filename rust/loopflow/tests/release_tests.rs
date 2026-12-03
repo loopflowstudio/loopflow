@@ -7,15 +7,19 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use loopflow_execution::ops::{
-    bump_version, generate_release, preview_release_notes, release_bump, release_check,
-    release_issues, release_notes, release_promote, release_regress, release_run, release_status,
-    release_tag, NullProgress, OpsError, Progress, ReleaseNotesDegradation, ReleaseNotesStatus,
+    bump_version, preview_release_notes, release_bump, release_check, release_issues,
+    release_notes, release_promote, release_regress, release_run, release_status, release_tag,
+    NullProgress, OpsError, Progress, ReleaseNotesDegradation, ReleaseNotesStatus,
     ReleaseRunOutcome,
 };
 use loopflow_execution::repository::RepoId;
 use loopflow_execution::store::{open_store, storage_config_from_env, StorageConfig};
 use loopflow_test_support::TestRepo;
 use support::EnvGuard;
+
+fn write_patch_notes(checkout: &std::path::Path) -> Result<String, OpsError> {
+    release_notes(checkout, "0.9.1", Some("v0.9.0"), None, None, &NullProgress)
+}
 
 fn write_gh_script(pr_list: &str) -> String {
     format!(
@@ -404,62 +408,6 @@ fn prepare_candidate_release_repo(repo: &TestRepo) -> String {
 }
 
 #[test]
-fn release_generates_notes_and_writes_file() {
-    let repo = TestRepo::new();
-    git(&repo, &["tag", "v0.8.0"]);
-    fs::write(repo.path().join("feature.txt"), "released\n").unwrap();
-    git(&repo, &["add", "feature.txt"]);
-    git(&repo, &["commit", "-m", "Add release command"]);
-    let sha = git_output(&repo, &["rev-parse", "HEAD"]);
-    let pr_list = format!(
-        r#"[{{"number":101,"title":"Add release command","body":"Users can now run lf release.","mergeCommit":{{"oid":"{sha}"}}}}]"#
-    );
-    let gh_script = write_gh_script(&pr_list);
-    let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
-
-    let version =
-        generate_release(repo.path(), "v0.9.1", &NullProgress).expect("release should succeed");
-
-    assert_eq!(version, "0.9.1");
-
-    let notes = fs::read_to_string(repo.path().join("RELEASE_NOTES.md")).expect("read notes");
-    assert!(notes.starts_with("# v0.9.1\n\n"));
-    assert!(notes.contains("## Merged PRs"));
-    assert!(notes.contains("- #101 Add release command"));
-}
-
-#[test]
-fn release_keeps_existing_header() {
-    let gh_script = write_gh_script("[]");
-    let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
-
-    let repo = TestRepo::new();
-    git(&repo, &["tag", "v0.9.1"]);
-
-    generate_release(repo.path(), "0.9.2", &NullProgress).expect("release should succeed");
-
-    let notes = fs::read_to_string(repo.path().join("RELEASE_NOTES.md")).expect("read notes");
-    assert_eq!(notes.lines().next().expect("first line"), "# v0.9.2");
-    assert_eq!(notes.matches("# v0.9.2").count(), 1);
-}
-
-#[test]
-fn release_with_bump_keyword() {
-    let gh_script = write_gh_script("[]");
-    let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
-
-    let repo = TestRepo::new();
-    git(&repo, &["tag", "v0.9.1"]);
-
-    let version =
-        generate_release(repo.path(), "patch", &NullProgress).expect("release should succeed");
-    assert_eq!(version, "0.9.2");
-
-    let notes = fs::read_to_string(repo.path().join("RELEASE_NOTES.md")).expect("read notes");
-    assert!(notes.starts_with("# v0.9.2\n\n"));
-}
-
-#[test]
 fn release_notes_falls_back_when_agent_cli_is_missing() {
     let repo = TestRepo::new();
     git(&repo, &["tag", "v0.9.0"]);
@@ -487,21 +435,13 @@ fn release_notes_falls_back_when_agent_cli_is_missing() {
     )
     .unwrap();
 
-    let notes = release_notes(
-        repo.path(),
-        "0.9.1",
-        Some("v0.9.0"),
-        None,
-        None,
-        &NullProgress,
-    )
-    .expect("release notes should fall back");
+    let notes = write_patch_notes(repo.path()).expect("release notes should fall back");
 
     assert!(notes.starts_with("# v0.9.1\n\n"));
     assert!(notes.contains("loopflow:release-notes=degraded;reason=missing-cli;gate=safe"));
     assert!(notes.contains("_Generated mechanically for v0.9.1._"));
-    // Notes synthesize from the merged PRs, not a central ledger.
-    assert!(notes.contains("Make weekly release self-contained"));
+    assert_eq!(notes.lines().filter(|line| *line == "# v0.9.1").count(), 1);
+    assert!(notes.contains("## Merged PRs\n\n- #101 Make weekly release self-contained"));
     assert!(!notes.contains("## Release decisions"));
     assert_eq!(
         fs::read_to_string(repo.path().join("release/v0.9.1/NOTES.md")).unwrap(),
@@ -533,15 +473,7 @@ fn release_notes_build_from_origin_into_the_invoking_checkout() {
     let lf_script = "#!/bin/sh\necho \"'claude' CLI not found.\" >&2\nexit 1\n";
     let _env = EnvGuard::new(&[("gh", gh_script.as_str()), ("lf", lf_script)]);
 
-    let notes = release_notes(
-        &checkout,
-        "0.9.1",
-        Some("v0.9.0"),
-        None,
-        None,
-        &NullProgress,
-    )
-    .expect("release notes from a linked checkout");
+    let notes = write_patch_notes(&checkout).expect("release notes from a linked checkout");
 
     assert!(notes.contains("Ship the origin change"));
     assert!(!notes.contains("Unreleased feature work"));
@@ -591,15 +523,8 @@ fn release_notes_falls_back_for_every_provider_degradation_class() {
         git(&repo, &["tag", "v0.9.0"]);
         fs::write(repo.path().join(".provider-failure"), failure).unwrap();
 
-        let notes = release_notes(
-            repo.path(),
-            "0.9.1",
-            Some("v0.9.0"),
-            None,
-            None,
-            &NullProgress,
-        )
-        .expect("provider degradation should select deterministic notes");
+        let notes = write_patch_notes(repo.path())
+            .expect("provider degradation should select deterministic notes");
 
         assert!(notes.contains(&format!(
             "loopflow:release-notes=degraded;reason={degradation};gate=safe"
@@ -643,15 +568,7 @@ fn release_notes_bounds_oversized_pr_bodies_and_queue_metadata() {
     let lf_script = "#!/bin/sh\ncp \"$LF_RELEASE_NOTES_CONTEXT\" RELEASE_CONTEXT.json\nprintf '# v0.9.1\\n\\nBounded narrative notes.\\n' > RELEASE_NOTES.md\n";
     let _env = EnvGuard::new(&[("gh", gh_script.as_str()), ("lf", lf_script)]);
 
-    let notes = release_notes(
-        repo.path(),
-        "0.9.1",
-        Some("v0.9.0"),
-        None,
-        None,
-        &NullProgress,
-    )
-    .expect("bounded narrative notes should succeed");
+    let notes = write_patch_notes(repo.path()).expect("bounded narrative notes should succeed");
 
     let context_path = repo.path().join("RELEASE_CONTEXT.json");
     assert!(fs::metadata(&context_path).unwrap().len() <= 128 * 1024);
@@ -695,30 +612,15 @@ printf '# v0.9.1\n\nConcise resumed release notes.\n' > RELEASE_NOTES.md
     let previous_notes = "# v0.9.0\n\nPrevious safe notes.\n";
     fs::write(repo.path().join("RELEASE_NOTES.md"), previous_notes).unwrap();
 
-    let error = release_notes(
-        repo.path(),
-        "0.9.1",
-        Some("v0.9.0"),
-        None,
-        None,
-        &NullProgress,
-    )
-    .expect_err("an unclassified interruption must keep the gate red");
+    let error = write_patch_notes(repo.path())
+        .expect_err("an unclassified interruption must keep the gate red");
     assert!(error.to_string().contains("release gate blocked"));
     assert_eq!(
         fs::read_to_string(repo.path().join("RELEASE_NOTES.md")).unwrap(),
         previous_notes
     );
 
-    let notes = release_notes(
-        repo.path(),
-        "0.9.1",
-        Some("v0.9.0"),
-        None,
-        None,
-        &NullProgress,
-    )
-    .expect("retry should replace partial state");
+    let notes = write_patch_notes(repo.path()).expect("retry should replace partial state");
 
     assert!(
         fs::metadata(repo.path().join("RELEASE_CONTEXT.1.json"))
@@ -757,15 +659,7 @@ fn successful_agent_without_fresh_notes_keeps_release_gate_unsafe() {
     let previous_notes = "# v0.9.0\n\nPrevious safe notes.\n";
     fs::write(repo.path().join("RELEASE_NOTES.md"), previous_notes).unwrap();
 
-    let error = release_notes(
-        repo.path(),
-        "0.9.1",
-        Some("v0.9.0"),
-        None,
-        None,
-        &NullProgress,
-    )
-    .expect_err("missing fresh notes must stop the gate");
+    let error = write_patch_notes(repo.path()).expect_err("missing fresh notes must stop the gate");
 
     assert!(error.to_string().contains("release gate blocked"));
     assert!(error.to_string().contains("fresh RELEASE_NOTES.md"));
@@ -786,15 +680,7 @@ fn release_notes_rejects_a_successful_agent_with_stale_version() {
     let previous_notes = "# v0.9.0\n\nPrevious safe notes.\n";
     fs::write(repo.path().join("RELEASE_NOTES.md"), previous_notes).unwrap();
 
-    let error = release_notes(
-        repo.path(),
-        "0.9.1",
-        Some("v0.9.0"),
-        None,
-        None,
-        &NullProgress,
-    )
-    .expect_err("stale-version notes must stop the gate");
+    let error = write_patch_notes(repo.path()).expect_err("stale-version notes must stop the gate");
 
     assert!(error.to_string().contains("release gate blocked"));
     assert!(error.to_string().contains("must start with '# v0.9.1'"));
@@ -821,15 +707,8 @@ fn oversized_agent_notes_keep_queue_metadata_unsafe() {
     let repo = TestRepo::new();
     git(&repo, &["tag", "v0.9.0"]);
 
-    let error = release_notes(
-        repo.path(),
-        "0.9.1",
-        Some("v0.9.0"),
-        None,
-        None,
-        &NullProgress,
-    )
-    .expect_err("oversized queue metadata must stop the gate");
+    let error =
+        write_patch_notes(repo.path()).expect_err("oversized queue metadata must stop the gate");
 
     assert!(error.to_string().contains("release gate blocked"));
     assert!(error.to_string().contains("maximum queue metadata"));
@@ -854,15 +733,7 @@ fn release_notes_context_fuses_decisions_with_exact_commits() {
     )
     .unwrap();
 
-    release_notes(
-        repo.path(),
-        "0.9.1",
-        Some("v0.9.0"),
-        None,
-        None,
-        &NullProgress,
-    )
-    .expect("release notes should succeed");
+    write_patch_notes(repo.path()).expect("release notes should succeed");
 
     let context: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(repo.path().join("RELEASE_CONTEXT.json")).unwrap(),
@@ -1379,9 +1250,10 @@ printf '# v0.5.3\n\nFix retry backoff.\n' > "$LF_RELEASE_NOTES_OUTPUT"
         fs::read_to_string(state.path().join("pr-base")).unwrap(),
         branch
     );
-    assert_eq!(read_notes()["branch"], branch);
-    assert_eq!(read_notes()["prev_tag"], "v0.5.2");
-    assert_eq!(read_notes()["commits"], check["commits"]);
+    let notes = read_notes();
+    assert_eq!(notes["branch"], branch);
+    assert_eq!(notes["prev_tag"], "v0.5.2");
+    assert_eq!(notes["commits"], check["commits"]);
 
     let merged = git_output_bare(&repo, &["rev-parse", "refs/heads/release/v0.5"]);
     assert_eq!(release["commit"], merged);

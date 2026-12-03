@@ -1,17 +1,17 @@
-at: 10734cccfbc42eb9b66dbe5b2fd59c60768ce35a
+at: d72176627b1cfe09a4c57b8f123009dd1c35ac8d
 first:
   - path: docs/ops.md
-    why: Maintenance branch setup, fix PR, and release commands
+    why: Ship a backport while main advances
   - path: docs/config.md
-    why: Config source and hook working directories
-  - path: rust/loopflow-execution/src/ops/release.rs
-    why: Config resolution, PR identity, and candidate ancestry
+    why: Hook configuration, working directories, and branch environment
   - path: rust/loopflow/src/lf/mod.rs
-    why: Branch input on the four release commands
-  - path: rust/loopflow/src/lf/commands/ops/mod.rs
-    why: CLI status and release receipts
+    why: Target and branch selection across release commands
+  - path: rust/loopflow-execution/src/ops/release.rs
+    why: Reachable tags, PR recovery, and publication
   - path: rust/loopflow-execution/src/ops/land.rs
-    why: Selected base branch for the release PR
+    why: Base branch for an already integrated PR
+  - path: rust/loopflow/src/lf/commands/ops/mod.rs
+    why: Release receipts and branch status
   - path: rust/loopflow/tests/release_tests.rs
-    why: Release from a linked checkout with conflicting config
+    why: End-to-end maintenance patch from a linked checkout
 hide: []

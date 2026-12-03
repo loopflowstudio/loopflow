@@ -166,56 +166,32 @@ instead of bumping again.
 
 ### Maintenance branches
 
-After `main` ships `v0.6.0`, cut `v0.5.3` from `release/v0.5`.
-Create the maintenance branch from its last release tag once.
+To ship `v0.5.3` after `main` has shipped `v0.6.0`, create the maintenance
+branch once from the last release on that line.
 
 ```bash
-git push origin v0.5.2:refs/heads/release/v0.5
+git push origin 'v0.5.2^{commit}:refs/heads/release/v0.5'
 ```
 
-Make the fix on a branch based on `release/v0.5` and push it. Open the fix PR
-against the maintenance branch and merge it on GitHub.
+Push the fix from a branch based on `release/v0.5` and open its PR with
+`gh pr create --base release/v0.5`. Merge the fix on GitHub. Running
+`lf land` on the fix PR would retarget it to the default branch.
 
 ```bash
-gh pr create --base release/v0.5
+lf repo release check --branch release/v0.5        # changes since v0.5.2
+lf repo release run patch --branch release/v0.5    # releases v0.5.3
+lf repo release status --branch release/v0.5       # Last release: v0.5.3 on release/v0.5
 ```
 
-Avoid `lf land` for the fix PR. It retargets open PRs to the default branch
-before landing. Once the fix has merged, check and release the maintenance branch.
+`check`, `notes`, `status`, and `run` fetch the selected branch from
+`origin` and find the target's newest tag reachable from it. Omit
+`--branch` to release from the default branch, which also accepts `minor`
+and `major`. On a maintenance branch, use `patch` or an exact `X.Y.Z`.
 
-```bash
-lf repo release check --branch release/v0.5
-lf repo release run patch --branch release/v0.5
-lf repo release status --branch release/v0.5
-```
-
-```text
-$ lf repo release check --branch release/v0.5
-4a1f9c2 Fix retry backoff on timeout
-#142    Fix retry backoff on timeout (+18 -4, 2 files)
-
-1 commit(s), 1 merged PR(s) in the release range.
-
-$ lf repo release run patch --branch release/v0.5
-Released v0.5.3 (default)
-Branch: release/v0.5
-Commit: 9c2e8b104a1f7d3652e0c4b8a1f3d5e7c9012345
-GitHub Release: yes
-```
-
-`check`, `notes`, `status`, and `run` accept `--branch` and use the default
-branch when you omit it. They fetch the selected branch from `origin` and
-look up the newest tag reachable from it. The release range and PR base
-follow that branch. After this run, `status` shows
-`Last release: v0.5.3 on release/v0.5`. GitHub's Latest stays on `v0.6.0`
-because releases publish with `--latest=false` and stable advances by version.
-
-Use `patch` or an exact `X.Y.Z` on a branch other than the default branch.
-`minor` and `major` work only on the default branch. To start a release, the
-exact version must be at least as new as the branch's last tag. An existing
-tag can resume a release if its commit is reachable from the selected branch.
-Rerun with the same `--branch` after an interruption to pick up its PR,
-candidate, or tag.
+Rerun with the same branch to resume its PR, candidate, or tag. An exact
+version older than the branch's last release can resume only if its tag
+already exists on the branch. GitHub's Latest stays on `v0.6.0` because
+releases publish with `--latest=false` and stable advances by version.
 
 `lf repo release notes 0.5.3 --branch release/v0.5 --preview` reads committed
 context from the selected revision. Omit `--preview` to update

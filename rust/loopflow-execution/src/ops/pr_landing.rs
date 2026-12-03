@@ -1174,10 +1174,10 @@ async fn cleanup_landed_pr(store: &SharedStore, landing: &PrLanding) -> OpsResul
 async fn create_landing(
     store: &SharedStore,
     repo: &Path,
-    options: &LandOptions,
+    worktree: Option<&str>,
     pr: &PrInfo,
 ) -> OpsResult<PrLanding> {
-    let (worktree, _) = super::land::resolve_repos(repo, options.worktree.as_deref())?;
+    let (worktree, _) = super::land::resolve_repos(repo, worktree)?;
     let worktree = std::fs::canonicalize(&worktree).map_err(|error| {
         OpsError::Message(format!(
             "resolve landing worktree {}: {error}",
@@ -1238,12 +1238,12 @@ async fn create_landing(
 
 pub(crate) fn record_armed_pr(
     repo: &Path,
-    options: &LandOptions,
+    worktree: Option<&str>,
     pr: &PrInfo,
 ) -> OpsResult<PrLanding> {
     crate::runtime::block_on(async {
         let store = landing_store().await?;
-        let landing = create_landing(&store, repo, options, pr).await?;
+        let landing = create_landing(&store, repo, worktree, pr).await?;
         store
             .start_or_join_pr_landing(&landing)
             .await
@@ -1253,12 +1253,11 @@ pub(crate) fn record_armed_pr(
 
 pub(crate) fn reconcile_armed_pr(
     repo: &Path,
-    options: &LandOptions,
     pr: &PrInfo,
     lock: &super::release_lock::ReleaseLock,
     lease: &crate::git::WorktreeLease,
 ) -> OpsResult<PrLanding> {
-    let landing = record_armed_pr(repo, options, pr)?;
+    let landing = record_armed_pr(repo, None, pr)?;
     let release = Some(Arc::new((lock.try_clone()?, lease.try_clone()?)));
     crate::runtime::block_on(async {
         reconcile_pr_landing(
@@ -1290,7 +1289,7 @@ pub struct DeliveryCheck {
 
 /// Observe and repair this PR until it merges; each check releases its claim.
 pub fn wait_for_merge(repo: &Path, options: &LandOptions, pr: &PrInfo) -> OpsResult<()> {
-    let initial = record_armed_pr(repo, options, pr)?;
+    let initial = record_armed_pr(repo, options.worktree.as_deref(), pr)?;
     crate::runtime::block_on(async {
         let store = landing_store().await?;
         wait_for_landing(&store, &initial.id).await

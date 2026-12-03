@@ -1910,6 +1910,10 @@ mod tests {
     /// update reads.
     #[test]
     fn a_killed_graph_run_shows_its_ending_in_the_step_file() {
+        use loopflow_execution::process::os_process::{
+            process_started_at, set_test_machine_booted_at,
+        };
+
         let fixture = fixture("steps-killed");
         let _home = pin_lf_home(fixture.home.path());
         let store = &fixture.store;
@@ -1918,16 +1922,15 @@ mod tests {
         let file = step_lines::file(fixture.home.path(), &fixture.adapter.agent_process_id);
         // The run reached gate before this conversation's provider started
         // and dies after it: the conversation still sees how it ended.
-        let opened =
-            loopflow_execution::process::os_process::process_started_at(std::process::id())
-                .unwrap()
-                .unwrap();
+        let opened = process_started_at(std::process::id()).unwrap().unwrap();
+        let started = opened - 60;
+        set_test_machine_booted_at(Some(started - 1));
         let run = store.test_graph_started(
             "feature",
             "/wake",
             &[("implement", Some("succeeded")), ("gate", None)],
             None,
-            opened - 60,
+            started,
         );
         let prefix = format!(
             "{} · feature ({run})",
@@ -1941,11 +1944,10 @@ mod tests {
         );
 
         // The Machine booted after the run started: its process is gone.
-        let now = loopflow_storage::rows::now_unix();
-        loopflow_execution::process::os_process::set_test_machine_booted_at(Some(now + 10));
+        set_test_machine_booted_at(Some(opened + 1));
         watcher.last_wake_pass = None;
         watcher.read(store, None);
-        loopflow_execution::process::os_process::set_test_machine_booted_at(None);
+        set_test_machine_booted_at(None);
         // Its real end is unknown, so the line shows no span.
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),

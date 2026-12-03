@@ -31,9 +31,7 @@ public struct RegistryQueryError: LocalizedError, Sendable {
 /// wave); machine-wide reads such as `lf wave list` ignore it.
 public typealias RegistryRunner = @Sendable (_ lfArgs: [String], _ cwd: String?) async throws -> String
 
-/// A read Loopflow serves inside the app, encoded as its Rust `Read`: what
-/// `argv` prints in `cwd`, given `input` on stdin. A read whose command takes
-/// `--subscribe` is also served as that subscription.
+/// Server reads sent by Desktop or iOS, encoded as Rust's `Read`.
 public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionHistoryGet(id: String)
     case creationGet(requestID: String, task: String?)
@@ -42,8 +40,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case taskGet(directory: String, issue: String)
     case viewSelect(expression: String?)
     case taskDetail(directory: String, issue: String)
-    case sessionCard(id: String)
-    case planBoard(directory: String, wave: String?, task: String?, all: Bool)
     case taskChanges(issue: String, base: String, head: String?)
     case taskDiff(issue: String, path: String?, base: String, head: String?, draft: String?)
     case taskFile(issue: String, path: String, at: String?)
@@ -58,8 +54,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case configSettings(directory: String, wave: String?, skill: String?, graph: String?, step: String?)
     case graphList(directory: String)
     case desktopViewGet(directory: String, expression: String?)
-    case taskRuns(directory: String, task: String, after: String?)
-    case graphRunGet(id: String)
     case sessionUsage(days: Int, wave: String?, project: String?, task: String?)
     case taskContext(task: String)
     case wavePlan(directory: String, wave: String)
@@ -76,18 +70,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case repoTokens(directory: String, days: Int?)
     case sessionRetention
     case machineDoctor
-    /// How failed CI was detected, repaired and landed on this Machine since
-    /// `since` (`7d`, `24h` or an RFC 3339 instant).
-    case repoCi(since: String, wave: String?, repo: String?)
     /// The commands, skills, graphs and Waves under `path`, as `lf list` shows them.
     case skillList(directory: String, path: [String])
-    /// The branch's check report as the provider prints it, with its state.
-    case prChecks(directory: String, required: Bool)
-    /// Requested reviews and review submissions, each with its commit.
-    case prReviews(directory: String, pr: String?)
-    /// The Task now and whether it reached `until` (`breakpoint`, `submitted` or
-    /// `terminal`); subscribed, it ends after the reading that reached it.
-    case taskWait(issue: String, until: String)
     /// A whole-tree revision of the Task's checkout after each change there,
     /// wherever the Task runs; subscribed only.
     case taskFilesWatch(issue: String)
@@ -113,11 +97,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
                 + (task.map { ["--task", $0] } ?? []) + ["--json", "--limit", "0"]
         case .taskDetail(_, let issue):
             return ["task", "detail", issue, "--json"]
-        case .sessionCard(let id):
-            return ["session", "card", id, "--json"]
-        case .planBoard(_, let wave, let task, let all):
-            return ["plan", "board"] + argument(nil, wave) + argument("--task", task)
-                + (all ? ["--all"] : []) + ["--json"]
         case .taskGet(_, let issue):
             return ["task", "show", issue, "--json"]
         case .taskChanges(let issue, let base, let head):
@@ -155,10 +134,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["graph", "list", "--json"]
         case .desktopViewGet(_, let expression):
             return ["desktop", "view", "show"] + (expression.map { [$0] } ?? []) + ["--json"]
-        case .taskRuns(_, let task, let after):
-            return ["task", "runs", task] + (after.map { ["--after", $0] } ?? []) + ["--json"]
-        case .graphRunGet(let id):
-            return ["graph", "show", id, "--json"]
         case .sessionUsage(let days, let wave, let project, let task):
             return ["session", "usage", "--days", String(days)] + Self.work(wave: wave, project: project, task: task) + ["--json"]
         case .taskContext(let task):
@@ -193,16 +168,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["session", "retention", "--json"]
         case .machineDoctor:
             return ["machine", "doctor", "--json"]
-        case .repoCi(let since, let wave, let repo):
-            return ["repo", "ci", "--since", since] + argument("--wave", wave) + argument("--repo", repo) + ["--json"]
         case .skillList(_, let path):
             return ["list"] + path + ["--json"]
-        case .prChecks(_, let required):
-            return ["pr", "checks"] + (required ? ["--required"] : []) + ["--json"]
-        case .prReviews(_, let pr):
-            return ["pr", "reviews"] + argument(nil, pr) + ["--json"]
-        case .taskWait(let issue, let until):
-            return ["task", "wait", issue, "--until", until, "--timeout", "0s", "--json"]
         case .taskFilesWatch(let issue):
             // No command streams it; this is the read each revision repeats.
             return ["task", "files", issue, ".", "--json"]
@@ -233,10 +200,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.list", ["directory": directory, "headless": headless, "after": after, "limit": limit, "task": task])
         case .taskDetail(let directory, let issue):
             TaggedFields("task.detail", ["directory": directory, "issue": issue])
-        case .sessionCard(let id):
-            TaggedFields("session.card", ["id": id])
-        case .planBoard(let directory, let wave, let task, let all):
-            TaggedFields("plan.board", ["directory": directory, "wave": wave, "task": task, "all": all])
         case .taskGet(let directory, let issue):
             TaggedFields("task.get", ["directory": directory, "issue": issue])
         case .taskChanges(let issue, let base, let head):
@@ -264,9 +227,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .graphList(let directory): TaggedFields("graph.list", ["directory": directory])
         case .desktopViewGet(let directory, let expression):
             TaggedFields("desktop.view.get", ["directory": directory, "expression": expression])
-        case .taskRuns(let directory, let task, let after):
-            TaggedFields("task.runs", ["directory": directory, "task": task, "after": after])
-        case .graphRunGet(let id): TaggedFields("graph.run.get", ["id": id])
         case .sessionUsage(let days, let wave, let project, let task):
             TaggedFields("session.usage", ["days": days, "wave": wave, "project": project, "task": task])
         case .taskContext(let task): TaggedFields("task.context", ["task": task])
@@ -292,13 +252,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("repo.tokens", ["directory": directory, "days": days])
         case .sessionRetention: TaggedFields("session.retention")
         case .machineDoctor: TaggedFields("machine.doctor")
-        case .repoCi(let since, let wave, let repo):
-            TaggedFields("repo.ci", ["since": since, "wave": wave, "repo": repo])
         case .skillList(let directory, let path): TaggedFields("skill.list", ["directory": directory, "path": path])
-        case .prChecks(let directory, let required):
-            TaggedFields("pr.checks", ["directory": directory, "required": required])
-        case .prReviews(let directory, let pr): TaggedFields("pr.reviews", ["directory": directory, "pr": pr])
-        case .taskWait(let issue, let until): TaggedFields("task.wait", ["issue": issue, "until": until])
         case .taskFilesWatch(let issue): TaggedFields("task.files.watch", ["issue": issue])
         }
     }
@@ -323,9 +277,7 @@ public enum TaskChildPolicy: String, Equatable, Sendable {
     }
 }
 
-/// A write Loopflow makes inside the app, encoded as its Rust `Write`: what
-/// `argv` does in `cwd`, given `input` on stdin. Served requests retain their
-/// own trace without recording an OS Process.
+/// Server writes sent by Desktop or iOS, encoded as Rust's `Write`.
 public enum ServedWrite: Equatable, Sendable, Encodable {
     case memoryAdd(directory: String, target: MemoryTarget, body: String)
     case memoryEdit(directory: String, id: String, body: String)
@@ -347,15 +299,10 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskAutoOff(directory: String, issue: String)
     /// Answer one lost line of the directory's repository, whoever owns it.
     case repoTrackerAnswer(directory: String, action: String, answer: LostAnswer)
-    case taskSteer(directory: String, issue: String, message: String)
-    case taskReport(directory: String, issue: String, message: String)
     case taskPause(directory: String, issue: String)
     case taskInterrupt(directory: String, issue: String)
     case taskMove(directory: String, issue: String, wave: String?, machine: String?)
     case taskSave(directory: String, issue: String, path: String, revision: String, content: String)
-    /// A steer one Session, every Session of the Wave or, with neither, every
-    /// Session of the repository reads at its next boundary.
-    case sessionSteer(directory: String, session: String?, wave: String?, message: String)
     case sessionRename(directory: String, id: String, name: String)
     /// One Program Status reading from the terminal showing a Session. `stream`
     /// names the observer and `sequence` counts its readings from 1.
@@ -371,39 +318,11 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case waveRename(directory: String, wave: String, name: String)
     case waveRemove(directory: String, wave: String, preview: Bool)
     case waveMachine(directory: String, wave: String, machine: String)
-    /// Move the open Sessions the selector names to an agent.
-    case sessionMove(directory: String, on: String?, agent: String)
     case waveCreate(directory: String, wave: String, objective: String?)
     case waveSync(directory: String, wave: String)
-    case wavePlanConnect(directory: String, wave: String?, project: String?, all: Bool, teamKey: String?, teamName: String?)
-    /// Without `apply`, the plan: nothing moves.
-    case wavePlanReteam(directory: String, apply: Bool)
     case graphCustomize(directory: String, name: String)
-    /// Started detached: the Process carrying the release.
-    case repoRelease(directory: String, version: String?, target: String?)
-    case checkoutCommit(directory: String, message: String?, push: Bool, noAdd: Bool, paths: [String], agent: String?)
-    /// The plan with `preview`, a finished `continueSync` or `abort`, or the
-    /// Process carrying a sync started detached.
-    case checkoutSync(directory: String, onto: String?, preview: Bool, manual: Bool, continueSync: Bool, abort: Bool,
-                      adopt: Bool)
-    case checkoutCreate(directory: String, name: String, preview: Bool, persistent: Bool, stack: Bool)
-    /// Started detached and headless; the result is the Process carrying the run.
-    case graphRun(directory: String, name: String, message: String?, agent: String?)
     /// Started detached and headless; the result is the Process carrying the run.
     case skillRun(directory: String, name: String, message: String?, agent: String?)
-    case prPublish(directory: String, title: String?, body: String?, agent: String?)
-    /// Served, no review surface opens.
-    case prOpen(directory: String, title: String?, body: String?, agent: String?)
-    case prSubmit(directory: String, strict: Bool, worktree: String?, message: String?, title: String?, body: String?,
-                  agent: String?)
-    case prArm(directory: String, strict: Bool, local: Bool, worktree: String?, message: String?, title: String?,
-               body: String?, agent: String?)
-    /// Started detached; the result is the Process carrying the landing.
-    case prLand(directory: String, waitAndFix: Bool, strict: Bool, local: Bool, worktree: String?, message: String?,
-                title: String?, body: String?, agent: String?)
-    case prAbandon(directory: String, branch: String?, force: Bool)
-    case prReconcile(directory: String)
-    case prRequestReview(directory: String, pr: String?, reviewers: [String])
     /// Run from `/`, as the app's `lf` ran it.
     case desktopPortfolioSet(change: [String])
     case desktopDashboardQuery(directory: String, id: String, expression: String, revision: Int64?)
@@ -426,9 +345,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             return ["memory", "promote", id, "--json"] + target.flags
         case .memoryRetire(_, let id):
             return ["memory", "retire", id, "--json"]
-        case .prPublish, .prOpen, .prSubmit, .prArm, .prLand, .prAbandon, .prReconcile, .prRequestReview: return prArgv
-        case .graphRun(_, let name, let message, let agent):
-            return ["--batch"] + argument("--agent", agent) + ["graph", name] + argument(nil, message)
         case .skillRun(_, let name, let message, let agent):
             return ["--batch"] + argument("--agent", agent) + ["skill", name] + argument(nil, message)
         case .taskCreate(_, let requestID, let title, let request, let wave, let parent, let graph, let session, let run):
@@ -460,8 +376,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .taskAutoOff(_, let issue): return ["task", "auto", "off", issue, "--json"]
         case .repoTrackerAnswer(_, let action, let answer):
             return ["repo", "tracker", "answer", action, answer == .keepTheirs ? "--keep-theirs" : "--use-mine", "--json"]
-        case .taskSteer(_, let issue, let message): return ["steer", issue, message, "--json"]
-        case .taskReport(_, let issue, let message): return ["task", "report", issue, message, "--json"]
         case .taskPause(_, let issue): return ["task", "pause", issue, "--json"]
         case .taskInterrupt(_, let issue): return ["task", "interrupt", issue, "--json"]
         case .taskMove(_, let issue, let wave, let machine):
@@ -469,8 +383,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             return ["task", "move", issue] + (wave.map { ["--wave", $0] } ?? ["--no-wave"]) + ["--json"]
         case .taskSave(_, let issue, let path, let revision, _):
             return ["task", "save", issue, path, "--revision", revision, "--json"]
-        case .sessionSteer(_, let session, let wave, let message):
-            return argument("--wave", wave) + ["steer"] + [session].compactMap { $0 } + [message, "--json"]
         case .sessionRename(_, let id, let name): return ["session", "rename", "--json", "--", id, name]
         case .sessionStatus(_, let id, let terminal, let agentProcess, let stream, let sequence, _):
             return ["session", "observe-status", "--json", id, "--terminal", terminal, "--stream", stream,
@@ -486,30 +398,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .waveRename(_, let wave, let name): return ["wave", "rename", wave, name, "--json"]
         case .waveRemove(_, let wave, let preview): return ["wave", "remove", wave, "--json"] + (preview ? ["--preview"] : [])
         case .waveMachine(_, let wave, let machine): return ["--wave", wave, "set", "machine", machine, "--json"]
-        case .sessionMove(_, let on, let agent):
-            return ["--agent", agent, "session", "move", "--all"]
-                + argument("--on", on) + ["--json"]
         case .waveCreate(_, let wave, let objective): return ["wave", "create", wave] + argument("--objective", objective) + ["--json"]
         case .waveSync(_, let wave): return ["wave", "sync", wave, "--json"]
-        case .wavePlanConnect(_, let wave, let project, let all, let teamKey, let teamName):
-            return ["wave", "plan", "connect"] + [wave, project].compactMap { $0 } + (all ? ["--all"] : [])
-                + argument("--team-key", teamKey) + argument("--team-name", teamName) + ["--json"]
-        case .wavePlanReteam(_, let apply): return ["wave", "plan", "reteam"] + (apply ? ["--apply"] : []) + ["--json"]
         case .graphCustomize(_, let name): return ["graph", "customize", name, "--json"]
-        case .repoRelease(_, let version, let target):
-            return ["repo", "release", "run"] + [version].compactMap { $0 } + argument("--target", target) + ["--json"]
-        case .checkoutCommit(_, let message, let push, let noAdd, let paths, let agent):
-            var argv = argument("--agent", agent) + ["commit"] + argument("--message", message)
-            argv += Self.flags([("--no-push", !push), ("--no-add", noAdd)])
-            return argv + paths + ["--json"]
-        case .checkoutSync(_, let onto, let preview, let manual, let continueSync, let abort, let adopt):
-            var argv = ["sync"] + argument(nil, onto)
-            argv += Self.flags([("--plan", preview), ("--manual", manual), ("--continue", continueSync)])
-            argv += Self.flags([("--abort", abort), ("--adopt", adopt)])
-            return argv + ["--json"]
-        case .checkoutCreate(_, let name, let preview, let persistent, let stack):
-            let flags = Self.flags([("--plan", preview), ("--persistent", persistent), ("--stack", stack)])
-            return ["wt", "create", name] + flags + ["--json"]
         case .desktopPortfolioSet(let change): return ["desktop", "portfolio"] + change + ["--json"]
         case .desktopDashboardQuery(_, let id, let expression, let revision):
             return ["desktop", "dashboard", "query"] + (revision.map { ["--revision=\($0)"] } ?? []) + ["--", id, expression]
@@ -549,49 +440,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// `lf [--repo <repo>] [--agent <agent>] <command> --prepare --json`.
     private static func prepared(_ agent: String?, _ command: [String], repo: String?) -> [String] {
         argument("--repo", repo) + argument("--agent", agent) + command + ["--prepare", "--json"]
-    }
-
-    /// The `pr` namespace's spellings.
-    private var prArgv: [String] {
-        switch self {
-        case .prPublish(_, let title, let body, let agent):
-            return Self.prArgv("publish", agent: agent, flags: [], worktree: nil, message: nil, title: title, body: body)
-        case .prOpen(_, let title, let body, let agent):
-            return Self.prArgv("open", agent: agent, flags: [], worktree: nil, message: nil, title: title, body: body)
-        case .prSubmit(_, let strict, let worktree, let message, let title, let body, let agent):
-            return Self.prArgv("submit", agent: agent, flags: [("--strict", strict)], worktree: worktree, message: message,
-                        title: title, body: body)
-        case .prArm(_, let strict, let local, let worktree, let message, let title, let body, let agent):
-            return Self.prArgv("arm", agent: agent, flags: [("--strict", strict), ("--local", local)], worktree: worktree,
-                        message: message, title: title, body: body)
-        case .prLand(_, let waitAndFix, let strict, let local, let worktree, let message, let title, let body, let agent):
-            return Self.prArgv("land", agent: agent, flags: [("--wait-and-fix", waitAndFix), ("--strict", strict), ("--local", local)],
-                        worktree: worktree, message: message, title: title, body: body)
-        case .prAbandon(_, let branch, let force):
-            var argv = ["pr", "abandon"] + argument(nil, branch)
-            if force { argv.append("--force") }
-            return argv + ["--json"]
-        case .prReconcile: return ["pr", "reconcile", "--json"]
-        case .prRequestReview(_, let pr, let reviewers):
-            var argv = ["pr", "request-review"] + argument(nil, pr)
-            for reviewer in reviewers { argv += ["-r", reviewer] }
-            return argv + ["--json"]
-        default: return []
-        }
-    }
-
-    /// The flags that are on, in order.
-    private static func flags(_ flags: [(String, Bool)]) -> [String] {
-        flags.filter(\.1).map(\.0)
-    }
-
-    /// `lf [--agent] pr <verb> <flags> [--worktree] [--message] [--title] [--body] --json`.
-    private static func prArgv(_ verb: String, agent: String?, flags: [(String, Bool)], worktree: String?,
-                               message: String?, title: String?, body: String?) -> [String] {
-        var argv = argument("--agent", agent) + ["pr", verb] + Self.flags(flags)
-        argv += argument("--worktree", worktree) + argument("--message", message)
-        argv += argument("--title", title) + argument("--body", body)
-        return argv + ["--json"]
     }
 
     /// The directory `argv` runs in; Rust's `--cwd`.
@@ -644,10 +492,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("repo.tracker.answer", ["directory": directory, "action": action, "answer": answer])
         case .taskAutoOff(let directory, let issue):
             TaggedFields("task.auto.off", ["directory": directory, "issue": issue, "reason": String?.none])
-        case .taskSteer(let directory, let issue, let message):
-            TaggedFields("task.steer", ["directory": directory, "issue": issue, "message": message])
-        case .taskReport(let directory, let issue, let message):
-            TaggedFields("task.report", ["directory": directory, "issue": issue, "message": message])
         case .taskPause(let directory, let issue):
             TaggedFields("task.pause", ["directory": directory, "issue": issue])
         case .taskInterrupt(let directory, let issue):
@@ -657,8 +501,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .taskSave(let directory, let issue, let path, let revision, let content):
             TaggedFields("task.save", ["directory": directory, "issue": issue, "path": path,
                                        "revision": revision, "content": content])
-        case .sessionSteer(let directory, let session, let wave, let message):
-            TaggedFields("session.steer", ["directory": directory, "session": session, "wave": wave, "message": message])
         case .sessionRename(let directory, let id, let name):
             TaggedFields("session.rename", ["directory": directory, "id": id, "name": name])
         case .sessionStatus(let directory, let id, let terminal, let agentProcess, let stream, let sequence, let records):
@@ -678,54 +520,14 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("wave.remove", ["directory": directory, "wave": wave, "preview": preview])
         case .waveMachine(let directory, let wave, let machine):
             TaggedFields("wave.machine", ["directory": directory, "wave": wave, "machine": machine])
-        case .sessionMove(let directory, let on, let agent):
-            TaggedFields("session.move", ["directory": directory, "on": on, "agent": agent])
         case .waveCreate(let directory, let wave, let objective):
             TaggedFields("wave.create", ["directory": directory, "wave": wave, "objective": objective])
         case .waveSync(let directory, let wave):
             TaggedFields("wave.sync", ["directory": directory, "wave": wave])
-        case .wavePlanConnect(let directory, let wave, let project, let all, let teamKey, let teamName):
-            TaggedFields("wave.plan.connect", ["directory": directory, "wave": wave, "project": project, "all": all,
-                                                   "team_key": teamKey, "team_name": teamName])
-        case .wavePlanReteam(let directory, let apply):
-            TaggedFields("wave.plan.reteam", ["directory": directory, "apply": apply])
         case .graphCustomize(let directory, let name):
             TaggedFields("graph.customize", ["directory": directory, "name": name])
-        case .repoRelease(let directory, let version, let target):
-            TaggedFields("repo.release", ["directory": directory, "version": version, "target": target])
-        case .checkoutCommit(let directory, let message, let push, let noAdd, let paths, let agent):
-            TaggedFields("checkout.commit", ["directory": directory, "message": message, "push": push, "no_add": noAdd,
-                                             "paths": paths, "agent": agent])
-        case .checkoutSync(let directory, let onto, let preview, let manual, let continueSync, let abort, let adopt):
-            TaggedFields("checkout.sync", ["directory": directory, "onto": onto, "preview": preview, "manual": manual,
-                                           "continue": continueSync, "abort": abort, "adopt": adopt])
-        case .checkoutCreate(let directory, let name, let preview, let persistent, let stack):
-            TaggedFields("checkout.create", ["directory": directory, "name": name, "preview": preview,
-                                             "persistent": persistent, "stack": stack])
-        case .graphRun(let directory, let name, let message, let agent):
-            TaggedFields("graph.run", ["directory": directory, "name": name, "message": message, "agent": agent])
         case .skillRun(let directory, let name, let message, let agent):
             TaggedFields("skill.run", ["directory": directory, "name": name, "message": message, "agent": agent])
-        case .prPublish(let directory, let title, let body, let agent):
-            TaggedFields("pr.publish", ["directory": directory, "title": title, "body": body, "agent": agent])
-        case .prOpen(let directory, let title, let body, let agent):
-            TaggedFields("pr.open", ["directory": directory, "title": title, "body": body, "agent": agent])
-        case .prSubmit(let directory, let strict, let worktree, let message, let title, let body, let agent):
-            TaggedFields("pr.submit", ["directory": directory, "strict": strict, "worktree": worktree,
-                                       "message": message, "title": title, "body": body, "agent": agent])
-        case .prArm(let directory, let strict, let local, let worktree, let message, let title, let body, let agent):
-            TaggedFields("pr.arm", ["directory": directory, "strict": strict, "local": local, "worktree": worktree,
-                                    "message": message, "title": title, "body": body, "agent": agent])
-        case .prLand(let directory, let waitAndFix, let strict, let local, let worktree, let message, let title,
-                     let body, let agent):
-            TaggedFields("pr.land", ["directory": directory, "wait_and_fix": waitAndFix, "strict": strict,
-                                     "local": local, "worktree": worktree, "message": message, "title": title,
-                                     "body": body, "agent": agent])
-        case .prAbandon(let directory, let branch, let force):
-            TaggedFields("pr.abandon", ["directory": directory, "branch": branch, "force": force])
-        case .prReconcile(let directory): TaggedFields("pr.reconcile", ["directory": directory])
-        case .prRequestReview(let directory, let pr, let reviewers):
-            TaggedFields("pr.request_review", ["directory": directory, "pr": pr, "reviewers": reviewers])
         case .desktopPortfolioSet(let change):
             TaggedFields("desktop.portfolio.set", ["change": Self.portfolioChange(change)])
         case .desktopDashboardQuery(let directory, let id, let expression, let revision):
@@ -1101,12 +903,6 @@ public struct RegistryQuery: Sendable {
     public func runSkill(_ name: String, checkout: String) async throws -> String {
         struct Launched: Decodable { let log: String }
         return try Self.decode(Launched.self, from: await write(.skillRun(directory: checkout, name: name, message: nil, agent: nil))).log
-    }
-
-    /// Run the Task's graph until its next breakpoint; returns once it
-    /// runs. `graph` takes up another graph; `from` starts at that step instead.
-    public func runTask(issue: String, graph: String?, from: String? = nil, cwd: String?) async throws {
-        _ = try await write(.taskRun(directory: cwd ?? "/", issue: issue, graph: graph, from: from, agent: nil, approve: false, atArrival: nil, decision: nil, reason: nil))
     }
 
     /// New Task: Rust files the request in `wave` (nil files it in the

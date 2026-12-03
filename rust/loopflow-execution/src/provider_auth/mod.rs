@@ -575,6 +575,7 @@ impl AuthBroker for PmOAuthBroker {
         let monitor = tokio::spawn(monitor_oauth_callback(
             provider,
             listener,
+            state,
             Duration::from_secs(15 * 60),
             "planning OAuth timed out",
             completed_token,
@@ -2061,6 +2062,7 @@ fn oauth_callback_listener(
 async fn monitor_oauth_callback<F, Fut>(
     provider: Provider,
     listener: tokio::net::TcpListener,
+    expected_state: String,
     timeout: Duration,
     timeout_message: &'static str,
     completed_token: Arc<Mutex<Option<ProviderToken>>>,
@@ -2084,7 +2086,7 @@ where
             Ok(Ok(conn)) => conn,
             Ok(Err(_)) | Err(_) => continue,
         };
-        let Some(code) = read_oauth_callback_code(stream).await else {
+        let Some(code) = read_oauth_callback_code(stream, &expected_state).await else {
             continue;
         };
 
@@ -2103,19 +2105,22 @@ where
     }
 }
 
-async fn read_oauth_callback_code(stream: tokio::net::TcpStream) -> Option<String> {
+async fn read_oauth_callback_code(
+    stream: tokio::net::TcpStream,
+    expected_state: &str,
+) -> Option<String> {
     let (mut reader, mut writer) = stream.into_split();
     let mut buf = vec![0u8; 4096];
     let n = tokio::io::AsyncReadExt::read(&mut reader, &mut buf)
         .await
         .ok()?;
     let request = String::from_utf8_lossy(&buf[..n]);
-    let code = extract_oauth_code_from_request(&request);
+    let code = extract_oauth_code_from_request(&request, expected_state);
 
     let response_body = if code.is_some() {
         "Authenticated! You can close this tab."
     } else {
-        "Authentication failed — no code found."
+        "Authentication failed — invalid or missing callback parameters."
     };
     let http_response = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html><body><h2>{response_body}</h2></body></html>"
@@ -2125,13 +2130,22 @@ async fn read_oauth_callback_code(stream: tokio::net::TcpStream) -> Option<Strin
     code
 }
 
-fn extract_oauth_code_from_request(request: &str) -> Option<String> {
+fn extract_oauth_code_from_request(request: &str, expected_state: &str) -> Option<String> {
+    use subtle::ConstantTimeEq;
+
     let first_line = request.lines().next()?;
     let path = first_line.split_whitespace().nth(1)?;
     let query = path.split_once('?')?.1;
     // Asana's codes carry `/` and `:`, so the value arrives percent-encoded.
-    serde_urlencoded::from_str::<Vec<(String, String)>>(query)
-        .ok()?
+    let params = serde_urlencoded::from_str::<Vec<(String, String)>>(query).ok()?;
+    let state = params
+        .iter()
+        .find(|(key, _)| key == "state")
+        .map(|(_, value)| value.as_str())?;
+    if !bool::from(state.as_bytes().ct_eq(expected_state.as_bytes())) {
+        return None;
+    }
+    params
         .into_iter()
         .find(|(key, value)| key == "code" && !value.trim().is_empty())
         .map(|(_, value)| value.trim().to_string())
@@ -3190,9 +3204,18 @@ mod tests {
     fn callback_code_is_percent_decoded() {
         let request = "GET /oauth/callback?code=1%2F1213%3Aab%2Bc&state=s HTTP/1.1\r\n\r\n";
         assert_eq!(
-            extract_oauth_code_from_request(request).as_deref(),
+            extract_oauth_code_from_request(request, "s").as_deref(),
             Some("1/1213:ab+c")
         );
+    }
+
+    #[test]
+    fn callback_rejects_missing_or_mismatched_state() {
+        let mismatched = "GET /oauth/callback?code=abc&state=wrong HTTP/1.1\r\n\r\n";
+        assert_eq!(extract_oauth_code_from_request(mismatched, "expected"), None);
+
+        let missing = "GET /oauth/callback?code=abc HTTP/1.1\r\n\r\n";
+        assert_eq!(extract_oauth_code_from_request(missing, "expected"), None);
     }
 
     #[test]

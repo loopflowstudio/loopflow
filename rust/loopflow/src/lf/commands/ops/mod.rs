@@ -343,15 +343,18 @@ pub fn run_sync_skills(yes: bool, no_prune: bool, repo: bool) -> Result<()> {
             .map(|directory| format!("~/{directory}"))
             .collect::<Vec<_>>()
             .join(", ");
+        let action = if no_prune {
+            "write generated skills and update skill registries"
+        } else {
+            "write generated skills, update skill registries, and remove stale generated skills"
+        };
         if !std::io::stdin().is_terminal() {
             return Err(anyhow!(
-                "skill sync writes under {directories}; rerun with --yes to confirm"
+                "skill sync will {action} under {directories}. Rerun with --yes to confirm"
             ));
         }
         let progress = CliProgress;
-        if !progress.confirm(&format!(
-            "Write loopflow-generated skills under {directories}?"
-        )) {
+        if !progress.confirm(&format!("Allow Loopflow to {action} under {directories}?")) {
             return Err(anyhow!("skill sync cancelled"));
         }
     }

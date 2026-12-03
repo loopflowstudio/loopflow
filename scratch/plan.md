@@ -144,13 +144,22 @@ CI because they also read the installed Machine registry.
 
 ## Review targets
 
-The next concept review passes when:
+Concept review at `a237e6070a` met targets 1, 2 and 5; target 3 only in letter; target 4 waits for the PR. The next concept review passes when:
 
-1. `git grep -n 'repo tokens\|repo\.tokens\|wt timing\|wt_timing\|blob_tokens'` outside `release/`, historical SQL fixtures, the new migration, `SCHEMA.md`'s Leaving row, `revisions.rs`'s Leaving comment and `docs/dev/reference.md`'s Leaving row returns nothing.
-2. `git grep -n -i codebase -- swift docs/telemetry.md` returns nothing tied to Telemetry.
-3. The branch adds no test that only checks removed commands stay removed.
-4. The PR body leads with "Telemetry drops its two codebase cards", names `rm -r ~/.lf/perf` as the step left per Machine, and carries the last `lf wt timing` reading below.
-5. The migration-runner probe test passes on `waves`.
+1. Go → Telemetry with two or more local repositories opens on an "All repositories" picker entry; picking one narrows the Session usage card, and the header's Session and evidence-gap counts match what the card shows. `shown(in:)` loses its one-repository special case and the load only clears a selection whose repository vanished; `TelemetryRepositoryFilterTests` drops its "nothing to choose between" assertion.
+2. `git grep -n 'perf/wt-list\|timing_samples'` returns nothing: `wt_list_leaves_existing_timing_samples_untouched` (`rust/loopflow/tests/worktree_tests.rs`) is gone, and the branch adds no test that only checks a removed command or recorder stays removed.
+3. Targets 1, 2 and 5 from the last review still hold (removed-name grep, no Telemetry "codebase", probe test on `waves`).
+4. At submit, the PR body leads with "Telemetry drops its two codebase cards", names `rm -r ~/.lf/perf` as the step left per Machine, and carries the last `lf wt timing` reading below. `lf scratch clear` deletes this plan at submit, so the body is written from it first.
+
+## Pass 3 — next
+
+Delivers targets 1 and 2: the Repo picker becomes a real filter with an off position (`swift/LoopflowMac/Views/TelemetryDashboardView.swift:12,16,30,58-69,87-90,165-167,179-193`, `swift/LoopflowTests/TelemetryRepositoryFilterTests.swift`), and the recorder test goes. Teaches whether the picker shape holds up in QA's Desktop pass. Checks: `swift test --package-path swift --filter TelemetryRepositoryFilterTests`; nothing Rust needs rebuilding for a test deletion.
+
+**Decision marked for review (from review Q1a):** "All repositories" default chosen over removing the picker (Q1b — smaller, but the card shows only the first 30 Sessions, so quieter repositories would never appear) and over leaving it (Q1c — no worse than main, but this branch made the picker a pure filter and renamed it as one).
+
+Done since the review: the Task is retitled "Telemetry drops codebase size; remove lf repo tokens and lf wt timing" (review finding 4); the branch name keeps the old wording.
+
+**Build note:** `/Users/jack/src/loopflow/.git/shallow` exists (written 2026-12-03 13:02), so `loopflow-storage`'s `build.rs` gets an empty migration order and fails with `apply graph_process_task: no such column: is_local`. Set `LOOPFLOW_MIGRATION_ORDER` from `git log origin/main --first-parent` for storage builds until the repository is unshallowed.
 
 ## Last `lf wt timing` reading (for the PR body; not recoverable after deletion)
 

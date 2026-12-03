@@ -849,42 +849,57 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>LOO-1187 · One Work identity on the wire, one plan carrier, your own hub</h1>
 
-<p>PR #2076 is mergeable and its checks pass. Code is +9.4k / −6.5k. Most of the +6.7k scratch lines are generated review pages, cleared at land. The questions at the bottom are yours. Everything else on this page is already built.</p>
+<p>PR #2076 is published and mergeable (+13.5k / −9.5k across 206 non-scratch files; scratch pages clear at land). This pass ran headlessly after Pass 11a, Pass 11b, the Pass 11b security fixes, concept review <code>3f4aced2df</code>, front-door doc fixes, compress <code>e98de2d6f5</code>, and QA <code>5cbf1efaca</code>. All six "Fix here" items from the previous ship review are built and verified. Per your answer in <code>scratch/ship-review-answers.md</code> ("ok. lets land this, and then you handle the migration"), this step advances to delivery; the open questions at the bottom remain yours for the post-merge cutover and follow-up Tasks.</p>
 
 <h2>1. What was built</h2>
 
-<p><strong>Your laptop and mini share one plan through mini, live, with no Git refs.</strong> Every Machine has a hub. By default the hub is the Machine itself. <code>lf machine hub mini</code> is the only setup step: the laptop's server clones and binds the repository on mini if mini doesn't have it. Waves, Projects, Tasks, comments, memory notes and each Task's PR line reach the other Machine in under a second over a held SSH connection. When two Machines edit the same field, both end in the order mini received the edits, never by wall clock.</p>
+<p><strong>Your laptop and mini share one plan through mini, live, with no Git refs.</strong> Every Machine has a hub; by default it is itself. <code>lf machine hub mini</code> is the only setup step for repositories with an origin: the laptop's server prepares and binds the checkout on mini without moving where Sessions or Task runs start (placement stays a separate setting). Waves, Projects, Tasks, comments, memory notes and each Task's last published PR reach the other Machine over a held SSH connection. Competing edits to the same field converge to the hub's arrival order, never wall clocks.</p>
 
-<p>From QA on two fresh Machines, mini starting with no checkout:</p>
-<pre>laptop$ lf machine hub mini          # mini cloned origin and bound it by itself
-mini$   lf task list
-4533e8 · — · Ship carrier boundary
-laptop$ lf task list                 # a Task made on mini, under 1 s later
-bfffa5 · — · Made on mini
+<p>From QA on three isolated Machines at <code>e98de2d6f5</code> (mini starting with no checkout):</p>
+<pre>laptop$ lf wave create sync-demo; lf task create --wave sync-demo "Ship carrier boundary"
+laptop$ lf memory add --wave sync-demo "Initial note"
+laptop$ lf machine add mini; lf machine hub mini
+Hub mini.
+mini$   lf task list                         # mini cloned origin into ~/src/origin itself
+4bba10 · — · Ship carrier boundary
+$ git --git-dir=origin.git for-each-ref
+566e4ed9… commit refs/heads/main             # zero refs/loopflow/plan/*
 
-# mini cut off; the same note edited on both; laptop writes took 0.57 s
+# mini offline; both Machines edit the same note; laptop writes took 0.72 s
+laptop$ lf machine hub
+Hub mini, failing since Dec 3 15:36, 2 unsent in 1 repository.
+# mini back: drained in 3 s; both Machines read "Laptop edit" and list "Offline task"
+
+# creating a Task shows it in tracker status immediately, before mini polls back
+laptop$ lf task create --wave sync-demo "Fresh task"
+Saved locally; pending Linear sync. Retry with `lf task sync 39c9d9`.
 laptop$ lf repo tracker
-Hub mini, failing since Dec 3 04:30, 3 unsent.
-  0a2a28
-  4533e8
-  memory mem_14d357483a21403582a2af44f8bf7b87
-  machine "mini": unreachable: run `ssh -o ControlPath=none -- 'mini'` …
-# mini back: drained in 8 s; both Machines read the laptop's edit (it reached mini last)</pre>
+Tracker: linear. 3 open.
+  4bba10  create · queued
+  e31738  create · queued
+  39c9d9  create · queued
+Hub mini needs a sign-in for Linear.
+  On mini, run `doppler run -- lf machine login linear`.
 
-<p><strong>Rentals belong to the hub.</strong> <code>lf task run --rent</code> on the laptop creates the rental on mini. Mini holds its route, provider keys (from the environment, else Doppler), cost cap and deadline guardian. Mini keeps exchanging with the rental and collecting its Session history while the laptop sleeps. Give-back waits until the rental's unsent plan records and final history have reached mini. The laptop reaches the rental's live Session with SSH ProxyJump through mini. Nothing listens on the public internet.</p>
+# clearing the hub reports what stays queued on mini
+laptop$ lf machine hub --clear
+4 tracker edits stay queued on mini for Linear as of the last read.
+Hub this Machine.</pre>
 
-<p><strong>Mini is the only Machine that talks to Linear and Asana.</strong> Edits from spokes reach mini's tracker queue in plan order. A Task's published PR is a plan field (<code>Open / Merged / Abandoned</code>), and mini works out what to send to the tracker from it. <code>lf repo tracker</code> on the laptop reads mini's queue as mini last reported it, so it still answers when mini is down.</p>
+<p><strong>Rentals belong to the hub.</strong> <code>lf task run --rent</code> and <code>lf ondemand rent</code> on the laptop create the rental through mini. Mini holds the rental route (using a credential-free alias for Daytona with lease tokens and host pins under private SSH config), provider keys (environment, else Doppler), cost cap and deadline guardian. Mini keeps exchanging the repository plan and collecting Session history while the laptop sleeps, then drains both before give-back. The laptop attaches to live rental Sessions by SSH ProxyJump through mini. Nothing listens on the public internet.</p>
 
-<p><strong>Gone:</strong> the Git-ref plan exchange (<code>plan_git.rs</code>, −1,973 lines), timestamp-based "latest wins" merging, <code>MemoryOwner</code>, <code>lf memory sync</code>, <code>CarrierScope</code>, and the spokes' separate PR-link queue.</p>
+<p><strong>Mini is the sole reader and writer for Linear and Asana, under one rule.</strong> Tracker-bound edits from spokes enter mini's queue in plan order; tracker events return as plan records; a Task's published PR travels as a plan field (<code>Open / Merged / Abandoned</code>). <code>lf repo tracker</code> and Desktop read mini's last saved tracker queue locally, showing its age only when failing or stale. Pass 11b unified tracker reconciliation: local and uploaded edits share one rule (unsent edits go out; a sent edit whose reply was lost confirms if present, resends if at baseline, and otherwise adopts the tracker value with a one-day retirement notice).</p>
 
-<p><strong>How to try it:</strong> <code>cargo test -p loopflow --test integration machine_commands::the_later_change_shows_on_both_machines_through_the_hub</code>. On your real pair, the cutover in question 3 comes first.</p>
+<p><strong>Gone:</strong> Git-ref plan exchange (<code>plan_git.rs</code>), timestamp LWW merging, <code>MemoryOwner</code>, <code>lf memory sync</code>, <code>CarrierScope</code>, the spokes' separate PR-link queue, and the lost-line conflict commands (<code>lf repo tracker answer</code>, <code>lf task sync --keep-theirs/--use-mine</code>, Desktop Keep/Use mine buttons).</p>
+
+<p><strong>How to try it:</strong> <code>cargo test -p loopflow --test integration machine_commands::the_later_change_shows_on_both_machines_through_the_hub</code></p>
 
 <h2>2. How it works</h2>
 
 <h3>The spoke's server is the only process that dials the hub</h3>
-<p>One exchange: read the hub's copy first if this Machine has never read it, send the saved upload page, then read back. If the hub has no checkout for the repository, the spoke asks it to clone origin and bind, then exchanges again. Commands, hooks and agents only write to local SQLite.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/plan_sync.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/plan_sync.rs:669-735</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,1273 @@</td></tr>
+<p>One exchange reads the hub's copy first on a fresh pairing, sends one frozen upload page, then reads back and refreshes the saved tracker queue. A missing checkout triggers automatic clone-and-bind over SSH. CLI writes, hooks and agent launches touch local SQLite only.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/plan_sync.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/plan_sync.rs:669-737</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,1302 @@</td></tr>
 <tr class="lf-add lf-code-row" data-line="669"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">669</td><td class="lf-sign">+</td><td>fn exchange(</td></tr>
 <tr class="lf-add lf-code-row" data-line="670"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">670</td><td class="lf-sign">+</td><td>    store: &amp;SqliteStore,</td></tr>
 <tr class="lf-add lf-code-row" data-line="671"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">671</td><td class="lf-sign">+</td><td>    repo: &amp;str,</td></tr>
@@ -898,52 +913,52 @@ Hub mini, failing since Dec 3 04:30, 3 unsent.
 <tr class="lf-add lf-code-row" data-line="679"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">679</td><td class="lf-sign">+</td><td>    let result = (|| {</td></tr>
 <tr class="lf-add lf-code-row" data-line="680"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">680</td><td class="lf-sign">+</td><td>        // Leave local edits coalescible while the hub is unreachable.</td></tr>
 <tr class="lf-add lf-code-row" data-line="681"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">681</td><td class="lf-sign">+</td><td>        client.connect()?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="682"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">682</td><td class="lf-sign">+</td><td>        match exchange_pages(store, repo, &amp;repository, &amp;held, client) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="682"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">682</td><td class="lf-sign">+</td><td>        match exchange_pages(store, repo, &amp;repository, &amp;held, hub, client) {</td></tr>
 <tr class="lf-add lf-code-row" data-line="683"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">683</td><td class="lf-sign">+</td><td>            Err(error) if missing_checkout(&amp;error, &amp;repository) =&gt; {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The pairing you asked for at review: a missing checkout triggers clone-and-bind on the hub, not an error with a manual step.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Missing hub checkout triggers clone-and-bind from origin; no-origin repos show the manual bind command.</td></tr>
 <tr class="lf-add lf-code-row" data-line="684"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">684</td><td class="lf-sign">+</td><td>                let origin = location::clone_origin(Path::new(repo)).ok_or_else(|| {</td></tr>
 <tr class="lf-add lf-code-row" data-line="685"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">685</td><td class="lf-sign">+</td><td>                    anyhow!(&quot;this checkout has no origin; on the hub run `lf config repo --bind {repository}` in its checkout&quot;)</td></tr>
 <tr class="lf-add lf-code-row" data-line="686"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">686</td><td class="lf-sign">+</td><td>                })?;</td></tr>
 <tr class="lf-add lf-code-row" data-line="687"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">687</td><td class="lf-sign">+</td><td>                client.prepare_checkout(&amp;repository, origin)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="688"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">688</td><td class="lf-sign">+</td><td>                exchange_pages(store, repo, &amp;repository, &amp;carrier(store, repo)?, client)</td></tr>
-<tr class="lf-add lf-code-row" data-line="689"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">689</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="690"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">690</td><td class="lf-sign">+</td><td>            result =&gt; result,</td></tr>
-<tr class="lf-add lf-code-row" data-line="691"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">691</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="692"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">692</td><td class="lf-sign">+</td><td>    })();</td></tr>
-<tr class="lf-add lf-code-row" data-line="693"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">693</td><td class="lf-sign">+</td><td>    match result {</td></tr>
-<tr class="lf-add lf-code-row" data-line="694"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">694</td><td class="lf-sign">+</td><td>        Ok(skipped) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="695"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">695</td><td class="lf-sign">+</td><td>            let refused = NotTaken::of(&amp;skipped);</td></tr>
-<tr class="lf-add lf-code-row" data-line="696"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">696</td><td class="lf-sign">+</td><td>            store.record_carrier_exchange(repo, Ok(refused.as_ref()))?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="697"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">697</td><td class="lf-sign">+</td><td>            let reading = client.tracker(&amp;repository);</td></tr>
-<tr class="lf-add lf-code-row" data-line="698"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">698</td><td class="lf-sign">+</td><td>            let saved = match &amp;reading {</td></tr>
-<tr class="lf-add lf-code-row" data-line="699"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">699</td><td class="lf-sign">+</td><td>                Ok(reading) =&gt; store.record_tracker_reading(repo, hub, Ok(reading)),</td></tr>
-<tr class="lf-add lf-code-row" data-line="700"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">700</td><td class="lf-sign">+</td><td>                Err(error) =&gt; store.record_tracker_reading(repo, hub, Err(&amp;format!(&quot;{error:#}&quot;))),</td></tr>
-<tr class="lf-add lf-code-row" data-line="701"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">701</td><td class="lf-sign">+</td><td>            };</td></tr>
-<tr class="lf-add lf-code-row" data-line="702"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">702</td><td class="lf-sign">+</td><td>            if let Err(error) = saved {</td></tr>
-<tr class="lf-add lf-code-row" data-line="703"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">703</td><td class="lf-sign">+</td><td>                tracing::debug!(%repo, %error, &quot;could not save hub tracker reading&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="704"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">704</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="705"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">705</td><td class="lf-sign">+</td><td>            refused.map_or(Ok(()), |not_taken| Err(not_taken.into()))</td></tr>
-<tr class="lf-add lf-code-row" data-line="706"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">706</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="707"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">707</td><td class="lf-sign">+</td><td>        Err(error) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="708"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">708</td><td class="lf-sign">+</td><td>            store.record_carrier_exchange(repo, Err(&amp;format!(&quot;{error:#}&quot;)))?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="709"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">709</td><td class="lf-sign">+</td><td>            Err(error)</td></tr>
-<tr class="lf-add lf-code-row" data-line="710"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">710</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="711"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">711</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="712"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">712</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="713"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">713</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="714"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">714</td><td class="lf-sign">+</td><td>fn exchange_pages(</td></tr>
-<tr class="lf-add lf-code-row" data-line="715"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">715</td><td class="lf-sign">+</td><td>    store: &amp;SqliteStore,</td></tr>
-<tr class="lf-add lf-code-row" data-line="716"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">716</td><td class="lf-sign">+</td><td>    repo: &amp;str,</td></tr>
-<tr class="lf-add lf-code-row" data-line="717"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">717</td><td class="lf-sign">+</td><td>    repository: &amp;RepositoryId,</td></tr>
-<tr class="lf-add lf-code-row" data-line="718"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">718</td><td class="lf-sign">+</td><td>    held: &amp;PlanCarrier,</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">First exchange after naming a hub: the hub's copy of every record both Machines hold stands.</td></tr>
+<tr class="lf-add lf-code-row" data-line="688"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">688</td><td class="lf-sign">+</td><td>                exchange_pages(</td></tr>
+<tr class="lf-add lf-code-row" data-line="689"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">689</td><td class="lf-sign">+</td><td>                    store,</td></tr>
+<tr class="lf-add lf-code-row" data-line="690"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">690</td><td class="lf-sign">+</td><td>                    repo,</td></tr>
+<tr class="lf-add lf-code-row" data-line="691"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">691</td><td class="lf-sign">+</td><td>                    &amp;repository,</td></tr>
+<tr class="lf-add lf-code-row" data-line="692"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">692</td><td class="lf-sign">+</td><td>                    &amp;carrier(store, repo)?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="693"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">693</td><td class="lf-sign">+</td><td>                    hub,</td></tr>
+<tr class="lf-add lf-code-row" data-line="694"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">694</td><td class="lf-sign">+</td><td>                    client,</td></tr>
+<tr class="lf-add lf-code-row" data-line="695"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">695</td><td class="lf-sign">+</td><td>                )</td></tr>
+<tr class="lf-add lf-code-row" data-line="696"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">696</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="697"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">697</td><td class="lf-sign">+</td><td>            result =&gt; result,</td></tr>
+<tr class="lf-add lf-code-row" data-line="698"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">698</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="699"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">699</td><td class="lf-sign">+</td><td>    })();</td></tr>
+<tr class="lf-add lf-code-row" data-line="700"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">700</td><td class="lf-sign">+</td><td>    match result {</td></tr>
+<tr class="lf-add lf-code-row" data-line="701"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">701</td><td class="lf-sign">+</td><td>        Ok(skipped) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="702"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">702</td><td class="lf-sign">+</td><td>            let refused = NotTaken::of(&amp;skipped);</td></tr>
+<tr class="lf-add lf-code-row" data-line="703"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">703</td><td class="lf-sign">+</td><td>            store.record_carrier_exchange(repo, Ok(refused.as_ref()))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="704"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">704</td><td class="lf-sign">+</td><td>            refused.map_or(Ok(()), |not_taken| Err(not_taken.into()))</td></tr>
+<tr class="lf-add lf-code-row" data-line="705"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">705</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="706"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">706</td><td class="lf-sign">+</td><td>        Err(error) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="707"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">707</td><td class="lf-sign">+</td><td>            store.record_carrier_exchange(repo, Err(&amp;format!(&quot;{error:#}&quot;)))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="708"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">708</td><td class="lf-sign">+</td><td>            Err(error)</td></tr>
+<tr class="lf-add lf-code-row" data-line="709"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">709</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="710"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">710</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="711"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">711</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="712"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">712</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="713"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">713</td><td class="lf-sign">+</td><td>fn exchange_pages(</td></tr>
+<tr class="lf-add lf-code-row" data-line="714"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">714</td><td class="lf-sign">+</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-add lf-code-row" data-line="715"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">715</td><td class="lf-sign">+</td><td>    repo: &amp;str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="716"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">716</td><td class="lf-sign">+</td><td>    repository: &amp;RepositoryId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="717"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">717</td><td class="lf-sign">+</td><td>    held: &amp;PlanCarrier,</td></tr>
+<tr class="lf-add lf-code-row" data-line="718"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">718</td><td class="lf-sign">+</td><td>    hub: &amp;MachineId,</td></tr>
 <tr class="lf-add lf-code-row" data-line="719"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">719</td><td class="lf-sign">+</td><td>    client: &amp;mut impl PlanCarrierClient,</td></tr>
 <tr class="lf-add lf-code-row" data-line="720"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">720</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;Vec&lt;NotTakenRecord&gt;&gt; {</td></tr>
 <tr class="lf-add lf-code-row" data-line="721"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">721</td><td class="lf-sign">+</td><td>    if !held.bootstrapped {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">First exchange after naming a hub: the hub's copy of every record both Machines hold stands.</td></tr>
 <tr class="lf-add lf-code-row" data-line="722"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">722</td><td class="lf-sign">+</td><td>        // Establish the hub’s copy before offering any local records.</td></tr>
 <tr class="lf-add lf-code-row" data-line="723"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">723</td><td class="lf-sign">+</td><td>        pull(store, client, repo, repository, held.seen_seq)?;</td></tr>
 <tr class="lf-add lf-code-row" data-line="724"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">724</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="725"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">725</td><td class="lf-sign">+</td><td>    let mut skipped = send(store, client, repo, repository, &amp;held.peer)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="725"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">725</td><td class="lf-sign">+</td><td>    let (mut skipped, sent) = send(store, client, repo, repository, hub)?;</td></tr>
 <tr class="lf-add lf-code-row" data-line="726"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">726</td><td class="lf-sign">+</td><td>    skipped.extend(pull(</td></tr>
 <tr class="lf-add lf-code-row" data-line="727"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">727</td><td class="lf-sign">+</td><td>        store,</td></tr>
 <tr class="lf-add lf-code-row" data-line="728"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">728</td><td class="lf-sign">+</td><td>        client,</td></tr>
@@ -951,111 +966,175 @@ Hub mini, failing since Dec 3 04:30, 3 unsent.
 <tr class="lf-add lf-code-row" data-line="730"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">730</td><td class="lf-sign">+</td><td>        repository,</td></tr>
 <tr class="lf-add lf-code-row" data-line="731"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">731</td><td class="lf-sign">+</td><td>        carrier(store, repo)?.seen_seq,</td></tr>
 <tr class="lf-add lf-code-row" data-line="732"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">732</td><td class="lf-sign">+</td><td>    )?);</td></tr>
-<tr class="lf-add lf-code-row" data-line="733"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">733</td><td class="lf-sign">+</td><td>    Ok(skipped)</td></tr>
-<tr class="lf-add lf-code-row" data-line="734"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">734</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="735"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">735</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="733"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">733</td><td class="lf-sign">+</td><td>    if !sent {</td></tr>
+<tr class="lf-add lf-code-row" data-line="734"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">734</td><td class="lf-sign">+</td><td>        refresh_tracker(store, client, repo, repository, hub);</td></tr>
+<tr class="lf-add lf-code-row" data-line="735"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">735</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="736"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">736</td><td class="lf-sign">+</td><td>    Ok(skipped)</td></tr>
+<tr class="lf-add lf-code-row" data-line="737"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">737</td><td class="lf-sign">+</td><td>}</td></tr>
 </tbody></table></div></div>
 
-<h3>The hub applies an upload once</h3>
-<p>Every upload page carries the sending Machine's id and its sequence number. The hub records the latest sequence for each repository and sender in the same transaction as the edits. A retry after a lost reply gets back the saved answer and changes nothing, so a newer edit in between stays on top (your Q5 answer).</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/plan_carriers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/plan_carriers.rs:706-751</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -504,144 +648,393 @@ impl SqliteStore {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="531" data-line="706"><td class="lf-ln lf-ln-old">531</td><td class="lf-ln lf-ln-new">706</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="707"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">707</td><td class="lf-sign">+</td><td>    /// Apply a spoke&#39;s upload once and keep its latest receipt in the same transaction.</td></tr>
-<tr class="lf-add lf-code-row" data-line="708"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">708</td><td class="lf-sign">+</td><td>    pub fn receive_plan_upload(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="533" data-line="709"><td class="lf-ln lf-ln-old">533</td><td class="lf-ln lf-ln-new">709</td><td class="lf-sign"> </td><td>        &amp;self,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="534" data-line="710"><td class="lf-ln lf-ln-old">534</td><td class="lf-ln lf-ln-new">710</td><td class="lf-sign"> </td><td>        repo: &amp;str,</td></tr>
-<tr class="lf-add lf-code-row" data-line="711"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">711</td><td class="lf-sign">+</td><td>        request: &amp;PlanApplyRequest,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="537" data-line="712"><td class="lf-ln lf-ln-old">537</td><td class="lf-ln lf-ln-new">712</td><td class="lf-sign"> </td><td>        names: &amp;MachineNames,</td></tr>
-<tr class="lf-add lf-code-row" data-line="713"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">713</td><td class="lf-sign">+</td><td>        tracker: Option&lt;TrackerKind&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="714"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">714</td><td class="lf-sign">+</td><td>    ) -&gt; StoreResult&lt;Vec&lt;NotTakenRecord&gt;&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="715"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">715</td><td class="lf-sign">+</td><td>        if request.sender_seq &lt;= 0 {</td></tr>
-<tr class="lf-add lf-code-row" data-line="716"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">716</td><td class="lf-sign">+</td><td>            return Err(StoreError::InvalidData(</td></tr>
-<tr class="lf-add lf-code-row" data-line="717"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">717</td><td class="lf-sign">+</td><td>                &quot;plan sender sequence must be positive&quot;.into(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="718"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">718</td><td class="lf-sign">+</td><td>            ));</td></tr>
-<tr class="lf-add lf-code-row" data-line="719"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">719</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="720"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">720</td><td class="lf-sign">+</td><td>        let repository = request.repository.as_str();</td></tr>
-<tr class="lf-add lf-code-row" data-line="721"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">721</td><td class="lf-sign">+</td><td>        let sender = request.sender_machine.as_str();</td></tr>
-<tr class="lf-add lf-code-row" data-line="722"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">722</td><td class="lf-sign">+</td><td>        let mut conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="723"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">723</td><td class="lf-sign">+</td><td>        let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="724"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">724</td><td class="lf-sign">+</td><td>        let last: Option&lt;(i64, String)&gt; = tx</td></tr>
-<tr class="lf-add lf-code-row" data-line="725"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">725</td><td class="lf-sign">+</td><td>            .prepare_cached(</td></tr>
-<tr class="lf-add lf-code-row" data-line="726"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">726</td><td class="lf-sign">+</td><td>                &quot;SELECT seq,not_taken FROM plan_received WHERE repository_id=?1 AND sender_machine=?2 AND seq&gt;=?3&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="727"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">727</td><td class="lf-sign">+</td><td>            )?</td></tr>
-<tr class="lf-add lf-code-row" data-line="728"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">728</td><td class="lf-sign">+</td><td>            .query_row(params![repository, sender, request.sender_seq], |row| Ok((row.get(0)?, row.get(1)?)))</td></tr>
-<tr class="lf-add lf-code-row" data-line="729"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">729</td><td class="lf-sign">+</td><td>            .optional()?;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Same sequence: return the saved refusals. Older sequence: answer "taken" and write nothing.</td></tr>
-<tr class="lf-add lf-code-row" data-line="730"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">730</td><td class="lf-sign">+</td><td>        if let Some((seq, skipped)) = last {</td></tr>
-<tr class="lf-add lf-code-row" data-line="731"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">731</td><td class="lf-sign">+</td><td>            // Only the latest page can be awaiting an answer at the sender.</td></tr>
-<tr class="lf-add lf-code-row" data-line="732"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">732</td><td class="lf-sign">+</td><td>            return if seq == request.sender_seq {</td></tr>
-<tr class="lf-add lf-code-row" data-line="733"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">733</td><td class="lf-sign">+</td><td>                Ok(serde_json::from_str(&amp;skipped)?)</td></tr>
-<tr class="lf-add lf-code-row" data-line="734"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">734</td><td class="lf-sign">+</td><td>            } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="735"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">735</td><td class="lf-sign">+</td><td>                Ok(Vec::new())</td></tr>
-<tr class="lf-add lf-code-row" data-line="736"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">736</td><td class="lf-sign">+</td><td>            };</td></tr>
-<tr class="lf-add lf-code-row" data-line="737"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">737</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="738"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">738</td><td class="lf-sign">+</td><td>        let skipped = apply_changes(</td></tr>
-<tr class="lf-add lf-code-row" data-line="739"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">739</td><td class="lf-sign">+</td><td>            &amp;mut tx,</td></tr>
-<tr class="lf-add lf-code-row" data-line="740"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">740</td><td class="lf-sign">+</td><td>            repo,</td></tr>
-<tr class="lf-add lf-code-row" data-line="741"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">741</td><td class="lf-sign">+</td><td>            &amp;request.records,</td></tr>
-<tr class="lf-add lf-code-row" data-line="742"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">742</td><td class="lf-sign">+</td><td>            ImportFields::All,</td></tr>
-<tr class="lf-add lf-code-row" data-line="743"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">743</td><td class="lf-sign">+</td><td>            WriteOrigin::Spoke(tracker),</td></tr>
-<tr class="lf-add lf-code-row" data-line="744"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">744</td><td class="lf-sign">+</td><td>            names,</td></tr>
-<tr class="lf-add lf-code-row" data-line="745"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">745</td><td class="lf-sign">+</td><td>        )?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="746"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">746</td><td class="lf-sign">+</td><td>        tx.prepare_cached(</td></tr>
-<tr class="lf-add lf-code-row" data-line="747"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">747</td><td class="lf-sign">+</td><td>            &quot;INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES(?1,?2,?3,?4)</td></tr>
-<tr class="lf-add lf-code-row" data-line="748"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">748</td><td class="lf-sign">+</td><td>             ON CONFLICT(repository_id,sender_machine) DO UPDATE SET seq=excluded.seq,not_taken=excluded.not_taken&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="749"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">749</td><td class="lf-sign">+</td><td>        )?</td></tr>
-<tr class="lf-add lf-code-row" data-line="750"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">750</td><td class="lf-sign">+</td><td>        .execute(params![repository, sender, request.sender_seq, serde_json::to_string(&amp;skipped)?])?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="751"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">751</td><td class="lf-sign">+</td><td>        tx.commit()?;</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -664,58 +1057,44 @@ fn waves_before_children(records: &amp;[StampedRecord]) -&gt; Vec&lt;&amp;StampedRecord&gt; {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="706"><td class="lf-ln lf-ln-old">706</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .collect(),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="707"><td class="lf-ln lf-ln-old">707</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                ),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="708"><td class="lf-ln lf-ln-old">708</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                &quot;projects&quot;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="709"><td class="lf-ln lf-ln-old">709</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    if wave_of(record)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="710"><td class="lf-ln lf-ln-old">710</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .is_some_and(|wave| arriving_waves.contains(wave.as_str())) =&gt; {}</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="711"><td class="lf-ln lf-ln-old">711</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                _ =&gt; units.push(vec![record.clone()]),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="712" data-line="1090"><td class="lf-ln lf-ln-old">712</td><td class="lf-ln lf-ln-new">1090</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="713" data-line="1092"><td class="lf-ln lf-ln-old">713</td><td class="lf-ln lf-ln-new">1092</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="714" data-line="1093"><td class="lf-ln lf-ln-old">714</td><td class="lf-ln lf-ln-new">1093</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="715" data-line="1094"><td class="lf-ln lf-ln-old">715</td><td class="lf-ln lf-ln-new">1094</td><td class="lf-sign"> </td><td>    let (mut written, mut skipped) = (Vec::new(), Vec::new());</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="716" data-line="1095"><td class="lf-ln lf-ln-old">716</td><td class="lf-ln lf-ln-new">1095</td><td class="lf-sign"> </td><td>    for unit in units {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="717" data-line="1096"><td class="lf-ln lf-ln-old">717</td><td class="lf-ln lf-ln-new">1096</td><td class="lf-sign"> </td><td>        let one = tx.savepoint()?;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="718"><td class="lf-ln lf-ln-old">718</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        match planning_write::apply(&amp;one, repo, &amp;unit) {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="719" data-line="1098"><td class="lf-ln lf-ln-old">719</td><td class="lf-ln lf-ln-new">1098</td><td class="lf-sign"> </td><td>            Ok(edits) =&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="720" data-line="1099"><td class="lf-ln lf-ln-old">720</td><td class="lf-ln lf-ln-new">1099</td><td class="lf-sign"> </td><td>                one.commit()?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="721" data-line="1100"><td class="lf-ln lf-ln-old">721</td><td class="lf-ln lf-ln-new">1100</td><td class="lf-sign"> </td><td>                written.extend(edits);</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -723,10 +1102,13 @@ fn apply_each(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="723" data-line="1102"><td class="lf-ln lf-ln-old">723</td><td class="lf-ln lf-ln-new">1102</td><td class="lf-sign"> </td><td>            Err(error) =&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="724" data-line="1103"><td class="lf-ln lf-ln-old">724</td><td class="lf-ln lf-ln-new">1103</td><td class="lf-sign"> </td><td>                drop(one);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="725" data-line="1104"><td class="lf-ln lf-ln-old">725</td><td class="lf-ln lf-ln-new">1104</td><td class="lf-sign"> </td><td>                tracing::warn!(id = %unit[0].id, %error, &quot;skipped a plan record that cannot be written here&quot;);</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="726"><td class="lf-ln lf-ln-old">726</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let reason = why_not_taken(tx, repo, &amp;unit[0], &amp;error, names)?;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="727"><td class="lf-ln lf-ln-old">727</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                skipped.extend(unit.into_iter().map(|record| Skipped {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="728"><td class="lf-ln lf-ln-old">728</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    id: record.id,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="729"><td class="lf-ln lf-ln-old">729</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    reason: reason.clone(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="730" data-line="1112"><td class="lf-ln lf-ln-old">730</td><td class="lf-ln lf-ln-new">1112</td><td class="lf-sign"> </td><td>                }));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="731" data-line="1113"><td class="lf-ln lf-ln-old">731</td><td class="lf-ln lf-ln-new">1113</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="732" data-line="1114"><td class="lf-ln lf-ln-old">732</td><td class="lf-ln lf-ln-new">1114</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -735,14 +1117,12 @@ fn apply_each(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="735" data-line="1117"><td class="lf-ln lf-ln-old">735</td><td class="lf-ln lf-ln-new">1117</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="736" data-line="1118"><td class="lf-ln lf-ln-old">736</td><td class="lf-ln lf-ln-new">1118</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="737" data-line="1119"><td class="lf-ln lf-ln-old">737</td><td class="lf-ln lf-ln-new">1119</td><td class="lf-sign"> </td><td>/// The comments in `records` this Machine does not have yet.</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="738"><td class="lf-ln lf-ln-old">738</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn new_comments(conn: &amp;Connection, records: &amp;[StampedRecord]) -&gt; StoreResult&lt;BTreeSet&lt;String&gt;&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="739" data-line="1121"><td class="lf-ln lf-ln-old">739</td><td class="lf-ln lf-ln-new">1121</td><td class="lf-sign"> </td><td>    let mut exists =</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="740" data-line="1122"><td class="lf-ln lf-ln-old">740</td><td class="lf-ln lf-ln-new">1122</td><td class="lf-sign"> </td><td>        conn.prepare_cached(&quot;SELECT EXISTS(SELECT 1 FROM task_comments WHERE id=?1)&quot;)?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="741" data-line="1123"><td class="lf-ln lf-ln-old">741</td><td class="lf-ln lf-ln-new">1123</td><td class="lf-sign"> </td><td>    let mut new = BTreeSet::new();</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="742" data-line="1124"><td class="lf-ln lf-ln-old">742</td><td class="lf-ln lf-ln-new">1124</td><td class="lf-sign"> </td><td>    for record in records {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="743"><td class="lf-ln lf-ln-old">743</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if record.table == &quot;task_comments&quot;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="744"><td class="lf-ln lf-ln-old">744</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &amp;&amp; !exists.query_row([&amp;record.id], |row| row.get::&lt;_, bool&gt;(0))?</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="745"><td class="lf-ln lf-ln-old">745</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="746" data-line="1126"><td class="lf-ln lf-ln-old">746</td><td class="lf-ln lf-ln-new">1126</td><td class="lf-sign"> </td><td>            new.insert(record.id.clone());</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="747" data-line="1127"><td class="lf-ln lf-ln-old">747</td><td class="lf-ln lf-ln-new">1127</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="748" data-line="1128"><td class="lf-ln lf-ln-old">748</td><td class="lf-ln lf-ln-new">1128</td><td class="lf-sign"> </td><td>    }</td></tr>
+<h3>The hub applies each upload page once</h3>
+<p>Every upload carries the sending Machine's ID and a monotonic sequence. The hub stores the latest sequence and refusals per repository and sender in the same transaction as the edits, so retrying after a dropped reply returns the saved answer without overwriting intervening edits.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/plan_carriers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/plan_carriers.rs:778-823</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -504,144 +718,393 @@ impl SqliteStore {</td></tr>
+<tr class="lf-add lf-code-row" data-line="778"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">778</td><td class="lf-sign">+</td><td>    pub fn receive_plan_upload(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="533" data-line="779"><td class="lf-ln lf-ln-old">533</td><td class="lf-ln lf-ln-new">779</td><td class="lf-sign"> </td><td>        &amp;self,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="534" data-line="780"><td class="lf-ln lf-ln-old">534</td><td class="lf-ln lf-ln-new">780</td><td class="lf-sign"> </td><td>        repo: &amp;str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="781"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">781</td><td class="lf-sign">+</td><td>        request: &amp;PlanApplyRequest,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="537" data-line="782"><td class="lf-ln lf-ln-old">537</td><td class="lf-ln lf-ln-new">782</td><td class="lf-sign"> </td><td>        names: &amp;MachineNames,</td></tr>
+<tr class="lf-add lf-code-row" data-line="783"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">783</td><td class="lf-sign">+</td><td>        tracker: Option&lt;TrackerKind&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="784"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">784</td><td class="lf-sign">+</td><td>    ) -&gt; StoreResult&lt;Vec&lt;NotTakenRecord&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="785"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">785</td><td class="lf-sign">+</td><td>        if request.sender_seq &lt;= 0 {</td></tr>
+<tr class="lf-add lf-code-row" data-line="786"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">786</td><td class="lf-sign">+</td><td>            return Err(StoreError::InvalidData(</td></tr>
+<tr class="lf-add lf-code-row" data-line="787"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">787</td><td class="lf-sign">+</td><td>                &quot;plan sender sequence must be positive&quot;.into(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="788"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">788</td><td class="lf-sign">+</td><td>            ));</td></tr>
+<tr class="lf-add lf-code-row" data-line="789"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">789</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="790"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">790</td><td class="lf-sign">+</td><td>        let repository = request.repository.as_str();</td></tr>
+<tr class="lf-add lf-code-row" data-line="791"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">791</td><td class="lf-sign">+</td><td>        let sender = request.sender_machine.as_str();</td></tr>
+<tr class="lf-add lf-code-row" data-line="792"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">792</td><td class="lf-sign">+</td><td>        let mut conn = self.conn.lock().expect(&quot;store mutex poisoned&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="793"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">793</td><td class="lf-sign">+</td><td>        let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="794"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">794</td><td class="lf-sign">+</td><td>        let last: Option&lt;(i64, String)&gt; = tx</td></tr>
+<tr class="lf-add lf-code-row" data-line="795"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">795</td><td class="lf-sign">+</td><td>            .prepare_cached(</td></tr>
+<tr class="lf-add lf-code-row" data-line="796"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">796</td><td class="lf-sign">+</td><td>                &quot;SELECT seq,not_taken FROM plan_received WHERE repository_id=?1 AND sender_machine=?2 AND seq&gt;=?3&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="797"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">797</td><td class="lf-sign">+</td><td>            )?</td></tr>
+<tr class="lf-add lf-code-row" data-line="798"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">798</td><td class="lf-sign">+</td><td>            .query_row(params![repository, sender, request.sender_seq], |row| Ok((row.get(0)?, row.get(1)?)))</td></tr>
+<tr class="lf-add lf-code-row" data-line="799"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">799</td><td class="lf-sign">+</td><td>            .optional()?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="800"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">800</td><td class="lf-sign">+</td><td>        if let Some((seq, skipped)) = last {</td></tr>
+<tr class="lf-add lf-code-row" data-line="801"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">801</td><td class="lf-sign">+</td><td>            // Only the latest page can be awaiting an answer at the sender.</td></tr>
+<tr class="lf-add lf-code-row" data-line="802"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">802</td><td class="lf-sign">+</td><td>            return if seq == request.sender_seq {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Same sequence returns saved refusals; older sequence returns empty without writing.</td></tr>
+<tr class="lf-add lf-code-row" data-line="803"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">803</td><td class="lf-sign">+</td><td>                Ok(serde_json::from_str(&amp;skipped)?)</td></tr>
+<tr class="lf-add lf-code-row" data-line="804"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">804</td><td class="lf-sign">+</td><td>            } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="805"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">805</td><td class="lf-sign">+</td><td>                Ok(Vec::new())</td></tr>
+<tr class="lf-add lf-code-row" data-line="806"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">806</td><td class="lf-sign">+</td><td>            };</td></tr>
+<tr class="lf-add lf-code-row" data-line="807"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">807</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="808"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">808</td><td class="lf-sign">+</td><td>        let skipped = apply_changes(</td></tr>
+<tr class="lf-add lf-code-row" data-line="809"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">809</td><td class="lf-sign">+</td><td>            &amp;mut tx,</td></tr>
+<tr class="lf-add lf-code-row" data-line="810"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">810</td><td class="lf-sign">+</td><td>            repo,</td></tr>
+<tr class="lf-add lf-code-row" data-line="811"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">811</td><td class="lf-sign">+</td><td>            &amp;request.records,</td></tr>
+<tr class="lf-add lf-code-row" data-line="812"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">812</td><td class="lf-sign">+</td><td>            ImportFields::All,</td></tr>
+<tr class="lf-add lf-code-row" data-line="813"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">813</td><td class="lf-sign">+</td><td>            WriteOrigin::Spoke(tracker),</td></tr>
+<tr class="lf-add lf-code-row" data-line="814"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">814</td><td class="lf-sign">+</td><td>            names,</td></tr>
+<tr class="lf-add lf-code-row" data-line="815"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">815</td><td class="lf-sign">+</td><td>        )?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="816"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">816</td><td class="lf-sign">+</td><td>        tx.prepare_cached(</td></tr>
+<tr class="lf-add lf-code-row" data-line="817"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">817</td><td class="lf-sign">+</td><td>            &quot;INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES(?1,?2,?3,?4)</td></tr>
+<tr class="lf-add lf-code-row" data-line="818"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">818</td><td class="lf-sign">+</td><td>             ON CONFLICT(repository_id,sender_machine) DO UPDATE SET seq=excluded.seq,not_taken=excluded.not_taken&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="819"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">819</td><td class="lf-sign">+</td><td>        )?</td></tr>
+<tr class="lf-add lf-code-row" data-line="820"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">820</td><td class="lf-sign">+</td><td>        .execute(params![repository, sender, request.sender_seq, serde_json::to_string(&amp;skipped)?])?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="821"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">821</td><td class="lf-sign">+</td><td>        tx.commit()?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="822"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">822</td><td class="lf-sign">+</td><td>        Ok(skipped)</td></tr>
+<tr class="lf-add lf-code-row" data-line="823"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">823</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -794,22 +1245,23 @@ fn comments_arrived(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="794" data-line="1245"><td class="lf-ln lf-ln-old">794</td><td class="lf-ln lf-ln-new">1245</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="795" data-line="1246"><td class="lf-ln lf-ln-old">795</td><td class="lf-ln lf-ln-new">1246</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="796" data-line="1247"><td class="lf-ln lf-ln-old">796</td><td class="lf-ln lf-ln-new">1247</td><td class="lf-sign"> </td><td>    for task in &amp;touched {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="797"><td class="lf-ln lf-ln-old">797</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // A repository whose plan travels by carriers has no tracker.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="798"><td class="lf-ln lf-ln-old">798</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        super::task_ownership::reassert_in(tx, task, false)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="799" data-line="1249"><td class="lf-ln lf-ln-old">799</td><td class="lf-ln lf-ln-new">1249</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="800" data-line="1250"><td class="lf-ln lf-ln-old">800</td><td class="lf-ln lf-ln-new">1250</td><td class="lf-sign"> </td><td>    Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="801" data-line="1251"><td class="lf-ln lf-ln-old">801</td><td class="lf-ln lf-ln-new">1251</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="802" data-line="1252"><td class="lf-ln lf-ln-old">802</td><td class="lf-ln lf-ln-new">1252</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="803" data-line="1253"><td class="lf-ln lf-ln-old">803</td><td class="lf-ln lf-ln-new">1253</td><td class="lf-sign"> </td><td>#[cfg(test)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="804" data-line="1254"><td class="lf-ln lf-ln-old">804</td><td class="lf-ln lf-ln-new">1254</td><td class="lf-sign"> </td><td>mod tests {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="805"><td class="lf-ln lf-ln-old">805</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    use super::Carrier;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="806"><td class="lf-ln lf-ln-old">806</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    use crate::sqlite::planning_write::{self, CLOCK_MS};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="807" data-line="1258"><td class="lf-ln lf-ln-old">807</td><td class="lf-ln lf-ln-new">1258</td><td class="lf-sign"> </td><td>    use crate::sqlite::SqliteStore;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="808"><td class="lf-ln lf-ln-old">808</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    use crate::work::edit::{WorkEdit, WorkValue};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="809" data-line="1260"><td class="lf-ln lf-ln-old">809</td><td class="lf-ln lf-ln-new">1260</td><td class="lf-sign"> </td><td>    use crate::work::task::{NewTask, TaskUpdate};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="810" data-line="1261"><td class="lf-ln lf-ln-old">810</td><td class="lf-ln lf-ln-new">1261</td><td class="lf-sign"> </td><td>    use crate::work::wave::Wave;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="811"><td class="lf-ln lf-ln-old">811</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    use loopflow_model::durable::TaskId;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="812" data-line="1263"><td class="lf-ln lf-ln-old">812</td><td class="lf-ln lf-ln-new">1263</td><td class="lf-sign"> </td><td>    use loopflow_model::id::WaveId;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="813" data-line="1265"><td class="lf-ln lf-ln-old">813</td><td class="lf-ln lf-ln-new">1265</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="814" data-line="1266"><td class="lf-ln lf-ln-old">814</td><td class="lf-ln lf-ln-new">1266</td><td class="lf-sign"> </td><td>    const REPO: &amp;str = &quot;/repo&quot;;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="815" data-line="1267"><td class="lf-ln lf-ln-old">815</td><td class="lf-ln lf-ln-new">1267</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -819,6 +1271,41 @@ mod tests {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="819" data-line="1271"><td class="lf-ln lf-ln-old">819</td><td class="lf-ln lf-ln-new">1271</td><td class="lf-sign"> </td><td>        store</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="820" data-line="1272"><td class="lf-ln lf-ln-old">820</td><td class="lf-ln lf-ln-new">1272</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="821" data-line="1273"><td class="lf-ln lf-ln-old">821</td><td class="lf-ln lf-ln-new">1273</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="822" data-line="1309"><td class="lf-ln lf-ln-old">822</td><td class="lf-ln lf-ln-new">1309</td><td class="lf-sign"> </td><td>    /// The wall clock every later save in this test reads.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="823" data-line="1310"><td class="lf-ln lf-ln-old">823</td><td class="lf-ln lf-ln-new">1310</td><td class="lf-sign"> </td><td>    fn at(ms: i64) {</td></tr>
+</tbody></table></div></div>
+
+<h3>One tracker reconciliation rule on every Machine</h3>
+<p>Pass 11b and compress <code>e98de2d6f5</code> collapsed field and state reconciliation into one pure rule shared by self-hubs and remote hubs.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/planning/rules.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/planning/rules.rs:114-161</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -114,13 +114,16 @@ fn same(a: &amp;WorkValue, b: &amp;WorkValue) -&gt; bool {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="114" data-line="114"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign"> </td><td>/// Unsent values go out even over a provider edit: the change sent last wins.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="115" data-line="115"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign"> </td><td>/// A sent value whose reply was lost is confirmed when it is there, sent</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="116" data-line="116"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign"> </td><td>/// again when the provider still holds the baseline, and otherwise loses to</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="117"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// the provider&#39;s newer value, which the store keeps beside it.</td></tr>
+<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td>/// the provider&#39;s current value.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="118" data-line="118"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign"> </td><td>fn field(action: &amp;TrackerAction, observed: Option&lt;&amp;Observed&gt;) -&gt; Decision {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="119" data-line="119"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>    let Some(value) = work_value(&amp;action.value) else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="120"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>        return Decision::Resolve(Resolution::Retire {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="121" data-line="121"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign"> </td><td>            reason: &quot;unreadable saved value&quot;.into(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="122" data-line="122"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign"> </td><td>        });</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="123"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>    if action.phase == ActionPhase::Queued {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Unsent queued edits always go out: the later edit stands.</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>        return Decision::Send;</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="124" data-line="127"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign"> </td><td>    let Some(observed) = observed else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="125" data-line="128"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign"> </td><td>        return Decision::Send;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="129"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -134,56 +137,29 @@ fn field(action: &amp;TrackerAction, observed: Option&lt;&amp;Observed&gt;) -&gt; Decision {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="134" data-line="137"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign"> </td><td>    if same(remote, &amp;value) || original_move_landed {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="135" data-line="138"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign"> </td><td>        return confirmed(observed);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="136" data-line="139"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if action.phase == ActionPhase::Queued {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="138"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Decision::Send;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="139"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    match action</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="141"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .base</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .as_ref()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="143"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .and_then(|base| work_value(&amp;base[&quot;value&quot;]))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="145"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Some(base) if !same(&amp;base, remote) =&gt; adopt(observed, remote),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="146"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        _ =&gt; Decision::Send,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>}</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn adopt(observed: &amp;Observed, remote: impl serde::Serialize) -&gt; Decision {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Decision::Resolve(Resolution::Conflicted {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="152"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        remote: serde_json::json!({&quot;revision&quot;: observed.revision, &quot;value&quot;: remote}),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="153"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    })</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="154"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>}</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="155"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="156"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// State is a field, except that a provider keeping state history can say</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="157"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// whether a lost write landed while the state now reads as its base: no</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="158"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// history holds, an unchanged history re-sends, a changed one adopts.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="159"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn state(action: &amp;TrackerAction, observed: Option&lt;&amp;Observed&gt;) -&gt; Decision {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="160"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let history = observed.and_then(|observed| observed.state_history);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="161"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let (Some(observed), Some(history), ActionPhase::Sent) = (observed, history, action.phase)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="172" data-line="140"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign"> </td><td>    let at_base = action</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="173" data-line="141"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign"> </td><td>        .base</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="174" data-line="142"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign"> </td><td>        .as_ref()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="175" data-line="143"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign"> </td><td>        .and_then(|base| work_value(&amp;base[&quot;value&quot;]))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="176" data-line="144"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign"> </td><td>        .is_some_and(|base| same(&amp;base, remote));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="145"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign"> </td><td>    if !at_base {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">After a lost reply, if the provider moved off the baseline, the tracker value stands and the send retires.</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>        return keep_tracker_value();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="179" data-line="147"><td class="lf-ln lf-ln-old">179</td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>    // State can leave the baseline and return to it after a lost reply.</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>    // Only the provider&#39;s history distinguishes that from a send that never landed.</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>    match (action.kind, observed.state_history) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>        (ActionKind::State, Some(StateHistory::Unknown)) =&gt; Decision::Hold,</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>        (ActionKind::State, Some(StateHistory::Changed)) =&gt; keep_tracker_value(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>        _ =&gt; Decision::Send,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="184" data-line="154"><td class="lf-ln lf-ln-old">184</td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="185" data-line="155"><td class="lf-ln lf-ln-old">185</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="186" data-line="156"><td class="lf-ln lf-ln-old">186</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>fn keep_tracker_value() -&gt; Decision {</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>    Decision::Resolve(Resolution::Retire {</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>        reason: &quot;the tracker kept a different value&quot;.into(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>    })</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>}</td></tr>
 </tbody></table></div></div>
 
 <h2>3. Key data structures and APIs</h2>
 
-<p><strong>The protocol</strong> (<code>loopflow-model::plan</code>, no storage types). Both directions carry an exact <code>protocol_version</code>. A mismatch names which side to upgrade. There's no negotiation.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/plan.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-model/src/plan.rs:9-75</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<p><strong>Plan protocol</strong> (<code>loopflow-model::plan</code>, zero storage dependencies). Exact <code>protocol_version</code> match in both directions; mismatch names which side to upgrade.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-model/src/plan.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-model/src/plan.rs:9-73</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,274 @@</td></tr>
 <tr class="lf-add lf-code-row" data-line="9"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign">+</td><td>pub const PLAN_PROTOCOL_VERSION: u32 = 1;</td></tr>
 <tr class="lf-add lf-code-row" data-line="10"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign">+</td><td></td></tr>
@@ -1122,52 +1201,48 @@ Hub mini, failing since Dec 3 04:30, 3 unsent.
 <tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>    pub id: String,</td></tr>
 <tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>    pub reason: String,</td></tr>
 <tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="75"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign">+</td><td>/// Shared Project status, independent of a provider’s display label.</td></tr>
 </tbody></table></div></div>
 
-<p><strong>One Work identity.</strong> The tagged <code>WorkRef</code> replaces <code>MemoryOwner</code>, and one walker, <code>WorkAncestry</code>, reads ancestry. There's no bare <code>WorkId</code> until LOO-1199 gives one a job (your Q2 answer).</p>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/durable.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-model/src/durable.rs:91-125</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -99,8 +91,15 @@ impl TaskId {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="99" data-line="91"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="100" data-line="92"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="101" data-line="93"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
+<p><strong>One Work identity.</strong> Tagged <code>WorkRef</code> replaces <code>MemoryOwner</code>; <code>WorkAncestry</code> walks <code>Task -&gt; parent Task -&gt; Project -&gt; Wave -&gt; parent Wave -&gt; Repository</code>; <code>TaskId::from_issue</code> maps Linear issue UUIDs deterministically.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-model/src/durable.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-model/src/durable.rs:99-130</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -94,13 +86,26 @@ impl TaskId {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="99" data-line="97"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="100" data-line="98"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="101" data-line="99"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign"> </td><td>#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="102"><td class="lf-ln lf-ln-old">102</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>#[serde(tag = &quot;kind&quot;, content = &quot;id&quot;, rename_all = &quot;snake_case&quot;)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="94"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign">+</td><td>/// The portable identity of a repository, Wave, Project or Task.</td></tr>
-<tr class="lf-add lf-code-row" data-line="95"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign">+</td><td>#[serde(</td></tr>
-<tr class="lf-add lf-code-row" data-line="96"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign">+</td><td>    tag = &quot;kind&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign">+</td><td>    content = &quot;id&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign">+</td><td>    rename_all = &quot;snake_case&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign">+</td><td>    deny_unknown_fields</td></tr>
-<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>)]</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="103" data-line="101"><td class="lf-ln lf-ln-old">103</td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign"> </td><td>pub enum WorkRef {</td></tr>
-<tr class="lf-add lf-code-row" data-line="102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign">+</td><td>    Repository(RepositoryId),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="104" data-line="103"><td class="lf-ln lf-ln-old">104</td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign"> </td><td>    Wave(WaveId),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="105" data-line="104"><td class="lf-ln lf-ln-old">105</td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign"> </td><td>    Project(ProjectId),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="106" data-line="105"><td class="lf-ln lf-ln-old">106</td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign"> </td><td>    Task(TaskId),</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -109,6 +108,7 @@ pub enum WorkRef {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="109" data-line="108"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign"> </td><td>impl WorkRef {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="110" data-line="109"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign"> </td><td>    pub fn kind(&amp;self) -&gt; &amp;&#39;static str {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="111" data-line="110"><td class="lf-ln lf-ln-old">111</td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign"> </td><td>        match self {</td></tr>
-<tr class="lf-add lf-code-row" data-line="111"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign">+</td><td>            Self::Repository(_) =&gt; &quot;repository&quot;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="112" data-line="112"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign"> </td><td>            Self::Wave(_) =&gt; &quot;wave&quot;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="113" data-line="113"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign"> </td><td>            Self::Project(_) =&gt; &quot;project&quot;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="114" data-line="114"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign"> </td><td>            Self::Task(_) =&gt; &quot;task&quot;,</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -117,6 +117,7 @@ impl WorkRef {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="117" data-line="117"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="118" data-line="118"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign"> </td><td>    pub fn id(&amp;self) -&gt; &amp;str {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="119" data-line="119"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>        match self {</td></tr>
-<tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>            Self::Repository(id) =&gt; id.as_str(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="121"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign"> </td><td>            Self::Wave(id) =&gt; id.as_str(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="121" data-line="122"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign"> </td><td>            Self::Project(id) =&gt; id.as_str(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="122" data-line="123"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign"> </td><td>            Self::Task(id) =&gt; id.as_str(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>/// The portable identity of a repository, Wave, Project or Task.</td></tr>
+<tr class="lf-add lf-code-row" data-line="101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign">+</td><td>#[serde(</td></tr>
+<tr class="lf-add lf-code-row" data-line="102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign">+</td><td>    tag = &quot;kind&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="103"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign">+</td><td>    content = &quot;id&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign">+</td><td>    rename_all = &quot;snake_case&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td>    deny_unknown_fields</td></tr>
+<tr class="lf-add lf-code-row" data-line="106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign">+</td><td>)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="103" data-line="107"><td class="lf-ln lf-ln-old">103</td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign"> </td><td>pub enum WorkRef {</td></tr>
+<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign">+</td><td>    Repository(RepositoryId),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="104" data-line="109"><td class="lf-ln lf-ln-old">104</td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign"> </td><td>    Wave(WaveId),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="105" data-line="110"><td class="lf-ln lf-ln-old">105</td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign"> </td><td>    Project(ProjectId),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="106" data-line="111"><td class="lf-ln lf-ln-old">106</td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign"> </td><td>    Task(TaskId),</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -109,6 +114,7 @@ pub enum WorkRef {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="109" data-line="114"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign"> </td><td>impl WorkRef {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="110" data-line="115"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign"> </td><td>    pub fn kind(&amp;self) -&gt; &amp;&#39;static str {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="111" data-line="116"><td class="lf-ln lf-ln-old">111</td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign"> </td><td>        match self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td>            Self::Repository(_) =&gt; &quot;repository&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="112" data-line="118"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign"> </td><td>            Self::Wave(_) =&gt; &quot;wave&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="113" data-line="119"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign"> </td><td>            Self::Project(_) =&gt; &quot;project&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="114" data-line="120"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>            Self::Task(_) =&gt; &quot;task&quot;,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -117,6 +123,7 @@ impl WorkRef {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="117" data-line="123"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="118" data-line="124"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign"> </td><td>    pub fn id(&amp;self) -&gt; &amp;str {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="119" data-line="125"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign"> </td><td>        match self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>            Self::Repository(id) =&gt; id.as_str(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="127"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign"> </td><td>            Self::Wave(id) =&gt; id.as_str(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="121" data-line="128"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign"> </td><td>            Self::Project(id) =&gt; id.as_str(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="122" data-line="129"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign"> </td><td>            Self::Task(id) =&gt; id.as_str(),</td></tr>
 </tbody></table></div></div>
 
-<p><strong>Storage.</strong> <code>plan_unsent</code> holds a spoke's changed fields, one row per field. <code>plan_outgoing</code> holds the one frozen page being sent. <code>plan_received</code> holds the hub's last receipt from each sender. <code>rental_repositories</code> records which repositories a rental exchanges before give-back. <code>plan_stamps</code>, <code>plan_refs</code> and <code>plan_carriers.scope</code> are marked leaving.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migrations/work_plan_carrier.sql"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/migrations/work_plan_carrier.sql:88-115</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,183 @@</td></tr>
-<tr class="lf-add lf-code-row" data-line="88"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign">+</td><td>BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain=&#39;planning&#39;; END;</td></tr>
-<tr class="lf-add lf-code-row" data-line="89"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign">+</td><td></td></tr>
+<p><strong>Storage.</strong> <code>plan_unsent</code> tracks locally changed fields; <code>plan_outgoing</code> holds one frozen page per repository across retries; <code>plan_received</code> holds the hub's latest receipt per sender; <code>rental_repositories</code> tracks repositories to drain before give-back; <code>tasks.planning_pull_request</code> carries the last published PR. <code>plan_stamps</code>, <code>plan_refs</code>, <code>plan_carriers.scope</code>, <code>plan_carriers.sent_seq</code>, and <code>tracker_actions.conflict_json</code> are marked leaving.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/migrations/work_plan_carrier.sql"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/migrations/work_plan_carrier.sql:90-120</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,228 @@</td></tr>
 <tr class="lf-add lf-code-row" data-line="90"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign">+</td><td>-- Keep a spoke&#39;s sequence across hub changes and one immutable page across</td></tr>
 <tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>-- retries. Clearing the page after an answer keeps its sequence reserved.</td></tr>
 <tr class="lf-add lf-code-row" data-line="92"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign">+</td><td>CREATE TABLE plan_outgoing (</td></tr>
@@ -1194,39 +1269,46 @@ Hub mini, failing since Dec 3 04:30, 3 unsent.
 <tr class="lf-add lf-code-row" data-line="113"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign">+</td><td>    PRIMARY KEY(rental_id,repository_id)</td></tr>
 <tr class="lf-add lf-code-row" data-line="114"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign">+</td><td>) WITHOUT ROWID;</td></tr>
 <tr class="lf-add lf-code-row" data-line="115"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>-- Keep the last publication even if newer work has no GitHub PR yet.</td></tr>
+<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td>-- Execution history and provider observations stay in task_prs.</td></tr>
+<tr class="lf-add lf-code-row" data-line="118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign">+</td><td>ALTER TABLE tasks ADD COLUMN planning_pull_request TEXT;</td></tr>
+<tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>WITH last_publication AS (</td></tr>
+<tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>    SELECT task_id,max(sequence) AS sequence FROM task_prs</td></tr>
 </tbody></table></div></div>
 
-<p><strong>The three planes</strong> are specified in <code>docs/dev/wire.md</code>:</p>
-<ul>
-  <li>plan records, ordered by the hub;</li>
-  <li>run receipts, append-only, defined here and written by LOO-1198;</li>
-  <li>live execution, which goes straight to the owning Machine, a rental by ProxyJump.</li>
-</ul>
-<p>A hosted hub (LOO-1188) would speak only <code>plan.apply</code>, <code>plan.changes</code> and <code>plan.watch</code>.</p>
+<p><strong>Three wire planes</strong> (<code>docs/dev/wire.md</code>): plan records (hub-ordered), run receipts (append-only, written in LOO-1198), and live execution (direct to owning Machine, or ProxyJump through the hub for rentals). A hosted hub (LOO-1188) speaks only <code>plan.apply</code>, <code>plan.changes</code>, and <code>plan.watch</code>.</p>
 
 <h2>4. Trade-offs and invariants going forward</h2>
 <ul>
-  <li><strong>The hub's arrival order is the only rule for same-field edits.</strong> An edit made offline and synced late wins over a fresher one. One exception remains: Task claims still sort by the writing Machine's clock (<code>docs/dev/wire.md</code> says so).</li>
-  <li><strong>No write fence for rentals</strong> (your Q21 answer). A rental reads the whole repository plan and writes like any other Machine.</li>
-  <li><strong>The product code assumes the end state</strong> (your direction on Q42). lf has no upgrade migration for Task ids and no old-id lookup. The 533 laptop Tasks created before 11 October are moved by hand with <code>scripts/rekey_linear_tasks.py</code>.</li>
-  <li><strong>Two people sharing a plan through Git alone stop syncing.</strong> That capability was merged in #1983 but never released, so no released version loses it. They'd need a shared SSH hub, or LOO-1188.</li>
-  <li><strong>A Wave at the same path is the same Wave</strong> (Q40, chosen by the run). The joining Machine retires its own Wave and moves its Tasks and notes under the hub's id. A store can't easily undo this by hand.</li>
-  <li><strong>The hub still needs a clone of every repository it carries,</strong> because plan rows are keyed by checkout path. That's LOO-1199's storage collapse. The same Task folds the four parent field names into one and settles the two ways a Project's id is derived.</li>
-  <li><strong><code>sender_machine</code> is self-reported.</strong> That's sound over your own SSH login, but a hosted hub must take the sender from the signed-in connection.</li>
-  <li><strong>Security-relevant changes after the security review.</strong> <code>scratch/security-review.md</code> was written at 15:53 on 2 December. Since then: provider credentials moved to the hub (with a Doppler lookup), rental routes and host keys travel over the Machine connection, ProxyJump attachment was added, and the hub runs tracker commands. Run <code>lf security-review</code> before delivery.</li>
+  <li><strong>Hub arrival order governs same-field edits.</strong> An offline edit synced late wins over an earlier hub edit. One exception: Task ownership claims still sort by the writing Machine's clock (<code>docs/dev/wire.md</code>).</li>
+  <li><strong>Hub selection does not change execution placement.</strong> Sessions, Task runs, and launches stay on the laptop by default (verified in <code>3f680434be</code>).</li>
+  <li><strong>No write fence for rentals (Q21).</strong> Rentals read and write the repository plan like any other Machine.</li>
+  <li><strong>Product code assumes the end state (Q42).</strong> No runtime migration or old-ID lookup for pre-October Linear Task IDs. The post-merge cutover rekeys both stopped stores with <code>scripts/rekey_linear_tasks.py</code>, after which the script is deleted.</li>
+  <li><strong>Git-ref plan sharing is deleted.</strong> It merged in #1983 after v0.16.0 and never shipped in a release; sharing without a tracker now requires an SSH hub (or later LOO-1188).</li>
+  <li><strong>Same-path Wave adoption (Q40, chosen headlessly).</strong> A hub Wave arriving at a path this Machine holds under another ID retires the local Wave and moves its Tasks and notes under the hub's ID. Hard to undo by hand on a store.</li>
+  <li><strong>Scheduled follow-ups already tracked:</strong> hub checkout-per-repo storage collapse, Protocol 1 field-name cleanup (four parent fields, provider/storage names), Project ID derivation, and moving tracker selection off mini's working tree belong to <strong>LOO-1199</strong>; <code>RunReceipt</code> storage belongs to <strong>LOO-1198</strong>; Desktop Work redesign reading <code>reference.pull_request</code> belongs to <strong>LOO-1206</strong>; deriving <code>sender_machine</code> from authenticated connections belongs to <strong>LOO-1188</strong>.</li>
+  <li><strong>Security-relevant changes (reviewed in <code>scratch/security-review.md</code>):</strong>
+    <ul>
+      <li><em>Provider credentials and Daytona leases:</em> hub looks up missing Modal/Daytona credentials from environment or Doppler (stderr discarded) and injects them into the local SDK child without putting account keys in the sandbox payload. Daytona's lease token was moved out of <code>Machine.route</code> into a credential-free alias backed by private SSH config under an owner-only directory; host keys are pinned and verified strictly on jump and destination.</li>
+      <li><em>Mobile / server auth:</em> <code>require_plan_peer</code> (<code>rust/loopflow/src/server/service.rs:2716</code>) now rejects owner-authenticated mobile connections on <code>plan.apply</code>, <code>plan.changes</code>, <code>plan.tracker</code>, and <code>plan.replica</code>, keeping plan exchange on SSH Machine connections only.</li>
+      <li><em>Remaining boundary note:</em> <code>sender_machine</code> is self-reported over SSH (trusted for your own login; must bind to connection identity in LOO-1188). Run <code>lf security-review</code> again if any post-merge follow-up touches rental credential forwarding or server auth.</li>
+    </ul>
+  </li>
 </ul>
 
 <h2>5. Findings</h2>
 
+<p>All six "Fix here" findings from the first ship review (unified tracker rule, bare <code>lf machine hub</code> outage status, <code>--clear</code> queue notice, tracker age gating, memory/config output bugs, immediate tracker visibility) and the front-door doc mismatch from concept review <code>3f4aced2df</code> are fixed on this branch. Remaining items left outside this PR:</p>
+
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Same-field edits from you and Linear follow two rules</span>
+    <span class="lf-decision-title">1. lf config repo --bind hides earlier Tasks from lf task list and Desktop (Q57)</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p>An edit from a spoke or rental is ordered by when it reaches mini. An edit typed on mini (or on a Machine that is its own hub) becomes a "lost line" you answer later. The review recommends one rule everywhere: the later edit stands, with one notice line. That removes the released conflict commands <code>lf repo tracker answer</code> and <code>lf task sync --keep-theirs/--use-mine</code>, plus Desktop's Keep / Use mine buttons. This PR documents both rules. (Q45)</p>
+<p><strong>Filed as LOO-1240 (under LOO-1190).</strong> Pre-existing behavior from <code>main</code>'s bind (#1952 keeps prior IDs as locators), now surfaced by the hub's identity-conflict hint. Rebinding a checkout that already holds Tasks leaves those Tasks under their old <code>repository_id</code>, so <code>lf task list</code>, <code>lf task list --wave</code>, and the Desktop dashboard omit them while <code>lf wave status</code> and <code>lf plan board</code> still show them. Documented in <code>docs/work.md</code> and <code>release/unreleased/DECISIONS.md</code> (<code>b24f0f2ac7</code>) so the post-merge cutover compares repository IDs first.</p>
 </div>
-  <div data-choice="f1" data-label="Same-field edits from you and Linear follow two rules">
+  <div data-choice="f1" data-label="1. lf config repo --bind hides earlier Tasks from lf task list and Desktop (Q57)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1236,13 +1318,13 @@ Hub mini, failing since Dec 3 04:30, 3 unsent.
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Clearing the hub leaves queued tracker edits on mini, and nothing says so</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. Four commands answer &#39;has my plan arrived, send it now&#39; (Q55)</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p>After <code>lf machine hub --clear</code>, the seven Tasks queued in mini's tracker queue weren't re-queued on the laptop, whose tracker reads "Nothing open". The fix is one line from <code>--clear</code> naming what stays queued on mini.</p>
+<p><strong>Filed as LOO-1241 (under LOO-1190).</strong> <code>lf repo tracker</code>, bare <code>lf machine hub</code>, bare <code>lf task sync</code>, and <code>lf wave sync</code> split one job across four verbs. <code>lf repo tracker</code> and bare <code>lf task sync</code> are unreleased, so unifying them under <code>lf repo plan</code> / <code>lf repo plan --sync</code> before the next release breaks nobody.</p>
 </div>
-  <div data-choice="f2" data-label="Clearing the hub leaves queued tracker edits on mini, and nothing says so">
+  <div data-choice="f2" data-label="2. Four commands answer &#39;has my plan arrived, send it now&#39; (Q55)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1252,13 +1334,13 @@ Hub mini, failing since Dec 3 04:30, 3 unsent.
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Bare `lf machine hub` says `Hub mini.` while mini is down</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. Mini&#39;s 25 November store at the post-merge cutover (Q54)</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p>It's the command's front door, and it could add up the carrier rows: "Hub mini, failing since …, 7 unsent in 2 repositories." That takes one SQLite read and one CLI test.</p>
+<p>Not a code change for this PR — a one-way operational choice for the post-merge cutover. At first exchange, mini's copy wins for records both hold. Linear-backed fields catch up from Linear, but non-Linear fields (Task order, Tasks deleted on the laptop since 25 November, local-only Tasks) would revert to mini's old copy unless mini starts empty. Question 1 below.</p>
 </div>
-  <div data-choice="f3" data-label="Bare `lf machine hub` says `Hub mini.` while mini is down">
+  <div data-choice="f3" data-label="3. Mini&#39;s 25 November store at the post-merge cutover (Q54)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1268,13 +1350,13 @@ Hub mini, failing since Dec 3 04:30, 3 unsent.
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The tracker hub line always prints its age</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">4. One-day &#39;retired · the tracker kept a different value&#39; notice (Q50)</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p>A healthy reading still prints "Tracker queue read less than a minute ago." every time (<code>lf/commands/tracker.rs:373-386</code>). Show the age only when the hub is failing or the reading is several polls old.</p>
+<p>Kept as built in Pass 11b to honor your earlier "one notice line" direction. On the laptop's December 3 store, 54 of 55 lost description lines were Linear re-rendering lf's own text, so the line usually reports a successful send as retired. Not reversed headlessly; Question 2 below asks whether to drop it in a small follow-up.</p>
 </div>
-  <div data-choice="f4" data-label="The tracker hub line always prints its age">
+  <div data-choice="f4" data-label="4. One-day &#39;retired · the tracker kept a different value&#39; notice (Q50)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1284,51 +1366,13 @@ Hub mini, failing since Dec 3 04:30, 3 unsent.
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Small output bugs QA hit around memory and config</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p>Three bugs:</p>
-<ul>
-  <li><code>lf memory list</code> prints nothing when the only notes are on Waves.</li>
-  <li><code>lf memory show … | head</code> panics with "Broken pipe".</li>
-  <li><code>lf config set --shared …</code> prints the debug name <code>DomainAction</code>.</li>
-</ul>
-</div>
-  <div data-choice="f5" data-label="Small output bugs QA hit around memory and config">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Mini&#39;s server exited once during QA with no log line</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p>Now that mini orders the plan, runs rentals and talks to the tracker, a silent exit is the main reliability risk. The cause wasn't found.</p>
-<button data-lf='{"kind":"task.create","directory":"/Users/jack/src/loopflow.loo-1187-one-work-identity","request_id":"__LF_REQUEST_ID__","title":"Find why a hub Machine server exits without a log line","request":null,"wave":null,"parent":null,"graph":null,"session":null,"run":false}'>File it now</button>
-</div>
-  <div data-choice="f6" data-label="Mini&#39;s server exited once during QA with no log line">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f7">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">A new Task is invisible in tracker status for about 15 s</span>
+    <span class="lf-decision-title">5. Minor QA roughness: re-naming after --clear and self-hub update queue output</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p>Mini has already taken the Task, so it's no longer counted as unsent on the laptop, but the saved reading hasn't refreshed yet. The status catches up on the next poll.</p>
+<p>Two low-impact rough edges from QA <code>5cbf1efaca</code>: (a) editing a shared record on the self-hub after <code>--clear</code> and then re-naming mini drops that edit silently on first read (choice 5); (b) on a self-hub with no Linear sign-in, <code>lf task update</code> prints every queued action's credential error without a Task ID. Neither blocks landing or warrants its own Task.</p>
 </div>
-  <div data-choice="f7" data-label="A new Task is invisible in tracker status for about 15 s">
+  <div data-choice="f5" data-label="5. Minor QA roughness: re-naming after --clear and self-hub update queue output">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1336,62 +1380,44 @@ Hub mini, failing since Dec 3 04:30, 3 unsent.
 </div>
 
 
-<div class="lf-decision" data-decision-id="f8">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">A page below the hub&#39;s saved sequence is answered “all taken”</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p>This only happens to a spoke whose store went backwards, such as a restored <code>~/.lf</code>. Those fields are then cleared without notice. Unlikely with one laptop.</p>
-</div>
-  <div data-choice="f8" data-label="A page below the hub&#39;s saved sequence is answered “all taken”">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
+<h2>6. Questions (still yours)</h2>
+
+<p>This pass ran headlessly and advanced to delivery per your direction to land first and handle the cutover after merge. Answer any of these in the Task conversation:</p>
+
+<div data-choice="q1" data-label="1. What mini starts with at the post-merge cutover (Q54)">
+  <p><strong>1. Before the post-merge cutover runs on the laptop and mini, what should mini start with?</strong> Mini's store was last written 25 November; on first exchange the hub's copy stands for records both hold.</p>
+  <p>With a, mini keeps its store (both stores rekeyed; old non-Linear fields come back from 25 November). With b, mini's <code>~/.lf</code> is set aside, mini signs in again, and the laptop fills it (the tested path). With c (recommended), read mini's store first, list Tasks whose non-Linear fields differ from the laptop's, then take b unless the list is empty.</p>
+  <button data-value="a">a. Keep mini's 25 Nov store</button>
+  <button data-value="b">b. Set mini's store aside and fill from laptop</button>
+  <button data-value="c">c. Inspect mini first, then b unless empty (Recommended)</button>
 </div>
 
-
-<h2>6. Questions</h2>
-
-<div data-choice="q1" data-label="1. Same-field rule (f1)">
-  <p>1. Should one rule for your edits versus Linear's (the later edit stands) be its own Task, deleting the conflict-answering commands and buttons?</p>
-  <button data-value="a">a. File it</button>
-  <button data-value="b">b. Keep both rules as documented</button>
+<div data-choice="q2" data-label="2. Keep or drop the one-day tracker retirement notice (Q50)">
+  <p><strong>2. Keep or drop the one-day <code>retired · the tracker kept a different value</code> line in <code>lf repo tracker</code> and Desktop?</strong> 54 of 55 laptop description cases were Linear re-rendering lf's own text.</p>
+  <button data-value="a">a. Keep the line as built</button>
+  <button data-value="b">b. Drop it — show nothing (Recommended)</button>
+  <button data-value="c">c. Keep it, reworded ("now shows Linear's text")</button>
 </div>
 
-<div data-choice="q2" data-label="2. Where the rekey script lives">
-  <p>2. You asked for a one-off under <code>scratch/</code>. The run put it in <code>scripts/</code>, because the release notes run it from the new checkout after install, and land clears scratch.</p>
-  <button data-value="a">a. Keep it in scripts/ until both Machines are cut over, then delete it</button>
-  <button data-value="b">b. Move it to scratch/ and run the cutover from this branch before land</button>
+<div data-choice="q3" data-label="3. Command names for LOO-1241 (Q55)">
+  <p><strong>3. Which command shape should LOO-1241 ship before the next release?</strong></p>
+  <button data-value="a">a. Keep the four commands as built</button>
+  <button data-value="b">b. lf repo plan with --sync; drop bare lf task sync (Recommended)</button>
+  <button data-value="c">c. lf machine hub --sync; keep lf repo tracker for tracker only</button>
 </div>
 
-<div data-choice="q3" data-label="3. When to cut over the real pair">
-  <p>3. QA never reached a live Linear, so delivery from mini, Linear edits reaching the laptop, and lost-line answers haven't been checked. Your laptop and mini still run 0.16.0, with no hub set and 533 old Task ids.</p>
-  <button data-value="a">a. Cut over with this branch build and check live Linear before landing</button>
-  <button data-value="b">b. Land first, then cut over and check</button>
-</div>
-
-<div data-multiselect="q4" data-label="4. Fix here">
-  <p>4. Which small fixes should go in this PR?</p>
-  <button data-value="f2">f2 clear-hub notice</button>
-  <button data-value="f3">f3 hub status line</button>
-  <button data-value="f4">f4 tracker age</button>
-  <button data-value="f5">f5 memory/config output</button>
-</div>
-
-<div data-question="q5" data-label="5. Choices the run made on its own">
-  <p>5. The run chose these without asking. Name any you want reversed:</p>
+<div data-question="q4" data-label="4. Headless choices still open for reversal">
+  <p><strong>4. Name any of these headless choices you want reversed later:</strong></p>
   <ul>
-    <li>Q40: same-path Wave adoption, which can't easily be undone on a store.</li>
-    <li>Q41: the hub's Linear Project link stands like any other field.</li>
-    <li>Q43: <code>lf machine hub</code> enrolls the repositories already on the Machine.</li>
-    <li>Q46: <code>lf repo tracker</code> reads mini's queue as last saved, rather than asking mini on every run.</li>
+    <li><strong>Q40:</strong> same-path Wave adoption retires the local Wave under the hub's ID.</li>
+    <li><strong>Q41:</strong> a hub Wave's Linear Project link stands like any other field.</li>
+    <li><strong>Q43:</strong> <code>lf machine hub</code> enrolls existing bound repositories immediately.</li>
+    <li><strong>Q46:</strong> <code>lf repo tracker</code> reads mini's saved queue locally rather than dialing mini on every run.</li>
   </ul>
   <textarea></textarea>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1187"},"directory":"/Users/jack/src/loopflow.loo-1187-one-work-identity","base":"7749ca2cfebfc5e61d7871ab61904c27d595d1cd","head":"d52756726a","path":"scratch/ship-review.html","build_id":"471c65f1b8a2a64e","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1187"},"directory":"/Users/jack/src/loopflow.loo-1187-one-work-identity","base":"a702a3394452ba8a3880626975388a1334161b1f","head":"b24f0f2ac7","path":"scratch/ship-review.html","build_id":"e0b92bdbf95771f4","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

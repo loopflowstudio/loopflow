@@ -1,15 +1,15 @@
-at: 3ff0b045bf093371177289dd21d561fb003e5e0f
+at: b24f0f2ac7f3e87d86bba251725f8f45b1b93deb
 first:
   - path: docs/work.md
-    why: Explains hub placement, tracker delivery and the retirement notice.
+    why: Explains hub placement, checkout pairing, tracker delivery and retirement notice.
   - path: scratch/plan.md
-    why: Records acceptance and the stopped-store cutover.
+    why: Records acceptance and the post-merge cutover.
   - path: docs/dev/wire.md
-    why: Defines Work identity and the hub protocol.
+    why: Defines Work identity and the three wire planes.
   - path: docs/dev/planning.md
     why: Explains tracker reconciliation and shared planning.
   - path: release/unreleased/DECISIONS.md
-    why: Gives the laptop and mini upgrade sequence.
+    why: Gives the laptop and mini cutover sequence.
   - path: rust/loopflow-model/src/durable.rs
     why: Defines Work references and Task identity from tracker UUIDs.
   - path: rust/loopflow-model/src/plan.rs
@@ -26,6 +26,8 @@ first:
     why: Imports hub pages and reads Machine-wide delivery.
   - path: rust/loopflow-storage/src/sqlite/planning_write.rs
     why: Queues tracker changes from local saves and uploads.
+  - path: rust/loopflow-storage/src/sqlite/revisions.rs
+    why: Covers new hub bookkeeping and leaving tables in revision tests.
   - path: rust/loopflow/src/server/plan_sync.rs
     why: Runs plan exchanges over held Machine connections.
   - path: rust/loopflow/src/server/service.rs

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pause Task Graphs at breakpoints instead of interactive steps</title>
+<title>Pause Task and standalone Graphs at breakpoints instead of interactive steps</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,29 +847,33 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>Pause Task Graphs at breakpoints instead of interactive steps</h1>
+<h1>Pause Task and standalone Graphs at breakpoints instead of interactive steps</h1>
 
 <p>
   <strong>LOO-1096</strong> · <a href="https://github.com/loopflowstudio/loopflow/pull/2042">PR #2042</a> ·
-  <code>4cac29cad1</code> · 0 conflicts with <code>origin/main</code> ·
+  <code>76e089394f</code> · 0 conflicts against <code>origin/main</code> (2 commits ahead: <code>#2078</code>, <code>#2080</code>) ·
   reading order in <code data-path="scratch/tour.yaml">scratch/tour.yaml</code>
 </p>
 
 <h2>1. What was built</h2>
 
 <p>
-  Every reviewable skill (<code>explore</code>, <code>ship-review</code>, <code>design</code>, <code>research</code>, <code>demo</code>) now runs as an ordinary headless Graph worker on its own configured <code>agent</code> and model, followed by a standalone <code>- break</code> marker. When a worker finishes and parks at <code>- break</code>, the Task's primary conversation wakes across all five harnesses (Claude, Codex, OpenCode, Pi, and Antigravity) — or restarts in a held terminal if it exited — with the worker's summary, resolved <code>scratch/</code> links, recommended continuation, and numbered choices.
+  Interactive steps inside Graphs are gone. Every reviewable skill (<code>explore</code>, <code>ship-review</code>, <code>design</code>, <code>research</code>, <code>demo</code>) runs as an ordinary headless Graph worker on its own configured <code>agent</code> and model, followed by a standalone <code>- breakpoint</code> marker (1:1 across YAML, <code>lf task wait --until breakpoint</code>, wire DTOs, SQLite, and Swift).
 </p>
 
-<p>
-  Since the November 27 review, Passes 6–7 synced cleanly onto <code>origin/main</code> (adopting <code>#2036</code> Pause, <code>#2045</code> Antigravity idle wake, <code>#2047</code> graph reorder, <code>#2048</code> review pages, <code>#2049</code> merge-finishes-Task, and <code>#2059</code>), wired <code>--at-arrival</code> into Roadmap row <em>Continue</em>, updated retired <code>human:</code> parse errors to name <code>- break</code>, rendered standalone breakpoints on the Desktop workflow track as non-clickable <code>👤</code> markers without <code>after-*</code> text, kept paused/blocked chip labels short with the blocker printed once beside the track, silenced breakpoint wakes while a Task is paused (delivering an unread review once on unpause), and unified read-side translation of released <code>interactive:</code> captures.
-</p>
+<ul>
+  <li><strong>Inside a Task:</strong> the worker finishes, parks at <code>- breakpoint</code>, and wakes the Task's primary conversation across all five harnesses (or starts it in a held terminal if it exited) with the summary, resolved <code>scratch/</code> links, recommendation, and numbered choices. Replying continues via <code>lf task run --at-arrival &lt;id&gt; [--decision advance|iterate] [--reason '&lt;words&gt;']</code>.</li>
+  <li><strong>Outside a Task (standalone <code>lf graph &lt;name&gt;</code>):</strong> prints the finished step's review and exact continuation command, saves the checkpoint on <code>graph_processes</code>, and exits cleanly. You are free to open any interactive session on top and resume later with <code>lf graph continue &lt;run-id&gt; [--decision …] [--reason '…']</code>.</li>
+  <li><strong><code>Paused</code> + <code>Idle</code> collapsed:</strong> <code>lf task pause</code> still kills worker OS sessions (including <code>cargo build</code>) and suppresses background restarts and unsolicited review wakes, while keeping the Task in <strong>Working</strong> as quiet <code>Idle</code>. Plain <code>▶</code> / <code>lf task run</code> (or <code>auto on</code>) lifts the hold and continues directly — the separate <code>unpause</code> ritual is gone.</li>
+  <li><strong>Workflow bar hierarchy:</strong> active reviews get the accent-filled <code>▶</code> and tinted <code>👤 ⌄</code> chip (no <code>after-*</code> label text); running steps are blue (Auto off) or green with outlined upcoming <code>👤</code> icons (Auto on); Idle / held tracks recede into a muted surface; blocked reviews keep a short chip and show the worker's reason once beside the track.</li>
+  <li><strong>Run history:</strong> <code>Breakpoint</code> in <code>lf graph list --runs</code> and <code>--state breakpoint</code> means waiting <em>now</em>; settled reviews read <code>Completed · continued by &lt;id&gt;</code> while keeping their diagram positioned on the breakpoint.</li>
+</ul>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Before:</strong> Graph paused before <code>interactive:</code> steps; the Task conversation had to run the skill itself on its own model.</p>
+    <p><strong>Before:</strong> Graphs stopped before <code>interactive:</code> steps, expecting the Task conversation (or a nested terminal session) to run the skill itself.</p>
 <pre>steps:
 - interactive: explore
 - graph: plan
@@ -882,15 +886,15 @@ button.lf-btn-quiet[aria-pressed="true"] {
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>After (<code>feature.yaml</code>):</strong> Workers run headless on their own configured agent, then park at <code>- break</code> and wake the Task conversation.</p>
+    <p><strong>After (<code>feature.yaml</code>):</strong> Workers run headless on their own agent, then park at <code>- breakpoint</code>.</p>
 <pre>steps:
 - step: explore
-- break
+- breakpoint
 - graph: plan
 - loop:
     - graph: build
     - step: ship-review
-    - break
+    - breakpoint
 - graph: deliver</pre>
   
   </div>
@@ -899,476 +903,318 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <p>
   <strong>How to try it:</strong>
-  <code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo build -p loopflow --bin lf &amp;&amp; ROOT=/tmp/lf-demo-bp &amp;&amp; rm -rf "$ROOT" &amp;&amp; mkdir -p "$ROOT/home" "$ROOT/repo" &amp;&amp; git -C "$ROOT/repo" init -b main &amp;&amp; echo "# Demo" &gt; "$ROOT/repo/README.md" &amp;&amp; git -C "$ROOT/repo" add . &amp;&amp; git -C "$ROOT/repo" commit -m init &amp;&amp; env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') LF_HOME="$ROOT/home" LF_BIN="$PWD/target/debug/lf" "$PWD/target/debug/lf" -C "$ROOT/repo" task create 'Compare two layouts for the Task list' --graph feature --run --setting 'skills.explore.agent=claude:sonnet'</code>
+  <code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo build -p loopflow --bin lf &amp;&amp; ROOT=/tmp/lf-demo-bp &amp;&amp; rm -rf "$ROOT" &amp;&amp; mkdir -p "$ROOT/home" "$ROOT/repo" &amp;&amp; git -C "$ROOT/repo" init -b main &amp;&amp; echo "# Demo" &gt; "$ROOT/repo/README.md" &amp;&amp; git -C "$ROOT/repo" add . &amp;&amp; git -C "$ROOT/repo" commit -m init &amp;&amp; env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') LF_HOME="$ROOT/home" LF_BIN="$PWD/target/debug/lf" "$PWD/target/debug/lf" -C "$ROOT/repo" graph feature</code>
 </p>
 
-<h3>Real output · Post-Pass-6 real-Claude QA (<code data-path="scratch/qa.html">scratch/qa.html</code>)</h3>
-<pre># 1. Builtin feature Graph, authored vs. generated break names, retired human: error
-$ lf graph show feature
-feature: explore · break: after-explore · kickoff … ship-review · break: after-ship-review (returns to sync) · reflect · cmd: land --wait-and-fix
+<h3>Real output · Task review, standalone continuation, pause/Idle, and blocked verdicts (<code data-path="scratch/qa.html">scratch/qa.html</code>)</h3>
+<pre># 1. Standalone Graph chain: park → continue from another directory → second attempt refused
+$ lf graph twice
+  Breakpoint first … Continue with `lf graph continue fbee1349…`.
+$ cd /tmp &amp;&amp; lf graph continue fbee1349… --reason 'keep going'
+  Breakpoint second … Continue with `lf graph continue eb13b400…`.
+$ lf graph continue eb13b400…
+$ lf graph list --runs
+  b1bf2ad1…  Completed  twice
+  eb13b400…  Completed  twice · continued by b1bf2ad1…
+  fbee1349…  Completed  twice · continued by eb13b400…
+$ lf graph list --runs --state breakpoint
+  (empty)
+$ lf graph continue eb13b400…
+  Error: Graph run eb13b400… has already been continued by b1bf2ad1…
 
-$ lf graph show names   # - step: note / - break / - step: echo / - break: after-note
-names:   note · break: after-note#2 · echo · break: after-note
+# 2. Paused Task reads Idle in Working; plain `lf task run` lifts the hold and consumes the arrival
+$ lf task pause 9dae49
+  Graph qa: Held at review. `lf task run` continues it.
+  action: no_action  (Task is held. `lf task run 9dae49` continues it.)
+$ lf task run 9dae49
+  13599abd…  Completed · continued by edd61be5…
 
-$ lf graph show human
-Error: invalid graph: human: invalid graph: `human:` is retired; put `- break` after the step
-
-# 2. Loop iterate with direction, then reply crossing loop exit into echo
-&gt; Neither. Go around again and try names that start with k.
-$ lf task run e8969c --at-arrival fdbef06a-… --decision iterate --reason 'Neither. Go around again and try names that start with k.'
-# Pass 2 proposes kitchen and kettle, records recipe and cook as rejected, parks again.
-
-&gt; 1b, kettle. Shorter wins; ship it.
-# Advances out of the loop into echo; scratch/received.md gets exact words (iterate direction stays behind):
-1b, kettle. Shorter wins; ship it. (Selects option 1b: name the tool `kettle`.)
-
-# 3. Pause while parked, stale arrival refused, Continue with shown arrival finishes Graph
-$ lf task pause 1abec4    → control {unpause, "Paused: review"}, arrival c7b0d879…
-$ lf task run 1abec4      → Error: Task is paused; run `lf task unpause 1abec4` to lift the hold
-$ lf task unpause 1abec4  → control {continue, "Continue"}, same arrival c7b0d879…
-$ lf task run --at-arrival 00000000-…  → Error: Task 1abec4 is now at review in cmdreview; that review has ended
-$ lf task run --at-arrival c7b0d879-…  → help task ran; Graph at its end; Task done</pre>
+# 3. Blocked verdict prints its reason once, resolves scratch/ links, and accepts --decision iterate
+  Breakpoint after-research
+  Blocked: The storage crate is missing; see scratch/notes.md
+  Missing artifacts: scratch/notes.md
+$ lf task run --at-arrival 9b34c5d4… --decision iterate --reason 'Use the git checkout of storage instead'
+  → Pass 2 worker receives exact direction; subsequent advance settles at end.</pre>
 
 <h2>2. How it works</h2>
 
-<h3>Stopping at <code>- break</code> and continuing an arrival</h3>
+<h3>Standalone Graph continuation sharing Task breakpoint transitions</h3>
 <p>
-  <code>ConcreteStep::Breakpoint</code> stops the runner unless <code>-b</code> or <code>auto: on</code> is active (and never bypasses a <code>blocked</code> verdict). <code>execute</code> records the arrival and queues the review steer in one transaction; <code>continue_from_breakpoint</code> validates <code>--at-arrival</code>, applies any <code>--decision</code> override on loop breakpoints, routes loop replies into <code>GraphProgress.direction</code> and non-loop/exit replies into single-step <code>GraphProgress.handoff</code>, and advances the cursor without losing XOR paths or loop counts.
+  When a standalone Graph hits <code>- breakpoint</code>, it saves a <code>GraphCheckpoint</code> on its <code>graph_processes</code> row and exits. <code>StandaloneContinuation::read</code> validates the move before claiming the parked row (atomically writing <code>continued_by</code> when the successor registers) and reuses the exact same <code>ExecutionCursor::continue_from_breakpoint</code> transition as Task runs.
 </p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/graph/runner.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/graph/runner.rs:153-166</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -137,15 +152,28 @@ impl&lt;E: SkillExecutor&gt; GraphRunner&lt;E&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="138" data-line="153"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>                total: items.len(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="139" data-line="154"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign"> </td><td>            }),</td></tr>
-<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>            direction: leaf.progress.step_direction(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="156"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td>        };</td></tr>
-<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>        let (outcome, process) = match item {</td></tr>
-<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>            ConcreteStep::Breakpoint(stop) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>                return if self.executor.continue_at_breakpoint(stop, cursor)? {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Auto/batch runs cross non-blocked breakpoints; interactive runs park and return <code>StoppedAt</code>.</td></tr>
-<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>                    settle_step(items, cursor)</td></tr>
-<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>                } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>                    Ok(Some(GraphOutcome::StoppedAt(stop.name.clone())))</td></tr>
-<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>                };</td></tr>
-<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="165"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>            ConcreteStep::Skill(skill) =&gt; self.executor.run_skill(skill, ctx).await?,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="166"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>            ConcreteStep::Xor(branch) =&gt; {</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/graph.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/graph.rs:103-167</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -96,10 +96,76 @@ pub fn run_task_graph(cli: &amp;Cli, repo: &amp;Path, binding: Option&lt;&amp;WorkBinding&gt;) -&gt;</td></tr>
+<tr class="lf-add lf-code-row" data-line="103"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign">+</td><td>#[derive(Debug, serde::Serialize, serde::Deserialize)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign">+</td><td>struct GraphCheckpoint {</td></tr>
+<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td>    graph: CapturedGraph,</td></tr>
+<tr class="lf-add lf-code-row" data-line="106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign">+</td><td>    cursor: ExecutionCursor,</td></tr>
+<tr class="lf-add lf-code-row" data-line="107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign">+</td><td>    message: Option&lt;String&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign">+</td><td>    position: Option&lt;GraphPosition&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="109"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="110"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="111"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign">+</td><td>#[derive(Debug)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="112"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign">+</td><td>pub struct StandaloneContinuation {</td></tr>
+<tr class="lf-add lf-code-row" data-line="113"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign">+</td><td>    pub cwd: PathBuf,</td></tr>
+<tr class="lf-add lf-code-row" data-line="114"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign">+</td><td>    previous: LfProcessId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="115"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign">+</td><td>    checkpoint: GraphCheckpoint,</td></tr>
+<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign">+</td><td>impl StandaloneContinuation {</td></tr>
+<tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>    /// Validate the requested move before claiming the parked run.</td></tr>
+<tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>    pub fn read(</td></tr>
+<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>        run: &amp;LfProcessId,</td></tr>
+<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>        decision: Option&lt;GraphDecision&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>        reason: Option&lt;&amp;str&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>    ) -&gt; Result&lt;Self&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>        let parked = block_on(open_graph_store())?</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>            .sqlite</td></tr>
+<tr class="lf-add lf-code-row" data-line="127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign">+</td><td>            .parked_graph(run)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>            .with_context(|| format!(&quot;Graph run {run} is not parked at a breakpoint&quot;))?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>        if let Some(next) = parked.continued_by {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Refuses a second continuation and names the successor run ID.</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>            anyhow::bail!(&quot;Graph run {run} has already been continued by {next}&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>        let mut checkpoint: GraphCheckpoint = serde_json::from_str(&amp;parked.checkpoint)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>        let reason = reason.filter(|text| !text.trim().is_empty());</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>        checkpoint.cursor = checkpoint.cursor.continue_from_breakpoint(</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Uses the same cursor transition as Tasks for <code>--decision</code> and <code>--reason</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>            &amp;checkpoint.graph.steps,</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>            decision,</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>            reason,</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>        )?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>        Ok(Self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>            cwd: parked.cwd,</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>            previous: run.clone(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>            checkpoint,</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>        })</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>    pub fn run(self, cli: &amp;Cli) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>        let binding = crate::lf::commands::run::implicit_binding(cli)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>        let GraphCheckpoint {</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>            graph,</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>            cursor,</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>            message,</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>            ..</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>        } = self.checkpoint;</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>        loopflow_execution::engine::graph::carry(&amp;graph.name)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>        print_pipeline_header(&amp;graph.name, &amp;graph.steps);</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>        execute(</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>            &amp;graph.name,</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>            &amp;graph.steps,</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>            cursor,</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>            message.as_deref(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>            cli,</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>            &amp;self.cwd,</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>            binding.as_ref(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>            Some(GraphContinuation::Standalone(&amp;self.previous)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>        )</td></tr>
+<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="103" data-line="169"><td class="lf-ln lf-ln-old">103</td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign"> </td><td>/// What `lf graph customize` wrote.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="104" data-line="170"><td class="lf-ln lf-ln-old">104</td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign"> </td><td>#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="105" data-line="171"><td class="lf-ln lf-ln-old">105</td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign"> </td><td>pub struct Customized {</td></tr>
 </tbody></table></div></div>
 
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/graph.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/graph.rs:649-672</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -662,26 +646,28 @@ fn execute(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="662" data-line="646"><td class="lf-ln lf-ln-old">662</td><td class="lf-ln lf-ln-new">646</td><td class="lf-sign"> </td><td>        journal::mark_run_owner(RunOwner::GraphRun);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="663" data-line="647"><td class="lf-ln lf-ln-old">663</td><td class="lf-ln lf-ln-new">647</td><td class="lf-sign"> </td><td>        drop(admission);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="664" data-line="648"><td class="lf-ln lf-ln-old">664</td><td class="lf-ln lf-ln-new">648</td><td class="lf-sign"> </td><td>        let outcome = drive(&amp;running, start).await?;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="665"><td class="lf-ln lf-ln-old">665</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // A Task run&#39;s Graph writes where it left the Task. Blocked at an</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="666"><td class="lf-ln lf-ln-old">666</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // interactive step, the Task waits there: what blocks it is for a</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="667"><td class="lf-ln lf-ln-old">667</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // person, and nothing before it runs again.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="668" data-line="649"><td class="lf-ln lf-ln-old">668</td><td class="lf-ln lf-ln-new">649</td><td class="lf-sign"> </td><td>        if let (Some(carrier), Some(task)) = (task_run, &amp;running.task) {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="669"><td class="lf-ln lf-ln-old">669</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            let blocked_at = match (&amp;outcome, running.current()) {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="670"><td class="lf-ln lf-ln-old">670</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                (GraphOutcome::Blocked(_), Some(ConcreteStep::Skill(skill))) =&gt; {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="671"><td class="lf-ln lf-ln-old">671</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    skill.interactive_step().map(str::to_owned)</td></tr>
-<tr class="lf-add lf-code-row" data-line="650"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">650</td><td class="lf-sign">+</td><td>            let current = running.current();</td></tr>
-<tr class="lf-add lf-code-row" data-line="651"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">651</td><td class="lf-sign">+</td><td>            let step = match (&amp;outcome, current) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="652"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">652</td><td class="lf-sign">+</td><td>                (GraphOutcome::Completed, _) =&gt; Some(loopflow_execution::task_graph::END),</td></tr>
-<tr class="lf-add lf-code-row" data-line="653"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">653</td><td class="lf-sign">+</td><td>                (GraphOutcome::StoppedAt(step), _) =&gt; Some(step.as_str()),</td></tr>
-<tr class="lf-add lf-code-row" data-line="654"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">654</td><td class="lf-sign">+</td><td>                (GraphOutcome::Blocked(_), Some(ConcreteStep::Breakpoint(stop))) =&gt; {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Blocked verdicts on a breakpoint still park at the breakpoint name with the blocker carried on the arrival.</td></tr>
-<tr class="lf-add lf-code-row" data-line="655"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">655</td><td class="lf-sign">+</td><td>                    Some(stop.name.as_str())</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="672" data-line="656"><td class="lf-ln lf-ln-old">672</td><td class="lf-ln lf-ln-new">656</td><td class="lf-sign"> </td><td>                }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="673" data-line="657"><td class="lf-ln lf-ln-old">673</td><td class="lf-ln lf-ln-new">657</td><td class="lf-sign"> </td><td>                _ =&gt; None,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="674" data-line="658"><td class="lf-ln lf-ln-old">674</td><td class="lf-ln lf-ln-new">658</td><td class="lf-sign"> </td><td>            };</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="680" data-line="659"><td class="lf-ln lf-ln-old">680</td><td class="lf-ln lf-ln-new">659</td><td class="lf-sign"> </td><td>            if let Some(step) = step {</td></tr>
-<tr class="lf-add lf-code-row" data-line="660"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">660</td><td class="lf-sign">+</td><td>                let review = matches!(current, Some(ConcreteStep::Breakpoint(_)))</td></tr>
-<tr class="lf-add lf-code-row" data-line="661"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">661</td><td class="lf-sign">+</td><td>                    .then(|| running.breakpoint_handoff(step, carrier))</td></tr>
-<tr class="lf-add lf-code-row" data-line="662"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">662</td><td class="lf-sign">+</td><td>                    .transpose()?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="663"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">663</td><td class="lf-sign">+</td><td>                running.store.sqlite.arrive_task_graph(</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4"><code>arrive_task_graph</code> saves <code>BreakpointArrival</code> and queues <code>breakpoint:&lt;task&gt;</code> atomically.</td></tr>
-<tr class="lf-add lf-code-row" data-line="664"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">664</td><td class="lf-sign">+</td><td>                    task,</td></tr>
-<tr class="lf-add lf-code-row" data-line="665"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">665</td><td class="lf-sign">+</td><td>                    carrier,</td></tr>
-<tr class="lf-add lf-code-row" data-line="666"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">666</td><td class="lf-sign">+</td><td>                    step,</td></tr>
-<tr class="lf-add lf-code-row" data-line="667"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">667</td><td class="lf-sign">+</td><td>                    review</td></tr>
-<tr class="lf-add lf-code-row" data-line="668"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">668</td><td class="lf-sign">+</td><td>                        .as_ref()</td></tr>
-<tr class="lf-add lf-code-row" data-line="669"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">669</td><td class="lf-sign">+</td><td>                        .map(|(record, text)| (record.as_str(), text.as_str())),</td></tr>
-<tr class="lf-add lf-code-row" data-line="670"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">670</td><td class="lf-sign">+</td><td>                )?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="685" data-line="671"><td class="lf-ln lf-ln-old">685</td><td class="lf-ln lf-ln-new">671</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="686" data-line="672"><td class="lf-ln lf-ln-old">686</td><td class="lf-ln lf-ln-new">672</td><td class="lf-sign"> </td><td>        }</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs:1100-1150</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -1025,79 +1043,125 @@ pub fn select_task_run(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1100</td><td class="lf-sign">+</td><td>fn continue_from_breakpoint(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1101</td><td class="lf-sign">+</td><td>    graph: &amp;crate::task_graph::CapturedGraph,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1102</td><td class="lf-sign">+</td><td>    arrival: &amp;crate::store::task_work::BreakpointArrival,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1103"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1103</td><td class="lf-sign">+</td><td>    options: &amp;TaskProcessOptions,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1104</td><td class="lf-sign">+</td><td>    reason: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1105</td><td class="lf-sign">+</td><td>) -&gt; OpsResult&lt;Option&lt;RunStart&gt;&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1106</td><td class="lf-sign">+</td><td>    use crate::graph::transitions::{GraphDecision, GraphVerdict};</td></tr>
-<tr class="lf-add lf-code-row" data-line="1107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1107</td><td class="lf-sign">+</td><td>    let mut cursor = arrival.cursor.clone();</td></tr>
-<tr class="lf-add lf-code-row" data-line="1108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1108</td><td class="lf-sign">+</td><td>    if let Some(decision) = options.decision {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1109"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1109</td><td class="lf-sign">+</td><td>        let (body, leaf) = cursor.current_body(&amp;graph.steps);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1110"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1110</td><td class="lf-sign">+</td><td>        if crate::graph::return_target(body, leaf.index).is_none() {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Loop decisions require a backward edge; non-loop breakpoints like <code>after-explore</code> refuse <code>--decision</code>.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1111"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1111</td><td class="lf-sign">+</td><td>            return Err(task_error(&quot;this breakpoint has no loop decision&quot;));</td></tr>
-<tr class="lf-add lf-code-row" data-line="1112"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1112</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1113"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1113</td><td class="lf-sign">+</td><td>        let verdict = &amp;mut cursor.leaf_mut().progress.verdict;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1114"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1114</td><td class="lf-sign">+</td><td>        let summary = reason.or_else(|| verdict.as_ref().map(|saved| saved.summary.as_str()));</td></tr>
-<tr class="lf-add lf-code-row" data-line="1115"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1115</td><td class="lf-sign">+</td><td>        if decision == GraphDecision::Iterate &amp;&amp; summary.is_none() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1116</td><td class="lf-sign">+</td><td>            return Err(task_error(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1117</td><td class="lf-sign">+</td><td>                &quot;iterating at this breakpoint requires `--reason &lt;direction&gt;`&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1118</td><td class="lf-sign">+</td><td>            ));</td></tr>
-<tr class="lf-add lf-code-row" data-line="1119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1119</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1120</td><td class="lf-sign">+</td><td>        *verdict = Some(GraphVerdict {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1121</td><td class="lf-sign">+</td><td>            decision,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1122</td><td class="lf-sign">+</td><td>            summary: summary.unwrap_or(&quot;continue&quot;).to_owned(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1123</td><td class="lf-sign">+</td><td>        });</td></tr>
-<tr class="lf-add lf-code-row" data-line="1124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1124</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1125</td><td class="lf-sign">+</td><td>    let reply = reason.filter(|_| !options.auto_on);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1126</td><td class="lf-sign">+</td><td>    // An iterate verdict carries the reply through the whole pass. Other</td></tr>
-<tr class="lf-add lf-code-row" data-line="1127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1127</td><td class="lf-sign">+</td><td>    // replies go to the first step after the review, even across an XOR exit.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1128</td><td class="lf-sign">+</td><td>    let iteration = cursor</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Loop iterate replies stay in <code>verdict.summary</code> for the whole pass; advance/non-loop replies move into one-step <code>handoff</code>.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1129</td><td class="lf-sign">+</td><td>        .leaf_mut()</td></tr>
-<tr class="lf-add lf-code-row" data-line="1130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1130</td><td class="lf-sign">+</td><td>        .progress</td></tr>
-<tr class="lf-add lf-code-row" data-line="1131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1131</td><td class="lf-sign">+</td><td>        .verdict</td></tr>
-<tr class="lf-add lf-code-row" data-line="1132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1132</td><td class="lf-sign">+</td><td>        .as_mut()</td></tr>
-<tr class="lf-add lf-code-row" data-line="1133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1133</td><td class="lf-sign">+</td><td>        .filter(|verdict| verdict.decision == GraphDecision::Iterate);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1134</td><td class="lf-sign">+</td><td>    let handoff = match iteration {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1135</td><td class="lf-sign">+</td><td>        Some(verdict) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1136</td><td class="lf-sign">+</td><td>            if let Some(reply) = reply {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1137</td><td class="lf-sign">+</td><td>                verdict.summary = reply.to_owned();</td></tr>
-<tr class="lf-add lf-code-row" data-line="1138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1138</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1139</td><td class="lf-sign">+</td><td>            None</td></tr>
-<tr class="lf-add lf-code-row" data-line="1140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1140</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1141</td><td class="lf-sign">+</td><td>        None =&gt; reply,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1142</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="1143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1143</td><td class="lf-sign">+</td><td>    cursor.finish(&amp;graph.steps).map_err(task_error)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1144</td><td class="lf-sign">+</td><td>    if let Some(reply) = handoff {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1145</td><td class="lf-sign">+</td><td>        cursor.leaf_mut().progress.handoff = Some(reply.to_owned());</td></tr>
-<tr class="lf-add lf-code-row" data-line="1146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1146</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1147</td><td class="lf-sign">+</td><td>    Ok(graph</td></tr>
-<tr class="lf-add lf-code-row" data-line="1148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1148</td><td class="lf-sign">+</td><td>        .place_of(&amp;cursor)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1149</td><td class="lf-sign">+</td><td>        .map(|place| RunStart { place, cursor }))</td></tr>
-<tr class="lf-add lf-code-row" data-line="1150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1150</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1100"><td class="lf-ln lf-ln-old">1100</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1101" data-line="1165"><td class="lf-ln lf-ln-old">1101</td><td class="lf-ln lf-ln-new">1165</td><td class="lf-sign"> </td><td>            return Ok(start);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1102" data-line="1166"><td class="lf-ln lf-ln-old">1102</td><td class="lf-ln lf-ln-new">1166</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1103" data-line="1167"><td class="lf-ln lf-ln-old">1103</td><td class="lf-ln lf-ln-new">1167</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -1107,65 +1171,63 @@ async fn start_task_run(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1107" data-line="1171"><td class="lf-ln lf-ln-old">1107</td><td class="lf-ln lf-ln-new">1171</td><td class="lf-sign"> </td><td>async fn try_start_task_run(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1108" data-line="1172"><td class="lf-ln lf-ln-old">1108</td><td class="lf-ln lf-ln-new">1172</td><td class="lf-sign"> </td><td>    store: &amp;SharedStore,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1109" data-line="1173"><td class="lf-ln lf-ln-old">1109</td><td class="lf-ln lf-ln-new">1173</td><td class="lf-sign"> </td><td>    task: &amp;mut Task,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1110"><td class="lf-ln lf-ln-old">1110</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    requested: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1111"><td class="lf-ln lf-ln-old">1111</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    from: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1112" data-line="1175"><td class="lf-ln lf-ln-old">1112</td><td class="lf-ln lf-ln-new">1175</td><td class="lf-sign"> </td><td>    mode: TaskRunMode,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1113"><td class="lf-ln lf-ln-old">1113</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    auto_on: bool,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1114" data-line="1176"><td class="lf-ln lf-ln-old">1114</td><td class="lf-ln lf-ln-new">1176</td><td class="lf-sign"> </td><td>    merges: fn(&amp;[String]) -&gt; bool,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1115"><td class="lf-ln lf-ln-old">1115</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>) -&gt; OpsResult&lt;Option&lt;TaskRunStart&gt;&gt; {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1116"><td class="lf-ln lf-ln-old">1116</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let standing = crate::store::task_work::task_graph_row(&amp;store.sqlite, &amp;task.id)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1117"><td class="lf-ln lf-ln-old">1117</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .map_err(task_error)?</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1118"><td class="lf-ln lf-ln-old">1118</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .filter(|row| auto_on &amp;&amp; requested.is_none_or(|name| name == row.graph.name));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1119" data-line="1188"><td class="lf-ln lf-ln-old">1119</td><td class="lf-ln lf-ln-new">1188</td><td class="lf-sign"> </td><td>    match standing.as_ref().map(|row| (row, &amp;row.run)) {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1120"><td class="lf-ln lf-ln-old">1120</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // A live run reads auto at each interactive step, so it stands in</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1121"><td class="lf-ln lf-ln-old">1121</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // from here without being started again. The mark is written before</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1122" data-line="1190"><td class="lf-ln lf-ln-old">1122</td><td class="lf-ln lf-ln-new">1190</td><td class="lf-sign"> </td><td>        // the wait for its Graph, so a slow registration cannot lose it.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1123" data-line="1191"><td class="lf-ln lf-ln-old">1123</td><td class="lf-ln lf-ln-new">1191</td><td class="lf-sign"> </td><td>        Some((row, Some((cursor, carrier))))</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1124" data-line="1192"><td class="lf-ln lf-ln-old">1124</td><td class="lf-ln lf-ln-new">1192</td><td class="lf-sign"> </td><td>            if crate::store::task_work::carrier_may_run(carrier) =&gt;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1125" data-line="1193"><td class="lf-ln lf-ln-old">1125</td><td class="lf-ln lf-ln-new">1193</td><td class="lf-sign"> </td><td>        {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1126" data-line="1194"><td class="lf-ln lf-ln-old">1126</td><td class="lf-ln lf-ln-new">1194</td><td class="lf-sign"> </td><td>            auto::turn_on(store, task)?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1127" data-line="1195"><td class="lf-ln lf-ln-old">1127</td><td class="lf-ln lf-ln-new">1195</td><td class="lf-sign"> </td><td>            if let Some(graph_process) = auto::running_graph(store, task, &amp;carrier.id).await? {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1128"><td class="lf-ln lf-ln-old">1128</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let place = row.graph.place_of(cursor);</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1129"><td class="lf-ln lf-ln-old">1129</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let at = place.as_ref().map(|place| row.graph.step_name(place));</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1130"><td class="lf-ln lf-ln-old">1130</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                return Ok(Some(TaskRunStart::Live {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1131"><td class="lf-ln lf-ln-old">1131</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    run: format!(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1132"><td class="lf-ln lf-ln-old">1132</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        &quot;{} at {}&quot;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1133"><td class="lf-ln lf-ln-old">1133</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        row.graph.name,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1134"><td class="lf-ln lf-ln-old">1134</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        at.as_deref().unwrap_or(&amp;row.step)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1135"><td class="lf-ln lf-ln-old">1135</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    ),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1136"><td class="lf-ln lf-ln-old">1136</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    merges: place</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1137"><td class="lf-ln lf-ln-old">1137</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .is_some_and(|place| row.graph.reaches_landing(&amp;place, true, merges)),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1138"><td class="lf-ln lf-ln-old">1138</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    graph_process,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1139"><td class="lf-ln lf-ln-old">1139</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                }));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1140" data-line="1212"><td class="lf-ln lf-ln-old">1140</td><td class="lf-ln lf-ln-new">1212</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1141" data-line="1213"><td class="lf-ln lf-ln-old">1141</td><td class="lf-ln lf-ln-new">1213</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1142" data-line="1214"><td class="lf-ln lf-ln-old">1142</td><td class="lf-ln lf-ln-new">1214</td><td class="lf-sign"> </td><td>        Some((row, None)) if row.step == crate::task_graph::END &amp;&amp; from.is_none() =&gt; {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1143"><td class="lf-ln lf-ln-old">1143</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            return Ok(Some(TaskRunStart::Ended));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1144" data-line="1216"><td class="lf-ln lf-ln-old">1144</td><td class="lf-ln lf-ln-new">1216</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1145" data-line="1217"><td class="lf-ln lf-ln-old">1145</td><td class="lf-ln lf-ln-new">1217</td><td class="lf-sign"> </td><td>        _ =&gt; {}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1146" data-line="1218"><td class="lf-ln lf-ln-old">1146</td><td class="lf-ln lf-ln-new">1218</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1147"><td class="lf-ln lf-ln-old">1147</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let selection = select_task_run(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1148"><td class="lf-ln lf-ln-old">1148</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        store,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1149"><td class="lf-ln lf-ln-old">1149</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        task,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1150"><td class="lf-ln lf-ln-old">1150</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        task.worktree()?,</td></tr>
-</tbody></table></div></div>
-
-<h3>Desktop workflow track: icon-only standalone markers &amp; single blocker</h3>
+<h3>Workflow bar hierarchy: accent review, blue/green running, quiet Idle</h3>
 <p>
-  Each top-level track item carries its explicit <code>WorkflowStepKind</code> (<code>stage</code>, <code>stage_with_breakpoint</code>, or <code>breakpoint</code>). Standalone breakpoints render only the person icon (<code>explore · 👤 · plan</code>) as a non-clickable marker with a tooltip and stay out of <em>Start from</em>; composed stages keep <code>👤 &lt;name&gt;</code> and remain clickable. Blocked reviews keep the chip short (<code>Blocked: &lt;chip&gt;</code>) and show the worker's reason once beside the track; paused Tasks always show <code>Paused: &lt;step&gt; ⌄</code>.
+  <code>TaskWorkflowControls</code> gives an active, unheld review the accent-filled <code>▶</code> and tinted chip, dims Idle / held tracks into a quiet surface, and switches running controls to green with outlined upcoming person icons when Auto is on.
 </p>
 
-<div class="lf-codeblock" data-path="swift/Loopflow/Design/WorkflowLine.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/Loopflow/Design/WorkflowLine.swift:58-73</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<div class="lf-codeblock" data-path="swift/Loopflow/Design/TaskWorkflowControls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/Loopflow/Design/TaskWorkflowControls.swift:150-178</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -130,12 +147,23 @@ public struct TaskWorkflowControls&lt;Items: View&gt;: View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>    private var breakpointReady: Bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>        actions.control?.action == .continue &amp;&amp; !task.runControl.held</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>    private var quietTrack: Bool {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Idle / held tracks dim cleanly instead of flashing warning amber.</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>        guard task.lifecycle == .idle else { return false }</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>        switch actions.control?.action {</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>        case .run, .continue, nil: return !breakpointReady</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>        default: return false</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="135" data-line="162"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>    private var ink: Color {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="136" data-line="163"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>        switch actions.control?.action {</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>        case .continue where breakpointReady: palette.accentInk</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Active reviews take <code>palette.accentInk</code> and a filled primary button.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="137" data-line="165"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>        case .pause: actions.auto == .on ? palette.success : palette.working</td></tr>
+<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>        case .pausing: palette.warning</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="139" data-line="167"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign"> </td><td>        case .done: palette.success</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="140" data-line="168"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign"> </td><td>        default: palette.text</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="169"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -143,7 +171,8 @@ public struct TaskWorkflowControls&lt;Items: View&gt;: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="171"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="144" data-line="172"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign"> </td><td>    private var filled: Bool {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="173"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign"> </td><td>        switch actions.control?.action {</td></tr>
+<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>        case .continue: breakpointReady</td></tr>
+<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>        case .pause, .pausing, .done: true</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="147" data-line="176"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td>        default: false</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="148" data-line="177"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="178"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -161,29 +190,25 @@ public struct TaskWorkflowControls&lt;Items: View&gt;: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="190"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign"> </td><td>        let title: String = switch control?.action {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="191"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign"> </td><td>        case .pause: &quot;Pause&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="163" data-line="192"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new">192</td><td class="lf-sign"> </td><td>        case .pausing: &quot;Pausing&quot;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="164"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .unpause: &quot;Unpause&quot;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="165"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .resume: &quot;Unpause and run&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="166" data-line="193"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign"> </td><td>        case .wait: &quot;Turn on Auto to land&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="167" data-line="194"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign"> </td><td>        default: control?.label ?? &quot;Reading workflow&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="168" data-line="195"><td class="lf-ln lf-ln-old">168</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="169"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // A pending pause already shows the held glyph; a pending unpause the running one.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="170" data-line="196"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new">196</td><td class="lf-sign"> </td><td>        let glyph = switch (control?.action, pending) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="171" data-line="197"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign"> </td><td>        case (.done, _): &quot;checkmark&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="172" data-line="198"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign"> </td><td>        case (_, PendingChanges.pausing?), (.pause, nil), (.pausing, _): &quot;pause.fill&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="173" data-line="199"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign"> </td><td>        default: &quot;play.fill&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="174" data-line="200"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new">200</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="175" data-line="201"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign"> </td><td>        let primaryAction: (() -&gt; Void)? = switch control?.action {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .run: { run(nil) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="177"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .pause: { pause(.pause) }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="178"><td class="lf-ln lf-ln-old">178</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        case .unpause, .resume: { pause(.unpause) }</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="swift/Loopflow/Design/WorkflowLine.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/Loopflow/Design/WorkflowLine.swift:58-77</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -49,13 +49,7 @@ public struct WorkflowLine: View {</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="58"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="59" data-line="53"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td>            .foregroundStyle(palette.textTertiary)</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="60" data-line="54"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td>            .fixedSize()</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="61" data-line="55"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign"> </td><td>            .accessibilityIdentifier(&quot;task-workflow-step-\(index)&quot;)</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -63,6 +57,20 @@ public struct WorkflowLine: View {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -63,6 +57,21 @@ public struct WorkflowLine: View {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="63" data-line="57"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign"> </td><td>    }</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="64" data-line="58"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>}</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="65" data-line="59"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign"> </td><td></td></tr>
 <tr class="lf-add lf-code-row" data-line="60"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign">+</td><td>struct WorkflowStepLabel: View {</td></tr>
 <tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td>    let step: TaskGraph.Step</td></tr>
-<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>    var body: some View {</td></tr>
-<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>        HStack(spacing: Spacing.xxs) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>            if step.kind != .stage {</td></tr>
-<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>                Image(systemName: &quot;person.fill&quot;).font(Typography.meta)</td></tr>
-<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>                    .accessibilityLabel(step.kind == .breakpoint ? &quot;Breakpoint: \(step.name)&quot; : &quot;You take part&quot;)</td></tr>
-<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>            if step.kind != .breakpoint { Text(step.name) }</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Standalone <code>.breakpoint</code> omits <code>Text(step.name)</code> so the track shows <code>👤</code> with no <code>after-explore</code> label.</td></tr>
-<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="66" data-line="74"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign"> </td><td>/// Leading-aligned children in rows, starting a new row when the next child</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="67" data-line="75"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign"> </td><td>/// does not fit the proposed width.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="68" data-line="76"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign"> </td><td>private struct WrappingRow: Layout {</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="swift/Loopflow/Design/TaskWorkflowControls.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/Loopflow/Design/TaskWorkflowControls.swift:44-79</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -41,6 +41,13 @@ public struct TaskWorkflowControls&lt;Items: View&gt;: View {</td></tr>
-<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>            if let blocker = actions.breakpointBlocker {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Worker blocker prints once beside the track when unpaused and blocked.</td></tr>
-<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>                Text(blocker)</td></tr>
-<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>                    .font(Typography.meta)</td></tr>
-<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>                    .foregroundStyle(palette.warning)</td></tr>
-<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>                    .lineLimit(1)</td></tr>
-<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>                    .help(blocker)</td></tr>
-<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="44" data-line="51"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign"> </td><td>            Spacer(minLength: Spacing.md)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="52"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td>            HStack(spacing: Spacing.md) {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="53"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td>                auto</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -58,7 +65,14 @@ public struct TaskWorkflowControls&lt;Items: View&gt;: View {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="58" data-line="65"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign"> </td><td>            if index == actions.chip {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="59" data-line="66"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign"> </td><td>                chip</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="67"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign"> </td><td>            } else if !folded {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="61"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                stepButton(step, index: index)</td></tr>
-<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>                if step.kind == .breakpoint {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Standalone breakpoints render as non-clickable markers rather than jump buttons.</td></tr>
-<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>                    stepLabel(step, index: index)</td></tr>
-<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>                        .fixedSize()</td></tr>
-<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>                        .help(&quot;Breakpoint: \(step.name)&quot;)</td></tr>
-<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>                        .accessibilityIdentifier(&quot;task-workflow-step-\(index)&quot;)</td></tr>
-<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>                } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td>                    stepButton(step, index: index)</td></tr>
-<tr class="lf-add lf-code-row" data-line="75"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="62" data-line="76"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="63" data-line="77"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="64" data-line="78"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign"> </td><td>        if actions.chip &gt;= actions.track.count { chip }</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -69,19 +83,16 @@ public struct TaskWorkflowControls&lt;Items: View&gt;: View {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="69" data-line="83"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign"> </td><td>            || actions.control?.action == .pause || actions.control?.action == .pausing</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="70" data-line="84"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="71" data-line="85"><td class="lf-ln lf-ln-old">71</td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-del lf-code-row" data-old-line="72"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    private func stepButton(_ step: TaskGraph.Step, index: Int) -&gt; some View {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="73"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Button { run(step.name) } label: {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="74"><td class="lf-ln lf-ln-old">74</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            HStack(spacing: Spacing.xxs) {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="75"><td class="lf-ln lf-ln-old">75</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if step.interactive {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="76"><td class="lf-ln lf-ln-old">76</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    Image(systemName: &quot;person.fill&quot;).font(Typography.meta)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="77"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        .accessibilityLabel(&quot;you take part&quot;)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="78"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                }</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="79"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                Text(step.name)</td></tr>
-</tbody></table></div></div>
-
-<h3>Pause silences breakpoints; Unpause delivers an unread review once</h3>
-<p>
-  <code>steers.rs:scopes()</code> excludes paused Tasks from <code>breakpoint:%</code> steers (indexed lookup on <code>task_pauses</code>), and <code>task_updates.rs</code> holds back generic Graph progress updates while a breakpoint is paused. Lifting the hold calls <code>republish_parked_breakpoint_in</code> inside the same transaction so an unread parked review wakes the primary once, while an already-delivered review stays quiet.
-</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:460-496</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -457,6 +457,43 @@ pub(super) fn save_in(</td></tr>
-<tr class="lf-add lf-code-row" data-line="460"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">460</td><td class="lf-sign">+</td><td>/// Put the parked review back in the Machine&#39;s wake queue if nobody read it.</td></tr>
-<tr class="lf-add lf-code-row" data-line="461"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">461</td><td class="lf-sign">+</td><td>pub(super) fn republish_parked_breakpoint_in(</td></tr>
-<tr class="lf-add lf-code-row" data-line="462"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">462</td><td class="lf-sign">+</td><td>    conn: &amp;Connection,</td></tr>
-<tr class="lf-add lf-code-row" data-line="463"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">463</td><td class="lf-sign">+</td><td>    task: &amp;loopflow_model::durable::TaskId,</td></tr>
-<tr class="lf-add lf-code-row" data-line="464"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">464</td><td class="lf-sign">+</td><td>) -&gt; StoreResult&lt;()&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="465"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">465</td><td class="lf-sign">+</td><td>    let review = conn</td></tr>
-<tr class="lf-add lf-code-row" data-line="466"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">466</td><td class="lf-sign">+</td><td>        .query_row(</td></tr>
-<tr class="lf-add lf-code-row" data-line="467"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">467</td><td class="lf-sign">+</td><td>            &amp;format!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="468"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">468</td><td class="lf-sign">+</td><td>                &quot;SELECT {COLUMNS} FROM task_graphs g JOIN steers p</td></tr>
-<tr class="lf-add lf-code-row" data-line="469"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">469</td><td class="lf-sign">+</td><td>                 ON p.source=?2 AND p.revision=json_extract(g.breakpoint,&#39;$.id&#39;) AND p.task_id=g.task_id</td></tr>
-<tr class="lf-add lf-code-row" data-line="470"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">470</td><td class="lf-sign">+</td><td>                 WHERE g.task_id=?1 AND g.run_start IS NULL AND g.breakpoint IS NOT NULL</td></tr>
-<tr class="lf-add lf-code-row" data-line="471"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">471</td><td class="lf-sign">+</td><td>                 AND NOT EXISTS(SELECT 1 FROM steer_delivered d WHERE d.steer_id=p.id AND d.delivered_at IS NOT NULL)&quot;</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Checks <code>steer_delivered.delivered_at IS NOT NULL</code> so already-read reviews are never re-delivered on unpause.</td></tr>
-<tr class="lf-add lf-code-row" data-line="472"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">472</td><td class="lf-sign">+</td><td>            ),</td></tr>
-<tr class="lf-add lf-code-row" data-line="473"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">473</td><td class="lf-sign">+</td><td>            params![task.as_str(), format!(&quot;breakpoint:{task}&quot;)],</td></tr>
-<tr class="lf-add lf-code-row" data-line="474"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">474</td><td class="lf-sign">+</td><td>            read_steer,</td></tr>
-<tr class="lf-add lf-code-row" data-line="475"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">475</td><td class="lf-sign">+</td><td>        )</td></tr>
-<tr class="lf-add lf-code-row" data-line="476"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">476</td><td class="lf-sign">+</td><td>        .optional()?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="477"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">477</td><td class="lf-sign">+</td><td>    if let Some(review) = review {</td></tr>
-<tr class="lf-add lf-code-row" data-line="478"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">478</td><td class="lf-sign">+</td><td>        // A hook may have claimed it before the hold. Start the new wake</td></tr>
-<tr class="lf-add lf-code-row" data-line="479"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">479</td><td class="lf-sign">+</td><td>        // without that unstamped claim so the primary can take the review.</td></tr>
-<tr class="lf-add lf-code-row" data-line="480"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">480</td><td class="lf-sign">+</td><td>        conn.execute(</td></tr>
-<tr class="lf-add lf-code-row" data-line="481"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">481</td><td class="lf-sign">+</td><td>            &quot;DELETE FROM steer_delivered WHERE steer_id=?1&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="482"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">482</td><td class="lf-sign">+</td><td>            [&amp;review.id],</td></tr>
-<tr class="lf-add lf-code-row" data-line="483"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">483</td><td class="lf-sign">+</td><td>        )?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="484"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">484</td><td class="lf-sign">+</td><td>        conn.execute(&quot;DELETE FROM steers WHERE id=?1&quot;, [&amp;review.id])?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="485"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">485</td><td class="lf-sign">+</td><td>        save_in(</td></tr>
-<tr class="lf-add lf-code-row" data-line="486"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">486</td><td class="lf-sign">+</td><td>            conn,</td></tr>
-<tr class="lf-add lf-code-row" data-line="487"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">487</td><td class="lf-sign">+</td><td>            (&quot;task&quot;, task.as_str()),</td></tr>
-<tr class="lf-add lf-code-row" data-line="488"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">488</td><td class="lf-sign">+</td><td>            &amp;review.source,</td></tr>
-<tr class="lf-add lf-code-row" data-line="489"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">489</td><td class="lf-sign">+</td><td>            &amp;review.revision,</td></tr>
-<tr class="lf-add lf-code-row" data-line="490"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">490</td><td class="lf-sign">+</td><td>            &amp;review.author,</td></tr>
-<tr class="lf-add lf-code-row" data-line="491"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">491</td><td class="lf-sign">+</td><td>            &amp;review.text,</td></tr>
-<tr class="lf-add lf-code-row" data-line="492"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">492</td><td class="lf-sign">+</td><td>        )?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="493"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">493</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="494"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">494</td><td class="lf-sign">+</td><td>    Ok(())</td></tr>
-<tr class="lf-add lf-code-row" data-line="495"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">495</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="496"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">496</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="460" data-line="497"><td class="lf-ln lf-ln-old">460</td><td class="lf-ln lf-ln-new">497</td><td class="lf-sign"> </td><td>/// The steers that apply to Session `?1`, as CTE `applicable`.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="461" data-line="498"><td class="lf-ln lf-ln-old">461</td><td class="lf-ln lf-ln-new">498</td><td class="lf-sign"> </td><td>fn scopes() -&gt; String {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="462" data-line="499"><td class="lf-ln lf-ln-old">462</td><td class="lf-ln lf-ln-new">499</td><td class="lf-sign"> </td><td>    // Membership is derived here; receipts alone retain delivery state.</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -484,6 +521,14 @@ fn scopes() -&gt; String {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="484" data-line="521"><td class="lf-ln lf-ln-old">484</td><td class="lf-ln lf-ln-new">521</td><td class="lf-sign"> </td><td>        AND (p.source NOT LIKE &#39;update:%&#39; AND p.source NOT LIKE &#39;notice:%&#39;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="485" data-line="522"><td class="lf-ln lf-ln-old">485</td><td class="lf-ln lf-ln-new">522</td><td class="lf-sign"> </td><td>         OR ((SELECT interactive FROM agent_sessions WHERE id=?1)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="486" data-line="523"><td class="lf-ln lf-ln-old">486</td><td class="lf-ln lf-ln-new">523</td><td class="lf-sign"> </td><td>             AND p.source NOT LIKE &#39;update:&#39;||?1||&#39;:%&#39;))</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="487" data-line="532"><td class="lf-ln lf-ln-old">487</td><td class="lf-ln lf-ln-new">532</td><td class="lf-sign"> </td><td>        -- A shared steer saved before this Session started and already read</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="488" data-line="533"><td class="lf-ln lf-ln-old">488</td><td class="lf-ln lf-ln-new">533</td><td class="lf-sign"> </td><td>        -- by another Session of its kind was read there; a later Session</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="489" data-line="534"><td class="lf-ln lf-ln-old">489</td><td class="lf-ln lf-ln-new">534</td><td class="lf-sign"> </td><td>        -- starts past it. A Task conversation&#39;s reading leaves the next</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -493,7 +538,7 @@ fn scopes() -&gt; String {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="493" data-line="538"><td class="lf-ln lf-ln-old">493</td><td class="lf-ln lf-ln-new">538</td><td class="lf-sign"> </td><td>            WHERE d.steer_id=p.id AND d.session_id!=?1 AND d.delivered_at IS NOT NULL</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="494" data-line="539"><td class="lf-ln lf-ln-old">494</td><td class="lf-ln lf-ln-new">539</td><td class="lf-sign"> </td><td>            AND o.interactive=(SELECT interactive FROM agent_sessions WHERE id=?1)))</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="495" data-line="540"><td class="lf-ln lf-ln-old">495</td><td class="lf-ln lf-ln-new">540</td><td class="lf-sign"> </td><td>        )&quot;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="496"><td class="lf-ln lf-ln-old">496</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        super::task_work::counts_for_task(&quot;s&quot;))</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/steers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/steers.rs:524-533</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -484,6 +521,14 @@ fn scopes() -&gt; String {</td></tr>
-<tr class="lf-add lf-code-row" data-line="524"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">524</td><td class="lf-sign">+</td><td>        AND (p.source NOT LIKE &#39;breakpoint:%&#39; OR p.revision=(</td></tr>
-<tr class="lf-add lf-code-row" data-line="525"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">525</td><td class="lf-sign">+</td><td>            SELECT json_extract(g.breakpoint,&#39;$.id&#39;) FROM task_primary_sessions tp</td></tr>
-<tr class="lf-add lf-code-row" data-line="526"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">526</td><td class="lf-sign">+</td><td>            JOIN task_graphs g ON g.task_id=tp.task_id</td></tr>
-<tr class="lf-add lf-code-row" data-line="527"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">527</td><td class="lf-sign">+</td><td>            JOIN tasks t ON t.id=tp.task_id</td></tr>
-<tr class="lf-add lf-code-row" data-line="528"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">528</td><td class="lf-sign">+</td><td>            JOIN agent_sessions s ON s.id=tp.session_id</td></tr>
-<tr class="lf-add lf-code-row" data-line="529"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">529</td><td class="lf-sign">+</td><td>            WHERE tp.task_id=p.task_id AND tp.session_id=?1 AND s.interactive=1</td></tr>
-<tr class="lf-add lf-code-row" data-line="530"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">530</td><td class="lf-sign">+</td><td>            AND NOT EXISTS(SELECT 1 FROM task_pauses hold WHERE hold.task_id=tp.task_id)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Blocks breakpoint wake eligibility while any <code>task_pauses</code> row exists for the Task.</td></tr>
-<tr class="lf-add lf-code-row" data-line="531"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">531</td><td class="lf-sign">+</td><td>            AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL AND {open}))</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="487" data-line="532"><td class="lf-ln lf-ln-old">487</td><td class="lf-ln lf-ln-new">532</td><td class="lf-sign"> </td><td>        -- A shared steer saved before this Session started and already read</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="488" data-line="533"><td class="lf-ln lf-ln-old">488</td><td class="lf-ln lf-ln-new">533</td><td class="lf-sign"> </td><td>        -- by another Session of its kind was read there; a later Session</td></tr>
+<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td>    var outlinedBreakpoint = false</td></tr>
+<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>    var body: some View {</td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>        HStack(spacing: Spacing.xxs) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>            if step.kind != .stage {</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>                Image(systemName: outlinedBreakpoint ? &quot;person&quot; : &quot;person.fill&quot;).font(Typography.meta)</td></tr>
+<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>                    .accessibilityLabel(step.kind == .breakpoint ? &quot;Breakpoint: \(step.name)&quot; : &quot;You take part&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Standalone <code>.breakpoint</code> renders only the person icon (outlined when Auto is on), omitting <code>after-*</code> text.</td></tr>
+<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>            if step.kind != .breakpoint { Text(step.name) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="66" data-line="75"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign"> </td><td>/// Leading-aligned children in rows, starting a new row when the next child</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="67" data-line="76"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign"> </td><td>/// does not fit the proposed width.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="68" data-line="77"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign"> </td><td>private struct WrappingRow: Layout {</td></tr>
 </tbody></table></div></div>
 
 <h2>3. Key data structures and APIs</h2>
 
+<p>One additive migration on this branch covers both Task arrivals and standalone continuations, alongside the collapsed <code>TaskState</code> and explicit <code>WorkflowStepKind</code> / <code>TaskGraphPosition::Breakpoint</code> wire types:</p>
+
 <div class="lf-codeblock" data-path="rust/loopflow-storage/src/migrations/task_graph_breakpoint.sql"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/migrations/task_graph_breakpoint.sql</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1 @@</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,6 @@</td></tr>
 <tr class="lf-add lf-code-row" data-line="1"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1</td><td class="lf-sign">+</td><td>ALTER TABLE task_graphs ADD COLUMN breakpoint TEXT CHECK (breakpoint IS NULL OR (json_valid(breakpoint) AND lf_process_id IS NULL));</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">Additive column storing serialized <code>BreakpointArrival</code> JSON while parked; mutually exclusive with <code>lf_process_id</code>.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>task_graphs.breakpoint</code> holds one active Task arrival (mutually exclusive with a live carrier).</td></tr>
+<tr class="lf-add lf-code-row" data-line="2"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2</td><td class="lf-sign">+</td><td>ALTER TABLE graph_processes ADD COLUMN parked TEXT CHECK (parked IS NULL OR json_valid(parked));</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>graph_processes.parked</code> + <code>continued_by</code> + partial index power standalone continuations and <code>--state breakpoint</code>.</td></tr>
+<tr class="lf-add lf-code-row" data-line="3"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3</td><td class="lf-sign">+</td><td>ALTER TABLE graph_processes ADD COLUMN continued_by TEXT;</td></tr>
+<tr class="lf-add lf-code-row" data-line="4"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign">+</td><td>ALTER TABLE task_graphs ADD COLUMN continuing_from TEXT;</td></tr>
+<tr class="lf-add lf-code-row" data-line="5"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign">+</td><td>CREATE INDEX graph_processes_waiting ON graph_processes(lf_process_id)</td></tr>
+<tr class="lf-add lf-code-row" data-line="6"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign">+</td><td>    WHERE parked IS NOT NULL AND continued_by IS NULL;</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/execution.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/execution.rs:56-72</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -58,16 +58,13 @@ impl TaskLocation {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="58" data-line="58"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>pub enum TaskState {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="59" data-line="59"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign"> </td><td>    /// No checkout yet.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="60"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign"> </td><td>    Unstarted,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="61"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// A checkout, no Graph running and not at an interactive step: before its first run,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="62"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// or after a stopped one.</td></tr>
+<tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td>    /// Before the first run, after a stopped run, or while execution is held.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="63" data-line="62"><td class="lf-ln lf-ln-old">63</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>    Idle,</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>Paused</code> is collapsed into <code>Idle</code>; <code>task_pauses</code> remains the internal execution hold and OS process-group cleanup record.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="64"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Between Graphs at an interactive step, in a conversation in its Task Session.</td></tr>
+<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>    /// Waiting for a person at a step, breakpoint or landing with Auto off.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="65" data-line="64"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign"> </td><td>    Active,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="66"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// A Graph runs for it. Its auto setting says whether the run stands in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="67"><td class="lf-ln lf-ln-old">67</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// at interactive steps or stops there for a person.</td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>    /// A Graph runs for it. Its auto setting says whether the run passes</td></tr>
+<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>    /// breakpoints or stops there for a person.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="68" data-line="67"><td class="lf-ln lf-ln-old">68</td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign"> </td><td>    Moving,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="69"><td class="lf-ln lf-ln-old">69</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Execution is held until explicitly unpaused.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="70"><td class="lf-ln lf-ln-old">70</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Paused,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="71" data-line="68"><td class="lf-ln lf-ln-old">71</td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign"> </td><td>    /// Completed independently of Graph position.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="72" data-line="69"><td class="lf-ln lf-ln-old">72</td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign"> </td><td>    Done,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="73" data-line="70"><td class="lf-ln lf-ln-old">73</td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign"> </td><td>    Abandoned,</td></tr>
 </tbody></table></div></div>
 
 <div class="lf-codeblock" data-path="rust/loopflow-execution/src/task_graph.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/task_graph.rs:628-668</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="628"><td class="lf-ln lf-ln-single">628</td><td>/// One top-level step of a Task&#39;s Graph.</td></tr>
-<tr class="lf-code-row" data-line="629"><td class="lf-ln lf-ln-single">629</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="630"><td class="lf-ln lf-ln-single">630</td><td>pub struct WorkflowStep {</td></tr>
-<tr class="lf-code-row" data-line="631"><td class="lf-ln lf-ln-single">631</td><td>    pub name: String,</td></tr>
-<tr class="lf-code-row" data-line="632"><td class="lf-ln lf-ln-single">632</td><td>    pub kind: WorkflowStepKind,</td></tr>
-<tr class="lf-code-row" data-line="633"><td class="lf-ln lf-ln-single">633</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="634"><td class="lf-ln lf-ln-single">634</td><td></td></tr>
-<tr class="lf-code-row" data-line="635"><td class="lf-ln lf-ln-single">635</td><td>#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="636"><td class="lf-ln lf-ln-single">636</td><td>#[serde(rename_all = &quot;snake_case&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="637"><td class="lf-ln lf-ln-single">637</td><td>pub enum WorkflowStepKind {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2"><code>WorkflowStepKind</code> separates runnable stages, stages containing breakpoints, and standalone markers without name guessing.</td></tr>
-<tr class="lf-code-row" data-line="638"><td class="lf-ln lf-ln-single">638</td><td>    Stage,</td></tr>
-<tr class="lf-code-row" data-line="639"><td class="lf-ln lf-ln-single">639</td><td>    /// Runnable stage with a breakpoint, including composed Graphs and XOR paths.</td></tr>
-<tr class="lf-code-row" data-line="640"><td class="lf-ln lf-ln-single">640</td><td>    StageWithBreakpoint,</td></tr>
-<tr class="lf-code-row" data-line="641"><td class="lf-ln lf-ln-single">641</td><td>    Breakpoint,</td></tr>
-<tr class="lf-code-row" data-line="642"><td class="lf-ln lf-ln-single">642</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="643"><td class="lf-ln lf-ln-single">643</td><td></td></tr>
-<tr class="lf-code-row" data-line="644"><td class="lf-ln lf-ln-single">644</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="645"><td class="lf-ln lf-ln-single">645</td><td>#[serde(tag = &quot;kind&quot;, rename_all = &quot;snake_case&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="646"><td class="lf-ln lf-ln-single">646</td><td>pub enum TaskGraphPosition {</td></tr>
-<tr class="lf-code-row" data-line="647"><td class="lf-ln lf-ln-single">647</td><td>    /// The Task stands at `start`, at `end`, at a landing wait (`auto: off`),</td></tr>
-<tr class="lf-code-row" data-line="648"><td class="lf-ln lf-ln-single">648</td><td>    /// or at a step its run stopped before.</td></tr>
-<tr class="lf-code-row" data-line="649"><td class="lf-ln lf-ln-single">649</td><td>    At { step: String },</td></tr>
-<tr class="lf-code-row" data-line="650"><td class="lf-ln lf-ln-single">650</td><td>    /// The Task is parked at breakpoint `step` for visit `arrival`.</td></tr>
-<tr class="lf-code-row" data-line="651"><td class="lf-ln lf-ln-single">651</td><td>    Breakpoint {</td></tr>
-<tr class="lf-code-row" data-line="652"><td class="lf-ln lf-ln-single">652</td><td>        step: String,</td></tr>
-<tr class="lf-code-row" data-line="653"><td class="lf-ln lf-ln-single">653</td><td>        arrival: loopflow_model::id::LfProcessId,</td></tr>
-<tr class="lf-code-row" data-line="654"><td class="lf-ln lf-ln-single">654</td><td>        #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="655"><td class="lf-ln lf-ln-single">655</td><td>        blocker: Option&lt;String&gt;,</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2"><code>blocker: Option&lt;String&gt;</code> carries the worker's blocker text cleanly to CLI and Desktop.</td></tr>
-<tr class="lf-code-row" data-line="656"><td class="lf-ln lf-ln-single">656</td><td>    },</td></tr>
-<tr class="lf-code-row" data-line="657"><td class="lf-ln lf-ln-single">657</td><td>    /// `lf task run` (`lf_process_id`) carries the Task on from `step`, and</td></tr>
-<tr class="lf-code-row" data-line="658"><td class="lf-ln lf-ln-single">658</td><td>    /// runs `at`. `running` is read from that Process: a run that ended</td></tr>
-<tr class="lf-code-row" data-line="659"><td class="lf-ln lf-ln-single">659</td><td>    /// without arriving stopped, and the next `lf task run` starts it again</td></tr>
-<tr class="lf-code-row" data-line="660"><td class="lf-ln lf-ln-single">660</td><td>    /// at `at`; the steps before it stay done.</td></tr>
-<tr class="lf-code-row" data-line="661"><td class="lf-ln lf-ln-single">661</td><td>    Run {</td></tr>
-<tr class="lf-code-row" data-line="662"><td class="lf-ln lf-ln-single">662</td><td>        step: String,</td></tr>
-<tr class="lf-code-row" data-line="663"><td class="lf-ln lf-ln-single">663</td><td>        at: String,</td></tr>
-<tr class="lf-code-row" data-line="664"><td class="lf-ln lf-ln-single">664</td><td>        lf_process_id: String,</td></tr>
-<tr class="lf-code-row" data-line="665"><td class="lf-ln lf-ln-single">665</td><td>        running: bool,</td></tr>
-<tr class="lf-code-row" data-line="666"><td class="lf-ln lf-ln-single">666</td><td>    },</td></tr>
-<tr class="lf-code-row" data-line="667"><td class="lf-ln lf-ln-single">667</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="668"><td class="lf-ln lf-ln-single">668</td><td></td></tr>
-</tbody></table></div></div>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/store/task_work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/store/task_work.rs:277-310</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="277"><td class="lf-ln lf-ln-single">277</td><td>impl TaskGraphRow {</td></tr>
-<tr class="lf-code-row" data-line="278"><td class="lf-ln lf-ln-single">278</td><td>    /// LOO-1100: resolve a released wait in its original coordinates, then</td></tr>
-<tr class="lf-code-row" data-line="279"><td class="lf-ln lf-ln-single">279</td><td>    /// expand the capture and every saved cursor together. Every reader sees</td></tr>
-<tr class="lf-code-row" data-line="280"><td class="lf-ln lf-ln-single">280</td><td>    /// the worker and its breakpoint; only a run&#39;s claim writes the result.</td></tr>
-<tr class="lf-code-row" data-line="281"><td class="lf-ln lf-ln-single">281</td><td>    fn expand_released(&amp;mut self) {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Released captures with legacy <code>interactive:</code> steps translate once on read so status, pause, and run agree (removed in LOO-1100).</td></tr>
-<tr class="lf-code-row" data-line="282"><td class="lf-ln lf-ln-single">282</td><td>        let mut pending = if self.run.is_none() &amp;&amp; self.breakpoint.is_none() {</td></tr>
-<tr class="lf-code-row" data-line="283"><td class="lf-ln lf-ln-single">283</td><td>            self.graph</td></tr>
-<tr class="lf-code-row" data-line="284"><td class="lf-ln lf-ln-single">284</td><td>                .interactive_step(&amp;self.step)</td></tr>
-<tr class="lf-code-row" data-line="285"><td class="lf-ln lf-ln-single">285</td><td>                .map(|place| place.cursor())</td></tr>
-<tr class="lf-code-row" data-line="286"><td class="lf-ln lf-ln-single">286</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="287"><td class="lf-ln lf-ln-single">287</td><td>            None</td></tr>
-<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>        self.converted |= self.graph.expand_interactive(</td></tr>
-<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>            self.run</td></tr>
-<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>                .iter_mut()</td></tr>
-<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>                .map(|(cursor, _)| cursor)</td></tr>
-<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>                .chain(</td></tr>
-<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>                    self.breakpoint</td></tr>
-<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>                        .iter_mut()</td></tr>
-<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>                        .map(|arrival| &amp;mut arrival.cursor),</td></tr>
-<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>                )</td></tr>
-<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>                .chain(pending.iter_mut()),</td></tr>
-<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>        );</td></tr>
-<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>        self.released_wait = pending;</td></tr>
-<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td></td></tr>
-<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>/// One visit to a breakpoint. A carrier can park only once. Its globally</td></tr>
-<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>/// unique ID also identifies the arrival after a Graph replacement or move.</td></tr>
-<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]</td></tr>
-<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>pub struct BreakpointArrival {</td></tr>
-<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>    pub id: LfProcessId,</td></tr>
-<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>    pub cursor: ExecutionCursor,</td></tr>
-<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="628"><td class="lf-ln lf-ln-single">628</td><td>            let index = place.path.first().map_or(place.index, |(index, _)| *index);</td></tr>
+<tr class="lf-code-row" data-line="629"><td class="lf-ln lf-ln-single">629</td><td>            indices[index]</td></tr>
+<tr class="lf-code-row" data-line="630"><td class="lf-ln lf-ln-single">630</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="631"><td class="lf-ln lf-ln-single">631</td><td>        let top_name = |place: &amp;Place| steps[top(place) as usize].name.as_str();</td></tr>
+<tr class="lf-code-row" data-line="632"><td class="lf-ln lf-ln-single">632</td><td>        let pausing = pause == Some(PauseStage::Stopping)</td></tr>
+<tr class="lf-code-row" data-line="633"><td class="lf-ln lf-ln-single">633</td><td>            || (pause.is_some() &amp;&amp; run.as_ref().is_some_and(|run| run.running));</td></tr>
+<tr class="lf-code-row" data-line="634"><td class="lf-ln lf-ln-single">634</td><td>        let (position, current_step, sentence, control, chip) = match (breakpoint, run) {</td></tr>
+<tr class="lf-code-row" data-line="635"><td class="lf-ln lf-ln-single">635</td><td>            (Some(stop), None) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="636"><td class="lf-ln lf-ln-single">636</td><td>                let place = graph.place_of(&amp;stop.cursor);</td></tr>
+<tr class="lf-code-row" data-line="637"><td class="lf-ln lf-ln-single">637</td><td>                let blocker = stop.blocked_reason();</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2"><code>WorkflowStepKind</code> separates runnable stages, composed stages with breakpoints, and standalone non-clickable markers.</td></tr>
+<tr class="lf-code-row" data-line="638"><td class="lf-ln lf-ln-single">638</td><td>                let sentence = match pause {</td></tr>
+<tr class="lf-code-row" data-line="639"><td class="lf-ln lf-ln-single">639</td><td>                    Some(PauseStage::Stopping) =&gt; format!(&quot;Pausing at {step}.&quot;),</td></tr>
+<tr class="lf-code-row" data-line="640"><td class="lf-ln lf-ln-single">640</td><td>                    Some(PauseStage::Held) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="641"><td class="lf-ln lf-ln-single">641</td><td>                        format!(&quot;Held at {step}. `lf task run` continues it.&quot;)</td></tr>
+<tr class="lf-code-row" data-line="642"><td class="lf-ln lf-ln-single">642</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="643"><td class="lf-ln lf-ln-single">643</td><td>                    None =&gt; breakpoint_sentence(&amp;step, stop),</td></tr>
+<tr class="lf-code-row" data-line="644"><td class="lf-ln lf-ln-single">644</td><td>                };</td></tr>
+<tr class="lf-code-row" data-line="645"><td class="lf-ln lf-ln-single">645</td><td>                let chip = place.as_ref().map_or(step.as_str(), top_name).to_owned();</td></tr>
+<tr class="lf-code-row" data-line="646"><td class="lf-ln lf-ln-single">646</td><td>                let control = if blocker.is_some() {</td></tr>
+<tr class="lf-code-row" data-line="647"><td class="lf-ln lf-ln-single">647</td><td>                    WorkflowControl {</td></tr>
+<tr class="lf-code-row" data-line="648"><td class="lf-ln lf-ln-single">648</td><td>                        action: WorkflowAction::Wait,</td></tr>
+<tr class="lf-code-row" data-line="649"><td class="lf-ln lf-ln-single">649</td><td>                        label: format!(&quot;Blocked: {chip}&quot;),</td></tr>
+<tr class="lf-code-row" data-line="650"><td class="lf-ln lf-ln-single">650</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="651"><td class="lf-ln lf-ln-single">651</td><td>                } else {</td></tr>
+<tr class="lf-code-row" data-line="652"><td class="lf-ln lf-ln-single">652</td><td>                    WorkflowControl {</td></tr>
+<tr class="lf-code-row" data-line="653"><td class="lf-ln lf-ln-single">653</td><td>                        action: WorkflowAction::Continue,</td></tr>
+<tr class="lf-code-row" data-line="654"><td class="lf-ln lf-ln-single">654</td><td>                        label: &quot;Continue&quot;.into(),</td></tr>
+<tr class="lf-code-row" data-line="655"><td class="lf-ln lf-ln-single">655</td><td>                    }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2"><code>blocker</code> carries the worker's blocker reason directly so chip labels stay short.</td></tr>
+<tr class="lf-code-row" data-line="656"><td class="lf-ln lf-ln-single">656</td><td>                };</td></tr>
+<tr class="lf-code-row" data-line="657"><td class="lf-ln lf-ln-single">657</td><td>                (</td></tr>
+<tr class="lf-code-row" data-line="658"><td class="lf-ln lf-ln-single">658</td><td>                    TaskGraphPosition::Breakpoint {</td></tr>
+<tr class="lf-code-row" data-line="659"><td class="lf-ln lf-ln-single">659</td><td>                        step,</td></tr>
+<tr class="lf-code-row" data-line="660"><td class="lf-ln lf-ln-single">660</td><td>                        arrival: stop.id.clone(),</td></tr>
+<tr class="lf-code-row" data-line="661"><td class="lf-ln lf-ln-single">661</td><td>                        blocker: blocker.map(str::to_owned),</td></tr>
+<tr class="lf-code-row" data-line="662"><td class="lf-ln lf-ln-single">662</td><td>                    },</td></tr>
+<tr class="lf-code-row" data-line="663"><td class="lf-ln lf-ln-single">663</td><td>                    place.as_ref().map(top),</td></tr>
+<tr class="lf-code-row" data-line="664"><td class="lf-ln lf-ln-single">664</td><td>                    sentence,</td></tr>
+<tr class="lf-code-row" data-line="665"><td class="lf-ln lf-ln-single">665</td><td>                    control,</td></tr>
+<tr class="lf-code-row" data-line="666"><td class="lf-ln lf-ln-single">666</td><td>                    chip,</td></tr>
+<tr class="lf-code-row" data-line="667"><td class="lf-ln lf-ln-single">667</td><td>                )</td></tr>
+<tr class="lf-code-row" data-line="668"><td class="lf-ln lf-ln-single">668</td><td>            }</td></tr>
 </tbody></table></div></div>
 
 <h2>4. Trade-offs and invariants going forward</h2>
 
 <ul>
-  <li><strong>Unpausing wakes once for an unread review (built in Pass 7).</strong> Pausing a Task before reading a breakpoint review suppresses all breakpoint wakes and held-terminal starts while paused; <code>lf task unpause</code> re-publishes that unread review once so the primary presents it. If you already saw the review before pausing, unpausing stays quiet.</li>
-  <li><strong>Workflow track markers and chips.</strong> Standalone <code>- break</code> items render as non-clickable <code>👤</code> markers without <code>after-*</code> text and are omitted from <em>Start from</em>; composed stages keep <code>👤 &lt;name&gt;</code> and remain clickable. Blocked breakpoints hide plain <em>Continue</em> and print the blocker once beside the track; paused breakpoints always show <code>Paused: &lt;step&gt; ⌄</code>.</li>
-  <li><strong>Generated break names for <code>cmd:</code> steps are one shell word.</strong> Unnamed breaks after command steps join whitespace and flags (e.g., <code>after-help-graph</code>, <code>after-land-wait-and-fix</code>) so names printed in status paste directly into <code>--from</code>. Authored break names reserve first, so unnamed breaks step aside to <code>#2</code> rather than shadowing authored names.</li>
-  <li><strong>All previously settled behaviors hold:</strong> plain Continue follows the worker's loop verdict (<code>2a</code>); sidebar drag order stays intact when <em>Sort by status</em> is off (<code>3a</code>); Roadmap, workflow bar, and iOS Continue all pass <code>--at-arrival</code> (<code>1a</code>); two skill modes only (interactive vs. headless proposing a default); Antigravity idle wake is merged via <code>#2045</code> so all five harnesses wake immediately.</li>
-  <li><strong>Not exercised live in QA:</strong> real Mac Dev bundle click-through of the updated track/blocker/Roadmap Continue (covered by 143 headless Swift tests), Codex as worker/primary, and a live blocked worker verdict (unit-tested). No auth, credential, telemetry, or deployment code changed.</li>
+  <li><strong><code>Breakpoint</code> in run lists means waiting <em>now</em> (Pass 12).</strong> Once continued or settled at <code>end</code>, a run reads <code>Completed · continued by &lt;id&gt;</code> while keeping its saved breakpoint position for diagrams; <code>lf graph list --runs --state breakpoint</code> lists only reviews still waiting.</li>
+  <li><strong><code>Paused</code> is gone as a Task state, while <code>task_pauses</code> stays internally.</strong> Pausing kills worker OS sessions (<code>cargo build</code>, etc.), suppresses background retries and unsolicited review wakes, keeps the Task <code>Idle</code> in Working, and leaves pending reviews readable on your next turn or reopen. Plain <code>lf task run</code> / <code>▶</code> or <code>auto on</code> lifts the hold directly; the separate <code>unpause</code> command/action is removed.</li>
+  <li><strong>One word across YAML, CLI, wire, and storage: <code>breakpoint</code>.</strong> Builtin Graphs spell <code>- breakpoint</code>; legacy <code>interactive:</code> YAML and stored captures continue working via read-side translation until <strong>LOO-1100</strong> retires them after release.</li>
+  <li><strong>Single-use arrivals and continuations.</strong> Both Task <code>--at-arrival</code> and standalone <code>lf graph continue &lt;run-id&gt;</code> claim atomically at successor registration, preventing stale clicks or concurrent continuations from advancing a later pass.</li>
+  <li><strong>Not exercised live on screen since Pass 12:</strong> a real Claude/Codex conversation turn presenting a Pass 12 review (Pass 5/6 ran real Claude; Pass 12 used a scripted stand-in), and live Mac/iOS GUI rendering (covered by headless Swift suites). No auth, credential, telemetry, or deployment paths changed.</li>
 </ul>
 
 <h2>5. Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Steps after a loop print &#39;pass N&#39; in progress steers and status</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">Paused Task status says &#39;Held at review&#39; (overlaps &#39;held terminal&#39;)</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>Pre-existing behavior from <code>graph_iterations</code> keeping completed loop counts across downstream steps (so <code>reflect</code> after the review loop prints <code>reflect · pass 2</code>). Fixing means changing per-step iteration accounting across compiled graphs; outside LOO-1096.</p>
+  <p>Running <code>lf task pause</code> answers "paused", the Task lists as <code>Idle</code>, and status says <code>Held at review. `lf task run` continues it.</code> Meanwhile "held terminal" already describes background PTYs. Switching status copy to <code>Paused at review</code> (keeping state <code>Idle</code>) reserves "held" strictly for terminals.</p>
 </div>
-  <div data-choice="f1" data-label="Steps after a loop print &#39;pass N&#39; in progress steers and status">
+  <div data-choice="f1" data-label="Paused Task status says &#39;Held at review&#39; (overlaps &#39;held terminal&#39;)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1378,13 +1224,13 @@ $ lf task run --at-arrival c7b0d879-…  → help task ran; Graph at its end; Ta
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Stale-arrival error wording on a same-named loop breakpoint</span>
+    <span class="lf-decision-title">lf graph show &lt;run&gt; at a waiting review lists only the producing step</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>Passing an old <code>--at-arrival</code> when a loop returned to the same breakpoint prints <code>Task … is now at review in cmdreview; that review has ended</code>. Accurate for an earlier visit to a repeated stop, slightly jarring if someone passes a bogus ID while parked at the same name.</p>
+  <p><code>lf graph list --runs</code> and Desktop show the waiting breakpoint and "continued by", while <code>lf graph show &lt;run&gt;</code> prints the producing step and continuation hint without a separate breakpoint row in the step table. Minor CLI polish.</p>
 </div>
-  <div data-choice="f2" data-label="Stale-arrival error wording on a same-named loop breakpoint">
+  <div data-choice="f2" data-label="lf graph show &lt;run&gt; at a waiting review lists only the producing step">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1394,13 +1240,13 @@ $ lf task run --at-arrival c7b0d879-…  → help task ran; Graph at its end; Ta
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Pre-existing CLI/harness rough edges from QA</span>
+    <span class="lf-decision-title">Pre-existing status rough edges (failed-step action copy, Planning: unstarted, recovery start context)</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>Doubled <code>invalid graph:</code> prefix on Graph parse errors, and Enter choosing "No, exit" on Claude's first-attach "Adding a new directory" dialog (already noted in <code data-path=".lf/qa/task-pause.md">.lf/qa/task-pause.md</code>). Both predate LOO-1096.</p>
+  <p>(1) A Graph stopped by a failed step prints "`lf task run` starts it again" beside <code>action: no_action</code> (both on <code>main</code>); (2) <code>lf task status</code> prints <code>Planning: unstarted</code> (tracker status) while the first run sits at a breakpoint; (3) a conversation restarted by recovery under a hold includes the pending review in its start context.</p>
 </div>
-  <div data-choice="f3" data-label="Pre-existing CLI/harness rough edges from QA">
+  <div data-choice="f3" data-label="Pre-existing status rough edges (failed-step action copy, Planning: unstarted, recovery start context)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1410,13 +1256,13 @@ $ lf task run --at-arrival c7b0d879-…  → help task ran; Graph at its end; Ta
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Retire temporary legacy interactive: compatibility readers (LOO-1100)</span>
+    <span class="lf-decision-title">Retire legacy interactive: compatibility readers (LOO-1100)</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>Already tracked in <strong>LOO-1100</strong> per the compatibility rule; removes YAML and read-side capture translation once this release ships. (Antigravity immediate idle wake, <strong>LOO-1098</strong>, already merged to <code>main</code> in <code>#2045</code>.)</p>
+  <p>Already tracked in <strong>LOO-1100</strong> per the compatibility rule; removes YAML and read-side capture translation once this release ships.</p>
 </div>
-  <div data-choice="f4" data-label="Retire temporary legacy interactive: compatibility readers (LOO-1100)">
+  <div data-choice="f4" data-label="Retire legacy interactive: compatibility readers (LOO-1100)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1426,24 +1272,36 @@ $ lf task run --at-arrival c7b0d879-…  → help task ran; Graph at its end; Ta
 
 <h2>6. Decisions for this review</h2>
 
-<div data-choice="q1" data-label="1. Unpause wake for unread breakpoint review">
-  <p><strong>1. When you pause a Task before seeing a breakpoint review and later run <code>lf task unpause</code>, should unpausing wake the Task conversation right away to present that review?</strong></p>
-  <button data-value="1a">1a · Built: stay quiet while paused; wake or open the conversation once on unpause if the review is unread (stay quiet if already read)</button>
-  <button data-value="1b">1b · Stay silent on unpause too; wait until you open or message the conversation yourself</button>
+<div data-choice="q1" data-label="1. Paused status copy ('Held at review' vs 'Paused at review')">
+  <p><strong>1. You run <code>lf task pause</code> (answers "paused") and the Task lists as <code>Idle</code>. What should its status sentence say?</strong></p>
+  <button data-value="1a">1a · Built: keep "Held at review. `lf task run` continues it." (pause = action, Idle = state, Held = why it's quiet)</button>
+  <button data-value="1b">1b · Change to "Paused at review. `lf task run` continues it." (state stays Idle; reserves "held" strictly for terminals)</button>
 </div>
 
-<div data-choice="q2" data-label="2. Delivery">
-  <p><strong>2. Ready to deliver PR #2042 (0 conflicts with <code>origin/main</code>)?</strong></p>
-  <button data-value="2a">2a · Go on to delivery (`lf task run LOO-1096` → reflect, full CI, and land)</button>
-  <button data-value="2b">2b · Hold at ship-review and build another pass (say what to change below)</button>
+<div data-choice="q2" data-label="2. Settled breakpoint state in lf graph list --runs">
+  <p><strong>2. After you continue a run that stopped for review, what should its row say in <code>lf graph list --runs</code>?</strong></p>
+  <button data-value="2a">2a · Built: Completed · continued by &lt;id&gt; (Breakpoint appears only on runs waiting now)</button>
+  <button data-value="2b">2b · Keep Breakpoint as the historical end state and add a separate waiting marker</button>
 </div>
 
-<div data-question="notes" data-label="Notes or changes">
-  <p>Any edits before delivery, or any finding above you want pulled into this PR or filed as a Task?</p>
+<div data-choice="q3" data-label="3. Action line on a paused Task">
+  <p><strong>3. Should a paused Task's <code>action: no_action</code> reason still tell people how to continue it?</strong></p>
+  <button data-value="3a">3a · Built: both action reason and status sentence say `lf task run` continues it (action stays no_action so agents never lift your pause)</button>
+  <button data-value="3b">3b · Keep the action reason bare so nothing hints an agent could continue a paused Task</button>
+</div>
+
+<div data-choice="q4" data-label="4. Delivery of PR #2042">
+  <p><strong>4. Ready to deliver PR #2042 (0 conflicts with <code>origin/main</code>)?</strong></p>
+  <button data-value="4a">4a · Deliver now (`lf task run LOO-1096` → reflect, full CI, and land)</button>
+  <button data-value="4b">4b · Apply the edits selected above first, then deliver</button>
+</div>
+
+<div data-question="notes" data-label="Additional notes">
+  <p>Anything else to change or file before delivering PR #2042?</p>
   <textarea></textarea>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1096"},"directory":"/Users/jack/src/loopflow.ba45eb-interactive-step-should","base":"ef2e7c8d3cb8ce77b44c68a539ce68657668d753","head":"4cac29cad1","path":"scratch/ship-review.html","build_id":"c3a87f8323a291d1","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1096"},"directory":"/Users/jack/src/loopflow.ba45eb-interactive-step-should","base":"9e35958c59962dca8429aed41062bbc12ca5ec83","head":"76e089394f","path":"scratch/ship-review.html","build_id":"1fdbc8b99c860671","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";
@@ -3030,7 +2888,8 @@ $ lf task run --at-arrival c7b0d879-…  → help task ran; Graph at its end; Ta
       sendingReply = true;
       setStatus("Sending…", "");
       renderDock();
-      sendOperation(buildSteerOperation(message), randomId()).then(
+      const operation = buildSteerOperation(message);
+      sendOperation(operation, randomId()).then(
         (result) => {
           sendingReply = false;
           state.notes = state.notes.filter((note) => !sent.notes.has(note));
@@ -3044,7 +2903,7 @@ $ lf task run --at-arrival c7b0d879-…  → help task ran; Graph at its end; Ta
           for (const receipt of state.receipts) {
             if (sent.receipts.has(receipt)) receipt.reported = true;
           }
-          setStatus(result?.delivery?.sentence || "Steer saved.", "ok");
+          setStatus(formatReceipt(operation.kind, result), "ok");
           saveState();
           refresh(false);
         },

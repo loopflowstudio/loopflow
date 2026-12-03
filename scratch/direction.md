@@ -112,6 +112,31 @@ Earlier question (2026-11-26):
 
 > breakpoint it is
 
+## Exact words — Ship review & demo (Jack Heart, 2026-12-03)
+
+> /demo
+
+> does lf -b on graphs now just skip through the breakpoints?
+
+> 1. You run lf task pause (answers "paused") and the Task lists as Idle. What should its status sentence say?
+> would prefer to collapse Pause and Idle terminology as much as psosbiel
+
+> [Screenshot at 2543a5 (paused/Idle at after-explore)] the Continue here looks weird to me
+
+> like isnt the play button the continue button
+> shoudlnt it be stopped somewhere where the person is
+
+> i generally find it weird that the currently running one get the dropdown for other random skills/grpahs to run from
+
+> im not sure that needs to be a button at all
+
+> if anything it shoud be merged wit the play / pause button
+> otherwise its relaly just highlighting
+
+> im not sure we need those ations available for now
+
+> nah lets go for another round
+
 ## Reference history
 
 - Previous `interactive:`-handoff branch commits (Passes 1–5) are preserved at commit `13c443c955` (`origin/jack-heart/ba45eb-interactive-step-should`), including:

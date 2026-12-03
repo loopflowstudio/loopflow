@@ -1,24 +1,28 @@
-<h1>Pause Task Graphs at breakpoints instead of interactive steps</h1>
+<h1>Pause Task and standalone Graphs at breakpoints instead of interactive steps</h1>
 
 <p>
   <strong>LOO-1096</strong> · <a href="https://github.com/loopflowstudio/loopflow/pull/2042">PR #2042</a> ·
-  <code>4cac29cad1</code> · 0 conflicts with <code>origin/main</code> ·
+  <code>76e089394f</code> · 0 conflicts against <code>origin/main</code> (2 commits ahead: <code>#2078</code>, <code>#2080</code>) ·
   reading order in <code data-path="scratch/tour.yaml">scratch/tour.yaml</code>
 </p>
 
 <h2>1. What was built</h2>
 
 <p>
-  Every reviewable skill (<code>explore</code>, <code>ship-review</code>, <code>design</code>, <code>research</code>, <code>demo</code>) now runs as an ordinary headless Graph worker on its own configured <code>agent</code> and model, followed by a standalone <code>- break</code> marker. When a worker finishes and parks at <code>- break</code>, the Task's primary conversation wakes across all five harnesses (Claude, Codex, OpenCode, Pi, and Antigravity) — or restarts in a held terminal if it exited — with the worker's summary, resolved <code>scratch/</code> links, recommended continuation, and numbered choices.
+  Interactive steps inside Graphs are gone. Every reviewable skill (<code>explore</code>, <code>ship-review</code>, <code>design</code>, <code>research</code>, <code>demo</code>) runs as an ordinary headless Graph worker on its own configured <code>agent</code> and model, followed by a standalone <code>- breakpoint</code> marker (1:1 across YAML, <code>lf task wait --until breakpoint</code>, wire DTOs, SQLite, and Swift).
 </p>
 
-<p>
-  Since the November 27 review, Passes 6–7 synced cleanly onto <code>origin/main</code> (adopting <code>#2036</code> Pause, <code>#2045</code> Antigravity idle wake, <code>#2047</code> graph reorder, <code>#2048</code> review pages, <code>#2049</code> merge-finishes-Task, and <code>#2059</code>), wired <code>--at-arrival</code> into Roadmap row <em>Continue</em>, updated retired <code>human:</code> parse errors to name <code>- break</code>, rendered standalone breakpoints on the Desktop workflow track as non-clickable <code>👤</code> markers without <code>after-*</code> text, kept paused/blocked chip labels short with the blocker printed once beside the track, silenced breakpoint wakes while a Task is paused (delivering an unread review once on unpause), and unified read-side translation of released <code>interactive:</code> captures.
-</p>
+<ul>
+  <li><strong>Inside a Task:</strong> the worker finishes, parks at <code>- breakpoint</code>, and wakes the Task's primary conversation across all five harnesses (or starts it in a held terminal if it exited) with the summary, resolved <code>scratch/</code> links, recommendation, and numbered choices. Replying continues via <code>lf task run --at-arrival &lt;id&gt; [--decision advance|iterate] [--reason '&lt;words&gt;']</code>.</li>
+  <li><strong>Outside a Task (standalone <code>lf graph &lt;name&gt;</code>):</strong> prints the finished step's review and exact continuation command, saves the checkpoint on <code>graph_processes</code>, and exits cleanly. You are free to open any interactive session on top and resume later with <code>lf graph continue &lt;run-id&gt; [--decision …] [--reason '…']</code>.</li>
+  <li><strong><code>Paused</code> + <code>Idle</code> collapsed:</strong> <code>lf task pause</code> still kills worker OS sessions (including <code>cargo build</code>) and suppresses background restarts and unsolicited review wakes, while keeping the Task in <strong>Working</strong> as quiet <code>Idle</code>. Plain <code>▶</code> / <code>lf task run</code> (or <code>auto on</code>) lifts the hold and continues directly — the separate <code>unpause</code> ritual is gone.</li>
+  <li><strong>Workflow bar hierarchy:</strong> active reviews get the accent-filled <code>▶</code> and tinted <code>👤 ⌄</code> chip (no <code>after-*</code> label text); running steps are blue (Auto off) or green with outlined upcoming <code>👤</code> icons (Auto on); Idle / held tracks recede into a muted surface; blocked reviews keep a short chip and show the worker's reason once beside the track.</li>
+  <li><strong>Run history:</strong> <code>Breakpoint</code> in <code>lf graph list --runs</code> and <code>--state breakpoint</code> means waiting <em>now</em>; settled reviews read <code>Completed · continued by &lt;id&gt;</code> while keeping their diagram positioned on the breakpoint.</li>
+</ul>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>Before:</strong> Graph paused before <code>interactive:</code> steps; the Task conversation had to run the skill itself on its own model.</p>
+    <p><strong>Before:</strong> Graphs stopped before <code>interactive:</code> steps, expecting the Task conversation (or a nested terminal session) to run the skill itself.</p>
 <pre>steps:
 - interactive: explore
 - graph: plan
@@ -28,157 +32,153 @@
 - graph: deliver</pre>
   </div>
   <div slot="after">
-    <p><strong>After (<code>feature.yaml</code>):</strong> Workers run headless on their own configured agent, then park at <code>- break</code> and wake the Task conversation.</p>
+    <p><strong>After (<code>feature.yaml</code>):</strong> Workers run headless on their own agent, then park at <code>- breakpoint</code>.</p>
 <pre>steps:
 - step: explore
-- break
+- breakpoint
 - graph: plan
 - loop:
     - graph: build
     - step: ship-review
-    - break
+    - breakpoint
 - graph: deliver</pre>
   </div>
 </lf-component>
 
 <p>
   <strong>How to try it:</strong>
-  <code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo build -p loopflow --bin lf &amp;&amp; ROOT=/tmp/lf-demo-bp &amp;&amp; rm -rf "$ROOT" &amp;&amp; mkdir -p "$ROOT/home" "$ROOT/repo" &amp;&amp; git -C "$ROOT/repo" init -b main &amp;&amp; echo "# Demo" &gt; "$ROOT/repo/README.md" &amp;&amp; git -C "$ROOT/repo" add . &amp;&amp; git -C "$ROOT/repo" commit -m init &amp;&amp; env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') LF_HOME="$ROOT/home" LF_BIN="$PWD/target/debug/lf" "$PWD/target/debug/lf" -C "$ROOT/repo" task create 'Compare two layouts for the Task list' --graph feature --run --setting 'skills.explore.agent=claude:sonnet'</code>
+  <code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo build -p loopflow --bin lf &amp;&amp; ROOT=/tmp/lf-demo-bp &amp;&amp; rm -rf "$ROOT" &amp;&amp; mkdir -p "$ROOT/home" "$ROOT/repo" &amp;&amp; git -C "$ROOT/repo" init -b main &amp;&amp; echo "# Demo" &gt; "$ROOT/repo/README.md" &amp;&amp; git -C "$ROOT/repo" add . &amp;&amp; git -C "$ROOT/repo" commit -m init &amp;&amp; env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') LF_HOME="$ROOT/home" LF_BIN="$PWD/target/debug/lf" "$PWD/target/debug/lf" -C "$ROOT/repo" graph feature</code>
 </p>
 
-<h3>Real output · Post-Pass-6 real-Claude QA (<code data-path="scratch/qa.html">scratch/qa.html</code>)</h3>
-<pre># 1. Builtin feature Graph, authored vs. generated break names, retired human: error
-$ lf graph show feature
-feature: explore · break: after-explore · kickoff … ship-review · break: after-ship-review (returns to sync) · reflect · cmd: land --wait-and-fix
+<h3>Real output · Task review, standalone continuation, pause/Idle, and blocked verdicts (<code data-path="scratch/qa.html">scratch/qa.html</code>)</h3>
+<pre># 1. Standalone Graph chain: park → continue from another directory → second attempt refused
+$ lf graph twice
+  Breakpoint first … Continue with `lf graph continue fbee1349…`.
+$ cd /tmp &amp;&amp; lf graph continue fbee1349… --reason 'keep going'
+  Breakpoint second … Continue with `lf graph continue eb13b400…`.
+$ lf graph continue eb13b400…
+$ lf graph list --runs
+  b1bf2ad1…  Completed  twice
+  eb13b400…  Completed  twice · continued by b1bf2ad1…
+  fbee1349…  Completed  twice · continued by eb13b400…
+$ lf graph list --runs --state breakpoint
+  (empty)
+$ lf graph continue eb13b400…
+  Error: Graph run eb13b400… has already been continued by b1bf2ad1…
 
-$ lf graph show names   # - step: note / - break / - step: echo / - break: after-note
-names:   note · break: after-note#2 · echo · break: after-note
+# 2. Paused Task reads Idle in Working; plain `lf task run` lifts the hold and consumes the arrival
+$ lf task pause 9dae49
+  Graph qa: Held at review. `lf task run` continues it.
+  action: no_action  (Task is held. `lf task run 9dae49` continues it.)
+$ lf task run 9dae49
+  13599abd…  Completed · continued by edd61be5…
 
-$ lf graph show human
-Error: invalid graph: human: invalid graph: `human:` is retired; put `- break` after the step
-
-# 2. Loop iterate with direction, then reply crossing loop exit into echo
-&gt; Neither. Go around again and try names that start with k.
-$ lf task run e8969c --at-arrival fdbef06a-… --decision iterate --reason 'Neither. Go around again and try names that start with k.'
-# Pass 2 proposes kitchen and kettle, records recipe and cook as rejected, parks again.
-
-&gt; 1b, kettle. Shorter wins; ship it.
-# Advances out of the loop into echo; scratch/received.md gets exact words (iterate direction stays behind):
-1b, kettle. Shorter wins; ship it. (Selects option 1b: name the tool `kettle`.)
-
-# 3. Pause while parked, stale arrival refused, Continue with shown arrival finishes Graph
-$ lf task pause 1abec4    → control {unpause, "Paused: review"}, arrival c7b0d879…
-$ lf task run 1abec4      → Error: Task is paused; run `lf task unpause 1abec4` to lift the hold
-$ lf task unpause 1abec4  → control {continue, "Continue"}, same arrival c7b0d879…
-$ lf task run --at-arrival 00000000-…  → Error: Task 1abec4 is now at review in cmdreview; that review has ended
-$ lf task run --at-arrival c7b0d879-…  → help task ran; Graph at its end; Task done</pre>
+# 3. Blocked verdict prints its reason once, resolves scratch/ links, and accepts --decision iterate
+  Breakpoint after-research
+  Blocked: The storage crate is missing; see scratch/notes.md
+  Missing artifacts: scratch/notes.md
+$ lf task run --at-arrival 9b34c5d4… --decision iterate --reason 'Use the git checkout of storage instead'
+  → Pass 2 worker receives exact direction; subsequent advance settles at end.</pre>
 
 <h2>2. How it works</h2>
 
-<h3>Stopping at <code>- break</code> and continuing an arrival</h3>
+<h3>Standalone Graph continuation sharing Task breakpoint transitions</h3>
 <p>
-  <code>ConcreteStep::Breakpoint</code> stops the runner unless <code>-b</code> or <code>auto: on</code> is active (and never bypasses a <code>blocked</code> verdict). <code>execute</code> records the arrival and queues the review steer in one transaction; <code>continue_from_breakpoint</code> validates <code>--at-arrival</code>, applies any <code>--decision</code> override on loop breakpoints, routes loop replies into <code>GraphProgress.direction</code> and non-loop/exit replies into single-step <code>GraphProgress.handoff</code>, and advances the cursor without losing XOR paths or loop counts.
+  When a standalone Graph hits <code>- breakpoint</code>, it saves a <code>GraphCheckpoint</code> on its <code>graph_processes</code> row and exits. <code>StandaloneContinuation::read</code> validates the move before claiming the parked row (atomically writing <code>continued_by</code> when the successor registers) and reuses the exact same <code>ExecutionCursor::continue_from_breakpoint</code> transition as Task runs.
 </p>
 
-<lf-diff path="rust/loopflow-execution/src/graph/runner.rs" lines="153-166">
-  <lf-note line="159">Auto/batch runs cross non-blocked breakpoints; interactive runs park and return <code>StoppedAt</code>.</lf-note>
+<lf-diff path="rust/loopflow/src/lf/commands/graph.rs" lines="103-167">
+  <lf-note line="129">Refuses a second continuation and names the successor run ID.</lf-note>
+  <lf-note line="134">Uses the same cursor transition as Tasks for <code>--decision</code> and <code>--reason</code>.</lf-note>
 </lf-diff>
 
-<lf-diff path="rust/loopflow/src/lf/commands/graph.rs" lines="649-672">
-  <lf-note line="654">Blocked verdicts on a breakpoint still park at the breakpoint name with the blocker carried on the arrival.</lf-note>
-  <lf-note line="663"><code>arrive_task_graph</code> saves <code>BreakpointArrival</code> and queues <code>breakpoint:&lt;task&gt;</code> atomically.</lf-note>
-</lf-diff>
-
-<lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="1100-1150">
-  <lf-note line="1110">Loop decisions require a backward edge; non-loop breakpoints like <code>after-explore</code> refuse <code>--decision</code>.</lf-note>
-  <lf-note line="1128">Loop iterate replies stay in <code>verdict.summary</code> for the whole pass; advance/non-loop replies move into one-step <code>handoff</code>.</lf-note>
-</lf-diff>
-
-<h3>Desktop workflow track: icon-only standalone markers &amp; single blocker</h3>
+<h3>Workflow bar hierarchy: accent review, blue/green running, quiet Idle</h3>
 <p>
-  Each top-level track item carries its explicit <code>WorkflowStepKind</code> (<code>stage</code>, <code>stage_with_breakpoint</code>, or <code>breakpoint</code>). Standalone breakpoints render only the person icon (<code>explore · 👤 · plan</code>) as a non-clickable marker with a tooltip and stay out of <em>Start from</em>; composed stages keep <code>👤 &lt;name&gt;</code> and remain clickable. Blocked reviews keep the chip short (<code>Blocked: &lt;chip&gt;</code>) and show the worker's reason once beside the track; paused Tasks always show <code>Paused: &lt;step&gt; ⌄</code>.
+  <code>TaskWorkflowControls</code> gives an active, unheld review the accent-filled <code>▶</code> and tinted chip, dims Idle / held tracks into a quiet surface, and switches running controls to green with outlined upcoming person icons when Auto is on.
 </p>
 
-<lf-diff path="swift/Loopflow/Design/WorkflowLine.swift" lines="58-73">
-  <lf-note line="69">Standalone <code>.breakpoint</code> omits <code>Text(step.name)</code> so the track shows <code>👤</code> with no <code>after-explore</code> label.</lf-note>
+<lf-diff path="swift/Loopflow/Design/TaskWorkflowControls.swift" lines="150-178">
+  <lf-note line="154">Idle / held tracks dim cleanly instead of flashing warning amber.</lf-note>
+  <lf-note line="164">Active reviews take <code>palette.accentInk</code> and a filled primary button.</lf-note>
 </lf-diff>
 
-<lf-diff path="swift/Loopflow/Design/TaskWorkflowControls.swift" lines="44-79">
-  <lf-note line="44">Worker blocker prints once beside the track when unpaused and blocked.</lf-note>
-  <lf-note line="68">Standalone breakpoints render as non-clickable markers rather than jump buttons.</lf-note>
-</lf-diff>
-
-<h3>Pause silences breakpoints; Unpause delivers an unread review once</h3>
-<p>
-  <code>steers.rs:scopes()</code> excludes paused Tasks from <code>breakpoint:%</code> steers (indexed lookup on <code>task_pauses</code>), and <code>task_updates.rs</code> holds back generic Graph progress updates while a breakpoint is paused. Lifting the hold calls <code>republish_parked_breakpoint_in</code> inside the same transaction so an unread parked review wakes the primary once, while an already-delivered review stays quiet.
-</p>
-
-<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="460-496">
-  <lf-note line="471">Checks <code>steer_delivered.delivered_at IS NOT NULL</code> so already-read reviews are never re-delivered on unpause.</lf-note>
-</lf-diff>
-
-<lf-diff path="rust/loopflow-storage/src/sqlite/steers.rs" lines="524-533">
-  <lf-note line="530">Blocks breakpoint wake eligibility while any <code>task_pauses</code> row exists for the Task.</lf-note>
+<lf-diff path="swift/Loopflow/Design/WorkflowLine.swift" lines="58-77">
+  <lf-note line="69">Standalone <code>.breakpoint</code> renders only the person icon (outlined when Auto is on), omitting <code>after-*</code> text.</lf-note>
 </lf-diff>
 
 <h2>3. Key data structures and APIs</h2>
 
+<p>One additive migration on this branch covers both Task arrivals and standalone continuations, alongside the collapsed <code>TaskState</code> and explicit <code>WorkflowStepKind</code> / <code>TaskGraphPosition::Breakpoint</code> wire types:</p>
+
 <lf-diff path="rust/loopflow-storage/src/migrations/task_graph_breakpoint.sql">
-  <lf-note line="1">Additive column storing serialized <code>BreakpointArrival</code> JSON while parked; mutually exclusive with <code>lf_process_id</code>.</lf-note>
+  <lf-note line="1"><code>task_graphs.breakpoint</code> holds one active Task arrival (mutually exclusive with a live carrier).</lf-note>
+  <lf-note line="2"><code>graph_processes.parked</code> + <code>continued_by</code> + partial index power standalone continuations and <code>--state breakpoint</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-storage/src/execution.rs" lines="56-72">
+  <lf-note line="62"><code>Paused</code> is collapsed into <code>Idle</code>; <code>task_pauses</code> remains the internal execution hold and OS process-group cleanup record.</lf-note>
 </lf-diff>
 
 <lf-file path="rust/loopflow-execution/src/task_graph.rs" lines="628-668">
-  <lf-note line="637"><code>WorkflowStepKind</code> separates runnable stages, stages containing breakpoints, and standalone markers without name guessing.</lf-note>
-  <lf-note line="655"><code>blocker: Option&lt;String&gt;</code> carries the worker's blocker text cleanly to CLI and Desktop.</lf-note>
-</lf-file>
-
-<lf-file path="rust/loopflow-execution/src/store/task_work.rs" lines="277-310">
-  <lf-note line="281">Released captures with legacy <code>interactive:</code> steps translate once on read so status, pause, and run agree (removed in LOO-1100).</lf-note>
+  <lf-note line="637"><code>WorkflowStepKind</code> separates runnable stages, composed stages with breakpoints, and standalone non-clickable markers.</lf-note>
+  <lf-note line="655"><code>blocker</code> carries the worker's blocker reason directly so chip labels stay short.</lf-note>
 </lf-file>
 
 <h2>4. Trade-offs and invariants going forward</h2>
 
 <ul>
-  <li><strong>Unpausing wakes once for an unread review (built in Pass 7).</strong> Pausing a Task before reading a breakpoint review suppresses all breakpoint wakes and held-terminal starts while paused; <code>lf task unpause</code> re-publishes that unread review once so the primary presents it. If you already saw the review before pausing, unpausing stays quiet.</li>
-  <li><strong>Workflow track markers and chips.</strong> Standalone <code>- break</code> items render as non-clickable <code>👤</code> markers without <code>after-*</code> text and are omitted from <em>Start from</em>; composed stages keep <code>👤 &lt;name&gt;</code> and remain clickable. Blocked breakpoints hide plain <em>Continue</em> and print the blocker once beside the track; paused breakpoints always show <code>Paused: &lt;step&gt; ⌄</code>.</li>
-  <li><strong>Generated break names for <code>cmd:</code> steps are one shell word.</strong> Unnamed breaks after command steps join whitespace and flags (e.g., <code>after-help-graph</code>, <code>after-land-wait-and-fix</code>) so names printed in status paste directly into <code>--from</code>. Authored break names reserve first, so unnamed breaks step aside to <code>#2</code> rather than shadowing authored names.</li>
-  <li><strong>All previously settled behaviors hold:</strong> plain Continue follows the worker's loop verdict (<code>2a</code>); sidebar drag order stays intact when <em>Sort by status</em> is off (<code>3a</code>); Roadmap, workflow bar, and iOS Continue all pass <code>--at-arrival</code> (<code>1a</code>); two skill modes only (interactive vs. headless proposing a default); Antigravity idle wake is merged via <code>#2045</code> so all five harnesses wake immediately.</li>
-  <li><strong>Not exercised live in QA:</strong> real Mac Dev bundle click-through of the updated track/blocker/Roadmap Continue (covered by 143 headless Swift tests), Codex as worker/primary, and a live blocked worker verdict (unit-tested). No auth, credential, telemetry, or deployment code changed.</li>
+  <li><strong><code>Breakpoint</code> in run lists means waiting <em>now</em> (Pass 12).</strong> Once continued or settled at <code>end</code>, a run reads <code>Completed · continued by &lt;id&gt;</code> while keeping its saved breakpoint position for diagrams; <code>lf graph list --runs --state breakpoint</code> lists only reviews still waiting.</li>
+  <li><strong><code>Paused</code> is gone as a Task state, while <code>task_pauses</code> stays internally.</strong> Pausing kills worker OS sessions (<code>cargo build</code>, etc.), suppresses background retries and unsolicited review wakes, keeps the Task <code>Idle</code> in Working, and leaves pending reviews readable on your next turn or reopen. Plain <code>lf task run</code> / <code>▶</code> or <code>auto on</code> lifts the hold directly; the separate <code>unpause</code> command/action is removed.</li>
+  <li><strong>One word across YAML, CLI, wire, and storage: <code>breakpoint</code>.</strong> Builtin Graphs spell <code>- breakpoint</code>; legacy <code>interactive:</code> YAML and stored captures continue working via read-side translation until <strong>LOO-1100</strong> retires them after release.</li>
+  <li><strong>Single-use arrivals and continuations.</strong> Both Task <code>--at-arrival</code> and standalone <code>lf graph continue &lt;run-id&gt;</code> claim atomically at successor registration, preventing stale clicks or concurrent continuations from advancing a later pass.</li>
+  <li><strong>Not exercised live on screen since Pass 12:</strong> a real Claude/Codex conversation turn presenting a Pass 12 review (Pass 5/6 ran real Claude; Pass 12 used a scripted stand-in), and live Mac/iOS GUI rendering (covered by headless Swift suites). No auth, credential, telemetry, or deployment paths changed.</li>
 </ul>
 
 <h2>5. Findings</h2>
 
-<lf-component name="decision" id="f1" title="Steps after a loop print 'pass N' in progress steers and status" recommendation="Drop">
-  <p>Pre-existing behavior from <code>graph_iterations</code> keeping completed loop counts across downstream steps (so <code>reflect</code> after the review loop prints <code>reflect · pass 2</code>). Fixing means changing per-step iteration accounting across compiled graphs; outside LOO-1096.</p>
+<lf-component name="decision" id="f1" title="Paused Task status says 'Held at review' (overlaps 'held terminal')" recommendation="Fix here">
+  <p>Running <code>lf task pause</code> answers "paused", the Task lists as <code>Idle</code>, and status says <code>Held at review. `lf task run` continues it.</code> Meanwhile "held terminal" already describes background PTYs. Switching status copy to <code>Paused at review</code> (keeping state <code>Idle</code>) reserves "held" strictly for terminals.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Stale-arrival error wording on a same-named loop breakpoint" recommendation="Drop">
-  <p>Passing an old <code>--at-arrival</code> when a loop returned to the same breakpoint prints <code>Task … is now at review in cmdreview; that review has ended</code>. Accurate for an earlier visit to a repeated stop, slightly jarring if someone passes a bogus ID while parked at the same name.</p>
+<lf-component name="decision" id="f2" title="lf graph show &lt;run&gt; at a waiting review lists only the producing step" recommendation="Drop">
+  <p><code>lf graph list --runs</code> and Desktop show the waiting breakpoint and "continued by", while <code>lf graph show &lt;run&gt;</code> prints the producing step and continuation hint without a separate breakpoint row in the step table. Minor CLI polish.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="Pre-existing CLI/harness rough edges from QA" recommendation="Drop">
-  <p>Doubled <code>invalid graph:</code> prefix on Graph parse errors, and Enter choosing "No, exit" on Claude's first-attach "Adding a new directory" dialog (already noted in <code data-path=".lf/qa/task-pause.md">.lf/qa/task-pause.md</code>). Both predate LOO-1096.</p>
+<lf-component name="decision" id="f3" title="Pre-existing status rough edges (failed-step action copy, Planning: unstarted, recovery start context)" recommendation="Drop">
+  <p>(1) A Graph stopped by a failed step prints "`lf task run` starts it again" beside <code>action: no_action</code> (both on <code>main</code>); (2) <code>lf task status</code> prints <code>Planning: unstarted</code> (tracker status) while the first run sits at a breakpoint; (3) a conversation restarted by recovery under a hold includes the pending review in its start context.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="Retire temporary legacy interactive: compatibility readers (LOO-1100)" recommendation="Drop">
-  <p>Already tracked in <strong>LOO-1100</strong> per the compatibility rule; removes YAML and read-side capture translation once this release ships. (Antigravity immediate idle wake, <strong>LOO-1098</strong>, already merged to <code>main</code> in <code>#2045</code>.)</p>
+<lf-component name="decision" id="f4" title="Retire legacy interactive: compatibility readers (LOO-1100)" recommendation="Drop">
+  <p>Already tracked in <strong>LOO-1100</strong> per the compatibility rule; removes YAML and read-side capture translation once this release ships.</p>
 </lf-component>
 
 <h2>6. Decisions for this review</h2>
 
-<div data-choice="q1" data-label="1. Unpause wake for unread breakpoint review">
-  <p><strong>1. When you pause a Task before seeing a breakpoint review and later run <code>lf task unpause</code>, should unpausing wake the Task conversation right away to present that review?</strong></p>
-  <button data-value="1a">1a · Built: stay quiet while paused; wake or open the conversation once on unpause if the review is unread (stay quiet if already read)</button>
-  <button data-value="1b">1b · Stay silent on unpause too; wait until you open or message the conversation yourself</button>
+<div data-choice="q1" data-label="1. Paused status copy ('Held at review' vs 'Paused at review')">
+  <p><strong>1. You run <code>lf task pause</code> (answers "paused") and the Task lists as <code>Idle</code>. What should its status sentence say?</strong></p>
+  <button data-value="1a">1a · Built: keep "Held at review. `lf task run` continues it." (pause = action, Idle = state, Held = why it's quiet)</button>
+  <button data-value="1b">1b · Change to "Paused at review. `lf task run` continues it." (state stays Idle; reserves "held" strictly for terminals)</button>
 </div>
 
-<div data-choice="q2" data-label="2. Delivery">
-  <p><strong>2. Ready to deliver PR #2042 (0 conflicts with <code>origin/main</code>)?</strong></p>
-  <button data-value="2a">2a · Go on to delivery (`lf task run LOO-1096` → reflect, full CI, and land)</button>
-  <button data-value="2b">2b · Hold at ship-review and build another pass (say what to change below)</button>
+<div data-choice="q2" data-label="2. Settled breakpoint state in lf graph list --runs">
+  <p><strong>2. After you continue a run that stopped for review, what should its row say in <code>lf graph list --runs</code>?</strong></p>
+  <button data-value="2a">2a · Built: Completed · continued by &lt;id&gt; (Breakpoint appears only on runs waiting now)</button>
+  <button data-value="2b">2b · Keep Breakpoint as the historical end state and add a separate waiting marker</button>
 </div>
 
-<div data-question="notes" data-label="Notes or changes">
-  <p>Any edits before delivery, or any finding above you want pulled into this PR or filed as a Task?</p>
+<div data-choice="q3" data-label="3. Action line on a paused Task">
+  <p><strong>3. Should a paused Task's <code>action: no_action</code> reason still tell people how to continue it?</strong></p>
+  <button data-value="3a">3a · Built: both action reason and status sentence say `lf task run` continues it (action stays no_action so agents never lift your pause)</button>
+  <button data-value="3b">3b · Keep the action reason bare so nothing hints an agent could continue a paused Task</button>
+</div>
+
+<div data-choice="q4" data-label="4. Delivery of PR #2042">
+  <p><strong>4. Ready to deliver PR #2042 (0 conflicts with <code>origin/main</code>)?</strong></p>
+  <button data-value="4a">4a · Deliver now (`lf task run LOO-1096` → reflect, full CI, and land)</button>
+  <button data-value="4b">4b · Apply the edits selected above first, then deliver</button>
+</div>
+
+<div data-question="notes" data-label="Additional notes">
+  <p>Anything else to change or file before delivering PR #2042?</p>
   <textarea></textarea>
 </div>

@@ -746,6 +746,17 @@ fn delivery_verbs_appear_in_help_and_pr_wrappers_are_unknown() {
     for verb in ["publish", "submit", "land"] {
         assert!(help.split_whitespace().any(|word| word == verb), "{help}");
     }
+    let land_help =
+        String::from_utf8(success(run(repo.path(), home.path(), &["land", "--help"]))).unwrap();
+    for (flag, description) in [
+        ("--strict", "Refuse uncommitted changes"),
+        ("--local", "Merge into the local default branch"),
+    ] {
+        assert!(
+            land_help.contains(flag) && land_help.contains(description),
+            "{land_help}"
+        );
+    }
     for args in [
         vec!["pr"],
         vec!["pr", "publish"],

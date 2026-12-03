@@ -710,6 +710,34 @@ mod landing_tests {
     }
 
     #[test]
+    fn a_saved_waiting_land_step_still_resumes_after_upgrade() {
+        use loopflow_execution::store::migrations::{
+            apply_before_migration, upgrade_from_migration,
+        };
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let released = "0.15.0.001_release";
+        apply_before_migration(&conn, released);
+        conn.execute_batch(include_str!(
+            "../../../loopflow-storage/tests/fixtures/migrations/waiting_land_released.sql"
+        ))
+        .unwrap();
+        upgrade_from_migration(&conn, released);
+
+        let (graph, step): (String, String) = conn
+            .query_row(
+                "SELECT g.graph, g.step FROM task_graphs g JOIN tasks t ON t.id=g.task_id
+                 WHERE t.issue_identifier='LAND-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(step, "land");
+        let graph: CapturedGraph = serde_json::from_str(&graph).unwrap();
+        assert!(graph.landing_step(&step, command_merges).is_some());
+    }
+
+    #[test]
     fn shipping_checks_the_selected_path_up_to_its_landing() {
         let repo = tempfile::tempdir().unwrap();
         write(repo.path(), ".lf/graphs/ship.yaml",

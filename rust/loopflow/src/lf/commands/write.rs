@@ -751,99 +751,6 @@ writes! {
         ..
     } => loopflow_execution::engine::skill::run(directory, name, message.as_deref(), agent.as_deref())?,
 
-    /// `lf [--agent <agent>] publish [--title] [--body] --json`: push and
-    /// create or refresh the checkout's ready PR.
-    #[serde(rename = "pr.publish")]
-    PrPublish {
-        directory: PathBuf,
-        title: Option<String>,
-        body: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::engine::pr::Published;
-    {
-        title, body, agent, ..
-    } => loopflow_execution::engine::pr::publish(
-        directory,
-        title.as_deref(),
-        body.as_deref(),
-        agent.as_deref(),
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// `lf [--agent <agent>] submit [--strict] [--worktree] [--message]
-    /// [--title] [--body] --json`: prepare the PR for a teammate's merge.
-    #[serde(rename = "pr.submit")]
-    PrSubmit {
-        directory: PathBuf,
-        strict: bool,
-        worktree: Option<String>,
-        message: Option<String>,
-        title: Option<String>,
-        body: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::engine::pr::Prepared;
-    {
-        strict,
-        worktree,
-        message,
-        title,
-        body,
-        agent,
-        ..
-    } => loopflow_execution::engine::pr::submit(
-        directory,
-        &loopflow_execution::engine::pr::LandInput {
-            strict: *strict,
-            local: false,
-            wait_and_fix: false,
-            worktree: worktree.clone(),
-            message: message.clone(),
-            title: title.clone(),
-            body: body.clone(),
-            agent: agent.clone(),
-        },
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// `lf [--agent <agent>] land [--no-wait] [--strict] [--local]
-    /// [--worktree] [--message] [--title] [--body] --json`, started
-    /// detached: the Process carrying the landing.
-    #[serde(rename = "pr.land")]
-    PrLand {
-        directory: PathBuf,
-        wait_and_fix: bool,
-        strict: bool,
-        local: bool,
-        worktree: Option<String>,
-        message: Option<String>,
-        title: Option<String>,
-        body: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::engine::launch::Launched;
-    {
-        wait_and_fix,
-        strict,
-        local,
-        worktree,
-        message,
-        title,
-        body,
-        agent,
-        ..
-    } => loopflow_execution::engine::pr::land(
-        directory,
-        &loopflow_execution::engine::pr::LandInput {
-            strict: *strict,
-            local: *local,
-            wait_and_fix: *wait_and_fix,
-            worktree: worktree.clone(),
-            message: message.clone(),
-            title: title.clone(),
-            body: body.clone(),
-            agent: agent.clone(),
-        },
-    )?,
-
     /// `lf desktop portfolio <change> --json`, run from `/`: which
     /// repositories the app shows.
     #[serde(rename = "desktop.portfolio.set")]
@@ -1122,9 +1029,6 @@ macro_rules! directory_of {
             | Write::CheckoutCreate { directory, .. }
             | Write::GraphRun { directory, .. }
             | Write::SkillRun { directory, .. }
-            | Write::PrPublish { directory, .. }
-            | Write::PrSubmit { directory, .. }
-            | Write::PrLand { directory, .. }
             | Write::DesktopDashboardQuery { directory, .. }
             | Write::DesktopDashboardPin { directory, .. }
             | Write::DesktopDashboardUnpin { directory, .. }
@@ -1720,9 +1624,6 @@ mod tests {
             r#"{"kind":"checkout.create","directory":"/r","name":"spike","preview":false,"persistent":false,"stack":false}"#,
             r#"{"kind":"graph.run","directory":"/r","name":"code","message":null,"agent":null}"#,
             r#"{"kind":"skill.run","directory":"/r","name":"debug","message":"the failing test","agent":"claude"}"#,
-            r#"{"kind":"pr.publish","directory":"/r","title":null,"body":null,"agent":null}"#,
-            r#"{"kind":"pr.submit","directory":"/r","strict":false,"worktree":null,"message":null,"title":null,"body":null,"agent":null}"#,
-            r#"{"kind":"pr.land","directory":"/r","wait_and_fix":true,"strict":false,"local":false,"worktree":null,"message":null,"title":null,"body":null,"agent":null}"#,
         ] {
             let write: Write = serde_json::from_str(json).unwrap();
             assert_eq!(

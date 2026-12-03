@@ -382,12 +382,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case graphRun(directory: String, name: String, message: String?, agent: String?)
     /// Started detached and headless; the result is the Process carrying the run.
     case skillRun(directory: String, name: String, message: String?, agent: String?)
-    case prPublish(directory: String, title: String?, body: String?, agent: String?)
-    case prSubmit(directory: String, strict: Bool, worktree: String?, message: String?, title: String?, body: String?,
-                  agent: String?)
-    /// Started detached; the result is the Process carrying the landing.
-    case prLand(directory: String, waitAndFix: Bool, strict: Bool, local: Bool, worktree: String?, message: String?,
-                title: String?, body: String?, agent: String?)
     /// Run from `/`, as the app's `lf` ran it.
     case desktopPortfolioSet(change: [String])
     case desktopDashboardQuery(directory: String, id: String, expression: String, revision: Int64?)
@@ -410,7 +404,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             return ["memory", "promote", id, "--json"] + target.flags
         case .memoryRetire(_, let id):
             return ["memory", "retire", id, "--json"]
-        case .prPublish, .prSubmit, .prLand: return deliveryArgv
         case .graphRun(_, let name, let message, let agent):
             return ["--batch"] + argument("--agent", agent) + ["graph", name] + argument(nil, message)
         case .skillRun(_, let name, let message, let agent):
@@ -534,32 +527,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         argument("--repo", repo) + argument("--agent", agent) + command + ["--prepare", "--json"]
     }
 
-    private var deliveryArgv: [String] {
-        switch self {
-        case .prPublish(_, let title, let body, let agent):
-            return Self.deliveryArgv("publish", agent: agent, flags: [], worktree: nil, message: nil, title: title, body: body)
-        case .prSubmit(_, let strict, let worktree, let message, let title, let body, let agent):
-            return Self.deliveryArgv("submit", agent: agent, flags: [("--strict", strict)], worktree: worktree, message: message,
-                        title: title, body: body)
-        case .prLand(_, let waitAndFix, let strict, let local, let worktree, let message, let title, let body, let agent):
-            return Self.deliveryArgv("land", agent: agent, flags: [("--no-wait", !waitAndFix), ("--strict", strict), ("--local", local)],
-                        worktree: worktree, message: message, title: title, body: body)
-        default: return []
-        }
-    }
-
     /// The flags that are on, in order.
     private static func flags(_ flags: [(String, Bool)]) -> [String] {
         flags.filter(\.1).map(\.0)
-    }
-
-    /// `lf [--agent] <verb> <flags> [--worktree] [--message] [--title] [--body] --json`.
-    private static func deliveryArgv(_ verb: String, agent: String?, flags: [(String, Bool)], worktree: String?,
-                               message: String?, title: String?, body: String?) -> [String] {
-        var argv = argument("--agent", agent) + [verb] + Self.flags(flags)
-        argv += argument("--worktree", worktree) + argument("--message", message)
-        argv += argument("--title", title) + argument("--body", body)
-        return argv + ["--json"]
     }
 
     /// The directory `argv` runs in; Rust's `--cwd`.
@@ -676,16 +646,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("graph.run", ["directory": directory, "name": name, "message": message, "agent": agent])
         case .skillRun(let directory, let name, let message, let agent):
             TaggedFields("skill.run", ["directory": directory, "name": name, "message": message, "agent": agent])
-        case .prPublish(let directory, let title, let body, let agent):
-            TaggedFields("pr.publish", ["directory": directory, "title": title, "body": body, "agent": agent])
-        case .prSubmit(let directory, let strict, let worktree, let message, let title, let body, let agent):
-            TaggedFields("pr.submit", ["directory": directory, "strict": strict, "worktree": worktree,
-                                       "message": message, "title": title, "body": body, "agent": agent])
-        case .prLand(let directory, let waitAndFix, let strict, let local, let worktree, let message, let title,
-                     let body, let agent):
-            TaggedFields("pr.land", ["directory": directory, "wait_and_fix": waitAndFix, "strict": strict,
-                                     "local": local, "worktree": worktree, "message": message, "title": title,
-                                     "body": body, "agent": agent])
         case .desktopPortfolioSet(let change):
             TaggedFields("desktop.portfolio.set", ["change": Self.portfolioChange(change)])
         case .desktopDashboardQuery(let directory, let id, let expression, let revision):

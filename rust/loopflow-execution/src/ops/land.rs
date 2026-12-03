@@ -17,7 +17,6 @@ use crate::ops::progress::Progress;
 pub struct LandOptions {
     pub strict: bool,
     pub local: bool,
-    pub wait_and_fix: bool,
     pub worktree: Option<String>,
     pub commit_message: Option<String>,
     pub pr_title: Option<String>,
@@ -29,7 +28,7 @@ pub struct LandOptions {
 /// and marked ready.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Finalize {
-    /// Request auto-merge and retain delivery for later finite checks.
+    /// Arm exact-head auto-merge for the `lf land` watcher.
     AutoMerge,
     /// Assign the PR to the current user and leave it for a required, manual
     /// merge click. Used by `submit` — nothing merges without that one click.

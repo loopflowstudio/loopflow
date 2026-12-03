@@ -556,8 +556,6 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `config.preview`, `config.edit` | Desktop Settings | preview or apply a checked file edit |
 | `config.promote` | Desktop Settings | preview, confirm, resume, dismiss or undo a declaration move |
 | `config.theme` | none; the Machine's `theme:`, read by Desktop and the phone | `engine::config` |
-| `pr.publish`, `pr.submit` | `lf publish`, `lf submit` | write; `engine::pr::publish`, `submit` |
-| `pr.land` | `lf land` (`--no-wait` when `wait_and_fix` is false) | write; `engine::pr::land` (detached; the Process carrying the landing) |
 | `checkout.commit`, `.sync`, `.create` | `lf commit`, `lf sync`, `lf wt create` | write; `engine::checkout::commit`, `sync` (detached unless `--plan`, `--continue`, `--abort`), `create` |
 | `skill.run` | `lf skill <name>` (`lf -b`, detached) | write; `engine::skill::run` (the Process carrying the run) |
 | `skill.list` | `lf list [<path>…]` | read; `lf::commands::list::list_children` |

@@ -126,7 +126,6 @@ async fn retired_home_landings_remain_readable_and_fence_old_supervisors() {
             }
             assert_eq!(landing.generation, 8);
             assert!(landing.supervisor.is_none());
-            assert!(!store.heartbeat_pr_landing(&id, 7, now).unwrap());
             let mut stale = landing;
             stale.generation = 7;
             stale.state = PrLandingState::Closed;

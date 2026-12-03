@@ -797,10 +797,13 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
         "pr.abandon",
         "pr.arm",
         "pr.checks",
+        "pr.land",
         "pr.open",
+        "pr.publish",
         "pr.reconcile",
         "pr.request_review",
         "pr.reviews",
+        "pr.submit",
         "repo.people",
     ] {
         assert!(["Read", "Write", "ServerOperation"]
@@ -1804,9 +1807,6 @@ fn server_operations_match_their_lf_commands() {
 
         | Write::GraphRun { .. }
         | Write::SkillRun { .. }
-        | Write::PrPublish { .. }
-        | Write::PrSubmit { .. }
-        | Write::PrLand { .. }
         | Write::DesktopPortfolioSet { .. }
         | Write::DesktopDashboardQuery { .. }
         | Write::DesktopDashboardPin { .. }
@@ -3086,93 +3086,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             spelled.extend(words(&[noun, name]));
             spelled.extend(message.clone());
-            (path(directory), spelled)
-        }
-        Write::PrPublish {
-            directory,
-            title,
-            body,
-            agent,
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["publish"]));
-            for (flag, value) in [("--title", title), ("--body", body)] {
-                if let Some(value) = value {
-                    spelled.extend(words(&[flag, value]));
-                }
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrSubmit {
-            directory,
-            strict,
-            worktree,
-            message,
-            title,
-            body,
-            agent,
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["submit"]));
-            if *strict {
-                spelled.push("--strict".into());
-            }
-            for (flag, value) in [
-                ("--worktree", worktree),
-                ("--message", message),
-                ("--title", title),
-                ("--body", body),
-            ] {
-                if let Some(value) = value {
-                    spelled.extend(words(&[flag, value]));
-                }
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrLand {
-            directory,
-            wait_and_fix,
-            strict,
-            local,
-            worktree,
-            message,
-            title,
-            body,
-            agent,
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["land"]));
-            for (flag, on) in [
-                ("--no-wait", &!wait_and_fix),
-                ("--strict", strict),
-                ("--local", local),
-            ] {
-                if *on {
-                    spelled.push(flag.into());
-                }
-            }
-            for (flag, value) in [
-                ("--worktree", worktree),
-                ("--message", message),
-                ("--title", title),
-                ("--body", body),
-            ] {
-                if let Some(value) = value {
-                    spelled.extend(words(&[flag, value]));
-                }
-            }
-            spelled.push("--json".into());
             (path(directory), spelled)
         }
         Write::CheckoutCreate {

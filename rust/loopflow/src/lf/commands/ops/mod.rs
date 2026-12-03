@@ -34,14 +34,14 @@ pub fn run_delivery(cmd: &Commands, cli_agent: Option<&str>) -> Result<()> {
     let repo_root = find_repo_root()?;
     let land_input = |strict: &bool,
                       local: bool,
-                      wait_and_fix: bool,
+                      no_wait: bool,
                       worktree: &Option<String>,
                       message: &Option<String>,
                       title: &Option<String>,
                       body: &Option<String>| engine::LandInput {
         strict: *strict,
         local,
-        wait_and_fix,
+        no_wait,
         worktree: worktree.clone(),
         message: message.clone(),
         title: title.clone(),
@@ -90,7 +90,7 @@ pub fn run_delivery(cmd: &Commands, cli_agent: Option<&str>) -> Result<()> {
         } => {
             let landed = engine::carry_land(
                 &repo_root,
-                &land_input(strict, *local, !no_wait, worktree, message, title, body),
+                &land_input(strict, *local, *no_wait, worktree, message, title, body),
                 &progress,
             )?;
             if *json {

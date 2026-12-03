@@ -43,19 +43,6 @@ impl Store {
         .await
     }
 
-    pub async fn heartbeat_pr_landing(
-        &self,
-        landing_id: &PrLandingId,
-        expected_generation: u64,
-        now: OffsetDateTime,
-    ) -> StoreResult<bool> {
-        let landing_id = landing_id.clone();
-        run_sqlite(&self.sqlite, move |store| {
-            store.heartbeat_pr_landing(&landing_id, expected_generation, now)
-        })
-        .await
-    }
-
     pub async fn update_pr_landing(&self, landing: &PrLanding) -> StoreResult<bool> {
         let landing = landing.clone();
         run_sqlite(&self.sqlite, move |store| store.update_pr_landing(&landing)).await

@@ -581,8 +581,10 @@ pub enum Commands {
         /// Return once auto-merge is armed, without watching or repairing CI
         #[arg(long)]
         no_wait: bool,
+        /// Refuse uncommitted changes
         #[arg(long)]
         strict: bool,
+        /// Merge into the local default branch without pushing or creating a PR
         #[arg(long)]
         local: bool,
         #[arg(short = 'w', long = "worktree")]

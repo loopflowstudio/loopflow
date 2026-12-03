@@ -90,9 +90,6 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_sync.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configuration.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/graph_run.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_land.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_publish.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_submit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_ci.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_release.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"),
@@ -178,16 +175,6 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "session_started",
         "session.start",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_started.json"),
-    ),
-    (
-        "pr_prepared",
-        "pr.submit",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_prepared.json"),
-    ),
-    (
-        "pr_published",
-        "pr.publish",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_published.json"),
     ),
     (
         "repo_ci_report",

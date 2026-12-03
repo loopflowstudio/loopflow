@@ -306,7 +306,6 @@ fn land_local_squash_merges_to_main() {
         &LandOptions {
             strict: true,
             local: true,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: None,
@@ -351,7 +350,6 @@ fn land_preserves_main_on_failure() {
         &LandOptions {
             strict: true,
             local: true,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: None,
@@ -389,7 +387,6 @@ fn land_cleans_up_remote_branch() {
         &LandOptions {
             strict: true,
             local: true,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: None,
@@ -432,7 +429,6 @@ fn land_cleans_added_scratch_and_retains_existing_edits() {
         &LandOptions {
             strict: true,
             local: true,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: None,
@@ -502,7 +498,6 @@ fn final_preparation_keeps_published_history_and_merges_main_only_on_conflict() 
         let options = LandOptions {
             strict: true,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("reviewed change".to_string()),
@@ -611,7 +606,6 @@ fi
         let options = LandOptions {
             strict: true,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: None,
@@ -687,7 +681,6 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
         &LandOptions {
             strict: true,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("merged change".to_string()),
@@ -767,7 +760,6 @@ fn land_refuses_when_clearing_scratch_leaves_no_authored_change() {
         &LandOptions {
             strict: true,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("notes only".to_string()),
@@ -840,7 +832,6 @@ fn land_does_not_push_when_target_already_contains_the_authored_patch() {
         &LandOptions {
             strict: true,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("already upstream".to_string()),
@@ -898,7 +889,6 @@ fn land_creates_missing_pr_without_an_extra_flag() {
         &LandOptions {
             strict: true,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("cached title".to_string()),
@@ -937,7 +927,6 @@ fn submit_and_land_make_no_presentation_attempt() {
             &LandOptions {
                 strict: true,
                 local: false,
-                wait_and_fix: false,
                 worktree: None,
                 commit_message: None,
                 pr_title: Some("test title".to_string()),
@@ -974,7 +963,6 @@ fn submit_and_land_make_no_presentation_attempt() {
             &LandOptions {
                 strict: true,
                 local: false,
-                wait_and_fix: false,
                 worktree: None,
                 commit_message: None,
                 pr_title: Some("test title".to_string()),
@@ -1010,7 +998,6 @@ fn submit_preserves_assignments_and_skips_auto_merge() {
         &LandOptions {
             strict: true,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1075,7 +1062,6 @@ fn auto_merge_follows_repository_methods_and_queue_policy() {
             &LandOptions {
                 strict: true,
                 local: false,
-                wait_and_fix: false,
                 worktree: None,
                 commit_message: None,
                 pr_title: Some("Feature".into()),
@@ -1125,7 +1111,6 @@ fn submit_records_user_merge_for_a_managed_task() {
         &LandOptions {
             strict: true,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1176,7 +1161,6 @@ fn land_clears_the_durable_request_when_auto_arm_fails() {
         &LandOptions {
             strict: true,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1226,7 +1210,6 @@ fn same_head_publication_preserves_the_armed_merge_request() {
         &LandOptions {
             strict: true,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1290,7 +1273,6 @@ fn repeated_identical_land_preserves_the_armed_task_request() {
     let options = LandOptions {
         strict: true,
         local: false,
-        wait_and_fix: false,
         worktree: None,
         commit_message: None,
         pr_title: Some("test title".to_string()),
@@ -1379,7 +1361,6 @@ fi
     let mut options = LandOptions {
         strict: true,
         local: false,
-        wait_and_fix: false,
         worktree: None,
         commit_message: None,
         pr_title: Some("revised title".to_string()),
@@ -1466,7 +1447,6 @@ fn assert_non_task_land_publishes_changed_source(committed: bool) {
         &LandOptions {
             strict: committed,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1525,7 +1505,6 @@ fn submit_does_not_rotate_worktree() {
         &LandOptions {
             strict: true,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
@@ -1742,7 +1721,6 @@ fn persistent_submit_keeps_scratch_and_post_commit_edits() {
         &LandOptions {
             strict: false,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("Document memory".into()),
@@ -2952,7 +2930,6 @@ fn noop_delivery_clears_committed_scratch_and_pushes_once() {
         &LandOptions {
             strict: false,
             local: false,
-            wait_and_fix: false,
             worktree: None,
             commit_message: None,
             pr_title: Some("Persistent memory".into()),

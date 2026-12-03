@@ -293,27 +293,6 @@ impl super::SqliteStore {
         Ok(Some(claimed))
     }
 
-    pub fn heartbeat_pr_landing(
-        &self,
-        landing_id: &PrLandingId,
-        expected_generation: u64,
-        now: OffsetDateTime,
-    ) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.execute(
-            "UPDATE pr_landings
-             SET supervisor_heartbeat_at=?3, updated_at=?3
-             WHERE id=?1 AND generation=?2
-               AND state IN ('watching', 'repairing', 'blocked')
-               AND supervisor_process_id IS NOT NULL",
-            params![
-                landing_id.as_str(),
-                expected_generation as i64,
-                timestamp(now)
-            ],
-        )? == 1)
-    }
-
     pub fn update_pr_landing(&self, landing: &PrLanding) -> StoreResult<bool> {
         landing
             .validate()
@@ -508,9 +487,6 @@ mod tests {
             assert_eq!(resumed.branch, candidate.branch);
         }
         assert!(!store.update_pr_landing(&old).unwrap());
-        assert!(!store
-            .heartbeat_pr_landing(&old.id, old.generation, now)
-            .unwrap());
         let generation = retries[0].generation;
         assert!(store
             .claim_pr_landing(

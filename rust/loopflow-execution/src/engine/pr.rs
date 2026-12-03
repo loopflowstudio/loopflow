@@ -2,14 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::{launch, Error, ErrorCode, Result};
 use crate::ops::{LandOptions, PrInfo, Progress};
 
-/// What `pr.publish` left on the provider.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+/// What `lf publish` left on the provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Published {
     pub url: String,
     /// The PR was created now; false when an existing one was refreshed.
@@ -18,17 +17,15 @@ pub struct Published {
     pub pr: Option<PrInfo>,
 }
 
-/// What `pr.submit` prepared.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+/// What `lf submit` prepared.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Prepared {
     /// The PR prepared; null when `local` kept everything on this Machine.
     pub pr: Option<PrInfo>,
 }
 
 /// What `lf land` reached.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Landed {
     /// The PR armed or merged; null when it had already merged or `local`.
     pub pr: Option<PrInfo>,
@@ -42,8 +39,8 @@ pub struct LandInput {
     pub strict: bool,
     /// Keep everything on this Machine: no push, no PR.
     pub local: bool,
-    /// `pr.land` only: wait for the verified merge, repairing failing CI.
-    pub wait_and_fix: bool,
+    /// Arm auto-merge and return without watching or repairing CI.
+    pub no_wait: bool,
     pub worktree: Option<String>,
     pub message: Option<String>,
     pub title: Option<String>,
@@ -56,7 +53,6 @@ impl LandInput {
         LandOptions {
             strict: self.strict,
             local: self.local,
-            wait_and_fix: self.wait_and_fix,
             worktree: self.worktree.clone(),
             commit_message: self.message.clone(),
             pr_title: self.title.clone(),
@@ -66,8 +62,7 @@ impl LandInput {
     }
 }
 
-/// `pr.publish`: push and create or refresh a ready PR, as `lf publish`
-/// does; no review surface opens.
+/// Push and create or refresh a ready PR.
 pub fn publish(
     directory: &Path,
     title: Option<&str>,
@@ -93,8 +88,7 @@ pub fn publish(
     })
 }
 
-/// `pr.submit`: sync, clear committed scratch additions and mark the PR
-/// ready for a teammate's merge, as `lf submit` does.
+/// Sync and mark the exact PR head ready for a teammate to merge.
 pub fn submit(directory: &Path, input: &LandInput, progress: &impl Progress) -> Result<Prepared> {
     let repo = repo_root(directory)?;
     let pr = crate::ops::sync_execution::with_sync_retry(
@@ -113,45 +107,8 @@ pub fn submit(directory: &Path, input: &LandInput, progress: &impl Progress) -> 
     Ok(Prepared { pr })
 }
 
-/// `pr.land`: start `lf land …` detached and return the Process carrying
-/// it. Landing syncs first, which may launch an agent to resolve conflicts;
-/// with `wait_and_fix` the Process stays until the merge is verified.
-pub fn land(directory: &Path, input: &LandInput) -> Result<launch::Launched> {
-    launch::start(directory, &spell_land(input))
-}
-
-pub fn spell_land(input: &LandInput) -> Vec<String> {
-    let mut args = Vec::new();
-    if let Some(agent) = &input.agent {
-        args.extend(["--agent".to_owned(), agent.clone()]);
-    }
-    args.push("land".to_owned());
-    for (flag, on) in [
-        ("--strict", input.strict),
-        ("--local", input.local),
-        ("--no-wait", !input.wait_and_fix),
-    ] {
-        if on {
-            args.push(flag.to_owned());
-        }
-    }
-    for (flag, value) in [
-        ("--worktree", &input.worktree),
-        ("--message", &input.message),
-        ("--title", &input.title),
-        ("--body", &input.body),
-    ] {
-        if let Some(value) = value {
-            args.extend([flag.to_owned(), value.clone()]);
-        }
-    }
-    args.push("--json".to_owned());
-    args
-}
-
-/// `lf land` in this process. Started by [`land`], it reports its Process
-/// first and carries on in its own log. Its errors keep their exit status: a
-/// held delivery is `GraphHeld`.
+/// Record the landing Process and keep its exit status, including `GraphHeld`
+/// for a held delivery.
 pub fn carry_land(
     directory: &Path,
     input: &LandInput,
@@ -169,12 +126,16 @@ pub fn carry_land(
                 .unwrap_or_else(|| "the checkout".into())
         ),
     )?;
-    land_in(&repo, &input.options(), progress)
+    land_in(&repo, &input.options(), input.no_wait, progress)
 }
 
-/// Arm the checkout's PR, and with `wait_and_fix` stay until it merges. A PR
-/// that already merged with nothing new to push is reported without a push.
-fn land_in(repo: &Path, options: &LandOptions, progress: &impl Progress) -> anyhow::Result<Landed> {
+/// Arm the checkout's PR and watch for a merge by default.
+fn land_in(
+    repo: &Path,
+    options: &LandOptions,
+    no_wait: bool,
+    progress: &impl Progress,
+) -> anyhow::Result<Landed> {
     use crate::ops::OpsError;
     let (checkout, _) = crate::ops::land::resolve_repos(repo, options.worktree.as_deref())?;
     if !options.local {
@@ -228,7 +189,7 @@ fn land_in(repo: &Path, options: &LandOptions, progress: &impl Progress) -> anyh
             merged: false,
         });
     };
-    if options.wait_and_fix {
+    if !no_wait {
         crate::agent::register_interrupt_cleanup(|| {
             eprintln!("Landing wait interrupted; merge intent retained.");
         });
@@ -267,27 +228,4 @@ fn repo_root(directory: &Path) -> Result<PathBuf> {
 
 fn outcome_unknown(error: impl Into<anyhow::Error>) -> Error {
     Error::outcome_unknown(&error.into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Published;
-
-    fn result<T: serde::de::DeserializeOwned + serde::Serialize>(raw: &str) -> T {
-        let message: serde_json::Value = serde_json::from_str(raw).unwrap();
-        let typed: T = serde_json::from_value(message["result"].clone()).unwrap();
-        assert_eq!(serde_json::to_value(&typed).unwrap(), message["result"]);
-        typed
-    }
-
-    #[test]
-    fn receipts_match_the_shared_fixtures_without_defaults() {
-        let published: Published = result(include_str!(
-            "../../tests/fixtures/dto/server/pr_published.json"
-        ));
-        assert_eq!(published.pr.as_ref().map(|pr| pr.number), Some(1813));
-        assert!(
-            serde_json::from_str::<Published>(r#"{"url":"https://example.com/pr/1"}"#).is_err()
-        );
-    }
 }

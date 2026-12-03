@@ -1,0 +1,139 @@
+<h1>LOO-1225 concept review: which domain does lf claim?</h1>
+
+<p><strong>Area taken:</strong> delivery — everything between "the change is on a branch" and "the Task is done": <code>lf pr *</code>, <code>lf land</code>, the landing record, <code>ci-fix</code>, <code>lf task complete</code>. <strong>Use it serves:</strong> one person with agents running Graphs on a laptop and an always-on Machine; almost every delivery is a Graph's <code>cmd: land --wait-and-fix</code>, and now and then a person at a terminal publishes or lands by hand. Nothing is built yet: the branch holds only the kickoff plan, so this reviews the plan.</p>
+
+<p>Read against the direction that arrived during this review: scratch is leaving commits (LOO-1229), so guarding <code>scratch/</code> is no reason to wrap <code>gh</code>; watching merge and CI, spawning <code>ci-fix</code> and re-arming the exact head must stay, shape free to change; and "be ruthless about which domains lf claims, and relatively completionist once a domain is claimed — so consider whether lf pr should shrink or go away in favor of delivery verbs over gh."</p>
+
+<p>The plan has no <code>## Review targets</code>; there is nothing earlier to check off.</p>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+<thead><tr><th>What a person knows and does</th><th>Today in code</th><th>Under the plan</th><th>Lines up?</th></tr></thead>
+<tbody>
+<tr><td>Show my change: push it, write the PR, target the right base</td><td><code>lf pr publish</code>, <code>engine::pr::publish</code>, <code>pr.publish</code></td><td>unchanged, plus <code>--draft</code></td><td><strong>yes</strong></td></tr>
+<tr><td>Open a draft PR</td><td><code>lf pr open</code> (also launches a browser)</td><td><code>lf pr publish --draft</code>, <code>draft: bool</code> on the wire</td><td><strong>no</strong> — a concept nothing in the product uses: no Skill, no Graph, no Desktop call. The flag does nothing on a PR that is already ready. Finding 3.</td></tr>
+<tr><td>Hand it to a person to merge</td><td><code>lf pr submit</code>, <code>Finalize::UserMerge</code>, <code>PrMergeMode::User</code> (the board then says "merge head abc123 on GitHub")</td><td>unchanged</td><td><strong>yes</strong>, though the plan describes it by scratch clearing, which is leaving. Finding 4.</td></tr>
+<tr><td>Merge it, and keep it green until it merges</td><td><code>lf land --wait-and-fix</code>, <code>PrLanding</code>, <code>wait_for_landing</code>, <code>ci-fix</code></td><td>unchanged</td><td><strong>yes in code, no in name</strong> — the thing people mean by "land" is the long spelling. Finding 2.</td></tr>
+<tr><td>Arm auto-merge and walk away</td><td><code>lf pr arm</code> and bare <code>lf land</code>: one idea, two names</td><td>bare <code>lf land</code> only</td><td><strong>no</strong> — the name is fixed, but once <code>lf pr reconcile</code> goes the <code>pr_landings</code> row it writes is read by nothing, and the command still reads as "landing". Finding 2.</td></tr>
+<tr><td>Notice a merge lf didn't watch</td><td><code>lf pr reconcile</code>, <code>DeliveryCheck</code>, <code>reconcile_repository</code>; nothing schedules it</td><td>deleted; <code>lf task complete</code> reads GitHub fresh</td><td><strong>yes</strong> — a step the person never thought of becomes nothing.</td></tr>
+<tr><td>Look at the PR, its checks, logs, reviews; ask for review; list people</td><td>six commands and a table wrapping <code>gh</code></td><td>deleted; <code>gh</code> directly</td><td><strong>yes</strong></td></tr>
+<tr><td>Throw away a branch that has no Task</td><td><code>lf pr abandon</code></td><td><code>gh pr close</code>, then <code>lf wt prune</code></td><td><strong>yes</strong></td></tr>
+<tr><td>"The pull request" as a thing lf manages</td><td><code>PrCommand</code>, ten subcommands</td><td><code>PrCommand</code>, three subcommands</td><td><strong>no</strong> — a group named for an object lf no longer claims. Finding 1.</td></tr>
+</tbody>
+</table>
+
+<h2>The biggest mismatch: the plan shrinks <code>lf pr</code> and keeps the claim</h2>
+
+<p>The plan deletes every command that wraps <code>gh</code> and leaves three that own real work. Those three are not about pull requests. They are about delivering a change: writing its copy from the Task, targeting the stack parent, pushing an exact head, arming it, watching it, repairing it. The PR is where that happens to be recorded. Keeping a <code>pr</code> group with three verbs tells a newcomer lf manages PRs, and the first thing they try (<code>lf pr</code>, <code>lf pr view</code>, <code>lf pr checks</code>) is the part that belongs to <code>gh</code>. Claimed and then left incomplete is the shape the direction above rules out.</p>
+
+<p>The top-level spellings already resolve today, and the Skills already use them: <code>pr-land</code> says <code>lf land</code> and "use <code>lf submit</code> instead". Making them the only spelling removes a name; nothing new is added.</p>
+
+<lf-component name="before-after">
+<slot name="before">
+<p>The plan's surface</p>
+<pre>lf pr publish [--draft]
+lf pr submit
+lf pr land [--wait-and-fix]
+lf pr                  # prints help for three verbs
+
+lf land                # shortcut: arm and return
+lf land --wait-and-fix # what every Graph runs</pre>
+<p>Two spellings for each verb. A group whose help invites "where is view / checks / close?". The common delivery is the longest command.</p>
+</slot>
+<slot name="after">
+<p>Proposed</p>
+<pre>lf publish             # show it: push, PR copy, right base
+lf submit              # ready for a person's merge
+lf land                # merge it; stay and repair until it does
+lf land --no-wait      # arm the exact head and return
+
+gh pr view | checks | close | edit …   # the PR itself</pre>
+<p>No <code>pr</code> group. lf's words are delivery words; everything about the PR as an object is <code>gh</code>. <code>lf pr …</code> fails as an unknown command, like the other removed ones.</p>
+</slot>
+</lf-component>
+
+<p>What the group looks like today, with the three survivors scattered among the wrappers:</p>
+<lf-file path="rust/loopflow/src/lf/mod.rs" lines="2785-2794"></lf-file>
+<lf-file path="rust/loopflow/src/lf/mod.rs" lines="2838-2843"></lf-file>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Remove the pr group; publish, submit and land are top-level delivery verbs" recommendation="Fix here">
+<p><strong>This work.</strong> <code>PrCommand</code>'s three surviving variants move to the root command; <code>lf pr</code> stops existing. <code>navigation::command_merges</code> matches <code>land</code> at the root. Docs and Skills lose the <code>lf pr …</code> spelling everywhere (the plan already rewrites all of these files). The Skill names <code>pr-publish</code>, <code>pr-submit</code>, <code>pr-land</code> can stay: they name what the Skill produces.</p>
+<p><strong>Passed over:</strong> the plan's three-verb <code>lf pr</code> group. It is the smaller diff and keeps canonical paths stable, but it keeps two spellings per verb and a group named for a domain lf is giving back to <code>gh</code>.</p>
+<p><strong>Hard to undo:</strong> a public command name. It is cheaper now, while this Task is already breaking seven of the ten subcommands, than in a second pass.</p>
+<p><strong>Counterexample checked:</strong> repositories whose Graphs say <code>cmd: pr publish</code> break. The builtin Graphs say <code>land --wait-and-fix</code>; this repository's <code>.lf/skills/hotfix.md</code> says <code>lf pr publish</code> and is edited here. Other repositories' own Graphs are hand-edited, as with any removed command.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. lf land should deliver; arming and returning is the exception" recommendation="Fix here">
+<p><strong>This work</strong>, because the plan creates the problem. Today a bare <code>lf land</code> arms auto-merge, writes a <code>pr_landings</code> row and returns, and <code>lf pr reconcile</code> is the only thing that ever reads that row again. The delivery doc already says so:</p>
+<lf-file path="docs/dev/delivery.md" lines="248-252"></lf-file>
+<p>With <code>reconcile</code> deleted, a bare landing is repaired by nothing <em>and</em> observed by nothing: CI fails and nobody is told; the PR merges and the Task stays open until someone runs <code>lf task complete</code>. The row it records ("retain settlement intent") has no reader left. <code>pending_pr_landings</code> loses its only caller and is not in the plan's delete list. The command's last line still points at the deleted verb:</p>
+<lf-file path="rust/loopflow-execution/src/engine/pr.rs" lines="341-349"></lf-file>
+<p>So under the plan the short command, the one a person types, is the half-delivery, and the full one is a flag only Graph files spell. Invert it: <code>lf land</code> watches and repairs until the merge (Ctrl-C leaves auto-merge armed, as today); <code>lf land --no-wait</code> is the arm-and-return that <code>ci-fix</code> and <code>lf repo release</code> need, and it prints what is true: armed, nothing watching.</p>
+<p><strong>What must survive:</strong> <code>ci-fix</code> re-arming inside a running landing without starting a second watcher. It does, with <code>--no-wait</code>; its text today forbids <code>lf land</code> outright and would otherwise have to explain that the bare form is the safe one:</p>
+<lf-file path="rust/loopflow-definitions/src/builtins/task/skill/ci-fix.md" lines="46-58"></lf-file>
+<p><strong>Passed over:</strong> (a) the plan — bare returns, <code>--wait-and-fix</code> waits. No Graph file changes, but the default is the trap. (b) No flag at all: a second <code>lf land</code> notices a live watcher, hands it the new head and returns. Tempting, but each check claims and releases the landing, so "is a watcher alive" is not a stored fact between checks; it would need new machinery to answer.</p>
+<p><strong>Cost, and hard to undo:</strong> <code>cmd: land --wait-and-fix</code> in the builtin <code>deliver</code> and <code>quick</code> Graphs becomes <code>cmd: land</code>, and any repository Graph spelling the old flag fails until edited. If that cost is unwelcome, the minimum for this Task is still: fix the bare command's message, delete <code>pending_pr_landings</code>, and say in <code>pr-land</code> that a bare landing is watched by nothing.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Drop draft creation instead of adding --draft" recommendation="Fix here">
+<p><strong>This work.</strong> The plan found that <code>lf pr open</code> has no caller in any Skill, Graph or Desktop view, then kept its one distinguishing bit as a new flag and a new required wire field. That field is the only reason the server protocol changes shape; without it this Task only removes operations, and the question of whether an older client's <code>pr.publish</code> still decodes (choice 4 in <code>scratch/questions.md</code>) goes away. <code>--draft</code> also does nothing on a PR that is already ready, which a flag should not do silently.</p>
+<p>A person who wants a draft runs <code>lf publish</code> and then <code>gh pr ready --undo</code>. The three QA runbooks that say <code>lf pr open</code> use it only to publish through a stand-in; none needs the PR to be a draft.</p>
+<p><strong>Passed over:</strong> the plan's <code>--draft</code>, kept "for exploration and qa verification". Easy to add back the day something uses it.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. After LOO-1229, decide what submit still is" recommendation="File Task">
+<p><strong>Separate outcome</strong>, after LOO-1229 lands. The plan describes the three verbs by what they do to <code>scratch/</code> ("keep scratch", "clear branch-added scratch"). Once scratch is not committed, that distinction is gone, and what is left is: <code>publish</code> pushes without syncing (its Skill tells the agent to run <code>lf sync</code> first); <code>submit</code> syncs, publishes and records that a person will merge this head, which is what makes the board say "merge head abc123 on GitHub" instead of "run <code>lf land</code>".</p>
+<p>That recorded intent is real and worth a verb. Whether <code>publish</code> should also sync, leaving the two apart only by who merges, is the question to settle then. <strong>For this Task:</strong> describe the verbs in help and docs by who merges and whether it is synced, not by scratch, so LOO-1229 does not have to rewrite them.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Gaps in the plan's delete list" recommendation="Fix here">
+<p><strong>This work</strong>, small. Following the deleted callers to what they leave unused:</p>
+<ul>
+<li><code>pending_pr_landings</code> in <code>loopflow-storage/src/sqlite/pr_landings.rs</code> and its wrapper in <code>loopflow-execution/src/store/pr_landings.rs</code>: only <code>reconcile_repository_async</code> calls them.</li>
+<li>The <code>lf arm</code> strings a person sees: <code>pr_landing.rs</code> lines 424, 954 and 1809 ("run lf arm to resume landing"), and the comment at line 105 naming <code>lf pr reconcile</code>.</li>
+<li><code>docs/work.md</code> line 302: "a PR merged by hand on GitHub shows at the next <code>lf pr reconcile</code>" becomes "at <code>lf task complete</code>".</li>
+<li><code>docs/ops.md</code> lines 313-314 suggest scheduling <code>lf pr reconcile</code> from cron; that sentence goes.</li>
+</ul>
+</lf-component>
+
+<h3>Checked and fine</h3>
+<ul>
+<li><strong>Deleting <code>lf pr reconcile</code>.</strong> A Graph that reaches <code>end</code> settles its own completion when the run finishes (<code>task_run_finished</code>), after its own <code>land</code> has seen the merge. The hand-merge case costs one command before (<code>lf pr reconcile</code>) and one after (<code>lf task complete</code>). Reading GitHub fresh there is right.</li>
+<li><strong>Checks, logs, reviews, people to <code>gh</code>.</strong> <code>ci-fix</code> already reads failures with <code>gh</code>. <code>gh pr checks --required</code> keeps the exit-8-while-pending behavior the docs promise.</li>
+<li><strong>Staging <code>github_people</code></strong> with a leaving mark instead of a drop.</li>
+</ul>
+
+<h3>Notes, not fixes</h3>
+<ul>
+<li><em>Speculative.</em> A Task whose completion is pending on a merge could settle itself the next time any read observes the merge, with no command at all. Nobody in the served setup is waiting on this: Graph landings settle themselves. Left alone.</li>
+<li><em>Speculative.</em> Two Machines landing the same PR, or an older <code>lf</code> sending a removed operation: neither happens in the served setup; the existing "invalid kind" error is enough.</li>
+</ul>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. Does lf keep a pr command group?">
+<p>1. After this Task, typing <code>lf pr</code> either (a) fails as an unknown command and the three verbs are <code>lf publish</code>, <code>lf submit</code>, <code>lf land</code>, or (b) prints help listing <code>publish</code>, <code>submit</code>, <code>land</code>, with <code>lf land</code> remaining a shortcut. Recommended: a. It can't be quietly reversed once docs and other repositories' Graphs follow it.</p>
+<button data-value="a">a. No pr group</button>
+<button data-value="b">b. Keep lf pr with three verbs</button>
+</div>
+
+<div data-choice="q2" data-label="2. What does plain lf land do?">
+<p>2. You type <code>lf land</code> in a checkout. Either (a) it stays, shows CI, repairs failures and returns when the PR has merged, and <code>lf land --no-wait</code> is the form that arms and returns; or (b) it arms auto-merge and returns at once, nothing watches CI or notices the merge, and <code>lf land --wait-and-fix</code> is the form that stays. Under (a), Graph files that say <code>land --wait-and-fix</code> must be edited to <code>land</code>. Recommended: a.</p>
+<button data-value="a">a. Plain land delivers</button>
+<button data-value="b">b. Plain land arms and returns</button>
+</div>
+
+<div data-choice="q3" data-label="3. Can lf create a draft PR?">
+<p>3. Either (a) no: <code>lf publish</code> always makes a ready PR and a draft is <code>gh pr ready --undo</code> afterwards; or (b) yes: <code>lf publish --draft</code>. Nothing in the product creates drafts today. Recommended: a.</p>
+<button data-value="a">a. No draft flag</button>
+<button data-value="b">b. Keep --draft</button>
+</div>
+
+<div data-choice="q4" data-label="4. Do the server operations keep the name pr.*?">
+<p>4. Other Machines and Desktop reach these three actions as <code>pr.publish</code>, <code>pr.submit</code>, <code>pr.land</code>. No client sends them today. If the CLI group goes (1a), either (a) the operations keep those names, because each does act on one PR, or (b) they are renamed to match the CLI. Recommended: a — renaming buys nothing a person sees, and the protocol change stays removals only.</p>
+<button data-value="a">a. Keep pr.* on the wire</button>
+<button data-value="b">b. Rename to match the CLI</button>
+</div>

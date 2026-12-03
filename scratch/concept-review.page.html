@@ -1,56 +1,47 @@
-<h1>LOO-1187 concept review: what happens when your edit meets Linear</h1>
+<h1>LOO-1187 concept review: the hub is built; the front door still describes the design before it</h1>
 
-<p><strong>Area taken:</strong> the whole branch against its base at <code>73abeb2001</code>, with
-Pass 11a in it, read from the front door (<code>lf machine hub mini</code>) through the plan
-exchange, rentals and tracker delivery, and most closely the part Pass 11b is about to change: what
-lf does when an edit of yours and a Linear or Asana edit touch the same field.
-<strong>Use served:</strong> one person, a laptop where the work runs, mini as always-on hub,
+<p><strong>Area taken:</strong> the whole branch at <code>9cf326ba2e</code> against its base
+<code>3744a842ab</code>, read as someone meeting it for the first time: from the README and
+<code>lf machine hub mini</code>, through the plan exchange, rentals and tracker delivery, to the
+laptop/mini cutover that follows the merge.
+<strong>Use served:</strong> one person, a laptop where the work runs, mini as the always-on hub,
 occasional rentals, repositories in Linear. No teammates on the hub, nothing hosted. The last page
-reviewed <code>adca384e51</code>; this one replaces it.</p>
+reviewed <code>137b2f714b</code>; this one replaces it.</p>
 
-<p><strong>Built and committed since then:</strong> bare <code>lf machine hub</code> reports an
-outage and the unsent count across repositories; <code>--clear</code> names the tracker edits left
-queued on the old hub; the tracker queue's age shows only when it matters; the memory and config
-output bugs; a new Task shows in tracker status at once; and a two-Machine test that naming a hub
-leaves Task runs, Graph steps and chats on the laptop (<code>3f680434be</code>).
-<strong>Not built:</strong> Pass 11b, the one rule for same-field edits. Everything proposed on
-this page is proposed.</p>
+<p><strong>Built and committed since the last page:</strong> Pass 11b
+(<code>52bcf0b8a3</code>). One rule for an edit of yours that meets a Linear or Asana edit, on
+every Machine; the "lost line" question, its commands, flags and Desktop buttons are gone; a
+Daytona rental's lease is out of <code>Machine.route</code>; plan exchange refuses a paired phone's
+connection. <strong>Proposed on this page, not built:</strong> everything under Findings.</p>
 
-<p><strong>Direction recorded since the last page:</strong> land after Pass 11; the laptop/mini
-cutover runs after merge, so it no longer holds the PR. <code>scripts/rekey_linear_tasks.py</code>
-stays in the PR. <code>lf security-review</code> runs before delivery.</p>
-
-<p>This review read code, docs and the plan, ran no tests, and read the laptop's store read-only
-with <code>sqlite3</code>. Mini was not read this time.</p>
+<p>This review read code, docs and the plan. It ran no tests and read no store; the store numbers
+quoted are the ones the plan recorded from the laptop on 3 December.</p>
 
 <h2>Review targets</h2>
 
-<p>The plan lists none open: all four from the earlier pages were met at <code>adca384e51</code>
-and nothing since has undone them (<code>CarrierScope</code>, <code>peer_task_id</code> and
-<code>enqueue_pr_link</code> still have no mention in Rust).</p>
-
-<h2>What the laptop's store says about lost lines</h2>
-
-<p>The laptop runs 0.16.0, where it is its own hub, so every edit it sends to Linear follows the
-"lost line" rule. Its <code>tracker_actions</code> table today:</p>
+<p>The plan's <em>Review targets</em> section holds pass records and the cutover, with no target
+left open. The four findings the last page asked for, checked at HEAD:</p>
 
 <table>
-<thead><tr><th>Lost lines (<code>phase='conflicted'</code>)</th><th>Count</th></tr></thead>
+<thead><tr><th>Asked for</th><th>Met</th><th>Seen</th></tr></thead>
 <tbody>
-<tr><td>Open now, unanswered</td><td>56, the oldest sent 18 November, 18 of them on 1 December</td></tr>
-<tr><td>Of those, a Task description</td><td>55 (one is a Project order)</td></tr>
-<tr><td>Description lines where Linear's text is at least 99% the same characters as the text lf sent</td><td>54 of 55</td></tr>
-<tr><td>Description lines identical once markdown punctuation and whitespace are ignored</td><td>47 of 55</td></tr>
-<tr><td>Ever answered with keep-theirs</td><td>6</td></tr>
-<tr><td>Retired because Linear changed the field again</td><td>4</td></tr>
+<tr><td>1. Once sent, the tracker's reading is the value; no question</td><td>yes</td>
+<td><code>planning/rules.rs</code> has one <code>field</code> rule ending in
+<code>keep_tracker_value()</code>. <code>Conflicted</code>, <code>LostAnswer</code>,
+<code>hub_ordered</code>, <code>retire_changed_again</code>, <code>--keep-theirs</code> and
+<code>lf repo tracker answer</code> have no mention in Rust, Swift or docs.
+<code>tracker_actions.conflict_json</code> is marked leaving.</td></tr>
+<tr><td>2. Two quick edits from a spoke can lose the second</td><td>yes</td>
+<td>The spoke branch in <code>reconcile_in</code> is gone; a queued action is rebased onto the new
+reading and still sent (<code>tracker_actions.rs:861-874</code>).</td></tr>
+<tr><td>3. A Daytona rental's route is also its credential</td><td>yes</td>
+<td><code>machine_route.rs</code> resolves a rental alias from private SSH configuration; the
+rental fixture checks listings and a failed probe.</td></tr>
+<tr><td>4. A paired phone's connection can write the plan</td><td>yes</td>
+<td><code>require_plan_peer</code> guards <code>plan.apply</code>, <code>plan.changes</code>,
+<code>plan.tracker</code> and <code>plan.replica</code> alike.</td></tr>
 </tbody>
 </table>
-
-<p>A lost line is documented as "a coworker edited the same field before yours arrived". On this
-store it is almost never that. It is Linear storing the description lf sent with its own markdown
-rendering, read back while the send is still unconfirmed. The text matches neither what was sent
-nor the baseline, so the rule calls it a third party's edit and asks a question. Fifty-six of those
-questions are waiting, and nobody is answering them.</p>
 
 <h2>Do the concepts line up?</h2>
 
@@ -60,237 +51,248 @@ questions are waiting, and nobody is answering them.</p>
 <tr><td>"LOO-412 is one Task, here and on mini"</td>
 <td><code>WorkRef</code>, <code>WorkAncestry</code>, <code>TaskId::from_issue</code></td>
 <td>yes</td><td></td></tr>
-<tr><td>"My hub", set once on this Machine, and whether it is answering</td>
-<td><code>hub</code> in the Machine's config; <code>lf machine hub</code> sums the
-<code>plan_carriers</code> rows</td>
-<td>yes</td><td>Fixed in Pass 11a.</td></tr>
-<tr><td>"Naming a hub doesn't move where my work runs"</td>
-<td>Hub and placement are separate settings; the hub creates rentals only</td>
-<td>yes</td><td>Tested and in <code>docs/work.md</code>.</td></tr>
+<tr><td>"Mini is my hub": it keeps my Machines' plans the same, talks to Linear, holds my rentals</td>
+<td>One setting, <code>hub</code>; <code>plan.*</code> and <code>rental.*</code> operations served
+by the hub's Machine server; tracker drain runs only where
+<code>plan_hub::carries_tracker</code> says</td>
+<td>yes</td><td>Three jobs under one word, and that is how the person thinks of an always-on
+Machine. Placement stays a separate setting, tested.</td></tr>
+<tr><td>"My plan goes to my other Machines <em>and</em> to Linear"</td>
+<td>The hub carries the whole plan and is the only Machine that calls the tracker</td>
+<td>code yes, front door no</td><td>README, config reference and glossary still say hub
+<em>or</em> tracker; the glossary describes a split this branch deleted. Biggest mismatch,
+below.</td></tr>
+<tr><td>"Has it arrived? Send it now."</td>
+<td><code>lf repo tracker</code>, bare <code>lf machine hub</code>, <code>lf task sync</code> with
+no Task, <code>lf wave sync</code> on a trackerless repository</td>
+<td>no</td><td>One question, four commands, none named for it. Question 1.</td></tr>
 <tr><td>"My edit goes to Linear; Linear's edits come to me"</td>
-<td>Three outcomes for one event, chosen by where you typed and whether the send was confirmed</td>
-<td>no</td><td>Biggest mismatch, below.</td></tr>
+<td>One rule in <code>planning/rules.rs</code>, same on a hub and a self-hub</td>
+<td>yes</td><td>Fixed in Pass 11b.</td></tr>
 <tr><td>(nothing a person has)</td>
-<td>A "conflict": <code>ActionPhase::Conflicted</code>, <code>conflict_json</code>,
-<code>LostAnswer</code>, <code>lf repo tracker answer</code>, Keep / Use mine</td>
-<td>code only</td><td>The person's idea is "a coworker beat me to it". The code's test is "Linear
-shows text that is neither mine nor the baseline", which Linear's own re-rendering satisfies.</td></tr>
-<tr><td>"Did my edit reach Linear?"</td>
-<td><code>lf repo tracker</code>: unsent here plus mini's queue as last saved</td>
+<td>A send "retired" because "the tracker kept a different value", listed for a day</td>
+<td>code only</td><td>The person's edit usually did land; Linear re-rendered it. Question 3.</td></tr>
+<tr><td>"I name mini as my hub from the laptop where my plan is"</td>
+<td>First exchange: for a record both hold, the hub's copy stands</td>
+<td>yes in the tested path, no at this cutover</td><td>The fixtures start mini empty. The real
+mini holds a copy last written 25 November. Question 2.</td></tr>
+<tr><td>"A rental is another Machine of mine, reached through mini"</td>
+<td><code>plan.replica</code>: the same exchange with the hub dialing; ProxyJump for live
+Sessions</td>
+<td>yes</td><td>A second road in code for one idea. Note A.</td></tr>
+<tr><td>(nothing a person has)</td>
+<td>"carrier" (447 mentions in Rust, one value), "spoke", "replica", "peer", "sender"</td>
+<td>code only</td><td>None reaches user docs. Note C.</td></tr>
+<tr><td>"A Task's pull request", "nothing I run waits on the hub", "which Machine can change my plan"</td>
+<td><code>task_pull_request</code>; one server worker exchanges; SSH Machine connection only</td>
 <td>yes</td><td></td></tr>
-<tr><td>"Where a rental is"</td>
-<td><code>Machine.route</code>, printed by <code>lf machine list</code></td>
-<td>no</td><td>One name for two ideas: for a Daytona rental the route is also its SSH lease token.
-Finding 3.</td></tr>
-<tr><td>"Who can change my plan: me, over my SSH login"</td>
-<td><code>plan.apply</code>, <code>plan.changes</code> and <code>plan.tracker</code> also answer on
-a paired phone's connection; <code>plan.watch</code> and <code>plan.replica</code> refuse it</td>
-<td>no</td><td>Two answers for one question inside one family of operations. Finding 4.</td></tr>
-<tr><td>"This repository is in Linear"</td>
-<td>The tracker key in mini's clone as checked out there, with a notice on mismatch</td>
-<td>no, with a notice</td><td>Unchanged; moves with LOO-1199. Note A.</td></tr>
-<tr><td>"Send what's pending now"</td>
-<td><code>lf task sync</code> with no Task; <code>lf wave sync</code> on a trackerless repository</td>
-<td>partly</td><td>Unchanged. Note B.</td></tr>
-<tr><td>"My rentals live with the hub", "a Task's pull request", "nothing I run waits on the hub"</td>
-<td><code>rental.*</code> on the hub; <code>task_pull_request</code> in the plan; one server
-worker exchanges</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: one event, three outcomes, and the planned fix generalises the wrong one</h2>
+<h2>Biggest mismatch: the front door says "hub or tracker"; the system is "hub, and the hub talks to the tracker"</h2>
 
-<p>Your edit to a title or description is on its way to Linear, and Linear shows something else.
-At HEAD:</p>
+<p>At the base, a hub and a tracker were two ways for a plan to travel. A hub carried the full
+plan only where there was no tracker; beside Linear it carried Wave registrations and memory.
+Pass 10 deleted that split (<code>CarrierScope</code> has no mention left): the hub carries
+everything, and on a Linear repository it is the one Machine that calls Linear. The served setup,
+laptop plus mini plus Linear, is exactly the case the old wording treats as an either-or.</p>
 
-<table>
-<thead><tr><th>Where the edit is</th><th>Typed on mini, or on a Machine with no hub named</th><th>Typed on the laptop with mini as hub, or on a rental</th></tr></thead>
-<tbody>
-<tr><td>Not sent yet, and Linear changed</td><td>Yours is sent and replaces Linear's</td>
-<td>Yours is dropped; Linear's stands. No line anywhere.</td></tr>
-<tr><td>Sent, not confirmed, and Linear shows a third text</td><td>Linear's stands; a lost line asks
-you to keep theirs or use yours</td><td>Yours is dropped; Linear's stands. No line.</td></tr>
-</tbody>
-</table>
-
-<p>The left column is one function:</p>
-<lf-file path="rust/loopflow-storage/src/planning/rules.rs" lines="114-148"></lf-file>
-
-<p>The right column was added on this branch, ahead of it, picked by a flag written into the
-action's baseline:</p>
-<lf-diff path="rust/loopflow-storage/src/sqlite/tracker_actions.rs" lines="877-908">
-  <lf-note line="892">No check on whether the action was sent. A queued edit is dropped by any newer
-  reading that differs from it and from its baseline, including Linear's re-rendering of the edit
-  sent just before it.</lf-note>
+<p>The glossary entry was rewritten on this branch and still states the deleted split:</p>
+<lf-diff path="docs/glossary.md">
+  <lf-note line="47">Wrong at HEAD: beside Linear or Asana the hub carries the whole plan and
+  sends the tracker's edits, per <code>docs/work.md</code> lines 452-455.</lf-note>
 </lf-diff>
 
-<p>Pass 11b as planned takes the right column for everyone: "the later edit to reach the ordering
-Machine stands", with a notice naming the overwritten value. The plan already found that this
-cannot be kept (Linear and Asana take unconditional writes, so the hub cannot order a coworker's
-save against its own) and that it lets the echo of an earlier send undo a newer queued edit. The
-laptop's store shows the echo is the ordinary case for descriptions, with no lost reply needed.
-Read from the code, not run: two description edits from the laptop in quick succession, the first
-sent, its re-rendered echo read before the second goes out, and the second is retired as
-"superseded by a later tracker edit".</p>
+<p>The first thing a person reads, and the table that sends them to a command:</p>
+<lf-file path="README.md" lines="20-22"></lf-file>
+<lf-file path="README.md" lines="124-124"></lf-file>
+<lf-file path="docs/config.md" lines="209-209"></lf-file>
 
-<p>The simpler model is that there are two orderers and each owns its own store. The hub orders
-the plan between your Machines. Linear orders what Linear holds. Toward Linear the hub's job is
-delivery, not ordering.</p>
+<p>The status command is named for half of what it shows. On a repository with no tracker it
+prints only <code>Hub mini.</code>:</p>
+<lf-file path="rust/loopflow/src/lf/mod.rs" lines="694-694"></lf-file>
+<p>and "send now" is a Task verb without a Task:</p>
+<lf-file path="rust/loopflow/src/lf/mod.rs" lines="2179-2180"></lf-file>
 
 <lf-component name="before-after">
 <slot name="before">
 <p><strong>At HEAD</strong></p>
 <ul>
-<li>Two rules by where you typed, told apart by <code>hub_ordered</code> in <code>base_json</code>.</li>
-<li>A question (the lost line) with two commands, two flags, Desktop buttons, an SSH path to
-answer it on the hub, and a clause that retires it when Linear changes again.</li>
-<li>The user docs need "for an edit made on the hub, including a Machine that is its own hub" to
-say which rule applies.</li>
+<li>README: the plan travels "through your own hub Machine over SSH <em>or</em> two-way with
+Linear or Asana".</li>
+<li>Config reference: without a tracker the plan "stays on this Machine or syncs through a hub".</li>
+<li>Glossary: a hub shares "the full plan without a tracker, and Wave registrations and work
+memory alongside Linear or Asana".</li>
+<li><code>docs/work.md</code> files the hub under "Share the plan with your team", and opens with
+"This Machine is its own hub by default" before saying what a hub is for.</li>
+<li>Status and send-now: <code>lf repo tracker</code>, <code>lf machine hub</code>,
+<code>lf task sync</code>, <code>lf wave sync</code>.</li>
 </ul>
 </slot>
 <slot name="after">
-<p><strong>Recommended for Pass 11b (proposed, not built)</strong></p>
+<p><strong>Proposed, not built</strong></p>
 <ul>
-<li>One sentence, every Machine: <em>lf sends your edit to Linear in the order the hub took it.
-Once it is sent, what Linear shows is the value.</em></li>
-<li>An edit not yet sent is always sent. Sent and Linear shows it: confirmed. Sent and Linear
-still shows the old value: sent again. Sent and Linear shows anything else: Linear's stands and
-the action is retired with its reason. This is the left column with the question removed.</li>
-<li>The right column goes entirely: <code>hub_ordered</code>, <code>enqueue_spoke</code> as a
-separate road, <code>send_spoke_order_in</code>.</li>
-<li>The question goes: <code>Conflicted</code>, <code>conflict_json</code> (marked leaving),
-<code>LostAnswer</code>, <code>retire_changed_again</code>, <code>lf repo tracker answer</code>,
-<code>--keep-theirs</code> / <code>--use-mine</code>, Desktop's Keep / Use mine and their protocol
-cases. About 160 mentions across Rust, Swift and docs.</li>
-<li>The migration retires the open lost lines (56 on the laptop) with a reason; Linear's value is
-already what those Tasks show.</li>
+<li>One paragraph used in all four places: <em>Your plan is on every Machine you use. Name one
+always-on Machine as the hub and the others stay the same as it, through SSH. If the repository is
+in Linear or Asana, the hub is also the one Machine that talks to it, so coworkers see the same
+plan there.</em></li>
+<li>Glossary: "The Machine that orders the plan and, in a Linear or Asana repository, exchanges it
+with the tracker. Each Machine is its own hub until you name another with
+<code>lf machine hub</code>."</li>
+<li><code>docs/work.md</code>: "Your Machines" first (the hub), "Your coworkers" second (Linear or
+Asana, sent by the hub), with the self-hub default as a closing line.</li>
+<li>Command names: question 1.</li>
 </ul>
 </slot>
 </lf-component>
 
-<p><strong>Normal path.</strong> You retitle LOO-377 on the laptop offline; the title is also
-changed in Linear and mini has read that. The laptop reconnects, mini takes your title after
-Linear's, sends it, and Linear shows yours. It is the same result as two Machines editing one
-field: the one mini took later stands. The other way round, your title is delivered first and the
-Linear rename comes back as an ordinary coworker edit.</p>
+<p><strong>Normal path.</strong> A person with a Linear repository reads the README, concludes the
+hub is for people without Linear, and never names mini. Nothing breaks; they miss the reason this
+Task exists (one rate budget, rentals that keep exchanging while the laptop sleeps). With the
+proposed paragraph they run <code>lf machine hub mini</code> and <code>lf repo tracker</code> tells
+them mini needs a Linear sign-in, which the code already does.</p>
 
-<p><strong>Likely failure, from the store.</strong> lf sends a description and Linear re-renders
-it. Today that is a lost line (hub-typed) or can drop your next edit (laptop-typed). Under the one
-rule the send is retired, the Task shows Linear's rendering of the same text, and the next edit
-goes out.</p>
+<p><strong>Likely failure.</strong> Mini is unreachable. The person runs
+<code>lf repo tracker</code> on a trackerless repository and reads
+<code>Hub mini, failing since …, 2 unsent</code> under a command named for a tracker they don't
+have. The output is right; the name is what they would not have guessed.</p>
 
-<p><strong>Counterexample kept.</strong> Mini cannot reach Linear for an hour, a coworker renames
-the issue in that hour, and your older queued title then replaces theirs. Linear's issue history
-shows it; lf says nothing. Under the right column theirs would stand and yours would vanish instead.
-Neither API offers a conditional write, so one of the two is lost in that window whatever lf does;
-this rule loses the one that Linear itself keeps a history of.</p>
+<p><strong>What must survive.</strong> Every behaviour: this finding changes prose and, if
+question 1 is taken, names. <code>lf task sync LOO-12</code> and <code>lf wave sync</code> shipped
+in 0.16.0 and keep working. <code>lf repo tracker</code> and bare <code>lf task sync</code> are in
+no release (checked against the <code>v0.16.0</code> tag's <code>docs/work.md</code>).</p>
 
-<p><strong>What must survive.</strong> Lost-reply handling (look, resend, confirm on match), send
-order per Task, the rate-limit holds, deletion restored in the tracker, and the adopted-state Task
-event.</p>
-
-<p><strong>Dropped on purpose.</strong> Two promises from the last page that cannot be kept
-without conditional writes: "Linear never receives a value older than one it already shows", and a
-notice for every replaced value. See question 1: on this store 54 of 55 such notices would have
-named a value that was the same text.</p>
-
-<p><strong>Collision to see.</strong> Ship review chose "the later edit stands on every Machine,
-one notice line". This keeps the first half, reads "later" as later at Linear instead of later at
-the hub, and recommends against the notice line. It removes commands released in v0.16.0, which
-ship review already accepted. It changes the Desktop tracker DTO (one phase fewer) and not the plan
-protocol.</p>
+<p><strong>Counterexample kept.</strong> A person with no second Machine: "your plan is on every
+Machine you use" is one Machine, and the self-hub line <code>Hub this Machine.</code> still reads
+oddly to them. It is one line of output; the alternative, hiding the hub line on a self-hub, would
+bring back a difference between the two placements that Pass 7 removed.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. Pass 11b: sent, then Linear's reading is the value" recommendation="Fix here">
-<p>This work, reshaped as above. Start from <code>planning/rules.rs</code>: every
-<code>adopt</code> becomes a retire with a reason; then delete the <code>hub_ordered</code> branch
-in <code>reconcile_in</code> and <code>planning_order.rs</code>, then the answer path outward to
-the CLI, the server protocol and Desktop. Checks worth having: both arrival orders at mini; a
-matching read confirming a send while a newer edit is queued, which then goes out; a re-rendered
-description neither asking nor dropping the next edit; a tracker write between mini's read and its
-send ending with the sent value. Both hub placements run the same checks.</p>
+<lf-component name="decision" id="f1" title="1. Front-door docs say hub or tracker; the glossary is wrong at HEAD" recommendation="Fix here">
+<p>This work: the docs are part of what the branch ships, and one of them contradicts the code.
+Four places: <code>README.md</code> lines 22, 124 and 136 (mirrored in <code>docs/index.md</code>),
+<code>docs/config.md</code> line 209, <code>docs/glossary.md</code> line 47, and the opening of
+"Share the plan with your team" in <code>docs/work.md</code>. Prose only; no code, no test.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Two quick edits from a spoke can lose the second" recommendation="Fix here">
-<p>Read, not reproduced. The spoke branch above retires a queued action on any newer differing
-reading, and Linear's re-rendering of the first edit is one. Finding 1 removes the branch; if 11b
-keeps any of it, this needs its own test first.</p>
+<lf-component name="decision" id="f2" title="2. Four commands for 'has it arrived, send it now'" recommendation="File Task">
+<p>A separate outcome, small, and best done before the release that first ships these names:
+rename the status command for what it shows and give "send now" one home. Question 1 chooses the
+names. Would take: two Clap entries, the alias table, <code>documented_commands</code>, the docs.
+Not this PR, which is cleared to land.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. A Daytona rental's route is also its credential" recommendation="Fix here">
-<lf-file path="rust/loopflow-execution/src/rental/sandbox.py" lines="183-184"></lf-file>
-<p>The hub saves that URI as <code>Machine.route</code>, and <code>lf machine list</code> prints
-routes, in text and JSON. A route is where a Machine is; a lease is what lets you in. The spoke
-side already keeps the lease in a private SSH config behind an alias; the hub side should hold the
-same alias as the route and the token in the same private place. From the security review, which
-names the test to extend. This work, before delivery.</p>
+<lf-component name="decision" id="f3" title="3. The real cutover is the one first exchange the fixtures don't run" recommendation="Fix here">
+<p>Not code: a choice about the cutover that follows the merge. The acceptance fixtures name a hub
+that starts with no checkout and no plan. The real mini has a checkout and a store last written
+25 November, and the rule is that the hub's copy stands for every record both Machines hold. Mini
+re-reads Linear, so Linear-backed fields catch up; fields Linear does not hold (Task order, a Task
+deleted on the laptop since, Tasks that were never in Linear) take mini's eight-day-old value and
+come down to the laptop. Not verified against mini's store, which this review did not read.
+Question 2.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. A paired phone's connection can write the plan" recommendation="Fix here">
-<p><code>plan.apply</code>, <code>plan.changes</code> and <code>plan.tracker</code> are accepted on
-the owner-authenticated mobile connection; <code>plan.watch</code>, <code>plan.replica</code>,
-checkout and rental operations require local authority. The exchange is Machine-to-Machine, and a
-phone edits Work through ordinary Task operations, so the three should refuse like their
-neighbours. It is authenticated today, so this is consistency more than exposure; small, with the
-existing mobile carrier tests. From the security review.</p>
+<lf-component name="decision" id="f4" title="4. 'Retired · the tracker kept a different value' for an edit that landed" recommendation="Fix here">
+<p>Built as Q50 b, taken headless and marked for ship review; no answer is recorded. A send whose
+reply came back is confirmed at once (<code>ops/tracker/drain.rs:535-544</code>), so the line
+appears only after a lost reply or a reading that arrives mid-send. On the laptop's store those
+were 56 in two weeks, 54 of the 55 descriptions being the text lf sent in Linear's rendering. The
+line then reports a failure that was a success. Dropping it removes
+<code>tracker_actions_recent_retirements</code>, the day window in
+<code>sqlite/planning_sync.rs</code> and a DTO field. Question 3.</p>
 </lf-component>
 
 <h3>Notes (not fixes)</h3>
 <ul>
-<li><strong>A. Which tracker a repository uses is still mini's working tree.</strong> Unchanged;
-travels as a plan field with LOO-1199's protocol bump.</li>
-<li><strong>B. "Send now" is bare <code>lf task sync</code>, or <code>lf wave sync</code> on a
-trackerless repository.</strong> With the answer flags gone, <code>lf task sync</code> is left with
-two meanings (exchange now; exchange this Task with the tracker). The bare form is new on this
-branch, so the name is free until release.</li>
-<li><strong>C. <code>WriteOrigin::Spoke</code> carries the tracker kind</strong> so a spoke edit
-can be queued for a tracker; once the spoke road is gone, the queue writer may need only the
-owner's own tracker. Not checked against rentals, whose checkout has no tracker sign-in.</li>
-<li><strong>D. One open lost line is a Project order</strong>, from 25 November. Order follows the
-same rule: an unsent order is sent, a sent one yields to what Linear shows.</li>
-<li><strong>E. Speculative:</strong> your queued edit replacing a coworker's while mini cannot
-reach Linear (the counterexample above). Needs a coworker and an outage in the same hour; not the
-use this work serves.</li>
-<li><strong>F. "Carrier"</strong> remains a code word with one value, and <code>hub.is_local()</code>
-is on 25 non-test lines. Both fold into LOO-1199.</li>
+<li><strong>A. A rental exchanges by a second road.</strong> <code>plan.replica</code> (cursor,
+import, stage, acknowledge) is <code>plan.changes</code> and <code>plan.apply</code> turned around,
+because the hub dials the rental and a connection carries requests one way. It follows from "a
+rental has no address for the hub", a deliberate constraint. One road would take letting the
+dialed Machine make requests on a connection it did not open; speculative gain.</li>
+<li><strong>B. Protocol 1 fixes the shape, and its field names are already scheduled to
+change.</strong> <code>plan.apply</code>, <code>plan.changes</code>, <code>plan.watch</code>, hub
+sequence and sender sequence are the boundary. The field list still has four parent names,
+provider names (<code>task_linear_id</code>, <code>project_linear_id</code>) and storage names
+(<code>planning_state</code>; <code>planning_completed</code> as an integer). LOO-1199 bumps the
+version for the parent relation; these belong in the same bump, before LOO-1188.</li>
+<li><strong>C. Code-only words.</strong> "Carrier" has one value; <code>plan_carriers</code> still
+allows <code>'git'</code>; "my hub" is the config key and a row per repository. All fold into
+LOO-1199's storage collapse, as the plan says.</li>
+<li><strong>D. <code>WriteOrigin::Spoke(tracker)</code> and
+<code>enqueue_spoke_creation</code> stay</strong> after Pass 11b. Checked: the hub needs to know an
+upload came from another Machine to queue the tracker creation with its own tracker kind. The last
+page's note C is answered; nothing to remove.</li>
+<li><strong>E. Speculative:</strong> a person on 0.16.0 with Linear Tasks who is not this laptop
+or mini gets no rekey from the product. The release decisions name the script. Nobody else is on
+0.16.0 with a hub ahead of them.</li>
 <li><strong>Still standing from the plan's deferred list:</strong> <code>sender_machine</code> is
-self-reported; hub tables key a repository two ways; four parent field names on the wire; two roads
-to the hub for commands.</li>
+self-reported; hub tables key a repository by path and by id; <code>plan.sync</code> with a null
+directory; two roads to the hub for rental commands; which tracker a repository uses lives in
+mini's working tree.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Tell you when Linear kept something other than what lf sent?">
-<p><strong>1. lf sends your new description to Linear. Before lf sees it confirmed, Linear shows a
-different text, and the Task takes Linear's. Should lf tell you?</strong></p>
-<p>Today on the laptop this is a "lost" line in <code>lf repo tracker</code> that waits for an
-answer. There are 56 waiting; in 54 of the 55 description ones, Linear's text is the text lf sent
-with Linear's own formatting.</p>
-<p>With a, nothing is shown. The Task shows what Linear shows, like any edit made in Linear. If a
-coworker really did replace your edit in that moment, you learn it the way you learn of any
-coworker edit.</p>
-<p>With b, <code>lf repo tracker</code> and Desktop list a line such as "LOO-377 description:
-Linear kept its own text" for a day, with nothing to answer. This is what ship review chose. On
-this store nearly every such line would be about identical text.</p>
-<p>With c, the question stays as it is, on every Machine.</p>
-<p>Recommended: a. It revisits ship review's "one notice line".</p>
-<button data-value="a">a. Show nothing</button>
-<button data-value="b">b. One line for a day, nothing to answer</button>
-<button data-value="c">c. Keep asking</button>
+<div data-choice="q1" data-label="1. What you type to see whether your plan has arrived, and to send it now">
+<p><strong>1. You edited some Tasks on the laptop and want to know whether mini and Linear have
+them, and to push them now if not. What should you type?</strong></p>
+<p>Today: <code>lf repo tracker</code> shows it for this repository, including when the repository
+has no tracker. <code>lf machine hub</code> shows it across repositories.
+<code>lf task sync</code> with no Task pushes now, and <code>lf wave sync</code> does the same on
+a repository without Linear. The first and third are in no release yet, so they can be renamed
+without breaking anyone.</p>
+<p>With a, nothing changes.</p>
+<p>With b, the per-repository status is named for the plan (<code>lf repo plan</code>), and
+pushing now is part of it (<code>lf repo plan --sync</code>). <code>lf task sync LOO-12</code>
+keeps its released meaning, this one Task with Linear, and the bare form goes.
+<code>lf wave sync</code> keeps working.</p>
+<p>With c, the hub command owns it: <code>lf machine hub</code> shows status as now and
+<code>lf machine hub --sync</code> pushes every repository. <code>lf repo tracker</code> stays for
+the Linear queue only, and prints nothing about a hub.</p>
+<p>Recommended: b, as its own small Task before the next release. c splits one answer over two
+commands again.</p>
+<button data-value="a">a. Keep the four</button>
+<button data-value="b">b. lf repo plan, with --sync</button>
+<button data-value="c">c. lf machine hub --sync</button>
 </div>
 
-<div data-choice="q2" data-label="2. An edit not yet delivered when Linear changes">
-<p><strong>2. You change a title in lf. Before mini has delivered it, the title changes in Linear
-too. Which title ends up in Linear and on your Machines?</strong></p>
-<p>Today it depends on where you typed: on mini, yours; on the laptop or a rental, Linear's, and
-yours disappears without a line.</p>
-<p>With a, yours is delivered and stands, wherever you typed. An edit of yours never disappears
-before reaching Linear. A coworker's change made in that gap is replaced; Linear's issue history
-keeps it.</p>
-<p>With b, Linear's stands wherever you typed, and yours is dropped. Linear re-formatting your
-previous edit counts as a change, so a second quick edit can be dropped by the first.</p>
-<p>Recommended: a.</p>
-<button data-value="a">a. Yours is delivered</button>
-<button data-value="b">b. Linear's stands</button>
+<div data-choice="q2" data-label="2. What mini starts with at the cutover">
+<p><strong>2. When the laptop first names mini as its hub, mini's copy wins for every Wave, Task
+and note both Machines hold. Mini's copy was last written on 25 November. What should mini start
+with?</strong></p>
+<p>With a, mini keeps its store. Both stores are rekeyed by the script, then the laptop names
+mini. Anything Linear holds catches up when mini reads Linear. Anything Linear does not hold, such
+as Task order within a Project or a Task you deleted on the laptop last week, comes back from mini
+as it was on 25 November. Mini keeps its Session history and sign-ins.</p>
+<p>With b, mini starts with no plan for this repository: its lf home is set aside (kept on disk,
+not deleted), mini is signed in to Linear and GitHub again, and the laptop's plan fills it. This is
+the path the tests run, only the laptop's store needs the rekey script, and nothing old can come
+back. Mini's earlier Session history is in the set-aside home, not in <code>lf</code>.</p>
+<p>With c, a first, mini's store is read before anything is changed and the Tasks whose
+non-Linear fields differ from the laptop's are listed, so the choice between a and b is made on
+what is there.</p>
+<p>Recommended: c, then b unless the list is empty. It can't be undone once the first exchange has
+run, short of restoring the backups the script takes.</p>
+<button data-value="a">a. Mini keeps its store</button>
+<button data-value="b">b. Mini starts empty</button>
+<button data-value="c">c. Read mini first, then decide</button>
+</div>
+
+<div data-choice="q3" data-label="3. The line shown when Linear kept other text than lf sent">
+<p><strong>3. lf sends your new description to Linear, the reply is lost, and when lf looks, Linear
+shows text that differs from what was sent. The Task takes Linear's text. What should
+<code>lf repo tracker</code> and Desktop show?</strong></p>
+<p>Built today: <code>LOO-377 title · retired · the tracker kept a different value</code>, for one
+day, with nothing to answer. On the laptop's store nearly every such line would have been your own
+text in Linear's formatting.</p>
+<p>With a, the line stays as built.</p>
+<p>With b, nothing is shown. The Task shows what Linear shows, as after any edit made in Linear.</p>
+<p>With c, the line stays for a day and says what happened in plain words: "LOO-377 description:
+now shows Linear's text".</p>
+<p>Recommended: b. It reverses ship review's "one notice line", which was chosen before the store
+showed what the lines would be about.</p>
+<button data-value="a">a. Keep the line as built</button>
+<button data-value="b">b. Show nothing</button>
+<button data-value="c">c. Keep it, reworded</button>
 </div>

@@ -66,7 +66,9 @@ and waits for the answer before sending another page for that repository. The
 hub assigns plan order to new writes and saves the last sender sequence and
 its refusals in the same transaction. A replay at that sequence gets the saved
 refusals. Any page at or below that sequence leaves the plan untouched. The
-spoke reads hub changes from a separate hub-assigned cursor. When Linear or Asana
+spoke reads hub changes from a separate hub-assigned cursor. If the same Wave
+path was registered on both Machines, the spoke adopts the hub's Wave ID and
+updates the membership of its local records. When Linear or Asana
 owns the repository's Tasks and Projects, the hub carries Waves and memory.
 Claims keep their first-wins ordering by the writing Machine's clock and the
 claim the writer had seen. A synchronized claim comment carries that ordering.

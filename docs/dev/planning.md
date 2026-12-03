@@ -202,9 +202,10 @@ that arrive from spokes over SSH and exposes changes through a sequence.
   records and offers the records it lacks. The spoke protects pending fields
   on later reads.
 
-A Wave name collision leaves its dependent Projects and Tasks pending.
-The exchange still takes unrelated records. `lf repo tracker` describes refusals
-and outages. The spoke prepares and pairs a hub checkout on the first exchange.
+A Wave at the same repository path adopts the hub's ID. The spoke retires
+its former Wave with a successor and moves the Tasks, memory notes, and child
+Waves in the transaction that imports the hub's Wave. `lf repo tracker` describes
+refusals and outages. The spoke prepares and pairs a hub checkout on the first exchange.
 `lf config repo --bind <id>` pairs clones by hand when there is no origin.
 
 Arriving comments carry ownership entries and can steer the Task. Claims use

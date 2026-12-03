@@ -9,6 +9,7 @@ use crate::rows::now_unix;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MachineId, RepositoryId, TaskId, WorkRef};
+use loopflow_model::id::WaveId;
 use loopflow_model::plan::{
     NotTakenRecord, PlanApplyRequest, PlanRecord, PlanRecordKind, WorkValue, PLAN_PROTOCOL_VERSION,
 };
@@ -170,6 +171,36 @@ pub(crate) fn changed(
             }
         }
     }
+    Ok(())
+}
+
+/// A replacement can change stored membership without asking the tracker to
+/// move anything. A record already waiting to be created carries the new
+/// membership with it.
+pub(super) fn moved(
+    conn: &Connection,
+    repo: &str,
+    table: &str,
+    field: &str,
+    ids: &[String],
+) -> StoreResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let ids = serde_json::to_string(ids)?;
+    conn.prepare_cached(
+        "INSERT OR REPLACE INTO plan_changes(repo,owner_table,owner_id)
+         SELECT ?1,?2,value FROM json_each(?3)",
+    )?
+    .execute(params![repo, table, ids])?;
+    conn.prepare_cached(
+        "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+         SELECT ?1,?2,value,?4 FROM json_each(?3)
+         WHERE EXISTS(SELECT 1 FROM plan_carriers WHERE repo=?1 AND carrier='hub')
+         AND NOT EXISTS(SELECT 1 FROM plan_unsent
+             WHERE repo=?1 AND owner_table=?2 AND owner_id=value AND field='')",
+    )?
+    .execute(params![repo, table, ids, field])?;
     Ok(())
 }
 
@@ -789,7 +820,7 @@ fn apply_plan_page(
         (Some(_), Some(_)) => ImportFields::All,
         (Some(_), None) => ImportFields::KeepUnsent,
     };
-    let (written, mut skipped) = apply_each(tx, repo, &records, fields)?;
+    let (written, mut skipped) = apply_each(tx, repo, &records, fields, from.is_some())?;
     if from.is_none() {
         skipped.extend(outside_scope);
     }
@@ -885,6 +916,7 @@ fn apply_records(
     repo: &str,
     records: &[&PlanRecord],
     import: ImportFields,
+    from_hub: bool,
 ) -> StoreResult<Vec<WorkEdit>> {
     let mut edits = Vec::new();
     for record in records {
@@ -929,6 +961,37 @@ fn apply_records(
             }
         }
     }
+    if from_hub {
+        let groups = planning_write::grouped(&edits);
+        for record in waves_before_children(records) {
+            let Some(fields) = groups.get(&("waves", record.id.as_str())) else {
+                continue;
+            };
+            let name = fields.iter().find_map(|field| match field {
+                WorkValue::WaveName(name) => Some(name.as_str()),
+                _ => None,
+            });
+            let parent = fields.iter().find_map(|field| match field {
+                WorkValue::WaveParent(parent) => Some(parent.as_deref()),
+                _ => None,
+            });
+            if let (Some(name), Some(parent), true) = (
+                name,
+                parent,
+                fields.contains(&&WorkValue::WaveRetired(None)),
+            ) {
+                super::wave_definitions::adopt_wave_in(
+                    conn,
+                    repo,
+                    &WaveId::parse(&record.id)
+                        .map_err(|error| StoreError::InvalidData(error.to_string()))?,
+                    name,
+                    parent,
+                    planning_write::WriteOrigin::Hub,
+                )?;
+            }
+        }
+    }
     planning_write::create(conn, repo, &edits, planning_write::WriteOrigin::Hub)?;
     for edit in &edits {
         if let WorkValue::WaveParent(Some(parent)) = &edit.change {
@@ -936,38 +999,6 @@ fn apply_records(
         }
     }
     Ok(edits)
-}
-
-/// Why `record` could not be written here. A Wave whose name an active Wave
-/// here holds includes the command that lets both arrive.
-fn why_not_taken(
-    conn: &Connection,
-    repo: &str,
-    record: &PlanRecord,
-    error: &StoreError,
-) -> StoreResult<String> {
-    let named = record.fields.iter().find_map(|field| match field {
-        WorkValue::WaveName(name) => Some(name),
-        _ => None,
-    });
-    if let Some(name) = named {
-        let held: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM waves
-             WHERE repo=?1 AND name=?2 AND id<>?3 AND retired_at IS NULL)",
-            params![repo, name, record.id],
-            |row| row.get(0),
-        )?;
-        if held {
-            return Ok(format!(
-                "another Wave is already named {name}; \
-                 `lf wave rename {name} <new name>` on either Machine lets both arrive"
-            ));
-        }
-    }
-    Ok(format!(
-        "{:?} {} could not be written: {error}",
-        record.kind, record.id
-    ))
 }
 
 fn waves_before_children<'a>(records: &[&'a PlanRecord]) -> Vec<&'a PlanRecord> {
@@ -999,9 +1030,10 @@ fn apply_each(
     repo: &str,
     records: &[&PlanRecord],
     fields: ImportFields,
+    from_hub: bool,
 ) -> StoreResult<(Vec<WorkEdit>, Vec<NotTakenRecord>)> {
     let together = tx.savepoint()?;
-    if let Ok(written) = apply_records(&together, repo, records, fields) {
+    if let Ok(written) = apply_records(&together, repo, records, fields, from_hub) {
         together.commit()?;
         return Ok((written, Vec::new()));
     }
@@ -1033,7 +1065,7 @@ fn apply_each(
     let (mut written, mut skipped) = (Vec::new(), Vec::new());
     for unit in units {
         let one = tx.savepoint()?;
-        match apply_records(&one, repo, &unit, fields) {
+        match apply_records(&one, repo, &unit, fields, from_hub) {
             Ok(edits) => {
                 one.commit()?;
                 written.extend(edits);
@@ -1041,11 +1073,13 @@ fn apply_each(
             Err(error) => {
                 drop(one);
                 tracing::warn!(id = %unit[0].id, %error, "skipped a plan record that cannot be written here");
-                let reason = why_not_taken(tx, repo, unit[0], &error)?;
                 skipped.extend(unit.into_iter().map(|record| NotTakenRecord {
                     kind: record.kind,
                     id: record.id.clone(),
-                    reason: reason.clone(),
+                    reason: format!(
+                        "{:?} {} could not be written: {error}",
+                        record.kind, record.id
+                    ),
                 }));
             }
         }
@@ -1823,57 +1857,134 @@ mod tests {
     }
 
     #[test]
-    fn a_wave_named_like_one_held_here_is_shown_not_taken_until_one_is_renamed() {
+    fn an_interrupted_first_read_keeps_tasks_notes_and_a_running_graph_under_the_hubs_wave() {
+        use loopflow_model::durable::{ProjectId, WorkRef};
+
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
-        // Each Machine made a Wave called "plan" before seeing the other's.
-        let (_, theirs) = task(&hub, "in the hub's plan");
-        let (wave, mine) = task(&laptop, "in the laptop's plan");
-        let other = crate::test_fixture::project(&laptop, REPO, "other");
-        let apart = TaskId::new();
-        laptop
-            .create_task(&NewTask {
-                repository_id: crate::test_fixture::repository(&laptop, REPO),
-                id: apart.clone(),
-                project_id: Some(other.id),
-                title: "in another Wave".into(),
-                description: "Brief".into(),
-                due_date: None,
-                parent_task_id: None,
-            })
-            .unwrap();
-        let not_taken = |store: &SqliteStore| {
-            let held = store.plan_carrier(REPO).unwrap().unwrap();
-            (held.not_taken, held.seen_seq)
-        };
-        exchange(&laptop, &hub);
-        assert_eq!(title(&hub, &apart), "in another Wave");
-        assert!(hub.task(&mine).unwrap().is_none());
-        assert!(laptop.task(&theirs).unwrap().is_none());
-        // The hub's Wave, its Project and its Task, with what to do; and the
-        // hub is read from the same place next time.
-        let (held, seen) = not_taken(&laptop);
-        let held = held.unwrap();
-        assert_eq!(held.count, 6);
-        assert!(
-            held.reason.contains("`lf wave rename plan <new name>`"),
-            "{held}"
-        );
-        assert_eq!(seen, None);
-        // Later changes still travel, and the line stays.
-        retitle(&laptop, &apart, "still arriving");
-        exchange(&laptop, &hub);
-        assert_eq!(title(&hub, &apart), "still arriving");
-        assert!(not_taken(&laptop).0.is_some());
+        let (shared, theirs) = task(&hub, "in the hub's plan");
+        let (old, mine) = task(&laptop, "in the laptop's plan");
+        let old_project = ProjectId::for_wave(&old);
+        let project = ProjectId::for_wave(&shared);
+        assert_ne!(old, shared);
+        let child = Wave::new(WaveId::new(), "child".into(), REPO.into()).with_parent(old.clone());
+        crate::test_fixture::wave(&laptop, &child);
 
-        // One of the two is renamed: the next read writes what waited.
-        rename_wave(&laptop, &wave, "laptop-plan");
+        // Both copies already link the same tracker Project.
+        for (store, project) in [(&laptop, &old_project), (&hub, &project)] {
+            store
+                .edit_project_fields(
+                    project,
+                    &[WorkValue::ProjectLinearId(Some("tracker-project".into()))],
+                )
+                .unwrap();
+        }
+        let notes = [
+            (WorkRef::Wave(old.clone()), WorkRef::Wave(shared.clone())),
+            (
+                WorkRef::Project(old_project),
+                WorkRef::Project(project.clone()),
+            ),
+        ]
+        .map(|(before, after)| {
+            let note = laptop
+                .add_memory(REPO, &before, "Local knowledge", "cli")
+                .unwrap();
+            (note, after)
+        });
+        let graph = loopflow_model::id::LfProcessId::new();
+        laptop
+            .record_graph(
+                &graph,
+                &crate::graph::CompiledGraph {
+                    name: "code".into(),
+                    steps: Vec::new(),
+                },
+                Some(&mine),
+                &crate::graph_process::ExecutionStart::reserved(1),
+                Some(REPO),
+                Some(REPO),
+                None,
+            )
+            .unwrap();
+        let graph_summary = |store: &SqliteStore| {
+            store
+                .graph_process(graph.as_str())
+                .unwrap()
+                .unwrap()
+                .1
+                .summary
+        };
+        assert_eq!(graph_summary(&laptop).wave_id.as_ref(), Some(&old));
+
+        // Save just the first page (only the Wave), then reopen the store.
+        laptop.select_carrier(REPO, "hub").unwrap();
+        let wave_page = hub.plan_records_since(REPO, 0, 1).unwrap();
+        assert!(wave_page.more);
+        assert_eq!(wave_page.records.len(), 1);
+        assert_eq!(wave_page.records[0].id, shared.as_str());
+        assert!(laptop
+            .apply_replica_page(
+                REPO,
+                &PlanChangesResponse {
+                    protocol_version: PLAN_PROTOCOL_VERSION,
+                    records: wave_page.records,
+                    seq: wave_page.seq,
+                    more: true,
+                },
+                &Default::default(),
+                "hub",
+            )
+            .unwrap()
+            .is_empty());
+        drop(laptop);
+        let laptop = machine(&dir, "laptop");
+        let summary = graph_summary(&laptop);
+        assert_eq!(summary.wave_id.as_ref(), Some(&shared));
+        assert_eq!(summary.task_id.as_ref(), Some(&mine));
+        assert_eq!(
+            summary.state,
+            crate::session::GraphProcessSummaryState::Current
+        );
+        assert_eq!(
+            laptop
+                .get_wave(&old)
+                .unwrap()
+                .unwrap()
+                .superseded_by_wave_id(),
+            Some(&shared)
+        );
+
         exchange(&laptop, &hub);
-        assert_eq!(title(&laptop, &theirs), "in the hub's plan");
-        let (held, seen) = not_taken(&laptop);
-        assert_eq!(held, None);
-        assert!(seen.is_some());
-        // The hub took the laptop's Wave with its new name.
-        assert_eq!(title(&hub, &mine), "in the laptop's plan");
+        assert_eq!(laptop.plan_carrier(REPO).unwrap().unwrap().not_taken, None);
+        assert_eq!(unsent(&laptop), 0);
+        for store in [&hub, &laptop] {
+            assert_eq!(
+                store.task(&mine).unwrap().unwrap().project_id.as_ref(),
+                Some(&project)
+            );
+            assert_eq!(title(store, &theirs), "in the hub's plan");
+            assert_eq!(
+                store
+                    .get_wave(child.id())
+                    .unwrap()
+                    .unwrap()
+                    .parent_wave_id(),
+                Some(&shared)
+            );
+            assert_eq!(
+                store.project(&project).unwrap().unwrap().tracker_id,
+                Some(crate::planning::LinearProjectId::from_raw(
+                    "tracker-project"
+                ))
+            );
+            for (note, owner) in &notes {
+                assert_eq!(
+                    &store.show_memory(REPO, note.as_str()).unwrap().owner,
+                    owner
+                );
+            }
+        }
+        assert!(hub.get_wave(&old).unwrap().is_none());
     }
 }

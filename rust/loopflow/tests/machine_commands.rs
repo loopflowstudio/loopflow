@@ -2915,6 +2915,16 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let remote_path = plan.remote_path.to_str().unwrap();
 
     ok(&["wave", "create", "billing"]);
+    mini(&["wave", "create", "billing"]);
+    let local_path = plan.local_path.to_str().unwrap();
+    let wave_id = |store: &loopflow_execution::store::sqlite::SqliteStore, path: &str| {
+        let live = store.list_waves(Some(path)).unwrap();
+        assert_eq!(live.len(), 1);
+        live[0].id().clone()
+    };
+    let laptop_wave = wave_id(&plan.local, local_path);
+    let hub_wave = wave_id(&plan.remote, remote_path);
+    assert_ne!(laptop_wave, hub_wave);
     let created: Value = serde_json::from_str(&ok(&[
         "task",
         "create",
@@ -2990,6 +3000,21 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let hub_line = |status: &str| status[status.find("Hub ").expect(status)..].to_owned();
     ok(&["wave", "sync", "billing"]);
     assert_eq!(title(&plan.remote).as_deref(), Some("hub smoke"));
+    assert_eq!(
+        plan.local
+            .get_wave(&laptop_wave)
+            .unwrap()
+            .unwrap()
+            .superseded_by_wave_id(),
+        Some(&hub_wave)
+    );
+    for store in [&plan.local, &plan.remote] {
+        assert!(store
+            .list_tasks(Some(&hub_wave))
+            .unwrap()
+            .iter()
+            .any(|held| held.id == task));
+    }
     assert_eq!(hub_line(&ok(&["repo", "tracker"])).trim(), "Hub mini.");
     let tracker: Value = serde_json::from_str(&ok(&["repo", "tracker", "--json"])).unwrap();
     let notes: Value =
@@ -3084,7 +3109,6 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
 
     // The worker drains the unsent fields; the replay changes nothing on mini.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    let local_path = plan.local_path.to_str().unwrap();
     loop {
         let carrier = plan.local.plan_carrier(local_path).unwrap().unwrap();
         let unsent = plan

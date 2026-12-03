@@ -485,6 +485,8 @@ shared fields:
   repository, the first exchange reads the hub first: for any record both hold,
   the hub's copy stands. The joining Machine sends records the hub lacks and
   fills in the last published PR on Tasks where the hub has yet to learn one.
+  Waves registered separately at the same repository path use the hub's ID.
+  The joining Machine moves its Tasks, notes, and child Waves under that ID.
   From then on it sends only what changes locally.
 
 **Offline, unbound clones, and mismatches.** When the hub is unreachable, local
@@ -515,24 +517,6 @@ plan records.
   pull the shared `.lf/config.yaml` into each clone before creating Tasks there.
   If the hub says the tracker owns a record, pull that configuration and run
   `lf task sync <id>` to queue and send the local Task to the tracker.
-- **Wave name collision:** `lf wave create` saves locally without reading the
-  hub first. If two Machines created a Wave with the same name before syncing,
-  each Machine skips the other’s colliding Wave and dependent records.
-  `lf repo tracker` counts the records waiting in both directions:
-
-  ```text
-  $ lf repo tracker
-  Hub mini, 3 unsent, 5 not taken.
-    project design
-    0678e4
-    wave design
-    another Wave is already named design; `lf wave rename design <new name>` on either Machine lets both arrive
-  ```
-
-  ```bash
-  lf wave rename design design-site     # on either Machine
-  lf task sync                          # exchange now: each holds both Waves, their Projects and Tasks
-  ```
 - **Protocol version mismatch:** if a Machine and its hub speak different plan
   protocol versions, the exchange fails with no partial writes and names which
   side to upgrade (`upgrade the hub` or `upgrade this Machine`).

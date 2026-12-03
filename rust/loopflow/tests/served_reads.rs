@@ -605,7 +605,7 @@ fn served_session_adoption_matches_cli_without_new_execution() {
                 .any(|line| line.contains(answer.trace_id.as_str())
                     && line.contains("request finished")
                     && line.contains(id)
-                    && line.contains(&format!("pid={}", server.0.id()))));
+                    && line.contains(&format!("pid={}", server.child.id()))));
             answer.result
         };
         let first = if served_first { adopt() } else { cli() };
@@ -1961,7 +1961,7 @@ fn server_operations_match_their_lf_commands() {
             "served write fabricated a Process: {argv:?}"
         );
         // Nothing it started outlives it: no provider, no child of the app.
-        assert_eq!(children().trim(), server.0.id().to_string(), "{argv:?}");
+        assert_eq!(children().trim(), server.child.id().to_string(), "{argv:?}");
         let effected = effect();
         let again = again();
         let args = spelled(&again);
@@ -2204,7 +2204,7 @@ fn server_operations_match_their_lf_commands() {
     assert!(log.lines().any(|line| line.contains("request finished")
         && line.contains("code=1")
         && line.contains(&session)
-        && line.contains(&format!("pid={}", server.0.id()))));
+        && line.contains(&format!("pid={}", server.child.id()))));
 
     // Concurrent edits name distinct durable Sessions and never create an OS
     // Process per request. Each returned trace resolves to only its own target.
@@ -2469,17 +2469,23 @@ fn without_clock(mut value: Value) -> Value {
     value
 }
 
-struct Server(std::process::Child);
+struct Server {
+    child: std::process::Child,
+    socket: std::path::PathBuf,
+}
 
 impl Server {
     fn start(repo: &Path, home: &Path) -> Self {
         use std::io::{ErrorKind, Write};
         use std::os::unix::net::UnixStream;
 
-        let mut server = Self(isolated_lf(repo, home, &["server", "run"]));
-        let path = loopflow::server::socket_path().unwrap();
+        let mut server = Self {
+            socket: loopflow::server::socket_path().unwrap(),
+            child: isolated_lf(repo, home, &["server", "run"]),
+        };
+        let path = &server.socket;
         let mut socket = loop {
-            match UnixStream::connect(&path) {
+            match UnixStream::connect(path) {
                 Ok(socket) => break socket,
                 Err(error)
                     if matches!(
@@ -2488,7 +2494,7 @@ impl Server {
                     ) =>
                 {
                     assert!(
-                        server.0.try_wait().unwrap().is_none(),
+                        server.child.try_wait().unwrap().is_none(),
                         "server exited before listening on {}",
                         path.display()
                     );
@@ -2500,7 +2506,9 @@ impl Server {
         // The listener binds before the server hashes its executable. Wait for the
         // answer on this connection, including on a cold debug build.
         socket.write_all(b"{\"type\":\"status\"}\n").unwrap();
-        let answer: Value = serde_json::from_reader(socket).unwrap();
+        let mut line = String::new();
+        BufReader::new(socket).read_line(&mut line).unwrap();
+        let answer: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(answer["type"], "status", "{answer}");
         server
     }
@@ -2508,8 +2516,10 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        // The next server's readiness probe must see a newly bound socket.
+        let _ = fs::remove_file(&self.socket);
     }
 }
 

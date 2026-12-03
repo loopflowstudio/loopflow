@@ -212,6 +212,29 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 10: Have the hub own tracker exchange.
 
+**Replan the upload before cutting over.** The records-only upload loses an
+existing tracker operation. A Task's PR link and its Open, Merged, or Abandoned
+state are queued by `enqueue_pr_link` in `tracker_actions`. That call leaves
+the Task's Work fields and its plan cursor unchanged. Linear and Asana both
+consume the queued link. Deleting the spoke drain would strand it, including
+links already queued when a Machine names its hub.
+
+A focused storage probe used the existing two-store exchange with full plan
+scope. The laptop's title edit appeared on the hub. Queueing Open and then
+Merged after reconciliation left the laptop's sequence unchanged and unsent
+plan count at zero. After an exchange for each state, the laptop held the
+Merged action and the hub had no link action. The probe passed. The tracker
+cutover and the two-Machine provider acceptance check remain open.
+
+Review `loopflow-model/src/plan.rs`, `sqlite/plan_carriers.rs`,
+`sqlite/tracker_actions.rs` (`enqueue_pr_link`), and
+`ops/task.rs` (`link_pr_to_planning`). Decide how to deliver the existing
+tracker intent through the same frozen upload and replay receipt, including
+pending actions at cutover. Keep tracker attempts and provider credentials on
+the hub. Extend the demo with a PR link queued during the hub outage and
+verify that it arrives once after reconnect. The everyday field edit and
+incoming tracker edit remain the acceptance check for the plan cursor.
+
 Start with `ops/planning_sync.rs`, `ops/tracker/drain.rs`,
 `ops/tracker_events.rs` and `server/plan_sync.rs`. Route spoke saves through
 the sequenced plan exchange into the hub's tracker queue. Drain in hub order

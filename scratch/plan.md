@@ -6,12 +6,15 @@ The host path (`lf release run` on the cron host + `scripts/publish_release.py`)
 
 ## Review targets
 
-Targets 1–6 of the previous pass (one input grammar, no timer, one publisher, generated notes, one tag grammar, pointers last) held in the 2026-12-03 review of `d6d137205b`. Pass 4 addressed the following review targets:
+All four pass-4 targets held in the 2026-12-03 review of `26892725ab` (only the public tag holds a version; no hand-started deploy goes backward; "promote" means only the release; no host-publisher leftovers). Targets 1–6 of the earlier pass held at `d6d137205b`.
 
-1. **Only the public tag holds a version.** A candidate run that fails before the flip to public, followed by a fix on `main` and a fresh `candidate=X.Y.Z` dispatch (new commit, new bytes), publishes as the same `-rc.N`. A second `promote=` dispatch after a pre-flip failure publishes too. In `scripts/ci_release.py`: `stage_release` replaces a draft whose commit or assets differ instead of refusing (`_check_identity`'s draft-commit check goes); `_upload_versioned_dmg` moves from `stage_release` into `publish_release`, after the flip and before the appcast(s), still refusing different bytes (now a real conflict with a published version). The `stage` step in `release.yml` loses its R2 secrets. One fixture in `python/tests/test_ci_release.py`: failed candidate with a draft and no R2 file, then a new dispatch at a new commit with new bytes, publishes. Reruns after the flip still finish from retained artifacts and still refuse changed bytes. Order becomes: draft → 7 assets → digest check → public → `Loopflow-<version>.dmg` to R2 → appcast(s) → finals `Loopflow-latest.dmg`; `release/README.md` and `security-review.md` say so.
-2. **No hand-started website deploy sends production backward.** `release/SCHEDULE.md` (manual row) says a manual `Website deploy` deploys GitHub `Latest`, which is `v0.15.1` until `v0.17.0` is promoted; "Outside the repository" lists "no hand-started website deploy before the first promotion". The run-title match between `release.yml` and `website-deploy.yml` stays in this change (removing it is a later small outcome, deferred below).
-3. **"Promote" means only the release.** `release/CRON_HOST.md` host prerequisites and `scripts/bootstrap-cron-host.sh` line 6 say "install a release `lf`" / "an install replaces the binary behind it".
-4. **No host-publisher leftovers.** Root `RELEASE_NOTES.md` is deleted (byte-identical to `release/v0.16.0/NOTES.md`, nothing writes it). `.lf/directions/release-evidence.md` shrinks to what holds: a green run and the public read-back are separate facts; a retry never moves a stream back past a newer release; the versioned DMG and `Loopflow-latest.dmg` are checked separately. No UI-host requirement (retired by `release/UI_HOST_GATE.md`).
+**Open decision before another pass (blocks the loop):** which commit `candidate=X.Y.Z` cuts. See "Third build review" below and `scratch/questions.md` 14. If (a) is chosen, the next pass's targets are:
+
+1. **A candidate is the newest dev build.** `plan_release` (`scripts/ci_release.py:113-119`) takes the commit of the newest successful `Packages (main)` run on `main` (the same query as `published.rs:268` `main_run`), not `HEAD`; the `plan` job gains `actions: read`; the run log names the commit. One fixture in `python/tests/test_ci_release.py`: `main`'s head is newer than the newest dev build, and the plan names the dev build's commit. Promotion is unchanged.
+2. **One idea of "tested".** The `test` job, the `origin/main` rewrite and `package-build.yml`'s `run_acceptance` input are gone; `third_party.py check` runs in CI (or one step in `plan`). This drops the brief's literal "test →" stage, so it needs the decision.
+3. README, `.github/CI.md` and the workflow input description say "newest dev build" where they say "main's head".
+
+If (b) is chosen, no pass is needed for this finding; the loop advances to ship-review.
 
 ## Decisions
 
@@ -74,6 +77,14 @@ Built in `67cd70fdce`. Both preview installers choose by GitHub's `published_at`
 All six targets held. One model mismatch: a version was held by whichever of the R2 file, the draft or the tag was written first, so after a pre-flip failure neither a rerun (same broken script) nor a new dispatch (new commit, new bytes) could finish without deleting an R2 object and a draft by hand. The fixtures retried with the same bytes and missed it. Pass 4 target 1. Three doc leftovers (targets 2–4). The R2 copies (questions.md 5) are still open; if ship-review picks GitHub-only, target 1's R2 step disappears and only the draft rule remains.
 
 Notes the review raised and left: candidates are cut from `main`'s head whether or not its CI is green (the person cutting looks first); the `release:` block in `.lf/config.yaml` makes a stray `lf release run` open one noise PR before failing at dispatch — goes with the follow-up that deletes `lf release`.
+
+### Third build review (2026-12-03, `26892725ab`)
+
+All four targets held. One model mismatch, raised as the review's question 1: the streams read as a ladder (dev → preview → stable), but a candidate is `main`'s head at dispatch, green or not, not a dev build. On 2026-12-03 one of the last 20 `main` pushes failed CI, and the newest had passed CI with its `Packages (main)` run still queued. The release's `test` job is a second, thinner "tested" (migration check against a rewritten `origin/main`, third-party inventory, one cargo test), and this branch added `run_acceptance` to `package-build.yml` to avoid running acceptance twice. Recommended: cut from the newest dev build and delete the `test` job. Passed over by the review: refusing a non-green head (a refusal people work around), and a `commit=` input (nobody asked).
+
+Not taken headless: the brief's outcome names the shape "test → build → sign → publish", and the change redefines what `candidate=` selects, the input people script against. This is also the third review in a row that settled its targets and raised a new model finding. The loop stops for a person (`scratch/questions.md` 14).
+
+Other findings from this review, below the bar: `release/SCHEDULE.md` duplicates the README (deferred below). Notes left as notes: "Re-run all jobs" on a published candidate cuts `rc.2` (README names "Re-run failed jobs"); until `v0.17.0` is promoted, candidates reach only Macs whose app follows preview via Sparkle, or an install by exact version.
 
 ### Passes 2 and 3 — Publisher and workflow
 
@@ -156,4 +167,5 @@ After the first CI release: remove the host-local `loopflow-release-publisher`; 
 - Promoting an older candidate when a newer one exists, `rc` numbers above 998, artifact retention across a long Apple outage: no design beyond the plan (review: speculative).
 - Rename `CandidateIdentity` and the install code's "candidate"/"promotion" vocabulary (~300 uses under `rust/loopflow/src/lf/commands/install/`) to "downloaded build"/"switch"; mechanical, its own Task. Same Task: `CandidateIdentity.package_version` read once as a fallback (`install.rs:76`), and `rental_cli` asking "is this a published release" twice (`is_release()` and `contains('+')`).
 - Delete the `Promote release` run-title match in `release.yml`/`website-deploy.yml` once the site and `Latest` agree after the first promotion (a candidate deploy is then a no-op): one `if` and two lines.
-- Dropping the R2 DMG copies (see Build review): a later deletion if ship-review picks GitHub-only downloads.
+- Dropping the R2 DMG copies (see Build review): a later deletion if ship-review picks GitHub-only downloads. Raised again as the third review's question 2 (recommended: GitHub only, plus a Cloudflare redirect for `Loopflow-latest.dmg`).
+- **One page for how releases work** (third review, finding 2, recommended fix here). `release/SCHEDULE.md` is a "schedule contract" whose first paragraph says there is no schedule; its cadence table restates README "Automation rhythm" and only the README links it. Delete it (keep the file map in the README if it earns its place; the "no deploy before the first promotion" warning goes in the PR body), and shrink `.github/CI.md` "Releases and website deploy" to the two commands, a link and the credentials table. Small; fold into the next pass if one runs, otherwise ship-review decides.

@@ -18,3 +18,6 @@ Choices taken headless from the concept review's recommendations; each is in `sc
 
 12. **A failed pre-public attempt keeps its number** (plan decision E, 2026-12-03 review Q3). A new dispatch after a failure publishes as the same `-rc.N`; a stale draft is replaced and the versioned DMG is written only after the flip. Alternative: count drafts and R2 objects so every attempt takes the next number.
 13. **Stable stays at `v0.15.1` until `v0.17.0` is promoted** (plan decision F, review Q2). Alternative: mark `v0.16.0` Latest and hand-write `appcast-stable.xml` before merge. Either way, no hand-started website deploy before the first promotion.
+
+14. **Which commit does `candidate=X.Y.Z` cut?** (third concept review Q1, blocks the loop.) (a) The newest dev build: the newest `main` commit with a successful `Packages (main)` run, what `lf install --dev` installs now; the `test` job and `run_acceptance` input go, so the workflow becomes plan → build → sign → publish, unlike the brief's "test → build → sign → publish". A merge from the last half hour waits for its dev build. (b) `main`'s head at dispatch, as built; the person cutting checks CI first. Review recommends (a).
+15. **R2 DMG copies** (third review Q2, same as 5): still open for ship-review.

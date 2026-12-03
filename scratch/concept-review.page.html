@@ -1,21 +1,22 @@
-<h1>LOO-1237 concept review: installing into a Machine, after the shell pass</h1>
+<h1>LOO-1237 concept review: installing into a Machine, before pass 3</h1>
 
-<p><strong>Area taken:</strong> everything that decides <em>which Machine an install changes</em> and <em>whether a build may become that Machine's build</em>: <code>release/install.sh</code>, <code>lf install</code> and its hidden <code>promote</code> / <code>recover-switch</code> / <code>preflight</code> / <code>schedule</code>, the records under <code>~/.lf-machine/install</code>, and where the public <code>install.sh</code> comes from. <strong>Use served:</strong> one Mac running Desktop and real work on a dev build, agents on that Mac trying the installer in a throwaway directory, plus Linux rentals and the Docker release smoke. Reviewed against base <code data-no-check>a702a339</code> with the whole branch in it.</p>
+<p><strong>Area taken:</strong> everything that decides <em>which Machine an install changes</em> and <em>whether a build may become that Machine's build</em>: <code>release/install.sh</code>, the <code>lf install</code> group, the script served at loopflow.studio, and the docs that tell people how to sandbox an install. <strong>Use served:</strong> one Mac on the dev stream running Desktop and real work, agents on that Mac trying the installer in a throwaway directory, plus Linux rentals and the Docker release smoke. Reviewed at <code>69efccfc82</code> against base <code data-no-check>a702a339</code>, whole branch.</p>
 
-<p><strong>Built and committed:</strong> the shell pass (<code>release/install.sh</code>, its pytest) and docs written ahead of the Rust work. <strong>Not built:</strong> everything in Rust (plan passes 2 and 3). The plan stops before pass 2 and asks who should check a candidate that an older release's script is about to promote. That question is the centre of this page.</p>
+<p><strong>Built and committed:</strong> private installs in the shell and in Rust, the candidate's own store check, the "not newer" stream keep, the replacement line. <strong>Not built:</strong> pass 3, which the plan now describes as three more store checks (release handoff, receipt recovery, legacy rollback) plus the <code>--cli-only</code> ruling.</p>
 
-<p><strong>Verdict:</strong> the shell pass matches its concept: one decision, a private Home gets one file. Pass 2 as planned would add a new checker to <code>lf install</code>, and it does not need one. Ordering by version already answers the case the plan is worried about, once "older than" becomes "not newer than". Two smaller things are off: the private decision is planned per subcommand and misses <code>recover-switch</code>, and the docs on the branch promise a strict <code>--cli-only</code> the code does not have.</p>
+<p><strong>Verdict:</strong> passes 1 and 2 match their concepts. Pass 3 as planned adds checks for candidates this code can no longer be asked to activate; it should shrink to a deletion, a doc correction and one printed line. The part of the incident still open is outside the code: the public installer and the preview release are both pre-fix, and two doc examples on this branch tell people to run a command that is only safe once that changes.</p>
 
 <h2>Review targets</h2>
 
 <table>
 <thead><tr><th>#</th><th>Target</th><th>Met</th><th>What was seen</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>The three sandboxed commands place only the CLI and <code>config.yaml</code>, never request the DMG, never execute the candidate</td><td>Yes</td><td><code>uv run pytest python/tests/test_shell_installer.py</code>: 35 passed. <code>test_private_home_installs_without_running_the_candidate</code> runs all three shapes against the real macOS account lookup and asserts the candidate log does not exist. Gap: the likeliest agent invocation, an alternate <code>HOME</code> with <code>LF_HOME=~/.lf</code> inherited from an lf-launched shell, is handled (line 218) and has no test.</td></tr>
-<tr><td>2</td><td>One private/main decision per front door, no second predicate, no <code>LF_INSTALL_DIR</code> heuristic</td><td>Shell yes, Rust no</td><td><code>install.sh</code> sets <code>private</code> once. Rust is unbuilt: <code>schedule()</code> still has its inline copy and <code>published::install</code> still reads <code>account_home()/.lf</code>. No <code>is_disposable_home</code> anywhere.</td></tr>
-<tr><td>3</td><td>A <code>current</code> candidate whose frontier differs from what it knows is refused before <code>recover-switch</code> or the DMG; new builds classify it <code>Incompatible</code></td><td>Shell yes, Rust no</td><td><code>check_candidate</code> runs first on the main path; the real <code>preflight --json</code> is one compact line, which is what the awk expects. <code>classify_compatibility</code> is unchanged.</td></tr>
-<tr><td>4</td><td>No <code>--allow-downgrade</code>, no <code>source_committed_at</code>; older same-frontier install prints both builds; a stream behind the installed build keeps it</td><td>Shell yes, Rust no</td><td>Neither name exists in the tree. <code>report_downgrade</code> prints both builds. The stream keep is unbuilt.</td></tr>
-<tr><td>5</td><td>Docker smoke (<code>HOME=/root</code>) still takes the main path</td><td>By reading only</td><td><code>id -un</code> gives <code>root</code>, <code>~root</code> is <code>/root</code>, so <code>private=0</code>. Not run here; it goes to CI.</td></tr>
+<tr><td>1</td><td>Sandboxed shell commands place only the CLI and <code>config.yaml</code>, never request the DMG, never execute the candidate</td><td>Yes</td><td><code>uv run pytest python/tests/test_shell_installer.py</code> rerun at this HEAD: 37 passed, including the alternate <code>HOME</code> with inherited <code>LF_HOME</code>.</td></tr>
+<tr><td>2</td><td><code>lf install</code> decides private once at group dispatch; no inline copy in <code>schedule()</code>; no <code>LF_INSTALL_DIR</code> heuristic</td><td>Yes, by reading</td><td><code>install::run</code> is the one decision; every main-only subcommand sits behind <code>None</code>. <code>schedule()</code> lost its predicate. One leftover word: the private branch still prints "disposable home". Rust not rerun; no Rust changed since <code>ab0e642edb</code>.</td></tr>
+<tr><td>3</td><td>New builds classify an unknown applied tail as <code>Incompatible</code>; <code>install.sh</code> still refuses <code>current</code> with a different frontier</td><td>Yes, by reading</td><td><code>unknown_applied_tail</code> feeds <code>classify_compatibility</code>; the old test that expected <code>Promote</code> now expects <code>Reject</code>. <code>check_candidate</code> runs before <code>recover-switch</code>.</td></tr>
+<tr><td>4</td><td><code>0.16.0+rev</code> against preview <code>v0.16.0</code> downloads nothing and prints the keep line</td><td>Yes, by reading</td><td><code>kept_release_version</code> runs before <code>install_release</code>; <code>a_release_stream_keeps_a_newer_installed_build</code> covers the same-version <code>+rev</code> row.</td></tr>
+<tr><td>5</td><td><code>replacing A with B</code>, no semver in awk, no <code>--allow-downgrade</code> or <code>source_committed_at</code></td><td>Yes</td><td><code>report_replacement</code> compares labels only. Neither name is in the tree.</td></tr>
+<tr><td>6</td><td>Docker smoke takes the main path</td><td>CI</td><td>Not run here.</td></tr>
 </tbody>
 </table>
 
@@ -24,129 +25,123 @@
 <table>
 <thead><tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr></thead>
 <tbody>
-<tr><td><strong>The Machine I am installing into</strong></td><td>Shell: <code>private</code>, decided once from <code>HOME</code>, <code>LF_HOME</code> and the account lookup. Rust: <code>account_home()</code> in seven places, <code>$HOME</code> in <code>install_dir</code> and <code>schedule</code>, and a store path that ignores <code>LF_HOME</code>.</td><td>Shell yes, Rust no</td><td>The Rust commands still each resolve their own answer. The plan fixes two of them (<code>install</code>, <code>promote</code>) and leaves <code>recover-switch</code>. Mismatch 2.</td></tr>
-<tr><td><strong>A sandbox</strong></td><td>Docs: "private Home". Shell: <code>private</code>. Rust: <code>custom_home_selected()</code>, plus "disposable home" in <code>schedule()</code>.</td><td>Partly</td><td>One leftover name, removed in pass 2 as planned.</td></tr>
-<tr><td><strong>"Can this build run my Machine?"</strong></td><td>The candidate's own <code>Compatibility</code>; a two-field check in <code>install.sh</code> for the one release that answers wrong; pass 2 plans a third check in <code>lf install</code>.</td><td>No</td><td>The third checker has no case left to catch. Biggest mismatch.</td></tr>
-<tr><td><strong>Older / newer build</strong></td><td>Shell: a semver comparison in awk that picks between two wordings. Rust (planned): stream tag against own version.</td><td>Partly</td><td>Two definitions of "older". The shell one only chooses a word. Finding 3.</td></tr>
-<tr><td><strong><code>--cli-only</code></strong>: "don't touch the app"</td><td>Code: skips first-time Desktop setup, an installed app still updates (LOO-723). Docs on this branch: "never download or replace <code>Loopflow.app</code>, even when an app is already installed".</td><td>No</td><td>Docs and code now say opposite things. Question 1.</td></tr>
-<tr><td><strong>The installer at loopflow.studio</strong></td><td>A redirect to the GitHub Latest release's <code>install.sh</code>, which is stable.</td><td>No</td><td>People expect "the installer". They get stable's copy, v0.15.1 today, with none of this branch in it. Note below.</td></tr>
-<tr><td><strong>A stream</strong></td><td><code>Stream</code>, <code>stream:</code> in the Home's <code>config.yaml</code></td><td>Shell yes</td><td>Rust still writes the account's file and records before installing. Planned.</td></tr>
-<tr><td><strong>Loopflow.app and <code>lf</code> are one build</strong></td><td>The public entry links into the bundle; <code>include_installed_app</code>, <code>app_destination</code></td><td>Yes</td><td>Right today. Pass 3 as written would delete it.</td></tr>
+<tr><td><strong>The Machine I am installing into</strong></td><td>Shell: <code>private</code>, set once. Rust: <code>install::run</code>, set once, <code>HOME</code> translated to <code>LF_HOME</code>.</td><td>Yes</td><td></td></tr>
+<tr><td><strong>A sandbox</strong></td><td>Docs: "private Home". Shell: <code>private</code>. Rust: <code>private_bin</code>, and one message that says "disposable home".</td><td>Nearly</td><td>One word. Finding 5.</td></tr>
+<tr><td><strong>"Can this build run my Machine?"</strong></td><td>The candidate's <code>classify_compatibility</code>, under the promotion lock. An awk fence in <code>install.sh</code> for v0.16.0. Pass 3 plans the same question in three more places.</td><td>Built: yes. Planned: no</td><td>Biggest mismatch.</td></tr>
+<tr><td><strong>Older / newer build</strong></td><td><code>version_key</code> in <code>published.rs</code>; the shell only names both builds.</td><td>Yes</td><td>Desktop's Sparkle orders by bundle version, where a dev build equals its release. Both keep the installed build, so the two orderings agree where it matters. Note.</td></tr>
+<tr><td><strong>Going back to an earlier build</strong></td><td>Docs: switch stream; retained bytes are not a rollback path. Code: a hidden <code>lf install rollback</code> with no caller.</td><td>No</td><td>A concept the code has and nobody uses. Finding 2.</td></tr>
+<tr><td><strong><code>--cli-only</code></strong>: "don't touch the app"</td><td>Shell and Rust: skip first-time Desktop setup, an installed app still updates, with a test named for it. <code>lf install</code> does not carry the flag at all: it derives it from whether an app exists. Three doc passages: "never download or replace <code>Loopflow.app</code>".</td><td>No</td><td>Docs state a rule the code cannot keep past the next daily update. Mismatch 3.</td></tr>
+<tr><td><strong>The installer at loopflow.studio</strong></td><td>A redirect to GitHub Latest's <code>install.sh</code>: stable's copy, v0.15.1 today.</td><td>No</td><td>The sandbox example in the docs pipes that script. Mismatch 2.</td></tr>
+<tr><td><strong>A stream</strong></td><td><code>stream:</code> in the Home's <code>config.yaml</code>, written after the install or keep succeeds</td><td>Yes</td><td></td></tr>
+<tr><td><strong>Loopflow.app and <code>lf</code> are one build</strong></td><td>The public entry links into the bundle; <code>app_destination</code>, <code>include_installed_app</code></td><td>Yes</td><td></td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: a third judge for the candidate</h2>
+<h2>Biggest mismatch: pass 3 asks the store question in three more places</h2>
 
-<p>The plan's worry is real. <code>lf install</code> on a release stream runs the target release's own <code>install.sh</code>, so nothing added to this branch's script runs:</p>
+<p>The security review is right about the code it read: a v0.16.0 candidate's <code>Promote</code> verdict is not trustworthy, and release handoff, receipt recovery and legacy rollback all accept it. The question for the design is whether this build can still be handed such a candidate. Follow how one would arrive:</p>
 
-<lf-file path="rust/loopflow/src/lf/commands/install/published.rs" lines="113-140"></lf-file>
+<table>
+<thead><tr><th>Path</th><th>What it needs</th><th>Can it happen on a Machine running this code?</th></tr></thead>
+<tbody>
+<tr><td><code>lf install</code> runs a pre-fix release's script</td><td>The stream's tag is at or above the installed version, and the tag is v0.16.0 or older</td><td>No. This code is stamped <code>0.16.0+rev</code> or later, which <code>version_key</code> orders above every pre-fix tag. A tag above it was cut after the fix and judges itself.</td></tr>
+<tr><td>Receipt recovery reactivates a pre-fix candidate</td><td>A switch to that candidate was started on this Machine</td><td>Only through the row above, or by hand with <code>install.sh --version 0.16.0</code>, where <code>check_candidate</code> runs first.</td></tr>
+<tr><td>Legacy rollback repoints at retained pre-fix bytes</td><td>Someone runs a hidden command, on an install with no receipts</td><td>Nothing calls it. A Machine that has promoted once is receipt-managed and the command refuses.</td></tr>
+<tr><td>The store got ahead of the installed build some other way</td><td>A build with its own migration was promoted, then replaced</td><td>No. <code>decide</code> rejects a candidate carrying migrations origin/main lacks, so the main store only ever holds merged migrations, and every later main or release build knows them.</td></tr>
+</tbody>
+</table>
 
-<p>A Machine on a dev build runs <code>lf install --preview</code>. Preview is v0.16.0. Both say <code>0.16.0</code>, so an "is the tag older?" test lets it through, v0.16.0's script promotes v0.16.0, and v0.16.0 calls itself <code>current</code> on a store it is behind. The plan answers by looking for a place in the current front door to inspect the downloaded candidate before handing off, and to inspect it again after recovery.</p>
-
-<p>The version already carries the answer. A release build is stamped with the bare version; anything else gets <code>+revision</code>:</p>
-
-<lf-file path="rust/loopflow/build.rs" lines="129-134"></lf-file>
-
-<p>The commit that sets <code>0.16.0</code> in <code>Cargo.toml</code> is the commit tagged <code>v0.16.0</code> (<code>3fbf3d2ca3</code>), so every build stamped <code>0.16.0+…</code> is past that tag. A build that is not exactly the release, at the same version, is newer than the release.</p>
-
-<lf-component name="before-after">
-<div slot="before">
-<p><strong>Plan, pass 2.</strong> Compare the stream's tag with the installed version and keep the installed build when the tag is <em>older</em>. Same version falls through, so add an owner in <code>lf install</code> that downloads the candidate, runs its <code>preflight --json</code>, compares the two fields the way <code>install.sh</code> does, then repeats the comparison where recovery could have moved the store. The same rule ends up written in awk, in the candidate, and in <code>published.rs</code>.</p>
-<lf-file path="scratch/plan.md" lines="136-147"></lf-file>
-</div>
-<div slot="after">
-<p><strong>Proposed.</strong> Keep the installed build when the stream's release is <em>not newer</em> than it:</p>
-<ul>
-<li>tag version below this build's version: keep;</li>
-<li>same version and this build carries a <code>+revision</code>: keep;</li>
-<li>same version and this build is the release itself: today's <code>is_current</code> repair path, unchanged;</li>
-<li>tag version above: install.</li>
-</ul>
-<p>It runs before any download and prints <code>preview v0.16.0 is not newer than the installed 0.16.0+03907e431; keeping it</code>. A tag above this build was cut after this fix, so that candidate judges itself correctly, inside the promotion lock, which is also the answer to "check again after recovery". No candidate inspection in <code>published.rs</code>.</p>
-</div>
-</lf-component>
-
-<p><strong>Each rule keeps one owner.</strong> "A build never goes behind its store" belongs to the candidate, in <code>classify_compatibility</code>, under the lock. "A stream never moves a Machine backward" belongs to <code>lf install</code>, by version. The awk in <code>install.sh</code> is a fence around the one release that judges itself wrong, for people who run the script by hand; it stays as built.</p>
-
-<p><strong>Tested.</strong> The dev Machine switching to preview at v0.16.0: kept, nothing downloaded. Stable v0.15.1 on a Machine running 0.16.0-anything: kept. A Machine on the v0.16.0 release when v0.17.0 ships: installs, and v0.17.0 checks itself. A Machine on release v0.16.0 with a broken app link: <code>is_current</code> is false, same exact release, reinstalls as today. Scheduled runs on a Machine ahead of its stream: one line a day, no download, where today they would reinstall the release.</p>
-
-<p><strong>Counterexamples kept, as notes:</strong></p>
-<ul>
-<li>A locally promoted branch build cut from a base <em>before</em> v0.16.0 that adds its own migration, on a Machine whose stream sits at exactly v0.16.0. Its version is below the tag, so v0.16.0 installs behind the store. Needs an unrebased branch with a migration, promoted to the main Machine, in the weeks before the next release moves preview. Not fixed.</li>
-<li>The dev stream fetching a main artifact built before this fix on a Machine whose store a branch build advanced. Closes when the fix's own main build goes green; a window of hours.</li>
-</ul>
-
-<h2>Mismatch 2: the private decision is planned per subcommand</h2>
-
-<p>The shell decides once and nothing after the branch can reach the wrong place. Pass 2 plans the Rust equivalent as an early return in <code>promote</code> and a translation in <code>install</code>. But an old script, in a sandbox, with a new candidate, calls three subcommands, and the first one is not on the list:</p>
-
-<lf-file path="release/install.sh" lines="404-409"></lf-file>
-<lf-file path="rust/loopflow/src/lf/commands/install.rs" lines="2590-2598"></lf-file>
-
-<p><code>recover_switch</code> reads the account's installation root whatever <code>HOME</code> or <code>LF_HOME</code> say, and <code>published::install</code> calls it before anything else. This is the public path today: loopflow.studio serves stable's script, which has no private branch, so a sandboxed <code>curl … | sh</code> of a release carrying this fix reaches the new candidate's <code>recover-switch</code>, then <code>promote</code>, then <code>schedule</code>.</p>
+<lf-file path="rust/loopflow/src/lf/commands/install.rs" lines="290-300"></lf-file>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><strong>Plan.</strong> Translate <code>HOME</code> in <code>install</code> and <code>promote</code>. Early return in <code>promote</code>. Separate private path in <code>published::install</code>. <code>schedule()</code> switches predicate. <code>recover-switch</code>, <code>adopt</code> and <code>rollback</code> are not mentioned.</p>
+<p><strong>Plan, pass 3.</strong> "Enforce the candidate's store compatibility in the current install code before authorizing a legacy promotion or repair", again where recovery takes over an advancing switch, and again in rollback and the published fallback. The rule "a build never goes behind its store" ends up owned by the candidate, the awk fence, <code>published.rs</code>, <code>recover_switch</code>, <code>rollback</code> and <code>bootstrap_published_install</code>, each reading a legacy verdict it has decided not to trust.</p>
+<lf-file path="scratch/plan.md" lines="175-181"></lf-file>
 </div>
 <div slot="after">
-<p><strong>Proposed.</strong> The <code>lf install</code> command group asks once, where its subcommand is dispatched: translate <code>HOME</code>, then <code>custom_home_selected()</code>. In a private Home the whole group has one meaning, "the CLI as a file": <code>install</code> fetches it, <code>promote</code> places it, <code>recover-switch</code> and <code>schedule</code> do nothing, and nothing in the group resolves <code>installation::root()</code>. Same amount of code as the plan, and a subcommand added later is private by default.</p>
+<p><strong>Proposed.</strong> No new checks. Two owners stay: the candidate answers for the store, the stream comparison answers for direction. The awk fence stays for people who run a script by hand against v0.16.0. <code>lf install rollback</code> is deleted, since the docs already say there is no rollback path and the only state it serves is one this Machine left long ago. Pass 3 becomes: that deletion, the <code>--cli-only</code> docs, one printed line, one renamed word.</p>
 </div>
 </lf-component>
 
-<h2>Mismatch 3: <code>--cli-only</code> says one thing in the docs and another in the script</h2>
+<p><strong>Tested on the normal path and the likely failure.</strong> Dev Machine, <code>lf install --preview</code> at v0.16.0: kept, nothing downloaded, no legacy script. Same Machine when v0.16.1 ships: installs, and v0.16.1 refuses itself if the store has moved past it. A sandboxed agent running an old script with a new candidate: the candidate's <code>recover-switch</code> and <code>promote</code> are private. The 14:39 command with this checkout's script: private before any download.</p>
 
-<p>The docs written ahead of pass 3 state the strict rule as fact, in <code>docs/getting-started.md</code>, <code>release/README.md</code> and <code>docs/dev/environment.md</code>. The script on the same branch still does the opposite and says so in its error text:</p>
+<p><strong>Counterexamples kept, as notes, not fixed:</strong></p>
+<ul>
+<li>The installed <code>lf</code> entry is missing or cannot answer <code>--version</code>, a store ahead of the stream exists, and someone runs <code>lf install --preview</code> from another build. <code>kept_release_version</code> returns nothing and the release installs. Needs a broken entry beside a live store. If it ever shows up, the fix is to fall back to the running build's own version, not a new checker.</li>
+<li>A switch to v0.16.0 interrupted after <code>check_candidate</code> passed and before settling, on a store that then moves. Needs a kill inside that window.</li>
+</ul>
 
-<lf-file path="release/install.sh" lines="415-419"></lf-file>
+<h2>Mismatch 2: the sandbox example in the docs is the incident command</h2>
 
-<p>The ruling this waits on has not been made, so the docs are ahead of a decision, not ahead of code. On Linux the flag does nothing. On an app-free Mac it skips Desktop setup. The only place the two readings differ is a Mac whose install includes the app, where the public <code>lf</code> is a link into the bundle. Strict there means replacing that link with a second copy of <code>lf</code> and leaving Desktop's own on the old build, on one store. The sandbox case that prompted the Task no longer depends on the flag at all. Recommendation unchanged from the last review: keep the pairing and have the script say <code>Loopflow.app is part of this install; updating it too</code>. Until ruled, the three doc passages should not ship. Question 1.</p>
+<p>Two places on this branch show how to try a release in isolation, and both pipe the public script:</p>
+
+<lf-diff path="docs/getting-started.md" lines="175-191"></lf-diff>
+<lf-file path="website/main.py" lines="896-901"></lf-file>
+
+<p>That redirect serves stable's script, v0.15.1, which has no private branch. Run today, the documented command downloads the DMG and calls v0.16.0's <code>promote --app-target /Applications/Loopflow.app</code>; v0.16.0 ignores <code>LF_HOME</code>. It is the 14:47 rerun from the Task. After a release carrying this branch reaches preview the candidate half is safe (the new candidate's whole <code>install</code> group is private), but stable's script still writes <code>stream: preview</code> to <code>$HOME/.lf/config.yaml</code>, and with only <code>LF_HOME</code> set that is the real Machine's file: Desktop and the daily update start following preview. The example is true only once this script is the stable one.</p>
+
+<p>The same lag is the open half of the incident on the main Machine. <code>curl … | sh -s -- --channel preview</code> on a Machine ahead of v0.16.0 runs an old script and an old candidate; nothing in the installed build takes part, so nothing on this branch can stop it. What closes it is outside the diff:</p>
+<ul>
+<li><strong>Cut a release from main once this lands.</strong> Preview then serves a candidate that checks itself and stays private, whichever script calls it.</li>
+<li><strong>Keep v0.16.0 from becoming stable.</strong> If its soak ends first, the default <code>curl … | sh</code> installs it. A <code>regressed-in:v0.16.0</code> issue holds stable below it (<code>release/README.md</code>).</li>
+<li><strong>Hold the two curl sandbox examples</strong> until the release carrying this script is stable. Until then the true example is <code>sh release/install.sh</code> from a checkout, in <code>release/README.md</code> only.</li>
+</ul>
+
+<h2>Mismatch 3: <code>--cli-only</code> cannot mean "strict" without new state</h2>
+
+<p>The docs written ahead of the ruling state strict behaviour as fact. The code pairs, and <code>lf install</code> never sees the flag a person passed. It sets the variable itself from whether an app is there:</p>
+
+<lf-file path="rust/loopflow/src/lf/commands/install/published.rs" lines="236-246"></lf-file>
+<lf-file path="rust/loopflow/src/lf/commands/install/published.rs" lines="695-699"></lf-file>
+
+<p>So a strict <code>install.sh --cli-only</code> on a Mac with the app would hold until the next scheduled <code>lf install</code>, which finds the app and re-pairs it. Making strict stick needs a recorded "this Machine is CLI-only" setting that every update and Desktop's adoption read, and it still cannot reach releases already shipped, whose script and binary both select an existing app. Meanwhile the split it creates is the incident in small: terminal and server on one build, Desktop's bundled <code>lf</code> on another, one store. Sandboxes no longer depend on the flag. Recommendation unchanged and now firmer: keep the pairing, print <code>Loopflow.app is part of this install; updating it too</code>, and correct the three passages. Question 1.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="No candidate inspection in lf install; keep the installed build when the stream is not newer" recommendation="Fix here">
-<p>This work, and it removes the open item blocking pass 2. One comparison before download, with the <code>+revision</code> case counted as newer. Drops the planned checker in <code>published.rs</code> and the second check after recovery. Message becomes "is not newer than" so it reads right for the same-version case.</p>
+<lf-component name="decision" id="f1" title="Pass 3 adds no store checks to release handoff, recovery or the published fallback" recommendation="Drop">
+<p>This work, by not building it. Security findings 1 and 2 describe a candidate that the version rule and the merged-migrations rule already keep away from this code. Keep the two counterexamples above as notes in the plan. The security review's fixture list shrinks to what exists: the candidate refusing an unknown tail, and the shell fence.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Decide private or main once for the whole lf install group" recommendation="Fix here">
-<p>This work. Covers <code>recover-switch</code>, which the plan's list misses and which every old script runs first. The private early return in <code>promote</code> stays: it is what lets an old script finish correctly with a new candidate.</p>
+<lf-component name="decision" id="f2" title="Delete lf install rollback" recommendation="Fix here">
+<p>This work. Answers security finding 3 by removing the path. Hidden, no caller in scripts, tests, Swift or the shell installer, refuses every receipt-managed install, and <code>docs/dev/machines.md</code> already says retained bytes are not a rollback path. Goes with it: the <code>Rollback</code> variant, <code>rollback</code>, <code>rollback_from_store</code>, <code>activate_rollback</code> if nothing else uses it, and the sentence in <code>machines.md</code>. <code>validate_rollback_verdict</code> stays for the published fallback.</p>
+<lf-file path="rust/loopflow/src/lf/commands/install.rs" lines="3110-3140"></lf-file>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="One line when a build is replaced, with no ordering in awk" recommendation="Fix here">
-<p>This work, small. <code>report_downgrade</code> parses two semver strings to choose between "replacing A with older B", "replacing A with B", and silence. Print <code>replacing A with B</code> whenever the labels differ. Both builds are named, which is what "not silently" asks, and the shell stops holding its own definition of "older" beside the Rust one. About twelve lines of awk go.</p>
-<lf-file path="release/install.sh" lines="138-162"></lf-file>
+<lf-component name="decision" id="f3" title="Hold the curl sandbox examples until this script is the stable one" recommendation="Fix here">
+<p>This work for the docs: remove the example from <code>docs/getting-started.md</code> and switch the one in <code>release/README.md</code> to the checkout's script. The release and the <code>regressed-in:v0.16.0</code> hold are steps left outside the repository; they belong in the PR body as post-merge steps.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="Hold the strict --cli-only doc lines until question 1 is ruled" recommendation="Fix here">
-<p>This work. Three doc passages describe behaviour nobody has decided on and the script contradicts. If the ruling keeps the pairing, they become one sentence and pass 3 is a printed line.</p>
+<lf-component name="decision" id="f4" title="Correct the three strict --cli-only passages; print the pairing" recommendation="Fix here">
+<p>This work, pending question 1. <code>docs/getting-started.md</code> 175, <code>release/README.md</code> 69 and <code>docs/dev/environment.md</code> 135 go back to "skips first-time Desktop setup; an installed app updates with the CLI". The shell prints one line when the flag is passed and an app is present.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="Test the inherited-LF_HOME sandbox" recommendation="Fix here">
-<p>This work, one parametrize row. Agents run inside lf-launched shells, which export <code>LF_HOME=~/.lf</code>. Without <code>env -i</code>, the sandboxed command arrives with an alternate <code>HOME</code> and the account's <code>LF_HOME</code>. Line 218 handles it by letting <code>HOME</code> win; nothing fails if that line is lost, and the result would be a <code>stream:</code> write into the real <code>~/.lf/config.yaml</code>.</p>
+<lf-component name="decision" id="f5" title="Say private Home, not disposable home" recommendation="Fix here">
+<p>This work, one string in <code>install::run</code>. The docs, the shell and the rest of the dispatch call it private.</p>
+<lf-file path="rust/loopflow/src/lf/commands/install.rs" lines="85-91"></lf-file>
 </lf-component>
 
-<lf-component name="decision" id="f6" title="Two default bin directories for a private Home" recommendation="Drop">
-<p>Note. Private by <code>HOME</code> defaults to <code>$HOME/.local/bin</code>; private by <code>LF_HOME</code> alone defaults to <code>$LF_HOME/bin</code>. One rule would remove a variable, but each default is where someone using that variable would look, and every documented example passes <code>LF_INSTALL_DIR</code>. Leave it.</p>
+<lf-component name="decision" id="f6" title="Serve the public installer from the newest release" recommendation="File Task">
+<p>Separate outcome. The script is the only part of an install that can protect against candidates already shipped, and it is the part that reaches people last: a fix waits a full soak behind stable. Pointing <code>/install.sh</code> at the newest release's copy shortens that to one release. It is a route change in <code>website/main.py</code> plus a check that the newest script still installs the stable candidate. Question 2.</p>
 </lf-component>
 
 <h3>Notes</h3>
 <ul>
-<li><strong>The public installer lags by a soak.</strong> <code>loopflow.studio/install.sh</code> redirects to GitHub Latest, so the private branch and the store fence reach <code>curl … | sh</code> only when a release carrying them becomes stable. Until then a sandboxed public install of v0.16.0 repeats 14:39. Step left outside this repository's code: cut the release. Agents testing the installer use the checkout's script, not the URL.</li>
-<li><code>preflight</code> always reads the main Machine's store (<code>production_database_path</code>, and <code>isolate_candidate_command</code> strips <code>LF_HOME</code>). Right for the main path, where it is the only caller that matters; the private branch never calls it.</li>
-<li>A v0.16.0 candidate's <code>recover-switch</code> finishing an interrupted switch after <code>check_candidate</code> passed could move the store. Needs a switch interrupted at that moment. Not fixed.</li>
-<li>A release older than <code>install preflight --json</code> would now be refused by <code>check_candidate</code> with a usage error. v0.15.1 has it; nothing older is served.</li>
+<li>Two orderings of "newer": <code>lf</code> counts <code>0.16.0+rev</code> above <code>0.16.0</code>; Sparkle compares bundle versions, where a dev app and its release are both <code>0.16.0</code>. After a keep records <code>stream: preview</code>, Sparkle sees nothing newer and also keeps. They diverge only if a dev app were stamped below its release, which the stamping script does not do.</li>
+<li><code>preflight</code> reads the main Machine's store from any Home. Right: it is an observation, and the private branch never calls it.</li>
+<li>Two default private <code>bin</code> directories (<code>$HOME/.local/bin</code>, <code>$LF_HOME/bin</code>). Left as reviewed before.</li>
+<li>The dev stream has no keep rule; it relies on the main artifact judging itself. Holds once this fix's own main build is green.</li>
 </ul>
 
 <h2>Questions</h2>
 
 <div data-choice="q1" data-label="1. --cli-only on a Mac whose install includes Loopflow.app">
-<p><strong>1. <code>--cli-only</code> on the real Machine when Loopflow.app is installed.</strong> Someone runs the installer with <code>--cli-only</code> on a Mac that already has the app. (a) The app updates along with <code>lf</code>, and the installer prints that it is doing so; the terminal and Desktop stay on one build. (b) Only <code>lf</code> changes: the terminal and the server move to the new build, and Desktop with its own <code>lf</code> stays on the old one until its next update. Recommended: a. Sandboxed installs are now protected without the flag, and (b) is two builds on one store, which is what this incident was. The Task's wording reads like (b), and the docs on this branch already say (b).</p>
+<p><strong>1. Someone runs the installer with <code>--cli-only</code> on a Mac that already has Loopflow.app.</strong> (a) The app updates along with <code>lf</code> and the installer says so; terminal and Desktop stay on one build. (b) Only <code>lf</code> changes; Desktop stays on the old build. To last past the next daily update, (b) also needs the Machine to remember it is CLI-only, and releases already out would still update the app. Recommended: a. The Task's wording reads like (b); sandboxed installs are protected without the flag either way.</p>
 <button data-value="a">a: keep the app paired, say so</button>
-<button data-value="b">b: strict, allow the split</button>
+<button data-value="b">b: strict, with a remembered setting</button>
 </div>
 
-<div data-choice="q2" data-label="2. Switching to a stream at the same version as a dev build">
-<p><strong>2. A Machine on a dev build runs <code>lf install --preview</code> while preview is the release that dev build was cut after.</strong> (a) It keeps the dev build, records preview, prints one line, and moves when preview passes it. (b) It installs the release, going back some commits, and prints both builds; refused only if the store has moved. Recommended: a. The dev build is newer by construction, and (b) is the path that needs the extra checker.</p>
-<button data-value="a">a: keep the newer dev build</button>
-<button data-value="b">b: install the release</button>
+<div data-choice="q2" data-label="2. Which script loopflow.studio/install.sh serves">
+<p><strong>2. Which copy of the installer does <code>curl loopflow.studio/install.sh</code> hand out?</strong> (a) Stable's, as today: a fix to the installer reaches new users only after its release finishes soaking, weeks after it merges. (b) The newest release's: a fix reaches everyone with the next release, and stable users run a script that has not soaked, though it still installs the stable build by default. Recommended: b, as its own Task. Not undone easily in one respect: people's saved commands keep hitting whichever copy the URL serves.</p>
+<button data-value="a">a: stable's script</button>
+<button data-value="b">b: newest release's script</button>
 </div>

@@ -60,7 +60,7 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 42. **One Linear issue has one Task ID.** Jack Heart amended Q42: “Product code
     assumes every Linear-linked Task already has TaskId::from_issue: no upgrade
     migration, preflight, fencing or old-id lookup in lf.” The stopped laptop and
-    mini are rewritten by hand using `scratch/rekey_linear_tasks.py`. The same
+    mini are rewritten by hand using `scripts/rekey_linear_tasks.py`. The same
     hand-cutover rule applies to Git refs, tracker takeover and `CarrierScope`.
     The script temporarily uses rollback journals to commit both SQLite files
     together, then restores their journal modes.
@@ -87,7 +87,9 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
     the brief's self-hub tracker line.
 46. **Where `lf repo tracker` reads the hub's queue** (question 2). Taken
     headless (a): the server's plan worker saves mini's tracker reading after
-    each exchange; the command reads SQLite and shows the answer's age.
+    each exchange on the same held connection. The command reads SQLite and
+    shows the answer's age at minute resolution from when this Machine saved
+    it. A failed refresh keeps the previous answer and its timestamp.
     Alternative b: ask mini on every run (as built under Q44), current but
     waits up to 10 s when mini is unreachable. Reversible; supersedes Q44's
     read path.

@@ -235,15 +235,11 @@ Tasks the authority and rank point reads took about 2 µs each and the indexed
 100-Task Project order took 47 µs. Live tracker delivery and broad CI remain
 to be checked.
 
-**Manual cutover for the PR body.** Save `scratch/rekey_linear_tasks.py` from the
-PR before landing clears scratch. Stop the laptop and mini's Machine servers
-and agents. On each Machine run the script with its `loopflow.db`,
-`--apply` and a new `--backup-dir`. Dry-run again and check both counts are zero.
-Start both Machines on the new build and name mini as hub. The script rewrites
-the store and history together and resets the old hub cursor for a first read.
-The prior pass rewrote 533 Tasks on a laptop snapshot, including 2,152 comment
-references and 5,871 history references. This pass reset a private Machine's
-cursor and verified the backup retained it. The live pair still needs this step.
+**Manual cutover.** Run `scripts/rekey_linear_tasks.py` on both stopped stores.
+The earlier snapshot run rewrote 533
+laptop Tasks, including 2,152 comment references and 5,871 history references.
+A private Machine's cursor reset and its backup retained the old cursor.
+The live pair still needs the cutover. [Release instructions](../release/unreleased/DECISIONS.md)
 
 Demo: mini has registered `flow` itself (no committed id) and starts without
 its Linear Tasks. The laptop holds `flow` under another id with three unpublished
@@ -281,37 +277,18 @@ carries the whole plan (`CarrierScope` and the tracker-owned refusal gone);
 tracker commands act on the hub. `docs/dev/data.md:34` no longer says a tracker
 owns records (fixed in realign).
 
-### Pass 10e: tracker readings without waiting on the hub
+### Pass 10e complete (`7b4ddea884`). The CLI and Desktop subscription read mini's saved tracker queue during an outage, explain config mismatches, and leave tracker answers and exact Task sync on SSH.
 
-The review found one contradiction of "zero hub wait" and two small gaps.
-The next review checks:
-
-1. **`lf repo tracker` never waits on the hub** (finding 2; Q46 a, taken
-   headless, **surface at ship-review**). The server's plan worker asks mini
-   for its tracker reading after each exchange and saves it beside the
-   carrier's error. `lf repo tracker` and Desktop's subscription read SQLite
-   and print how old mini's answer is; with mini stopped it prints at once.
-   `read_hub_tracker`, `Fact::MachineRead` and `require_direct_hub` leave the
-   read path; `answer` and `lf task sync <id>` keep their SSH road. Q44's
-   per-repository polling goes with it. *Passed over:* asking mini on every
-   read (current, but up to a 10 s pause per repository, repeated every 15 s
-   by Desktop).
-2. **A tracker the hub's clone does not know is named** (finding 3). When
-   this checkout's `.lf/config.yaml` names a tracker and the hub's reading
-   names none or another, the hub line says so and gives the pull to run on
-   mini, instead of dropping the `Tracker:` line. The tracker as a plan field
-   belongs with LOO-1199.
-3. **The Task id cutover survives landing** (finding 4). The hand step sits in
-   `release/unreleased/DECISIONS.md` beside the Git-ref steps, and
-   `rekey_linear_tasks.py` lives where `lf land` won't delete it (`scripts/`
-   until both stores are done, or the PR body).
-4. **Docs say a hub-sent edit is never a lost line** (finding 1, option b
-   wording, keeps the brief's fence). `docs/work.md` lost-line text (around
-   lines 456 and 590) says lost lines arise on the hub or a self-hub only.
-
-Teaches: whether a saved hub reading is fresh enough to trust in Desktop
-without a second road; checked in the two-Machine CLI fixture with mini
-stopped.
+Q46 was chosen headless and goes to ship review. Both two-Machine fixtures
+passed, including the offline CLI read within three seconds and the
+subscription's saved queue with mini stopped. Schema, server startup,
+trigger coverage, carrier storage, query plan and command documentation
+checks passed. The tracker reading lookup used the primary key and averaged
+2.25 µs in an in-memory SQLite store with 10,000 carrier rows. The moved
+cutover script passed a temporary store and history rewrite with verified
+backups and zero changes on the second run. `docs/work.md` places lost lines
+on the hub or self-hub. Live tracker delivery, the live pair's cutover and
+the full suites remain for CI and ship review.
 
 ### Open for a person (ship review)
 

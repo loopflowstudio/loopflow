@@ -6,7 +6,7 @@ The host path (`lf release run` on the cron host + `scripts/publish_release.py`)
 
 ## Review targets
 
-Targets 1–6 of the previous pass (one input grammar, no timer, one publisher, generated notes, one tag grammar, pointers last) held in the 2026-12-03 review of `d6d137205b`. Keep them true. Pass 4 must make these true:
+Targets 1–6 of the previous pass (one input grammar, no timer, one publisher, generated notes, one tag grammar, pointers last) held in the 2026-12-03 review of `d6d137205b`. Pass 4 addressed the following review targets:
 
 1. **Only the public tag holds a version.** A candidate run that fails before the flip to public, followed by a fix on `main` and a fresh `candidate=X.Y.Z` dispatch (new commit, new bytes), publishes as the same `-rc.N`. A second `promote=` dispatch after a pre-flip failure publishes too. In `scripts/ci_release.py`: `stage_release` replaces a draft whose commit or assets differ instead of refusing (`_check_identity`'s draft-commit check goes); `_upload_versioned_dmg` moves from `stage_release` into `publish_release`, after the flip and before the appcast(s), still refusing different bytes (now a real conflict with a published version). The `stage` step in `release.yml` loses its R2 secrets. One fixture in `python/tests/test_ci_release.py`: failed candidate with a draft and no R2 file, then a new dispatch at a new commit with new bytes, publishes. Reruns after the flip still finish from retained artifacts and still refuse changed bytes. Order becomes: draft → 7 assets → digest check → public → `Loopflow-<version>.dmg` to R2 → appcast(s) → finals `Loopflow-latest.dmg`; `release/README.md` and `security-review.md` say so.
 2. **No hand-started website deploy sends production backward.** `release/SCHEDULE.md` (manual row) says a manual `Website deploy` deploys GitHub `Latest`, which is `v0.15.1` until `v0.17.0` is promoted; "Outside the repository" lists "no hand-started website deploy before the first promotion". The run-title match between `release.yml` and `website-deploy.yml` stays in this change (removing it is a later small outcome, deferred below).
@@ -53,7 +53,7 @@ Known and accepted: an installed 0.16.0 on `preview` skips prereleases in `lf in
 4. `sign` — `macos-26`, `signing` env: build, sign, notarize the DMG with the stamped version.
 5. `publish` — `release` env + `contents: write`: create (or replace a stale) draft GitHub Release, upload 7 assets (4 tarballs, `Loopflow.dmg`, `install.sh`, `SHA256SUMS`) with `--clobber`, verify digests, flip public (creates the tag); then upload `Loopflow-<version>.dmg`, sign and write the appcast(s) and, for finals, `Loopflow-latest.dmg`; read back public URLs, EdDSA signatures, container `install.sh` smoke. Each step is idempotent so "Re-run failed jobs" finishes a partial run.
 
-One job (questions.md 9); pass 4 moves the versioned DMG upload after the flip (target 1).
+One publishing job keeps this order (questions.md 9).
 
 ## Passes
 
@@ -90,7 +90,7 @@ See [security review](security-review.md) and [decisions](questions.md).
 
 ### Pass 4 — A failed attempt holds nothing
 
-Delivers review targets 1–4. Teaches whether the draft-replace rule stays simple once the R2 write sits after the flip; the first hosted candidate is still what exercises it for real.
+Built in `a95a749292`. Fresh dispatches replace stale drafts and retain the same version. The versioned DMG goes to R2 after GitHub publication. All 65 focused Python tests passed, along with actionlint and the architecture check. The first hosted candidate and promotion still need to verify Apple's version handling, notarization, the public install smoke, and Fly.
 
 ## Docs written up front
 

@@ -1,11 +1,13 @@
-at: e082e64afb957f82cbe7853ddcd52f6d0224bd1f
+at: a95a749292141d4558c71c0afd92bc49da358983
 first:
   - path: release/README.md
-    why: Candidate and promotion commands, streams, and retries.
+    why: Candidate and promotion commands and retry behavior.
+  - path: release/SCHEDULE.md
+    why: Release cadence and the manual website cutover warning.
   - path: .github/workflows/release.yml
     why: Plan, test, package, sign, and publish on main.
   - path: scripts/ci_release.py
-    why: Exact commits, draft verification, appcasts, and retries.
+    why: Stale drafts, public tags, and R2 publication.
   - path: .github/workflows/website-deploy.yml
     why: Promotion triggers the verified stable website deploy.
   - path: scripts/deploy_website.py
@@ -21,7 +23,9 @@ first:
   - path: release/install.sh
     why: Preview selection during a fresh install.
   - path: python/tests/test_ci_release.py
-    why: Candidate, promotion, and recovery across external failures.
+    why: Fresh dispatches and interrupted publication.
+  - path: python/tests/test_release_automation.py
+    why: Workflow inputs, staging credentials, and deployment conditions.
   - path: scratch/security-review.md
     why: Credential trace and production settings still pending.
 hide:

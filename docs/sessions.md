@@ -69,6 +69,18 @@ Antigravity conversation always starts an independent Session (never a nested
 child), inheriting your `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and API keys without
 leaking the parent conversation's session markers.
 
+Direct chats (`lf`, `lf -i`) keep your pane's terminal-host variables.
+Detached runs, batches, workers and held work sessions drop them.
+
+```bash
+# Inside a Rex or tmux pane:
+lf -b : 'printf "rex=%s tmux=%s\n" "${REX_BLOCK:-}" "${TMUX_PANE:-}"'
+# rex= tmux=
+```
+
+Reopen a held work session in another pane and `lf open --focus` follows
+you there. [Terminal-host variables and viewer placement](dev/environment.md#terminal-host-context)
+
 ## Survive updates without interrupting work
 
 ```bash

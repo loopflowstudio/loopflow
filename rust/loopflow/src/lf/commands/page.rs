@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use loopflow_execution::machine::client::Connection;
+use loopflow_execution::terminal_host::desktop_environment;
 
-use crate::lf::commands::open::{viewed_placement, OpenHost};
+use crate::lf::commands::open::{session_placement, OpenHost};
 use crate::lf::{Cli, DesktopCommand, DesktopTargetArgs, PageCommand, PageHost};
 use crate::server::wire::{Operation, PageUrl, ServerOperation};
 
@@ -43,21 +44,16 @@ fn open(cli: &Cli, page: &Path, host: PageHost, print_only: bool) -> Result<()> 
     } else {
         decide_open_route(host)
     };
-    match route {
-        OpenRoute::Desktop => open_in_desktop(cli, page),
-        OpenRoute::Browser => {
-            let url = mint_loopback_url(&resolved)?;
-            loopflow_execution::platform::open_url_checked(&url)
-                .with_context(|| format!("Could not open {} in the browser", page.display()))?;
-            println!("{url}");
-            Ok(())
-        }
-        OpenRoute::PrintQuiet => {
-            let url = mint_loopback_url(&resolved)?;
-            println!("{url}");
-            Ok(())
-        }
+    if route == OpenRoute::Desktop {
+        return open_in_desktop(cli, page);
     }
+    let url = mint_loopback_url(&resolved)?;
+    if route == OpenRoute::Browser {
+        loopflow_execution::platform::open_url_checked(&url)
+            .with_context(|| format!("Could not open {} in the browser", page.display()))?;
+    }
+    println!("{url}");
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,23 +69,29 @@ fn decide_open_route(host: PageHost) -> OpenRoute {
         PageHost::Browser => return OpenRoute::Browser,
         PageHost::Auto => {}
     }
-    let caller = loopflow_execution::journal::agent_caller();
-    let in_desktop_env = std::env::var_os("LF_DESKTOP").is_some_and(|value| !value.is_empty());
-    let session_interactive = caller
-        .as_ref()
-        .and_then(|c| load_session(&c.session_id))
-        .map(|session| session.interactive);
-    let placement = caller
-        .as_ref()
-        .and_then(|_| viewed_placement())
-        .map(|(host, _)| host);
-    route_for(
-        host,
-        caller.is_some(),
-        in_desktop_env,
-        session_interactive,
-        placement,
-    )
+    let Some(caller) = loopflow_execution::journal::agent_caller() else {
+        return if desktop_environment().is_some() {
+            OpenRoute::Desktop
+        } else {
+            OpenRoute::Browser
+        };
+    };
+    let session = load_session(&caller.session_id);
+    if session.as_ref().is_some_and(|session| !session.interactive) {
+        return OpenRoute::PrintQuiet;
+    }
+    let viewer = session_placement(&caller.session_id).map(|(host, _)| host);
+    viewer_route(viewer, session.is_some())
+}
+
+/// An interactive conversation in a plain terminal has no host placement.
+/// With neither a Session reading nor a viewer, just print the URL.
+fn viewer_route(viewer: Option<OpenHost>, interactive: bool) -> OpenRoute {
+    match viewer {
+        Some(OpenHost::Desktop) => OpenRoute::Desktop,
+        None if !interactive => OpenRoute::PrintQuiet,
+        _ => OpenRoute::Browser,
+    }
 }
 
 pub(super) fn load_session(
@@ -99,38 +101,6 @@ pub(super) fn load_session(
         .ok()
         .flatten()?;
     store.sqlite.session(session_id).ok().flatten()
-}
-
-fn route_for(
-    host: PageHost,
-    has_agent_caller: bool,
-    in_desktop_env: bool,
-    session_interactive: Option<bool>,
-    viewed_host: Option<OpenHost>,
-) -> OpenRoute {
-    match (host, has_agent_caller) {
-        (PageHost::Desktop, _) => OpenRoute::Desktop,
-        (PageHost::Browser, _) => OpenRoute::Browser,
-        (PageHost::Auto, false) => {
-            if in_desktop_env {
-                OpenRoute::Desktop
-            } else {
-                OpenRoute::Browser
-            }
-        }
-        (PageHost::Auto, true) => match session_interactive {
-            Some(false) => OpenRoute::PrintQuiet,
-            Some(true) if in_desktop_env || viewed_host == Some(OpenHost::Desktop) => {
-                OpenRoute::Desktop
-            }
-            Some(true) => OpenRoute::Browser,
-            None => match viewed_host {
-                Some(OpenHost::Desktop) => OpenRoute::Desktop,
-                Some(_) => OpenRoute::Browser,
-                None => OpenRoute::PrintQuiet,
-            },
-        },
-    }
 }
 
 fn open_in_desktop(cli: &Cli, page: &Path) -> Result<()> {
@@ -189,7 +159,7 @@ fn service_is_stopped(error: &anyhow::Error) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_page_source, route_for, OpenRoute};
+    use super::{decide_open_route, is_page_source, viewer_route, OpenRoute};
     use crate::lf::commands::open::OpenHost;
     use crate::lf::PageHost;
     use std::path::Path;
@@ -202,78 +172,29 @@ mod tests {
     }
 
     #[test]
-    fn open_routing_respects_direct_interactive_and_headless_callers() {
-        // Direct CLI outside Desktop opens the browser.
-        assert_eq!(
-            route_for(PageHost::Auto, false, false, None, None),
-            OpenRoute::Browser
-        );
-        // Direct CLI inside Desktop opens Desktop Files.
-        assert_eq!(
-            route_for(PageHost::Auto, false, true, None, None),
-            OpenRoute::Desktop
-        );
-        // Interactive agent viewed in Desktop (or with LF_DESKTOP) opens Desktop Files.
-        assert_eq!(
-            route_for(
-                PageHost::Auto,
-                true,
-                false,
-                Some(true),
-                Some(OpenHost::Desktop)
-            ),
-            OpenRoute::Desktop
-        );
-        assert_eq!(
-            route_for(PageHost::Auto, true, true, Some(true), None),
-            OpenRoute::Desktop
-        );
-        // Interactive agent in Rex or a plain terminal (Ghostty/iTerm) opens the browser.
-        assert_eq!(
-            route_for(PageHost::Auto, true, false, Some(true), Some(OpenHost::Rex)),
-            OpenRoute::Browser
-        );
-        assert_eq!(
-            route_for(PageHost::Auto, true, false, Some(true), None),
-            OpenRoute::Browser
-        );
-        // Headless agent (`session.interactive == false`) always prints quietly,
-        // even if LF_DESKTOP or a multiplexer placement happens to be present.
-        assert_eq!(
-            route_for(PageHost::Auto, true, false, Some(false), None),
-            OpenRoute::PrintQuiet
-        );
-        assert_eq!(
-            route_for(
-                PageHost::Auto,
-                true,
-                true,
-                Some(false),
-                Some(OpenHost::Desktop)
-            ),
-            OpenRoute::PrintQuiet
-        );
-        // Missing session row falls back to viewed_placement(), staying quiet when absent.
-        assert_eq!(
-            route_for(PageHost::Auto, true, false, None, Some(OpenHost::Desktop)),
-            OpenRoute::Desktop
-        );
-        assert_eq!(
-            route_for(PageHost::Auto, true, false, None, Some(OpenHost::Rex)),
-            OpenRoute::Browser
-        );
-        assert_eq!(
-            route_for(PageHost::Auto, true, false, None, None),
-            OpenRoute::PrintQuiet
-        );
-        // Explicit overrides win without falling back.
-        assert_eq!(
-            route_for(PageHost::Desktop, true, false, Some(false), None),
-            OpenRoute::Desktop
-        );
-        assert_eq!(
-            route_for(PageHost::Browser, false, true, None, None),
-            OpenRoute::Browser
-        );
+    fn direct_page_routing_respects_the_pane_and_host_override() {
+        let _lock = loopflow_test_support::env_lock().lock().unwrap();
+        let _env = crate::test_ambient::EnvGuard::clear(&["LF_AGENT_CALLER", "LF_DESKTOP"]);
+        assert_eq!(decide_open_route(PageHost::Auto), OpenRoute::Browser);
+        std::env::set_var("LF_DESKTOP", "com.loopflow.mac.dev");
+        assert_eq!(decide_open_route(PageHost::Auto), OpenRoute::Desktop);
+        assert_eq!(decide_open_route(PageHost::Desktop), OpenRoute::Desktop);
+        assert_eq!(decide_open_route(PageHost::Browser), OpenRoute::Browser);
+    }
+
+    #[test]
+    fn a_known_viewer_routes_even_without_a_session_reading() {
+        for interactive in [true, false] {
+            assert_eq!(
+                viewer_route(Some(OpenHost::Desktop), interactive),
+                OpenRoute::Desktop
+            );
+            assert_eq!(
+                viewer_route(Some(OpenHost::Tmux), interactive),
+                OpenRoute::Browser
+            );
+        }
+        assert_eq!(viewer_route(None, true), OpenRoute::Browser);
+        assert_eq!(viewer_route(None, false), OpenRoute::PrintQuiet);
     }
 }

@@ -50,6 +50,8 @@ struct LocalWaveAgentLauncherTests {
             "CMUX_WORKSPACE_ID": "launching-workspace", "CMUX_SURFACE_ID": "launching-surface",
             "CMUX_SOCKET_PATH": "/tmp/cmux.sock", "HERDR_ENV": "1", "HERDR_SOCKET_PATH": "/tmp/herdr.sock",
             "HERDR_PANE_ID": "w1:p1",
+            "REX_BIN_DIR": "/tmp/rex-bin", "REX_SERVER": "unix:///tmp/rex.sock",
+            "REX_SESSION": "session:1", "REX_BLOCK": "block:1", "REX_CLIENT": "cli:1",
         ]
         let environment = GUIProcessEnvironment.enriched(kept.merging(leaked) { first, _ in first })
 

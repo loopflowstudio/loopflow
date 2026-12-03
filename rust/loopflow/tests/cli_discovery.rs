@@ -777,7 +777,6 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
         (vec!["pool"], vec!["machine", "pool"]),
         (vec!["release", "run"], vec!["repo", "release", "run"]),
         (vec!["ci"], vec!["repo", "ci"]),
-        (vec!["tokens"], vec!["repo", "tokens"]),
         (vec!["reteam"], vec!["wave", "plan", "reteam"]),
     ] {
         assert!(tree.find_subcommand(short[0]).is_none(), "{short:?}");

@@ -46,7 +46,6 @@ pub mod tracker_events;
 pub mod util;
 pub mod wave_lifecycle;
 pub mod wt;
-pub mod wt_timing;
 
 pub use abandon::{abandon_branch, AbandonOptions};
 pub use commit::{

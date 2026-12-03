@@ -67,7 +67,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workResolve(directory: String, url: String)
     case repoPath(id: String)
     case waveGraph(directory: String, wave: String?)
-    case repoTokens(directory: String, days: Int?)
     case sessionRetention
     case machineDoctor
     /// The commands, skills, graphs and Waves under `path`, as `lf list` shows them.
@@ -162,8 +161,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["--repo-id", id, "repo", "path"]
         case .waveGraph(_, let wave):
             return ["wave", "graph", "show", wave ?? "--no-wave", "--json"]
-        case .repoTokens(_, let days):
-            return ["repo", "tokens", "--json"] + (days.map { ["--days", String($0)] } ?? [])
         case .sessionRetention:
             return ["session", "retention", "--json"]
         case .machineDoctor:
@@ -248,8 +245,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .repoPath(let id): TaggedFields("repo.path", ["id": id])
         case .waveGraph(let directory, let wave):
             TaggedFields("wave.graph", ["directory": directory, "wave": wave])
-        case .repoTokens(let directory, let days):
-            TaggedFields("repo.tokens", ["directory": directory, "days": days])
         case .sessionRetention: TaggedFields("session.retention")
         case .machineDoctor: TaggedFields("machine.doctor")
         case .skillList(let directory, let path): TaggedFields("skill.list", ["directory": directory, "path": path])
@@ -1102,20 +1097,6 @@ public struct RegistryQuery: Sendable {
             .sessionUsage(days: days, wave: wave, project: project, task: task)).decode([SessionHistory].self)
     }
 
-    /// The codebase on disk, as a tree of directories weighted by tokens.
-    /// Mirrors Rust `CodeNode`. Runs in `repoPath` — `lf tokens` measures the
-    /// repo it is invoked in.
-    public func codebase(repoPath: String) async throws -> CodeNode {
-        try await serve(.repoTokens(directory: repoPath, days: nil)).decode(CodeNode.self)
-    }
-
-    /// How big the codebase was on each day it changed. Mirrors Rust
-    /// `CodeSnapshot`. Blob counts are cached by sha, so only the first walk of
-    /// a window pays to tokenize.
-    public func codebaseHistory(repoPath: String, days: Int = 30) async throws -> [CodeSnapshot] {
-        try await serve(.repoTokens(directory: repoPath, days: days)).decode([CodeSnapshot].self)
-    }
-
     /// How much Session history providers still keep, and what they remove next.
     /// Mirrors Rust `RetentionSummary`.
     public func retention() async throws -> RetentionSummary {
@@ -1721,40 +1702,6 @@ public struct DoctorCheck: Decodable, Sendable, Identifiable {
     public let name: String
     public let status: String
     public let detail: String
-}
-
-/// A directory or file in the codebase, weighted by the tokens a model pays to
-/// read it. Mirrors Rust `CodeNode` exactly.
-public struct CodeNode: Decodable, Sendable, Identifiable {
-    public var id: String { path.isEmpty ? name : path }
-
-    public let path: String
-    public let name: String
-    public let lines: Int
-    public let tokens: Int
-    public let children: [CodeNode]
-}
-
-/// The codebase's size on one day. Mirrors Rust `CodeSnapshot` exactly.
-public struct CodeSnapshot: Decodable, Sendable, Identifiable {
-    public var id: String { commit }
-
-    public let date: String
-    public let commit: String
-    public let lines: Int
-    public let tokens: Int
-    public let slices: [CodeSlice]
-}
-
-/// One file extension's weight in a snapshot. Mirrors Rust `CodeSlice`.
-/// `ext` carries no dot; a file with no extension is `(none)` and the long tail
-/// is folded into `other`.
-public struct CodeSlice: Decodable, Sendable, Identifiable {
-    public var id: String { ext }
-
-    public let ext: String
-    public let lines: Int
-    public let tokens: Int
 }
 
 /// `[flag, value]` for a present value, the bare value with no flag, nothing when absent.

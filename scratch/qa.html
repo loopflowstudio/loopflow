@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1187 QA after compress: hub exchange and hub-owned tracker routing</title>
+<title>LOO-1187 QA after Pass 11 and the compress</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,123 +847,95 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1187 QA after compress: hub exchange and hub-owned tracker routing</h1>
+<h1>LOO-1187 QA after Pass 11 and the compress</h1>
 
-<p>Branch <code>lf</code> (debug build at <code>05a8c14983</code>) on two fresh private Machines under <code>/tmp/lfq88</code>: <b>laptop</b> with a clone of a bare origin, <b>mini</b> with no checkout at all. Each ran its own <code>lf server run</code>. A stand-in <code>ssh</code> routed <code>mini</code> to mini's home, logged each dial with its caller, and refused dials while a <code>down-mini</code> flag existed. Setup went only through real commands (<code>lf machine add mini</code>, <code>lf machine hub mini</code>, <code>lf config set --shared repo.tracker.linear.team</code>).</p>
+<p>Branch <code>lf</code> built at <code>e98de2d6f5</code> (debug). Three private Machines under <code>/tmp/lfq89</code>, each with its own <code>lf server run</code>: <b>laptop</b> with a clone of a bare origin, <b>mini</b> with no checkout, and <b>ret</b>, a home written by the installed <code>lf 0.16.0+03907e431</code> in its own clone. A stand-in <code>ssh</code> routes by host name, logs each dial with its caller and refuses dials while a <code>down-mini</code> flag exists. Setup used only real commands. No Linear login on any Machine.</p>
 
 <h2>Scenarios</h2>
 
-<h3>1. Naming a hub that has never seen the repository</h3>
-<p>On the laptop: <code>lf wave create sync-demo</code>, a Task and a Wave note, all with the local hub (<code>Hub this Machine.</code>). Then <code>lf machine add mini</code> and <code>lf machine hub mini</code>. Mini cloned the origin into <code>~/src/origin</code> by itself and held the Wave, Task and note within a second, under the same ids:</p>
-<pre>mini$ lf task list
-4533e8 · — · Ship carrier boundary
-laptop$ lf task list     (after a Task made on mini)
-4533e8 · — · Ship carrier boundary
-bfffa5 · — · Made on mini            arrived in under 1 s through the held watch</pre>
-<p><code>lf memory list --wave sync-demo --json</code> carries <code data-no-check>"owner": {"kind": "wave", "id": "68cafbee-…"}</code> and the <code>hub</code> object. <code>git for-each-ref</code> on the origin shows only <code>refs/heads/main</code>.</p>
+<h3>1. First visit: naming a hub that has never seen the repository</h3>
+<pre>laptop$ lf repo tracker
+Hub this Machine.
+laptop$ lf wave create sync-demo; lf task create --wave sync-demo "Ship carrier boundary"; lf memory add --wave sync-demo "Initial note"
+laptop$ lf memory list
+mem_3bc2e629a17441ce89f7615035994734  sync-demo  Initial note
+laptop$ lf machine add mini; lf machine hub mini
+Hub mini.
+mini$ lf task list                       (mini cloned the origin into ~/src/origin itself)
+4bba10 · — · Ship carrier boundary
+$ git --git-dir=origin.git for-each-ref
+566e4ed9… commit refs/heads/main</pre>
 
-<h3>2. Hub outage, same note edited on both Machines</h3>
-<p>The <code>down-mini</code> flag alone did not cut the hub: the held <code>lf server connect</code> kept carrying edits. With that child also killed:</p>
-<pre>mini:   lf memory edit mem_14d3… "Hub edit 2"
-laptop: lf memory edit … "Laptop edit 2"; lf task create … "Offline task 2"; lf task update 4533e8 --title …
-        three writes 0.57 s
-mini:   lf task update 4533e8 --notes "Notes written on mini"
-laptop$ lf repo tracker
-Hub mini, failing since Dec 3 04:30, 3 unsent.
-  0a2a28
-  4533e8
-  memory mem_14d357483a21403582a2af44f8bf7b87
-  machine "mini": unreachable: run `ssh -o ControlPath=none -- 'mini'` …
-laptop$ lf task sync        0.34 s, exit 1, names the unreachable hub</pre>
-<p>Flag removed: drained in 8 s. Both Machines read <b>Laptop edit 2</b> and <code>Ship carrier boundary (laptop title) | Notes written on mini</code>. A mini edit made after that reached the laptop in under a second.</p>
+<h3>2. Hub outage, the same note edited on both Machines</h3>
+<p>Set <code>down-mini</code> and killed the laptop server's held <code>lf server connect</code> child by PID. Mini wrote "Hub edit"; the laptop wrote "Laptop edit" and a new Task in 0.72 s for both commands.</p>
+<pre>laptop$ lf machine hub
+Hub mini, failing since Dec 3 15:36, 2 unsent in 1 repository.
+laptop$ lf task sync          exit 1, names the unreachable hub</pre>
+<p>Flag removed at 15:36:52: <code>Hub mini.</code> after 3 s; both Machines read "Laptop edit" and list "Offline task". A later mini edit reached the laptop in 1 s.</p>
 
-<h3>3. Tracker routed through the hub (the compress change)</h3>
-<p>Committed <code>repo.tracker.linear.team QAZZ</code> on the laptop, pushed, pulled on mini. No Linear login on either Machine, so the queue stays queued; that is what can be seen without a live Linear.</p>
-<pre>laptop$ lf repo tracker      (before mini pulled)
-Hub mini. Tracker queue read less than a minute ago. This checkout uses Linear, and mini reports no tracker. On mini, run `git pull` …
-laptop$ lf repo tracker      (after)
-Tracker: linear. 4 open · 0 lost.
-  4533e8            create · queued
-  …
-Hub mini needs a sign-in for Linear. Tracker queue read less than a minute ago.
-  On mini, run `doppler run -- lf machine login linear`.</pre>
-<p>A Task made on the laptop: on mini at once, in mini's queue at 2.5 s, in the laptop's reading at 15 s. The shared ids match on both Machines. With mini cut off, <code>lf repo tracker</code> answered from the saved reading in 0.22 s and listed the offline edit as unsent; it drained 14 s after mini returned. <code>lf task sync 30e74b</code> ran on mini over SSH (the dial log names <code>lf-branch task sync 30e74b</code> as caller).</p>
+<h3>3. Ship review items 2, 3, 4, 5 and 7, rechecked</h3>
+<ul>
+<li><b>(2)</b> Bare <code>lf machine hub</code> during an outage reads <code>Hub mini, failing since …, 2 unsent in 1 repository.</code>, not <code>Hub mini.</code></li>
+<li><b>(3)</b> Clearing with mini's queue full:
+<pre>laptop$ lf machine hub --clear
+4 tracker edits stay queued on mini for Linear as of the last read.
+Hub this Machine.</pre></li>
+<li><b>(4)</b> The tracker age appears only on a failing hub line: <code>Hub mini needs a sign-in for Linear, failing since Dec 3 15:37, 1 unsent. Tracker queue read less than a minute ago.</code> With mini up it is absent.</li>
+<li><b>(5)</b> <code>lf memory list</code> with notes only on Waves lists them; <code>lf memory show &lt;20 kB note&gt; | head -1</code> exits 0 with no panic; <code>lf config set --shared repo.tracker.linear.team QAZZ</code> prints <code>… repo.tracker.linear.team saved</code> with no <code>DomainAction</code>.</li>
+<li><b>(7)</b> A Task created on the laptop is in its <code>lf repo tracker</code> reading on the first call:
+<pre>Saved locally; pending Linear sync. Retry with `lf task sync 39c9d9`.
+Fresh task · 39c9d9
+Tracker: linear. 3 open.
+  4bba10  create · queued
+  e31738  create · queued
+  39c9d9  create · queued
+Hub mini needs a sign-in for Linear.
+  On mini, run `doppler run -- lf machine login linear`.</pre></li>
+</ul>
 
-<h3>4. Two messages fixed</h3>
-<p>A refusal from mini read as if mini were down, with a doubled <code>Error:</code>:</p>
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    Error: Machine command unavailable: Error: Task publication to Linear remains pending: No Linear credential found. Run `doppler run -- lf machine login linear`.
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    Error: on mini: Task publication to Linear remains pending: No Linear credential found. Run `doppler run -- lf machine login linear`.
-  </div>
-</div>
+<h3>4. Tracker routed through mini</h3>
+<p>Committed the team on the laptop, pushed. Before mini pulled, the laptop said <code>This checkout uses Linear, and mini reports no tracker. On mini, run `git pull` …</code>; 3 s after the pull it showed mini's queue. During an outage the laptop answered from the saved queue and listed the unsent title edit; <code>lf task sync 4bba10</code> failed naming mini and dialed nothing from the CLI (the dial log shows only <code>lf-branch server run</code> as caller).</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/ssh.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/ssh.rs</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -113,12 +113,13 @@ pub async fn request_at(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="113" data-line="113"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign"> </td><td>    if matches!(output.status.code(), Some(255) | None) {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="114" data-line="114"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign"> </td><td>        return Err(super::connection::transport_failure(route, said.trim()));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="115" data-line="115"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>    // `lf` ran there and refused: say where, in its own words.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="116" data-line="117"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign"> </td><td>    anyhow::ensure!(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="117" data-line="118"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign"> </td><td>        output.status.success(),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="118"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        &quot;Machine command unavailable: {}&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>        &quot;on {route}: {}&quot;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="119" data-line="120"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign"> </td><td>        match said.trim() {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="120"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;&quot; =&gt; format!(&quot;ssh {}&quot;, output.status),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="121"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            said =&gt; said.to_owned(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>            &quot;&quot; =&gt; format!(&quot;lf {}&quot;, output.status),</td></tr>
-<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>            said =&gt; said.strip_prefix(&quot;Error: &quot;).unwrap_or(said).to_owned(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="122" data-line="123"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="124"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign"> </td><td>    );</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="124" data-line="125"><td class="lf-ln lf-ln-old">124</td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign"> </td><td>    Ok(output.stdout)</td></tr>
-</tbody></table></div></div>
-<p>The outage detail ran two sentences together:</p>
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    … ssh: connect to host mini port 22: Operation timed out On mini, run `doppler run -- lf machine login linear`.
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    … ssh: connect to host mini port 22: Operation timed out. On mini, run `doppler run -- lf machine login linear`.
-  </div>
-</div>
+<h3>5. Clearing, editing on the self-hub, naming mini again</h3>
+<p>After <code>--clear</code> the laptop retitled <code>e31738</code> and created <code>614c02</code>, both queued locally. Naming mini again: <code>614c02</code> reached mini; the retitle did not. Both Machines read <code>Offline task</code>. This is choice 5 (the hub's copy stands at the first read) and nothing says the edit was dropped.</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/tracker.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/tracker.rs</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -383,6 +383,10 @@ fn saved_tracker_reading(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="383" data-line="383"><td class="lf-ln lf-ln-old">383</td><td class="lf-ln lf-ln-new">383</td><td class="lf-sign"> </td><td>fn add_hub_detail(carrier: &amp;mut HubCarrier, detail: String) {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="384" data-line="384"><td class="lf-ln lf-ln-old">384</td><td class="lf-ln lf-ln-new">384</td><td class="lf-sign"> </td><td>    match &amp;mut carrier.error {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="385" data-line="385"><td class="lf-ln lf-ln-old">385</td><td class="lf-ln lf-ln-new">385</td><td class="lf-sign"> </td><td>        Some(error) =&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="386"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">386</td><td class="lf-sign">+</td><td>            // Transport errors end without a full stop; keep two sentences apart.</td></tr>
-<tr class="lf-add lf-code-row" data-line="387"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">387</td><td class="lf-sign">+</td><td>            if !error.ends_with([&#39;.&#39;, &#39;!&#39;, &#39;?&#39;]) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="388"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">388</td><td class="lf-sign">+</td><td>                error.push(&#39;.&#39;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="389"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">389</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="386" data-line="390"><td class="lf-ln lf-ln-old">386</td><td class="lf-ln lf-ln-new">390</td><td class="lf-sign"> </td><td>            error.push(&#39; &#39;);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="387" data-line="391"><td class="lf-ln lf-ln-old">387</td><td class="lf-ln lf-ln-new">391</td><td class="lf-sign"> </td><td>            error.push_str(&amp;detail);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="388" data-line="392"><td class="lf-ln lf-ln-old">388</td><td class="lf-ln lf-ln-new">392</td><td class="lf-sign"> </td><td>        }</td></tr>
-</tbody></table></div></div>
-<p>Both re-checked on the rebuilt binary against the live pair.</p>
+<h3>6. Protocol skew</h3>
+<pre>laptop$ lf task sync
+Error: hub speaks plan protocol v1, client speaks v2; upgrade the hub</pre>
+<p>Removing the skew and the held child: <code>nothing unsent</code>, <code>Hub mini.</code></p>
 
-<h3>5. Clearing back to the local hub</h3>
-<p><code>lf machine hub --clear</code> prints <code>Hub this Machine.</code>; the next Task queues locally (<code>039f2c create · queued</code>).</p>
+<h3>7. Returning user: a home written by the installed lf</h3>
+<p>The installed <code>lf</code> made a Wave, a Task and a note (and pushed <code>refs/loopflow/plan/home_5f82…</code> to the origin). The branch opened the home with no error: <code>Hub this Machine.</code>, the Task's <code>create</code> queued, the note listed with a tagged <code>{"kind":"wave","id":…}</code> owner, and a title edit queued beside it.</p>
+<p>Then <code>lf machine add mini; lf machine hub mini</code> on that home:</p>
+<pre>Hub mini, failing since Dec 3 15:38, 4 unsent. Waiting for the hub's tracker queue.
+  wave old-wave
+  project old-wave
+  memory mem_8a5109a491cb48e889510c8c1dd2a6aa
+  17e010
+  /private/tmp/lfq89/mini/src/origin already has repository repo_02204aebf3e24a13b2c9438d85d9c873; to share its plan, run `lf config repo --bind repo_02204aebf3e24a13b2c9438d85d9c873` on the Machine naming this hub</pre>
+<p>Ran the named bind. Everything drained: mini and the laptop list <code>17e010 · Old task, edited on branch</code>, and a later laptop rename came back to ret. But ret's own list lost it:</p>
+<pre>ret$ lf task list
+4bba10 · — · Ship carrier boundary (laptop)
+e31738 · — · Offline task
+39c9d9 · — · Fresh task v2
+614c02 · — · Made while self-hub
+ret$ lf task list --wave old-wave
+                                           (nothing)
+ret$ lf wave status old-wave
+  17e010  unstarted   —             Old task, renamed on laptop  ready</pre>
+<p><code>tasks.repository_id</code> for <code>17e010</code> on ret is still <code>repo_0c6e…</code>, the retained locator; <code>open_tasks_matching</code> and the dashboard query filter by the selected id only. Not fixed here: question 57 asks whether bind moves the Work or reads follow locators.</p>
 
 <h2>Where things stand</h2>
-<p><b>Works:</b> automatic clone-and-bind on a hub without the repository, exchange both ways under one id per Task, hub-ordered convergence in both orders, disjoint fields, offline local writes with no CLI dial, drain on return, the hub's saved tracker queue read offline, exact Task sync on the hub, clearing the hub.</p>
-<p><b>Not reached:</b> a live Linear or Asana (no login here, no stand-in for a release <code>lf</code>), so delivery from mini, Linear-to-laptop edits and lost-line answers are unchecked. Protocol mismatch, the returning home from the installed <code>lf</code>, rentals and the stopped-store rekey cutover were not rerun; the compress did not touch those paths beyond acknowledgment keying, which the outage and drain exercised. Desktop.</p>
+<p><b>Works:</b> clone-and-bind on a fresh hub, exchange both ways, hub-ordered convergence in both orders, offline local writes with no dial, drain on return, protocol skew naming the side, the hub's tracker queue read during an outage, all five ship-review output fixes, the clear-hub notice, a returning 0.16.0 home opening under the branch, and the identity-conflict hint.</p>
+<p><b>Not reached:</b> live Linear and Asana (no login, no stand-in for a release <code>lf</code>), so sends from mini, tracker readback, conflict retirement and the one-day notice stay with the stand-in fixtures. Rentals and the Daytona alias, the mobile carrier refusal and Desktop were not driven; the compress did not touch those paths. The stopped-store rekey cutover is post-merge.</p>
 <p><b>Still wrong or rough, worst first:</b></p>
 <ol>
-<li>After <code>lf machine hub --clear</code>, the seven Tasks queued on mini are not queued on the laptop: its tracker reads <code>Nothing open</code>. They reach Linear only if mini signs in. Consistent with "the hub owns delivery", but nothing on the laptop says they are left behind on mini.</li>
-<li>For about 15 s after <code>lf task create</code> on a spoke, the new Task is in no list: not unsent (mini took it), not in the reading (not refreshed yet), while the create itself printed "pending Linear sync".</li>
-<li><code>lf config set --shared repo.tracker.linear.team QAZZ</code> prints <code>… saved; DomainAction</code>: a debug name leaking into output. Outside this change's files.</li>
-<li><code>lf memory list</code> with notes only on Waves still prints nothing at all.</li>
-<li><code>lf memory show … | head</code> panics with "failed printing to stdout: Broken pipe".</li>
+<li>After <code>lf config repo --bind</code>, the Machine's own earlier Tasks vanish from <code>lf task list</code> and the Desktop dashboard (question 57). The hub line sends people here, and the live cutover hits it if mini's checkout already has its own id: binding the laptop would hide its 533 Tasks. Behavior from main's bind.</li>
+<li>Re-naming a hub after <code>--clear</code> drops edits made on the self-hub to shared records, silently. By design (choice 5); a line saying so would help.</li>
+<li>On a self-hub, <code>lf task update</code> prints the Task's whole queue (<code>create · queued · No Linear credential found…</code>, <code>title · queued · …</code>) with no Task ID and the sign-in sentence twice.</li>
 </ol>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1187"},"directory":"/Users/jack/src/loopflow.loo-1187-one-work-identity","base":"05a8c14983","head":"f7fd70675c","path":"scratch/qa.html","build_id":"d1163737c0003106","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1187"},"directory":"/Users/jack/src/loopflow.loo-1187-one-work-identity","base":"3744a842ab15c75c7d0587e29b9a1cb0d0cd26cc","head":"e98de2d6f5","path":"scratch/qa.html","build_id":"768cfb10cf5b3d0c","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

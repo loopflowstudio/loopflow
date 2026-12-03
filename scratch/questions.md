@@ -148,3 +148,16 @@ pending records across two repositories.
 56. **Tracker queue fixtures.** Only tests read the old pending-field
     projection. They now inspect the queued and sent actions directly, so a
     duplicate send would show up in their assertions.
+
+57. **A bound checkout hides its own earlier Tasks** (QA after compress,
+    `/tmp/lfq89`). A third Machine with its own repository id names mini; the
+    hub line says to run `lf config repo --bind <mini's id>`. After that, its
+    earlier Task reaches mini and the laptop under the shared id, but locally
+    keeps the old id: `lf task list` and `lf task list --wave <wave>` omit it,
+    and so does the Desktop dashboard query (`selections.rs:163`); `lf wave
+    status` and `lf plan board` still show it. Behavior from main's bind
+    (#1952 keeps prior ids as locators); this branch now points people at it.
+    a: bind moves the old id's Work to the selected id (one id per checkout).
+    b: repository-scoped reads take every id locating the checkout. Recommend
+    a. Matters for the live cutover if mini's checkout already holds its own
+    id: binding the laptop would hide its 533 Tasks from `lf task list`.

@@ -77,6 +77,15 @@ A spoke without tracker configuration can create and edit Tasks in the
 shared plan. The hub's checkout chooses the tracker and the hub sends the
 changes.
 
+A third, returning Machine: write its home with the installed `lf` in its
+own clone of the same origin (Linear team set, a Wave, a Task, a note; it
+pushes `refs/loopflow/plan/*` to the origin), start the branch server with
+the stand-in `ssh` on its `PATH`, then `lf machine add mini` and
+`lf machine hub mini`. Its own repository id conflicts with mini's: the hub
+line names `lf config repo --bind <mini's id>`. After binding, compare
+`lf task list` with `lf wave status <wave>`: Tasks made before the bind keep
+the old id locally (`tasks.repository_id`) and only Wave-scoped reads list them.
+
 `lf repo tracker --subscribe --json` watches the local store. Stop a
 background subscription by its PID.
 

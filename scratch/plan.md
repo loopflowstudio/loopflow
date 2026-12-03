@@ -290,6 +290,9 @@ the full suites remain for CI and ship review.
 - **Hand cutover on the real pair**: 533 laptop Tasks still carry an id that
   differs from the issue's; both Machines run 0.16.0, neither has a hub set,
   mini last written 25 November.
+- **Before binding either live checkout**, read question 57: binding the
+  laptop to mini's repository id hides the laptop's own Tasks from `lf task
+  list` and the Desktop dashboard. Compare the two ids first.
 
 ### Pass 11a complete (`d38a4a2ef`). Machine-wide hub status, clear-hub queue, tracker age, memory and config output, and immediate tracker visibility for uploaded Tasks (f2–f5, f7).
 

@@ -49,16 +49,17 @@ copy, and expands every lifecycle reachable by placed open Work. An unresolved
 flow or skill rejects the candidate before the installed binaries move.
 
 When `LF_HOME` names a directory other than the account's `~/.lf`, or `HOME`
-differs from the OS account's home, `install.sh`, `lf install` and `lf install
-promote` stay inside that private Home: they verify the CLI archive, place `lf`
-at the target CLI path, record `stream:` in `${LF_HOME:-$HOME/.lf}/config.yaml`,
-print `Run it with LF_HOME=<private-home>`, and stop. No DMG is downloaded, no
-candidate runs `recover-switch`, `promote` or `schedule`, and
-`/Applications/Loopflow.app`, `~/.local/bin/lf`, `~/.lf`, `~/.lf-machine/install`,
-launchd/cron and the running server stay untouched. With no `LF_INSTALL_DIR`,
-the shell installer defaults to `$HOME/.local/bin` for an alternate `HOME`
-and `$LF_HOME/bin` for a private `LF_HOME` under the account's usual `HOME`.
-Setting `LF_INSTALL_DIR` alone moves the entry on the main Machine.
+differs from the OS account's home, `install.sh` and `lf install` place a
+standalone CLI, record `stream:` in the selected home's `config.yaml`, and
+print `Run it with LF_HOME=<private-home>`. Direct `lf install promote` copies
+the running executable to `--cli-target`. These installs skip Desktop,
+installation receipts, account-wide scheduling and server refresh.
+
+With no `LF_INSTALL_DIR`, the installers use `$HOME/.local/bin` for an
+alternate `HOME` and `$LF_HOME/bin` for a private `LF_HOME` under the account's
+usual `HOME`. An alternate `HOME` uses `$HOME/.lf` when `LF_HOME` is unset or
+still points to the main Machine. Setting `LF_INSTALL_DIR` alone moves the
+entry on the main Machine.
 
 On a Mac with Loopflow.app, `~/.local/bin/lf` links to the app's bundled
 `Contents/MacOS/lf`, so the terminal and Desktop always run one build; elsewhere
@@ -77,20 +78,21 @@ as well as the app's release version. A matching version string alone is insuffi
 
 ```console
 $ lf install --stable
-stable v0.16.0 is older than the installed 0.17.0; keeping it
+stable v0.16.0 is not newer than the installed 0.17.0; keeping it
 stream: stable (recorded in ~/.lf/config.yaml)
 
 $ sh release/install.sh --version 0.16.0
 Installing lf (aarch64-apple-darwin)...
-replacing 0.16.1 with older 0.16.0
+replacing 0.16.1 with 0.16.0
 Installed to ~/.local/bin/lf
 ```
 
 `lf install` on `stable` or `preview` compares the stream's tag against the
-installed version before downloading; when the stream is older, it keeps the
-installed build, records the stream, and prints both versions. Installing an
-explicit older version on the main Machine (`install.sh --version <X>`) succeeds
-only while it is still at the store's migration frontier and prints both builds.
+installed version before downloading. It keeps newer builds, including a dev
+build with the same package version as the release. It records the stream and
+prints both versions. Installing an explicit older version on the main Machine
+(`install.sh --version <X>`) succeeds only while it is still at the store's
+migration frontier and prints both builds.
 
 Running holders and Graphs keep their process images. Promotion never kills
 bundled `lf` processes; renamed bundles remain while they are in use. An earlier

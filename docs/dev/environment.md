@@ -20,9 +20,9 @@ tmux show-environment -g | grep -E '^(LF|LOOPFLOW)_'       # what new tmux sessi
 Without a private `LF_HOME`, source commands forward to the installed CLI,
 even with an inherited `LF_BIN`. `HOME` is not a Machine selector for `lf`
 commands; only the installer front door (`release/install.sh`, `lf install`,
-`lf install promote`) translates a `HOME` that differs from the OS account's
-home into `LF_HOME=$HOME/.lf` so sandboxed installs stay private. Running the
-placed binary afterwards still requires `LF_HOME`. The lf inside a Desktop app bundle
+`lf install promote`) uses `LF_HOME=$HOME/.lf` when `HOME` differs from the OS
+account's home and `LF_HOME` is unset or still points to the main Machine.
+Running the placed binary afterwards still requires `LF_HOME`. The lf inside a Desktop app bundle
 (`<App>.app/Contents/MacOS/lf`) is that app's own build: it runs itself and
 its children on `~/.lf`, so a Dev app never pairs with an older installed lf. Store schema compatibility and migration
 authority apply to every build; see [Machine selection](machines.md#one-main-machine).

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import pty
+import pwd
 import subprocess
 from pathlib import Path
 
@@ -481,13 +482,14 @@ def test_bootstrap_can_still_install_an_older_published_candidate(
 
 
 @pytest.mark.parametrize(
-    ("explicit_home", "cli_only"), [(False, True), (True, True), (False, False)]
+    ("home_selection", "cli_only"),
+    [("alternate", True), ("explicit", True), ("alternate", False), ("inherited", True)],
 )
 def test_private_home_installs_without_running_the_candidate(
     installer: Path,
     private_env: dict[str, str],
     tmp_path: Path,
-    explicit_home: bool,
+    home_selection: str,
     cli_only: bool,
 ) -> None:
     app_helper = Path(private_env["LF_APPLICATIONS_DIR"]) / "Loopflow.app/Contents/MacOS/lf"
@@ -497,7 +499,7 @@ def test_private_home_installs_without_running_the_candidate(
     entry.parent.mkdir()
     entry.symlink_to(app_helper)
 
-    lf_home = tmp_path / ("lf-home" if explicit_home else "home/.lf")
+    lf_home = tmp_path / ("lf-home" if home_selection == "explicit" else "home/.lf")
     args = ["--channel", "preview"]
     if cli_only:
         args.append("--cli-only")
@@ -508,8 +510,19 @@ def test_private_home_installs_without_running_the_candidate(
             "LFTEST_UNAME_ARCH": "arm64",
         }
     )
-    if explicit_home:
+    if home_selection == "explicit":
         private_env["LF_HOME"] = str(lf_home)
+    if home_selection == "inherited":
+        account_home = Path(pwd.getpwuid(os.geteuid()).pw_dir)
+        private_env["LF_HOME"] = private_env["LFTEST_MAIN_HOME"] = str(account_home / ".lf")
+        # A regression must fail this run before it can write live configuration.
+        mkdir = tmp_path / "stub/mkdir"
+        mkdir.write_text(
+            '#!/bin/sh\nfor arg in "$@"; do\n'
+            '  [ "$arg" != "$LFTEST_MAIN_HOME" ] || exit 91\n'
+            'done\nexec /bin/mkdir "$@"\n'
+        )
+        mkdir.chmod(0o755)
 
     result = _run(installer, args, private_env)
 
@@ -521,7 +534,7 @@ def test_private_home_installs_without_running_the_candidate(
     assert f"Run it with LF_HOME={lf_home}" in result.stdout
     assert "Loopflow.dmg" not in Path(private_env["LFTEST_LOG"]).read_text()
     assert not Path(private_env["LFTEST_CANDIDATE_LOG"]).exists()
-    if explicit_home:
+    if home_selection == "explicit":
         assert not (tmp_path / "home").exists()
 
 
@@ -572,12 +585,9 @@ def test_candidate_behind_the_main_store_is_refused_before_recovery(
     assert not (Path(env["LF_INSTALL_DIR"]) / "lf").exists()
 
 
-@pytest.mark.parametrize(
-    ("candidate", "notice"),
-    [("0.16.9", "with older 0.16.9"), ("0.16.10", "with 0.16.10")],
-)
+@pytest.mark.parametrize("candidate", ["0.16.9", "0.16.10", "0.16.11"])
 def test_replacement_at_the_same_frontier_names_both_builds(
-    installer: Path, env: dict[str, str], candidate: str, notice: str
+    installer: Path, env: dict[str, str], candidate: str
 ) -> None:
     entry = Path(env["LF_INSTALL_DIR"]) / "lf"
     entry.parent.mkdir()
@@ -601,5 +611,5 @@ def test_replacement_at_the_same_frontier_names_both_builds(
     )
 
     assert result.returncode == 0, result.stderr
-    assert f"replacing 0.16.10+abc (build abc on v0.16.0) {notice}" in result.stdout
+    assert f"replacing 0.16.10+abc (build abc on v0.16.0) with {candidate}" in result.stdout
     assert entry.read_text().startswith("#!/bin/sh\nprintf '%s\\n' \"$*\"")

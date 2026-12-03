@@ -6,9 +6,9 @@ use std::path::Path;
 use super::{ProcessIdentityEvidence, StoreError, StoreResult};
 pub use loopflow_storage::migration_runner::{
     apply_sqlite_with_backup, latest_applied_version_sqlite, latest_known_version,
-    migration_backups, migration_sql_for_test, prune_migration_backups, unmerged_migrations,
-    validate_set, validate_sqlite_schema, Migration, MigrationBuild, MigrationId,
-    MigrationObservers, MigrationProcess,
+    migration_backups, migration_sql_for_test, prune_migration_backups, unknown_applied_tail,
+    unmerged_migrations, validate_set, validate_sqlite_schema, Migration, MigrationBuild,
+    MigrationId, MigrationObservers, MigrationProcess,
 };
 
 pub fn observers() -> MigrationObservers<'static> {

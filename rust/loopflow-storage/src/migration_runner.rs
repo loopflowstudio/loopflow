@@ -1475,6 +1475,24 @@ pub fn latest_applied_version_sqlite(conn: &rusqlite::Connection) -> StoreResult
     Ok(applied_versions(conn)?.last().cloned())
 }
 
+/// The migrations a newer build applied after this build's full catalogue.
+/// Promotion rejects this tail while ordinary readers can keep using the store.
+pub fn unknown_applied_tail(conn: &rusqlite::Connection) -> StoreResult<Vec<String>> {
+    if !has_ledger(conn)? {
+        return Ok(Vec::new());
+    }
+    let mut applied = applied_versions(conn)?;
+    if applied.len() > MIGRATIONS.len()
+        && applied
+            .iter()
+            .zip(MIGRATIONS)
+            .all(|(version, migration)| *version == migration.version())
+    {
+        return Ok(applied.split_off(MIGRATIONS.len()));
+    }
+    Ok(Vec::new())
+}
+
 /// Whether this database still owes migration work.
 ///
 /// An uninitialized database owes all of it — no user tables, or an empty

@@ -135,7 +135,7 @@ check_candidate() {
   ' >&2
 }
 
-report_downgrade() {
+report_replacement() {
   installed_entry="$home/.local/bin/lf"
   if [ ! -x "$installed_entry" ]; then
     installed_entry="$dst"
@@ -143,22 +143,12 @@ report_downgrade() {
   [ -x "$installed_entry" ] || return 0
   installed=$("$installed_entry" --version) || return 0
   candidate=$("$src" --version) || return 0
-  printf '%s\n' "$installed" "$candidate" | awk '
-    /^lf [0-9]+\.[0-9]+\.[0-9]+([+ ]|$)/ {
-      split($2, version, ".")
-      if (NR == 1) {
-        for (i = 1; i <= 3; i++) installed[i] = version[i] + 0
-        label = substr($0, 4)
-      } else if (label != "") {
-        for (i = 1; i <= 3; i++) {
-          if (version[i] + 0 == installed[i]) continue
-          if (version[i] + 0 < installed[i]) printf "replacing %s with older %s\n", label, substr($0, 4)
-          next
-        }
-        if (label != substr($0, 4)) printf "replacing %s with %s\n", label, substr($0, 4)
-      }
-    }
-  '
+  case "$installed:$candidate" in
+    "lf "*:"lf "*)
+      if [ "$installed" != "$candidate" ]; then
+        printf 'replacing %s with %s\n' "${installed#lf }" "${candidate#lf }"
+      fi ;;
+  esac
 }
 
 main() {
@@ -407,7 +397,7 @@ promote_candidate() {
   if ! "$src" install recover-switch --help | grep -q '^Usage:.*--switch'; then
     "$src" install recover-switch
   fi
-  report_downgrade
+  report_replacement
   app_source=""
   existing_app=$(linked_app)
   applications_dir="${LF_APPLICATIONS_DIR:-${existing_app%/Loopflow.app}}"

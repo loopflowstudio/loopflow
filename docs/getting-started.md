@@ -158,7 +158,7 @@ lf doctor                        # check installation, store, and process health
 
 ```console
 $ lf install --stable
-stable v0.16.0 is older than the installed 0.17.0; keeping it
+stable v0.16.0 is not newer than the installed 0.17.0; keeping it
 stream: stable (recorded in ~/.lf/config.yaml)
 ```
 
@@ -178,8 +178,8 @@ with `lf server status`, or see [Connect clients](server.md).
 - **Try a release in isolation.** Set `LF_HOME` (or an alternate `HOME`) with
   `LF_INSTALL_DIR` to place a standalone `lf` without touching
   `/Applications/Loopflow.app`, `~/.local/bin/lf`, `~/.lf`, schedules, or the
-  running server. With only a private `LF_HOME`, the shell installer places
-  `lf` under `$LF_HOME/bin`:
+  running server. With only a private `LF_HOME`, `install.sh` and `lf install`
+  place `lf` under `$LF_HOME/bin`.
 
 ```console
 $ curl -fsSL https://loopflow.studio/install.sh | \

@@ -51,32 +51,100 @@ impl Stream {
 
 /// Install the newest build on `switch`, recording it as this Machine's
 /// stream, or on the recorded stream (`stable` when none is recorded).
-pub fn install(switch: Option<Stream>) -> Result<()> {
-    let home = loopflow_execution::installation::account_home()?.join(".lf");
+pub(super) fn install(switch: Option<Stream>, private_bin: Option<&Path>) -> Result<()> {
+    let home = loopflow_execution::store::lf_home_dir();
     let stream = match switch {
-        Some(stream) => {
-            record_stream(&home, stream)?;
-            println!(
-                "stream: {} (recorded in {})",
-                stream.as_str(),
-                home.join("config.yaml").display()
-            );
-            stream
-        }
+        Some(stream) => stream,
         None => recorded_stream(&home)?.unwrap_or(Stream::Stable),
     };
-    super::recover_switch(None)?;
-    let directory = install_dir()?;
-    let app = app_destination(&directory.join("lf"));
+    let private = private_bin.is_some();
+    if !private {
+        super::recover_switch(None)?;
+    }
+    let directory = install_dir(private_bin)?;
+    let cli = directory.join("lf");
     eprintln!("Checking the {} stream…", stream.as_str());
-    if stream == Stream::Dev {
-        main_build(&directory, app.as_deref())?;
+    let kept = if stream == Stream::Dev {
+        let app = if private { None } else { app_destination(&cli) };
+        main_build(&directory, app.as_deref(), private)?;
+        false
     } else {
         let client = http_client()?;
         let tag = stream_release(&client, stream)?;
-        install_release(&client, stream, &tag, &directory, app.as_deref())?;
+        let installed = if private {
+            cli.clone()
+        } else {
+            loopflow_execution::installation::installed_cli().unwrap_or_else(|_| cli.clone())
+        };
+        let keep = kept_release_version(&installed, &tag, private)?;
+        if let Some(version) = &keep {
+            println!(
+                "{} {tag} is not newer than the installed {version}; keeping it",
+                stream.as_str()
+            );
+        } else if private {
+            let temporary = tempfile::tempdir()?;
+            let target = package_target(std::env::consts::OS, std::env::consts::ARCH)
+                .context("no release package is built for this platform")?;
+            let candidate = download_release_cli(&client, &tag, target, temporary.path())?;
+            super::install_private_cli(&candidate, &cli)?;
+        } else {
+            let app = app_destination(&cli);
+            install_release(&client, stream, &tag, &directory, app.as_deref())?;
+        }
+        keep.is_some()
+    };
+    if switch.is_some() || private {
+        record_stream(&home, stream)?;
+        println!(
+            "stream: {} (recorded in {})",
+            stream.as_str(),
+            home.join("config.yaml").display()
+        );
+    }
+    if private {
+        println!("Run it with LF_HOME={}", home.display());
+        return Ok(());
+    }
+    if kept {
+        return Ok(());
     }
     schedule_after_install(schedule(None))
+}
+
+fn kept_release_version(cli: &Path, tag: &str, private: bool) -> Result<Option<String>> {
+    let release = version_key(tag.strip_prefix('v').unwrap_or(tag))
+        .with_context(|| format!("unrecognized Loopflow release tag: {tag}"))?;
+    let Ok(entry) = fs::symlink_metadata(cli) else {
+        return Ok(None);
+    };
+    if private && !entry.is_file() {
+        return Ok(None);
+    }
+    let Some(output) = inspect(cli, &["--version"]).filter(|output| output.status.success()) else {
+        return Ok(None);
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let version = stdout
+        .strip_prefix("lf ")
+        .and_then(|line| line.split_whitespace().next());
+    Ok(version
+        .filter(|version| version_key(version).is_some_and(|installed| installed > release))
+        .map(str::to_owned))
+}
+
+/// Development builds include a revision and come after their package release.
+fn version_key(version: &str) -> Option<([u64; 3], bool)> {
+    let (package, development) = version
+        .split_once('+')
+        .map_or((version, false), |(package, _)| (package, true));
+    let mut parts = package.split('.');
+    let numbers = [
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    ];
+    parts.next().is_none().then_some((numbers, development))
 }
 
 fn schedule_after_install(result: Result<()>) -> Result<()> {
@@ -139,7 +207,7 @@ fn install_release(
 /// Record the installed Loopflow.app, which updated itself in place (Sparkle), as
 /// this Machine's install: migrate the store and link `lf` into it, moving no
 /// files. The app's first launch runs this through its own bundled `lf`.
-pub fn adopt() -> Result<()> {
+pub(super) fn adopt() -> Result<()> {
     let current = fs::canonicalize(std::env::current_exe()?)?;
     let app = super::installed_app(&current);
     if fs::canonicalize(app.join("Contents/MacOS/lf")).ok() != Some(current.clone()) {
@@ -152,7 +220,7 @@ pub fn adopt() -> Result<()> {
     }
     super::promote(
         super::PromotionArtifacts {
-            cli_target: &install_dir()?.join("lf"),
+            cli_target: &install_dir(None)?.join("lf"),
             app_source: Some(&app),
             app_target: Some(&app),
             legacy_app_target: None,
@@ -245,12 +313,16 @@ fn record_stream(home: &Path, stream: Stream) -> Result<()> {
 /// Install the package CI built for the newest green main commit, with its
 /// Loopflow.app on a Mac. GitHub keeps those artifacts behind authentication,
 /// so this uses the `gh` login.
-fn main_build(directory: &Path, app: Option<&Path>) -> Result<()> {
+fn main_build(directory: &Path, app: Option<&Path>, private: bool) -> Result<()> {
     let target = package_target(std::env::consts::OS, std::env::consts::ARCH)
         .ok_or_else(|| anyhow!("no main package is built for this platform"))?;
     let (run, revision) = main_run(None)?;
     let temporary = tempfile::tempdir()?;
     let candidate = download_main_cli(run, target, temporary.path())?;
+    if private {
+        println!("main: {revision}");
+        return super::install_private_cli(&candidate, &directory.join("lf"));
+    }
     // Mounted until promotion has copied the app out of it.
     let image = app
         .map(|_| DiskImage::download(run, temporary.path()))
@@ -305,9 +377,18 @@ pub(crate) fn rental_cli(arch: &str, directory: &Path) -> Result<PathBuf> {
     }
     let tag = format!("v{}", env!("CARGO_PKG_VERSION"));
     let client = http_client()?;
+    download_release_cli(&client, &tag, target, directory)
+}
+
+fn download_release_cli(
+    client: &Client,
+    tag: &str,
+    target: &str,
+    directory: &Path,
+) -> Result<PathBuf> {
     let name = format!("lf-{target}.tar.gz");
-    let manifest = release_manifest(&client, &tag)?;
-    let bytes = release_asset(&client, &tag, &name)?;
+    let manifest = release_manifest(client, tag)?;
+    let bytes = release_asset(client, tag, &name)?;
     verify_asset(&manifest, &name, &bytes)?;
     fs::write(directory.join(&name), bytes)?;
     unpack_cli(directory, &name)
@@ -494,7 +575,7 @@ fn release_tag(path: &str) -> Result<String> {
     Ok(tag.to_string())
 }
 
-fn install_dir() -> Result<PathBuf> {
+fn install_dir(private_bin: Option<&Path>) -> Result<PathBuf> {
     if let Some(directory) = std::env::var_os("LF_INSTALL_DIR").filter(|value| !value.is_empty()) {
         let directory = PathBuf::from(directory);
         let directory = match directory.strip_prefix("~") {
@@ -503,6 +584,9 @@ fn install_dir() -> Result<PathBuf> {
                 .join(relative),
             Err(_) => directory,
         };
+        return Ok(std::env::current_dir()?.join(directory));
+    }
+    if let Some(directory) = private_bin {
         return Ok(std::env::current_dir()?.join(directory));
     }
     let home = dirs::home_dir().context("cannot determine the installation home")?;
@@ -631,20 +715,9 @@ fn run_verified_installer(
 /// Run `lf install` on the recorded stream on a schedule: `frequency`, else the
 /// installed schedule's own, else daily. Every install sets it, so a Machine
 /// updates itself without being asked.
-pub fn schedule(frequency: Option<InstallFrequency>) -> Result<()> {
+pub(super) fn schedule(frequency: Option<InstallFrequency>) -> Result<()> {
     let home = dirs::home_dir().context("cannot determine the installation home")?;
-    // launchd and cron schedule for the whole account; a disposable HOME
-    // (release smoke tests) must not replace the account's job.
-    if home != loopflow_execution::installation::account_home()?
-        || loopflow_execution::store::lf_home_dir() != home.join(".lf")
-    {
-        println!(
-            "Not scheduling installation or cleanup for disposable home {}",
-            home.display()
-        );
-        return Ok(());
-    }
-    let binary = install_dir()?.join("lf");
+    let binary = install_dir(None)?.join("lf");
     let logs = loopflow_execution::store::lf_home_dir().join("logs");
     fs::create_dir_all(&logs)?;
     if cfg!(target_os = "macos") {
@@ -1064,6 +1137,30 @@ mod tests {
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    #[test]
+    fn a_release_stream_keeps_a_newer_installed_build() {
+        let temp = tempfile::tempdir().unwrap();
+        let cli = temp.path().join("lf");
+        let tag = "v0.16.10";
+        assert_eq!(super::kept_release_version(&cli, tag, true).unwrap(), None);
+        for (version, keep) in [
+            ("0.16.9+abc", false),
+            ("0.16.10", false),
+            ("0.16.10+abc (build abc on v0.16.10)", true),
+            ("0.16.11", true),
+        ] {
+            fs::write(&cli, format!("#!/bin/sh\nprintf '%s\\n' 'lf {version}'\n")).unwrap();
+            fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(
+                super::kept_release_version(&cli, tag, true)
+                    .unwrap()
+                    .as_deref(),
+                keep.then(|| version.split_whitespace().next().unwrap()),
+                "{version} against {tag}"
+            );
+        }
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn scheduling_preserves_existing_cadence_when_install_location_changes() {
@@ -1248,7 +1345,7 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
                     },
                 );
                 std::env::set_var("LF_INSTALL_CLI_ONLY", cli_only);
-                let directory = super::install_dir().unwrap();
+                let directory = super::install_dir(None).unwrap();
                 let destination = super::app_destination(&directory.join("lf"));
                 assert_eq!(destination.as_deref(), Some(app.as_path()));
                 fs::write(&helper, "old helper").unwrap();
@@ -1391,18 +1488,6 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
             assert!(home.path().join("loaded").exists());
             assert_eq!(read_plist()["StartCalendarInterval"], expected);
         }
-    }
-
-    #[test]
-    fn cleanup_schedule_never_provisions_a_disposable_home() {
-        use loopflow_execution::config::environment::EnvVarGuard;
-        let _env = loopflow_test_support::env_lock().lock().unwrap();
-        let home = tempfile::tempdir().unwrap();
-        let _home = EnvVarGuard::set("HOME", home.path().to_str().unwrap());
-        let _machine = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
-        let _path = EnvVarGuard::set("PATH", home.path().to_str().unwrap());
-        super::schedule(None).unwrap();
-        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
     }
 
     #[test]

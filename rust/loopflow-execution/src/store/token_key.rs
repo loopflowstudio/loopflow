@@ -79,7 +79,7 @@ fn load_or_create_macos_key(
 #[cfg(not(target_os = "macos"))]
 fn load_or_create_non_macos_key(
     path: &Path,
-    check_encrypted_tokens: impl FnOnce() -> Result<bool, TokenCryptoError>,
+    check_encrypted_tokens: impl Fn() -> Result<bool, TokenCryptoError>,
 ) -> Result<[u8; KEY_BYTES], TokenCryptoError> {
     if let Some(value) = load_key_from_path(path)? {
         return parse_key(&value);

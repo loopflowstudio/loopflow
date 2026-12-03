@@ -132,6 +132,7 @@ fn holder_after(entry: &TaskOwnershipEntry) -> Option<TaskOwner> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Reading {
     owner: Option<TaskOwner>,
+    writer: Option<MachineId>,
     superseded_by: Option<TaskOwner>,
     /// This Machine holds an open claim that the tracker order no longer shows,
     /// for a reason other than a later claim.
@@ -176,6 +177,7 @@ fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
     let Some(index) = local_claim else {
         return Reading {
             owner: global,
+            writer: rows.last().and_then(|row| row.writer_machine_id.clone()),
             superseded_by: None,
             reassert: false,
         };
@@ -196,6 +198,7 @@ fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
     Reading {
         reassert: !global_is_local && superseded_by.is_none(),
         owner,
+        writer: rows[index].writer_machine_id.clone(),
         superseded_by,
     }
 }
@@ -426,10 +429,23 @@ pub(super) fn writer_in(
     task: &TaskId,
     me: &OwnershipFacts,
 ) -> StoreResult<(MachineId, bool)> {
+    route_in(conn, task, me, None)
+}
+
+/// The selected hub can name an execution destination it has added. Only
+/// execution routing accepts the delegation. Ownership writes use writer_in.
+pub(super) fn route_in(
+    conn: &Connection,
+    task: &TaskId,
+    me: &OwnershipFacts,
+    hub: Option<&MachineId>,
+) -> StoreResult<(MachineId, bool)> {
     let reading = reading_in(conn, task)?;
+    let delegated = hub.is_some() && reading.writer.as_ref() == hub;
     if let Some(holder) = &reading.owner {
         if let Some(machine) = &holder.machine.id {
-            if is_mine_in(conn, me, holder)? && is_my_machine_in(conn, me, machine)? {
+            if is_mine_in(conn, me, holder)? && (delegated || is_my_machine_in(conn, me, machine)?)
+            {
                 return Ok((machine.clone(), true));
             }
         }
@@ -1215,6 +1231,7 @@ mod tests {
             read_log(&rows, &laptop),
             Reading {
                 owner: holder("Jack", &laptop),
+                writer: Some(laptop.clone()),
                 superseded_by: holder("Kim", &mini),
                 reassert: false,
             }

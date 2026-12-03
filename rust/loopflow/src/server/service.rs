@@ -857,6 +857,7 @@ impl Start {
                         | ServerOperation::RepoCheckout { .. }
                         | ServerOperation::RentalRent { .. }
                         | ServerOperation::RentalPlace { .. }
+                        | ServerOperation::RentalRoute { .. }
                         | ServerOperation::RentalEnd { .. }
                 ),
                 ..,
@@ -2240,6 +2241,7 @@ async fn operate(
             Operation::Server(
                 ServerOperation::RentalRent { .. }
                     | ServerOperation::RentalPlace { .. }
+                    | ServerOperation::RentalRoute { .. }
                     | ServerOperation::RentalEnd { .. }
             )
         )
@@ -2500,6 +2502,7 @@ async fn served(
         Operation::Server(
             operation @ (ServerOperation::RentalRent { .. }
             | ServerOperation::RentalPlace { .. }
+            | ServerOperation::RentalRoute { .. }
             | ServerOperation::RentalEnd { .. }),
         ) => {
             if local_authority.is_none() || matches!(origin, Origin::Machine(_)) {
@@ -2600,6 +2603,7 @@ fn rental_on_hub(
 
     let (ServerOperation::RentalRent { hub, .. }
     | ServerOperation::RentalPlace { hub, .. }
+    | ServerOperation::RentalRoute { hub, .. }
     | ServerOperation::RentalEnd { hub, .. }) = &operation
     else {
         unreachable!("only rental operations reach the hub")
@@ -2608,8 +2612,13 @@ fn rental_on_hub(
         anyhow::ensure!(relay, "rental request reached the wrong Machine");
         let target = loopflow_execution::store::machines::machine_by_id(store, hub)?
             .with_context(|| format!("rental hub {hub} is no longer registered"))?;
-        return loopflow_execution::machine::client::Connection::open_peer(&target, None)?
-            .rental(operation);
+        let mut connection =
+            loopflow_execution::machine::client::Connection::open_peer(&target, None)?;
+        return if matches!(operation, ServerOperation::RentalRoute { .. }) {
+            Ok(connection.query(operation)?.result)
+        } else {
+            connection.rental(operation)
+        };
     }
     Ok(match operation {
         ServerOperation::RentalRent {
@@ -2622,8 +2631,20 @@ fn rental_on_hub(
             repository,
             task,
             name,
+            launch,
             ..
-        } => serde_json::to_value(rental::place_here(store, &repository, &task, &name)?)?,
+        } => serde_json::to_value(rental::place_here(
+            store,
+            &repository,
+            &task,
+            &name,
+            launch,
+        )?)?,
+        ServerOperation::RentalRoute {
+            machine,
+            public_key,
+            ..
+        } => serde_json::to_value(rental::route_here(store, &machine, public_key.as_deref())?)?,
         ServerOperation::RentalEnd { label, force, .. } => {
             rental::end_here(store, &label, force)?;
             serde_json::json!({})

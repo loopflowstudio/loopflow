@@ -3,7 +3,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::{collections::BTreeMap, path::PathBuf};
 
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{RepositoryId, RepositoryIdentity, TaskId};
+use loopflow_model::durable::{MachineId, RepositoryId, RepositoryIdentity, TaskId};
 
 use super::SqliteStore;
 
@@ -229,6 +229,7 @@ impl SqliteStore {
         &self,
         task: &TaskId,
         me: &super::task_ownership::OwnershipFacts,
+        hub: Option<&MachineId>,
     ) -> StoreResult<Option<SavedTaskRoute>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
@@ -246,7 +247,7 @@ impl SqliteStore {
         let repository_id = repository_id_in(&tx, &repo)?.ok_or_else(|| {
             StoreError::InvalidData(format!("repository {repo} has no selected plan identity"))
         })?;
-        let (machine_id, claimed) = super::task_ownership::writer_in(&tx, task, me)?;
+        let (machine_id, claimed) = super::task_ownership::route_in(&tx, task, me, hub)?;
         Ok(Some(SavedTaskRoute {
             peer_selector,
             checkout,

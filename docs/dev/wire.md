@@ -79,4 +79,7 @@ Live operations go directly to the Machine that owns the execution. Process
 control, terminal input and output, and file operations use that Machine's
 server. Its Sessions and transcripts remain there. A plan record carries
 Work identity without access to its checkout, provider conversation, or
-credentials. See [Machine routing](machines.md) and the [server API](../server.md).
+credentials. For a hub-held rental, `rental.route` supplies the SSH endpoint
+and host key over the same-user Machine connection. OpenSSH jumps through the
+hub and checks that key before connecting live execution to the rental.
+See [Machine routing](machines.md) and the [server API](../server.md).

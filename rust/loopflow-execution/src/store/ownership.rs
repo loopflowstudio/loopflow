@@ -228,10 +228,13 @@ pub(crate) fn promote_task(
 pub(crate) type TaskRoute = fn(&SqliteStore, &TaskId) -> StoreResult<TaskExecutionRoute>;
 
 pub fn task_execution_route(store: &SqliteStore, task: &TaskId) -> StoreResult<TaskExecutionRoute> {
+    let hub = crate::config::placement::global_settings_at(&store.home_dir()?)
+        .map_err(invalid)?
+        .hub;
     loop {
         let scope = store.task_scope(task)?;
         let (facts, source) = prepare(store, scope)?;
-        if let Some(saved) = store.task_execution_route_prepared(task, &facts)? {
+        if let Some(saved) = store.task_execution_route_prepared(task, &facts, hub.as_ref())? {
             return Ok(TaskExecutionRoute {
                 task_id: task.clone(),
                 peer_selector: saved.peer_selector,

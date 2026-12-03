@@ -50,8 +50,12 @@ pub(crate) fn connection_failure(target: &str, kind: FailureKind, detail: &str) 
 }
 
 pub fn transport_failure(target: &str, detail: &str) -> anyhow::Error {
+    connection_failure(target, transport_failure_kind(detail), detail)
+}
+
+fn transport_failure_kind(detail: &str) -> FailureKind {
     let lower = detail.to_ascii_lowercase();
-    let kind = if lower.contains("remote host identification has changed")
+    if lower.contains("remote host identification has changed")
         || lower.contains("offending")
         || lower.contains("host key has changed")
     {
@@ -69,8 +73,7 @@ pub fn transport_failure(target: &str, detail: &str) -> anyhow::Error {
         FailureKind::NeedsSignIn
     } else {
         FailureKind::Unreachable
-    };
-    connection_failure(target, kind, detail)
+    }
 }
 
 pub fn install_command(target: &str) -> String {
@@ -110,9 +113,18 @@ pub struct Probe {
 }
 
 pub async fn probe(target: &str, forward_agent: bool) -> anyhow::Result<Probe> {
+    probe_as(target, forward_agent, None).await
+}
+
+async fn probe_as(
+    target: &str,
+    forward_agent: bool,
+    private_name: Option<&str>,
+) -> anyhow::Result<Probe> {
     if target.is_empty() || target.contains('\0') {
         return Err(anyhow!("SSH destination cannot be empty or contain NUL"));
     }
+    let name = private_name.unwrap_or(target);
     let command = format!(
         "{}; command -v lf >/dev/null 2>&1 || {{ echo lf-not-installed; exit 127; }}; lf --version && lf machine id",
         lf_remote_path()
@@ -131,15 +143,24 @@ pub async fn probe(target: &str, forward_agent: bool) -> anyhow::Result<Probe> {
         .await
         .map_err(|_| {
             connection_failure(
-                target,
+                name,
                 FailureKind::Unreachable,
                 "did not answer within 20 seconds",
             )
         })?
         .context("could not run ssh")?;
-    let detail = String::from_utf8_lossy(&output.stderr);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let detail = if private_name.is_some() {
+        ""
+    } else {
+        stderr.trim()
+    };
     if output.status.code() == Some(255) || output.status.code().is_none() {
-        return Err(transport_failure(target, detail.trim()));
+        return Err(connection_failure(
+            name,
+            transport_failure_kind(&stderr),
+            detail,
+        ));
     }
     let text = String::from_utf8(output.stdout)?;
     let mut lines = text.lines();
@@ -151,7 +172,7 @@ pub async fn probe(target: &str, forward_agent: bool) -> anyhow::Result<Probe> {
         .and_then(|line| line.split_whitespace().next());
     if text.trim() == "lf-not-installed" && output.status.code() == Some(127) {
         return Err(connection_failure(
-            target,
+            name,
             FailureKind::MissingLf,
             detail.trim(),
         ));
@@ -159,20 +180,20 @@ pub async fn probe(target: &str, forward_agent: bool) -> anyhow::Result<Probe> {
     let version = version
         .ok_or_else(|| {
             anyhow!(
-                "machine {target:?} did not return its lf version: {}; update with `{}`",
+                "machine {name:?} did not return its lf version: {}; update with `{}`",
                 detail.trim(),
-                update_command(target)
+                update_command(name)
             )
         })?
         .to_string();
     let id = if output.status.success() {
         MachineId::parse(lines.next().unwrap_or_default())
-            .map_err(|error| anyhow!("machine {target:?} did not return its identity: {error}"))
+            .map_err(|error| anyhow!("machine {name:?} did not return its identity: {error}"))
     } else {
         Err(anyhow!(
-            "machine {target:?} identity probe failed: {}; update with `{}`",
+            "machine {name:?} identity probe failed: {}; update with `{}`",
             detail.trim(),
-            update_command(target)
+            update_command(name)
         ))
     };
     Ok(Probe { id, version })
@@ -220,10 +241,30 @@ pub async fn resolve_target(
     if machine.id == crate::store::machines::local_machine(&store.sqlite)?.id {
         return Ok(machine);
     }
-    let probe = probe(&machine.route, forward_agent).await?;
-    report_version(&machine.route, &probe.version);
-    verify_identity(&machine.id, probe.id?)?;
+    let private = store.sqlite.rental_for_machine(&machine.id)?.is_some();
+    verify_target_as(&machine, forward_agent, private).await?;
     Ok(machine)
+}
+
+/// Verify the identity of a Machine whose route came from its owner.
+pub async fn verify_target(machine: &Machine, forward_agent: bool) -> anyhow::Result<()> {
+    verify_target_as(machine, forward_agent, true).await
+}
+
+async fn verify_target_as(
+    machine: &Machine,
+    forward_agent: bool,
+    private: bool,
+) -> anyhow::Result<()> {
+    let name = machine.name();
+    let probe = probe_as(
+        &machine.route,
+        forward_agent,
+        private.then_some(name.as_str()),
+    )
+    .await?;
+    report_version(if private { &name } else { &machine.route }, &probe.version);
+    verify_identity(&machine.id, probe.id?)
 }
 
 pub fn verify_identity(expected: &MachineId, reached: MachineId) -> anyhow::Result<()> {

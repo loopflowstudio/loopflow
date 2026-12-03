@@ -523,7 +523,12 @@ repository, and exchanges its plan before handing off. With a remote hub the
 laptop sends the Task to the hub, and `rental.place` runs every step above on
 the hub from its checkout, then starts the Task through the hub's Machine
 connection with the hub's `forward` values. `rental.end` gives a hub-held
-rental back. Neither request is replayed. The renting Machine
+rental back. Neither request is replayed. A spoke sees the hub's claim in the
+plan and asks it for `rental.route` when it needs the Task's execution owner.
+The hub authorizes the spoke's public key on the rental and returns the SSH
+host key it trusts. Daytona authenticates at its gateway with the rental's
+short-lived lease. The spoke gives OpenSSH a private alias with `ProxyJump`
+and a pinned host key. The renting Machine
 opens the connection and exchanges changes with the rental while the laptop
 is offline. The repository binding includes Tasks beyond the placed Task's
 Wave. A sandbox that never answers SSH is deleted at once.

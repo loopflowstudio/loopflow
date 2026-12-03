@@ -1774,6 +1774,20 @@ fn hub_ssh(fixture: &Machines, flags: &Path) {
             r#"#!/usr/bin/python3
 import json, os, subprocess, sys, threading
 flags, remote = {flags:?}, {remote:?}
+destination = sys.argv[sys.argv.index("--") + 1]
+if destination.startswith("lf-rental-"):
+    config = open(sys.argv[sys.argv.index("-F") + 1]).read()
+    assert "ProxyJump mini\n" in config and "StrictHostKeyChecking yes\n" in config
+    assert "HostName placed.invalid\n" in config and "Port 2222\n" in config
+    pins = next(line.strip().split()[1] for line in config.splitlines()
+                if line.strip().startswith("UserKnownHostsFile "))
+    assert open(pins).read() == destination + " ssh-ed25519 RklYVFVSRV9IT1NUX0tFWQ==\n"
+    with open(os.path.join(flags, "jump-home")) as f:
+        home = f.read()
+    assert "ssh-ed25519 RklYVFVSRV9MQVBUT1BfS0VZ" in open(os.path.join(home, ".ssh/authorized_keys")).read()
+    open(os.path.join(flags, "jumped"), "a").close()
+    os.chdir(home)
+    os.execve("/bin/bash", ["bash", "-c", sys.argv[-1]], {{"HOME": home, "LF_HOME": home, "PATH": "/usr/bin:/bin"}})
 open(os.path.join(flags, "dialed"), "a").close()
 if any(os.path.exists(os.path.join(flags, flag)) for flag in ("down", "drop-apply.lost")):
     sys.stderr.write("ssh: connect to host mini port 22: Operation timed out\n")
@@ -1789,7 +1803,7 @@ def up():
         if not line:
             break
         message = json.loads(line)
-        if message.get("operation", {{}}).get("kind") in ("plan.apply", "plan.changes", "repo.checkout", "rental.rent", "rental.place", "rental.end"):
+        if message.get("operation", {{}}).get("kind") in ("plan.apply", "plan.changes", "repo.checkout", "rental.rent", "rental.place", "rental.route", "rental.end"):
             assert message.get("sender") is None, "Machine operation sent a launch profile"
         for operation, flag in drops.items():
             if operation in line and os.path.exists(os.path.join(flags, flag)):
@@ -1830,6 +1844,15 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
 
     let fixture = preview_machines();
     let plan = SharedPlan::cloned(&fixture);
+    let repo = &plan._repos[0];
+    repo.create_file(
+        ".lf/graphs/rental-check.yaml",
+        "- cmd: graph show no-such-graph\n- cmd: graph show rental-check\n- interactive: {name: demo, id: rental-review}\n- cmd: graph show quick\n",
+    );
+    repo.stage_all();
+    repo.commit("Add rental Graph");
+    repo.push();
+    git(&plan.remote_path, &["pull", "--ff-only"]);
     let parent = plan.task();
     let root = fixture.root.path();
     let mini = root.join("remote");
@@ -1842,7 +1865,7 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     let deleted = mini.join("deleted");
     let pause_plan = mini.join("pause-plan");
     let route = "ssh://fixture-lease-token@rental.invalid";
-    let placed_route = "ssh://fixture-lease-token@placed.invalid";
+    let placed_route = "ssh://lf@placed.invalid:2222";
     let lf = env!("CARGO_BIN_EXE_lf");
     let mut servers = Vec::new();
     for home in [&by_hand, &rental] {
@@ -1863,17 +1886,29 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     // provider and the rental bootstrap answer only mini.
     let hub_ssh_flags = root.join("ssh-flags");
     hub_ssh(&fixture, &hub_ssh_flags);
+    fs::write(hub_ssh_flags.join("jump-home"), rental.to_str().unwrap()).unwrap();
+    fs::create_dir_all(root.join("local/.ssh")).unwrap();
+    fs::write(
+        root.join("local/.ssh/id_ed25519.pub"),
+        "ssh-ed25519 RklYVFVSRV9MQVBUT1BfS0VZ laptop",
+    )
+    .unwrap();
     fs::create_dir_all(mini_home.join(".ssh")).unwrap();
     fs::write(
         mini_home.join(".ssh/id_ed25519.pub"),
         "ssh-ed25519 fixture-public-key mini",
     )
     .unwrap();
+    fs::write(
+        mini_home.join(".ssh/known_hosts"),
+        "[placed.invalid]:2222 ssh-ed25519 RklYVFVSRV9IT1NUX0tFWQ==\n",
+    )
+    .unwrap();
     let mini_lf = mini_bin.join("lf-for-rental");
     executable(
         &mini_lf,
         &format!(
-            "#!/bin/sh\nexport DAYTONA_API_KEY=provider-fixture CLAUDE_CODE_OAUTH_TOKEN=fixture-agent-token LF_BIN='{lf}' LF_RENT_LINUX_BIN='{lf}'\nexec '{lf}' \"$@\"\n"
+            "#!/bin/sh\nexport DAYTONA_API_KEY=provider-fixture MODAL_TOKEN_ID=modal-fixture CLAUDE_CODE_OAUTH_TOKEN=fixture-agent-token LF_BIN='{lf}' LF_RENT_LINUX_BIN='{lf}'\nexec '{lf}' \"$@\"\n"
         ),
     );
     let hub_path = format!("{}:/usr/bin:/bin", mini_bin.display());
@@ -1910,7 +1945,10 @@ esac
             deleted_by_hand = deleted_by_hand.display(),
         ),
     );
-    executable(&mini_bin.join("ssh-keygen"), "#!/bin/sh\nexit 0\n");
+    executable(
+        &mini_bin.join("ssh-keygen"),
+        "#!/bin/sh\n[ \"$1\" = -F ] && exec /usr/bin/ssh-keygen \"$@\"\nexit 0\n",
+    );
     executable(
         &mini_bin.join("ssh"),
         &format!(
@@ -1925,6 +1963,7 @@ esac
 [ ! -e "$deleted" ] || exit 255
 export HOME="$home" LF_HOME="$home" LF_BIN='{lf}' PATH='/usr/bin:/bin'
 case "$2" in
+  *'authorized_keys'*) exec /bin/sh -c "$2" ;;
   *'lf config repo --bind'*|*'.lf/forward'*) exec /bin/sh -c "$2" ;;
   "uname -m") echo x86_64 ;;
   *'candidate=$(mktemp'*) cat >/dev/null ;;
@@ -1939,7 +1978,7 @@ case "$2" in
     esac
     exec /bin/sh -c "$2" ;;
   *'pgrep -u'*) printf '0\n0\n' ;;
-  *) exit 94 ;;
+  *) printf '%s: unreachable\n' "$1" >&2; exit 255 ;;
 esac
 "#,
             home = rental.display(),
@@ -2037,6 +2076,12 @@ esac
     assert_eq!(registered.route, route);
     let recorded = hub.rental_for_machine(&by_hand_id).unwrap().unwrap();
     assert_eq!(serde_json::to_value(&recorded).unwrap(), receipt);
+    let login = fixture.run(&["machine", "login", "github", "code-1"]);
+    let refused = String::from_utf8_lossy(&login.stderr);
+    assert!(!login.status.success());
+    assert!(refused.contains("unreachable"), "{refused}");
+    assert!(!refused.contains("is not added"), "{refused}");
+    assert!(!refused.contains("fixture-lease-token"));
 
     // The laptop gives back a rental only the hub holds.
     assert_success(&fixture.run(&["machine", "end", "code-1"]));
@@ -2074,39 +2119,62 @@ esac
     wait_for("the hub's Task on the laptop", &|| {
         local.task(&parent).unwrap().is_some()
     });
-    let placed = fixture.run(&["task", "run", parent.as_str(), "--rent", "code"]);
+    assert_success(&fixture.run(&[
+        "ondemand",
+        "add",
+        "modal",
+        "--provider",
+        "modal",
+        "--vcpus",
+        "4",
+        "--memory-gb",
+        "8",
+        "--max",
+        "1",
+        "--max-usd-per-hour",
+        "1",
+    ]));
+    let placed = fixture.run(&[
+        "--agent",
+        "claude",
+        "task",
+        "run",
+        parent.as_str(),
+        "rental-check",
+        "--rent",
+        "modal",
+        "--from",
+        "graph show rental-check",
+    ]);
     assert_success(&placed);
     let said = String::from_utf8_lossy(&placed.stderr);
-    assert!(said.contains("on code-2 through mini"), "{said}");
+    assert!(said.contains("on modal-1 through mini"), "{said}");
     assert!(rental_store.task(&parent).unwrap().is_some());
     let checkout = rental_store
         .repository_path(&plan.repository)
         .unwrap()
         .expect("the rental's checkout is bound");
-    let graphs: i64 = rusqlite::Connection::open(rental.join("loopflow.db"))
+    let graphs: (i64, String) = rusqlite::Connection::open(rental.join("loopflow.db"))
         .unwrap()
         .query_row(
-            "SELECT count(*) FROM graph_processes WHERE task_id=?1",
+            "SELECT count(*), min(graph) FROM graph_processes WHERE task_id=?1",
             [parent.as_str()],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap();
-    assert_eq!(graphs, 1, "the rental starts the placed Task once");
+    assert_eq!(
+        graphs,
+        (1, "rental-check".into()),
+        "the rental starts the selected Graph once"
+    );
     assert_eq!(
         hub.rental_for_machine(&rented_id)
             .unwrap()
             .unwrap()
             .ondemand,
-        "code"
+        "modal"
     );
     assert!(local.rentals(None).unwrap().is_empty());
-    let login = fixture.run(&["machine", "login", "github", "code-2"]);
-    // Mini signs in a rental only it has added. Its own SSH cannot reach the
-    // fixture's rental address, so the attempt fails there, not here.
-    let refused = String::from_utf8_lossy(&login.stderr);
-    assert!(!login.status.success());
-    assert!(refused.contains("unreachable"), "{refused}");
-    assert!(!refused.contains("is not added"), "{refused}");
     wait_for("the placement on the laptop", &|| {
         local
             .saved_task_ownership(&parent)
@@ -2115,6 +2183,37 @@ esac
             .owner
             .is_some_and(|owner| owner.machine.id.as_ref() == Some(&rented_id))
     });
+    let resumed = fixture
+        .command(&[
+            "--agent",
+            "claude",
+            "resume",
+            "--task",
+            parent.as_str(),
+            "--prepare",
+            "--json",
+        ])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&resumed);
+    let resumed: Value = serde_json::from_slice(&resumed.stdout).unwrap();
+    assert_eq!(resumed["workspace"]["machine_id"], rented_id.as_str());
+    assert!(hub_ssh_flags.join("jumped").exists());
+    assert!(local.saved_machine(&rented_id).unwrap().is_none());
+    wait_for("the rental's selected starting step", &|| {
+        rental_store
+            .task_graph_record(&parent)
+            .unwrap()
+            .is_some_and(|graph| graph.step == "rental-review")
+    });
+    let follow = fixture
+        .command(&["--agent", "claude", "task", "run", parent.as_str()])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&follow);
+    assert!(local.task_graphs(&parent).unwrap().is_empty());
 
     let other_project =
         loopflow_execution::test_support::seed_wave_project(&rental_store, &checkout, "elsewhere")
@@ -2182,7 +2281,7 @@ esac
         .env("HOME", &mini_home)
         .env("LF_HOME", &mini_home)
         .env("RENTAL_FIXTURE_FINAL_DRAIN", "1")
-        .args(["machine", "end", "code-2"])
+        .args(["machine", "end", "modal-1"])
         .output()
         .unwrap();
     assert_success(&end);

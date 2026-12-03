@@ -2830,10 +2830,17 @@ fn dispatch_here(
                 pool,
                 rent,
                 quote,
+                graph,
+                from,
                 ..
             },
     }) = &cli.command
     {
+        let launch = loopflow_execution::machine::wire::RentalLaunch {
+            graph: graph.clone(),
+            from: from.clone(),
+            agent: cli.agent.clone(),
+        };
         if pool.is_some() || rent.is_some() || *quote {
             let issue = issue
                 .as_deref()
@@ -2846,13 +2853,15 @@ fn dispatch_here(
                 rent: rent.as_deref(),
                 quote: *quote,
             };
-            if loopflow::lf::commands::rental::place(&repo, issue, &placement, cli.batch)? {
+            if loopflow::lf::commands::rental::place(&repo, issue, &placement, cli.batch, launch)? {
                 return Ok(());
             }
         } else if let Some(issue) = issue.as_deref().or(cli.task.as_deref()) {
             let directory = loopflow_execution::repo::working_directory()?;
             let repo = selected_task_repository(&cli, &directory, Some(issue))?;
-            loopflow::lf::commands::rental::place_by_default(&repo, issue, cli.batch)?;
+            if loopflow::lf::commands::rental::place_by_default(&repo, issue, cli.batch, launch)? {
+                return Ok(());
+            }
         }
     }
     // Status selects a Task to read even when it has no checkout to enter.

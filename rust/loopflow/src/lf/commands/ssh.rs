@@ -4,7 +4,7 @@
 use crate::lf::Cli;
 use anyhow::anyhow;
 use clap::Parser;
-use loopflow_execution::durable::TaskExecutionRoute;
+use loopflow_execution::durable::{TaskExecutionRoute, TaskExecutionSource};
 use loopflow_execution::machine::connection::resolve_target;
 use loopflow_execution::machine::ssh::{build_preamble, request, EXPECTED_MACHINE_ID_ENV};
 use loopflow_execution::machine::ssh::{run_ssh, ssh_argv};
@@ -137,7 +137,18 @@ pub(super) fn run_with_io(
             loopflow_execution::machine::task::resolve_task_source(cli.task.as_deref(), directory),
         )?
     };
-    let target = if preview || resident_operation {
+    let owner = task_route.as_ref().filter(|route| {
+        route.machine_id.as_str() == target && route.source == TaskExecutionSource::Owner
+    });
+    let target = if let Some(route) = owner {
+        let machine = super::work_route::owner_machine(&route.machine_id)?;
+        if !preview && !resident_operation {
+            loopflow_execution::runtime::block_on(
+                loopflow_execution::machine::connection::verify_target(&machine, forward_agent),
+            )?;
+        }
+        machine
+    } else if preview || resident_operation {
         loopflow_execution::runtime::block_on(
             loopflow_execution::machine::connection::find_registered_machine(target),
         )?

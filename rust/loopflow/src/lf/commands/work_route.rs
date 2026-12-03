@@ -46,21 +46,42 @@ impl TaskPeer {
         until: Option<Instant>,
     ) -> Result<loopflow_execution::machine::client::Connection> {
         use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
-        let machine = self
-            .registered
-            .as_ref()
-            .ok_or_else(|| anyhow!("{} is not registered here", self.runs_on.machine.name()))?;
         let sender = Sender {
             repository: task.repository_id.clone(),
             selection: Selection::capture(repo, None)?,
             secrets: Secrets::default(),
         };
-        loopflow_execution::machine::client::Connection::open_on(machine, sender, until)
+        let machine =
+            match &self.registered {
+                Some(machine) => machine.clone(),
+                None => owner_machine(self.runs_on.machine.id.as_ref().ok_or_else(|| {
+                    anyhow!("{} has no Machine ID", self.runs_on.machine.name())
+                })?)?,
+            };
+        loopflow_execution::machine::client::Connection::open_on(&machine, sender, until)
     }
 
     pub fn deadline() -> Instant {
         Instant::now() + Duration::from_secs(15)
     }
+}
+
+/// Resolve an execution owner using the local registry first, then the hub
+/// for rentals. The returned rental route lives only in OpenSSH's config.
+pub(super) fn owner_machine(id: &MachineId) -> Result<Machine> {
+    if let Some(store) = read_registry()? {
+        if let Some(machine) = loopflow_execution::store::machines::machine_by_id(&store, id)?
+            .filter(|machine| !machine.route.is_empty())
+        {
+            return Ok(machine);
+        }
+        if let Some(rental) = super::rental::route_from_hub(&store, id)? {
+            return Ok(rental);
+        }
+    }
+    Err(anyhow!(
+        "machine {id} is not added; run `lf machine add {id}` first"
+    ))
 }
 
 /// Tracker peers can retain different local Task IDs for the same issue.
@@ -499,9 +520,7 @@ pub(crate) fn terminal_machine(
             None => None,
         },
     };
-    runs_on
-        .map(|machine| super::write::find_machine(machine.as_str()))
-        .transpose()
+    runs_on.as_ref().map(owner_machine).transpose()
 }
 
 /// `lf task run`'s `--pool`, `--rent` and `--quote`, removed before `--`.

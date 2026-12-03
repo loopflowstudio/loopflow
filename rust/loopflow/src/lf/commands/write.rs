@@ -1362,7 +1362,12 @@ impl Write {
                 )
             }
         };
-        let machine = find_machine(machine.as_str())?;
+        let machine = match route.as_ref().map(|route| &route.source) {
+            Some(loopflow_execution::durable::TaskExecutionSource::Owner) => {
+                super::work_route::owner_machine(&machine)?
+            }
+            _ => find_machine(machine.as_str())?,
+        };
         let repository = match repository.or(route.as_ref().map(|route| route.repository_id.clone())) {
             Some(repository) => repository,
             None => loopflow_execution::machine::task::current_repository(directory)?

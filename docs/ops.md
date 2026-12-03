@@ -257,8 +257,12 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   rental in with its own logins, clones its checkout there, and starts the Task
   with what the hub's checkout forwards. It records the deadline and spending
   cap, collects Session history, and gives the rental back once its work is
-  done. `lf task run --rent` returns once the Task starts; it does not wait for
-  the Graph.
+  done. `lf task run --rent` returns once the Task starts. It honors the
+  selected Graph, `--from`, and `--agent` on the rental.
+- Open the Task's conversation with `lf resume --task <task>`. SSH jumps
+  through the hub, which supplies the rental's host key. The laptop needs its
+  usual SSH access to the hub. Rentals that run their own SSH server use the
+  laptop's default public key.
 - **Options:** `--gpu` requests a GPU (RunPod, AWS, Modal); `--spot` rents
   interruptible capacity (AWS, RunPod); `--reserved` (Modal only) pins the CPU
   and memory floor to `--vcpus` and `--memory-gb` instead of bursting.

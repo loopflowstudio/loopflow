@@ -78,6 +78,8 @@ fn add_examples(schema: &mut Value) {
 pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_sync.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rent.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_place.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_route.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_list.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_add.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_edit.json"),
@@ -143,6 +145,11 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "rental_rented",
         "rental.rent",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rented.json"),
+    ),
+    (
+        "rental_routed",
+        "rental.route",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_routed.json"),
     ),
     (
         "memory_reading",

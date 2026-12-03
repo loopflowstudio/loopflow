@@ -395,6 +395,17 @@ pub enum ServerOperation {
         repository: loopflow_model::durable::RepositoryId,
         task: loopflow_model::durable::TaskId,
         name: String,
+        launch: RentalLaunch,
+    },
+    /// Authorize the caller's public key for a live rental and hand back the
+    /// route and its trusted host keys. Uses a same-user Machine connection.
+    #[serde(rename = "rental.route")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<RentalRoute>>()))]
+    RentalRoute {
+        hub: loopflow_model::durable::MachineId,
+        machine: loopflow_model::durable::MachineId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        public_key: Option<String>,
     },
     /// Give a rental back from the hub that holds it, after a final plan
     /// exchange and history copy. Send a null request_id.
@@ -454,6 +465,32 @@ pub enum PlanReplicaAnswer {
 pub struct RentalPlaced {
     /// The rental's Machine label on the hub.
     pub label: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct RentalLaunch {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub graph: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub from: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub agent: Option<String>,
+}
+
+// The Machine's destination can carry a provider's lease token.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct RentalRoute {
+    pub machine: loopflow_model::durable::Machine,
+    pub host_keys: Vec<String>,
+    pub lease_token: bool,
+}
+
+impl std::fmt::Debug for RentalRoute {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RentalRoute")
+            .field("machine", &self.machine.id)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]

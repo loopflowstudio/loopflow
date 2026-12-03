@@ -266,11 +266,31 @@ both Machines after retry. Storage checks also covered an older sequence and
 a replay with refused records. Both sequence lookups used their primary keys
 and averaged about 2 µs with 10,000 rows in each table.
 
+## Decision needed before Pass 8b: the rental's write fence
+
+The brief (from folded-in LOO-1214) says the hub "takes only writes inside the rental's placed Wave" and "Done when" checks "An out-of-Wave write is not taken." The concept review at `5b200afc35` (finding 1, question 1) recommends dropping the fence. A rental becomes a spoke that its hub dials. It reads the whole repository plan, and the hub orders its writes like any other Machine's. Reasons, checked against the Pass 8b probe above:
+
+- Neither rental path names a Wave. `--rent` names a Task, which may have none, and `lf ondemand rent` names nothing.
+- A follow-up Task under a parent in another Wave needs the parent's whole record on the rental (`push_record`; `a_cross_wave_follow_up_needs_its_parent_on_the_receiving_machine`), so a Wave read filter cannot hide it.
+- Local saves never wait on the hub, so a refusal arrives after the agent was told the Task exists. The refused record then sits on a Machine that is deleted after give-back.
+- The rental already holds the source, an agent login and, on Linear repositories, a workspace token. The brief excludes per-Work access.
+
+Options (review's question 1):
+- **a (recommended): no fence.** Delete the placement scope, read filter and refusal path from Pass 8b, and replace the acceptance check with "an out-of-Wave Task filed on the rental appears on the laptop."
+- **b: fence by placed Work.** A write is inside when its `WorkAncestry` reaches a Task placed there, or that Task's Wave. A standalone Task is its own scope, and a by-hand rental takes nothing until a Task moves to it. Reads stay whole. Refusals must show on the laptop's hub line naming the rental, and not-taken records must be copied home before give-back.
+- **c: fence by Wave, as written.** Standalone Tasks and by-hand rentals have no defined scope.
+
+The choice changes a "Done when" sentence that a person wrote, so this run stops for it. Either way, Pass 8b adds "give-back waits for the rental's unsent plan records" (review note E) beside the history copy.
+
 ## Review targets
 
-The ship-review-and-QA review (`scratch/concept-review.html`, at `852dde5ad3`) found the five earlier targets still met and raised one finding for this work (its finding 2, question 2 a, recommended). Pass 5 makes true:
+The concept review at `5b200afc35` found the earlier target met: tracker and memory readings carry `hub` directly, and `PlanCarriers` is gone. After the fence decision, Pass 8b makes these true:
 
-1. **`lf repo tracker --json` and the memory reading carry `hub` directly.** Pass 5 removed `PlanCarriers` from Rust, Swift, and the fixtures. Pass 7 gives each available reading the selected Machine ID and the same status line on CLI and Desktop.
+1. **Every rental verb goes to the hub** (review finding 2, question 2 a, taken as recommended; reversible). With mini as hub, `lf ondemand add|list|rent|max`, `lf machine end <rental>`, `lf machine login <provider> <rental>` and `lf task run --rent` on the laptop act on mini's rentals and templates without `lf --machine mini`. A template missing on the hub produces an error that says to add it there. `lf resume --task` asks the hub for the rental route used by ProxyJump. *Passed over:* copying rental rows to the spoke, which creates a second record to keep true.
+2. **Task placement, exchange, resume and give-back through the hub**, following the option chosen above. The three-Machine fixture keeps the original demo. It adds a standalone Task and a cross-Wave follow-up, and the outcome follows the chosen fence. Give-back waits for one final plan exchange and the history copy.
+3. **Rental exchange uses the spoke's page, sequence and receipt** in the same hub transaction (review note B). Before adding mirrored operations to protocol version 1, check whether the hub-opened connection can carry the rental's ordinary `plan.apply`/`plan.changes`.
+
+Pass 10 adds one target (review finding 3, question 3 a, taken as recommended): **the hub carries the whole plan for every repository.** Delete `CarrierScope`, `plan_carriers.scope` and its reset. Delete the "this repository's tracker owns that record" refusal, the rental's Linear sign-in and the `lf wave plan connect` step in rental setup (`rental.rs:933-952`). Also delete the docs sentence that the hub carries only Waves and memory beside a tracker. The hub clone's `.lf/config.yaml` decides the tracker, and a hub behind on that file reports it on the hub line. Add these to "What goes" when Pass 10 is built.
 
 `scratch/security-review.md` names the self-reported `sender_machine` that ship review added (note N).
 
@@ -284,7 +304,7 @@ The ship-review-and-QA review (`scratch/concept-review.html`, at `852dde5ad3`) f
 - **`plan.sync` with a null directory means "reread the hub setting"** (note H). Dropping it deletes `plan_hub::wake`, the reload flag and a nullable field, at up to 15 s before the first exchange after `lf machine hub`. Local socket only.
 - **Hub standing is per repository** (note I): a hub outage shows once per repository under `lf repo tracker`. A Machine-wide answer from `lf machine hub` belongs with LOO-1206.
 - **Launching on the hub needs the laptop's server** (note K, `lf/commands/ssh.rs:517`); it fails with the server-not-running message. Says how to fix it.
-- **Scope stored and derived** (note L): `plan_carriers.scope` beside each checkout's tracker config; a difference resets to a first read. Nothing lost.
+- **Scope stored and derived** (note L): resolved by Pass 10 (review target above deletes `CarrierScope`).
 - **Unsent count before the first read is the whole plan** (post-Pass-2 note A): `lf repo tracker` can read thousands unsent for one exchange, then send nothing. Cosmetic; lasts one exchange.
 - **Two version checks** (note B): `SshPlanCarrier::open` refuses a hub with server revision < 12 beside `protocol_version`. Deletable when `MIN_REVISION` passes 12; a hosted hub never needs it.
 - **`scope_defaults.rs:52-61` walks Wave parents itself** (note C): folds into `WorkAncestry` with LOO-1199's one parent relation. `DefaultScope` stays, being narrower in a true way.

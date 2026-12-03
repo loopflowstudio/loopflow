@@ -176,6 +176,44 @@ Post-build concept review at `59f26fa51d` ([concept-review.html](concept-review.
 - The focused headless Swift run passed across 10 suites and reported 143 tests, with the two optional display checks skipped. View tests cover the held chip, a standalone marker with no start action, a stage sharing a breakpoint name, and a blocker shown beside the track.
 - The SQL plan test found no growing-table scans. In an in-memory probe with 10,000 Tasks and primary Sessions, 40,000 steers, and 2,500 holds, median reads were 19.4 µs for paused eligibility, 10.1 µs for unpaused eligibility, and 2.2 µs for locating the review on unpause.
 
+## Pass 8 · Standalone continuation, `- wait`, and the Workflow bar
+
+Direction from December 2 exploration ([direction.md](direction.md), [explore.html](explore.html)): drop interactive steps inside Graphs completely (already true on this branch), make standalone non-Task `lf graph` runs resumable across breakpoints instead of prompting `[y/N]`, collapse `TaskState::Paused` + `TaskState::Idle` into one quiet `Idle` ("not running") state inside `Working`, switch the unreleased YAML stop keyword from `- break` to `- wait`, and fix the Desktop workflow bar visual hierarchy (Vision 1 + Vision 2 green Auto).
+
+### 1. Collapse `Paused` and `Idle` into one quiet `Idle` state inside `Working`
+- Keep `#2036`'s `task_pauses` table in SQLite (additive against `origin/main`, no destructive table drop) as the internal execution hold + OS process-group cleanup record (`stopping_sessions`) that kills worker + `cargo build` sessions and suppresses background/automatic restarts (`wave-operate`, comment wakes, limit retries, and breakpoint wakes while held).
+- Collapse `TaskState::Paused` into `TaskState::Idle` and remove `SelectionState::Paused` (updating `execution.rs`, `task_state_sql`, `selection.rs`, `selections.rs`, `waves.rs`, `snapshot.rs`, Swift `WorkStatus` / `WorkSelection` / `TaskActions`, DTO fixtures, and `server_schema.json`). A stopped/held Task stays in `Working` as `Idle` (never sent back to `Backlog`).
+- Make plain `lf task run <issue>` (and Desktop `▶`, and explicit `lf task auto on <issue>`) lift a settled execution hold and start/continue the Task directly (still refusing if `stopping_sessions` are still draining). Keep `lf task pause <issue>` / `task.pause` (`⏸`) to stop a running worker + builds into held `Idle` without background restarts; retire the separate `unpause` requirement where `▶` / `lf task run` now handles resuming cleanly (remove `TaskControlAction::Unpause` / `Resume` ceremony or make `▶` simply `Run` / `Continue` once settled, while keeping `Pausing` / draining status while `stopping_sessions` are exiting). If a draining command parks at a breakpoint while held, keep it quiet until the person continues or lifts the hold (if an explicit `unpause` command remains for lifting a hold on a parked breakpoint without continuing it, keep `republish_parked_breakpoint_in` working; otherwise simplify cleanly and document what stays).
+
+### 2. Standalone Graph continuation
+
+`lf graph <name>` prints the review and exits at a breakpoint. `lf graph continue <run-id>` uses the saved directory, captured Graph, cursor, and original message. It can accept the recommendation or carry `--decision` and `--reason`. `-b` crosses any later breakpoints. Registering the new Graph claims the parked row in the same transaction. Task reviews and standalone runs use the same cursor transition.
+
+The parked read, park write, and claim write all use the Graph process primary-key index. An in-memory copy of the migrated test schema with 10,000 Graph runs measured medians of 2.7 µs, 8.0 µs, and 7.8 µs respectively, excluding commit time.
+
+On a private Machine, the built CLI exited at a breakpoint with a terminal on stdin. Two continuations from another directory raced after the Graph YAML changed. One ran the captured suffix from the original checkout and the other reported that the review had already been continued. Batch crossed the next breakpoint. A scripted worker received the original request and review reply on pass two after an iterate override. Accepting its next verdict finished the Graph. The migration is additive against the checkout base.
+
+Seventy-one focused Rust checks passed, including both standalone CLI fixtures, Task loop decisions, Graph previews, command discovery and docs, and storage query plans. The shallow checkout used the base's first-parent migration order through `LOOPFLOW_MIGRATION_ORDER`.
+
+### 3. Authored `- wait`
+
+Graph YAML and `lf graph show` use `wait`. The internal breakpoint types and `lf task wait --until breakpoint` retain their names. The released `interactive:` spelling and captured interactive workers still compile to a worker and its review until LOO-1100.
+
+The three workflow cards on the website match their builtin Graphs. The README and website introduction match.
+
+### 4. Desktop workflow bar visual polish (Vision 1 + Vision 2 green Auto)
+- Update [TaskWorkflowControls.swift](../swift/Loopflow/Design/TaskWorkflowControls.swift) and [WorkflowLine.swift](../swift/Loopflow/Design/WorkflowLine.swift) (plus `TaskActions.swift` and Swift tests):
+  - **Waiting at breakpoint (`Active`, unblocked):** warm **accent** filled `▶` primary button (`palette.accentInk` / `palette.accent`) + accent highlighted `👤 ⌄` chip — the highest visual weight in the bar, matching Now priority.
+  - **Running (`Moving`, `Auto` off):** blue filled `⏸` + blue stage chip, upcoming `👤` markers visible.
+  - **Running (`Moving`, `Auto` on — Vision 2):** green filled `⏸` + green stage chip, upcoming `👤` markers rendered **muted / hollowed** (`person` outline icon at reduced opacity) so you see at a glance Auto crosses them.
+  - **Not running (`Idle`, including stopped via `⏸` — Vision 1):** whole track dims/recedes into a quiet muted state (never loud filled amber!), with a quiet `▶` button to start/resume.
+  - **Blocked at breakpoint:** hides plain `▶` Continue, keeps short `Blocked: <chip> ⌄`, prints the worker's blocker once beside the track.
+
+### 5. Sync & verify before re-publishing PR #2042
+- Sync onto latest `origin/main` (picks up `#2061`).
+- Regenerate affected DTO fixtures (`tests/fixtures/dto/`) and `tests/fixtures/dto/server_schema.json`.
+- Run `cargo fmt --all -- --check`, focused Rust suites (storage `query_plans::`, `task_pause::`, `steers::`, `selections::`; execution `graph::`, `task_graph::`, `ops::task::`; CLI `graph_tests::breakpoint_`, `dto_fixtures::`, `server::schema::`, `documented_commands::`), `scripts/test_desktop.sh` (`TaskActionsTests`, `WorkflowLineTests`, `DTOFixtureTests`, `NowProjectionTests`, `WorkNavigationTests`, `RoadmapViewTests`, `DesktopHeadlessTests`, `ServerProtocolTests`), and website tests.
+
 ## Remaining
 
-- Deferred to delivery: full CI suite run on the published head of PR #2042. LOO-1098 (Antigravity immediate idle wake) and LOO-1100 (retiring legacy `interactive:` readers) remain separate.
+- Finish the Idle and Desktop workflow bar changes from Pass 8, then `ship-review` and delivery of PR #2042. LOO-1100 (retiring legacy `interactive:` readers after release) remains separate.

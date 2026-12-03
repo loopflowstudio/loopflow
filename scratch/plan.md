@@ -77,26 +77,37 @@ Add `"REX_"` to `launcherTerminalPrefixes` in `swift/LoopflowMac/Services/Proces
 
 ### Docs
 
-Updated in place for review before implementation:
-- `docs/sessions.md`
-- `docs/surfaces.md`
-- `docs/dev/environment.md`
-- `rust/loopflow-execution/src/transport/README.md`
+Updated: `docs/sessions.md`, `docs/surfaces.md`, `docs/dev/environment.md`, `rust/loopflow-execution/src/transport/README.md`. `environment.md` owns the variable table; `surfaces.md` and the transport README now link to it instead of restating the list (realign after review 2; `surfaces.md` had omitted `TERM_PROGRAM`). `sessions.md` keeps its one-line promise and example.
+
+## Review 2 (concept-review of `debe726757`, `scratch/concept-review.html`)
+
+Met: one `HOST_CONTEXT` list read by all six consumers; strips only at the five sites; `launch_matrix` checks every harness both ways; `held_session_placement_follows_the_new_viewer` (tmux then cmux, same provider PID).
+
+Not met, taken by pass 2:
+
+- **Desktop work Sessions lose Desktop.** `held_launch` now strips `LF_DESKTOP`, and the Desktop viewer records its bare pane marker, which `open::placement_host` cannot parse. So `lf page open` from an interactive agent viewed in Desktop goes to the browser, and `desktop_bundle()` falls back to the installed app from a Dev build's pane. Breaks the Done-when line "`viewed_placement()` resolves the current viewer". Traced from code, not run.
+  **Choice for review (Q1, took 1a):** the Desktop viewer's record names the host and its bundle, so `viewed_placement()` answers Desktop; `lf page open` and `desktop_bundle()` use that answer for an agent caller and the environment only for a direct process. Passed over 1b (leave `LF_DESKTOP` in held children): one line, but it is the held child claiming a host again and wrong once the Session is reopened elsewhere. A `desktop:{json}` placement shape already exists (`rust/loopflow/src/lf/commands/open.rs:1031`). Desktop matches Sessions to panes by the bare marker (`GhosttyTerminalView.swift:362`, `ProgramStatusObservation.associate`), so that reader must keep matching after the shape changes.
+- **The relay blocks on the store and Rex before acknowledging readiness.** `record_viewer_placement` runs inline in `transport.rs::view` before the readiness ack, `lf open --tab`'s "attached" answer and Desktop's input-ready marker: store open, Session fence lock, SQLite write lock, and `rex whoami` (2 s) in Rex. Contradicts the AGENTS.md rule that transport keeps passing bytes when lf's state is slow. Record after the ack, on a thread the relay does not join; failures stay `debug`.
+- **The held child still overwrites the viewer's record.** `attach_in` (`rust/loopflow-storage/src/sqlite/processes.rs:565`) writes the held terminal ID whenever a new agent attaches; the relay records only once (`placement_attempted`). Record on every native-ready event instead (each new agent sends one) and delete `placement_attempted`. Delete the second `terminal_session` read and "held terminal changed Sessions" check in `record_viewer_placement`: `with_session_attachment` already fences the write.
 
 ## Passes
 
-1. **Built end to end** in `debe726757`. The relay records placement after native readiness, and OpenCode applies shared environment cleanup once.
-2. **Review and land.**
+1. **Built end to end** in `debe726757`. Reviewed in review 2.
+2. **Viewer placement that every surface can read, off the byte path.** Fix the three review-2 findings above. Teaches whether the Desktop placement shape can change without breaking Swift's pane matching.
+3. **Review and land.**
 
 ## Review targets
 
-- Exactly one function writes viewer placement for a held Session; `human_session.rs`'s reattach write is gone and the held child writes nothing when `transport::current()` is set.
-- A held Session opened from tmux, then reopened from a cmux/Rex env, ends with the second viewer's placement (test).
-- One exact `HOST_CONTEXT` list, no prefix set; link receiver, detached, server, holder, harness and `held_launch` all read it.
-- Strip happens at the five sites only; no strips at `shell_command`, `refresh_after_promotion`, `readiness_command`.
-- `launch_matrix` fails if any `HarnessKind::ALL` member leaks `HOST_CONTEXT` on a headless launch or loses it on a direct one.
+- An interactive agent in a held Session viewed from Desktop gets `viewed_placement() == Some((Desktop, …))`; `lf page open` routes to Desktop Files of the viewing app's bundle (a Dev build's pane reaches the Dev socket), and reopening the Session from tmux routes it to the browser. A test reads the Desktop viewer's stored placement through `viewed_placement()`/`placement_host`, not just checks it is stored.
+- Desktop still associates its pane with the Session after the placement shape change (Swift test or the existing association test updated).
+- The relay acknowledges readiness before any store or `rex whoami` work; placement is recorded off the relay loop and a failure only logs at `debug`. The transport README says the relay opens no store before it returns readiness.
+- Placement is recorded on every native-ready event; `placement_attempted` and the redundant Session re-check in `record_viewer_placement` are gone. A provider replaced while viewed ends with the viewer's placement, not the held terminal ID.
+- Still true from review 2: one `HOST_CONTEXT` list, five strip sites, `launch_matrix` both ways, `held_session_placement_follows_the_new_viewer`.
 
 ## Deferred findings
+
+- **Viewer placement held by the server with each viewer** (review 2 finding 4, Q2). The server already tracks each terminal's viewers and which owns it; if a viewer stated its placement at attach, the record would follow the pane in use, vanish when the viewer leaves, and absorb `SessionStart.placement`. Changes the attach request and Session read (wire shapes this Task fenced off). Its own Task after this lands; makes the pass-2 relay fixes moot.
+- **One shape in `attached_terminal_id`.** It holds the held terminal ID (from `attach_in`), Desktop markers and `host:{json}`. Stop `attach_in` writing the held terminal ID there (`held_terminal_id` already carries it) after checking who reads the attach-time value. Recording on every ready event (pass 2) already fixes the ordering.
 
 - **`SessionStart.placement` → `LF_TERMINAL_ID`/`LF_TERMINAL_TTY` in the held child** (concept-review finding 5): after the single viewer writer lands, this route serves only `departure_here()` (`human_session.rs:1571`) and the input-ready marker. Removing it touches the server and holder wire shapes and Swift; its own Task once this lands.
 - **Three "start in its own session" implementations** (`detached::spawn`, server `detached::start`, holder `spawn`) could be one. Speculative.

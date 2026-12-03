@@ -140,8 +140,7 @@ When starting a held terminal, the server fills missing or empty `TERM` with
 `xterm-256color` and `COLORTERM` with `truecolor`. Programs launched from
 Desktop can detect color, and a terminal caller keeps its color settings.
 Every held terminal strips the launching shell's `HOST_CONTEXT` variables
-(Rex, cmux, Herdr, tmux, `LF_DESKTOP`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`)
-and sets `TERM_PROGRAM=ghostty` so programs detect hyperlink support without
+([list](../../../../docs/dev/environment.md#terminal-host-context)) and sets `TERM_PROGRAM=ghostty` so programs detect hyperlink support without
 inheriting the caller's pane.
 
 Anything else answers `error {message}` and the connection keeps taking

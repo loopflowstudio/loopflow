@@ -6,3 +6,4 @@
 4. **Desktop sibling fix**: add `"REX_"` to `ProcessEnvironment.swift::launcherTerminalPrefixes`; keep Swift's wider list separate.
 5. **Placement timing**. A held viewer can connect before the child binds its Session. The relay records placement on the native-ready event, which follows the bind and is replayed to each new viewer.
 6. **OpenCode environment**. The launch matrix caught OpenCode reapplying the entire configured environment after shared cleanup. OpenCode now sets only its computed `OPENCODE_CONFIG_CONTENT` after the common setup.
+7. **Desktop work Sessions and `lf page open`** (review 2 Q1). Headless run took 1a: the Desktop viewer records a placement naming Desktop and its bundle, and agent callers route by it. Passed over 1b (keep `LF_DESKTOP` in held children). Review 2 Q2 took 2a; server-held viewer placement is deferred to its own Task.

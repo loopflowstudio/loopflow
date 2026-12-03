@@ -220,8 +220,8 @@ moves, reveal local documents and folders in Finder. Desktop refuses
 to open apps, scripts, Terminal profiles, and executables. It also refuses malformed links
 and targets containing control characters or bidirectional text controls.
 
-New held terminals drop the launching shell's terminal-host variables (Rex,
-cmux, Herdr, tmux, `LF_DESKTOP`, and `TERM_PROGRAM_VERSION`) and set
+New held terminals drop the launching shell's
+[terminal-host variables](dev/environment.md#terminal-host-context) and set
 `TERM_PROGRAM=ghostty` so programs detect hyperlink support without claiming
 the pane that started them. Each attaching viewer records its own host
 placement so `lf open --focus` and agent `lf open --tab` follow the current

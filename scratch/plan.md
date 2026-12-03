@@ -55,7 +55,7 @@ Checking all 47 `ServedRead` and 60 `ServedWrite` cases across `swift/Loopflow`,
   - Rename and update `everyFixtureIsMirrored` (`L535-553`) as above.
 - **`swift/LoopflowTests/DTOFixtureTests.swift`**
   - Remove `PlanBoard` and `SessionCard` decode/rejection checks (`L27-34`, `L78-90`) and the `.planBoard` and `.sessionCard` cases from `screenReadOperationsKeepCliAndWireNames` (`L96-101`), keeping `TaskDetail` checks.
-- **Docs:** the enum doc comments only. `AGENTS.md` and `swift/README.md` don't imply full mirroring (AGENTS.md's DTO section is about defaults; the README says every served operation crosses one protocol), so the brief's conditional edit doesn't apply.
+- **Docs:** the enum doc comments plus `rust/loopflow/src/server/README.md` (updated in place: removed the claims that `ServerProtocol.swift` mirrors every wire operation and that every screen read has a Swift DTO mirror). `AGENTS.md` and `swift/README.md` don't imply full mirroring (AGENTS.md's DTO section is about defaults; the README says every served operation crosses one protocol), so they stay unchanged.
 
 ## Affected surfaces and consumers
 
@@ -94,8 +94,8 @@ Expected result:
 - None of the 26 unused `ServedRead` (8) / `ServedWrite` (18) cases, dead `prArgv`/`flags`/`runTask` helpers, or dead `PlanBoard` DTO types exist in `swift/`.
 - `ServedWrite.waveCreate` and `ServedWrite.skillRun` still compile and back Desktop wave creation and tour generation.
 - `scripts/test_desktop.sh --filter "ServerProtocolTests|DTOFixtureTests|RegistryQueryTests"` passes headless.
-- The `ServedRead`, `ServedWrite` and `ServerOperation` doc comments state the rule; `AGENTS.md` and `swift/README.md` are unchanged.
-- `git diff rust/ tests/` is empty.
+- The `ServedRead`, `ServedWrite` and `ServerOperation` doc comments and `rust/loopflow/src/server/README.md` state the rule; `AGENTS.md` and `swift/README.md` are unchanged.
+- `git diff rust/ ':!rust/loopflow/src/server/README.md' tests/` is empty.
 
 ## Review targets
 
@@ -104,8 +104,8 @@ The next concept review passes when:
 1. `grep -rn` for each of the 30 removed cases (26 served + `sessionStart`, `sessionSteers`, `serverDiagnostics`, `sessionBoundary`), `runTask`, `prArgv`, `PlanBoard`, `BoardPr` and `SessionCard` in `swift/` finds nothing outside fixture JSON names.
 2. Every remaining case of the three enums has a non-test caller in `swift/Loopflow`, `LoopflowMac`, `LoopflowiOS` or `LoopflowMobile`.
 3. The fixture test's name and doc comment say it checks fixtures Swift sends; its encoded-kind set comes from the same helper as `everyEncodedOperationIsTheDescribedOperation`; it has no hardcoded fixture-name list.
-4. The rule appears once per enum as a doc comment and nowhere in `AGENTS.md` or `swift/README.md`.
-5. The acceptance check above passes headless and `git diff dc202b50b7 -- rust/ tests/` is empty.
+4. The rule appears once per enum as a doc comment and in `rust/loopflow/src/server/README.md`, and nowhere in `AGENTS.md` or `swift/README.md`.
+5. The acceptance check above passes headless and `git diff dc202b50b7 -- rust/ ':!rust/loopflow/src/server/README.md' tests/` is empty.
 
 ## Deferred findings
 

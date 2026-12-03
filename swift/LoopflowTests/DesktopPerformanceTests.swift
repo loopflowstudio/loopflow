@@ -974,7 +974,7 @@ struct DesktopPerformanceTests {
             planning["rank"] = Double(index)
             planning["completed"] = false
             task["task"] = planning
-            var reference: [String: Any] = ["issue_url": NSNull(), "workspace": [
+            var reference: [String: Any] = ["issue_url": NSNull(), "pull_request": NSNull(), "workspace": [
                 "slug": "benchmark", "branch": "benchmark", "base_commit": "benchmark-base", "machine_id": fixtureMachineId,
                 "worktree": checkout, "local_exists": true,
             ]]

@@ -194,6 +194,7 @@
           "pr": null,
           "reference": {
             "issue_url": "https://linear.app/loopflow/issue/INF-123/prove-task-pr-transitions",
+            "pull_request": null,
             "workspace": {
               "base_commit": "c2f00286f20ae8ddf775995d21a3f7d37f70b25c",
               "branch": "work-first",

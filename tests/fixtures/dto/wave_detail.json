@@ -178,6 +178,11 @@
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/INF-123/surface-nightly-failures",
+          "pull_request": {
+            "number": 912,
+            "url": "https://github.com/loopflowstudio/loopflow/pull/912",
+            "phase": "open"
+          },
           "workspace": {
             "machine_id": "home_00000000000000000000000000000001",
             "machine_label": "build-server",
@@ -557,6 +562,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "runtime": null,

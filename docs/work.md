@@ -415,10 +415,10 @@ mini's checkout and run `lf config repo --bind <id>` in the laptop's checkout.
 For a repository without an origin, read the ID with `lf config repo` on the
 laptop and run `lf config repo --bind <id>` in the hub's checkout.
 
-Without a tracker, Waves, Projects, Tasks, comments, ordering, and
-[work memory](#memory) created or edited on either Machine appear on the
-other through the hub. In a fresh clone, create the Wave before filing a Task
-in it:
+Without a tracker, Waves, Projects, Tasks, their current pull requests,
+comments, ordering, and [work memory](#memory) created or edited on either
+Machine appear on the other through the hub. In a fresh clone, create the
+Wave before filing a Task in it:
 
 ```text
 laptop$ lf wave create billing
@@ -437,6 +437,9 @@ mem_4d8b10e7  local  billing  Round line items before summing taxes.
 mini$ lf repo tracker
 Hub this Machine.
 ```
+
+`lf task list` shows a published PR's number and state, with its URL in JSON.
+The hub carries that PR line for Tasks in the shared plan.
 
 Planning records and work memory travel through the hub. Each Machine keeps
 its own checkout, Sessions, transcripts, prompts, Graphs, processes, and

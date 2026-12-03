@@ -14,6 +14,13 @@ use crate::planning_sync::TrackerActions;
 use crate::work::task::{Task, TaskEvent, TaskId, TaskPr, TaskPrId};
 use crate::{StoreError, StoreResult, TrackerState};
 use loopflow_model::durable::{RepositoryId, TaskOwnership};
+use loopflow_model::plan::PublishedPullRequest;
+
+#[derive(Debug)]
+pub struct TaskPlanLinks {
+    pub issue_url: Option<String>,
+    pub pull_request: Option<PublishedPullRequest>,
+}
 
 /// Durable facts about a set of Tasks, read in one snapshot.
 #[derive(Debug)]
@@ -30,7 +37,7 @@ pub struct TaskDetailFacts {
     pub parent_prs: HashMap<TaskPrId, TaskPr>,
     /// A pending completion request's reason.
     pub completion_pending: HashMap<TaskId, String>,
-    pub issue_urls: HashMap<TaskId, String>,
+    pub links: HashMap<TaskId, TaskPlanLinks>,
     /// Each owned Task's ownership; unowned Tasks are absent.
     pub ownership: HashMap<TaskId, TaskOwnership>,
     pub tracker_states: HashMap<TaskId, TrackerState>,
@@ -185,12 +192,22 @@ impl SqliteStore {
                 &json,
                 |row| Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get::<_, String>(1)?)),
             )?,
-            issue_urls: keyed(
+            links: keyed(
                 &snapshot,
-                "SELECT id,planning_url FROM tasks
-                 WHERE id IN (SELECT value FROM json_each(?1)) AND planning_url IS NOT NULL",
+                "SELECT id,planning_url,planning_pull_request FROM tasks
+                 WHERE id IN (SELECT value FROM json_each(?1))",
                 &json,
-                |row| Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get::<_, String>(1)?)),
+                |row| {
+                    let pull_request = row.get::<_, Option<String>>(2)?
+                        .as_deref()
+                        .map(serde_json::from_str)
+                        .transpose()
+                        .map_err(|error| super::children::invalid_column(2, error))?;
+                    Ok((TaskId::from_raw(row.get::<_, String>(0)?), TaskPlanLinks {
+                        issue_url: row.get(1)?,
+                        pull_request,
+                    }))
+                },
             )?,
             ownership,
             tracker_states: tracker_states_in(&snapshot, tasks, true)?,

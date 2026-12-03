@@ -2512,6 +2512,114 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
 }
 
 #[test]
+fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
+    use loopflow_execution::work::task::{GithubPr, PrPublication, TaskPr, TaskPrId};
+    use loopflow_test_support::MachineServer;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::new(&fixture);
+    let task = plan.task();
+    let flags = fixture.root.path().join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let laptop = |args: &[&str]| {
+        let output = fixture
+            .command(args)
+            .current_dir(&plan.local_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let mini_home = fixture.root.path().join("remote/store");
+    let mini = MachineServer::start(lf, &mini_home);
+    let _laptop = MachineServer::start_with_path(
+        lf,
+        &fixture.root.path().join("local"),
+        &format!(
+            "{}:/usr/bin:/bin",
+            fixture.root.path().join("bin").display()
+        ),
+    );
+    laptop(&["machine", "hub", "mini"]);
+    laptop(&["task", "sync"]);
+
+    let worktree = plan.remote_path.with_file_name("hub-pr");
+    git(
+        &plan.remote_path,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "hub-pr",
+            worktree.to_str().unwrap(),
+            "main",
+        ],
+    );
+    let now = time::OffsetDateTime::now_utc();
+    let mut pr = TaskPr {
+        id: TaskPrId::new(),
+        task_id: task.clone(),
+        sequence: 1,
+        slug: "hub-pr".into(),
+        branch: "hub-pr".into(),
+        base_commit: git(&worktree, &["rev-parse", "HEAD"]),
+        parent_pr_id: None,
+        publication: None,
+        merge_commit: None,
+        abandoned_at: None,
+        ci_observation: None,
+        github_observation: None,
+        linear_attachment_id: None,
+        linear_comment_id: None,
+        linear_link_error: None,
+        created_at: now,
+        updated_at: now,
+    };
+    loopflow_execution::store::ownership::place_task(&plan.remote, &task, &worktree, "hub-pr", &pr)
+        .unwrap();
+    plan.remote.insert_task_pr(&pr).unwrap();
+    let url = "https://github.com/fixture/repo/pull/42";
+    pr.publication = Some(PrPublication {
+        requested_at: now,
+        presentation: None,
+        github: Some(GithubPr {
+            number: 42,
+            url: url.into(),
+            head_sha: Some("head".into()),
+        }),
+        merge: None,
+    });
+    plan.remote.update_task_pr(&pr).unwrap();
+
+    let shown = |phase| {
+        let list: Value = serde_json::from_str(&laptop(&["task", "list", "--json"])).unwrap();
+        assert_eq!(list[0]["task"]["id"], task.as_str());
+        assert_eq!(
+            list[0]["reference"]["pull_request"],
+            serde_json::json!({"number": 42, "url": url, "phase": phase}),
+        );
+        assert!(list[0]["pr"].is_null());
+        assert!(laptop(&["task", "list"]).contains(&format!(" · #42 {phase}")));
+    };
+    laptop(&["task", "sync"]);
+    shown("open");
+
+    fs::write(flags.join("down"), "").unwrap();
+    drop(mini);
+    pr.merge_commit = Some("merged".into());
+    plan.remote.settle_task_pr(&pr).unwrap();
+    shown("open");
+
+    let _mini = MachineServer::start(lf, &mini_home);
+    fs::remove_file(flags.join("down")).unwrap();
+    laptop(&["task", "sync"]);
+    shown("merged");
+    assert!(plan.local.active_task_pr(&task).unwrap().is_none());
+}
+
+#[test]
 fn hub_checkout_failures_appear_in_tracker_and_keep_existing_bindings() {
     use loopflow_execution::repository::location;
     use loopflow_test_support::{MachineServer, TestRepo};

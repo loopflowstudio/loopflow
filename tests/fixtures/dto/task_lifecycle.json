@@ -135,6 +135,11 @@
       },
       "reference": {
         "issue_url": "https://linear.app/fixture/issue/FIX-1",
+        "pull_request": {
+          "number": 1,
+          "url": "https://github.com/loopflowstudio/fixture/pull/1",
+          "phase": "merged"
+        },
         "workspace": {
           "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
           "branch": "main",
@@ -773,6 +778,11 @@
         },
         "reference": {
           "issue_url": "https://linear.app/fixture/issue/FIX-1",
+          "pull_request": {
+            "number": 1,
+            "url": "https://github.com/loopflowstudio/fixture/pull/1",
+            "phase": "merged"
+          },
           "workspace": {
             "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
             "branch": "main",
@@ -1140,6 +1150,11 @@
       },
       "reference": {
         "issue_url": "https://linear.app/fixture/issue/FIX-1",
+        "pull_request": {
+          "number": 1,
+          "url": "https://github.com/loopflowstudio/fixture/pull/1",
+          "phase": "merged"
+        },
         "workspace": {
           "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
           "branch": "main",
@@ -1752,6 +1767,11 @@
         },
         "reference": {
           "issue_url": "https://linear.app/fixture/issue/FIX-1",
+          "pull_request": {
+            "number": 1,
+            "url": "https://github.com/loopflowstudio/fixture/pull/1",
+            "phase": "merged"
+          },
           "workspace": {
             "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
             "branch": "main",
@@ -2119,6 +2139,11 @@
       },
       "reference": {
         "issue_url": "https://linear.app/fixture/issue/FIX-1",
+        "pull_request": {
+          "number": 1,
+          "url": "https://github.com/loopflowstudio/fixture/pull/1",
+          "phase": "merged"
+        },
         "workspace": {
           "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
           "branch": "main",
@@ -2689,6 +2714,11 @@
         },
         "reference": {
           "issue_url": "https://linear.app/fixture/issue/FIX-1",
+          "pull_request": {
+            "number": 1,
+            "url": "https://github.com/loopflowstudio/fixture/pull/1",
+            "phase": "merged"
+          },
           "workspace": {
             "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
             "branch": "main",

@@ -57,6 +57,7 @@ pub(crate) fn table(value: &WorkValue) -> &'static str {
         | WorkValue::TaskUrl(_)
         | WorkValue::TaskBranch(_)
         | WorkValue::TaskTeam(_)
+        | WorkValue::TaskPullRequest(_)
         | WorkValue::Disposition(_) => "tasks",
         WorkValue::CommentTask(_) | WorkValue::CommentContent(_) => "task_comments",
     }
@@ -93,6 +94,7 @@ fn column(value: &WorkValue) -> &'static str {
         WorkValue::TaskUrl(_) => "planning_url",
         WorkValue::TaskBranch(_) => "planning_branch_name",
         WorkValue::TaskTeam(_) => "planning_team_id",
+        WorkValue::TaskPullRequest(_) => "planning_pull_request",
         WorkValue::CommentTask(_) => "task_id",
         WorkValue::Disposition(_) => "disposition",
         WorkValue::CommentContent(_) | WorkValue::MemoryOwner(_) => {
@@ -129,7 +131,7 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                         WorkValue::ProjectTeams(serde_json::from_str(&row.get::<_, String>(9)?)?),
                     ])
         }),
-        "tasks" => read_record(conn, "SELECT project_id,external_issue_id,issue_identifier,issue_title,issue_description,planning_rank,planning_assignee,planning_due_date,planning_deleted_at,planning_url,planning_branch_name,planning_team_id,planning_state,planning_state IS 'completed',planning_completed_at,parent_task_id FROM tasks WHERE id=?1", id, |row| {
+        "tasks" => read_record(conn, "SELECT project_id,external_issue_id,issue_identifier,issue_title,issue_description,planning_rank,planning_assignee,planning_due_date,planning_deleted_at,planning_url,planning_branch_name,planning_team_id,planning_state,planning_state IS 'completed',planning_completed_at,parent_task_id,planning_pull_request FROM tasks WHERE id=?1", id, |row| {
                     Ok(vec![
                         WorkValue::TaskProject(row.get(0)?),
                         WorkValue::TaskLinearId(row.get(1)?),
@@ -149,6 +151,10 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                             planning_completed_at: row.get(14)?,
                         }),
                         WorkValue::TaskParent(row.get(15)?),
+                        WorkValue::TaskPullRequest(row.get::<_, Option<String>>(16)?
+                            .as_deref()
+                            .map(serde_json::from_str)
+                            .transpose()?),
                     ])
         }),
         "task_comments" => read_record(conn, "SELECT task_id,body,author,created_at FROM task_comments WHERE id=?1", id, |row| {

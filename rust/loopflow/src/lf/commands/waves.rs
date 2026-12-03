@@ -33,7 +33,9 @@ use loopflow_execution::session_record::SessionHistory;
 use loopflow_execution::store::{open_existing_store, SharedStore};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::durable::{Machine, TaskRunsOn, WorkRef, WorkStatus};
+use loopflow_model::plan::PublishedPullRequest;
 use loopflow_storage::sqlite::selections::{task_selection_states, TaskSelectionReading};
+use loopflow_storage::sqlite::TaskPlanLinks;
 use loopflow_storage::work::task::{
     CiObservation, CiState, PrMergeMode, PrMergeRequest, PrPhase, Task, TaskPr,
 };
@@ -251,6 +253,8 @@ pub struct TaskConditionSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskReferenceSnapshot {
     pub issue_url: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub pull_request: Option<PublishedPullRequest>,
     pub workspace: Option<TaskWorktreeSnapshot>,
 }
 
@@ -916,8 +920,15 @@ pub fn list_tasks(repo: &Path, query: &TaskListArgs, json: bool) -> Result<()> {
                     owner.push_str(group.label());
                 }
                 let indent = "  ".repeat(depth);
+                let pr = task
+                    .reference
+                    .pull_request
+                    .as_ref()
+                    .map_or_else(String::new, |pr| {
+                        format!(" · #{} {}", pr.number, pr.phase.as_str())
+                    });
                 println!(
-                    "{indent}{} · {owner} · {}",
+                    "{indent}{} · {owner} · {}{pr}",
                     task.task.identifier, task.task.name
                 );
             }
@@ -2305,7 +2316,10 @@ async fn snapshot_task_detail(
     .map(|agent| agent.harness.as_str().to_owned());
     let runtime = snapshot_task_runtime(&execution, task, status, pending, owner, provider);
     let reference = task_reference(
-        facts.issue_urls.get(&task.id).cloned(),
+        facts
+            .links
+            .get(&task.id)
+            .ok_or_else(|| anyhow!("Task {} has no links read", task.id))?,
         task,
         &shared.machines,
         &shared.local_machine,
@@ -2769,7 +2783,7 @@ fn derive_task_condition(
 
 /// A checkout left here after a move is absent from the Task's workspace.
 fn task_reference(
-    issue_url: Option<String>,
+    links: &TaskPlanLinks,
     task: &Task,
     machines: &[loopflow_model::durable::Machine],
     local_machine: &loopflow_model::durable::MachineId,
@@ -2799,7 +2813,8 @@ fn task_reference(
         }
     });
     TaskReferenceSnapshot {
-        issue_url,
+        issue_url: links.issue_url.clone(),
+        pull_request: links.pull_request.clone(),
         workspace,
     }
 }
@@ -3044,14 +3059,8 @@ fn print_status(status: &WaveDetailSnapshot) {
                 if let Some(url) = &task.reference.issue_url {
                     println!("    issue      {url}");
                 }
-                if let Some(pr) = &task.pr {
-                    if let Some(github) = pr
-                        .publication
-                        .as_ref()
-                        .and_then(|publication| publication.github.as_ref())
-                    {
-                        println!("    PR #{}  {}", github.number, github.url);
-                    }
+                if let Some(pr) = &task.reference.pull_request {
+                    println!("    PR #{}  {}", pr.number, pr.url);
                 }
             }
         }

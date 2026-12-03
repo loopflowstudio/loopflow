@@ -2,7 +2,8 @@
 
 use super::planning_write;
 
-use loopflow_model::plan::WorkValue as Edit;
+use crate::work::edit::WorkEdit;
+use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest, WorkValue as Edit};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -709,11 +710,18 @@ impl SqliteStore {
                 "unstarted"
             };
             if abandoned {
-                tx.execute(
-                    "UPDATE task_prs SET historical=1
-                     WHERE task_id=?1 AND historical=0 AND abandoned_at IS NOT NULL",
-                    [id.as_str()],
-                )?;
+                let archived: Option<Option<String>> = tx
+                    .query_row(
+                        "UPDATE task_prs SET historical=1
+                     WHERE task_id=?1 AND historical=0 AND abandoned_at IS NOT NULL
+                     RETURNING github_url",
+                        [id.as_str()],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                if archived.flatten().is_some() {
+                    write_published_pr(&tx, id, None)?;
+                }
                 if checkout_removed {
                     tx.execute("DELETE FROM task_checkouts WHERE task_id=?1", [id.as_str()])?;
                 }
@@ -1083,6 +1091,9 @@ impl SqliteStore {
                     "UPDATE task_prs SET historical=1 WHERE id=?1",
                     [previous.id.as_str()],
                 )?;
+                if previous.github().is_some() && pr.github().is_none() {
+                    write_published_pr(&tx, &pr.task_id, None)?;
+                }
                 tx.execute(
                     "UPDATE tasks SET completion_request=NULL,completion_error=NULL WHERE id=?1",
                     [pr.task_id.as_str()],
@@ -1096,12 +1107,13 @@ impl SqliteStore {
     }
 
     pub fn update_task_pr(&self, pr: &TaskPr) -> StoreResult<()> {
-        validate_task_pr(pr)?;
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let changed = update_task_pr(&conn, pr)?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = update_task_pr(&tx, pr)?;
         if changed == 0 {
             return Err(StoreError::NotFound);
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1982,6 +1994,34 @@ fn next_task_pr_sequence_in(conn: &Connection, task: &TaskId) -> StoreResult<u32
     )?)
 }
 
+fn published_pr(pr: &TaskPr) -> Option<PublishedPullRequest> {
+    let github = pr.github()?;
+    Some(PublishedPullRequest {
+        number: github.number,
+        url: github.url.clone(),
+        phase: match pr.phase() {
+            PrPhase::Abandoned => PublishedPrPhase::Abandoned,
+            PrPhase::Merged => PublishedPrPhase::Merged,
+            _ => PublishedPrPhase::Open,
+        },
+    })
+}
+
+fn write_published_pr(
+    conn: &Connection,
+    task: &TaskId,
+    pr: Option<PublishedPullRequest>,
+) -> StoreResult<()> {
+    planning_write::local(
+        conn,
+        &[WorkEdit {
+            target: task.to_string(),
+            change: Edit::TaskPullRequest(pr),
+        }],
+    )?;
+    Ok(())
+}
+
 fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
     validate_task_pr(pr)?;
     let publication = pr.publication.as_ref();
@@ -2028,6 +2068,9 @@ fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
             presentation.map(|copy| copy.head_sha.as_str()),
         ],
     )?;
+    if let Some(published) = published_pr(pr) {
+        write_published_pr(conn, &pr.task_id, Some(published))?;
+    }
     Ok(())
 }
 
@@ -2037,7 +2080,29 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
     let presentation = publication.and_then(|publication| publication.presentation.as_ref());
     let github = publication.and_then(|publication| publication.github.as_ref());
     let merge = publication.and_then(|publication| publication.merge.as_ref());
-    conn.execute(
+    // Compare with the previous local observation. Updating CI or the PR's
+    // head must not overwrite a publication state already read from the hub.
+    let publication_changed = conn
+        .prepare_cached(
+            "SELECT historical=0 AND (
+            github_number IS NOT ?2 OR github_url IS NOT ?3 OR
+            (github_number IS NOT NULL AND
+             ((merge_commit IS NOT NULL) IS NOT ?4 OR (abandoned_at IS NOT NULL) IS NOT ?5))
+         ) FROM task_prs WHERE id=?1",
+        )?
+        .query_row(
+            params![
+                pr.id.as_str(),
+                github.map(|github| github.number),
+                github.map(|github| &github.url),
+                pr.merge_commit.is_some(),
+                pr.abandoned_at.is_some(),
+            ],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()?
+        .unwrap_or(false);
+    let changed = conn.execute(
         "UPDATE task_prs SET
             publication_requested_at=?7,
             github_number=?8, github_url=?9, merge_commit=?10,
@@ -2076,8 +2141,11 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
             presentation.map(|copy| copy.body.as_str()),
             presentation.map(|copy| copy.head_sha.as_str()),
         ],
-    )
-    .map_err(StoreError::from)
+    )?;
+    if changed != 0 && publication_changed {
+        write_published_pr(conn, &pr.task_id, published_pr(pr))?;
+    }
+    Ok(changed)
 }
 
 /// Serialize a Task PR's CI observation to JSON for the `ci_observation` column,
@@ -2321,7 +2389,7 @@ fn same_settle_instant(
         == right.map(time::OffsetDateTime::unix_timestamp)
 }
 
-fn invalid_column(
+pub(super) fn invalid_column(
     index: usize,
     error: impl std::error::Error + Send + Sync + 'static,
 ) -> rusqlite::Error {

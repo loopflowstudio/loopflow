@@ -77,7 +77,9 @@ pub use children::ClosedTaskPage;
 pub use graph_inventory::{entry_of, AgentLimitRecovery, GraphExecutionFacts, UnrunGraph};
 pub use revisions::{Revisions, StoreRevisions};
 pub use session_events::{AnsweredTurn, CurrentConversation, TurnSpan};
-pub use task_details::{GraphDetail, GraphDetailInput, GraphDetailReader, TaskDetailFacts};
+pub use task_details::{
+    GraphDetail, GraphDetailInput, GraphDetailReader, TaskDetailFacts, TaskPlanLinks,
+};
 pub use task_work::{Auto, AutoState, OpenWork};
 
 /// A fleet can legitimately queue longer than SQLite's common five-second

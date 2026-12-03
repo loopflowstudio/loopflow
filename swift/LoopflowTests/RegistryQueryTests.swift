@@ -344,6 +344,7 @@ struct RegistryQueryTests {
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/INF-123/wire-it",
+          "pull_request": null,
           "workspace": {
             "slug": "wire-it",
             "branch": "jack/inf-123", "base_commit": "fixture-base",

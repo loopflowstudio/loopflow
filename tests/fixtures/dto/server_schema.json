@@ -6602,6 +6602,37 @@
       ],
       "type": "object"
     },
+    "PublishedPrPhase": {
+      "enum": [
+        "open",
+        "merged",
+        "abandoned"
+      ],
+      "type": "string"
+    },
+    "PublishedPullRequest": {
+      "additionalProperties": false,
+      "description": "The Task's current published pull request.",
+      "properties": {
+        "number": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "phase": {
+          "$ref": "#/$defs/PublishedPrPhase"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "url",
+        "phase"
+      ],
+      "type": "object"
+    },
     "Read": {
       "description": "A read an app serves inside its own process.\nOn the wire each read is a resource-named `kind` (`task.get`); `desktop.*`\nreads are Desktop's own arrangement state.",
       "oneOf": [
@@ -16033,6 +16064,16 @@
             "null"
           ]
         },
+        "pull_request": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublishedPullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "workspace": {
           "anyOf": [
             {
@@ -16046,6 +16087,7 @@
       },
       "required": [
         "issue_url",
+        "pull_request",
         "workspace"
       ],
       "type": "object"
@@ -16086,7 +16128,7 @@
         "pr": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskRowPr"
+              "$ref": "#/$defs/PublishedPullRequest"
             },
             {
               "type": "null"
@@ -16170,27 +16212,6 @@
       "required": [
         "name",
         "step"
-      ],
-      "type": "object"
-    },
-    "TaskRowPr": {
-      "properties": {
-        "number": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "phase": {
-          "$ref": "#/$defs/PrPhase"
-        },
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "number",
-        "url",
-        "phase"
       ],
       "type": "object"
     },
@@ -18794,6 +18815,29 @@
               "type": [
                 "string",
                 "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_pull_request",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PublishedPullRequest"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },

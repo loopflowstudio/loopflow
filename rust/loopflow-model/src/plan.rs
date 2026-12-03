@@ -116,6 +116,33 @@ pub struct CommentContent {
     pub created_at: Option<String>,
 }
 
+/// The Task's current published pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PublishedPullRequest {
+    pub number: u32,
+    pub url: String,
+    pub phase: PublishedPrPhase,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PublishedPrPhase {
+    Open,
+    Merged,
+    Abandoned,
+}
+
+impl PublishedPrPhase {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Merged => "merged",
+            Self::Abandoned => "abandoned",
+        }
+    }
+}
+
 macro_rules! work_values {
     ($(($variant:ident, $field:literal, $value:ty)),* $(,)?) => {
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -174,6 +201,7 @@ work_values! {
     (TaskUrl, "task_url", Option<String>),
     (TaskBranch, "task_branch", Option<String>),
     (TaskTeam, "task_team", Option<String>),
+    (TaskPullRequest, "task_pull_request", Option<PublishedPullRequest>),
     (CommentTask, "comment_task", String),
     (Disposition, "disposition", Disposition),
     (CommentContent, "comment_content", CommentContent),

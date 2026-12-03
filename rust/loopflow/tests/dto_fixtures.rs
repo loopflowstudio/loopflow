@@ -176,6 +176,9 @@ fn status_and_roadmap_round_trip_and_keep_workspace_facts() {
         items[0].reference.workspace.as_ref().unwrap().local_exists,
         Some(false)
     );
+    let pr = items[1].reference.pull_request.as_ref().unwrap();
+    assert_eq!(pr.number, 899);
+    assert_eq!(pr.phase, loopflow_model::plan::PublishedPrPhase::Open);
     let Evidence::Ok {
         items: detail_tasks,
         ..

@@ -44,6 +44,23 @@ focus or copy/Find. Keep display diagnostics optional in
 headless runs; record those limits and leave the full Swift suite and Xcode
 fallback build to CI. See `swift/README.md` for the supported checks.
 
+# Library requests without a window
+
+When the change is in `swift/Loopflow` and someone is at the keyboard, drive
+the app's request path without mounting a window: a probe package under the
+private Machine's directory with `.package(path: "<checkout>/swift")`,
+`swift-tools-version: 6.2` and `.macOS(.v26)` (the library's floor). Its
+executable builds `RegistryQuery.served(readDeadline:link:)` over
+`ServerLink.open(ServerEndpoint(...))`, with a small blocking `ServerCarrier`
+on the private server's socket: Desktop's `UnixSocketCarrier` lives in the
+app target and cannot be imported. Public `RegistryQuery` methods and
+`ServerLink.write(_:requestID:)` then send the same bytes Desktop sends.
+A server that cannot decode an operation answers "this server has no
+operation"; a `conflict` answer means it decoded. `ServedRead` cases take
+their `directory`: `.taskDetail(directory:issue:)`, `.skillList(directory:path:)`.
+This is a component probe, not a mounted check: it says nothing about views.
+Check `HIDIdleTime` (`ioreg -c IOHIDSystem`) before choosing a mounted run.
+
 # Launching Loopflow Desktop
 
 The snapshot and quit probe below needs a display; use the headless checks above

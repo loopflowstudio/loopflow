@@ -151,13 +151,43 @@ lf land --wait-and-fix           # stay until merged, repairing CI failures alon
 lf install                       # update to the latest stable build
 lf install --preview             # follow every release as it ships
 lf install --dev                 # follow green main builds (needs gh auth)
+lf install --stable              # switch back to stable (keeps a newer installed build)
 lf schedule weekly               # change auto-update cadence (daily by default; also hourly, 5min)
 lf doctor                        # check installation, store, and process health
+```
+
+```console
+$ lf install --stable
+stable v0.16.0 is older than the installed 0.17.0; keeping it
+stream: stable (recorded in ~/.lf/config.yaml)
 ```
 
 `lf install` also keeps the local client server (used by Loopflow Desktop and
 held Task conversations) in sync without interrupting running agents. Check it
 with `lf server status`, or see [Connect clients](server.md).
+
+- **No silent downgrades.** Switching to a stream behind the installed build
+  records the stream and keeps the current `lf` until that stream catches up.
+  Installs refuse any build behind the migrations already applied to
+  `~/.lf/loopflow.db`; installing an explicit older version at the same
+  migration frontier (`install.sh --version <X>`) prints both builds as it
+  replaces `lf`.
+- **CLI-only installs.** Pass `--cli-only` to `install.sh` (or set
+  `LF_INSTALL_CLI_ONLY=1`) to install or update only `lf` without downloading
+  or replacing `Loopflow.app`.
+- **Try a release in isolation.** Set `LF_HOME` (or an alternate `HOME`) with
+  `LF_INSTALL_DIR` to place a standalone `lf` without touching
+  `/Applications/Loopflow.app`, `~/.local/bin/lf`, `~/.lf`, schedules, or the
+  running server:
+
+```console
+$ curl -fsSL https://loopflow.studio/install.sh | \
+    LF_HOME=/tmp/lf-test/.lf LF_INSTALL_DIR=/tmp/lf-test/bin sh -s -- --channel preview
+Installing lf (aarch64-apple-darwin)...
+Following preview (recorded in /tmp/lf-test/.lf/config.yaml)
+Installed to /tmp/lf-test/bin/lf
+Run it with LF_HOME=/tmp/lf-test/.lf
+```
 
 ## Common flags
 

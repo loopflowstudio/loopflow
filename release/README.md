@@ -18,6 +18,8 @@ launchctl list | grep loopflow.cron            # macOS: LaunchAgents; Linux: cro
 ```bash
 lf install                                   # your stream's newest build (stable by default)
 lf install --preview                         # switch to every release as it ships
+lf install --stable                          # switch back (keeps a newer installed build)
+curl -fsSL https://loopflow.studio/install.sh | LF_HOME=/tmp/lf-test/.lf LF_INSTALL_DIR=/tmp/lf-test/bin sh -s -- --channel preview  # sandboxed CLI install
 uv run python scripts/install.py local        # build only under local-bin/
 LF_HOME="$(mktemp -d)" local-bin/lf wave list --json # explicit disposable experiment
 cat release/SCHEDULE.md      # hosted-build and cron-host release boundaries
@@ -35,23 +37,59 @@ Older installed CLIs still call `scripts/install.py refresh` after updating
 main. That upgrade entry point delegates to `release/install.sh`, which verifies
 the published artifacts and promotes them through the same transaction.
 
-Promotion refuses a candidate carrying migrations origin/main has not added.
+Promotion refuses a candidate carrying migrations origin/main has not added, as
+well as any candidate whose known migrations are behind the store's applied
+migrations. For already-shipped releases, `install.sh` checks the candidate's
+`install preflight --json` before `recover-switch` or downloading
+`Loopflow.dmg` and refuses when `compatibility.kind` is `current` with a
+`frontier` different from `latest_known_migration`. Ordinary store opens remain
+tolerant so already-running holders and Graphs survive additive upgrades.
 Explicit private Homes migrate themselves. Promotion also snapshots the shared store, applies candidate migrations to the
 copy, and expands every lifecycle reachable by placed open Work. An unresolved
 flow or skill rejects the candidate before the installed binaries move.
+
+When `LF_HOME` names a directory other than the account's `~/.lf`, or `HOME`
+differs from the OS account's home, `install.sh`, `lf install` and `lf install
+promote` stay inside that private Home: they verify the CLI archive, place `lf`
+at the target CLI path, record `stream:` in `${LF_HOME:-$HOME/.lf}/config.yaml`,
+print `Run it with LF_HOME=<private-home>`, and stop. No DMG is downloaded, no
+candidate runs `recover-switch`, `promote` or `schedule`, and
+`/Applications/Loopflow.app`, `~/.local/bin/lf`, `~/.lf`, `~/.lf-machine/install`,
+launchd/cron and the running server stay untouched. Setting `LF_INSTALL_DIR`
+alone in the account's home moves the entry on the main Machine rather than
+selecting a private Home.
+
 On a Mac with Loopflow.app, `~/.local/bin/lf` links to the app's bundled
 `Contents/MacOS/lf`, so the terminal and Desktop always run one build; elsewhere
 it links to the selected build under `~/.lf/bin`. `lf install` promotes the complete
 signed bundle through one recoverable installation switch, quitting and reopening
 Desktop when necessary, including during scheduled updates. An interrupted switch
-finishes recovery before considering another update. `LF_INSTALL_CLI_ONLY=1` skips initial Desktop setup on an
-app-free Machine; an existing app always updates with the CLI. Direct promotion
+finishes recovery before considering another update. `--cli-only` and
+`LF_INSTALL_CLI_ONLY=1` install or update only `lf` and never download or
+replace `Loopflow.app`, even when an app is already installed. Direct promotion
 can reuse an installed bundle only when its helper matches the candidate.
-Updates follow the app reached by the public `lf` entry, preserving custom
+Ordinary updates follow the app reached by the public `lf` entry, preserving custom
 locations through ordinary and scheduled updates. `LF_APPLICATIONS_DIR` supplies
 an explicit destination; `/Applications` is the default for initial setup.
 Freshness checks the public link, bundled helper identity and store compatibility,
 as well as the app's release version. A matching version string alone is insufficient.
+
+```console
+$ lf install --stable
+stable v0.16.0 is older than the installed 0.17.0; keeping it
+stream: stable (recorded in ~/.lf/config.yaml)
+
+$ sh release/install.sh --version 0.16.0
+Installing lf (aarch64-apple-darwin)...
+replacing 0.16.1 with older 0.16.0
+Installed to ~/.local/bin/lf
+```
+
+`lf install` on `stable` or `preview` compares the stream's tag against the
+installed version before downloading; when the stream is older, it keeps the
+installed build, records the stream, and prints both versions. Installing an
+explicit older version on the main Machine (`install.sh --version <X>`) succeeds
+only while it is still at the store's migration frontier and prints both builds.
 
 Running holders and Graphs keep their process images. Promotion never kills
 bundled `lf` processes; renamed bundles remain while they are in use. An earlier
@@ -136,8 +174,9 @@ lf install --stable     # back to the default
 curl -fsSL https://loopflow.studio/install.sh | sh -s -- --channel preview
 ```
 
-A Machine follows one stream, recorded as `stream:` in `~/.lf/config.yaml`.
-A flag switches it; `lf install` with no flag, `lf schedule` and a rerun of
+A Machine follows one stream, recorded as `stream:` in `~/.lf/config.yaml` (or
+`${LF_HOME:-$HOME/.lf}/config.yaml` in a private Home) once the install or keep
+succeeds. A flag switches it; `lf install` with no flag, `lf schedule` and a rerun of
 `install.sh` follow it, `stable` when none is recorded. `install.sh` installs
 `stable` or `preview`; `dev` comes from CI artifacts through `lf install --dev`,
 which on a Mac installs that run's signed, notarized Loopflow.app with its `lf`.
@@ -149,8 +188,8 @@ install adds the line back.
 
 Installation also provisions a separate minute-based cleanup job: `lf task retire`
 reads completed Tasks' local retirement queue and exits after one pass. It pins
-the installed executable and Machine home; alternate HOME or LF_HOME skips
-account-wide scheduling. Cleanup does not update LF, and the updater does not
+the installed executable and Machine home; private Homes (custom `LF_HOME` or
+alternate `HOME`) skip account-wide scheduling. Cleanup does not update LF, and the updater does not
 execute cleanup. See [Task shell cleanup](../rust/loopflow-execution/src/transport/README.md#task-shells-and-completed-workspaces).
 
 The installed Loopflow.app updates itself through Sparkle from its stream's
@@ -194,8 +233,8 @@ Surveyed 2026-10-28 for LOO-669 (ideas only; no code taken).
 | Skip bad builds instead of yanking them | Claude Code, Rust's regression labels | Adopted: a `regressed-in:vX.Y.Z` issue holds `stable` below a regression |
 | One appcast per stream, chosen by a setting | Ghostty | Adopted: `appcast-preview.xml` and `appcast-stable.xml` |
 | Signed, notarized builds of main (`tip`) | Ghostty, Deno canary | Adopted: `Packages (main)` signs and notarizes the app for `dev` |
-| Refuse newer-format data and name which side to update | Rex, Firefox | Declined: older lf keeps opening a newer store, and destructive changes are staged |
-| A channel switch never installs older | 1Password, Claude Code `minimumVersion` | Partly: no install compares versions, so a switch, or a scheduled run on a Machine ahead of its stream, may install older |
+| Refuse newer-format data and name which side to update | Rex, Firefox | Split: running older `lf` keeps opening a newer store while destructive changes are staged; installation refuses any candidate behind the store's applied migrations |
+| A channel switch never installs older | 1Password, Claude Code `minimumVersion` | Adopted for streams: `lf install` keeps a newer installed build when its stream is behind; explicit `install.sh --version` at the same store frontier installs and prints both builds |
 | One install per machine; the app carries its CLI | Rex; Atuin's duplicate-install bugs | Adopted: `~/.local/bin/lf` links into Loopflow.app |
 | Separate data per channel | Zed, Warp, VS Code | Declined: the store is the work model, and Tasks must not split by stream |
 | Release branches and cherry-picks for hotfixes | Zed, Tailscale | Declined for now: fix forward on main; branch only when main can't carry the fix (Docker's rule) |

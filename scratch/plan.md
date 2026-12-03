@@ -124,6 +124,18 @@ recommended; Q3 keeps the Task's text) and listed for ship-review.
   bundled `lf` stay on the old one — a small version of this incident,
   reachable with a documented flag. Two stated directions collide; it is built
   last and alone (pass 3) so a ruling flips one pass.
+- **Q4 — `LF_HOME` set without `LF_INSTALL_DIR` or alternate `HOME` (surfaced
+  by `write-docs`).** `install.sh:resolve_install_dir` and
+  `published.rs:install_dir` default to `$HOME/.local/bin` when `LF_INSTALL_DIR`
+  is unset. Running `LF_HOME=/tmp/exp sh release/install.sh` or
+  `LF_HOME=/tmp/exp lf install` with the real `HOME` enters the private-Home
+  branch, yet copying `lf` to `$install_dir/lf` would still overwrite the real
+  `~/.local/bin/lf`. Should a private-Home install with `LF_INSTALL_DIR` unset
+  and `HOME == account_home` default `install_dir` to `$LF_HOME/bin` (keeping
+  `~/.local/bin/lf` untouched), or require `LF_INSTALL_DIR`? Also note: the
+  private-Home print should use `${LF_HOME:-$HOME/.lf}` verbatim
+  (`Run it with LF_HOME=<private-home>`), not append `/.lf` when `LF_HOME` is
+  already set.
 
 ## Passes
 
@@ -176,8 +188,12 @@ recommended; Q3 keeps the Task's text) and listed for ship-review.
   Custom app destinations (`linked_app`, `LF_APPLICATIONS_DIR`) on ordinary
   updates must survive. If Q3 is ruled (a), this pass shrinks to printing
   "Loopflow.app is part of this install; updating it too" and those tests and `include_installed_app` stay.
-- Docs: `release/README.md`, `docs/dev/machines.md` (private Home now covers
-  the installer), `docs/dev/environment.md` (HOME at the installer front door).
+- Docs (written ahead of implementation):
+  - `docs/getting-started.md`
+  - `release/README.md`
+  - `docs/dev/machines.md`
+  - `docs/dev/environment.md`
+  Revisit the `--cli-only` lines in those files if Q3 is ruled to keep LOO-723, and update the default private-Home `bin` path if Q4 settles on `$LF_HOME/bin`.
 - Run `lf security-review` (install and release surfaces).
 
 ## Review targets

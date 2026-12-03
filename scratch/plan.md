@@ -14,7 +14,7 @@ Base: LOO-1145 (#2069) has merged into this branch. Ship review kept the tagged 
 - **One Work identity:** `lf memory list --json` and `lf memory show --json` emit `WorkRef` (`{"kind": "repository"|"wave"|"project"|"task", "id": "..."}`) instead of `MemoryOwner` (`{"owner_kind": ..., "owner_id": ...}`).
 - **Every Machine has a hub:** The local Machine is its own hub by default. `lf machine hub mini` selects mini, and `lf machine hub --clear` returns to the local hub. Both cases show a hub line, with unsent work, errors, and refusals where relevant. Tracker and memory JSON carry the hub directly.
 - **Repository pairing:** `lf machine hub mini` starts sharing repositories with an origin. When mini has no checkout for a repository ID, the laptop server prepares it over SSH. Mini clones if needed and binds the checkout without replacing an existing identity. A failed clone appears on the hub line. Repositories without a remote still bind by hand until LOO-1199.
-- **Hub-owned rentals:** A rental requested on the laptop is created through mini. Mini owns the route, provider credentials, per-rental costs and deadline recovery. It exchanges the rental's plan and collects Session history while the laptop sleeps, then finishes the history copy before give-back. The hub takes rental writes inside the Wave the rental was placed for and refuses writes outside it. The laptop reaches the rental's live Session over SSH ProxyJump through mini.
+- **Hub-owned rentals:** A rental requested on the laptop is created through mini. Mini owns the route, provider credentials, per-rental costs and deadline recovery. A rental exchanges the repository plan like any other spoke. Mini exchanges the plan and collects Session history while the laptop sleeps, then finishes both before give-back. The laptop reaches the rental's live Session over SSH ProxyJump through mini.
 - **Held connections:** An awake spoke dials its hub. The hub dials each live rental. A rental has no route or address for the hub, and the exchange needs no public listener. A held connection carries a changed nudge. Its recipient runs the same cursor exchange as it does at connect and reconnect. Slow polling catches a missed nudge.
 - **Hub-owned tracker exchange:** The hub reads and writes Linear and Asana under one rate budget. Tracker-bound edits from spokes enter the hub's queue in plan order. The hub sends tracker events back as plan records and reports tracker errors once on its hub line. With a local hub, tracker behavior stays as it is today.
 
@@ -47,7 +47,7 @@ git --git-dir=<origin.git> for-each-ref refs/loopflow/plan   # empty
 
 Automated headless acceptance test: `cargo test -p loopflow --test integration machine_commands::the_later_change_shows_on_both_machines_through_the_hub` (exercising two real `lf server run` processes over `ssh ... lf server connect`, plus unit tests for protocol version mismatch, skewed-clock hub ordering, disjoint-field edits, a retried `plan.apply` page converging, and the first exchange after naming a hub keeping the hub's copy).
 
-Rental acceptance adds a third Machine. Request a rental from the laptop without provider credentials, with mini selected as hub. Confirm mini holds the route, provider credentials, cost cap and deadline guardian. Have an agent on the rental file a Task in its Wave and see it on the laptop within seconds. Have it write outside the Wave and check the refusal. Run `lf resume --task <id>` on the laptop and reach the live Session by SSH ProxyJump. Stop the laptop, write again, and read the edit and copied Session history on mini. Drop a held connection, write on the disconnected side, and check that reconnection delivers the edit once. Give back the rental and check that mini has its final history.
+Rental acceptance adds a third Machine. Request a rental from the laptop without provider credentials, with mini selected as hub. Confirm mini holds the route, provider credentials, cost cap and deadline guardian. Have an agent on the rental file a Task in its Wave and see it on the laptop within seconds. File a Task outside its Wave and see it on the laptop too. Run `lf resume --task <id>` on the laptop and reach the live Session by SSH ProxyJump. Stop the laptop, write again, and read the edit and copied Session history on mini. Drop a held connection, write on the disconnected side, and check that reconnection delivers the edit once. Give back the rental and check that mini has its final plan edits and history.
 
 Tracker acceptance uses mini as hub for a Linear repository. Edit a Task from the laptop and verify Linear gets one request, from mini. Edit it in Linear and observe the change on the laptop through mini. Stop mini, edit from the laptop, restart mini, and verify the queued edit arrives. Exercise the same routing with the Asana fixture and verify tracker errors are reported only on the hub line.
 
@@ -192,51 +192,29 @@ The rollout from Git refs is in `release/unreleased/DECISIONS.md`.
 
 ### Pass 8a complete (`7a2d1bbe38`). A three-Machine fixture with a stand-in provider proved hub-owned by-hand creation, cap and deadline delivery, and a receipt without the SSH route. Rental recovery, Rust protocol and 28 Swift protocol checks passed.
 
-### Pass 8b: Resolve the rental's plan scope before placing a Task.
+### Hub template commands complete (`30cc863535`). The laptop adds, lists, changes and removes templates on the selected hub over SSH. The three-Machine rent fixture, local listing and four documented-command checks passed.
 
-The Pass 8a three-Machine fixture passed again. A CLI probe using the branch
-build filed a Task in `child-wave` with `--parent` pointing to a Task in
-`parent-wave`. The child kept both its own Wave and the parent. The storage
-test `a_cross_wave_follow_up_needs_its_parent_on_the_receiving_machine`
-reproduces the conflict in the exchange. With the parent's Task record
-omitted, the importer refuses the child with “parent Task is not known to
-this Machine” and leaves the cursor waiting, even when both Waves and
-Projects are present. The complete page imports the child under its parent.
-Filtering the cursor by Wave before building a page still includes the
-other Wave's Task, Project and Wave records because `push_record` adds
-required records recursively. Those whole records include the parent's
-title and description.
+### Pass 8b: Exchange the repository plan with rentals and place Tasks through the hub.
 
-Plain `lf task create` also filed a standalone Task with no Wave in the
-CLI probe. The existing `--rent` placement resolves Tasks without requiring
-a Wave. A saved Wave alone cannot describe every Task placement.
-
-Replan the read scope and the write scope separately. Decide whether the
-rental may read full dependency records outside its assigned Wave, or
-whether cross-Wave references need a narrower representation. Give
-standalone Tasks a placement scope, too. Keep the original three-Machine
-demo, add the cross-Wave and standalone cases, and check that the rental
-cannot change a parent outside its scope.
-
-#### Implementation after scope review
+The scope probe (`1ee696a9a4`) showed that a cross-Wave child needs the parent's full Task record, and that a Task can be placed without a Wave. Q21 chose ordinary spoke exchange for rentals, with no placement scope, read filter or write fence.
 
 Start in `lf/commands/rental.rs` at `place` and `server/plan_sync.rs`.
 Extend the hub's rental request to place a Task from the hub's copy of its
-repository, and record the placement scope on the hub. The hub drives both
-directions of exchange. Pull the rental's staged unsent pages and acknowledge
-their receipts. The rental's change cursor includes imports as well as local
-saves. Apply the agreed read scope when building pages, and return writes
-outside the placement's write scope as not taken. Reuse `WorkAncestry`
-and the existing replay transaction. Rent and exchange with
-the laptop server stopped after placement. Use `rental/recovery.rs` for
-history collection and the final copy before give-back.
+repository. The hub drives both directions of exchange. Pull the rental's
+staged unsent pages and acknowledge their receipts using the existing replay
+transaction. `machine/client.rs` opens the hub-to-rental pipe as a request
+client, so the rental cannot send `plan.apply` back over today's wire. Start
+with the cursor and staged page over that connection and keep sequencing on
+the hub. Rent and exchange with the laptop server stopped after placement.
+Use `rental/recovery.rs` for history collection and wait for unsent plan records
+and the final history copy before give-back.
 
 Finish Pass 8 with `lf resume --task <id>` through SSH ProxyJump to the
 owning rental. Bootstrap authorizes the hub's SSH key on key-based providers,
 and Daytona puts a lease access token in the SSH destination. Provide access
 for the spoke's final SSH hop without including the hub's route or credentials
-in plan records. Keep Task delivery, scope refusal, laptop outage, and the
-final history copy in the three-Machine acceptance check.
+in plan records. Keep Task delivery inside and outside the placed Wave, laptop
+outage, and the final plan and history copy in the three-Machine acceptance check.
 
 ### Pass 9: Exchange when a held connection announces changes.
 
@@ -266,16 +244,12 @@ both Machines after retry. Storage checks also covered an older sequence and
 a replay with refused records. Both sequence lookups used their primary keys
 and averaged about 2 µs with 10,000 rows in each table.
 
-## Decided before Pass 8b: no rental write fence
-
-Q21 answered **a** at ship-review: a rental is a spoke its hub dials. It reads the whole repository plan and the hub orders its writes like any other Machine's. Pass 8b deletes the placement scope, read filter and refusal path, and the acceptance check becomes "a Task filed on the rental outside its Wave appears on the laptop." Give-back still waits for the rental's unsent plan records (review note E) beside the history copy.
-
 ## Review targets
 
 The concept review at `5b200afc35` found the earlier target met: tracker and memory readings carry `hub` directly, and `PlanCarriers` is gone. After the fence decision, Pass 8b makes these true:
 
-1. **Every rental verb goes to the hub** (review finding 2, question 2 a, taken as recommended; reversible). With mini as hub, `lf ondemand add|list|rent|max`, `lf machine end <rental>`, `lf machine login <provider> <rental>` and `lf task run --rent` on the laptop act on mini's rentals and templates without `lf --machine mini`. A template missing on the hub produces an error that says to add it there. `lf resume --task` asks the hub for the rental route used by ProxyJump. *Passed over:* copying rental rows to the spoke, which creates a second record to keep true.
-2. **Task placement, exchange, resume and give-back through the hub**, following the option chosen above. The three-Machine fixture keeps the original demo. It adds a standalone Task and a cross-Wave follow-up, and the outcome follows the chosen fence. Give-back waits for one final plan exchange and the history copy.
+1. **Every rental verb goes to the hub** (review finding 2, question 2 a). The `lf ondemand` verbs already use mini's templates and rentals. Route `lf machine end <rental>`, `lf machine login <provider> <rental>` and `lf task run --rent` there too. `lf resume --task` asks the hub for the rental route used by ProxyJump. Rental rows live on the hub.
+2. **Task placement, exchange, resume and give-back through the hub.** The three-Machine fixture keeps the original demo and delivers a standalone Task and a cross-Wave follow-up. Give-back waits for one final plan exchange and the history copy.
 3. **Rental exchange uses the spoke's page, sequence and receipt** in the same hub transaction (review note B). Before adding mirrored operations to protocol version 1, check whether the hub-opened connection can carry the rental's ordinary `plan.apply`/`plan.changes`.
 
 Pass 10 adds one target (review finding 3, question 3 a, taken as recommended): **the hub carries the whole plan for every repository.** Delete `CarrierScope`, `plan_carriers.scope` and its reset. Delete the "this repository's tracker owns that record" refusal, the rental's Linear sign-in and the `lf wave plan connect` step in rental setup (`rental.rs:933-952`). Also delete the docs sentence that the hub carries only Waves and memory beside a tracker. The hub clone's `.lf/config.yaml` decides the tracker, and a hub behind on that file reports it on the hub line. Add these to "What goes" when Pass 10 is built.
@@ -304,6 +278,6 @@ Pass 10 adds one target (review finding 3, question 3 a, taken as recommended): 
 
 On a laptop and a second Machine named as hub, a Wave, a Task, and a memory note made on one appear on the other through the hub alone, with the Git-ref exchange deleted and never running; two edits to the same note made on both Machines end in the hub's order on both (independent of wall clocks); stopping the hub leaves local work and launches unaffected, with unsent records draining automatically once the hub returns; a plan protocol version mismatch fails with an error naming which side to upgrade; after a lost reply and an intervening edit, replay leaves the newer edit on both Machines; `MemoryOwner` is gone in favor of the tagged `WorkRef` and one public `WorkAncestry` walker; and `docs/dev/wire.md` specifies all three wire planes. When a hub starts without the repository, naming it and creating a Wave on the laptop brings the Wave to the hub without a setup command there.
 
-Every Machine resolves a hub, including a fresh Machine. With mini as hub, mini creates a rental requested from the laptop and holds its provider credentials, cost cap and deadline guardian. An agent on the rental files a Task in its Wave, which appears on the laptop within seconds. An out-of-Wave write is not taken. The laptop can resume the rental's Task Session through SSH ProxyJump. Mini keeps taking rental edits and collecting Session history while the laptop sleeps, and completes the history copy before give-back. Killing a held connection loses no writes.
+Every Machine resolves a hub, including a fresh Machine. With mini as hub, mini creates a rental requested from the laptop and holds its provider credentials, cost cap and deadline guardian. An agent on the rental files a Task in its Wave, which appears on the laptop within seconds. A Task filed on the rental outside its Wave appears on the laptop. The laptop can resume the rental's Task Session through SSH ProxyJump. Mini keeps taking rental edits and collecting Session history while the laptop sleeps, and waits for the rental's unsent plan records and final history copy before give-back. Killing a held connection loses no writes.
 
 With mini as hub and Linear connected, a Task edit on the laptop reaches Linear only from mini. An edit in Linear reaches the laptop through mini. Stopping mini queues the laptop's tracker edits until it returns. Asana uses the same hub-owned path, tracker errors appear on the hub line, and a Machine that uses itself as hub keeps its existing tracker behavior.

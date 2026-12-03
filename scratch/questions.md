@@ -29,6 +29,7 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 19. **Order for LOO-1215.** Build tracker delivery after hub-owned rentals and held connections. Use the ordinary plan cursor for tracker events.
 20. **By-hand rental location.** `lf ondemand rent` pins the selected hub's Machine ID before sending the paid request. On-demand templates and explicit give-back stay on the Machine that holds the rental. A local hub continues to rent with the invoking shell's credentials.
 
-21. **Rental write fence (open, blocks Pass 8b).** The brief's "out-of-Wave write is not taken." Concept review question 1 recommends a: no fence, so a rental writes like any of your Machines. b fences by the Work placed there, and c fences by Wave as written. Changes a "Done when" sentence a person wrote; see plan "Decision needed before Pass 8b".
+21. **Rental write fence.** Q21 chose a. A rental reads the whole repository plan, and the hub orders its writes like any other Machine's. Give-back waits for unsent plan records as well as history.
 22. **All rental verbs go to the hub.** Taken (review question 2 a): list, add, max, end, login and `--rent` act on the hub's rentals and templates. Alternative: only `rent` goes to the hub, as built in Pass 8a.
 23. **Hub carries the whole plan after Pass 10.** Taken (review question 3 a): `CarrierScope` and the tracker-owned refusal are deleted, and the hub clone's config decides the tracker. Alternative: keep the split.
+24. **Template commands use the one-hop SSH command path.** `ondemand add`, `list`, `max` and `remove` run locally at the addressed hub. `ondemand rent` keeps using the hub server and its provider account.

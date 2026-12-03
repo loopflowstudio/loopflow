@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1187 concept review: the pull request joins the plan</title>
+<title>LOO-1187 concept review: which Wave is &quot;the same Wave&quot; on two Machines</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,43 +847,46 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1187 concept review: the pull request joins the plan</h1>
+<h1>LOO-1187 concept review: which Wave is "the same Wave" on two Machines</h1>
 
-<p><strong>Area taken:</strong> what your hub knows about a Task and tells Linear: the plan record,
-the new pull-request field, the first exchange after <code>lf machine hub mini</code>, and the
-tracker cutover still to build. <strong>Use served:</strong> one person, a laptop, mini as always-on
-hub, occasional rentals, repositories in Linear with a few thousand Tasks that already have PRs. No
-teammates, nothing hosted. The whole branch is reviewed against its base; the last page reviewed
-<code>3895339e8b</code> and this one replaces it.</p>
+<p><strong>Area taken:</strong> what happens to a plan two Machines already hold when
+<code>lf machine hub mini</code> joins them: how a Wave, its Project and its Tasks are recognised as
+the same on both sides, and the tracker cutover (Pass 10b, 10c) that waits on it. <strong>Use
+served:</strong> one person, a laptop, mini as always-on hub that has run this repository for
+months, occasional rentals, repositories in Linear. No teammates, nothing hosted. The whole branch
+is reviewed against its base; the last page reviewed <code>db44ebca10</code> and this one replaces
+it.</p>
 
-<p><strong>Built and committed since then:</strong> Pass 10a (<code>694ae05ef7</code>): a Task's
-published PR is a plan field, shown by <code>lf task list</code> on every Machine;
-<code>9c73c9e1ba</code>: a first Merged send to Linear reuses the existing attachment and comment.
-<strong>Not built:</strong> Pass 10b (the hub alone talks to Linear) and 10c (tracker commands act
-on the hub). 10b stopped on a counterexample it recorded itself, and that is the biggest mismatch
-below. This review read code, docs and the plan; it ran nothing.</p>
+<p><strong>Built and committed since then:</strong> the PR line is never cleared and survives the
+first exchange (<code>ab66c04bb3</code>, last page's finding 1); rental hints and provider keys name
+the hub (<code>c0ae0f46e5</code>). <strong>Not built:</strong> Pass 10b (the hub alone talks to
+Linear) and 10c (tracker commands act on the hub). 10b stopped on a refusal it recorded in the
+plan, and that refusal is one face of the biggest mismatch below. This review read code, docs, the
+plan and this Machine's Wave list; it ran no tests.</p>
 
 <h2>Review targets</h2>
 
 <table>
 <thead><tr><th>Target</th><th>At HEAD</th></tr></thead>
 <tbody>
-<tr><td>1. The plan carries what a tracker is told</td>
-<td>Half met. The PR is a <code>WorkValue</code> and a two-Machine test sees it open, then merged,
-on the laptop. Not met: a spoke still queues its own link
-(<code>ops/task.rs:3513</code>, <code>enqueue_pr_link</code>), and on a repository with a tracker
-Tasks do not travel through the hub at all yet, so the PR line reaches the laptop only on
-trackerless repositories.</td></tr>
-<tr><td>2. The hub carries the whole plan</td>
-<td>Not met. <code>CarrierScope</code>, the "tracker owns that record" refusal
-(<code>plan_carriers.rs:761</code>) and the rental's Linear connect step are all present.</td></tr>
-<tr><td>3. Tracker commands act on the hub</td>
+<tr><td>1. A published PR survives naming a hub</td>
+<td>Met, as read. <code>TaskPullRequest</code> carries no <code>Option</code>; a null fails to
+decode; both clears are gone; the first read keeps the field unsent when the hub's record lacks it
+(<code>the_first_hub_read_sends_the_publication_it_lacks</code>). It can only be seen on a Linear
+repository once target 3 lets Tasks through.</td></tr>
+<tr><td>2. The plan carries what a tracker is told</td>
+<td>Not met. A spoke still queues its own link (<code>ops/task.rs:3513</code>,
+<code>enqueue_pr_link</code>).</td></tr>
+<tr><td>3. The hub carries the whole plan</td>
+<td>Not met. <code>CarrierScope</code>, the "tracker owns that record" refusal and the rental's
+Linear connect step (<code>rental.rs:1187-1223</code>) are present.</td></tr>
+<tr><td>4. Tracker commands act on the hub</td>
 <td>Not met. <code>lf repo tracker</code> reads the local queue
-(<code>tracker.rs:193-198</code>).</td></tr>
-<tr><td>4. Rental hints and keys name the hub</td>
-<td>Not met. The rent receipt still prints <code>lf --machine mini</code>
-(<code>rental.rs:310-316</code>); a missing provider key on mini still answers "run with
-<code>doppler run -- lf …</code>" (<code>loopflow-storage/src/rental.rs:196</code>).</td></tr>
+(<code>tracker.rs:191-198</code>).</td></tr>
+<tr><td>5. Rental hints and keys name the hub</td>
+<td>Met, as read. The receipt prints plain <code>lf machine login</code> / <code>lf machine
+end</code>; keys come from <code>Sandboxes::for_machine</code> on the Machine that owns the
+rental.</td></tr>
 </tbody>
 </table>
 
@@ -895,108 +898,120 @@ trackerless repositories.</td></tr>
 <tr><td>A piece of Work</td><td><code>WorkRef</code>, <code>WorkAncestry</code></td><td>yes</td><td></td></tr>
 <tr><td>"My hub"; "my rentals live with it"; "nothing I run waits on it"</td>
 <td><code>plan_hub::hub</code>, <code>rental.*</code> on the hub, one server worker</td>
-<td>yes</td><td>Unchanged since the last page. Target 4's two leftovers stand.</td></tr>
+<td>yes</td><td></td></tr>
 <tr><td>"LOO-12 has PR #7, and it merged"</td>
-<td><code>task_pull_request: Option&lt;PublishedPullRequest&gt;</code> on the Task record;
-<code>null</code> means "cleared"</td>
+<td><code>task_pull_request</code>: the last published PR, never null</td>
+<td>yes</td><td>Fixed since the last page.</td></tr>
+<tr><td>"The <code>flow</code> Wave" — the directory <code>.lf/wave/flow/</code> in the repository,
+and in Linear the Project it is connected to</td>
+<td>Four identities: a random <code>WaveId</code>, the name under its parent, a
+<code>ProjectId</code> worked out from the <code>WaveId</code>, and
+<code>external_project_id</code></td>
 <td>no</td>
-<td>A person never clears a PR. The code clears it when the Task starts another PR or is
-abandoned, and that one extra meaning for <code>null</code> is what breaks the first exchange.
-Biggest mismatch.</td></tr>
+<td>The exchange compares only the random id. Two Machines agree on it only when
+<code>config.yaml</code> carried an <code>id:</code> line, committed and pulled before the second
+Machine first saw the Wave. Biggest mismatch.</td></tr>
+<tr><td>"A Linear issue is one Task"</td>
+<td><code>TaskId::from_issue</code>: every Machine works out the same id</td>
+<td>yes</td>
+<td>This is the pattern the Wave lacks. A Task both Machines hold points at a Project only one of
+them has.</td></tr>
 <tr><td>"When I name mini, what each Machine knows is put together"</td>
-<td>First read: for a record both hold, the hub's whole copy stands; only records the hub lacks are
-sent</td>
+<td>First read: for a record both hold, the hub's copy stands. "Both hold" means equal ids</td>
 <td>no</td>
-<td>Right while every field of a shared record came from Linear. The PR is the first field that
-comes from the Machine that ran the Task, and on a Linear repository both Machines hold every Task
-(<code>TaskId::from_issue</code> gives both the same id). Finding 1.</td></tr>
-<tr><td>"This repository's Tasks are in Linear"</td>
-<td>Each Machine queues and sends its own <code>tracker_actions</code>; planned: the hub alone,
-working actions out from the records it applies</td>
-<td>no, until 10b</td>
-<td>The plan is right. One thing it has not counted: what mini tells Linear on the day it first
-learns of every PR you ever published. Finding 2.</td></tr>
-<tr><td>"Did my edit reach Linear?"</td>
-<td><code>lf repo tracker</code> reads the local queue</td>
-<td>no, until 10c</td><td>Target 3, as planned.</td></tr>
-<tr><td>The PR line on a Task</td>
-<td>Two shapes on a Task snapshot: <code>pr</code> (this Machine's PR work: branch, CI, phase) and
-<code>reference.pull_request</code> (the shared line)</td>
-<td>yes, with a note</td>
-<td>Two things, honestly different: one exists only where the Task ran. Note A.</td></tr>
+<td>Right for Tasks. For a Wave the Machines hold the same thing under two ids, so neither copy
+stands: each side refuses the other's.</td></tr>
+<tr><td>"Two Waves can't have the same name"</td>
+<td>A refused record and a line asking the person to rename one</td>
+<td>no</td>
+<td>The person has one Wave. Renaming gives them two.</td></tr>
+<tr><td>"This repository's Tasks are in Linear"; "did my edit reach Linear?"</td>
+<td>Each Machine's own <code>tracker_actions</code>; local <code>lf repo tracker</code></td>
+<td>no, until 10b and 10c</td><td>Targets 2 to 4, as planned.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: a PR line that can be "cleared" cannot survive naming a hub</h2>
+<h2>Biggest mismatch: a Wave is recognised by an id the person never chose and the Machines often do not share</h2>
 
-<p>The plan records what the probe saw:</p>
+<p>The plan records the refusal as a Linear problem with two differently named Waves:</p>
 
-<div class="lf-codeblock" data-path="scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scratch/plan.md:222-237</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>**First-read counterexample.** Pass 10a&#39;s two-Machine CLI check paired the</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>Machines before publishing on the hub. A focused storage probe admitted the</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>same Linear issue independently on two Machines, published PR #7 through</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>`insert_task_pr` on the laptop, then ran the first full exchange. Mini&#39;s</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>`TaskPullRequest(None)` replaced the laptop&#39;s shared PR, and the first read</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>cleared its unsent record. Both shared PR fields were empty and the unsent count</td></tr>
-<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>was zero. The original publication still existed in the laptop&#39;s `task_prs`.</td></tr>
-<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>There was no PR field on mini from which to queue a link.</td></tr>
-<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td></td></tr>
-<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>Before turning off the spoke&#39;s tracker queue, decide how the first full read</td></tr>
-<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>inherits a known GitHub publication when the hub learned the Task from the</td></tr>
-<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>tracker. A null PR can also be an intentional clear after starting the next</td></tr>
-<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>unpublished PR, so taking any non-null field would bring old PRs back. Start</td></tr>
-<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>with `sqlite/plan_carriers.rs` (`apply_plan_page`) and `sqlite/children.rs`</td></tr>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>(`write_published_pr`). Cover the existing-publication case and an intentional</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>clear before rerunning the Linear and Asana cutover demos.</td></tr>
+<div class="lf-codeblock" data-path="scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scratch/plan.md:225-234</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>The cutover still assumes that the stable Task ID is enough to import the Task.</td></tr>
+<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>A storage probe used `link_wave_project_in` to connect two independently</td></tr>
+<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>named Waves (billing on the spoke, payments on the hub) to the same Linear</td></tr>
+<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>Project, then admitted the same Linear issue on both. The Task IDs matched</td></tr>
+<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>and the Project IDs differed. A first full read refused the hub&#39;s Wave and</td></tr>
+<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>Project with `UNIQUE constraint failed: projects.external_project_id`.</td></tr>
+<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>It then refused the Task with `Task Project must belong to its repository`.</td></tr>
+<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>Different Wave names rule out the existing Wave-name collision. The refusal</td></tr>
+<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>keeps the cursor from advancing. This is a supported setup using</td></tr>
+<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>`lf wave plan connect &lt;wave&gt; &lt;project&gt;` on each Machine.</td></tr>
 </tbody></table></div></div>
 
-<p>Read it from the front door. Your laptop has run this repository's Tasks for months; its store
-holds a PR line for each (the migration fills the new column from <code>task_prs</code>). Mini holds
-the same Tasks, learned from Linear, with no PRs. Once 10b lets Tasks through, the first exchange
-after <code>lf machine hub mini</code> takes mini's copy of every Task both hold. Mini's copy says
-<code>task_pull_request: null</code>. Every PR line on the laptop goes blank, nothing is left
-unsent, and mini never learns one of them. That is the ordinary cutover for the use this work
-serves, on its first day.</p>
+<p>The same thing happens with no Linear in the picture and with the names equal, and it is already
+reachable at HEAD. This repository shows it. Four of its five Waves carry a committed id; the Wave
+this Task belongs to does not:</p>
 
-<p>The plan asks how the first read can tell "mini never knew a PR" from "the PR was cleared on
-purpose". The code makes those two the same value:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/plan.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-model/src/plan.rs:119-126</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,274 @@</td></tr>
-<tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>/// The Task&#39;s current published pull request.</td></tr>
-<tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="121"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign">+</td><td>#[serde(deny_unknown_fields)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign">+</td><td>pub struct PublishedPullRequest {</td></tr>
-<tr class="lf-add lf-code-row" data-line="123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign">+</td><td>    pub number: u32,</td></tr>
-<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>    pub url: String,</td></tr>
-<tr class="lf-add lf-code-row" data-line="125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign">+</td><td>    pub phase: PublishedPrPhase,</td></tr>
-<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>}</td></tr>
+<div class="lf-codeblock" data-path=".lf/wave/flow/config.yaml"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.lf/wave/flow/config.yaml</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>linear:</td></tr>
+<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td>  initiative: 1e3d8674-6fbf-4aa8-9bee-1da0fa70d1b7</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/plan.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-model/src/plan.rs:204</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -0,0 +1,274 @@</td></tr>
-<tr class="lf-add lf-code-row" data-line="204"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">204</td><td class="lf-sign">+</td><td>    (TaskPullRequest, &quot;task_pull_request&quot;, Option&lt;PublishedPullRequest&gt;),</td></tr>
+<div class="lf-codeblock" data-path=".lf/wave/runtime/config.yaml"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.lf/wave/runtime/config.yaml</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>id: 6155f18a-1b7f-418c-9af3-8d6fa5ce4989</td></tr>
+<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td>linear:</td></tr>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>  initiative: 218967b6-a760-4b7c-9a46-11d9d61a42c2</td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>graph: code</td></tr>
 </tbody></table></div></div>
 
-<p>and clears on purpose in two places, an abandoned Task and a Task that starts its next PR:</p>
+<p>This Machine's store holds <code>flow</code> under an id of its own
+(<code>lf wave list --json</code>: <code data-no-check>cb366067-4821-…</code>). Any other Machine that registered
+<code>flow</code> from the same checkout made a different one. Walk it from the front door: mini has
+run this repository for months; you run <code>lf machine hub mini</code>. Beside a tracker the hub
+already carries Waves and memory (<code>CarrierScope::LoopflowOnly</code>), so today the first
+exchange answers:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs:1091-1097</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -1083,6 +1091,9 @@ impl SqliteStore {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1083" data-line="1091"><td class="lf-ln lf-ln-old">1083</td><td class="lf-ln lf-ln-new">1091</td><td class="lf-sign"> </td><td>                    &quot;UPDATE task_prs SET historical=1 WHERE id=?1&quot;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1084" data-line="1092"><td class="lf-ln lf-ln-old">1084</td><td class="lf-ln lf-ln-new">1092</td><td class="lf-sign"> </td><td>                    [previous.id.as_str()],</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1085" data-line="1093"><td class="lf-ln lf-ln-old">1085</td><td class="lf-ln lf-ln-new">1093</td><td class="lf-sign"> </td><td>                )?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1094"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1094</td><td class="lf-sign">+</td><td>                if previous.github().is_some() &amp;&amp; pr.github().is_none() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1095"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1095</td><td class="lf-sign">+</td><td>                    write_published_pr(&amp;tx, &amp;pr.task_id, None)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1096"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1096</td><td class="lf-sign">+</td><td>                }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1086" data-line="1097"><td class="lf-ln lf-ln-old">1086</td><td class="lf-ln lf-ln-new">1097</td><td class="lf-sign"> </td><td>                tx.execute(</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -1096,12 +1107,13 @@ impl SqliteStore {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1096" data-line="1107"><td class="lf-ln lf-ln-old">1096</td><td class="lf-ln lf-ln-new">1107</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1097" data-line="1108"><td class="lf-ln lf-ln-old">1097</td><td class="lf-ln lf-ln-new">1108</td><td class="lf-sign"> </td><td></td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/plan_carriers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/plan_carriers.rs:953-966</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="953"><td class="lf-ln lf-ln-single">953</td><td>    if let Some(name) = named {</td></tr>
+<tr class="lf-code-row" data-line="954"><td class="lf-ln lf-ln-single">954</td><td>        let held: bool = conn.query_row(</td></tr>
+<tr class="lf-code-row" data-line="955"><td class="lf-ln lf-ln-single">955</td><td>            &quot;SELECT EXISTS(SELECT 1 FROM waves</td></tr>
+<tr class="lf-code-row" data-line="956"><td class="lf-ln lf-ln-single">956</td><td>             WHERE repo=?1 AND name=?2 AND id&lt;&gt;?3 AND retired_at IS NULL)&quot;,</td></tr>
+<tr class="lf-code-row" data-line="957"><td class="lf-ln lf-ln-single">957</td><td>            params![repo, name, record.id],</td></tr>
+<tr class="lf-code-row" data-line="958"><td class="lf-ln lf-ln-single">958</td><td>            |row| row.get(0),</td></tr>
+<tr class="lf-code-row" data-line="959"><td class="lf-ln lf-ln-single">959</td><td>        )?;</td></tr>
+<tr class="lf-code-row" data-line="960"><td class="lf-ln lf-ln-single">960</td><td>        if held {</td></tr>
+<tr class="lf-code-row" data-line="961"><td class="lf-ln lf-ln-single">961</td><td>            return Ok(format!(</td></tr>
+<tr class="lf-code-row" data-line="962"><td class="lf-ln lf-ln-single">962</td><td>                &quot;another Wave is already named {name}; \</td></tr>
+<tr class="lf-code-row" data-line="963"><td class="lf-ln lf-ln-single">963</td><td>                 `lf wave rename {name} &lt;new name&gt;` on either Machine lets both arrive&quot;</td></tr>
+<tr class="lf-code-row" data-line="964"><td class="lf-ln lf-ln-single">964</td><td>            ));</td></tr>
+<tr class="lf-code-row" data-line="965"><td class="lf-ln lf-ln-single">965</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="966"><td class="lf-ln lf-ln-single">966</td><td>    }</td></tr>
 </tbody></table></div></div>
 
-<p>The clear exists to keep what <code>lf task list</code> printed before 10a, when the line came
-from the Machine's active PR row. It is a display habit of one Machine written into protocol
-version 1. Nobody asks for it: "LOO-12 · #7 merged" stays true while follow-up work is in a branch
-with no PR yet, and "#7 abandoned" is the right line for an abandoned Task.</p>
+<p>Each side skips the other's <code>flow</code> and every memory note under it, and
+<code>lf repo tracker</code> asks you to rename a Wave that is a directory both checkouts already
+have. Once 10b lets Projects and Tasks through, the same pair of rows fails one level down:
+<code>projects.external_project_id</code> is unique, the two Projects have different ids because
+the two Waves do, and every Linear Task under them is refused with "Task Project must belong to its
+repository". The plan's probe used two names to get past the name check; the ordinary case never
+gets that far.</p>
+
+<p>The code already knows how to avoid this for the other two kinds. A Task from Linear and a
+Wave's Project are made so that "every Machine that makes it makes the same record":</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-model/src/durable.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-model/src/durable.rs:51-60</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>impl ProjectId {</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>    /// A Wave&#39;s one Project shares the Wave&#39;s UUID, so every Machine that</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>    /// makes it makes the same record. A historical Wave ID that is no UUID</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    /// names one through UUIDv5.</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>    pub fn for_wave(wave: &amp;WaveId) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        let uuid = uuid::Uuid::parse_str(wave.as_str()).unwrap_or_else(|_| {</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>            uuid::Uuid::new_v5(&amp;uuid::Uuid::NAMESPACE_OID, wave.as_str().as_bytes())</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        });</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>        Self(format!(&quot;proj_{}&quot;, uuid.simple()))</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    }</td></tr>
+</tbody></table></div></div>
+
+<p>The Wave at the top of that chain is the one record still made at random.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
@@ -1004,12 +1019,11 @@ with no PR yet, and "#7 abandoned" is the right line for an abandoned Task.</p>
     
 <p><strong>At HEAD</strong></p>
 <ul>
-<li>The field is "the current PR, or null". Null has two meanings and a first read cannot tell
-them apart.</li>
-<li>First read: hub's whole record stands. A laptop's PR lines are replaced by a hub's nulls.</li>
-<li>Three write sites keep the field in step with <code>task_prs</code>, two of them only to
-clear.</li>
-<li>10b is waiting on a rule for which nulls count.</li>
+<li>"Both hold this Wave" means equal random ids.</li>
+<li>Same path, different ids: refused both ways; the person is told to rename one.</li>
+<li>Same Linear Project, different ids (after 10b): a raw <code>UNIQUE constraint</code> line, and
+the cursor never advances.</li>
+<li>10b waits for a rule on how a Project "adopts the hub's identity".</li>
 </ul>
 
   </div>
@@ -1018,109 +1032,122 @@ clear.</li>
     
 <p><strong>Recommended (proposed, not built)</strong></p>
 <ul>
-<li>The field is "the last PR this Task published, and its state". The next publication replaces
-it. Nothing clears it. A Task that never published has no such field in its record.</li>
-<li>First read, one sentence at two sizes: the hub's copy stands for what the hub has; the Machine
-sends what the hub lacks, a whole record or a Task's PR.</li>
-<li>Both clear sites and the <code>Option</code> go. The wire never carries a null PR.</li>
-<li>10b's question has no nulls left to rule on.</li>
+<li>A Wave arriving from the hub at a path this Machine also holds is that Wave. This Machine takes
+the hub's id for it. One sentence covers records and identity: the hub's copy stands.</li>
+<li>Its Project follows without a rule of its own, because <code>ProjectId::for_wave</code> gives
+the hub's Project id on both sides. The Linear link arrives as a field of that Project.</li>
+<li>The rename line, its docs section and the not-taken count for Waves go.</li>
+<li>10b's question becomes an acceptance case for this rule.</li>
 </ul>
 
   </div>
 </div>
 
 
-<p>The first read is where the second half lands. Today a record that arrived is dropped from the
-unsent set whole:</p>
+<p><strong>How this Machine takes the hub's id.</strong> The store already has the shape: a Wave can
+be retired with <code>superseded_by_wave_id</code>. When a hub Wave arrives at a held path, the
+local row is retired in favour of the hub's, its Tasks and memory notes move to the hub's Wave and
+Project, and Waves under it take the hub's Wave as parent (parents are already applied before
+children). Sessions, steers and recorded events keep the old id, which now names a retired Wave
+with a successor. The checkout is covered by a branch that exists: when the id in
+<code>config.yaml</code> names a retired Wave, the next registration writes the live one.</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/plan_carriers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/plan_carriers.rs:796-810</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="796"><td class="lf-ln lf-ln-single">796</td><td>    if first_read.is_some() {</td></tr>
-<tr class="lf-code-row" data-line="797"><td class="lf-ln lf-ln-single">797</td><td>        let refused: BTreeSet&lt;_&gt; = skipped</td></tr>
-<tr class="lf-code-row" data-line="798"><td class="lf-ln lf-ln-single">798</td><td>            .iter()</td></tr>
-<tr class="lf-code-row" data-line="799"><td class="lf-ln lf-ln-single">799</td><td>            .map(|r| (table(r.kind), r.id.as_str()))</td></tr>
-<tr class="lf-code-row" data-line="800"><td class="lf-ln lf-ln-single">800</td><td>            .collect();</td></tr>
-<tr class="lf-code-row" data-line="801"><td class="lf-ln lf-ln-single">801</td><td>        let mut clear = tx.prepare_cached(</td></tr>
-<tr class="lf-code-row" data-line="802"><td class="lf-ln lf-ln-single">802</td><td>            &quot;DELETE FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3 AND field=&#39;&#39;&quot;,</td></tr>
-<tr class="lf-code-row" data-line="803"><td class="lf-ln lf-ln-single">803</td><td>        )?;</td></tr>
-<tr class="lf-code-row" data-line="804"><td class="lf-ln lf-ln-single">804</td><td>        for record in &amp;records {</td></tr>
-<tr class="lf-code-row" data-line="805"><td class="lf-ln lf-ln-single">805</td><td>            let table = table(record.kind);</td></tr>
-<tr class="lf-code-row" data-line="806"><td class="lf-ln lf-ln-single">806</td><td>            if !refused.contains(&amp;(table, record.id.as_str())) {</td></tr>
-<tr class="lf-code-row" data-line="807"><td class="lf-ln lf-ln-single">807</td><td>                clear.execute(params![repo, table, record.id])?;</td></tr>
-<tr class="lf-code-row" data-line="808"><td class="lf-ln lf-ln-single">808</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="809"><td class="lf-ln lf-ln-single">809</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="810"><td class="lf-ln lf-ln-single">810</td><td>    }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/work/wave/bootstrap.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/work/wave/bootstrap.rs:101-116</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>            });</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>            let wave = if let Some(live) = live {</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>                // An older checkout must not undo a move or retirement in saved Work.</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>                live.id.clone()</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>            } else if let Some(existing) = existing {</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>                if retained.is_none() &amp;&amp; authored_id.as_ref().is_some_and(|id| id != &amp;existing.id) {</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>                    return Err(invalid(format!(</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>                        &quot;Wave {prefix} is already registered with another id&quot;</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>                    )));</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>                existing.id.clone()</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>            } else {</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>                let id = if retained.is_some() {</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>                    WaveId::new()</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>                } else {</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>                    authored_id.clone().unwrap_or_default()</td></tr>
 </tbody></table></div></div>
 
-<p>With the change, a Task whose arriving record carried no PR while this Machine holds one keeps
-<code>task_pull_request</code> unsent, and the next page sends it.</p>
+<p><strong>Normal path.</strong> Laptop holds <code>flow</code> (id A) with three unpublished Tasks,
+two notes and the Linear Tasks; mini holds <code>flow</code> (id B) with the same Linear Tasks. Name
+mini. The laptop reads B at <code>wave/flow</code>, retires A in favour of B, and moves its Tasks
+and notes under B. Mini's fields stand for the Linear Tasks; the three local Tasks, the two notes
+and the laptop's PR lines go up. <code>lf repo tracker</code> reads <code>Hub mini.</code> with
+nothing refused, and no command was run on either Machine.</p>
 
-<p><strong>Normal path.</strong> Laptop holds LOO-12 with "#7 merged"; mini holds LOO-12 with no
-PR. Name mini. Mini's title, state and assignee stand on the laptop; the laptop's PR line stays and
-goes up; mini and every rental show "#7 merged".</p>
+<p><strong>Likely failure.</strong> The first read is cut off after the Wave page and before its
+Tasks. The retirement and the moves are in the same transaction as the page that brought the Wave,
+and the moved records are unsent like any other local edit, so the next exchange carries on.</p>
 
-<p><strong>Likely failure.</strong> The first read is cut off between pages. The field is in
-<code>plan_unsent</code> like any other edit and goes with the next exchange; nothing new to
-replay.</p>
+<p><strong>What must survive.</strong> Local Tasks the hub lacks, with their checkouts, Sessions
+and PRs; memory notes; the Wave's goal and settings in the checkout; the Linear link (the hub's);
+a run in progress in a Task of that Wave, which must find its Wave through the Task after the
+move. That last one is the thing to prove first.</p>
 
-<p><strong>What must survive.</strong> A CI or head update on the Machine that ran the Task must
-not overwrite a newer state read from the hub; the <code>publication_changed</code> comparison in
-<code>update_task_pr</code> stays as it is. The Linear attachment and managed comment are still
-updated in place.</p>
-
-<p><strong>What changes on purpose.</strong> While a Task has a new unpublished PR after a merged
-or abandoned one, <code>lf task list</code> keeps showing the earlier PR and its state where today
-it shows nothing. Question 1.</p>
+<p><strong>What changes on purpose.</strong> A Wave row is retired on the joining Machine without
+anyone asking, and <code>config.yaml</code> gains or changes an <code>id:</code> line to commit.
+After pairing, two Machines that each make <code>wave/design</code> before exchanging end with one
+Wave, the hub's, where today they end with a refusal on each.</p>
 
 <p><strong>Counterexamples kept.</strong></p>
 <ul>
-<li><em>Both Machines hold a different PR for one Task at the first read.</em> The hub's stands.
-Needs a Task that ran and published on both before they ever exchanged. Speculative; no fix.</li>
-<li><em>Passed over: keep the clear, and have the first read write each Task's PR again from this
-Machine's <code>task_prs</code>.</em> A smaller diff, and it also fixes the cutover. It keeps a null
-on the wire that a hosted hub must carry, and a fourth place that keeps two records of one fact in
-step. Take it if the line going blank during follow-up work is wanted behavior.</li>
-<li><em>Passed over: "a null from the hub never replaces a value" for every field.</em> Wrong for
-the rest: an assignee the hub has as empty came from Linear and should stand.</li>
+<li><em>The plan's probe: <code>billing</code> on the laptop and <code>payments</code> on mini,
+both connected to one Linear Project.</em> Paths differ, so the path rule does not join them. With
+one checkout history both Machines hold both Waves, and the difference is which one carries the
+link; the hub's copy of that field should stand, applied so the old link is cleared before the new
+one is set. Needs two connect commands that disagree, on two Machines. Speculative for this use;
+question 2.</li>
+<li><em>A path matches one hub Wave and the Linear Project matches another.</em> Follows from the
+case above. A note, no fix.</li>
+<li><em>Passed over: rewrite the id in place.</em> Every table that names a Wave or Project changes,
+including recorded Session events, in the person's store, on the first exchange.</li>
+<li><em>Passed over: keep both ids and translate at the wire.</em> Two names for one Wave for good,
+and a table a hosted hub would have to learn.</li>
+<li><em>Passed over: work the Wave id out from the repository and path at creation.</em> Right for
+Waves made from now on and does nothing for the ones already in two stores. Could follow in
+LOO-1199; this rule is needed either way.</li>
 </ul>
 
-<p>Hard to undo: the field's meaning and whether it can be null, once protocol version 1 is
-released. Nothing has shipped it yet.</p>
+<p>Nothing here changes the wire, so it can be reversed after release. The retirement it performs
+on a store cannot be undone by hand without knowing which Tasks moved.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. The PR line is never cleared, and a first read sends the PR the hub lacks</span>
+    <span class="lf-decision-title">1. A Wave at the same path is the same Wave, and takes the hub&#39;s id</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>This work; it is the decision 10b names as its blocker. Make <code>TaskPullRequest</code> carry a
-<code>PublishedPullRequest</code> with no <code>Option</code>, leave the field out of a record that
-has none, delete the two clears, and keep the field unsent at first read when the hub's record
-lacks it. The plan's wire sentence in <code>docs/dev/wire.md</code> ("A null value clears the
-current PR") and the "current pull requests" wording in <code>docs/work.md</code> change with
-it.</p>
-<p>10b also needs one line it does not have: a repository already paired while the hub carried only
-Waves and memory has a saved cursor past every Task. When the split goes, those repositories must
-start again from a first read, or their Tasks' PR lines never travel. Today a changed scope resets
-the cursor by itself:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/plan_carriers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/plan_carriers.rs:330-340</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>        if selected</td></tr>
-<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>            .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>            .is_none_or(|held| held.peer != peer || held.scope != scope)</td></tr>
-<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>        {</td></tr>
-<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>            tx.execute(</td></tr>
-<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>                &quot;INSERT INTO plan_carriers(repo,carrier,peer,scope) VALUES(?1,&#39;hub&#39;,?2,?3)</td></tr>
-<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>                 ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,</td></tr>
-<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>                   bootstrapped=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL&quot;,</td></tr>
-<tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td>                params![repo, peer, scope.as_str()],</td></tr>
-<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>            )?;</td></tr>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>        }</td></tr>
+<p>This work. It is the decision 10b names as its blocker, and it is also wrong in what is already
+built: on a repository beside Linear the hub carries Waves and memory today, and a Wave without a
+shared id is refused with its notes. Build it before 10b's cutover and use both cases in the
+acceptance test: equal names with different ids (trackerless and Linear), then the Linear Tasks
+under them. Delete with it: the rename branch of <code>why_not_taken</code>, the "Wave name
+collision" section below, and the row for it in the plan's error table.</p>
+<div class="lf-codeblock" data-path="docs/work.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/work.md:518-529</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="518"><td class="lf-ln lf-ln-single">518</td><td>- **Wave name collision:** `lf wave create` saves locally without reading the</td></tr>
+<tr class="lf-code-row" data-line="519"><td class="lf-ln lf-ln-single">519</td><td>  hub first. If two Machines created a Wave with the same name before syncing,</td></tr>
+<tr class="lf-code-row" data-line="520"><td class="lf-ln lf-ln-single">520</td><td>  each Machine skips the other’s colliding Wave and dependent records.</td></tr>
+<tr class="lf-code-row" data-line="521"><td class="lf-ln lf-ln-single">521</td><td>  `lf repo tracker` counts the records waiting in both directions:</td></tr>
+<tr class="lf-code-row" data-line="522"><td class="lf-ln lf-ln-single">522</td><td></td></tr>
+<tr class="lf-code-row" data-line="523"><td class="lf-ln lf-ln-single">523</td><td>  ```text</td></tr>
+<tr class="lf-code-row" data-line="524"><td class="lf-ln lf-ln-single">524</td><td>  $ lf repo tracker</td></tr>
+<tr class="lf-code-row" data-line="525"><td class="lf-ln lf-ln-single">525</td><td>  Hub mini, 3 unsent, 5 not taken.</td></tr>
+<tr class="lf-code-row" data-line="526"><td class="lf-ln lf-ln-single">526</td><td>    project design</td></tr>
+<tr class="lf-code-row" data-line="527"><td class="lf-ln lf-ln-single">527</td><td>    0678e4</td></tr>
+<tr class="lf-code-row" data-line="528"><td class="lf-ln lf-ln-single">528</td><td>    wave design</td></tr>
+<tr class="lf-code-row" data-line="529"><td class="lf-ln lf-ln-single">529</td><td>    another Wave is already named design; `lf wave rename design &lt;new name&gt;` on either Machine lets both arrive</td></tr>
 </tbody></table></div></div>
-<p>Deleting <code>scope</code> deletes that reset; the migration that drops the column's use should
-reset those rows.</p>
+<p>The Wave error "is already registered with another id" in <code>bootstrap.rs:106-109</code>
+refuses the mirror case from the checkout side (a pulled <code>config.yaml</code> naming an id this
+store has never seen, for a name it holds). Under the same rule the checkout's id is the shared
+one and the local Wave gives way to it. Same finding; one more refusal that goes.</p>
 </div>
-  <div data-choice="f1" data-label="1. The PR line is never cleared, and a first read sends the PR the hub lacks">
+  <div data-choice="f1" data-label="1. A Wave at the same path is the same Wave, and takes the hub&#39;s id">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1130,71 +1157,17 @@ reset those rows.</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. On cutover day mini should not tell Linear about every PR again</span>
+    <span class="lf-decision-title">2. 10b&#39;s remaining steps stand as planned, after finding 1</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>This work (10b), and likely: it happens once, on your own store, the day mini is named. With
-finding 1 the first exchange brings mini a PR for every Task the laptop ever published. 10b has the
-hub work a <code>link</code> action out of each PR field it applies. Linear already shows all of
-them. The idempotent path added in <code>9c73c9e1ba</code> makes each one harmless and expensive,
-six requests for a PR that is already linked:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/linear/actions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/linear/actions.rs:1083-1093</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -1049,6 +1049,55 @@ mod tests {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1083"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1083</td><td class="lf-sign">+</td><td>        assert_eq!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1084"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1084</td><td class="lf-sign">+</td><td>            operations(&amp;bodies),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1085"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1085</td><td class="lf-sign">+</td><td>            [</td></tr>
-<tr class="lf-add lf-code-row" data-line="1086"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1086</td><td class="lf-sign">+</td><td>                &quot;LinkAttachment&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1087"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1087</td><td class="lf-sign">+</td><td>                &quot;IssueAttachments&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1088"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1088</td><td class="lf-sign">+</td><td>                &quot;UpdateAttachment att-9&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1089"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1089</td><td class="lf-sign">+</td><td>                &quot;SyncComment&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1090"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1090</td><td class="lf-sign">+</td><td>                &quot;CommentDelivery&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1091"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1091</td><td class="lf-sign">+</td><td>                &quot;UpdateComment&quot;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1092"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1092</td><td class="lf-sign">+</td><td>            ]</td></tr>
-<tr class="lf-add lf-code-row" data-line="1093"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1093</td><td class="lf-sign">+</td><td>        );</td></tr>
-</tbody></table></div></div>
-<p>A few thousand settled PRs is tens of thousands of requests under the one rate budget, with the
-day's real edits queued behind them. Recommended: the hub queues a link when a PR arrives open, or
-when it changes a PR the hub already holds. A PR that first reaches the hub already merged or
-abandoned is history and Linear is not told. Counterexample kept: a PR opened and merged entirely
-while mini was unreachable reaches mini as "merged" and gets no link from lf. Passed over: sending
-them all and trusting the reuse path, which needs a way for real edits to pass the backlog.
-Question 2.</p>
+<p>This work, already planned. Resetting cursors when the scope goes, the hub taking tracker
+authority, deleting <code>CarrierScope</code> and the rental's Linear sign-in, and 10c's command
+routing need no new decision. One thing to add to the cutover test: the first read on a repository
+paired under the Waves-and-memory scope now meets Waves it refused before; they should join under
+finding 1 and their held-back notes should arrive.</p>
 </div>
-  <div data-choice="f2" data-label="2. On cutover day mini should not tell Linear about every PR again">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Targets 3 and 4 are untouched</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p>This work, already planned; nothing new to decide. The rent receipt and the provider-key message
-are small and independent of the tracker cutover, so they need not wait for 10b:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/rental.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/rental.rs:309-322</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>                if !batch {</td></tr>
-<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>                    let command = if hub.is_local() {</td></tr>
-<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>                        &quot;lf&quot;.to_owned()</td></tr>
-<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>                    } else {</td></tr>
-<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>                        format!(</td></tr>
-<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>                            &quot;lf --machine {}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>                            loopflow_execution::machine::ssh::sh_quote(&amp;hub.name())</td></tr>
-<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>                        )</td></tr>
-<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>                    };</td></tr>
-<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>                    println!(</td></tr>
-<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>                        &quot;Next: `{command} machine login &lt;provider&gt; {label}` for each login it needs; \</td></tr>
-<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>                         launches carry `forward`; \</td></tr>
-<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>                         `{command} machine end {label}` gives it back&quot;</td></tr>
-<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td>                    );</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f3" data-label="3. Targets 3 and 4 are untouched">
+  <div data-choice="f2" data-label="2. 10b&#39;s remaining steps stand as planned, after finding 1">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1204,19 +1177,14 @@ are small and independent of the tracker cutover, so they need not wait for 10b:
 
 <h3>Notes (not fixes)</h3>
 <ul>
-<li><strong>A. Two PR shapes on a Task snapshot.</strong> <code>pr</code> is this Machine's PR work
-(branch, CI, merge request) and is null where the Task did not run;
-<code>reference.pull_request</code> is the shared line. Two enums follow, <code>PrPhase</code> and
-<code>PublishedPrPhase</code>. Desktop will read the line from the second; say so where LOO-1206
-picks it up.</li>
-<li><strong>B. The PR line and Linear repositories at HEAD.</strong> <code>docs/work.md</code> says
-PR lines travel "without a tracker", which is accurate today and should lose the qualifier with
-10b.</li>
-<li><strong>C. <code>hub.is_local()</code></strong> is now at seventeen sites, up from fourteen. 10b
-is still the pass that should lower it.</li>
-<li><strong>D. Edits queued for Linear on the laptop at the moment the hub takes over</strong> take
-the hub's copy at the first read, as the last page said. Speculative: needs Linear unreachable at
-that minute.</li>
+<li><strong>A. <code>flow</code> has no committed id in this repository.</strong> Whatever is
+decided above, committing the line would make this one Wave agree on the next pull. It is a fact
+about this checkout, outside the Task.</li>
+<li><strong>B. <code>hub.is_local()</code></strong> is at twenty-two lines including tests, up
+again. 10b is still the pass that should lower it.</li>
+<li><strong>C. A fresh hub clone has no stored Waves</strong>, so the pairing demo in the plan
+(mini starts without a checkout) never meets this. The acceptance fixtures all share ids for the
+same reason; the case needs a hub that registered the Wave itself.</li>
 <li><strong>Still standing from the plan's deferred list:</strong> a page below the hub's saved
 sequence is answered "all taken"; <code>sender_machine</code> is self-reported; hub tables key a
 repository two ways; four parent field names on the wire; <code>task_prs</code> history does not
@@ -1225,31 +1193,33 @@ travel; mini's server exited once without a log line during QA.</li>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. The PR line after a Task moves on">
-<p><strong>1. LOO-12's PR #7 merged. Later the Task is reopened and an agent is working in a new
-branch with no PR yet.</strong> With a, <code>lf task list</code> on every Machine keeps showing
-"#7 merged" until the next PR is published, and an abandoned Task keeps "#7 abandoned". The line is
-never blank once a Task has published, which is also what lets your laptop's existing PR lines
-survive naming mini. With b, the line goes blank as soon as the new work starts, as it does today
-on the Machine that ran the Task; naming mini then needs a separate rule to keep your existing PR
-lines. Recommended: a. This fixes what the shared plan format can say, which is hard to change
-after release.</p>
-<button data-value="a">a. Keep showing the last published PR</button>
-<button data-value="b">b. Blank the line when new work starts</button>
+<div data-choice="q1" data-label="1. The same Wave name on both Machines">
+<p><strong>1. Your laptop and mini each have a Wave called <code>flow</code>, made separately. You
+run <code>lf machine hub mini</code>.</strong> With a, they become one Wave with nothing to do: the
+laptop's Tasks and notes appear under mini's <code>flow</code>, and the next commit of
+<code>.lf/wave/flow/config.yaml</code> carries one changed line. The same happens later if both
+Machines make a Wave of the same name before they next exchange. With b, as today,
+<code>lf repo tracker</code> shows both as not taken and asks you to rename one; you then have
+<code>flow</code> and a second Wave, and move Tasks between them by hand. Recommended: a. It moves
+Tasks and notes in your store without asking, which is hard to reverse by hand.</p>
+<button data-value="a">a. Same name is the same Wave</button>
+<button data-value="b">b. Keep asking me to rename</button>
 </div>
 
-<div data-choice="q2" data-label="2. Old PRs on the day mini takes over Linear">
-<p><strong>2. You name mini as hub for a Linear repository. Mini learns of every PR your laptop
-ever published; Linear already shows them.</strong> With a, mini tells Linear only about PRs that
-are open, or that change after mini knows them. Old merged PRs cost nothing. The rare miss: a PR
-opened and merged entirely while mini was unreachable gets no link in Linear from lf. With b, mini
-re-confirms every PR with Linear, about six requests each, and your real edits wait behind them for
-however long Linear's rate limit takes. Recommended: a.</p>
-<button data-value="a">a. Only open or changing PRs</button>
-<button data-value="b">b. Re-confirm all of them</button>
+<div data-choice="q2" data-label="2. Two Waves connected to one Linear Project">
+<p><strong>2. On the laptop <code>billing</code> is connected to the Linear Project "Refunds"; on
+mini <code>payments</code> is connected to the same Project.</strong> With a, mini's choice stands
+when you name it as hub: "Refunds" belongs to <code>payments</code> on both Machines, its Linear
+Tasks show under <code>payments</code>, and <code>billing</code> keeps only Tasks that were never
+in Linear. With b, the exchange stops for those two Waves and the hub line names both and the
+<code>lf wave plan connect</code> command that settles it. Recommended: a, as the same rule as
+every other field. This needs two connect commands that disagree, so it may never happen to
+you.</p>
+<button data-value="a">a. Mini's connection stands</button>
+<button data-value="b">b. Stop and show me both</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1187"},"directory":"/Users/jack/src/loopflow.loo-1187-one-work-identity","base":"7b65de73534e52c4516fb972626659ef31e88339","head":"9b2324be31","path":"scratch/concept-review.html","build_id":"543466e5cb1b159e","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1187"},"directory":"/Users/jack/src/loopflow.loo-1187-one-work-identity","base":"74cd55af773218c4bc9e0a0f5380c75b848aca73","head":"a632762241","path":"scratch/concept-review.html","build_id":"269584fedd84abd9","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

@@ -1,0 +1,131 @@
+<h1>LOO-1225 ship review: delivery is three verbs, the PR itself is <code>gh</code></h1>
+
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2084">#2084</a>, 146 files, +1154 / −5173 outside <code>scratch/</code>. Concept review and QA found nothing open in what ships. The page asks about the public choices made without you (Q1), and about the two things this run left outside the PR (Q2, Q3).</p>
+
+<h2>What was built</h2>
+
+<p>lf keeps delivery and gives up the pull request as an object. The <code>lf pr</code> group is gone. Three top-level verbs remain:</p>
+
+<pre>lf publish            # push, write PR copy from the Task, target the stack parent; always a ready PR
+lf submit             # sync, publish the exact head, record that a person merges it
+lf land               # arm exact-head auto-merge, watch CI, run ci-fix, return when merged
+lf land --no-wait     # arm and return; nothing watches
+
+gh pr view | checks | edit --add-reviewer | close | ready --undo   # everything about the PR itself
+gh run view --log-failed                                           # failing check logs</pre>
+
+<p>What you'll notice:</p>
+<ul>
+<li><strong>Bare <code>lf land</code> now blocks until merge.</strong> Before, it armed and returned, and <code>--wait-and-fix</code> watched. Now waiting is the default and <code>--no-wait</code> is the exception. Builtin <code>deliver</code> and <code>quick</code> Graphs say <code>cmd: land</code>.</li>
+<li><strong>A hand-merged PR completes on the first <code>lf task complete</code>.</strong> It reads GitHub fresh; there is no <code>lf pr reconcile</code> anymore.</li>
+<li><strong>Every retired spelling exits 2:</strong> <code>lf pr …</code>, <code>lf arm</code>, <code>lf land --wait-and-fix</code>, <code>lf publish --draft</code>, <code>lf repo people</code>.</li>
+<li><strong>Tasks in flight keep working.</strong> The migration rewrites stored Task Graphs and their saved position from <code>land --wait-and-fix …</code> to <code>land …</code> (587 of 886 stored Graphs on this Machine).</li>
+</ul>
+
+<p>From QA, on a released home upgraded to this branch:</p>
+<pre>$ lf land --no-wait
+PR #100 armed for auto-merge at 952fb1bd…; nothing is watching. Run `lf land` to watch and repair CI.
+$ lf land
+Pull request is already armed for this exact head
+Pull request merged; Task completion can proceed.
+$ lf task complete ece764        # merged by hand on GitHub
+ece764  done</pre>
+
+<p><strong>How to try it:</strong> <code>cargo run -q -p loopflow --bin lf -- land --help</code></p>
+
+<h2>How it works</h2>
+
+<h3>The CLI: three verbs share one argument set</h3>
+<lf-diff path="rust/loopflow/src/lf/mod.rs" lines="540-575">
+<lf-note line="566">Waiting is the default; <code>--no-wait</code> is the opt-out. <code>--local</code> is unchanged from main (Q3).</lf-note>
+</lf-diff>
+
+<h3>Landing: arm, then follow the recorded landing</h3>
+<p>Arming returns an <code>ArmedPr</code> carrying the landing ID it recorded; the watcher follows that ID instead of writing the head again. Ctrl-C leaves auto-merge armed on GitHub.</p>
+<lf-diff path="rust/loopflow-execution/src/engine/pr.rs" lines="80-145"></lf-diff>
+
+<h3>Completion reads GitHub instead of waiting for a reconciler</h3>
+<lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="2980-3010">
+<lf-note line="2995">Fresh read. If GitHub can't be reached, completion refuses with GitHub's reason rather than trusting the cache.</lf-note>
+</lf-diff>
+
+<h3>The migration upgrades captured Graphs</h3>
+<p>A Task keeps the Graph it took up, so a removed flag would break every Task already standing before <code>land</code>. QA caught that the first version only matched <code>["--wait-and-fix"]</code> exactly; this version drops the element wherever it sits, including inside XOR paths, and rewrites the saved position to match.</p>
+<lf-diff path="rust/loopflow-storage/src/migrations/retire_github_people_and_update_land_steps.sql"></lf-diff>
+
+<h3>ci-fix re-arms inside the watcher that launched it</h3>
+<lf-diff path="rust/loopflow-definitions/src/builtins/task/skill/ci-fix.md"></lf-diff>
+
+<h2>Key data structures and APIs</h2>
+
+<ul>
+<li><strong>CLI:</strong> <code>Commands::Publish</code>, <code>Commands::Submit(DeliveryArgs)</code>, <code>Commands::Land { no_wait, local, delivery: DeliveryArgs }</code>. <code>DeliveryArgs</code> = <code>--strict -w -m --title --body --json</code>.</li>
+<li><strong><code>--json</code> output:</strong> <code>Published { url, created, pr }</code>, <code>Prepared { pr }</code>, <code>Landed { pr, merged }</code> in <code>engine/pr.rs</code>.</li>
+<li><strong><code>ops::land::ArmedPr { pr, landing_id }</code></strong>, what arming returns and the watcher follows.</li>
+<li><strong>Server protocol:</strong> eleven operations removed (<code>pr.publish</code>, <code>pr.submit</code>, <code>pr.land</code>, <code>pr.open</code>, <code>pr.arm</code>, <code>pr.reconcile</code>, <code>pr.abandon</code>, <code>pr.checks</code>, <code>pr.reviews</code>, <code>pr.request_review</code>, <code>repo.people</code>). <code>REVISION</code> 11 → 12, <code>MIN_REVISION</code> stays 10. A removed kind gets <code>error { code: "invalid", data: { kind } }</code>. Swift <code>RegistryQuery</code> drops the matching cases; nothing in Desktop sent them.</li>
+<li><strong>Storage:</strong> <code>github_people</code> marked <code>-- leaving: github_people LOO-1225</code> (drops after <code>STAGING_DAYS</code>). <code>pending_landing_at</code>, <code>pending_pr_landings</code> and the landing heartbeat are gone. <code>task_graphs.graph</code>/<code>step</code> rewritten once.</li>
+<li><strong>Kept internal:</strong> <code>abandon_prepared</code> for <code>lf task abandon</code>; <code>lf repo ci</code> unchanged.</li>
+</ul>
+
+<h2>Trade-offs and invariants going forward</h2>
+
+<ul>
+<li><strong>Anything typing bare <code>lf land</code> now waits.</strong> A script or a Graph file on another Machine that expected arm-and-return blocks until merge; one spelling <code>land --wait-and-fix</code> fails with Clap's "unexpected argument" until edited. None on this Machine.</li>
+<li><strong>Install skew:</strong> an older <code>lf</code> still running during the upgrade reads a rewritten step as bare <code>land</code>, which in that build arms and returns. Auto-merge stays armed on the right head; nothing watches it.</li>
+<li><strong>No drafts from lf.</strong> <code>lf publish</code> then <code>gh pr ready --undo</code>.</li>
+<li><strong>A bare landing is observed by nothing</strong> once <code>--no-wait</code> returns. The Graph runner's arm-only handoff (<code>Waiting</code> outcome) is deleted; nothing resumed it.</li>
+<li><strong>Retired spellings get Clap's error</strong>, not a pointer to <code>gh</code>. <code>lf pr view</code> says "skill or graph not found: pr". A table of retired names would be the compatibility layer this Task set out not to keep.</li>
+<li><strong>Must hold:</strong> the delivery verbs are the only lf code that pushes PR heads; anything else about a PR goes through <code>gh</code>. <code>builtins.rs</code> fails if a builtin skill names <code>lf pr </code>, <code>lf arm</code> or <code>--wait-and-fix</code>.</li>
+<li>No auth, secrets or untrusted-input paths changed. The <code>token_key.rs</code> change in the branch's history is main's #2081 arriving through a sync, not this work.</li>
+</ul>
+
+<h2>Findings left outside the PR</h2>
+
+<p>The concept review's small leftovers (<code>LandInput</code> duplicating <code>LandOptions</code>, the "Ready to land" string, the stale <code>Prepared.pr</code> doc, the migration's name) were fixed by the compress pass; none remain.</p>
+
+<lf-component name="decision" id="f1" title="1. pr-publish, pr-submit and pr-land skills after LOO-1229" recommendation="File Task">
+<p>The commands dropped <code>pr</code>; the skills didn't. <code>landing_name</code> still treats a skill named <code>pr-land</code> as merging. Once LOO-1229 (excluding branch-added <code>scratch/</code>, idle) lands, <code>pr-land</code> and <code>pr-submit</code> lose their scratch paragraph and have little left; <code>publish</code> vs <code>submit</code> differ only by a sync and the recorded merge intent.</p>
+<p>592 stored Graphs name <code>pr-publish</code>, so renaming it is another stored-Graph rewrite like this branch's. That's why it isn't done here, and why it should be decided once, with the change that settles what the skills contain.</p>
+<p><strong>Recommendation:</strong> one Task, a child of LOO-1225, stacked after LOO-1229: decide whether <code>publish</code> syncs too, whether <code>pr-land</code>/<code>pr-submit</code> survive, and what <code>pr-publish</code> is called.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. lf land --local" recommendation="Ask (Q3)">
+<p>Merges the branch into the local default branch: no push, no PR, nothing to watch. The only meaning of <code>land</code> that isn't "deliver through a PR". No doc or builtin Graph uses it; two tests do. Unchanged here except for a help line.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. QA's rough edges, all from before this branch" recommendation="Drop">
+<ul>
+<li>A removed operation's refusal says "update the selected installation", which reads wrong when the <em>client</em> is the old one. The message is on main; this branch only gives it more kinds to say it about.</li>
+<li><code>lf publish</code> and <code>lf land</code> print "Nothing to commit" first on a clean tree (<code>ops/commit.rs</code>).</li>
+<li>With no Claude on PATH, recovery continued a Task conversation on OpenCode and said so only in <code>detached.log</code>. Seen only on QA's stripped PATH.</li>
+</ul>
+<p>None is caused by this change; none is a surprise someone hits in normal use.</p>
+</lf-component>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. Public choices made without you">
+<p>1. These were taken headless on the concept review's recommendation and are built. Command names and stored Graph steps are hard to undo once docs and other repositories follow them. (a) keep all of them, or reply with the letter to reverse one:
+A: no <code>pr</code> group (vs keep <code>lf pr</code> with three verbs) ·
+B: bare <code>lf land</code> watches, <code>--no-wait</code> arms (vs bare arms) ·
+C: no <code>--draft</code> ·
+D: Desktop can't ask a Machine to publish/submit/land; the three unsent ops are removed ·
+E: <code>lf pr reconcile</code> deleted, completion reads fresh ·
+F: stored <code>land --wait-and-fix</code> steps rewritten in the migration (vs keep the flag as a hidden no-op).</p>
+<button data-value="a">a. Keep all</button>
+<button data-value="b">b. Reverse some (name the letters)</button>
+</div>
+
+<div data-choice="q2" data-label="2. pr-* skill names (finding 1)">
+<p>2. (a) file one child Task after LOO-1229; (b) rename or delete them in this branch, with another stored-Graph rewrite; (c) leave the names.</p>
+<button data-value="a">a. Task after LOO-1229</button>
+<button data-value="b">b. In this branch</button>
+<button data-value="c">c. Leave them</button>
+</div>
+
+<div data-choice="q3" data-label="3. lf land --local (finding 2)">
+<p>3. Do you use <code>lf land --local</code>? (a) yes, keep it; (b) no, remove it in this branch (small: flag, path, two tests); (c) no, file its removal.</p>
+<button data-value="a">a. Keep</button>
+<button data-value="b">b. Remove here</button>
+<button data-value="c">c. File removal</button>
+</div>

@@ -8,6 +8,10 @@ Recorded on the Task (2026-12-03), quoted:
 2. "Watching merge/CI, spawning ci-fix, and re-arming exact head (today's lf land --wait-and-fix) must stay, though the API shape can evolve."
 3. "Be ruthless about which domains lf claims, and relatively completionist once a domain is claimed—so consider whether lf pr should shrink or go away in favor of delivery verbs over gh."
 
+## Ship-review direction
+
+Delivery verbs regroup under `wt`: `commit`, `sync`, `publish`, `submit`, `land` become `WtCommand` subcommands (canonical `lf wt land`), beside `create`/`switch`/`prune`/`delete`. `lf land`, `lf commit`, `lf sync` keep resolving by owner elision, so docs and Graph `cmd:` steps keep the short form. Help, `cli_discovery` tests and canonical command references change. See `scratch/ship-review-direction.md`.
+
 ## Outcome
 
 lf claims delivery, not the pull request. The `pr` group goes; three top-level verbs remain, and everything about the PR as an object is `gh`.

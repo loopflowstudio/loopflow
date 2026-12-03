@@ -194,27 +194,30 @@ The rollout from Git refs is in `release/unreleased/DECISIONS.md`.
 
 ### Hub template commands complete (`30cc863535`). The laptop adds, lists, changes and removes templates on the selected hub over SSH. The three-Machine rent fixture, local listing and four documented-command checks passed.
 
-### Pass 8b: Exchange the repository plan with rentals and place Tasks through the hub.
+### Pass 8b complete (`64a5ef085b`). The hub exchanges the whole trackerless repository, replays frozen uploads and drains plan and history before give-back.
 
-The scope probe (`1ee696a9a4`) showed that a cross-Wave child needs the parent's full Task record, and that a Task can be placed without a Wave. Q21 chose ordinary spoke exchange for rentals, with no placement scope, read filter or write fence.
+The three-Machine fixture used a prepared rental checkout. It verified Task
+delivery inside and outside the Wave, including a cross-Wave follow-up, then
+stopped the laptop server and verified delivery to mini and a final copy of
+the plan and Session before deletion. The replay and paged first-read checks
+passed. With 10,000 rentals and ten live, the live-rental lookup scanned the
+partial index in 7.1 µs per read. The rental binding lookup used both indexes
+in 2.1 µs per read. Full suites stay with CI.
 
-Start in `lf/commands/rental.rs` at `place` and `server/plan_sync.rs`.
-Extend the hub's rental request to place a Task from the hub's copy of its
-repository. The hub drives both directions of exchange. Pull the rental's
-staged unsent pages and acknowledge their receipts using the existing replay
-transaction. `machine/client.rs` opens the hub-to-rental pipe as a request
-client, so the rental cannot send `plan.apply` back over today's wire. Start
-with the cursor and staged page over that connection and keep sequencing on
-the hub. Rent and exchange with the laptop server stopped after placement.
-Use `rental/recovery.rs` for history collection and wait for unsent plan records
-and the final history copy before give-back.
+### Pass 8c. Place, attach to and return a rental through the selected hub.
 
-Finish Pass 8 with `lf resume --task <id>` through SSH ProxyJump to the
-owning rental. Bootstrap authorizes the hub's SSH key on key-based providers,
-and Daytona puts a lease access token in the SSH destination. Provide access
-for the spoke's final SSH hop without including the hub's route or credentials
-in plan records. Keep Task delivery inside and outside the placed Wave, laptop
-outage, and the final plan and history copy in the three-Machine acceptance check.
+Extend the paid request in `machine/wire.rs` and `server/service.rs` to place
+the Task from the hub's checkout. Move the initial and final plan exchanges
+from the local rental command into the hub server. Route `lf machine end` and
+`lf machine login <provider> <rental>` to the hub that holds the rental.
+
+In `lf/commands/work_route.rs` and `lf/commands/ssh.rs`, make `lf resume --task`
+reach the owning rental through SSH ProxyJump. Key-based providers authorize
+the hub's SSH key at bootstrap, and Daytona puts a lease access token in the
+SSH destination. Authorize the spoke's final SSH hop outside plan records.
+Replace the prepared-checkout setup in the three-Machine fixture with a real
+`lf task run --rent` from the laptop. Keep Task delivery inside and outside
+the Wave, the laptop outage and the final plan and history copy in that check.
 
 ### Pass 9: Exchange when a held connection announces changes.
 
@@ -250,7 +253,7 @@ The concept review at `5b200afc35` found the earlier target met: tracker and mem
 
 1. **Every rental verb goes to the hub** (review finding 2, question 2 a). The `lf ondemand` verbs already use mini's templates and rentals. Route `lf machine end <rental>`, `lf machine login <provider> <rental>` and `lf task run --rent` there too. `lf resume --task` asks the hub for the rental route used by ProxyJump. Rental rows live on the hub.
 2. **Task placement, exchange, resume and give-back through the hub.** The three-Machine fixture keeps the original demo and delivers a standalone Task and a cross-Wave follow-up. Give-back waits for one final plan exchange and the history copy.
-3. **Rental exchange uses the spoke's page, sequence and receipt** in the same hub transaction (review note B). Before adding mirrored operations to protocol version 1, check whether the hub-opened connection can carry the rental's ordinary `plan.apply`/`plan.changes`.
+3. **Rental exchange uses the spoke's page, sequence and receipt** in the same hub transaction (review note B). `plan.replica` hands the existing `plan.apply` and `plan.changes` payloads across the hub-opened connection.
 
 Pass 10 adds one target (review finding 3, question 3 a, taken as recommended): **the hub carries the whole plan for every repository.** Delete `CarrierScope`, `plan_carriers.scope` and its reset. Delete the "this repository's tracker owns that record" refusal, the rental's Linear sign-in and the `lf wave plan connect` step in rental setup (`rental.rs:933-952`). Also delete the docs sentence that the hub carries only Waves and memory beside a tracker. The hub clone's `.lf/config.yaml` decides the tracker, and a hub behind on that file reports it on the hub line. Add these to "What goes" when Pass 10 is built.
 

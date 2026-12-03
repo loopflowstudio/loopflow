@@ -100,6 +100,9 @@ const LOOPFLOW_SESSION_ENV: &[&str] = &[
     crate::steer::PROVIDER_CONTEXT_ENV,
     crate::steer::BARE_STEER_ENV,
     crate::steer::STEER_SEEN_ENV,
+    crate::steer::STEP_LINE_ENV,
+    crate::steer::WAKE_STEERS_ENV,
+    crate::steer::LAUNCH_STEERS_ENV,
     crate::steer::STEER_SESSION_ENV,
     crate::steer::STEER_TASK_ENV,
     crate::context_block::CONTEXT_DELIVERY_ENV,
@@ -586,49 +589,6 @@ pub fn build_codex_thread_start_params(
     }
 
     params
-}
-
-/// A bare Codex launch's options, as plain `codex` takes them: the thread
-/// settings an app-server launch would send, the writable roots and the two
-/// context hooks. Nothing else of lf's configuration rides along.
-pub(crate) fn codex_terminal_options(
-    launch: &AgentConfig,
-    kind: crate::harness::LaunchKind,
-) -> anyhow::Result<Vec<String>> {
-    let params = build_codex_thread_start_params(launch, kind.mode());
-    let mut args = Vec::new();
-    if let Some(model) = params.get("model").and_then(serde_json::Value::as_str) {
-        args.extend(["--model".into(), model.into()]);
-    }
-    if let Some(sandbox) = params.get("sandbox").and_then(serde_json::Value::as_str) {
-        args.extend(["--sandbox".into(), sandbox.into()]);
-    }
-    if let Some(approval) = params
-        .get("approvalPolicy")
-        .and_then(serde_json::Value::as_str)
-    {
-        args.extend(["--ask-for-approval".into(), approval.into()]);
-    }
-    for dir in provider_writable_roots(launch) {
-        args.extend(["--add-dir".into(), dir.display().to_string()]);
-    }
-    let mut config = serde_json::Map::new();
-    for (param, key) in [
-        ("serviceTier", "service_tier"),
-        ("developerInstructions", "developer_instructions"),
-    ] {
-        if let Some(value) = params.get(param) {
-            config.insert(key.into(), value.clone());
-        }
-    }
-    if let Some(context) = &launch.conversation_context {
-        config.insert(
-            "hooks".into(),
-            crate::harness::context::codex_hooks(context, None, kind)?,
-        );
-    }
-    args.extend(crate::harness::codex::config_overrides(&config.into())?);
-    Ok(args)
 }
 
 /// Extra workspace roots agents need for Git worktree metadata.
@@ -1320,26 +1280,17 @@ mod tests {
     }
 
     #[test]
-    fn terminal_commands_keep_native_context_and_main_repo_scope() {
+    fn claude_terminal_command_keeps_native_context_and_main_repo_scope() {
         let (_tmp, main, _) = git_worktree_fixture();
-        for provider in ["claude", "codex"] {
-            let launch = AgentConfig {
-                agent: crate::config::Agent::parse(provider).unwrap(),
-                cwd: Some(main.clone()),
-                system_prompt: "Fixed additions.".into(),
-                ..default_launch()
-            };
-            let args = terminal_args(&launch);
-            assert!(!args.contains(&"--add-dir".into()));
-            match provider {
-                "claude" => assert_arg_pair(&args, "--append-system-prompt", "Fixed additions."),
-                "codex" => {
-                    let params = build_codex_thread_start_params(&launch, Mode::Headless);
-                    assert_eq!(params["developerInstructions"], "Fixed additions.");
-                }
-                _ => {}
-            }
-        }
+        let launch = AgentConfig {
+            agent: crate::config::Agent::parse("claude").unwrap(),
+            cwd: Some(main),
+            system_prompt: "Fixed additions.".into(),
+            ..default_launch()
+        };
+        let args = terminal_args(&launch);
+        assert!(!args.contains(&"--add-dir".into()));
+        assert_arg_pair(&args, "--append-system-prompt", "Fixed additions.");
     }
 
     #[test]

@@ -301,7 +301,7 @@ Key capabilities:
 - **Multi-harness + failover:** Mix Claude Code, Codex, OpenCode, Pi, and Antigravity per repo, Wave, Skill, or Graph step; configure `agents: [claude, codex]` for automatic usage-limit failover and backoff.
 - **Version-controlled workflows:** Markdown Skills (extend builtins with `extends: builtin`) and YAML Graphs with loops, `xor` branches, `write-docs`, repo-local `.lf/qa/` playbooks, one-page `ship-review`, and `deliver` (`reflect` + `lf land --wait-and-fix`).
 - **Durable Tasks & Sessions:** Isolated worktrees, stacked PRs (`lf sync <parent-ID>`), auto-merge with CI repair (`lf land --wait-and-fix`), and persistent conversations that survive terminal close, `lf install` updates, crashes, and reboots.
-- **Team-native planning:** Syncs via a Git ref on `origin` by default, or two-way with Linear or Asana; coworkers comment in Linear/Asana and review on GitHub without installing `lf`. Waves group Tasks with shared `GOAL.md`, `MEMORY.md`, KRs, and defaults.
+- **Team-native planning:** Syncs via a Git ref on `origin` by default, or two-way with Linear or Asana; coworkers comment in Linear/Asana and review on GitHub without installing `lf`. Waves group Tasks with a shared `GOAL.md`, work memory, KRs, and defaults.
 - **Surface-agnostic + Agent API:** Loopflow Desktop (macOS + phone over Tailscale), Rex, cmux, Herdr, tmux, or any terminal. Every read supports `--json` and `--subscribe`. Install: `curl -fsSL https://loopflow.studio/install.sh | sh && lf init`.
 
 Every docs page below is raw Markdown at its `.md` URL (or send `Accept: text/markdown` to the canonical URL); the complete corpus is at {BASE_URL}/llms-full.txt.

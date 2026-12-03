@@ -10,8 +10,11 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// Revision 2 closes an unfinished paste when its input writer disconnects.
-pub const REVISION: u32 = 2;
+pub const REVISION: u32 = CYCLE_STATE_REVISION;
+/// Revision 3 can replace a child inside its existing PTY.
+pub const CYCLE_REVISION: u32 = 3;
+/// Revision 4 lets the server check whether a replacement is already armed.
+pub const CYCLE_STATE_REVISION: u32 = 4;
 /// The largest stream frame a holder emits.
 pub const CHUNK: usize = 64 * 1024;
 /// The largest request line a holder accepts; a `start` carries a whole environment.
@@ -24,7 +27,26 @@ pub enum Request {
         revision: u32,
     },
     List,
+    Child {
+        terminal: String,
+    },
     Start(Start),
+    /// Read the replacement state of exactly this child.
+    CycleState {
+        terminal: String,
+        pid: u32,
+    },
+    /// Replace exactly this child. The answer arrives after its replacement
+    /// starts, or after the cycle fails.
+    Cycle {
+        terminal: String,
+        pid: u32,
+        launch: Launch,
+    },
+    /// Cancel a cycle and end the current child and its process group.
+    Retire {
+        terminal: String,
+    },
     /// The connection becomes `terminal`'s output from byte `from`.
     Read {
         terminal: String,
@@ -56,12 +78,18 @@ pub struct Start {
     pub terminal: String,
     /// Identifies this start: repeating it answers the child it already made.
     pub request: String,
+    #[serde(flatten)]
+    pub launch: Launch,
+    pub rows: u16,
+    pub cols: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Launch {
     pub argv: Vec<String>,
     pub cwd: PathBuf,
     /// The child's whole environment; nothing is inherited from the holder.
     pub env: Vec<(String, String)>,
-    pub rows: u16,
-    pub cols: u16,
     /// A Desktop pane the child continues: it gets `LF_TERMINAL_ID` and its
     /// PTY's name as `LF_TERMINAL_TTY`, so native admission links its first
     /// Session to the pane.
@@ -87,6 +115,16 @@ pub enum Answer {
     Started {
         pid: u32,
     },
+    /// The selected child or its input changed before it could be signalled.
+    CycleSkipped,
+    /// SIGTERM was sent and the holder is still waiting to replace the child.
+    CyclePending,
+    CycleState {
+        state: CycleState,
+    },
+    Child {
+        pid: u32,
+    },
     /// Frames follow.
     Reading,
     /// Input bytes may follow.
@@ -97,6 +135,14 @@ pub enum Answer {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CycleState {
+    Ready,
+    Cycling,
+    Unavailable,
+}
+
 /// One PTY as `list` reports it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Held {
@@ -105,7 +151,7 @@ pub struct Held {
     pub pid: u32,
     pub rows: u16,
     pub cols: u16,
-    /// Bytes the child has written since it started.
+    /// Bytes the terminal's children have written since the terminal started.
     pub written: u64,
     /// Position of the oldest byte still in the ring.
     pub ring_start: u64,
@@ -122,8 +168,15 @@ pub struct Exit {
     pub signal: Option<i32>,
     /// Unix seconds.
     pub at: i64,
-    /// The child's final byte count.
+    /// The terminal's byte position when the child exited.
     pub written: u64,
+}
+
+/// A child ended for a wake while its terminal stayed open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cycle {
+    pub previous: Exit,
+    pub pid: u32,
 }
 
 impl Exit {
@@ -142,6 +195,8 @@ pub enum Tag {
     Gap = b'g',
     /// JSON `Mode`: the PTY's line discipline for the output that follows.
     Mode = b'm',
+    /// JSON `Cycle`: the current child replaced an earlier one.
+    Cycle = b'c',
     /// JSON `Exit`: the last frame of a stream.
     Exit = b'x',
 }
@@ -152,6 +207,7 @@ impl Tag {
             b'o' => Self::Out,
             b'g' => Self::Gap,
             b'm' => Self::Mode,
+            b'c' => Self::Cycle,
             b'x' => Self::Exit,
             _ => return None,
         })
@@ -190,6 +246,7 @@ pub enum Frame {
     Out(Vec<u8>),
     Gap(Gap),
     Mode(Mode),
+    Cycle(Cycle),
     Exit(Exit),
 }
 
@@ -227,6 +284,7 @@ impl Decoder {
             Tag::Out => Frame::Out(payload),
             Tag::Gap => Frame::Gap(serde_json::from_slice(&payload)?),
             Tag::Mode => Frame::Mode(serde_json::from_slice(&payload)?),
+            Tag::Cycle => Frame::Cycle(serde_json::from_slice(&payload)?),
             Tag::Exit => Frame::Exit(serde_json::from_slice(&payload)?),
         }))
     }

@@ -45,9 +45,11 @@ undone. Say what's needed, then stop.
 
 **Say less.** If the answer is three words, it's three words.
 
-**Write down only what can't be found again.** A person's exact words, what a
-run showed, outside facts. Quote what people said; don't turn a reply into a
-verdict like "accepted". The test: could a fresh run recover this?
+**Write down only what can't be found again.** Considered direction — vision,
+real constraints, deliberate trade-offs — plus what a run showed and outside
+facts. Quote the words that set direction plainly without turning them into a
+stronger verdict, and skip casual nods or quick navigation ("lgtm", "looks
+fine", "go"). The test: could a fresh run recover this?
 
 ## Choose the right mode
 

@@ -20,7 +20,7 @@ use super::Recording;
 use super::{Driver as StreamDriver, HarnessError};
 use crate::agent::AgentConfig;
 use crate::steer::NativeBoundary;
-use crate::steer::{IdleEndpoints, IdleReach, Inbox};
+use crate::steer::{Endpoints, Inbox, Reach};
 use loopflow_harness::fact::{Decoded, ProviderFact, ProviderTurn};
 use loopflow_harness::pi_decode::{self, Turn};
 use loopflow_model::chat::types::{ConversationEvent, Lifecycle};
@@ -638,11 +638,18 @@ impl super::Launcher for loopflow_harness::Pi {
         // Pi retries a transient failure itself.
         crate::agent::routing_failure(code, message)
     }
-    fn idle_reach(&self, endpoints: &IdleEndpoints) -> Option<IdleReach> {
+    fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {
         endpoints
             .socket
             .clone()
-            .map(|path| IdleReach::Inbox(Inbox::Socket(path)))
+            .map(|path| Reach::Inbox(Inbox::Socket(path)))
+    }
+    fn step_display(&self, endpoints: &Endpoints) -> super::StepDisplay {
+        // `appendEntry` keeps the line in Pi's transcript and out of the model's context.
+        endpoints
+            .socket
+            .clone()
+            .map_or(super::StepDisplay::None, super::StepDisplay::Log)
     }
 
     fn capabilities(&self) -> super::Capabilities {
@@ -652,7 +659,6 @@ impl super::Launcher for loopflow_harness::Pi {
                 managed: super::ThreadName::Reported,
             },
             initial_prompt_on_resume: false,
-            reopen_steers: super::ReopenSteers::ServerBoundary,
             native_skills: None,
             installed_skills: super::InstalledSkills {
                 global: ".agents/skills",

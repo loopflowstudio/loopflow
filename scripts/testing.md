@@ -212,17 +212,22 @@ server. For a change to the CLI or server, run the branch's `lf` on a
 `--reuse-passing` returns at once for an identical tree and plan. A later pass
 narrows `--rust-filter` to what changed since the last pass.
 
-Phone, shared Swift models and server protocol changes also select `ios`.
-`uv run python scripts/test_ios.py` runs that suite directly; pass
-`-only-testing:LoopflowiOSTests/SessionTerminalTests` for a focused check. It creates
-and removes its own Simulator, using an installed iOS runtime and ad-hoc signing.
-The suite covers pairing, Task creation, the terminal and a Task on another
-Machine; the shared protocol decoders, view stream included, run with the macOS
-Swift tests. A process the Simulator starts cannot look up the OS account, so
-fixtures that need Machines (`RemoteTaskWorkspaceTests`) ask
-`scripts/ios_fixture_host.py`, which `test_ios.py` starts, to run the
-`target/debug/lf` it builds first. Whether a
-Session works is checked on a physical phone against a real Machine.
+Phone, shared Swift models (`Loopflow`, `LoopflowMobile`) and server protocol
+changes also select `ios`. `uv run python scripts/test_ios.py` runs that suite
+directly without building `lf`; pass
+`-only-testing:LoopflowiOSTests/SessionTerminalTests` for a focused check. It
+creates and removes its own Simulator, using an installed iOS runtime and ad-hoc
+signing, and runs the in-memory phone UI and model tests (pairing, Task
+creation, feed and actions, terminal). The shared protocol decoders, view stream
+included, and the phone's two-Machine tests (`MobileRemoteTaskWorkspaceTests`)
+run on macOS beside Desktop's in `LoopflowTests`:
+
+```bash
+scripts/test_desktop.sh --filter RemoteTaskWorkspaceTests    # Desktop and phone two-Machine tests
+```
+
+Whether a Session works is checked on a physical phone against a real Machine.
+
 Website checks generate command reference pages from `LF_BIN` or `lf` on PATH.
 After building the candidate, prepend its directory to `PATH` for the runner or
 website command when the installed CLI differs: `PATH="$PWD/target/debug:$PATH"`.
@@ -335,7 +340,7 @@ uv run python scripts/build_cache.py status    # in any worktree
 wrapper  ~/.local/share/loopflow/sccache/ca81ec2a…/bin/sccache (pinned)
 daemon   pid 4242, /…/ca81ec2a…/bin/sccache, up 3m; configured idle timeout sccache default (600s) (next start)
 roots    61 of 61 loaded; this checkout loaded
-seed     from ../loopflow.loo-917-theme-cards at 42d8b45944
+seed     target from ../loopflow.loo-917-theme-cards at 42d8b45944
 Rust     258 hits, 1 miss
 cache    6.2 GiB of 10 GiB
 ```
@@ -345,8 +350,10 @@ keeps its own target. `cargo test` shares registry dependencies and keeps
 incremental state for workspace crates. The application's `test-support`
 libraries embed checkout paths and also compile in each root.
 
-**New worktrees start warm.** The installed hook seeds the new worktree from
-a sibling's `target/debug`. To see which crates Cargo reuses, run:
+**New worktrees start warm.** The hook seeds `target/debug` beside each tracked
+`Cargo.lock`, falling back to the checkout root when none is tracked. For
+`managym/Cargo.lock`, both the `status` seed line and `status --json`'s
+`seed.target` name `managym/target`. To see which crates Cargo reuses:
 
 ```bash
 git worktree add --detach ../loopflow.my-change HEAD && cd ../loopflow.my-change
@@ -364,6 +371,8 @@ siblings whose build records are as new as any tracked file in the checkout.
 Otherwise Cargo could treat a sibling's workspace code as fresh. Each worktree
 builds its own top-level binaries and keeps its own incremental state. If no
 source qualifies or the filesystem lacks copy-on-write clones, Cargo builds cold.
+Linux rentals so far (overlay) and CI's ext4 have no such clones: `status`
+shows `seed     none` and sccache carries the first build.
 
 In the [measured builds](benchmarks/crate-rebuild/results/loo-922.html), Cargo
 reused registry crates, build scripts and proc macros. Two seeded builds compiled
@@ -373,9 +382,10 @@ target (2.0 GiB cold). After a focused test about half the target still shared
 its original files. Incremental workspace libraries accounted for about 200
 CPU-seconds in a fresh test build.
 
-To build a new worktree cold, `rm -rf target` before the first build. A target
-that already exists is never replaced. `lf wt prune --builds` counts a seeded
-target at full size, so it reports more space freed than the disk gains back.
+To build cold, remove the seeded target before the first build, for example
+`rm -rf managym/target`. The hook skips existing targets. For Cargo builds,
+`lf wt prune --builds` lists only the root `target` and counts shared files at
+full size, so the reported savings can exceed the space recovered.
 
 The installer builds and checks the pin, then writes `build.rustc-wrapper` and
 `SCCACHE_*` entries in the personal Cargo configuration (`~/.cargo/config.toml`,

@@ -454,7 +454,7 @@ mod tests {
     #[test]
     fn session_lookups_and_steer_reads_plan_by_index() {
         let (_home, store, _task, _viewer) = fixture();
-        // A Machine's worth of steers for other Sessions.
+        // A Machine's worth of Sessions and steers outside this read.
         for other in 0..20 {
             store.test_session(
                 &format!("other-{other}"),
@@ -469,7 +469,10 @@ mod tests {
                 "INSERT INTO steers(id,session_id,source,revision,author,text,created_at)
                  WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<2999)
                  SELECT lower(hex(randomblob(16))),'other-'||(i%20),'fixture:'||i,'1',
-                     '{\"kind\":\"named\",\"id\":\"Fixture author\"}','OTHER',unixepoch() FROM n",
+                     '{\"kind\":\"named\",\"id\":\"Fixture author\"}','OTHER',unixepoch() FROM n;
+                 INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,input_published)
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
+                 SELECT 'past-'||i,'Past Session','human',1,'/elsewhere',1 FROM n",
             )
             .unwrap();
         let steer = store
@@ -484,11 +487,14 @@ mod tests {
                     store.resolve_history_input("missing-capture"),
                     Err(crate::StoreError::NotFound)
                 ));
+                store.wake_revisions().unwrap();
                 store.idle_conversation_candidates(None).unwrap();
+                store.open_conversation_candidates().unwrap();
                 store.idle_conversation_candidates(Some("viewed")).unwrap();
-                // The first read files the steer's receipt; the second has nothing to file.
+                assert!(store.has_undelivered_named_steers("viewed").unwrap());
                 store.session_steers("viewed", 0, 10).unwrap();
-                store.session_steers("viewed", 0, 10).unwrap();
+                assert!(store.session_steer_waiter("viewed").unwrap().named());
+                assert_eq!(store.steer_recipients(&steer.id).unwrap().readers.len(), 1);
                 store.session_steer_source("viewed", &steer.id).unwrap();
             })
         });

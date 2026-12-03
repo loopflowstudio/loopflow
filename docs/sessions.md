@@ -58,7 +58,7 @@ managed by the local server vs. bare:
 |---|---|---|---|
 | **Work session** | `lf resume --task`, Wave/repo sessions, Desktop panes | Runs in a **holder** process; outlives windows and `lf install` | Records turns, wakes idle conversations on steers/updates |
 | **Worker** | Headless steps of `lf task run` / `lf task auto on` | Headless; runs in its own process | Records turns; keeps running if server stops |
-| **Chat** | `lf`, `lf <skill>`, `lf -i`, interactive `lf graph` | Runs directly in your terminal (`Ctrl+C`/`Ctrl+Z` go straight to the agent); ends with the terminal | None; reads transcript at exit |
+| **Chat** | `lf`, `lf <skill>`, `lf -i`, interactive `lf graph` | Runs directly in your terminal (`Ctrl+C`/`Ctrl+Z` go straight to the agent); ends with the terminal | Optional: reports turns and wakes on direct steers while running; works without it and reads transcript at exit |
 | **Batch** | `lf -b <skill>` | Headless child of its caller; prints output and exits | None; reads transcript at exit |
 
 A Session can change kind between launches: for example, binding a chat to a
@@ -207,28 +207,92 @@ call) rather than a lossy summary. The switch sticks: future `lf resume` and
 lf steer <session> "use the existing retry helper"   # one Session
 lf --wave billing steer "invoices before refunds"    # every Session on a Wave
 lf --repo . steer "freeze merges until 3pm"          # every Session in this repo
-lf session steers <session>                          # pending vs. delivered
+lf session steers <session>                          # deliveries and what's holding up pending steers
 ```
 
-- **Running Sessions** receive steers at their next provider boundary (after a
-  tool call or turn).
+```console
+$ lf steer LOO-12 "use the existing retry helper"
+Saved 0199a2f1 · Task conversation "LOO-12 retry helper" is set to wake
+
+$ lf steer session_b129… "hold the 0.3.0 tag until tests pass"
+Saved 0199a304 · "0.3.0 release" is set to wake in its terminal
+
+$ lf steer LOO-15 "check the empty-list case too"
+Saved 0199a318 · Task conversation "LOO-15 empty lists" will read it when you submit your draft
+
+$ lf session steers session_21fe…
+1 pending (will read it when you submit your draft)
+0199a318 pending
+```
+
+`lf steer` names each reader by title, falling back to its Session ID when the
+title is empty. A direct steer shows just that name. Task
+receipts name the run first. A batch appears as `running implement batch`
+when its skill is `implement`, or `running batch` when it has no skill.
+[Task steer examples](work.md#steer-work-in-flight)
+
+With three or more readers, the receipt groups ordinary Sessions by delivery
+state when at least two can be grouped, for example `2 other Sessions: 1
+received it, 1 set to wake`. The run and Task conversation always appear by name.
+
+Pass `--json` for the same text in `delivery.sentence` and each reader's ID
+in `delivery.sessions[].session`. `lf session list` shows IDs alongside
+conversation titles. `lf session list --headless` includes running workers.
+Use the ID with `lf session steers` to see what's holding up pending steers.
+Its JSON field `waiting` is `null` when none are pending. A steer stays
+pending until delivery is recorded.
+
+- **Running Sessions** receive steers after a tool call or when they next
+  take a turn. Antigravity shows the steer inline in the conversation.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
-  for steers, Task comments, and Graph runs that settle. Antigravity wakes only
-  when its held terminal is at an empty idle prompt, leaving drafts, slash
-  menus, and dialogs untouched.
+  for steers, Task comments, and Graph runs that settle, whether or not a pane
+  or viewer is open.
+  On Antigravity, waking an idle conversation restarts `agy` in place inside
+  the same terminal with the steer text as its turn input, so open panes and
+  `lf resume` stay attached and repaint into the turn. If you have typed or
+  edited text in a held terminal since the last turn ended, the steer waits
+  for your next submit instead of interrupting your draft (Esc, arrows, and
+  focus changes do not hold it; backspacing a draft away still counts until
+  you submit). In-TUI toggles `agy` does not save with the conversation (such
+  as a `shift+tab` mode or `/model` pick) reset on a wake. If an Antigravity
+  terminal was already running at the upgrade, its steers arrive after a
+  tool call or on the next turn. Reopen its Session to enable idle wake.
+- **Idle chats** wake in the terminal they are open in when steered directly
+  (`lf steer <session>`, or `lf steer <ID>` when the chat is a Task's primary
+  conversation), on every harness, while `lf server` is running. Task updates,
+  Wave steers, and repository steers wait for your next turn. Waking an
+  Antigravity chat restarts `agy` in the same terminal and discards any
+  unsent draft. Reopen a chat started before the upgrade to enable idle wake.
 - **Reopened work sessions** (`lf resume --task <ID>`) run steers saved while
-  they were closed as soon as the provider is ready for input, before you type.
+  they were closed as soon as the provider starts, before you type.
 - **A Task's conversation** also hears about the
   [follow-ups filed from it](work.md#file-follow-ups-from-a-task) when one
   reaches a breakpoint, fails, merges or closes. A
   steer for a child stays with the child.
-- **Chats** are never woken while idle; in a Task checkout they receive updates
-  on their next turn.
+- **Graph steps** show in a Task's open work sessions as the run moves, and
+  none of them takes a turn or a token. Leave a Pi conversation open over an
+  overnight loop and its transcript reads:
+
+  ```
+  LOO-1145 · build (lfp_3f…) · implement · pass 4 started
+  LOO-1145 · build (lfp_3f…) · implement · pass 4 succeeded · 18m
+  LOO-1145 · build (lfp_3f…) · loop-or-next · pass 4 started
+  ```
+
+  A Pi conversation reopened mid-run shows the current run's lines from the
+  start, once each. A recorded run end limits those lines to conversations
+  that were open during the run. Claude shows the newest line in its status bar,
+  under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
+  show steps in Desktop and `lf task status` only. The run settling is still
+  the one update that wakes the conversation.
 - **Stopped interactive Sessions** start in a held terminal when steered by
   name. A Task steer starts its stopped primary conversation and
-  reaches each running Session on the Task; the next Graph step reads it too. Wave and repository steers wait for the next
-  boundary. Several steers saved while the server is down arrive together
-  when it returns. Attach with `lf resume <session>` to see the reply.
+  reaches each running Session on the Task; the next Graph step reads it too.
+  Wave and repository steers wait for the next boundary. Several steers saved
+  while the server is down arrive together when it returns. Attach with
+  `lf resume <session>` to see the reply.
+- **Finished batches** keep direct steers in their history. Their receipts
+  say there is no reader.
 
 Run one more turn on a stopped interactive Session in its saved workspace,
 and print the reply in the calling terminal:

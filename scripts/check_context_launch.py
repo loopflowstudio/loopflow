@@ -5,7 +5,6 @@ import argparse
 import os
 import secrets
 import shlex
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -29,15 +28,16 @@ def main() -> int:
     repo = root / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", "--initial-branch=main", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Context Check"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.email", "context-check@example.invalid"],
+        check=True,
+    )
     subprocess.run(
         [
             "git",
             "-C",
             str(repo),
-            "-c",
-            "user.name=Context Check",
-            "-c",
-            "user.email=context-check@example.invalid",
             "commit",
             "--allow-empty",
             "-qm",
@@ -45,14 +45,26 @@ def main() -> int:
         ],
         check=True,
     )
-    wave = repo / ".lf/wave/infrastructure"
-    wave.mkdir(parents=True)
-    for name in ["GOAL.md", "MEMORY.md"]:
-        shutil.copyfile(source / ".lf/wave/infrastructure" / name, wave / name)
+    environment = {
+        key: value for key, value in os.environ.items() if not key.startswith(("LF_", "LOOPFLOW_"))
+    }
+    environment.update(LF_HOME=str(root / "machine"), LF_BIN=str(binary))
+    memory_marker = secrets.token_hex(12)
+    for args_for_lf in (
+        ["wave", "create", "context-probe"],
+        ["memory", "add", "--wave", "context-probe", f"Wave memory marker: {memory_marker}"],
+    ):
+        subprocess.run(
+            [str(binary), *args_for_lf],
+            cwd=repo,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            check=True,
+        )
     config = repo / ".lf"
-    config.mkdir()
     (config / "config.yaml").write_text(
-        "diff: false\ndiff_files: false\npaste: false\ndocs: [.lf/wave/infrastructure, probe.md]\n"
+        "diff: false\ndiff_files: false\npaste: false\ndocs: [probe.md]\n"
     )
     marker = secrets.token_hex(12)
     (repo / "probe.md").write_text(
@@ -63,20 +75,19 @@ def main() -> int:
         settings = repo / ".claude"
         settings.mkdir()
         (settings / "settings.json").write_text('{"permissions":{"defaultMode":"plan"}}\n')
-    environment = {
-        key: value for key, value in os.environ.items() if not key.startswith(("LF_", "LOOPFLOW_"))
-    }
-    environment.update(LF_HOME=str(root / "machine"), LF_BIN=str(binary))
     command = [
         str(binary),
         "-i",
         "-a",
         args.agent,
+        "--wave",
+        "context-probe",
         ":",
         "Without tools, reply with the context marker from probe.md, one provider name "
-        "from that file, and the heading of the first Infrastructure memory entry. Stop there.",
+        "from that file, and the Wave memory marker. Stop there.",
     ]
-    print(f"Expected marker: {marker}", flush=True)
+    print(f"Expected document marker: {marker}", flush=True)
+    print(f"Expected Wave memory marker: {memory_marker}", flush=True)
     print(f"Retained check directory: {root}", flush=True)
     print(
         "Record the first response, native plan mode (if selected), and host/provider titles.",

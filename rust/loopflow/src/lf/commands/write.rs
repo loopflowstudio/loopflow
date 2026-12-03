@@ -7,9 +7,13 @@
 use std::path::{Path, PathBuf};
 
 use super::desktop::TileEdit;
+use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryTarget};
 use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
+use loopflow_execution::engine::steer::{
+    SteerDeliveryContext, SteerReached, SteerReaders, SteerReceipt,
+};
 use loopflow_execution::engine::task;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
 
@@ -26,7 +30,7 @@ pub(crate) enum TaskMoveResult {
 // constructs that variant before the server serializes it, so returning a
 // different Rust type is a compile error.
 macro_rules! writes {
-    (run($this:ident, $directory:ident, $task_repo:ident, $remote:ident, $environment:ident, $origin:ident); $(
+    (run($this:ident, $directory:ident, $task_repo:ident, $remote:ident, $environment:ident, $origin:ident, $steering:ident); $(
         $(#[$meta:meta])*
         $name:ident { $($(#[$field_meta:meta])* $field:ident: $input:ty),* $(,)? }
         => $output:ty;
@@ -57,7 +61,7 @@ macro_rules! writes {
             /// Run a write another Machine sent here, never sending it on: in
             /// this Machine's checkout of the sender's repository, a launch
             /// it starts running with the sender's selection and secrets.
-            pub(crate) fn run_here(mut self, sender: &Sender) -> anyhow::Result<WriteResult> {
+            pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>) -> anyhow::Result<WriteResult> {
                 if let Some(directory) = self.directory_mut() {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
@@ -67,11 +71,11 @@ macro_rules! writes {
                 {
                     *issue = super::work_route::peer_task_id(&sender.repository, issue)?;
                 }
-                self.execute(None, Some(sender))
+                self.execute(None, Some(sender), steering)
             }
 
             /// `remote` is the Machine a Task or Session write goes to instead.
-            fn execute(&$this, $remote: Option<Remote>, $origin: Option<&Sender>) -> anyhow::Result<WriteResult> {
+            fn execute(&$this, $remote: Option<Remote>, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>) -> anyhow::Result<WriteResult> {
                 let environment = $origin.map(|sender| sender.selection.environment(&sender.secrets)).transpose()?.unwrap_or_default();
                 let $environment = environment.as_slice();
                 let $directory = $this.directory();
@@ -88,7 +92,7 @@ macro_rules! writes {
 }
 
 writes! {
-    run(self, directory, task_repo, remote, environment, origin);
+    run(self, directory, task_repo, remote, environment, origin, steering);
     /// File or adopt a Task, with a durable request identity; optionally start it.
     #[serde(rename = "task.create")]
     TaskCreate {
@@ -123,6 +127,42 @@ writes! {
     )?;
     super::task_create::answer(request_id, created.receipt, created.session)?
     },
+
+    /// `lf memory add`: save a note on this Work for its descendants.
+    #[serde(rename = "memory.add")]
+    MemoryAdd {
+        directory: PathBuf,
+        target: MemoryTarget,
+        body: String,
+    } => MemorySaved;
+    { target, body, .. } => memory::write(directory, MemoryChange::Add {
+        target,
+        text: body,
+        source: "server",
+    })?,
+
+    /// `lf memory edit`: replace a note's text.
+    #[serde(rename = "memory.edit")]
+    MemoryEdit {
+        directory: PathBuf,
+        id: String,
+        body: String,
+    } => MemorySaved;
+    { id, body, .. } => memory::write(directory, MemoryChange::Edit { id, text: body })?,
+
+    /// `lf memory promote`: move a note to the selected ancestor; ambient moves it one step up.
+    #[serde(rename = "memory.promote")]
+    MemoryPromote {
+        directory: PathBuf,
+        id: String,
+        target: MemoryTarget,
+    } => MemorySaved;
+    { id, target, .. } => memory::write(directory, MemoryChange::Promote { id, target })?,
+
+    /// `lf memory retire`: stop including a note in default reads and launches.
+    #[serde(rename = "memory.retire")]
+    MemoryRetire { directory: PathBuf, id: String } => MemorySaved;
+    { id, .. } => memory::write(directory, MemoryChange::Retire { id })?,
 
     /// `lf task complete <issue> [--children rehome|abandon]`.
     #[serde(rename = "task.complete")]
@@ -266,8 +306,8 @@ writes! {
         directory: PathBuf,
         issue: String,
         message: String,
-    } => task::TaskSteerReceipt;
-    { issue, message, .. } => steer_task(&task_repo(issue)?, issue, None, message, origin)?,
+    } => SteerReceipt;
+    { issue, message, .. } => steer_task(&task_repo(issue)?, issue, None, message, origin, Some(steering))?,
 
     /// `lf task report <issue> <message> --json`: progress for the Task's
     /// thread; an agent's carries its Session's provenance.
@@ -344,16 +384,16 @@ writes! {
         loopflow_execution::ops::task::task_save(issue, path, revision, &content)?
     },
 
-    /// `lf [--wave <wave>] steer [<id>] <message> --json`: a steer
-    /// one Session, every Session of the Wave or, with neither, every Session
-    /// of the repository reads at its next boundary.
+    /// `lf [--wave <wave>] steer [<id>] <message> --json`: save a steer for
+    /// one Session, a Wave's Sessions or a repository's Sessions and return
+    /// its delivery receipt.
     #[serde(rename = "session.steer")]
     SessionSteer {
         directory: PathBuf,
         session: Option<String>,
         wave: Option<String>,
         message: String,
-    } => loopflow_execution::steer::Steer;
+    } => SteerReceipt;
     {
         session,
         wave,
@@ -368,7 +408,8 @@ writes! {
         };
         loopflow_execution::runtime::block_on(async {
             let store = super::session::open_shared_store().await?;
-            anyhow::Ok(loopflow_execution::engine::session::steer(&store, directory, scope, message).await?)
+            anyhow::Ok(loopflow_execution::engine::session::steer(&store, directory, scope, message,
+                |store, steer| Ok(steering.read(store, steer)?)).await?)
         })?
     },
 
@@ -1112,6 +1153,10 @@ macro_rules! directory_of {
     ($write:expr) => {
         match $write {
             Write::TaskCreate { directory, .. }
+            | Write::MemoryAdd { directory, .. }
+            | Write::MemoryEdit { directory, .. }
+            | Write::MemoryPromote { directory, .. }
+            | Write::MemoryRetire { directory, .. }
             | Write::TaskComplete { directory, .. }
             | Write::TaskReopen { directory, .. }
             | Write::TaskAbandon { directory, .. }
@@ -1179,12 +1224,23 @@ macro_rules! directory_of {
 }
 
 impl Write {
+    pub(crate) fn changes_memory(&self) -> bool {
+        matches!(
+            self,
+            Self::MemoryAdd { .. }
+                | Self::MemoryEdit { .. }
+                | Self::MemoryPromote { .. }
+                | Self::MemoryRetire { .. }
+        )
+    }
+
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
-        self.run_with(Remote::request)
+        self.run_with(SteerDeliveryContext::Offline, Remote::request)
     }
 
     pub(crate) fn run_with(
         &self,
+        steering: SteerDeliveryContext<'_>,
         save: impl FnOnce(
             &loopflow_model::durable::Machine,
             Sender,
@@ -1199,7 +1255,7 @@ impl Write {
                     answer.result,
                 )?)))
             }
-            (_, remote) => self.execute(remote, None),
+            (_, remote) => self.execute(remote, None, steering),
         }
     }
 
@@ -1496,7 +1552,48 @@ impl Remote {
     }
 }
 
-/// Resolve the Task once for the CLI or a served request. A Machine receiving
+/// Ask the local server for a steer reading, which can see held-terminal drafts.
+pub(super) fn steer_delivery(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    steer: &loopflow_model::id::SteerId,
+) -> anyhow::Result<SteerReaders> {
+    use loopflow_execution::machine::wire::ServerOperation;
+    match steer_read(ServerOperation::SteerDelivery {
+        steer: steer.clone(),
+    })? {
+        Some(reading) => Ok(reading),
+        None => Ok(SteerDeliveryContext::Offline.read(store, steer)?),
+    }
+}
+
+pub(super) fn steer_read<T: DeserializeOwned>(
+    operation: loopflow_execution::machine::wire::ServerOperation,
+) -> anyhow::Result<Option<T>> {
+    use loopflow_execution::machine::client::Connection;
+    use std::io::{Error, ErrorKind};
+
+    let mut server = match Connection::open() {
+        Ok(server) => server,
+        Err(error)
+            if error
+                .root_cause()
+                .downcast_ref::<Error>()
+                .is_some_and(|io| {
+                    matches!(
+                        io.kind(),
+                        ErrorKind::NotFound | ErrorKind::ConnectionRefused
+                    )
+                }) =>
+        {
+            return Ok(None)
+        }
+        Err(error) => return Err(error),
+    };
+    let answer = server.query(operation)?;
+    Ok(Some(serde_json::from_value(answer.result)?))
+}
+
+/// Resolve the Task for the CLI or a served request. A Machine receiving
 /// a forwarded request can save or sync the steer, but never forwards it again.
 pub(super) fn steer_task(
     repo: &Path,
@@ -1504,7 +1601,8 @@ pub(super) fn steer_task(
     wave: Option<&str>,
     message: &str,
     sender: Option<&Sender>,
-) -> anyhow::Result<task::TaskSteerReceipt> {
+    steering: Option<SteerDeliveryContext<'_>>,
+) -> anyhow::Result<SteerReceipt> {
     use super::work_route::{peer_issue, TaskPeer};
     use crate::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
@@ -1526,14 +1624,19 @@ pub(super) fn steer_task(
             message,
             participant,
             fallback,
+            |store, steer| match steering {
+                Some(context) => Ok(context.read(store, steer)?),
+                None => steer_delivery(store, steer),
+            },
         ))
     };
     let Some(peer) = TaskPeer::resolve(&store.sqlite, &task.id)? else {
         return save(None);
     };
     let name = peer.runs_on.machine.name();
+    let until = Some(TaskPeer::deadline());
     let open = match sender {
-        None => peer.connect(repo, &task, Some(TaskPeer::deadline())),
+        None => peer.connect(repo, &task, until),
         Some(_) if peer.registered.is_none() => Err(anyhow!("{name} is not registered here")),
         Some(_) => Err(anyhow!("{name} now runs the Task")),
     };
@@ -1550,11 +1653,11 @@ pub(super) fn steer_task(
         issue: peer_issue(&task),
         message: message.to_owned(),
     };
-    let mut receipt: task::TaskSteerReceipt = connection
-        .request(Operation::Write(change))
+    let mut receipt: SteerReceipt = connection
+        .request_until(Operation::Write(change), until)
         .and_then(|answer| Ok(serde_json::from_value(answer.result)?))
         .map_err(|error| Error::refused(&error, ErrorCode::OutcomeUnknown))?;
-    if receipt.delivery.reached == task::SteerReached::Owner {
+    if receipt.delivery.reached == SteerReached::Owner {
         receipt.delivery.sentence = format!("{name} · {}", receipt.delivery.sentence);
         receipt.delivery.runs_on = Some(peer.runs_on.machine);
     }

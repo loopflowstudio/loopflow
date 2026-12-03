@@ -648,21 +648,19 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
         .output()
         .unwrap();
     assert!(launch.status.success(), "{launch:?}");
-    // A chat is a bare Codex terminal: Codex keeps its own configured roots
-    // and argv adds the main checkout the worktree's Git metadata lives in.
-    let argv: Vec<String> = serde_json::from_str(
-        std::fs::read_to_string(fixture.home.path().join("native-argv.jsonl"))
-            .unwrap()
-            .lines()
-            .next()
-            .unwrap(),
+    let config: Value = serde_json::from_slice(
+        &std::fs::read(fixture.home.path().join("native-server-config.json")).unwrap(),
     )
     .unwrap();
     let main_checkout = fixture.repo.path().canonicalize().unwrap();
     assert!(
-        argv.windows(2)
-            .any(|pair| pair[0] == "--add-dir" && Path::new(&pair[1]) == main_checkout),
-        "worktree Git access needs the main checkout: {argv:?}"
+        config["sandbox_workspace_write.writable_roots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|path| Path::new(path) == main_checkout),
+        "worktree Git access needs the main checkout: {config}"
     );
     let capture = fixture.launches()[0].clone();
     let (session, ..) = fixture.session_row(&capture);

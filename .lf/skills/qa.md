@@ -5,10 +5,12 @@ extends: builtin
 
 Use the [isolated Dev bundle](../qa/desktop.md#loopflow-dev-on-the-live-machine)
 and disposable Work. Check launch won't attach to or resize personal terminals
-before opening the live Machine. Capture the changed UI and a real update in the
-foreground in both light and dark themes, clicking through so choosing or
-hovering never moves or resizes neighbors. Report the check as open if it cannot
-run safely.
+before opening the live Machine. Capture the changed UI and a real update in
+both themes with the window in front. Check that hover and selection leave
+neighbors in place. Report any gesture you couldn't safely exercise.
+
+For terminal links, ⌘-click the links a live agent prints, including the exact
+form reported broken. Check which page or file opens and where any error appears.
 
 For Session attachment, join an already-running disposable Session on its
 owning Machine from a second view. Check shared output and input, then close

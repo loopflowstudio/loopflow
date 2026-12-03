@@ -296,7 +296,7 @@ pub(crate) async fn select_execution_work(
     }
 }
 
-async fn resolve_wave(store: &SharedStore, repo: &Path, value: &str) -> OpsResult<Wave> {
+pub(super) async fn resolve_wave(store: &SharedStore, repo: &Path, value: &str) -> OpsResult<Wave> {
     let wave = if let Ok(id) = WaveId::parse(value) {
         store.get_wave(&id).await.map_err(run_error)?
     } else {
@@ -733,7 +733,7 @@ mod tests {
                 format!("## Objective\n\n{name} objective\n"),
             )
             .unwrap();
-            std::fs::write(dir.join("MEMORY.md"), memory).unwrap();
+            std::fs::write(dir.join("NOTES.md"), memory).unwrap();
         }
         let release =
             crate::work::wave::ensure_wave_row(&store, repo.path(), "infrastructure/release")

@@ -669,6 +669,12 @@ its conversations until their agents quit; quitting one and running `lf resume`
 continues it on the installed lf. Clients and hooks launched before this
 behavior may retain their old executable paths.
 
+On macOS, `lf install` keeps bundles used by running holders in hidden slots
+under `.Loopflow.app.noindex`. Each bundle keeps the name `Loopflow.app`, which
+macOS uses for the app's display name. An install also moves older flat
+bundles into this layout and removes idle copies, even if the build is already
+installed.
+
 Private-Home development and tests retain explicit `LF_BIN` selection. Store
 schema validation and migration authority still apply to every build; ordinary
 main-Machine opens never initialize or advance its schema.

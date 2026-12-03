@@ -21,13 +21,13 @@
   "server_idle": {
     "quiet": {
       "max_cpu_percent": 1.0,
-      "max_threads": 20,
+      "max_threads": 21,
       "max_spawns": 0,
       "max_store_opens": 0
     },
     "file_edits": {
       "max_cpu_percent": 3.0,
-      "max_threads": 20,
+      "max_threads": 21,
       "max_spawns_per_3s": 1,
       "max_store_opens": 0
     },

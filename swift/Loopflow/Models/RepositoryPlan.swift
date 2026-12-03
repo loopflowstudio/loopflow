@@ -1,7 +1,6 @@
 import Foundation
 
-/// How a repository's plan is kept, as `lf repo tracker --json` answers it:
-/// its tracker, or without one the ways the plan reaches other Machines.
+/// How a repository's work travels, as `lf repo tracker --json` answers it.
 public struct RepositoryPlan: Decodable, Sendable, Equatable {
     public let tracker: TrackerKind?
     public let plan: PlanCarriers?
@@ -18,13 +17,11 @@ public struct RepositoryPlan: Decodable, Sendable, Equatable {
     /// `Plan: Git origin.` or `Plan: this Machine.`
     public var line: String {
         if let tracker { return "Tracker: \(tracker.rawValue)." }
-        guard let git = plan?.git else { return "Plan: this Machine." }
-        return git.standing.line("Plan: Git \(git.remote)")
+        return plan?.line ?? "Plan: this Machine."
     }
 }
 
-/// The ways a plan without a tracker reaches other Machines. Every Machine
-/// holds the whole plan; with none of these it stays on this one.
+/// How Loopflow's records reach other Machines.
 public struct PlanCarriers: Decodable, Sendable, Equatable {
     /// The repository's remote; nil without one.
     public let git: GitCarrier?
@@ -37,6 +34,11 @@ public struct PlanCarriers: Decodable, Sendable, Equatable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         git = try values.decode(GitCarrier?.self, forKey: .git)
         hub = try values.decode(HubCarrier?.self, forKey: .hub)
+    }
+
+    public var line: String {
+        guard let git else { return "Plan: this Machine." }
+        return git.standing.line("Plan: Git \(git.remote)")
     }
 }
 

@@ -2,8 +2,10 @@
 //! connection with requests by id, and the ticketed connections that carry a
 //! terminal's bytes or one message over the control limit. A connection
 //! reaches this Machine's server on its socket and another Machine's over SSH.
+use std::cell::Cell;
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -24,8 +26,7 @@ type ClientMessage = super::wire::ClientMessage;
 /// a ticket. A session's later waits are unbounded unless the caller sets its
 /// own limit.
 pub const HANDSHAKE: Duration = Duration::from_secs(10);
-/// How long another Machine's server has to answer a request over SSH. A
-/// subscription's quiet stream is not bounded.
+/// The default limit for an answer from another Machine.
 pub const ANSWER: Duration = Duration::from_secs(120);
 
 /// `lf server status`: readiness observed without opening Work.
@@ -66,7 +67,7 @@ pub fn status() -> Result<Status> {
     };
     status.listening = true;
     stream.set_read_timeout(Some(HANDSHAKE))?;
-    let mut socket = Socket::local(stream, 64 * 1024)?;
+    let mut socket = Socket::new(Stream::Local(stream), 64 * 1024);
     status.error = match socket
         .send(&ClientMessage::Status)
         .and_then(|()| socket.receive())
@@ -162,18 +163,19 @@ enum Carrier {
 impl Carrier {
     /// A fresh connection that reads at most `capacity` bytes ahead.
     fn open(&self, capacity: usize) -> Result<Socket> {
-        match self {
-            Self::Socket(path) => Socket::local(connect(path)?, capacity),
+        let stream = match self {
+            Self::Socket(path) => Stream::Local(connect(path)?),
             Self::Ssh(machine) => {
                 let (pipe, output, input) = super::ssh::Pipe::open(machine)?;
-                let output = Timed::new(output);
-                Ok(Socket {
-                    end: End::Pipe(pipe, output.timeout.clone()),
-                    reader: BufReader::with_capacity(capacity, Box::new(output)),
-                    writer: Box::new(input),
-                })
+                Stream::Ssh {
+                    pipe,
+                    input,
+                    output,
+                    deadline: Cell::new(None),
+                }
             }
-        }
+        };
+        Ok(Socket::new(stream, capacity))
     }
 }
 
@@ -189,8 +191,6 @@ pub struct Connection {
     carrier: Carrier,
     /// CLI connections may use the same sender for their lifetime.
     sender: Option<Sender>,
-    /// When the caller stops waiting for another Machine's answers.
-    until: Option<Instant>,
 }
 
 impl Connection {
@@ -229,8 +229,7 @@ impl Connection {
     /// server when none is running. Every operation sent here runs there,
     /// with what `sender` says this `lf` runs with.
     ///
-    /// With `until`, the welcome and every answer have what is left of it,
-    /// and [`ANSWER`] at most.
+    /// The welcome has at most [`HANDSHAKE`] and what is left of `until`.
     pub fn open_on(machine: &Machine, sender: Sender, until: Option<Instant>) -> Result<Self> {
         let mut connection = Self::open_peer(machine, until)?;
         connection.sender = Some(sender);
@@ -239,13 +238,12 @@ impl Connection {
 
     /// An SSH connection shared by requests that each name their sender.
     pub fn open_peer(machine: &Machine, until: Option<Instant>) -> Result<Self> {
-        let mut connection = Self::start(
+        let connection = Self::start(
             Carrier::Ssh(machine.clone()),
             identity(super::wire::MACHINE_CLIENT, "lf"),
             left(until).min(HANDSHAKE),
         )
         .map_err(|error| unavailable_on(machine, error))?;
-        connection.until = until;
         connection.set_read_timeout(None)?;
         Ok(connection)
     }
@@ -279,19 +277,7 @@ impl Connection {
                 pending: VecDeque::new(),
                 carrier,
                 sender: None,
-                until: None,
             }),
-            Some(ServerMessage::Error {
-                code,
-                message,
-                data,
-                ..
-            }) => Err(Error {
-                code,
-                message,
-                data,
-            }
-            .into()),
             Some(other) => anyhow::bail!("Server did not welcome the connection: {other:?}"),
             None => Err(socket.ended(OLDER_PROTOCOL, ErrorCode::Unavailable)),
         }
@@ -310,7 +296,7 @@ impl Connection {
     /// [`Self::request`] or [`Self::reading`]. A request over the control limit
     /// travels on a ticketed connection and is answered here like any other.
     pub fn send(&mut self, operation: impl serde::Serialize) -> Result<String> {
-        self.send_as(operation, self.sender.clone(), None)
+        self.send_as(operation, None, None, None)
             .map_err(RequestError::into_error)
     }
 
@@ -319,7 +305,9 @@ impl Connection {
         operation: impl serde::Serialize,
         sender: Option<Sender>,
         request_id: Option<String>,
+        until: Option<Instant>,
     ) -> Result<String, RequestError> {
+        let sender = sender.or_else(|| self.sender.clone());
         let id = uuid::Uuid::new_v4().to_string();
         let line = Socket::line(&ClientMessage::Request {
             id: id.clone(),
@@ -329,14 +317,19 @@ impl Connection {
             request_id,
         })?;
         if line.len() <= MAX_MESSAGE {
-            self.socket.write(&line)?;
+            self.socket.write(&line, until)?;
         } else {
-            self.upload(line, sender)?;
+            self.upload(line, sender, until)?;
         }
         Ok(id)
     }
 
-    fn upload(&mut self, line: String, sender: Option<Sender>) -> Result<(), RequestError> {
+    fn upload(
+        &mut self,
+        line: String,
+        sender: Option<Sender>,
+        until: Option<Instant>,
+    ) -> Result<(), RequestError> {
         if line.len() > MAX_BULK {
             return Err(RequestError::Failed(anyhow::anyhow!(
                 "Server request exceeds {MAX_BULK} bytes"
@@ -348,13 +341,14 @@ impl Connection {
                 sender,
                 None,
                 ErrorCode::Unavailable,
+                until,
             )?
             .result;
         let ticket = ticket["ticket"]
             .as_str()
             .context("Server did not issue an upload ticket")?;
-        let mut socket = redeem(&self.carrier, ticket)?;
-        socket.write(&line)?;
+        let mut socket = redeem(&self.carrier, ticket, until)?;
+        socket.write(&line, until)?;
         if matches!(self.carrier, Carrier::Ssh(_)) {
             // The SSH child may still be forwarding the final bytes in its
             // stdin pipe. The peer closes the ticket once it has the request.
@@ -369,12 +363,26 @@ impl Connection {
     }
 
     /// Read one bulk message using a ticket from the named Machine.
-    pub fn fetch_peer(machine: Machine, ticket: &str) -> Result<ServerMessage> {
-        Self::fetch_from(&Carrier::Ssh(machine), ticket)
+    pub fn fetch_peer(
+        machine: &Machine,
+        ticket: &str,
+        until: Option<Instant>,
+    ) -> Result<ServerMessage> {
+        let within = left(until);
+        Self::fetch_from(&Carrier::Ssh(machine.clone()), ticket, until).map_err(|error| {
+            unavailable_on(
+                machine,
+                unanswered(error, machine, within, ErrorCode::Unavailable),
+            )
+        })
     }
 
-    fn fetch_from(carrier: &Carrier, ticket: &str) -> Result<ServerMessage> {
-        let mut socket = redeem(carrier, ticket)?;
+    fn fetch_from(
+        carrier: &Carrier,
+        ticket: &str,
+        until: Option<Instant>,
+    ) -> Result<ServerMessage> {
+        let mut socket = redeem(carrier, ticket, until)?;
         let mut line = Vec::new();
         (&mut socket.reader)
             .take(MAX_BULK as u64 + 1)
@@ -388,42 +396,83 @@ impl Connection {
 
     /// One request and its answer; other ids' messages wait in `pending`.
     pub fn request(&mut self, operation: impl serde::Serialize) -> Result<Response> {
+        self.request_until(operation, None)
+    }
+
+    /// One request under the caller's ID, so a repeat can recover its answer.
+    #[cfg(feature = "test-support")]
+    pub fn request_with_id(
+        &mut self,
+        operation: impl serde::Serialize,
+        request_id: &str,
+    ) -> Result<Response> {
         self.request_as(
             operation,
-            self.sender.clone(),
             None,
+            Some(request_id.into()),
             ErrorCode::OutcomeUnknown,
+            None,
         )
         .map_err(RequestError::into_error)
     }
 
-    /// A read has no effect to recover if the Machine loses the connection.
-    pub fn query(&mut self, operation: impl serde::Serialize) -> Result<Response> {
-        self.request_as(operation, self.sender.clone(), None, ErrorCode::Unavailable)
+    /// A request with the caller's deadline for the SSH exchange.
+    pub fn request_until(
+        &mut self,
+        operation: impl serde::Serialize,
+        until: Option<Instant>,
+    ) -> Result<Response> {
+        self.request_as(operation, None, None, ErrorCode::OutcomeUnknown, until)
             .map_err(RequestError::into_error)
     }
 
-    /// Send one operation in the sender's repository. A request ID names a
-    /// repeatable write. `disconnected` is the outcome if no reply arrives.
+    /// A read has no effect to recover if the Machine loses the connection.
+    pub fn query(&mut self, operation: impl serde::Serialize) -> Result<Response> {
+        self.query_until(operation, None)
+    }
+
+    /// A read with the caller's deadline for the SSH exchange.
+    pub fn query_until(
+        &mut self,
+        operation: impl serde::Serialize,
+        until: Option<Instant>,
+    ) -> Result<Response> {
+        self.request_as(operation, None, None, ErrorCode::Unavailable, until)
+            .map_err(RequestError::into_error)
+    }
+
+    /// Send one operation with the named sender or the connection's sender.
+    /// A request ID names a repeatable write. `disconnected` is the outcome if
+    /// no reply arrives. Over SSH, `until` bounds this exchange, including bulk
+    /// transfers, to at most [`ANSWER`].
     pub fn request_as(
         &mut self,
         operation: impl serde::Serialize,
         sender: Option<Sender>,
         request_id: Option<String>,
         disconnected: ErrorCode,
+        until: Option<Instant>,
     ) -> Result<Response, RequestError> {
-        let sent = self.send_as(operation, sender, request_id);
-        let within = left(self.until);
+        let within = left(until);
+        let answer_deadline = Instant::now() + ANSWER;
+        let until = match self.carrier {
+            Carrier::Ssh(_) => Some(until.unwrap_or(answer_deadline).min(answer_deadline)),
+            Carrier::Socket(_) => until,
+        };
+        let sent = self.send_as(operation, sender, request_id, until);
         if matches!(self.carrier, Carrier::Ssh(_)) {
-            self.set_read_timeout(Some(within))?;
+            self.set_read_timeout(Some(left(until)))?;
         }
-        let exchange = sent.and_then(|id| self.wait(disconnected, |message| answers(message, &id)));
+        let exchange =
+            sent.and_then(|id| self.wait(disconnected, until, |message| answers(message, &id)));
         let answer = match &self.carrier {
             Carrier::Socket(_) => exchange?,
             Carrier::Ssh(machine) => {
                 self.set_read_timeout(None)?;
                 let name_failure = |error| match disconnected {
-                    ErrorCode::Unavailable => unavailable_on(machine, error),
+                    ErrorCode::Unavailable => {
+                        unavailable_on(machine, unanswered(error, machine, within, disconnected))
+                    }
                     code => unanswered(error, machine, within, code),
                 };
                 exchange.map_err(|failure| match failure {
@@ -484,7 +533,9 @@ impl Connection {
             sender: self.sender.clone(),
         })?;
         match self
-            .wait(ErrorCode::Unavailable, |message| answers(message, &id))
+            .wait(ErrorCode::Unavailable, None, |message| {
+                answers(message, &id)
+            })
             .map_err(RequestError::into_error)?
         {
             ServerMessage::Response { .. } => Ok(id),
@@ -517,7 +568,7 @@ impl Connection {
     pub fn reading(&mut self, id: &str) -> Result<Option<serde_json::Value>> {
         loop {
             let message = self
-                .wait(ErrorCode::Unavailable, |message| {
+                .wait(ErrorCode::Unavailable, None, |message| {
                     matches!(message,
                         ServerMessage::Event { id: of, .. }
                         | ServerMessage::Reading { id: of, .. }
@@ -560,6 +611,7 @@ impl Connection {
     fn wait(
         &mut self,
         disconnected: ErrorCode,
+        until: Option<Instant>,
         mut matches: impl FnMut(&ServerMessage) -> bool,
     ) -> Result<ServerMessage, RequestError> {
         if let Some(index) = self.pending.iter().position(&mut matches) {
@@ -576,7 +628,7 @@ impl Connection {
                 )));
             };
             if let ServerMessage::Bulk { ticket, .. } = &message {
-                message = Self::fetch_from(&self.carrier, ticket)?;
+                message = Self::fetch_from(&self.carrier, ticket, until)?;
             }
             if matches(&message) {
                 return Ok(message);
@@ -671,26 +723,15 @@ pub fn redeem_terminal(path: &Path, issued: SessionAttached) -> Result<UnixStrea
     match socket
         .receive()
         .map_err(|error| stalled(error, "open the terminal bridge", HANDSHAKE))?
+        .map(accepted)
+        .transpose()?
     {
         Some(ServerMessage::Bridged { .. }) => {}
-        Some(ServerMessage::Error {
-            code,
-            message,
-            data,
-            ..
-        }) => {
-            return Err(Error {
-                code,
-                message,
-                data,
-            }
-            .into())
-        }
         Some(other) => anyhow::bail!("unexpected server message: {other:?}"),
         None => anyhow::bail!("Loopflow server closed the connection before bridging"),
     }
     // Reading one byte at a time left nothing of the terminal's in a buffer.
-    let End::Socket(stream) = socket.end else {
+    let Stream::Local(stream) = socket.reader.into_inner() else {
         unreachable!("a local carrier ends in a socket")
     };
     stream.set_read_timeout(None)?;
@@ -787,118 +828,80 @@ fn connect(path: &Path) -> Result<UnixStream> {
 }
 
 /// Newline-delimited JSON messages over one carrier's byte streams.
-struct Socket {
-    reader: BufReader<Box<dyn Read + Send>>,
-    writer: Box<dyn Write + Send>,
-    end: End,
-}
-
-/// The far end of a [`Socket`]'s byte streams.
 #[derive(Debug)]
-enum End {
-    /// This Machine's socket, which bounds reads.
-    Socket(UnixStream),
-    /// SSH to another Machine, which says why it closed, and the bound on a
-    /// read from it.
-    Pipe(super::ssh::Pipe, Timeout),
+struct Socket {
+    reader: BufReader<Stream>,
 }
 
-type Timeout = std::sync::Arc<std::sync::Mutex<Option<Duration>>>;
-
-/// A pipe's reads, bounded like a socket's: a thread reads, and a read that
-/// waits past the timeout fails as `TimedOut`.
-struct Timed {
-    chunks: std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>,
-    unread: Vec<u8>,
-    timeout: Timeout,
+#[derive(Debug)]
+enum Stream {
+    Local(UnixStream),
+    Ssh {
+        pipe: super::ssh::Pipe,
+        input: UnixStream,
+        output: std::process::ChildStdout,
+        deadline: Cell<Option<Instant>>,
+    },
 }
 
-impl Timed {
-    fn new(mut source: impl Read + Send + 'static) -> Self {
-        let (sent, chunks) = std::sync::mpsc::sync_channel(1);
-        std::thread::spawn(move || {
-            let mut buffer = vec![0; 64 * 1024];
-            loop {
-                let chunk = match source.read(&mut buffer) {
-                    Ok(read) => Ok(buffer[..read].to_vec()),
-                    Err(error) => Err(error),
-                };
-                let ended = !matches!(&chunk, Ok(chunk) if !chunk.is_empty());
-                if sent.send(chunk).is_err() || ended {
-                    return;
-                }
-            }
-        });
-        Self {
-            chunks,
-            unread: Vec::new(),
-            timeout: Timeout::default(),
+impl Read for Stream {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Local(stream) => stream.read(buffer),
+            Self::Ssh {
+                output, deadline, ..
+            } => read_pipe(output, deadline.get(), buffer),
         }
     }
 }
 
-impl Read for Timed {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        use std::sync::mpsc::RecvTimeoutError;
-        if self.unread.is_empty() {
-            let timeout = *self.timeout.lock().expect("pipe timeout lock poisoned");
-            let chunk = match timeout {
-                Some(timeout) => self
-                    .chunks
-                    .recv_timeout(timeout)
-                    .map_err(|error| match error {
-                        RecvTimeoutError::Timeout => std::io::ErrorKind::TimedOut,
-                        RecvTimeoutError::Disconnected => std::io::ErrorKind::UnexpectedEof,
-                    }),
-                None => self
-                    .chunks
-                    .recv()
-                    .map_err(|_| std::io::ErrorKind::UnexpectedEof),
-            };
-            match chunk {
-                Ok(chunk) => self.unread = chunk?,
-                // The reader thread ended after an end of file it sent.
-                Err(std::io::ErrorKind::UnexpectedEof) => return Ok(0),
-                Err(kind) => return Err(kind.into()),
+// SSH stdout is a pipe. Wait for bytes against the same deadline across partial reads.
+fn read_pipe(
+    pipe: &mut (impl Read + AsRawFd),
+    deadline: Option<Instant>,
+    buffer: &mut [u8],
+) -> io::Result<usize> {
+    if let Some(until) = deadline {
+        let mut fd = libc::pollfd {
+            fd: pipe.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        loop {
+            let millis = remaining(until)?.as_millis().clamp(1, i32::MAX as u128) as i32;
+            // SAFETY: fd describes the borrowed pipe and the array has one entry.
+            match unsafe { libc::poll(&mut fd, 1, millis) } {
+                -1 => return Err(io::Error::last_os_error()),
+                0 => continue,
+                _ => break,
             }
         }
-        let read = buffer.len().min(self.unread.len());
-        buffer[..read].copy_from_slice(&self.unread[..read]);
-        self.unread.drain(..read);
-        Ok(read)
     }
-}
-
-impl std::fmt::Debug for Socket {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Socket")
-            .field("end", &self.end)
-            .finish_non_exhaustive()
-    }
+    pipe.read(buffer)
 }
 
 impl Socket {
-    fn local(stream: UnixStream, capacity: usize) -> Result<Self> {
-        Ok(Self {
-            writer: Box::new(stream.try_clone()?),
-            reader: BufReader::with_capacity(capacity, Box::new(stream.try_clone()?)),
-            end: End::Socket(stream),
-        })
+    fn new(stream: Stream, capacity: usize) -> Self {
+        Self {
+            reader: BufReader::with_capacity(capacity, stream),
+        }
     }
 
     fn set_read_timeout(&self, timeout: Option<Duration>) -> Result<()> {
-        match &self.end {
-            End::Socket(stream) => stream.set_read_timeout(timeout)?,
-            End::Pipe(_, bound) => *bound.lock().expect("pipe timeout lock poisoned") = timeout,
+        match self.reader.get_ref() {
+            Stream::Local(stream) => stream.set_read_timeout(timeout)?,
+            Stream::Ssh { deadline, .. } => {
+                deadline.set(timeout.map(|timeout| Instant::now() + timeout))
+            }
         }
         Ok(())
     }
 
     /// Why the server closed before answering: SSH says, the socket cannot.
     fn ended(&mut self, local: &str, code: ErrorCode) -> anyhow::Error {
-        match &mut self.end {
-            End::Pipe(pipe, _) => pipe.ended(code),
-            End::Socket(_) => anyhow::anyhow!("{local}"),
+        match self.reader.get_mut() {
+            Stream::Ssh { pipe, .. } => pipe.ended(code),
+            Stream::Local(_) => anyhow::anyhow!("{local}"),
         }
     }
 
@@ -908,7 +911,7 @@ impl Socket {
             line.len() <= MAX_MESSAGE,
             "Server request exceeds {MAX_MESSAGE} bytes"
         );
-        self.write(&line)
+        self.write(&line, None)
     }
 
     fn line(message: &ClientMessage) -> Result<String> {
@@ -917,9 +920,29 @@ impl Socket {
         Ok(line)
     }
 
-    fn write(&mut self, line: &str) -> Result<()> {
-        self.writer.write_all(line.as_bytes())?;
-        Ok(self.writer.flush()?)
+    fn write(&mut self, line: &str, until: Option<Instant>) -> Result<()> {
+        let mut bytes = line.as_bytes();
+        match (self.reader.get_mut(), until) {
+            (Stream::Local(stream), _) => stream.write_all(bytes)?,
+            (Stream::Ssh { input, .. }, None) => {
+                set_pipe_write_timeout(input, None)?;
+                input.write_all(bytes)?;
+            }
+            (Stream::Ssh { input, .. }, Some(until)) => {
+                while !bytes.is_empty() {
+                    set_pipe_write_timeout(input, Some(remaining(until)?))?;
+                    match input.write(bytes) {
+                        Ok(0) => {
+                            return Err(std::io::Error::from(std::io::ErrorKind::WriteZero).into())
+                        }
+                        Ok(written) => bytes = &bytes[written..],
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The next message; `None` once the server closed after a whole message.
@@ -946,16 +969,37 @@ impl Socket {
     }
 }
 
+fn set_pipe_write_timeout(input: &UnixStream, timeout: Option<Duration>) -> std::io::Result<()> {
+    input.set_write_timeout(timeout).map_err(|error| {
+        // macOS returns EINVAL when the other end of the socket pair closed.
+        if error.raw_os_error() == Some(libc::EINVAL) {
+            std::io::ErrorKind::BrokenPipe.into()
+        } else {
+            error
+        }
+    })
+}
+
+fn remaining(until: Instant) -> std::io::Result<Duration> {
+    let left = until.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(std::io::ErrorKind::TimedOut.into());
+    }
+    Ok(left)
+}
+
 /// An admitted bulk connection. Its reader keeps any prefetched body bytes.
-fn redeem(carrier: &Carrier, ticket: &str) -> Result<Socket> {
+fn redeem(carrier: &Carrier, ticket: &str, until: Option<Instant>) -> Result<Socket> {
     let mut socket = carrier.open(64 * 1024)?;
-    socket.set_read_timeout(Some(HANDSHAKE))?;
+    let handshake = left(until).min(HANDSHAKE);
+    socket.set_read_timeout(Some(handshake))?;
     socket.send(&ClientMessage::Attach {
         ticket: ticket.into(),
     })?;
-    let answer = socket
-        .receive()
-        .map_err(|error| stalled(error, "admit the ticket", HANDSHAKE))?;
+    let answer = socket.receive().map_err(|error| match carrier {
+        Carrier::Socket(_) => stalled(error, "admit the ticket", handshake),
+        Carrier::Ssh(machine) => unanswered(error, machine, handshake, ErrorCode::Unavailable),
+    })?;
     match answer.map(accepted).transpose()? {
         Some(ServerMessage::Admitted) => {}
         Some(other) => anyhow::bail!("Server did not admit the ticket: {other:?}"),
@@ -966,7 +1010,7 @@ fn redeem(carrier: &Carrier, ticket: &str) -> Result<Socket> {
             ))
         }
     }
-    socket.set_read_timeout(Some(ANSWER))?;
+    socket.set_read_timeout(Some(left(until)))?;
     Ok(socket)
 }
 
@@ -974,9 +1018,9 @@ fn redeem(carrier: &Carrier, ticket: &str) -> Result<Socket> {
 mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
-    use super::{attach, hook_request, Connection, End, HANDSHAKE};
+    use super::{attach, hook_request, Connection, Stream, HANDSHAKE};
     use crate::machine::wire::{
         Limits, ServerMessage, Welcome, MAX_CONNECTIONS, MAX_MESSAGE, MIN_REVISION, REVISION,
     };
@@ -984,23 +1028,28 @@ mod tests {
 
     #[test]
     fn a_pipe_that_stays_silent_past_its_bound_times_out_and_keeps_what_arrived() {
-        use std::io::Read;
-        let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
-        let mut timed = super::Timed::new(reader);
-        *timed.timeout.lock().unwrap() = Some(std::time::Duration::from_millis(50));
+        let (mut reader, mut writer) = std::io::pipe().unwrap();
         writer.write_all(b"answer").unwrap();
         let mut buffer = [0; 3];
-        timed.read_exact(&mut buffer).unwrap();
+        let until = Some(Instant::now() + HANDSHAKE);
+        assert_eq!(
+            super::read_pipe(&mut reader, until, &mut buffer).unwrap(),
+            3
+        );
         assert_eq!(&buffer, b"ans");
-        timed.read_exact(&mut buffer).unwrap();
+        let expired = super::read_pipe(&mut reader, Some(Instant::now()), &mut buffer).unwrap_err();
+        assert!(super::timed_out(&expired.into()));
+        assert_eq!(
+            super::read_pipe(&mut reader, until, &mut buffer).unwrap(),
+            3
+        );
         assert_eq!(&buffer, b"wer");
-        let started = Instant::now();
-        let error = timed.read(&mut buffer).unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-        assert!(super::timed_out(&error.into()));
-        assert!(started.elapsed() < HANDSHAKE);
+
+        let until = Some(Instant::now() + Duration::from_millis(50));
+        let silent = super::read_pipe(&mut reader, until, &mut buffer).unwrap_err();
+        assert!(super::timed_out(&silent.into()));
         drop(writer);
-        assert_eq!(timed.read(&mut buffer).unwrap(), 0);
+        assert_eq!(super::read_pipe(&mut reader, None, &mut buffer).unwrap(), 0);
     }
 
     /// A server that accepts one connection and answers nothing until the
@@ -1118,7 +1167,7 @@ mod tests {
     fn a_welcomed_session_reads_without_a_bound() {
         let (_home, path) = silent_server(true);
         let connection = Connection::open_at(&path).unwrap();
-        let End::Socket(stream) = &connection.socket.end else {
+        let Stream::Local(stream) = connection.socket.reader.get_ref() else {
             panic!("a local connection ends in a socket")
         };
         assert_eq!(stream.read_timeout().unwrap(), None);

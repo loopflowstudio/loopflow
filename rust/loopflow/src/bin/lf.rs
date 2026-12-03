@@ -3484,6 +3484,10 @@ fn execute_command(
             let repo = selected_task_repository(cli, &directory, cmd.selector())?;
             with_runtime(&repo, args, || run_task_command(cli, &repo, cmd))
         }
+        Some(Commands::Memory { cmd }) => loopflow::lf::commands::memory::run(
+            &loopflow_execution::repo::working_directory()?,
+            cmd,
+        ),
         Some(Commands::Context { json, wave, task }) => {
             loopflow::lf::commands::context::run(*json, wave.as_deref(), task.as_deref())
         }

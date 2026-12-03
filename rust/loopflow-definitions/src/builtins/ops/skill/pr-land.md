@@ -7,7 +7,7 @@ Land the current change with `lf land`.
 Check the outcome wanted, the diff and what was run against it, and fix
 readiness gaps first. Landing clears the files this branch added under
 `scratch/`, so first move into the PR copy what the code and git history can't
-tell a later reader: what people said, word for word, what a run showed, and
+tell a later reader: considered direction that shaped it, what a run showed, and
 checks that can only run after merge. Leave unrelated work out.
 
 ```bash

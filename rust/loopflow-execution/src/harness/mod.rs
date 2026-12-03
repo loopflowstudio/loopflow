@@ -22,6 +22,7 @@ pub(crate) mod native_exit;
 pub mod native_session;
 pub mod opencode;
 pub mod pi;
+pub mod step_lines;
 pub mod task_updates;
 
 use anyhow::Result;
@@ -33,7 +34,7 @@ use loopflow_model::id::AgentSessionId;
 use tokio::sync::mpsc;
 
 use crate::agent::AgentConfig;
-use crate::steer::{IdleEndpoints, IdleReach};
+use crate::steer::{Endpoints, Reach};
 use crate::transcript::{Gap, Located, RetentionState};
 
 pub(crate) fn configure_vendor_std_env(command: &mut std::process::Command) -> Result<()> {
@@ -275,9 +276,14 @@ impl LaunchKind {
         }
     }
 
-    /// Whether the launch reports turns to the Machine server.
+    /// Whether the launch requires a Machine server.
     pub fn is_managed(self) -> bool {
         matches!(self, Self::WorkSession | Self::Worker)
+    }
+
+    /// Chats report too, but still start without a Machine server.
+    pub(crate) fn reports_turns(self) -> bool {
+        self != Self::Batch
     }
 }
 
@@ -365,21 +371,11 @@ pub struct InstalledSkills {
     pub global_registry: Option<&'static str>,
 }
 
-/// What starts a turn when a work session reopens on an existing thread.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReopenSteers {
-    /// The server delivers waiting steers at the first reachable boundary.
-    ServerBoundary,
-    /// An opening prompt runs the provider hook that reads waiting input.
-    PromptHook,
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct Capabilities {
     pub thread: ThreadNaming,
     /// Replay the saved request if the resumed thread is empty.
     pub initial_prompt_on_resume: bool,
-    pub reopen_steers: ReopenSteers,
     pub native_skills: Option<crate::skills::catalog::SkillDialect>,
     pub installed_skills: InstalledSkills,
     pub turn_limit: bool,
@@ -463,12 +459,27 @@ pub struct HookCallback {
     pub prompt: bool,
 }
 
+/// What a person sees of their Task's steps in an open work session, beside
+/// Desktop and `lf task status`, which show them for every harness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepDisplay {
+    /// Each line kept in the transcript and never sent to the model: the
+    /// socket its extension takes `post` messages on.
+    Log(std::path::PathBuf),
+    /// The newest line, live: the server keeps it in the provider process's
+    /// [`step_lines::file`], which the provider reads itself.
+    Latest,
+    None,
+}
+
 /// Launching and driving a harness, and joining what it wrote to Loopflow's
 /// store and the process table.
 pub trait Launcher: Harness {
     fn capabilities(&self) -> Capabilities;
-    /// The published endpoint that accepts a turn for this idle harness.
-    fn idle_reach(&self, endpoints: &IdleEndpoints) -> Option<IdleReach>;
+    /// The published endpoint that accepts a turn for this harness.
+    fn reach(&self, endpoints: &Endpoints) -> Option<Reach>;
+    /// What a person sees of the Task's steps in this conversation.
+    fn step_display(&self, endpoints: &Endpoints) -> StepDisplay;
     /// What an error this harness's decoder reported says went wrong, for the
     /// failures the provider leaves to lf: a spent quota, a revoked login or
     /// an unserved model moves the run to the next agent in its order, and a
@@ -502,10 +513,23 @@ pub trait Launcher: Harness {
     }
     /// The reply to the hook named `event` that puts `text` in front of the
     /// model; Claude's shape by default.
-    fn hook_reply(&self, event: &str, text: &str) -> serde_json::Value {
-        serde_json::json!({"hookSpecificOutput": {
+    fn hook_reply(
+        &self,
+        event: &str,
+        delivery: &crate::context_block::ContextDelivery,
+        moment: crate::context_block::ContextMoment,
+        steers: &str,
+    ) -> Result<serde_json::Value> {
+        use crate::context_block::ContextMoment;
+        let text = match moment {
+            ContextMoment::Start | ContextMoment::Compact => {
+                delivery.block_with_prefix(moment, steers)?.text
+            }
+            _ => steers.into(),
+        };
+        Ok(serde_json::json!({"hookSpecificOutput": {
             "hookEventName": event, "additionalContext": text,
-        }})
+        }}))
     }
     fn open(&self, launch: &Launch<'_>) -> Result<native_session::NativeClient>;
     fn driver(

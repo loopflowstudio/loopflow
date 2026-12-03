@@ -11,6 +11,7 @@ let package = Package(
     ],
     products: [
         .library(name: "Loopflow", targets: ["Loopflow"]),
+        .library(name: "LoopflowMobile", targets: ["LoopflowMobile"]),
         .executable(name: "LoopflowMac", targets: ["LoopflowMac"]),
     ],
     dependencies: [
@@ -29,6 +30,7 @@ let package = Package(
                 .copy("Themes")
             ]
         ),
+        .target(name: "LoopflowMobile", dependencies: ["Loopflow"], path: "LoopflowMobile"),
         .binaryTarget(
             name: "GhosttyKit",
             url: "https://bin.loopflow.studio/GhosttyKit-a60e9e2-lf8.xcframework.zip",
@@ -76,7 +78,7 @@ let package = Package(
         ),
         .testTarget(
             name: "LoopflowTests",
-            dependencies: ["LoopflowMac", "Loopflow", "ViewInspector"],
+            dependencies: ["LoopflowMac", "Loopflow", "LoopflowMobile", "ViewInspector"],
             path: "LoopflowTests"
         ),
     ]

@@ -2037,7 +2037,7 @@ Design the feature.
                 _ => panic!("incident should contain only repair, analysis and planning"),
             })
             .collect();
-        assert_eq!(names, ["unbreak", "debug", "5whys", "launch-plan"]);
+        assert_eq!(names, ["unbreak", "5whys", "launch-plan"]);
     }
 
     #[test]

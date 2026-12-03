@@ -2,13 +2,186 @@
 import AppKit
 import Foundation
 import GhosttyKit
+import IOKit
 import Loopflow
 import QuartzCore
 import Testing
 @testable import LoopflowMac
 
-@Suite("Terminal feedback")
+@Suite("Terminal feedback", .serialized)
 struct TerminalFeedbackTests {
+    @Test("Link hover classifies the target or refusal and changes the cursor")
+    @MainActor
+    func hyperlinkHover() {
+        let view = GhosttyMetalView(terminal: .session("link-preview", machineId: fixtureMachineId))
+        view.setMouseShape(GHOSTTY_MOUSE_SHAPE_POINTER)
+        view.showLinkTarget("https://github.com@evil.example/")
+        #expect(view.hoveredLinkFeedback == "Invalid web link.")
+        #expect(view.terminalCursor == .operationNotAllowed)
+        view.showLinkTarget("https://example.com/%E2%80%AEtest")
+        #expect(view.hoveredLinkFeedback == "Invalid terminal link.")
+        view.showLinkTarget("")
+        #expect(view.hoveredLinkFeedback == "Invalid terminal link.")
+        #expect(view.terminalCursor == .operationNotAllowed)
+        view.setMouseShape(GHOSTTY_MOUSE_SHAPE_TEXT)
+        view.showLinkTarget("/tmp/file#L12")
+        #expect(view.hoveredLinkFeedback == "/tmp/file#L12")
+        #expect(view.terminalCursor == .pointingHand)
+        view.showLinkTarget(nil)
+        #expect(view.hoveredLinkFeedback == nil)
+        #expect(view.terminalCursor == .iBeam)
+    }
+
+    @Test("A paused Session previews and opens its OSC 8 link", .requiresDisplay)
+    @MainActor
+    func sessionHyperlink() async throws {
+        final class PointerWindow: NSWindow {
+            var pointer = NSPoint.zero
+            override var isKeyWindow: Bool { true }
+            override var mouseLocationOutsideOfEventStream: NSPoint { pointer }
+        }
+        _ = NSApplication.shared
+        let manager = GhosttyManager.shared
+        manager.initialize()
+        let view = GhosttyMetalView(terminal: .session("link-proof", machineId: fixtureMachineId))
+        view.workingDirectory = NSTemporaryDirectory()
+        view.command = #"/bin/sh -c 'printf "\033]8;;https://example.com\007link-proof\033]8;;\007\n"; exec /bin/cat'"#
+        let mount = GhosttyTerminalMount(terminal: view)
+        let window = PointerWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 480),
+                                   styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = mount
+        defer { view.destroySurface(); window.contentView = nil }
+        mount.layoutSubtreeIfNeeded()
+        view.createSurface(manager: manager)
+        let surface = try #require(view.surface)
+        try #require(!view.connectionAcceptsInput)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while true {
+            if case .available(let text, _) = try view.readText(region: .screen, maxBytes: 8192),
+               text.contains("link-proof") { break }
+            try #require(ContinuousClock.now < deadline, "The Session did not print its hyperlink.")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let grid = ghostty_surface_size(surface)
+        let scale = window.backingScaleFactor
+        let cell = NSPoint(x: GhosttyTerminalPadding.x + CGFloat(grid.cell_width_px) / scale / 2,
+                           y: view.bounds.height - GhosttyTerminalPadding.y - CGFloat(grid.cell_height_px) / scale / 2)
+        let point = view.convert(cell, to: nil)
+        let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+        func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                           clickCount: 1, pressure: 1))
+        }
+        func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+                                          windowNumber: window.windowNumber, context: nil, characters: "",
+                                          charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+        }
+        view.mouseMoved(with: try mouse(.mouseMoved))
+        #expect(view.hoveredLinkFeedback == nil)
+        view.flagsChanged(with: try modifiers(command))
+        #expect(view.hoveredLinkFeedback == "https://example.com")
+        view.cursorUpdate(with: try mouse(.mouseMoved, command))
+        #expect(NSCursor.current == .pointingHand)
+        view.flagsChanged(with: try modifiers([]))
+        #expect(view.hoveredLinkFeedback == nil)
+
+        window.pointer = point
+        try #require(window.makeFirstResponder(nil))
+        try #require(window.firstResponder !== view)
+        NSApp.sendEvent(try modifiers(command))
+        #expect(view.hoveredLinkFeedback == "https://example.com")
+        #expect(view.terminalCursor == .pointingHand)
+        NSApp.sendEvent(try modifiers([]))
+        #expect(view.hoveredLinkFeedback == nil)
+        #expect(view.terminalCursor != .pointingHand)
+        #expect(window.firstResponder !== view)
+
+        var opened: TerminalHyperlink?
+        view.onOpenLink = { opened = $0 }
+        view.mouseDown(with: try mouse(.leftMouseDown, command))
+        view.mouseUp(with: try mouse(.leftMouseUp, command))
+        let clickDeadline = ContinuousClock.now + .seconds(2)
+        while opened == nil {
+            try #require(ContinuousClock.now < clickDeadline, "Ghostty did not deliver the OSC 8 click.")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(opened == .defaultApp(try #require(URL(string: "https://example.com"))))
+    }
+
+    @Test("A mouse-reporting TUI still previews and opens OSC 8 links on bare ⌘", .requiresDisplay)
+    @MainActor
+    func mouseCapturedHyperlink() async throws {
+        final class PointerWindow: NSWindow {
+            var pointer = NSPoint.zero
+            override var isKeyWindow: Bool { true }
+            override var mouseLocationOutsideOfEventStream: NSPoint { pointer }
+        }
+        _ = NSApplication.shared
+        let manager = GhosttyManager.shared
+        manager.initialize()
+        let view = GhosttyMetalView(terminal: .session("link-captured", machineId: fixtureMachineId))
+        view.workingDirectory = NSTemporaryDirectory()
+        view.command = #"/bin/sh -c 'printf "\033[?1002h\033[?1006h\033]8;;https://github.com/loopflowstudio/loopflow/pull/2061\007PR #2061\033]8;;\007\n"; exec /bin/cat'"#
+        let mount = GhosttyTerminalMount(terminal: view)
+        let window = PointerWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 480),
+                                   styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = mount
+        defer { view.destroySurface(); window.contentView = nil }
+        mount.layoutSubtreeIfNeeded()
+        view.createSurface(manager: manager)
+        let surface = try #require(view.surface)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while true {
+            if case .available(let text, _) = try view.readText(region: .screen, maxBytes: 8192),
+               text.contains("PR #2061"), ghostty_surface_mouse_captured(surface) { break }
+            try #require(ContinuousClock.now < deadline, "The TUI did not enable mouse capture and print its hyperlink.")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let grid = ghostty_surface_size(surface)
+        let scale = window.backingScaleFactor
+        let cell = NSPoint(x: GhosttyTerminalPadding.x + CGFloat(grid.cell_width_px) / scale / 2,
+                           y: view.bounds.height - GhosttyTerminalPadding.y - CGFloat(grid.cell_height_px) / scale / 2)
+        let point = view.convert(cell, to: nil)
+        window.pointer = point
+        let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+        func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                           clickCount: 1, pressure: 1))
+        }
+        func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+                                          windowNumber: window.windowNumber, context: nil, characters: "",
+                                          charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+        }
+        try #require(window.makeFirstResponder(view))
+        view.mouseMoved(with: try mouse(.mouseMoved))
+        #expect(view.hoveredLinkFeedback == nil)
+        view.flagsChanged(with: try modifiers(command))
+        #expect(view.hoveredLinkFeedback == "https://github.com/loopflowstudio/loopflow/pull/2061")
+        #expect(view.terminalCursor == .pointingHand)
+        view.flagsChanged(with: try modifiers([]))
+        #expect(view.hoveredLinkFeedback == nil)
+
+        try #require(window.makeFirstResponder(nil))
+        NSApp.sendEvent(try modifiers(command))
+        #expect(view.hoveredLinkFeedback == "https://github.com/loopflowstudio/loopflow/pull/2061")
+        #expect(view.terminalCursor == .pointingHand)
+
+        var opened: TerminalHyperlink?
+        view.onOpenLink = { opened = $0 }
+        view.mouseDown(with: try mouse(.leftMouseDown, command))
+        view.mouseUp(with: try mouse(.leftMouseUp, command))
+        let clickDeadline = ContinuousClock.now + .seconds(2)
+        while opened == nil {
+            try #require(ContinuousClock.now < clickDeadline, "Ghostty did not deliver the OSC 8 click under mouse capture.")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(opened == .defaultApp(try #require(URL(string: "https://github.com/loopflowstudio/loopflow/pull/2061"))))
+    }
+
     @Test("Host Copy, Paste and Find do not consume modified TUI shortcuts")
     func shortcutOwnership() {
         for (key, shortcut) in [("c", GhosttyTerminalShortcut.copy), ("v", .paste), ("f", .find)] {

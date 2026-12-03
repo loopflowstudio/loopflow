@@ -24,5 +24,6 @@
     }
   ],
   "next_after": null,
-  "pending": 1
+  "pending": 1,
+  "waiting": "will read it when you submit your draft"
 }

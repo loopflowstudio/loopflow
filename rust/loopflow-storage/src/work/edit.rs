@@ -29,6 +29,9 @@ impl WorkEdit {
             "waves" | "task_comments" => loopflow_model::id::canonical_uuid(&edit.target),
             "projects" => loopflow_model::id::canonical_prefixed(&edit.target, "proj_"),
             "tasks" => loopflow_model::id::canonical_prefixed(&edit.target, "task_"),
+            "work_memories" => loopflow_model::durable::MemoryId::parse(&edit.target)
+                .map_err(|error| StoreError::InvalidData(error.to_string()))?
+                .to_string(),
             _ => unreachable!("Work tables are exhaustive"),
         };
         edit.change.canonicalize()?;
@@ -131,6 +134,12 @@ work_values! {
     (WaveParent, "wave_parent", Option<String>),
     // Captured only once a Wave is removed, so live Waves exchange as before.
     (WaveRetired, "wave_retired", Option<i64>),
+    (MemoryOwner, "memory_owner", loopflow_model::durable::MemoryOwner),
+    // A note is its text; its first line reads as the heading.
+    (MemoryText, "memory_text", String),
+    (MemoryRetiredAt, "memory_retired_at", Option<i64>),
+    (MemorySource, "memory_source", String),
+    (MemoryCreatedAt, "memory_created_at", i64),
     (ProjectWave, "project_wave", String),
     (ProjectLinearId, "project_linear_id", Option<String>),
     (ProjectSlug, "project_slug", Option<String>),
@@ -198,6 +207,9 @@ impl WorkValue {
 
     pub fn validate(&self) -> StoreResult<()> {
         match self {
+            Self::MemoryText(text) if text.trim().is_empty() => {
+                return Err(StoreError::InvalidData("memory body is empty".into()))
+            }
             Self::Disposition(v) if !matches!(v.planning_completed, 0 | 1) => {
                 return Err(StoreError::InvalidData("invalid completion value".into()))
             }

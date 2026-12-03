@@ -45,7 +45,7 @@ checkout. Edit them like any other file; context and summaries read them directl
 Ancestor context uses the same checkout.
 Sync writes only changed fields; plan-only sends nothing. A missing default-branch
 ref or GOAL.md blocks mutation instead of clearing the tracker summary.
-Creation preserves authored IDs and bytes and writes missing GOAL.md/MEMORY.md
+Creation preserves authored IDs and bytes and writes missing GOAL.md
 files. Reads never provision. Registry relocation changes addresses without moving authored files.
 `wave_lifecycle_operations` retains Machine-local rename/removal effects: original
 Wave/subtree IDs, captured tracker bindings, and exact pending authored changes.

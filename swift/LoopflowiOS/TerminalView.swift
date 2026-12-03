@@ -1,5 +1,6 @@
 import Loopflow
 import SwiftUI
+import LoopflowMobile
 
 /// One terminal of a Task, its Session or its shell: the live terminal, and a
 /// reply field under your thumb.
@@ -17,7 +18,15 @@ struct TerminalView: View {
          showChanges: @escaping () -> Void) {
         self.showChanges = showChanges
         _draft = draft
-        _link = State(initialValue: TerminalLink(client: client, task: task, target: target))
+        let timing = TerminalLink.TimingObserver(begin: { event in
+            switch event {
+            case .opening(let task):
+                Perf.takeOpening(task) ?? Perf.begin("return_session", scenario: "remote_attach")
+            case .echo:
+                Perf.begin("typing_echo", scenario: "remote_terminal")
+            }
+        }, end: Perf.end)
+        _link = State(initialValue: TerminalLink(client: client, task: task, target: target, timing: timing))
     }
 
     var body: some View {
@@ -60,7 +69,7 @@ struct TerminalView: View {
         case (.notRunning, _):
             state("The Session is saved, but not running.", action: "Start it") { Task { await link.start() } }
         case (.notStarted, _):
-            state("Not started", sentence: "The Task has no checkout yet.", action: "Try again") { Task { await link.start() } }
+            state("Not started", sentence: "The Task has no checkout yet.", action: "Try again") { Task { await link.open() } }
         case (.disconnected(let reason), _):
             state("Disconnected", sentence: reason, action: "Reconnect") { Task { await link.open() } }
         }

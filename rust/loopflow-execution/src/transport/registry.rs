@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::terminal_holder::client::Client;
+use crate::terminal_holder::client::{Client, CycleOutcome};
 use crate::terminal_holder::wire::{self, Held};
 use crate::terminal_holder::Place;
 use loopflow_model::id::{LfSessionId, TerminalId};
@@ -43,8 +43,22 @@ const SETTLE_RETRY: Duration = Duration::from_secs(2);
 const STARTUP_ANSWER: Duration = Duration::from_secs(1);
 /// The longest pause between asks of a holder that has not answered.
 const PENDING_RETRY: Duration = Duration::from_secs(5);
+/// Whether the relay can replace an idle child in place.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CycleReadiness {
+    Ready,
+    Cycling,
+    Draft,
+    Unavailable,
+}
+
+struct CycleTarget {
+    place: Place,
+    input: CycleReadiness,
+}
+
 /// How long a caller waits for the relay to inspect an idle prompt.
-const WAKE_PROMPT_TIMEOUT: Duration = Duration::from_secs(2);
+const CYCLE_TARGET_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// What the server writes beside a terminal before asking its holder to start
 /// it, so that another server instance can host the same child.
@@ -83,14 +97,9 @@ impl Meta {
 pub struct Start {
     pub session: Option<LfSessionId>,
     pub request: String,
-    pub argv: Vec<String>,
-    pub cwd: PathBuf,
-    /// The caller's whole environment.
-    pub env: Vec<(String, String)>,
+    pub launch: wire::Launch,
     pub rows: u16,
     pub cols: u16,
-    /// The Desktop pane the caller's terminal was validated as.
-    pub placement: Option<String>,
 }
 
 /// The revision of what follows the entrance's answer: the viewer protocol
@@ -241,7 +250,6 @@ struct Entry {
     nudge: Option<Nudge>,
     /// The Program Status last handed to the store.
     reported: Option<Records>,
-    wake: Option<PromptWake>,
 }
 
 /// Both steps read the terminal's size when they act: a view that takes the
@@ -249,24 +257,6 @@ struct Entry {
 enum Nudge {
     Replaying { until: u64 },
     Narrowed { since: Instant },
-}
-
-/// Outcome of trying to wake an idle interactive terminal by pasting a prompt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WakeTerminal {
-    /// The bracketed-paste prompt was pushed into the terminal's PTY input queue.
-    Injected,
-    /// The terminal is hosted, but its screen or input state is not safe to paste into.
-    NotReady,
-    /// No live held terminal with that ID is currently hosted by this registry.
-    Absent,
-}
-
-struct PromptWake {
-    prompt: String,
-    ready: crate::steer::PromptReady,
-    deadline: Instant,
-    reply: mpsc::Sender<WakeTerminal>,
 }
 
 /// SQLite and file settlement work dispatched off the held-terminals relay loop
@@ -301,8 +291,8 @@ enum Command {
         entries: Vec<(TerminalId, Entry)>,
         unsettled: Vec<Unsettled>,
     },
-    /// Inspect a hosted terminal's VT screen and, if safely idle, paste `prompt`.
-    WakePrompt(TerminalId, PromptWake),
+    ResetDraft(TerminalId, u32, Instant),
+    CycleTarget(TerminalId, u32, mpsc::Sender<Option<CycleTarget>>),
     /// Worker confirmed the exec'd provider is live so its configured directory
     /// can be reported.
     DirectoryConfirmed(TerminalId, PathBuf),
@@ -387,7 +377,8 @@ impl std::fmt::Debug for Command {
         match self {
             Self::Add(terminal, _) => write!(f, "Add({terminal})"),
             Self::Resolved { place, .. } => write!(f, "Resolved({})", place.socket.display()),
-            Self::WakePrompt(terminal, _) => write!(f, "WakePrompt({terminal})"),
+            Self::ResetDraft(terminal, _, _) => write!(f, "ResetDraft({terminal})"),
+            Self::CycleTarget(terminal, _, _) => write!(f, "CycleTarget({terminal})"),
             Self::DirectoryConfirmed(terminal, _) => write!(f, "DirectoryConfirmed({terminal})"),
             Self::Settled { terminal, .. } => write!(f, "Settled({terminal})"),
             #[cfg(any(test, feature = "test-support"))]
@@ -493,34 +484,55 @@ impl Registry {
             .map(|(terminal, _)| terminal.clone())
     }
 
-    /// If `terminal` is hosted and its VT screen satisfies `prompt_ready` with
-    /// no open paste or recent user keystrokes, inject `prompt` via bracketed
-    /// paste + Enter.
-    pub fn wake_idle_prompt(
+    /// A provider turn began or ended. Earlier input belongs to that turn.
+    pub fn reset_draft(&self, terminal: &TerminalId, pid: u32, at: Instant) -> Result<()> {
+        self.send(Command::ResetDraft(terminal.clone(), pid, at))
+    }
+
+    /// Is this child already being replaced, or can it cycle without dropping input?
+    pub fn cycle_readiness(&self, terminal: &TerminalId, pid: u32) -> Result<CycleReadiness> {
+        let Some(CycleTarget { place, input }) = self.cycle_target(terminal, pid)? else {
+            return Ok(CycleReadiness::Unavailable);
+        };
+        // Only the holder knows that SIGTERM has been sent, including across a
+        // Machine server restart. Ask off the relay loop.
+        let state = Client::connect_within(&place, CYCLE_TARGET_TIMEOUT)?
+            .cycle_state(terminal.as_str(), pid)?;
+        Ok(match state {
+            wire::CycleState::Ready => input,
+            wire::CycleState::Cycling => CycleReadiness::Cycling,
+            wire::CycleState::Unavailable => CycleReadiness::Unavailable,
+        })
+    }
+
+    fn cycle_target(&self, terminal: &TerminalId, pid: u32) -> Result<Option<CycleTarget>> {
+        let (reply, target) = mpsc::channel();
+        self.send(Command::CycleTarget(terminal.clone(), pid, reply))?;
+        target
+            .recv_timeout(CYCLE_TARGET_TIMEOUT)
+            .context("held terminal did not answer the cycle check")
+    }
+
+    /// Replace the selected child in its held terminal. The caller checks
+    /// whether the Session is idle. A skipped cycle leaves the child alone.
+    pub fn cycle(
         &self,
         terminal: &TerminalId,
-        prompt: &str,
-        prompt_ready: crate::steer::PromptReady,
-    ) -> Result<WakeTerminal> {
-        let (reply, outcome) = mpsc::channel();
-        let deadline = Instant::now() + WAKE_PROMPT_TIMEOUT;
-        self.send(Command::WakePrompt(
-            terminal.clone(),
-            PromptWake {
-                prompt: prompt.to_owned(),
-                ready: prompt_ready,
-                deadline,
-                reply,
-            },
-        ))?;
-        match outcome.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-            Ok(outcome) => Ok(outcome),
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                tracing::warn!(%terminal, "held terminal loop did not answer wake check");
-                Ok(WakeTerminal::NotReady)
-            }
-            Err(error) => Err(error).context("held terminal loop did not answer wake check"),
-        }
+        pid: u32,
+        launch: wire::Launch,
+    ) -> Result<CycleOutcome> {
+        let Some(CycleTarget {
+            place,
+            input: CycleReadiness::Ready,
+        }) = self.cycle_target(terminal, pid)?
+        else {
+            return Ok(CycleOutcome::Skipped);
+        };
+        let mut client = Client::connect(&place)?;
+        let holder = client.hello()?;
+        let meta = Meta::read(&place, terminal).context("terminal has no readable meta.json")?;
+        let launch = held_launch(launch, terminal, holder.pid, &meta.control_key);
+        client.cycle(terminal.as_str(), pid, launch)
     }
 
     /// The terminal a holder that has not answered yet may be running for
@@ -608,49 +620,14 @@ impl Registry {
         let mut client = Client::ensure(&self.place, &self.build)?;
         let holder = client.hello()?;
         let (rows, cols) = dimensions(start.rows, start.cols);
-        let mut env: Vec<(String, String)> = start
-            .env
-            .into_iter()
-            // A pane's relay variables describe that pane's viewer, and a
-            // held handoff its own terminal; neither is this child's.
-            .filter(|(name, _)| {
-                ![
-                    HELD_ENV,
-                    WITHIN_ENV,
-                    PARENT_ENV,
-                    CONTROL_ENV,
-                    STREAM_ENV,
-                    "LF_TERMINAL_ID",
-                    "LF_TERMINAL_TTY",
-                    "LF_SERVER",
-                    "LF_SERVER_STATUS",
-                ]
-                .contains(&name.as_str())
-            })
-            .collect();
-        // A GUI or service launch may have no terminal environment of its own.
-        for (name, default) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
-            match env.iter_mut().rev().find(|(key, _)| key == name) {
-                Some((_, value)) if value.is_empty() => *value = default.into(),
-                None => env.push((name.into(), default.into())),
-                _ => {}
-            }
-        }
-        env.push((HELD_ENV.into(), terminal.to_string()));
-        env.push((WITHIN_ENV.into(), terminal.to_string()));
-        env.push((PARENT_ENV.into(), holder.pid.to_string()));
-        env.push((CONTROL_ENV.into(), meta.control_key.clone()));
         // An unanswered start may have started the child. The holder's
         // inventory says which before anything is tried again.
         let request = wire::Start {
             terminal: terminal.to_string(),
             request: start.request.clone(),
-            argv: start.argv,
-            cwd: start.cwd,
-            env,
+            launch: held_launch(start.launch, &terminal, holder.pid, &meta.control_key),
             rows,
             cols,
-            placement: start.placement,
         };
         let pid = match client.start(request) {
             Ok(pid) => pid,
@@ -681,13 +658,13 @@ impl Registry {
             }
         };
         let entry = Entry::new(
+            self,
             &self.place,
             &terminal,
             pid,
             0,
+            holder.revision,
             meta.control_key,
-            &self.waker,
-            &self.watchers,
         )?;
         self.live
             .lock()
@@ -767,7 +744,7 @@ impl Registry {
 
     /// Take up what the holder at `place` lists.
     fn take_up(&self, place: &Place, mut client: Client) -> Result<TakenUp> {
-        client.hello()?;
+        let holder = client.hello()?;
         let listed = client.list()?;
         let mut taken = TakenUp {
             entries: Vec::new(),
@@ -788,7 +765,7 @@ impl Registry {
                 });
                 continue;
             }
-            match self.readopt(place, &terminal, &held) {
+            match self.readopt(place, &terminal, &held, holder.revision) {
                 Ok(entry) => taken.entries.push((terminal, entry)),
                 Err(error) => {
                     tracing::warn!(%error, %terminal, "held terminal could not be hosted again")
@@ -837,7 +814,13 @@ impl Registry {
         }
     }
 
-    fn readopt(&self, place: &Place, terminal: &TerminalId, held: &Held) -> Result<Entry> {
+    fn readopt(
+        &self,
+        place: &Place,
+        terminal: &TerminalId,
+        held: &Held,
+        revision: u32,
+    ) -> Result<Entry> {
         let meta = Meta::read(place, terminal)
             .with_context(|| format!("terminal {terminal} has no readable meta.json"))?;
         self.started
@@ -849,13 +832,13 @@ impl Registry {
             .expect("registry lock poisoned")
             .insert(terminal.clone(), meta.session.clone());
         let mut entry = Entry::new(
+            self,
             place,
             terminal,
             held.pid,
             held.ring_start,
+            revision,
             meta.control_key,
-            &self.waker,
-            &self.watchers,
         )?;
         entry.hosted.take_up(held.rows, held.cols, held.written)?;
         // The screen is rebuilt from the ring, then the program repaints what
@@ -865,6 +848,46 @@ impl Registry {
         });
         Ok(entry)
     }
+}
+
+fn held_launch(
+    mut launch: wire::Launch,
+    terminal: &TerminalId,
+    holder_pid: u32,
+    control_key: &str,
+) -> wire::Launch {
+    // These describe the caller's terminal. The child runs in a held PTY.
+    launch.env.retain(|(name, _)| {
+        ![
+            HELD_ENV,
+            WITHIN_ENV,
+            PARENT_ENV,
+            CONTROL_ENV,
+            STREAM_ENV,
+            "LF_TERMINAL_ID",
+            "LF_TERMINAL_TTY",
+            "LF_SERVER",
+            "LF_SERVER_STATUS",
+            "TERM_PROGRAM",
+            "TERM_PROGRAM_VERSION",
+        ]
+        .contains(&name.as_str())
+    });
+    for (name, default) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
+        match launch.env.iter_mut().rev().find(|(key, _)| key == name) {
+            Some((_, value)) if value.is_empty() => *value = default.into(),
+            None => launch.env.push((name.into(), default.into())),
+            _ => {}
+        }
+    }
+    launch.env.extend([
+        ("TERM_PROGRAM".into(), "ghostty".into()),
+        (HELD_ENV.into(), terminal.to_string()),
+        (WITHIN_ENV.into(), terminal.to_string()),
+        (PARENT_ENV.into(), holder_pid.to_string()),
+        (CONTROL_ENV.into(), control_key.into()),
+    ]);
+    launch
 }
 
 /// Every holder socket in this Machine's private directory, by its place.
@@ -1067,6 +1090,7 @@ fn run(
             }
         }
         drain(&wake);
+        let mut cycle_checks = Vec::new();
         for command in commands.try_iter() {
             match command {
                 Command::Add(terminal, entry) => {
@@ -1084,26 +1108,16 @@ fn run(
                     terminals.extend(entries);
                     unsettled.extend(ended);
                 }
-                Command::WakePrompt(terminal, wake) => {
-                    if let Some(entry) = terminals.get_mut(&terminal) {
-                        if entry.wake.is_none() {
-                            entry.wake = Some(wake);
-                        } else {
-                            let _ = wake.reply.send(WakeTerminal::NotReady);
-                        }
-                    } else {
-                        let adopting = pending
-                            .lock()
-                            .expect("registry lock poisoned")
-                            .iter()
-                            .any(|holder| holder.terminals.contains(&terminal));
-                        let outcome = if adopting {
-                            WakeTerminal::NotReady
-                        } else {
-                            WakeTerminal::Absent
-                        };
-                        let _ = wake.reply.send(outcome);
+                Command::ResetDraft(terminal, pid, at) => {
+                    if let Some(entry) = terminals
+                        .get_mut(&terminal)
+                        .filter(|entry| entry.child.owns(pid))
+                    {
+                        entry.hosted.reset_draft(at);
                     }
+                }
+                Command::CycleTarget(terminal, pid, reply) => {
+                    cycle_checks.push((terminal, pid, reply));
                 }
                 Command::DirectoryConfirmed(terminal, cwd) => {
                     if let Some(entry) = terminals.get_mut(&terminal) {
@@ -1177,21 +1191,6 @@ fn run(
             let pass = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 entry.nudge();
                 let pass = entry.hosted.pass(&mut entry.child, &worker);
-                // Read input and output already waiting on the relay before
-                // deciding the prompt is empty.
-                if let Some(wake) = entry.wake.take() {
-                    let outcome = if matches!(&pass, Ok(Pass::Continue))
-                        && entry.nudge.is_none()
-                        && Instant::now() < wake.deadline
-                    {
-                        entry
-                            .hosted
-                            .wake_idle_prompt(&mut entry.child, &wake.prompt, wake.ready)
-                    } else {
-                        WakeTerminal::NotReady
-                    };
-                    let _ = wake.reply.send(outcome);
-                }
                 entry.report(terminal, &worker);
                 pass
             }));
@@ -1213,6 +1212,21 @@ fn run(
                     ended.push((terminal.clone(), None));
                 }
             }
+        }
+        // Inspect the draft after relaying the viewer input already waiting.
+        for (terminal, pid, reply) in cycle_checks {
+            let target = terminals
+                .get(&terminal)
+                .filter(|entry| {
+                    entry.child.supports_cycle_state()
+                        && entry.child.pid() == pid
+                        && !entry.child.drained()
+                })
+                .map(|entry| CycleTarget {
+                    place: entry.place.clone(),
+                    input: entry.hosted.cycle_readiness(),
+                });
+            let _ = reply.send(target);
         }
         for (terminal, code) in ended {
             let Some(entry) = terminals.remove(&terminal) else {
@@ -1276,23 +1290,27 @@ fn run(
 impl Entry {
     /// Host `terminal`, whose child is `pid`, reading its output from byte `at`.
     fn new(
+        registry: &Registry,
         place: &Place,
         terminal: &TerminalId,
         pid: u32,
         at: u64,
+        revision: u32,
         control_key: String,
-        waker: &UnixStream,
-        watchers: &Watchers,
     ) -> Result<Self> {
-        let mut hosted = Hosted::new(terminal.clone(), control_key, waker.try_clone()?, watchers)?;
+        let mut hosted = Hosted::new(
+            terminal.clone(),
+            control_key,
+            registry.waker.try_clone()?,
+            &registry.watchers,
+        )?;
         hosted.keep_in(place.terminal(terminal.as_str()));
         Ok(Self {
             hosted,
-            child: Source::new(place.clone(), terminal.clone(), pid, at),
+            child: Source::new(place.clone(), terminal.clone(), pid, at, revision),
             place: place.clone(),
             nudge: None,
             reported: None,
-            wake: None,
         })
     }
 

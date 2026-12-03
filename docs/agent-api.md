@@ -78,18 +78,25 @@ lf steer INF-123 "keep the public API"                # every Session on the Tas
 lf steer SESSION "skip the vendored code"             # one Session
 lf --wave parser steer "tokenizer first"              # every Session on the Wave
 lf --repo . steer "hold merges"                       # every Session in the repository
-lf session steers SESSION --json                      # pending vs. delivered
+lf session steers SESSION --json                      # deliveries and reasons for waiting
 lf task interrupt INF-123                             # stop its running Graph; stay in Working
 lf task pause INF-123                                 # hold the Graph and keep its conversation open
 lf task unpause INF-123 --run                         # lift pause and continue from the interrupted step
 ```
 
-Running Sessions read steers after their next tool call; idle work sessions
-wake automatically. A steer naming a stopped interactive Session starts it in
-a held terminal. A Task steer also starts its stopped primary conversation,
+Running Sessions read steers after a tool call or on their next turn. Idle
+work sessions wake automatically, and steering an idle chat directly
+(`lf steer SESSION`) wakes it in its terminal while `lf server` is running.
+Wave and repository steers wait for a chat's next turn. The line `lf steer`
+prints is available in `delivery.sentence` with `--json`. It gives counts
+when three or more Sessions are reached. `delivery.sessions` has every
+Session's line. `lf session steers SESSION --json` has a `waiting` field
+that explains why the Session's pending steers are waiting. Its value is
+`null` when there are none. A steer naming a stopped interactive Session
+starts it in a held terminal. A Task steer also starts its stopped primary conversation,
 including while the Graph is [paused](work.md#pause-a-task). If the harness
-is missing or has no login here, `lf session list` shows
-`could not start: <why>` and the next steer tries again.
+is missing or has no login here, `lf session steers SESSION` and
+`lf session list` show why. The next steer queues another start.
 
 A paused Task refuses `lf task run` and `lf task auto on` until
 `lf task unpause INF-123`.
@@ -124,6 +131,8 @@ lf wave status <wave> --json                          # its Project, Tasks and e
 lf wave show --json                                   # every Wave's plan joined to runtime state
 lf task list --json                                   # open Tasks (same records Desktop renders)
 lf task status INF-123 --json                         # one Task, its Sessions, Graph runs, and thread
+lf memory list --json                                 # active local and inherited memory entries
+lf memory search "retry" --json                       # search memory across the repository
 lf session list --json --select id,title,state        # select specific fields only
 lf session history --task INF-123 --json              # chronological turns and outcomes
 lf session history show SESSION --instructions --json # why each instruction/skill was included
@@ -133,8 +142,8 @@ lf graph list --runs --state current --json           # OS-confirmed live Graph 
 ```
 
 Add `--subscribe` to `lf task list`, `lf task status`, `lf wave show`,
-`lf wave status`, `lf session list`, `lf session history`, or `lf repo tracker`
-for live NDJSON updates until stdin closes.
+`lf wave status`, `lf memory list`, `lf session list`, `lf session history`,
+or `lf repo tracker` for live NDJSON updates until stdin closes.
 
 Use `lf server status` for local client server health, `lf desktop` for Desktop
 pane automation, and `lf --machine <id>` to run any command on a remote
@@ -178,8 +187,22 @@ in its agent guide.
 
 ## Memory and cleanup
 
-- **Wave memory:** `.lf/wave/<name>/MEMORY.md` is plain Markdown; edit it
-  directly as part of Graph work rather than through a special API.
+- **Work memory** records notes on a Task, Wave, or repository. Use
+  `lf memory` to add, read, search, edit, promote, and retire notes.
+
+  ```bash
+  lf memory add --wave billing "Round line items before summing taxes."
+  lf memory list --json                     # local and inherited active entries for this scope
+  lf memory show mem_4d8b --json            # full entry by ID or unique prefix
+  lf memory promote mem_9a1c --json         # move up the chain, keeping ID and source
+  lf memory retire mem_9a1c --json          # stop future inclusion in reads and launches
+  ```
+
+  Target resolution defaults to the current Task checkout or Session owner,
+  then the repository (`--task`, `--wave`, or `--repository` override it).
+  Entries sync across Machines over `refs/loopflow/plan/<machine>` and any
+  configured hub on both trackerless and Linear/Asana repositories. See
+  [Memory](work.md#memory).
 - **Deleting Tasks:** `lf task delete ISSUE` cancels unfinished placed work or
   cleans completed delivery before removing the tracker issue (safe to retry;
   blocked by live runs or dirty checkouts).

@@ -156,6 +156,12 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   Auto badge on its tile.
   Every pane zooms and hides on hover; the header's `Show…` menu restores
   hidden parts.
+- **Memory:** Open **Memory** in a repository window's toolbar or the Portfolio's
+  Wave detail. The panel follows the selected repository, Wave, or Task. Search
+  local and inherited [work memory](work.md#memory) by text, and use a
+  note's **Actions** menu to edit it, promote it to its owner's parent, or retire
+  it. The panel shows pending sync, and the composer shows where the note
+  travels.
 - **⌘K:** jump to any Wave, Task, Session, or Graph.
 - **⌘,:** [Settings](#settings) for appearance, shortcuts, phone access,
   Machines, and scoped configuration files.
@@ -187,6 +193,37 @@ lf desktop dashboard query attention 'state:available or state:blocked'
 Queries support `wave:`, `task:`, `kind:task|wave`, and
 `state:open|available|busy|blocked|error|unstarted|idle|active|moving|paused|backlog|working|done|auto`
 (`auto`: an open Task with auto on), combined with whitespace (AND), `or`, and parentheses.
+
+### Links in terminal panes
+
+Hold **⌘** over a link in a Session or Shell pane to see the link cursor, and
+**⌘-click** to open it — including in full-screen TUIs that capture the mouse.
+Errors appear in Desktop's bottom Notice bar. Links still work with the pane
+strip hidden or while a disconnected terminal shows its last screen.
+
+| Link | Opens in |
+|---|---|
+| `https://…`, `http://…`, `mailto:…` | Default browser or mail app |
+| A `loopflow://` Work address from `lf open --task LOO-12 --link` | The repository's Desktop window, after Desktop resolves the address |
+| A file in the Task's active checkout, such as `file:///…/scripts/test.py#L42` or `#L42-L50` | **Files** in Read mode at the linked line or range |
+| Local folder or local document outside the pane’s active Task checkout | Revealed in Finder on this Mac |
+| Another URL scheme, such as `slack://…` | A confirmation sheet shows the target before opening it |
+
+A checkout file opens beside the terminal and leaves keyboard focus there.
+Desktop enters the Task from a Dashboard tile and restores the split from a
+zoomed terminal.
+
+File paths must be absolute, exist, and contain no parent-directory segments.
+A file link can include a line or range as `#L<n>`, `#L<n>-L<m>`, or `#L<n>-<m>`. Remote file URLs can name the
+remote host and must point to a file inside the Task's active checkout.
+Repository and Wave Sessions, and local shells left behind when a Task
+moves, reveal local documents and folders in Finder. Desktop refuses
+to open apps, scripts, Terminal profiles, and executables. It also refuses malformed links
+and targets containing control characters or bidirectional text controls.
+
+New held terminals set `TERM_PROGRAM=ghostty` and clear
+`TERM_PROGRAM_VERSION` so programs can detect hyperlink support from
+Desktop, Graph workers, or another terminal.
 
 ### Changes show at once
 
@@ -555,6 +592,7 @@ closes):
 lf wave show --all --subscribe --json
 lf task list --subscribe --json
 lf task status LOO-12 --subscribe --json
+lf memory list --subscribe --json
 lf session list --subscribe --json
 lf session history --since 7d --subscribe --json
 lf repo tracker --subscribe --json

@@ -13,7 +13,7 @@ struct SessionNotRunning: LocalizedError {
 
 /// What a phone terminal shows in a Task: one of its Sessions, or the phone's
 /// own shell in the Task's checkout. Either runs wherever the Task runs.
-enum TerminalTarget: Hashable {
+public enum TerminalTarget: Hashable {
     case session(String)
     case shell
 }
@@ -29,19 +29,33 @@ enum TerminalTarget: Hashable {
 /// Machine that never started it, it waits for **New shell**.
 @MainActor
 @Observable
-final class TerminalLink {
-    enum State: Equatable {
+public final class TerminalLink {
+    public enum State: Equatable {
         case opening, live, elsewhere, ended, notRunning, notStarted
         case disconnected(String), unavailable(String)
     }
 
+    public struct TimingObserver {
+        public enum Event { case opening(task: String), echo }
+
+        let begin: @MainActor (Event) -> Interaction
+        let end: @MainActor (Interaction, @escaping @MainActor () -> Void) -> Void
+
+        public init(begin: @escaping @MainActor (Event) -> Interaction,
+                    end: @escaping @MainActor (Interaction, @escaping @MainActor () -> Void) -> Void) {
+            self.begin = begin
+            self.end = end
+        }
+    }
+
     let task: MobileTask
-    let target: TerminalTarget
-    private(set) var state: State = .opening
+    public let target: TerminalTarget
+    public private(set) var state: State = .opening
     /// Draws terminal bytes; `true` clears the screen first.
-    @ObservationIgnored var render: ((Data, Bool) -> Void)?
-    @ObservationIgnored var prepareFrame: (() -> Void)?
+    @ObservationIgnored public var render: ((Data, Bool) -> Void)?
+    @ObservationIgnored public var prepareFrame: (() -> Void)?
     @ObservationIgnored private let client: RemoteMobileClient
+    @ObservationIgnored private let timing: TimingObserver?
     @ObservationIgnored private var attachment: RemoteAttachment?
     @ObservationIgnored private var events: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
@@ -49,7 +63,7 @@ final class TerminalLink {
     @ObservationIgnored private var sentSize: TerminalGeometry?
     @ObservationIgnored private var wantsOpen = true
     @ObservationIgnored private var resumeOnReturn = false
-    /// A shell nobody has asked for yet starts when it is first opened.
+    /// Keep trying the first shell on open until a start or attach is confirmed.
     @ObservationIgnored private var startsShell = true
     /// From asking for the Session to its first screen, and from input to the next output.
     @ObservationIgnored private var opening: Interaction?
@@ -57,16 +71,15 @@ final class TerminalLink {
     @ObservationIgnored private var hasSnapshot = false
     @ObservationIgnored private var openingObserved = false
 
-    init(client: RemoteMobileClient, task: MobileTask, target: TerminalTarget) {
+    public init(client: RemoteMobileClient, task: MobileTask, target: TerminalTarget, timing: TimingObserver? = nil) {
         self.client = client
         self.task = task
         self.target = target
+        self.timing = timing
     }
 
-    var canStart: Bool { state == .ended || state == .notRunning || state == .notStarted }
-
     /// The terminal view reports the grid that fits the phone. The first report opens the Session.
-    func fit(columns: Int, rows: Int) {
+    public func fit(columns: Int, rows: Int) {
         guard columns > 0, rows > 0 else { return }
         size = TerminalGeometry(columns: columns, rows: rows)
         if wantsOpen {
@@ -80,14 +93,14 @@ final class TerminalLink {
         }
     }
 
-    func open() async {
+    public func open() async {
         guard let size else { wantsOpen = true; return }
         close()
         state = .opening
         hasSnapshot = false
         openingObserved = false
         if case .session = target {
-            self.opening = Perf.takeOpening(task.id) ?? Perf.begin("return_session", scenario: "remote_attach")
+            self.opening = timing?.begin(.opening(task: task.id))
         }
         let opening = generation
         do {
@@ -109,7 +122,6 @@ final class TerminalLink {
             switch target {
             case .session: state = .notRunning
             case .shell where startsShell:
-                startsShell = false
                 await begin()
             case .shell: state = .ended
             }
@@ -127,8 +139,8 @@ final class TerminalLink {
 
     /// Continue a recorded conversation whose terminal stopped, or start a
     /// new shell, then open it.
-    func start() async {
-        guard canStart else { return }
+    public func start() async {
+        guard state == .ended || state == .notRunning else { return }
         await begin()
     }
 
@@ -138,8 +150,9 @@ final class TerminalLink {
         state = .opening
         let opening = generation
         do {
-            try await client.start(target, task: task.id, request: UUID().uuidString.lowercased(), size: size)
+            try await client.start(target, task: task.id, size: size)
             guard opening == generation else { return }
+            startsShell = false
             await open()
         } catch let refusal as ServerError where refusal.notStarted {
             guard opening == generation else { return }
@@ -156,7 +169,7 @@ final class TerminalLink {
         }
     }
 
-    func continueHere() {
+    public func continueHere() {
         guard state == .elsewhere, let size else { return }
         state = .opening
         do {
@@ -165,15 +178,15 @@ final class TerminalLink {
         } catch { fail(error.localizedDescription) }
     }
 
-    func send(_ bytes: Data) {
+    public func send(_ bytes: Data) {
         guard state == .live, !bytes.isEmpty else { return }
-        if echo == nil { echo = Perf.begin("typing_echo", scenario: "remote_terminal") }
+        if echo == nil { echo = timing?.begin(.echo) }
         do { try attachment?.send(bytes) }
         catch { fail("That may not have been delivered. Reconnect and check before sending it again.") }
     }
 
     /// Leaving the foreground drops the connection; the Session keeps running.
-    func suspend() {
+    public func suspend() {
         switch state {
         case .opening, .live, .disconnected:
             resumeOnReturn = true
@@ -183,13 +196,13 @@ final class TerminalLink {
         }
     }
 
-    func resume() async {
+    public func resume() async {
         guard resumeOnReturn else { return }
         resumeOnReturn = false
         await open()
     }
 
-    func close() {
+    public func close() {
         generation += 1
         events?.cancel()
         events = nil
@@ -207,11 +220,10 @@ final class TerminalLink {
         case .snapshot(let data):
             render?(data, true)
             hasSnapshot = true
-            finishOpeningIfUsable()
         case .output(let data):
             // Another device's grid would garble this one; its next snapshot replaces the screen.
             if state != .elsewhere { render?(data, false) }
-            if let echo { Perf.end(echo) }
+            if let echo { timing?.end(echo, {}) }
             echo = nil
         case .sizing(let sizing):
             state = sizing ? .live : .elsewhere
@@ -228,7 +240,7 @@ final class TerminalLink {
     private func finishOpeningIfUsable() {
         guard hasSnapshot, state == .live, let opening, !openingObserved else { return }
         openingObserved = true
-        Perf.end(opening) { [weak self] in self?.prepareFrame?() }
+        timing?.end(opening) { [weak self] in self?.prepareFrame?() }
         Task {
             await opening.waitForObservation()
             if self.opening === opening { self.opening = nil }

@@ -497,6 +497,11 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: TaskCommand,
     },
+    /// Save and read memory on Tasks, Waves, and repositories
+    Memory {
+        #[command(subcommand)]
+        cmd: commands::memory::MemoryCommand,
+    },
     /// Manage Wave identity and planning
     Wave {
         #[command(subcommand)]
@@ -1136,6 +1141,7 @@ impl Commands {
         match self {
             Self::Task { cmd } => cmd.changes_work(),
             Self::Wave { cmd } => cmd.changes_work(),
+            Self::Memory { cmd } => cmd.changes_work(),
             Self::Session { cmd } => cmd.changes_work(),
             Self::Graph { cmd } => cmd.changes_work(),
             Self::Skill { cmd } => cmd.changes_work(),

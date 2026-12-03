@@ -1088,18 +1088,7 @@ fn task_conversation_preparation_is_passive_and_connect_uses_shared_launch_setti
 
 #[test]
 fn a_reopened_antigravity_task_hears_repository_direction_once() {
-    use loopflow_execution::harness::{launcher, ReopenSteers};
-    for harness in loopflow_harness::HarnessKind::ALL {
-        match launcher(harness).capabilities().reopen_steers {
-            ReopenSteers::PromptHook => check_prompt_hook_reopen(harness),
-            // server::wake exercises the first reported boundary on every server route.
-            ReopenSteers::ServerBoundary => continue,
-        }
-    }
-}
-
-fn check_prompt_hook_reopen(harness: loopflow_harness::HarnessKind) {
-    let fixture = Fixture::new(harness.as_str());
+    let fixture = Fixture::new("agy");
     let home = fixture.home.path();
     let machine = home.join("machine");
     let _env = support::EnvGuard::with_lf_home(&[], &machine);
@@ -1134,13 +1123,15 @@ fn check_prompt_hook_reopen(harness: loopflow_harness::HarnessKind) {
     let turns = heard();
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0]["conversation"], first[0]["conversation"]);
-    assert!(
-        turns[0]["context"]
-            .as_str()
-            .unwrap()
-            .contains("REOPEN_DIRECTION"),
-        "{turns:?}"
-    );
+    assert!(resumed["input"]
+        .as_str()
+        .unwrap()
+        .contains("REOPEN_DIRECTION"));
+    assert!(!turns[0]["context"]
+        .as_str()
+        .unwrap()
+        .contains("REOPEN_DIRECTION"));
+    assert_eq!(turns[0]["inline"], serde_json::json!([]));
 
     let page = fixture
         .command()
@@ -1172,12 +1163,13 @@ fn check_prompt_hook_reopen(harness: loopflow_harness::HarnessKind) {
             },
         )
         .unwrap();
-    fixture.run(&resume);
+    let update = fixture.run(&resume);
+    let input = update["input"].as_str().unwrap();
+    assert!(input.contains("example.test/pr/21"), "{input}");
+    assert!(!input.contains("REOPEN_DIRECTION"), "{input}");
     let updates = heard();
     assert_eq!(updates.len(), 1);
-    let context = updates[0]["context"].as_str().unwrap();
-    assert!(context.contains("example.test/pr/21"), "{context}");
-    assert!(!context.contains("REOPEN_DIRECTION"), "{context}");
+    assert_eq!(updates[0]["inline"], serde_json::json!([]));
 
     let quiet = fixture.run(&resume);
     assert!(!args(&quiet).contains(&"-i"));
@@ -1185,12 +1177,342 @@ fn check_prompt_hook_reopen(harness: loopflow_harness::HarnessKind) {
 }
 
 #[test]
+fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new("agy");
+    let home = fixture.home.path();
+    fs::write(home.join("tui-hold"), "").unwrap();
+    let machine = home.join("machine");
+    let task = support::register_task_without_pr(
+        &machine,
+        fixture.repo.path(),
+        "main",
+        &fixture.repo.head_sha(),
+    );
+    success(
+        &fixture
+            .command()
+            .args(["task", "checkout", task.task.id.as_str(), "-a", "agy"])
+            .output()
+            .unwrap(),
+    );
+
+    let db = rusqlite::Connection::open(machine.join("loopflow.db")).unwrap();
+    let activity = || -> Option<(String, u32, String, Option<String>, bool)> {
+        db.query_row(
+            "SELECT s.id,s.agent_pid,s.held_terminal_id,s.provider_thread,a.yielded
+             FROM agent_sessions s JOIN session_activity a
+               ON s.id=a.session_id AND s.agent_process_id=a.agent_process_id
+             WHERE s.id=(SELECT session_id FROM task_primary_sessions WHERE task_id=?1)
+                AND s.agent_ended_at IS NULL AND s.agent_pid IS NOT NULL",
+            [task.task.id.as_str()],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .ok()
+    };
+    let wait = |mut check: Box<dyn FnMut() -> bool>, message: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !check() {
+            assert!(Instant::now() < deadline, "{message}: {:?}", activity());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait(
+        Box::new(|| home.join("tui-ready").exists() && activity().is_some_and(|row| row.4)),
+        "initial work session is idle",
+    );
+    let (session, pid, terminal, thread, _) = activity().unwrap();
+    let initial_thread = thread.unwrap();
+    let title = "Antigravity checkout";
+    success(
+        &fixture
+            .command()
+            .args(["session", "rename", &session, title])
+            .output()
+            .unwrap(),
+    );
+    let receipt = fixture
+        .command()
+        .args([
+            "steer",
+            task.task.id.as_str(),
+            "Wake with PELICAN",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    success(&receipt);
+    let receipt: Value = serde_json::from_slice(&receipt.stdout).unwrap();
+    assert_eq!(receipt["delivery"]["sessions"][0]["session"], session);
+    assert!(
+        receipt["delivery"]["sentence"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("Task conversation {title:?} ")),
+        "{receipt}"
+    );
+    wait(
+        Box::new(|| activity().is_some_and(|row| row.1 != pid && row.3.is_some() && row.4)),
+        "replacement reached the end of its first turn",
+    );
+    let (same_session, new_pid, same_terminal, thread, _) = activity().unwrap();
+    let _ = Command::new("/bin/kill")
+        .args(["-TERM", &new_pid.to_string()])
+        .status();
+    assert_eq!(same_session, session);
+    assert_eq!(same_terminal, terminal);
+    let received = fixture.received();
+    let input = received["input"].as_str().unwrap();
+    pair(&received, "-i", input);
+    assert!(input.contains("Wake with PELICAN"), "{input}");
+    pair(&received, "--conversation", &initial_thread);
+
+    let thread = thread.unwrap();
+    assert_eq!(thread, initial_thread);
+    let log = loopflow_harness::transcript::antigravity::file(
+        &machine.join(".gemini/antigravity-cli"),
+        &thread,
+    );
+    let transcript = fs::read_to_string(log).unwrap();
+    assert_eq!(
+        transcript
+            .lines()
+            .filter(|line| line.contains("USER_INPUT") && line.contains("Wake with PELICAN"))
+            .count(),
+        1
+    );
+    let page = fixture
+        .command()
+        .args(["session", "steers", &session, "--json"])
+        .output()
+        .unwrap();
+    success(&page);
+    let page: Value = serde_json::from_slice(&page.stdout).unwrap();
+    assert!(
+        page["items"].as_array().unwrap().iter().any(|row| {
+            row["steer"]["id"] == receipt["steer_id"] && row["delivered_at"].is_number()
+        }),
+        "the printed receipt identifies the delivered Task steer: {receipt}, {page}"
+    );
+}
+
+#[test]
+fn an_idle_antigravity_chat_takes_its_named_steer_in_the_same_invocation() {
+    antigravity_chat_wake(ChatWakeExit::Signal);
+}
+
+#[test]
+fn an_antigravity_chat_that_ignores_sigterm_is_replaced_and_can_quit() {
+    antigravity_chat_wake(ChatWakeExit::Wedged);
+}
+
+#[test]
+fn an_antigravity_chat_that_exits_143_after_sigterm_is_replaced() {
+    antigravity_chat_wake(ChatWakeExit::Status143);
+}
+
+#[test]
+fn ctrl_c_ends_an_antigravity_chat_with_an_armed_wake() {
+    antigravity_chat_wake(ChatWakeExit::Interrupted);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChatWakeExit {
+    Signal,
+    Status143,
+    Interrupted,
+    Wedged,
+}
+
+fn antigravity_chat_wake(exit: ChatWakeExit) {
+    use loopflow_execution::process::os_process::OsProcess;
+    use std::io::{Read, Write};
+    use std::os::fd::AsRawFd;
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new("agy");
+    let home = fixture.home.path();
+    let machine = home.join("machine");
+    fs::write(home.join("tui-hold"), "").unwrap();
+    let term_action = match exit {
+        ChatWakeExit::Signal => None,
+        ChatWakeExit::Status143 => Some("exit-143"),
+        ChatWakeExit::Interrupted => Some("wait-for-interrupt"),
+        ChatWakeExit::Wedged => Some("ignore"),
+    };
+    if let Some(action) = term_action {
+        fs::write(home.join("tui-term-once"), action).unwrap();
+    }
+    let mut command = fixture.command();
+    command.args(["-i", ":", "First turn"]);
+    let (mut input, mut chat, mut terminal): (Box<dyn Write>, _, _) =
+        if exit == ChatWakeExit::Wedged {
+            let mut chat = command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            (Box::new(chat.stdin.take().unwrap()), chat, None)
+        } else {
+            let (terminal, chat) = support::spawn_in_terminal(&mut command);
+            // SAFETY: only this fixture's PTY master is changed.
+            assert_eq!(
+                unsafe { libc::fcntl(terminal.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) },
+                0
+            );
+            (
+                Box::new(terminal.try_clone().unwrap()),
+                chat,
+                Some(terminal),
+            )
+        };
+    drop(command);
+    let db = rusqlite::Connection::open(machine.join("loopflow.db")).unwrap();
+    let idle = || -> Option<(String, u32, Option<String>, String)> {
+        db.query_row(
+            "SELECT s.id,s.agent_pid,s.provider_thread,s.attached_lf_process_id
+             FROM agent_sessions s JOIN session_activity a
+               ON a.session_id=s.id AND a.agent_process_id=s.agent_process_id
+             WHERE s.held_terminal_id IS NULL AND s.agent_ended_at IS NULL
+               AND s.agent_socket IS NOT NULL AND a.yielded=1 AND a.open_tools=0",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .ok()
+    };
+    let wait = |previous: Option<u32>| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Some(failure) = db
+                .query_row(
+                    "SELECT start_failure FROM agent_sessions WHERE agent_pid=?1",
+                    [previous],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .ok()
+                .flatten()
+            {
+                panic!("the armed chat wake reported a failure: {failure}");
+            }
+            if let Some(row) = idle().filter(|row| Some(row.1) != previous) {
+                if fs::read_to_string(home.join("tui-ready"))
+                    .is_ok_and(|text| text.parse::<u32>().ok() == Some(row.1))
+                {
+                    break row;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "chat did not reach idle: {:?}",
+                idle()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let (session, pid, thread, invocation) = wait(None);
+    let thread = thread.expect("the first turn selected a conversation");
+    let initial_input = fixture.received()["input"].clone();
+    if exit == ChatWakeExit::Wedged {
+        assert!(OsProcess::group(pid).unwrap().iter().any(|p| p.ppid == pid));
+    }
+    success(
+        &fixture
+            .command()
+            .args(["steer", &session, "Wake with PELICAN"])
+            .output()
+            .unwrap(),
+    );
+    let mut wait_for_exit = |mut chat: std::process::Child, action| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while chat.try_wait().unwrap().is_none() {
+            if let Some(terminal) = terminal.as_mut() {
+                // macOS drains terminal output as a process exits.
+                let _ = terminal.read(&mut [0; 4096]);
+            }
+            assert!(Instant::now() < deadline, "{action} did not end the chat");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        chat.wait_with_output().unwrap()
+    };
+    if exit == ChatWakeExit::Interrupted {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !home.join("tui-term-seen").exists() {
+            assert!(Instant::now() < deadline, "the wake never sent SIGTERM");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        input.write_all(&[3]).unwrap();
+        let output = wait_for_exit(chat, "Ctrl+C");
+        assert_eq!(output.status.code(), Some(130));
+        assert_eq!(fixture.received()["input"], initial_input);
+        assert!(idle().is_none(), "Ctrl+C settles the original chat");
+        return;
+    }
+    let (same_session, _, wake_thread, same_invocation) = wait(Some(pid));
+    if exit == ChatWakeExit::Wedged {
+        let survivors = OsProcess::group(pid).unwrap();
+        for process in &survivors {
+            // SAFETY: only a remaining process in this fixture's own group is signaled.
+            unsafe { libc::kill(process.pid as i32, libc::SIGKILL) };
+        }
+        assert!(survivors.is_empty(), "chat wake left {survivors:?}");
+    }
+    assert_eq!(
+        (same_session, same_invocation),
+        (session.clone(), invocation)
+    );
+    assert!(chat.try_wait().unwrap().is_none());
+    let wake_thread = wake_thread.unwrap();
+    assert_eq!(wake_thread, thread);
+    let receipt = fixture.received();
+    let opening = receipt["input"].as_str().unwrap();
+    assert!(opening.contains("Wake with PELICAN"), "{opening}");
+    assert!(!opening.contains("Read the waiting steers"));
+    let log = loopflow_harness::transcript::antigravity::file(
+        &home.join(".gemini/antigravity-cli"),
+        &wake_thread,
+    );
+    let transcript = fs::read_to_string(log).unwrap();
+    assert_eq!(
+        transcript
+            .lines()
+            .filter(|line| { line.contains("USER_INPUT") && line.contains("Wake with PELICAN") })
+            .count(),
+        1
+    );
+    let page = fixture
+        .command()
+        .args(["session", "steers", &session, "--json"])
+        .output()
+        .unwrap();
+    success(&page);
+    let page: Value = serde_json::from_slice(&page.stdout).unwrap();
+    assert_eq!(page["pending"], 0);
+    assert!(page["waiting"].is_null());
+    assert!(page["items"].as_array().unwrap().iter().any(|item| {
+        item["steer"]["text"] == "Wake with PELICAN" && item["delivered_at"].is_number()
+    }));
+    writeln!(input, "/exit").unwrap();
+    success(&wait_for_exit(chat, "/exit"));
+    assert!(idle().is_none(), "quitting settles the replacement");
+}
+
+#[test]
 fn another_agent_resumes_a_failed_codex_bootstrap_on_its_own_input() {
     let fixture = Fixture::new("codex");
     let machine = fixture.home.path().join("machine");
     fixture.create_wave();
-    // A chat is a bare Codex terminal; this one exits before starting a thread.
-    fs::write(machine.join("fail-terminal"), "").unwrap();
+    // The app-server fails before opening the native conversation.
+    fs::write(machine.join("fail-server"), "").unwrap();
     let failed = fixture
         .command()
         .args([
@@ -1204,7 +1526,7 @@ fn another_agent_resumes_a_failed_codex_bootstrap_on_its_own_input() {
         .unwrap();
     assert!(!failed.status.success());
     let session = fixture.session();
-    fs::remove_file(machine.join("fail-terminal")).unwrap();
+    fs::remove_file(machine.join("fail-server")).unwrap();
     let resumed = fixture.run(&["-a", "claude", "session", "resume", &session]);
     // A fresh Claude input, not the reopened Codex bootstrap.
     assert!(args(&resumed).contains(&"--session-id"), "{resumed}");
@@ -1394,12 +1716,12 @@ fn live_taskless_provider_switch_preserves_identity_and_accepts_terminal_input()
     let _ = first.kill();
     first.wait().unwrap();
     success(&switched);
-    // A taskless chat reopens as a chat: bare Codex takes the history as argv.
+    // The new Codex conversation takes its predecessor's history as input.
     let imported = fixture.received();
     assert!(
-        args(&imported)
-            .iter()
-            .any(|arg| arg.contains("Preserve the original design")),
+        imported["turns"][0]
+            .to_string()
+            .contains("Preserve the original design"),
         "{imported}"
     );
     assert_eq!(fixture.session(), session);

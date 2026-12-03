@@ -1,7 +1,7 @@
 //! One session per connection: hello, welcome, then requests multiplexed by id
 //! until the client closes. Admitted work finishes even when its answer is lost.
-//! Both carriers dispatch the same operations after their own admission; the
-//! remote carrier never connects to the private socket as a proxy Unix user.
+//! All carriers dispatch through one server after their own admission. Only
+//! the private Unix socket grants local authority.
 use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -13,9 +13,10 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{Context, Result};
 use fs2::FileExt;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
+use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{mpsc, Notify, Semaphore};
+use tokio::sync::{mpsc, watch, Notify, Semaphore};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
@@ -34,10 +35,12 @@ use super::wire::{
 };
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
-use loopflow_execution::transport::registry::Registry;
+use loopflow_execution::terminal_holder::wire::Launch;
+use loopflow_execution::transport::registry::{Registry, Start as TerminalStart};
+use loopflow_model::durable::RepositoryId;
 
 /// How long a connection has to send its first message.
-pub(super) const FIRST_MESSAGE: Duration = Duration::from_secs(5);
+const FIRST_MESSAGE: Duration = Duration::from_secs(5);
 /// How long a client has to take a message before its connection ends.
 const SEND: Duration = Duration::from_secs(5);
 /// How long a ticketed connection has to carry its one large message.
@@ -129,47 +132,143 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Carrier for Messages<S> {
 pub(super) struct LocalAuthority {
     pub(super) remote: mpsc::Sender<Control>,
     pub(super) loopback: Result<Arc<super::loopback::Handle>, String>,
-    waker: super::wake::Waker,
 }
 
-/// Connections to this server and from it to other Machines.
-#[derive(Clone, Default)]
-pub(super) struct Clients {
-    listed: Arc<Mutex<HashMap<String, ClientState>>>,
+/// State shared by every carrier for one running server.
+pub(super) struct Server {
+    instance: Arc<str>,
+    executable_sha256: String,
+    pub(super) identity: Identity,
+    slots: Arc<Semaphore>,
+    listed: Mutex<HashMap<String, ClientState>>,
     peers: Arc<PeerPool>,
+    pub(super) tickets: Arc<Tickets>,
+    subscriptions: Arc<Subscriptions>,
+    terminals: Option<Arc<Registry>>,
 }
 
-pub(super) struct ClientState {
+impl Server {
+    fn new(
+        instance: Arc<str>,
+        executable_sha256: String,
+        terminals: Option<Arc<Registry>>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            instance,
+            executable_sha256,
+            terminals,
+            identity: Identity::default(),
+            slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            listed: Mutex::default(),
+            peers: Arc::default(),
+            tickets: Arc::default(),
+            subscriptions: Arc::default(),
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixture() -> Arc<Self> {
+        Self::new("incarnation".into(), "fixture".into(), None)
+    }
+}
+
+/// The Machine identity held after the first successful read.
+#[derive(Clone)]
+pub(super) struct Identity {
+    held: watch::Sender<Result<Value, String>>,
+    retry: Arc<Notify>,
+}
+
+impl Default for Identity {
+    fn default() -> Self {
+        Self {
+            held: watch::channel(Err("This Machine has not read its identity yet".into())).0,
+            retry: Arc::default(),
+        }
+    }
+}
+
+impl Identity {
+    fn current(&self) -> Option<Value> {
+        let machine = self.held.borrow().as_ref().ok().cloned();
+        if machine.is_none() {
+            self.retry.notify_one();
+        }
+        machine
+    }
+
+    pub(super) async fn wait_until_known(&self) {
+        self.held
+            .subscribe()
+            .wait_for(Result::is_ok)
+            .await
+            .expect("this identity holds its sender");
+    }
+
+    pub(super) fn read_error(&self) -> Option<String> {
+        self.held.borrow().as_ref().err().cloned()
+    }
+
+    pub(super) async fn read_until_known(
+        self,
+        read: impl Fn() -> Result<Value> + Send + Sync + 'static,
+    ) {
+        let read = Arc::new(read);
+        loop {
+            let read = read.clone();
+            let result = tokio::task::spawn_blocking(move || read())
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|result| result);
+            match result {
+                Ok(machine) => {
+                    let _ = self.held.send_replace(Ok(machine));
+                    return;
+                }
+                Err(error) => {
+                    let message = format!("{error:#}");
+                    let previous = self.held.send_replace(Err(message.clone()));
+                    if previous.as_ref().err() != Some(&message) {
+                        tracing::warn!(error = %message, "Machine identity unavailable");
+                    }
+                }
+            }
+            self.retry.notified().await;
+        }
+    }
+}
+
+struct ClientState {
     row: ConnectedClient,
     outbox: Outbox,
     open: Arc<Semaphore>,
 }
 
 /// A welcomed connection's row, removed when the connection ends.
-pub(super) struct Listed {
-    clients: Clients,
+pub(super) struct Listed<'a> {
+    server: &'a Server,
     id: String,
     /// Another Machine connected: its operations run here.
     machine: bool,
-    _permit: tokio::sync::OwnedSemaphorePermit,
+    _permit: tokio::sync::SemaphorePermit<'a>,
     outbox: Outbox,
     open: Arc<Semaphore>,
 }
 
-impl Listed {
+impl<'a> Listed<'a> {
     fn new(
-        clients: &Clients,
+        server: &'a Server,
+        id: String,
         client: ClientIdentity,
-        permit: tokio::sync::OwnedSemaphorePermit,
+        permit: tokio::sync::SemaphorePermit<'a>,
         outbox: Outbox,
-        open: Arc<Semaphore>,
     ) -> Self {
-        let id = uuid::Uuid::new_v4().to_string();
+        let open = Arc::new(Semaphore::new(MAX_OPEN));
         let machine = client.kind == loopflow_execution::machine::wire::MACHINE_CLIENT;
         let connected_at = time::OffsetDateTime::now_utc()
             .format(&time::format_description::well_known::Rfc3339)
             .expect("the current time formats as RFC 3339");
-        lock(&clients.listed).insert(
+        lock(&server.listed).insert(
             id.clone(),
             ClientState {
                 row: ConnectedClient {
@@ -185,7 +284,7 @@ impl Listed {
             },
         );
         Self {
-            clients: clients.clone(),
+            server,
             id,
             machine,
             _permit: permit,
@@ -195,15 +294,15 @@ impl Listed {
     }
 
     fn requested(&self) {
-        if let Some(row) = lock(&self.clients.listed).get_mut(&self.id) {
+        if let Some(row) = lock(&self.server.listed).get_mut(&self.id) {
             row.row.requests += 1;
         }
     }
 }
 
-impl Drop for Listed {
+impl Drop for Listed<'_> {
     fn drop(&mut self) {
-        lock(&self.clients.listed).remove(&self.id);
+        lock(&self.server.listed).remove(&self.id);
     }
 }
 
@@ -212,8 +311,8 @@ pub(super) fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// Oldest connection first.
-fn connected(clients: &Clients) -> Vec<ConnectedClient> {
-    let mut rows: Vec<_> = lock(&clients.listed)
+fn connected(server: &Server) -> Vec<ConnectedClient> {
+    let mut rows: Vec<_> = lock(&server.listed)
         .values()
         .map(|state| {
             let mut row = state.row.clone();
@@ -253,21 +352,12 @@ pub(super) async fn run() -> Result<()> {
     }
     let listener = UnixListener::bind(&path)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    let executable_sha256 = Arc::new(
-        loopflow_execution::installation::ArtifactIdentity::capture(
-            loopflow_execution::installation::ArtifactRole::Cli,
-            &std::env::current_exe()?,
-        )?
-        .sha256,
-    );
+    let executable_sha256 = loopflow_execution::installation::ArtifactIdentity::capture(
+        loopflow_execution::installation::ArtifactRole::Cli,
+        &std::env::current_exe()?,
+    )?
+    .sha256;
     let instance: Arc<str> = uuid::Uuid::new_v4().to_string().into();
-    let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
-    let clients = Clients::default();
-    let peers = clients.peers.clone();
-    // One ticket store: a terminal or bulk connection on either carrier
-    // redeems what a control connection on the same carrier requested.
-    let tickets = Arc::new(Tickets::default());
-    let subscriptions = Arc::new(Subscriptions::default());
     let (remote_control, remote_requests) = mpsc::channel(8);
     let (loopback_server, loopback_handle) = match super::loopback::Loopback::bind(&path).await {
         Ok((server, handle)) => (Some(server), Ok(handle)),
@@ -289,38 +379,22 @@ pub(super) async fn run() -> Result<()> {
             None
         }
     };
+    super::recovery::start(terminals.clone());
     let local_authority = LocalAuthority {
         remote: remote_control,
         loopback: loopback_handle,
-        waker: super::recovery::start(terminals.clone()),
     };
-    let remote = super::remote::manage(
-        super::mobile::configured(),
-        remote_requests,
-        instance.clone(),
-        executable_sha256.clone(),
-        slots.clone(),
-        clients.clone(),
-        tickets.clone(),
-        subscriptions.clone(),
-        terminals.clone(),
-    );
-    let loopback = loopback_server.map(|server| {
-        server.run(
-            instance.clone(),
-            executable_sha256.clone(),
-            slots.clone(),
-            clients.clone(),
-            tickets.clone(),
-            subscriptions.clone(),
-            terminals.clone(),
-        )
-    });
-    let shutdown_instance = instance.clone();
+    let server = Server::new(instance.clone(), executable_sha256, terminals);
+    tokio::spawn(server.identity.clone().read_until_known(|| {
+        loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())
+    }));
+    let remote =
+        super::remote::manage(super::mobile::configured(), remote_requests, server.clone());
+    let loopback = loopback_server.map(|listener| listener.run(server.clone()));
     let client_activity = Arc::new(Notify::new());
     let lifetime = {
-        let slots = slots.clone();
-        let terminals = terminals.clone();
+        let slots = server.slots.clone();
+        let terminals = server.terminals.clone();
         let activity = client_activity.clone();
         async move {
             if custom_home {
@@ -352,23 +426,23 @@ pub(super) async fn run() -> Result<()> {
                 None => std::future::pending().await,
             }
         } => result,
-        _ = peers.expiring() => unreachable!("peer expiry runs until shutdown"),
-        _ = tickets.expiring() => unreachable!("ticket expiry runs until shutdown"),
+        _ = server.peers.clone().expiring() => unreachable!("peer expiry runs until shutdown"),
+        _ = server.tickets.expiring() => unreachable!("ticket expiry runs until shutdown"),
         reason = lifetime => {
             let _ = std::fs::remove_file(&path);
             match reason {
                 // lf.log would recreate the removed home; stderr is already open.
                 ShutdownReason::HomeRemoved => {
-                    eprintln!("Custom-home Loopflow server exiting: its home was removed (instance {shutdown_instance})");
+                    eprintln!("Custom-home Loopflow server exiting: its home was removed (instance {instance})");
                     loopflow_execution::installation::server::retire_self_if_registered();
                 }
                 ShutdownReason::Idle => {
-                    tracing::info!(instance = %shutdown_instance, "Custom-home Loopflow server exiting after idling");
+                    tracing::info!(%instance, "Custom-home Loopflow server exiting after idling");
                 }
             }
             Ok(())
         }
-        result = local(listener, instance, executable_sha256, slots, clients, local_authority, tickets.clone(), subscriptions, terminals, client_activity) => result,
+        result = local(listener, server.clone(), local_authority, client_activity) => result,
     }
 }
 
@@ -504,17 +578,10 @@ impl Drop for NotifyOnDrop {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn local(
     listener: UnixListener,
-    instance: Arc<str>,
-    executable_sha256: Arc<String>,
-    slots: Arc<Semaphore>,
-    clients: Clients,
+    server: Arc<Server>,
     local_authority: LocalAuthority,
-    tickets: Arc<Tickets>,
-    subscriptions: Arc<Subscriptions>,
-    terminals: Option<Arc<Registry>>,
     client_activity: Arc<Notify>,
 ) -> Result<()> {
     loop {
@@ -540,32 +607,14 @@ async fn local(
         if credentials.uid() != unsafe { libc::geteuid() } {
             continue;
         }
-        let slots = slots.clone();
-        let instance = instance.clone();
-        let executable_sha256 = executable_sha256.clone();
-        let clients = clients.clone();
+        let server = server.clone();
         let local_authority = local_authority.clone();
-        let tickets = tickets.clone();
-        let subscriptions = subscriptions.clone();
-        let terminals = terminals.clone();
         let activity = client_activity.clone();
         activity.notify_one();
         tokio::spawn(async move {
             let _notify = NotifyOnDrop(activity);
-            if let Err(error) = connection(
-                socket,
-                &instance,
-                &executable_sha256,
-                &clients,
-                Some(local_authority),
-                terminals.clone(),
-                tickets,
-                &slots,
-                &subscriptions,
-            )
-            .await
-            {
-                tracing::warn!(%instance, %error, "Server connection ended");
+            if let Err(error) = connection(socket, &server, Some(local_authority)).await {
+                tracing::warn!(instance = %server.instance, %error, "Server connection ended");
             }
         });
     }
@@ -573,17 +622,10 @@ async fn local(
 
 /// Local connections may configure mobile access and mint loopback page URLs;
 /// `local_authority` is absent on remote and loopback carriers.
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn connection(
+async fn connection(
     mut socket: UnixStream,
-    instance: &str,
-    executable_sha256: &str,
-    clients: &Clients,
+    server: &Server,
     local_authority: Option<LocalAuthority>,
-    terminals: Option<Arc<Registry>>,
-    tickets: Arc<Tickets>,
-    slots: &Arc<Semaphore>,
-    subscriptions: &Arc<Subscriptions>,
 ) -> Result<()> {
     loopflow_storage::instrumentation::enable_request_tracing();
     let first = tokio::time::timeout(FIRST_MESSAGE, socket.read_u8())
@@ -592,26 +634,13 @@ pub(super) async fn connection(
     // A revision-1 request begins with its four-byte length; JSON begins with
     // `{`. Delete this branch with revision 1.
     if first < 0x20 {
-        return refuse_revision_one(socket, instance).await;
+        return refuse_revision_one(socket, &server.instance).await;
     }
     // A ticketed connection may carry one bulk message; the control limit is
     // enforced per message in `session`.
     let mut lines = Framed::new(socket, LinesCodec::new_with_max_length(MAX_BULK));
     lines.read_buffer_mut().extend_from_slice(&[first]);
-    let line = tokio::time::timeout(FIRST_MESSAGE, lines.next())
-        .await
-        .context("no message within five seconds")?
-        .context("closed before its first message")??;
-    match welcome(
-        &mut lines,
-        &line,
-        instance,
-        executable_sha256,
-        clients,
-        slots,
-    )
-    .await?
-    {
+    match welcome(&mut lines, server).await? {
         Greeting::Ended => {
             let mut socket = lines.into_inner();
             let _ = socket.shutdown().await;
@@ -621,19 +650,15 @@ pub(super) async fn connection(
         Greeting::Session(listed, queue) => {
             session(
                 &mut lines,
-                instance.into(),
                 &listed,
                 local_authority,
                 Admission::Local,
-                tickets,
-                terminals,
-                subscriptions,
                 queue,
             )
             .await
         }
         Greeting::Ticket(ticket) => {
-            match ticketed(&mut lines, &ticket, &Admission::Local, &tickets).await? {
+            match ticketed(&mut lines, &ticket, &Admission::Local, &server.tickets).await? {
                 None => Ok(()),
                 Some(destination) => bridge(lines, destination).await,
             }
@@ -642,9 +667,9 @@ pub(super) async fn connection(
 }
 
 /// What a connection's first message made it.
-pub(super) enum Greeting {
+pub(super) enum Greeting<'a> {
     /// `welcome` was sent; the session follows for this listed client.
-    Session(Listed, mpsc::Receiver<super::outbox::Frame>),
+    Session(Listed<'a>, mpsc::Receiver<super::outbox::Frame>),
     /// A ticket to redeem; `admitted` or an error follows.
     Ticket(String),
     /// The connection's last message was sent.
@@ -653,15 +678,16 @@ pub(super) enum Greeting {
 
 /// Answer a connection's first message: `welcome` and the session's client row,
 /// a ticket to redeem, or the last message after a `status` probe or a refusal.
-pub(super) async fn welcome<C: Carrier>(
+pub(super) async fn welcome<'a, C: Carrier>(
     carrier: &mut C,
-    line: &str,
-    instance: &str,
-    executable_sha256: &str,
-    clients: &Clients,
-    slots: &Arc<Semaphore>,
-) -> Result<Greeting> {
-    let hello = match serde_json::from_str::<ClientMessage>(line) {
+    server: &'a Server,
+) -> Result<Greeting<'a>> {
+    let first = tokio::time::timeout(FIRST_MESSAGE, carrier.next())
+        .await
+        .context("no message within five seconds")?
+        .context("closed before its first message")?
+        .map_err(Into::into)?;
+    let hello = match serde_json::from_str::<ClientMessage>(&first) {
         Ok(ClientMessage::Hello(hello)) => hello,
         Ok(ClientMessage::Attach { ticket }) => return Ok(Greeting::Ticket(ticket)),
         Ok(ClientMessage::Status) => {
@@ -670,9 +696,9 @@ pub(super) async fn welcome<C: Carrier>(
                 &ServerMessage::Status(Status {
                     revision: REVISION,
                     min_revision: MIN_REVISION,
-                    instance: instance.into(),
-                    executable_sha256: executable_sha256.into(),
-                    clients: connected(clients),
+                    instance: server.instance.to_string(),
+                    executable_sha256: server.executable_sha256.clone(),
+                    clients: connected(server),
                 }),
             )
             .await?;
@@ -715,7 +741,7 @@ pub(super) async fn welcome<C: Carrier>(
         .await?;
         return Ok(Greeting::Ended);
     };
-    let Ok(permit) = slots.clone().try_acquire_owned() else {
+    let Ok(permit) = server.slots.try_acquire() else {
         send(
             carrier,
             &ServerMessage::error(
@@ -730,39 +756,18 @@ pub(super) async fn welcome<C: Carrier>(
         .await?;
         return Ok(Greeting::Ended);
     };
-    let (outbox, queue) = Outbox::new();
-    let listed = Listed::new(
-        clients,
-        hello.client,
-        permit,
-        outbox,
-        Arc::new(Semaphore::new(MAX_OPEN)),
-    );
-    tracing::debug!(%instance, client = %listed.id, revision, "Server connection welcomed");
-    // A Machine registry that is unavailable or uninitialized leaves `machine`
-    // null; file settings stay reachable through the same connection.
-    let machine = tokio::task::spawn_blocking(|| {
-        loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())
-    })
-    .await?;
-    let machine = match machine {
-        Ok(machine) => Some(machine),
-        Err(error) => {
-            tracing::warn!(client = %listed.id, %error, "Machine identity unavailable during server welcome");
-            None
-        }
-    };
+    let id = uuid::Uuid::new_v4().to_string();
     send(
         carrier,
         &ServerMessage::Welcome(Welcome {
-            client_id: listed.id.clone(),
+            client_id: id.clone(),
             revision,
             server_revision: REVISION,
             min_revision: MIN_REVISION,
-            instance: instance.into(),
+            instance: server.instance.to_string(),
             build: crate::build_info::BUILD_VERSION.to_owned(),
-            executable_sha256: executable_sha256.into(),
-            machine,
+            executable_sha256: server.executable_sha256.clone(),
+            machine: server.identity.current(),
             limits: Limits {
                 max_message: MAX_MESSAGE,
                 max_connections: MAX_CONNECTIONS,
@@ -772,6 +777,9 @@ pub(super) async fn welcome<C: Carrier>(
         }),
     )
     .await?;
+    let (outbox, queue) = Outbox::new();
+    let listed = Listed::new(server, id, hello.client, permit, outbox);
+    tracing::debug!(instance = %server.instance, client = %listed.id, revision, "Server connection welcomed");
     Ok(Greeting::Session(listed, queue))
 }
 
@@ -843,39 +851,36 @@ enum Origin {
     Machine(Box<Sender>),
 }
 
-impl Origin {
-    /// `read` where it runs: in the sender's repository here.
-    fn place(&self, mut read: Read) -> Result<Read, Error> {
-        if let Self::Machine(sender) = self {
-            if let Some(issue) = read.workspace_task_mut() {
-                *issue = crate::lf::commands::work_route::peer_task_id(&sender.repository, issue)
-                    .map_err(unavailable)?;
-            }
-            if let Some(directory) = read.directory_mut() {
-                *directory =
-                    crate::lf::commands::work_route::repository_path(&sender.repository)
-                        .map_err(|error| Error::new(ErrorCode::NotFound, format!("{error:#}")))?;
-            }
-        }
-        Ok(read)
+/// Run a peer's read in this Machine's checkout of the sender's repository.
+pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Result<Read, Error> {
+    if let Some(issue) = read.workspace_task_mut() {
+        *issue = crate::lf::commands::work_route::peer_task_id(repository, issue)
+            .map_err(unavailable)?;
     }
+    if let Some(directory) = read.directory_mut() {
+        *directory = crate::lf::commands::work_route::repository_path(repository)
+            .map_err(|error| Error::new(ErrorCode::NotFound, format!("{error:#}")))?;
+    }
+    Ok(read)
 }
 
 /// Requests until the client closes. Terminal bytes and messages over the
 /// control limit never travel here: `session.attach` and `request.upload`
 /// answer with tickets for connections of their own.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn session<C: Carrier>(
     lines: &mut C,
-    instance: Arc<str>,
-    listed: &Listed,
+    listed: &Listed<'_>,
     local_authority: Option<LocalAuthority>,
     admission: Admission,
-    tickets: Arc<Tickets>,
-    terminals: Option<Arc<Registry>>,
-    subscriptions: &Arc<Subscriptions>,
     mut queue: mpsc::Receiver<super::outbox::Frame>,
 ) -> Result<()> {
+    let Server {
+        instance,
+        tickets,
+        terminals,
+        subscriptions,
+        ..
+    } = listed.server;
     let outgoing = listed.outbox.clone();
     let open = listed.open.clone();
     let writes = Arc::new(Semaphore::new(MAX_WRITES));
@@ -920,7 +925,7 @@ pub(super) async fn session<C: Carrier>(
                 let Some(entry) = inflight.get(&frame.id).filter(|entry| Some(entry.task.id()) == frame.task) else { continue; };
                 let complete = frame.complete || (frame.response && entry.checkpoints.is_none());
                 let line = frame.payload.into_line(&mut event_seq)?;
-                deliver_or_spill(lines, &frame.id, line, &admission, &tickets, frame.reservation).await?;
+                deliver_or_spill(lines, &frame.id, line, &admission, tickets, frame.reservation).await?;
                 let _ = frame.delivered.send(());
                 if complete { inflight.remove(&frame.id); }
                 continue;
@@ -1016,7 +1021,7 @@ pub(super) async fn session<C: Carrier>(
                 .await?;
                 continue;
             }
-            (false, _) => Some(Origin::Local(listed.clients.peers.clone())),
+            (false, _) => Some(Origin::Local(listed.server.peers.clone())),
         };
         // Where a local client's terminal request is sent on; never a peer's.
         let peers = match &origin {
@@ -1068,15 +1073,17 @@ pub(super) async fn session<C: Carrier>(
                 None,
                 _,
             ) => {
-                let start = loopflow_execution::transport::registry::Start {
+                let start = TerminalStart {
                     session,
                     request,
-                    argv,
-                    cwd,
-                    env,
+                    launch: Launch {
+                        argv,
+                        cwd,
+                        env,
+                        placement,
+                    },
                     rows,
                     cols,
-                    placement,
                 };
                 let (request_id, outgoing, terminals, uploaded_reservation) = (
                     id.clone(),
@@ -1333,32 +1340,18 @@ pub(super) async fn session<C: Carrier>(
                 continue;
             }
             Start::Subscribe(query, select, resume) => {
-                let origin = origin.expect("only terminal requests run without an origin");
-                let follow = matches!(origin, Origin::Local(_)) && query.follows_task();
-                let placed = match origin {
-                    Origin::Machine(_) => tokio::task::spawn_blocking(move || origin.place(query))
-                        .await
-                        .map_err(unavailable)
-                        .and_then(|placed| placed),
-                    Origin::Local(_) => Ok(query),
+                let peer = match origin.expect("only terminal requests run without an origin") {
+                    Origin::Machine(sender) => Some(sender.repository),
+                    Origin::Local(_) => None,
                 };
-                let query = match placed {
-                    Ok(query) => query,
-                    Err(refusal) => {
-                        send(lines, &ServerMessage::error(Some(id), refusal)).await?;
+                let scope = serde_json::to_vec(&(instance.as_ref(), &peer, &query, &select))?;
+                let (member, delivery) = match subscriptions.join(&id, query, select, peer) {
+                    Ok(joined) => joined,
+                    Err(failure) => {
+                        send(lines, &ServerMessage::error(Some(id), unavailable(failure))).await?;
                         continue;
                     }
                 };
-                let (member, delivery) =
-                    match subscriptions.join(&id, query.clone(), select.clone(), follow) {
-                        Ok(joined) => joined,
-                        Err(failure) => {
-                            send(lines, &ServerMessage::error(Some(id), unavailable(failure)))
-                                .await?;
-                            continue;
-                        }
-                    };
-                let scope = serde_json::to_vec(&(&*instance, &query, &select))?;
                 let (delivery_id, output) = (id.clone(), outgoing.clone());
                 let task = tasks.spawn(async move {
                     let _slot = slot;
@@ -1387,6 +1380,7 @@ pub(super) async fn session<C: Carrier>(
                     local_authority.clone(),
                 );
                 let uploaded_reservation = uploaded_reservation.take();
+                let terminals = terminals.clone();
                 let task = tasks.spawn(async move {
                     let Some(reservation) =
                         reserve_answer(&outgoing, uploaded_reservation, (slot, write)).await
@@ -1403,6 +1397,7 @@ pub(super) async fn session<C: Carrier>(
                         outgoing,
                         reservation,
                         local_authority,
+                        terminals,
                     )
                     .await;
                 });
@@ -1439,7 +1434,7 @@ async fn reserve_answer(
 async fn start_held(
     id: String,
     terminals: Option<Arc<Registry>>,
-    start: Result<loopflow_execution::transport::registry::Start, Error>,
+    start: Result<TerminalStart, Error>,
 ) -> ServerMessage {
     let Some(terminals) = terminals else {
         return ServerMessage::error(Some(id), no_held_terminals());
@@ -1478,7 +1473,32 @@ pub(super) fn continuing(
     rows: u16,
     cols: u16,
     agent: Option<String>,
-) -> Result<loopflow_execution::transport::registry::Start, Error> {
+) -> Result<TerminalStart, Error> {
+    let launch = resume_launch(&session, agent, None)?;
+    Ok(TerminalStart {
+        session: Some(session),
+        request,
+        launch,
+        rows,
+        cols,
+    })
+}
+
+/// Only server-initiated recovery forwards its request ID to the child.
+/// The resume uses it to count automatic starts separately from a person's.
+pub(super) fn recovery_launch(
+    session: &loopflow_model::id::LfSessionId,
+    request: &str,
+) -> anyhow::Result<Launch> {
+    resume_launch(session, None, Some(request))
+        .map_err(|error| anyhow::anyhow!("{}", error.message))
+}
+
+fn resume_launch(
+    session: &loopflow_model::id::LfSessionId,
+    agent: Option<String>,
+    recovery_request: Option<&str>,
+) -> Result<Launch, Error> {
     let registry = loopflow_execution::store::read_existing_registry()
         .map_err(unavailable)?
         .ok_or_else(|| {
@@ -1516,20 +1536,15 @@ pub(super) fn continuing(
     if let Some(agent) = agent {
         argv.extend(["--agent".into(), agent]);
     }
-    argv.extend([
-        "session".into(),
-        "resume".into(),
-        "--".into(),
-        session.to_string(),
-    ]);
-    Ok(loopflow_execution::transport::registry::Start {
+    argv.extend(["session".into(), "resume".into()]);
+    if let Some(request) = recovery_request {
+        argv.extend(["--request-id".into(), request.into()]);
+    }
+    argv.extend(["--".into(), session.to_string()]);
+    Ok(Launch {
         argv,
         cwd,
-        session: Some(session),
-        request,
         env,
-        rows,
-        cols,
         placement: None,
     })
 }
@@ -1710,7 +1725,7 @@ fn answered(id: String, answer: Result<serde_json::Value, Error>) -> ServerMessa
     }
 }
 
-/// `operation`'s answer from `machine`'s server.
+/// The remote terminal operation’s answer from `machine`.
 async fn ask_there(
     peers: Arc<PeerPool>,
     machine: loopflow_model::durable::Machine,
@@ -2098,10 +2113,12 @@ async fn request(
     outgoing: Outbox,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
+    terminals: Option<Arc<Registry>>,
 ) {
     #[cfg(test)]
     let completion = tests::take_request_completion(&id);
     let write = operation.is_write();
+    let send_memory = matches!(&operation, Operation::Write(change) if change.changes_memory());
     let mut operation = operation;
     // A command run here is followed by one exchange by each plan carrier.
     let planned = matches!(origin, Origin::Local(_))
@@ -2111,8 +2128,8 @@ async fn request(
     let trace_id = loopflow_model::id::TraceId::default();
     let answer = match operation {
         Operation::Server(ServerOperation::SessionBoundary(boundary)) => {
-            let waker = local_authority.map(|local| local.waker).unwrap_or_default();
-            Answer::read(session_boundary(boundary, reservation.clone(), waker).await)
+            let local_terminals = local_authority.and(terminals);
+            Answer::read(session_boundary(boundary, reservation.clone(), local_terminals).await)
         }
         operation => {
             operate(
@@ -2124,6 +2141,7 @@ async fn request(
                 &trace_id,
                 reservation.clone(),
                 local_authority,
+                terminals,
             )
             .await
         }
@@ -2145,7 +2163,10 @@ async fn request(
         }
     };
     if let Some(directory) = planned {
-        loopflow_execution::ops::plan_carriers::after_command(directory);
+        loopflow_execution::ops::plan_carriers::after_command(
+            directory,
+            send_memory && matches!(message, ServerMessage::Response { .. }),
+        );
     }
     // A closed connection drops the answer; the effect stands.
     if let Err(failure) = outgoing.deliver(message, reservation).await {
@@ -2193,6 +2214,7 @@ async fn operate(
     trace_id: &loopflow_model::id::TraceId,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
+    terminals: Option<Arc<Registry>>,
 ) -> Answer {
     let measured = matches!(&operation, Operation::Measured(_));
     let remembered = request_id
@@ -2215,11 +2237,14 @@ async fn operate(
                 measured,
                 move || {
                     let _held = reservation;
+                    use loopflow_execution::engine::steer::SteerDeliveryContext;
+                    let steering = SteerDeliveryContext::Server(terminals.as_deref());
                     Ok(serde_json::to_value(match origin {
-                        Origin::Local(peers) => change.run_with(|machine, sender, write| {
-                            peers.save(machine, sender, write, request_id)
-                        })?,
-                        Origin::Machine(sender) => change.run_here(&sender)?,
+                        Origin::Local(peers) => change
+                            .run_with(steering, |machine, sender, write| {
+                                peers.save(machine, sender, write, request_id)
+                            })?,
+                        Origin::Machine(sender) => change.run_here(&sender, steering)?,
                     })?)
                 },
             )
@@ -2227,7 +2252,17 @@ async fn operate(
         }
         operation => operation,
     };
-    Answer::read(served(operation, origin, measured, reservation, local_authority).await)
+    Answer::read(
+        served(
+            operation,
+            origin,
+            measured,
+            reservation,
+            local_authority,
+            terminals,
+        )
+        .await,
+    )
 }
 
 /// A read or a server operation; writes answer through `effect`.
@@ -2237,6 +2272,7 @@ async fn served(
     measured: bool,
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
+    terminals: Option<Arc<Registry>>,
 ) -> Result<serde_json::Value, Error> {
     match operation {
         Operation::Server(ServerOperation::MobileStatus) => {
@@ -2290,7 +2326,10 @@ async fn served(
             let requester = Arc::downgrade(&request);
             tokio::task::spawn_blocking(move || {
                 let _held = reservation;
-                let query = origin.place(query)?;
+                let query = match &origin {
+                    Origin::Local(_) => query,
+                    Origin::Machine(sender) => place_peer_read(query, &sender.repository)?,
+                };
                 measured_result(measured, || {
                     loopflow_execution::journal::request::isolate(|| {
                         loopflow_execution::observe::Cache::shared().read_once(|| match origin {
@@ -2323,11 +2362,33 @@ async fn served(
         Operation::Server(ServerOperation::SessionBoundary(_)) => {
             unreachable!("request dispatches boundaries")
         }
+        Operation::Server(ServerOperation::SteerDelivery { steer }) => {
+            with_machine_store(reservation, move |store| {
+                use loopflow_execution::engine::steer::SteerDeliveryContext;
+                let context = SteerDeliveryContext::Server(terminals.as_deref());
+                Ok(serde_json::to_value(context.read(store, &steer)?)?)
+            })
+            .await
+        }
+        Operation::Server(ServerOperation::SessionSteers {
+            session,
+            after,
+            limit,
+        }) => {
+            with_machine_store(reservation, move |store| {
+                use loopflow_execution::engine::steer::SteerDeliveryContext;
+                let context = SteerDeliveryContext::Server(terminals.as_deref());
+                Ok(serde_json::to_value(
+                    context.page(store, &session, after, limit)?,
+                )?)
+            })
+            .await
+        }
         Operation::Server(ServerOperation::PlanApply {
             repository,
             records,
         }) => {
-            plan_here(reservation, move |store| {
+            with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(
                     loopflow_execution::ops::plan_hub::apply_here(store, &repository, &records)?,
                 )?)
@@ -2335,7 +2396,7 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::PlanChanges { repository, since }) => {
-            plan_here(reservation, move |store| {
+            with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(
                     loopflow_execution::ops::plan_hub::changes_here(store, &repository, since)?,
                 )?)
@@ -2416,8 +2477,8 @@ async fn mobile_control(
     Ok(())
 }
 
-/// The hub's answer to another Machine's plan exchange, from this Machine's store.
-async fn plan_here(
+/// Read or write the Machine store without opening provider or planning clients.
+async fn with_machine_store(
     reservation: Arc<Reservation>,
     answer: impl FnOnce(&loopflow_execution::store::sqlite::SqliteStore) -> Result<serde_json::Value>
         + Send
@@ -2442,15 +2503,16 @@ async fn plan_here(
 async fn session_boundary(
     boundary: super::wire::SessionBoundary,
     reservation: Arc<Reservation>,
-    waker: super::wake::Waker,
+    terminals: Option<Arc<Registry>>,
 ) -> Result<serde_json::Value, Error> {
+    let at_boundary = terminals.clone();
     let (answer, after) = tokio::task::spawn_blocking(move || {
         let _held = reservation;
         loopflow_execution::journal::request::isolate(|| {
             let path = loopflow_execution::store::default_db_path();
             anyhow::ensure!(path.exists(), "Machine registry is absent");
             let store = loopflow_execution::store::open_sqlite(&path)?;
-            super::boundary::answer(&store, &boundary)
+            super::boundary::answer_with(&store, &boundary, at_boundary.as_deref())
         })
     })
     .await
@@ -2458,7 +2520,9 @@ async fn session_boundary(
     .map_err(unavailable)?;
     if let Some(after) = after {
         tokio::task::spawn_blocking(move || {
-            loopflow_execution::journal::request::isolate(|| super::boundary::after(after, waker))
+            loopflow_execution::journal::request::isolate(|| {
+                super::boundary::after(after, terminals)
+            })
         });
     }
     serde_json::to_value(answer).map_err(unavailable)
@@ -2573,10 +2637,9 @@ mod tests {
     use std::sync::{Arc, LazyLock, Mutex};
     use std::time::Duration;
 
-    use super::{connection, deliver_or_spill, local, Clients};
+    use super::{connection, deliver_or_spill, local, Server};
     use crate::lf::commands::read::Read;
-    use crate::server::subscriptions::Subscriptions;
-    use crate::server::ticket::{Admission, Purpose, Tickets};
+    use crate::server::ticket::{Admission, Purpose};
     use crate::server::wire::MAX_CONNECTIONS;
     use crate::server::wire::{
         ClientIdentity, ClientMessage, Hello, Operation, ServerMessage, ServerOperation, MAX_BULK,
@@ -2617,56 +2680,13 @@ mod tests {
     impl Client {
         /// A connection to a session with a private, uninitialized Machine.
         fn connect() -> Self {
-            Self::connect_with(&Clients::default(), Default::default())
+            Self::connect_to(&Server::fixture())
         }
 
-        /// A connection listed in `clients` whose tickets another connection can redeem.
-        fn connect_with(clients: &Clients, tickets: Arc<Tickets>) -> Self {
-            Self::connect_shared(clients, tickets, &Arc::new(Subscriptions::default()))
-        }
-
-        fn connect_to(clients: &Clients) -> Self {
-            Self::connect_with(clients, Default::default())
-        }
-
-        fn connect_shared(
-            clients: &Clients,
-            tickets: Arc<Tickets>,
-            subscriptions: &Arc<Subscriptions>,
-        ) -> Self {
-            Self::connect_counted(
-                clients,
-                tickets,
-                subscriptions,
-                &Arc::new(Semaphore::new(MAX_CONNECTIONS)),
-            )
-        }
-
-        /// A connection whose client slot comes from `slots`, which the
-        /// server's connections share.
-        fn connect_counted(
-            clients: &Clients,
-            tickets: Arc<Tickets>,
-            subscriptions: &Arc<Subscriptions>,
-            slots: &Arc<Semaphore>,
-        ) -> Self {
-            let (subscriptions, slots) = (subscriptions.clone(), slots.clone());
-            let (client, server) = UnixStream::pair().unwrap();
-            let clients = clients.clone();
-            let server = tokio::spawn(async move {
-                connection(
-                    server,
-                    "incarnation",
-                    "fixture",
-                    &clients,
-                    None,
-                    None,
-                    tickets,
-                    &slots,
-                    &subscriptions,
-                )
-                .await
-            });
+        fn connect_to(server: &Arc<Server>) -> Self {
+            let (client, socket) = UnixStream::pair().unwrap();
+            let server = server.clone();
+            let server = tokio::spawn(async move { connection(socket, &server, None).await });
             let (read, writer) = client.into_split();
             Self {
                 reader: BufReader::new(read),
@@ -2711,14 +2731,19 @@ mod tests {
             (n > 0).then(|| serde_json::from_str(&line).unwrap())
         }
 
+        async fn disconnect(self) {
+            drop((self.writer, self.reader));
+            self.server.await.unwrap().unwrap();
+        }
+
         async fn ended(mut self) {
             assert!(self.receive().await.is_none(), "connection stayed open");
             self.server.await.unwrap().unwrap();
         }
 
         /// Present a ticket on a fresh connection and read `admitted`.
-        async fn redeem(tickets: Arc<Tickets>, ticket: &str) -> Self {
-            let mut connection = Self::connect_with(&Clients::default(), tickets);
+        async fn redeem(server: &Arc<Server>, ticket: &str) -> Self {
+            let mut connection = Self::connect_to(server);
             connection
                 .send(&ClientMessage::Attach {
                     ticket: ticket.into(),
@@ -2864,22 +2889,13 @@ mod tests {
             super::super::loopback::Loopback::bind(&path).await.unwrap();
         let serving = local(
             listener,
-            "incarnation".into(),
-            Arc::new("fixture".into()),
-            Arc::new(Semaphore::new(MAX_CONNECTIONS)),
-            Clients::default(),
+            Server::fixture(),
             super::LocalAuthority {
                 remote: remote_control,
                 loopback: Ok(loopback_handle),
-                waker: crate::server::wake::Waker::default(),
             },
-            Arc::new(Tickets::default()),
-            Arc::new(Subscriptions::default()),
-            None,
             Arc::new(tokio::sync::Notify::new()),
         );
-        // A status probe checks that the listener answers without opening a
-        // Machine registry as a hello would.
         let status = async {
             probe.write_all(b"{\"type\":\"status\"}\n").await.unwrap();
             let mut line = String::new();
@@ -2976,9 +2992,9 @@ mod tests {
     #[test]
     fn tickets_carry_uploaded_requests_and_large_answers_off_the_control_connection() {
         with_empty_home(async {
-            let tickets = Arc::new(Tickets::default());
-            let clients = Clients::default();
-            let mut client = Client::connect_with(&clients, tickets.clone());
+            let shared = Server::fixture();
+            let tickets = &shared.tickets;
+            let mut client = Client::connect_to(&shared);
             client.hello(REVISION, REVISION).await;
             // A request over the control limit travels on its own connection and
             // is answered on the control connection under its own id.
@@ -2992,7 +3008,7 @@ mod tests {
                 })
                 .await;
             let ticket = ticket_reply(&mut client, "u").await;
-            let mut upload = Client::redeem(tickets.clone(), &ticket).await;
+            let mut upload = Client::redeem(&shared, &ticket).await;
             upload
                 .send(&ClientMessage::Request {
                     select: None,
@@ -3009,7 +3025,7 @@ mod tests {
             assert!(result.is_array(), "the catalog is its value");
             upload.ended().await;
             // A ticket is single use.
-            let mut again = Client::connect_with(&clients, tickets.clone());
+            let mut again = Client::connect_to(&shared);
             again.send(&ClientMessage::Attach { ticket }).await;
             assert!(matches!(
                 again.receive().await.unwrap(),
@@ -3035,7 +3051,7 @@ mod tests {
                 })
                 .unwrap(),
                 &Admission::Local,
-                &tickets,
+                tickets,
                 super::Outbox::new().0.reserve().unwrap(),
             )
             .await
@@ -3049,7 +3065,7 @@ mod tests {
             };
             assert_eq!(id, "big");
             assert!(bytes > MAX_MESSAGE);
-            let mut fetch = Client::redeem(tickets.clone(), &ticket).await;
+            let mut fetch = Client::redeem(&shared, &ticket).await;
             let ServerMessage::Response {
                 id,
                 result: fetched,
@@ -3101,8 +3117,8 @@ mod tests {
     #[test]
     fn attach_ticket_bridges_a_second_connection_to_the_held_terminal() {
         with_empty_home(async {
-            let tickets = Arc::new(Tickets::default());
-            let clients = Clients::default();
+            let shared = Server::fixture();
+            let tickets = &shared.tickets;
             let terminal = loopflow_model::id::TerminalId::new();
             let listener = Arc::new(
                 tokio::net::UnixListener::bind(
@@ -3110,14 +3126,14 @@ mod tests {
                 )
                 .unwrap(),
             );
-            let mut client = Client::connect_with(&clients, tickets.clone());
+            let mut client = Client::connect_to(&shared);
             client.hello(REVISION, REVISION).await;
             let ticket = tickets.issue(Admission::Local, Purpose::Terminal(terminal.clone()));
             let entrance = tokio::spawn({
                 let listener = listener.clone();
                 async move { entrance_answers(&listener, "hosted").await }
             });
-            let held_terminal = Client::redeem(tickets.clone(), &ticket).await;
+            let held_terminal = Client::redeem(&shared, &ticket).await;
             let mut held = entrance.await.unwrap();
             // Replaying the ticket, or presenting a phone's here, opens nothing
             // and spends it.
@@ -3127,7 +3143,7 @@ mod tests {
             };
             let remote = tickets.issue(phone.clone(), Purpose::Terminal(terminal.clone()));
             for presented in [ticket, remote.clone()] {
-                let mut refused = Client::connect_with(&clients, tickets.clone());
+                let mut refused = Client::connect_to(&shared);
                 refused
                     .send(&ClientMessage::Attach { ticket: presented })
                     .await;
@@ -3177,13 +3193,10 @@ mod tests {
             ));
             // A bridge takes no client slot: more bridges than the server
             // admits clients, and a client still gets in.
-            let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
-            let subscriptions = Arc::new(Subscriptions::default());
             let mut bridges = Vec::new();
             for _ in 0..MAX_CONNECTIONS + 8 {
                 let ticket = tickets.issue(Admission::Local, Purpose::Terminal(terminal.clone()));
-                let mut bridge =
-                    Client::connect_counted(&clients, tickets.clone(), &subscriptions, &slots);
+                let mut bridge = Client::connect_to(&shared);
                 let entrance = tokio::spawn({
                     let listener = listener.clone();
                     async move { entrance_answers(&listener, "hosted").await }
@@ -3195,15 +3208,14 @@ mod tests {
                 ));
                 bridges.push((bridge, entrance.await.unwrap()));
             }
-            let mut desktop =
-                Client::connect_counted(&clients, tickets.clone(), &subscriptions, &slots);
+            let mut desktop = Client::connect_to(&shared);
             assert!(matches!(
                 desktop.hello(REVISION, REVISION).await,
                 ServerMessage::Welcome(_)
             ));
             drop(bridges);
             // An attach without a ticket is refused before any bridge.
-            let mut malformed = Client::connect_with(&clients, tickets.clone());
+            let mut malformed = Client::connect_to(&shared);
             malformed
                 .writer
                 .write_all(b"{\"type\":\"attach\"}\n")
@@ -3220,7 +3232,7 @@ mod tests {
             malformed.ended().await;
             // A terminal that ended between ticket and redemption fails by name.
             let ticket = tickets.issue(Admission::Local, Purpose::Terminal(terminal));
-            let mut late = Client::connect_with(&clients, tickets.clone());
+            let mut late = Client::connect_to(&shared);
             let entrance = tokio::spawn({
                 let listener = listener.clone();
                 async move { entrance_answers(&listener, "ended").await }
@@ -3295,6 +3307,142 @@ mod tests {
             drop(client.writer);
             client.server.await.unwrap().unwrap();
         });
+    }
+
+    #[tokio::test]
+    async fn greetings_and_disconnects_continue_while_identity_is_blocked() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::sync::oneshot;
+
+        let machine = serde_json::json!({"id": "home_fixture"});
+        let (started, reading) = oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let pause = Mutex::new(Some((started, blocked)));
+        let reads = Arc::new(AtomicUsize::new(0));
+        let shared = Server::fixture();
+        let identity = &shared.identity;
+        let keeper = tokio::spawn(identity.clone().read_until_known({
+            let reads = reads.clone();
+            let machine = machine.clone();
+            move || {
+                reads.fetch_add(1, Ordering::Relaxed);
+                if let Some((started, blocked)) = pause.lock().unwrap().take() {
+                    started.send(()).unwrap();
+                    blocked.recv()?;
+                }
+                Ok(machine.clone())
+            }
+        }));
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            reading.await.unwrap();
+            for _ in 0..MAX_CONNECTIONS + 8 {
+                let mut client = Client::connect_to(&shared);
+                let ServerMessage::Welcome(welcome) = client.hello(REVISION, REVISION).await else {
+                    panic!("expected welcome while identity was blocked");
+                };
+                assert!(welcome.machine.is_none());
+                client.disconnect().await;
+            }
+            assert!(status(&shared).await.is_empty());
+            assert_eq!(shared.slots.available_permits(), MAX_CONNECTIONS);
+            assert_eq!(reads.load(Ordering::Relaxed), 1);
+
+            release.send(()).unwrap();
+            identity.wait_until_known().await;
+            let mut client = Client::connect_to(&shared);
+            let ServerMessage::Welcome(welcome) = client.hello(REVISION, REVISION).await else {
+                panic!("expected welcome after identity recovered");
+            };
+            assert_eq!(welcome.machine, Some(machine));
+            keeper.await.unwrap();
+            assert_eq!(reads.load(Ordering::Relaxed), 1);
+        })
+        .await
+        .expect("greetings must keep working and the identity reader must finish on success");
+    }
+
+    #[tokio::test]
+    async fn a_hello_retries_a_failed_machine_identity_read() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let shared = Server::fixture();
+        let identity = &shared.identity;
+        let mut reading = identity.held.subscribe();
+        let first = AtomicBool::new(true);
+        let machine = serde_json::json!({"id": "home_fixture"});
+        let keeper = tokio::spawn(identity.clone().read_until_known({
+            let machine = machine.clone();
+            move || {
+                if first.swap(false, Ordering::Relaxed) {
+                    anyhow::bail!("Machine registry unavailable");
+                }
+                Ok(machine.clone())
+            }
+        }));
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            reading.changed().await.unwrap();
+            assert_eq!(
+                identity.read_error().as_deref(),
+                Some("Machine registry unavailable")
+            );
+            let ServerMessage::Welcome(welcome) =
+                Client::connect_to(&shared).hello(REVISION, REVISION).await
+            else {
+                panic!("expected welcome after the failed read");
+            };
+            assert!(welcome.machine.is_none());
+            keeper.await.unwrap();
+            let ServerMessage::Welcome(welcome) =
+                Client::connect_to(&shared).hello(REVISION, REVISION).await
+            else {
+                panic!("expected welcome after the retry");
+            };
+            assert_eq!(welcome.machine, Some(machine));
+        })
+        .await
+        .expect("a hello should retry the failed Machine identity read");
+    }
+
+    #[tokio::test]
+    async fn a_failed_welcome_returns_its_slot_without_listing_a_client() {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        // Fill the outgoing buffer so the welcome cannot reach the client.
+        server.writable().await.unwrap();
+        let junk = [0; 4096];
+        loop {
+            match server.try_write(&junk) {
+                Ok(n) => assert!(n > 0),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(error) => panic!("could not fill the socket buffer: {error}"),
+            }
+        }
+        let hello = serde_json::json!({
+            "type": "hello", "revision": REVISION, "min_revision": MIN_REVISION,
+            "client": {"kind": "test", "name": "test", "platform": "test", "version": "0"}
+        });
+        client
+            .write_all(format!("{hello}\n").as_bytes())
+            .await
+            .unwrap();
+        let shared = Server::fixture();
+        let greeting = tokio::spawn({
+            let shared = shared.clone();
+            async move { connection(server, &shared, None).await }
+        });
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while shared.slots.available_permits() == MAX_CONNECTIONS {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the greeting should reserve a slot before sending");
+        assert!(status(&shared).await.is_empty());
+        drop(client);
+        assert!(greeting.await.unwrap().is_err());
+        assert!(status(&shared).await.is_empty());
+        assert_eq!(shared.slots.available_permits(), MAX_CONNECTIONS);
     }
 
     #[test]
@@ -3377,20 +3525,8 @@ mod tests {
     #[tokio::test]
     async fn revision_one_frame_gets_a_revision_one_refusal() {
         let (mut client, server) = UnixStream::pair().unwrap();
-        let server = tokio::spawn(async move {
-            connection(
-                server,
-                "incarnation",
-                "fixture",
-                &Clients::default(),
-                None,
-                None,
-                Default::default(),
-                &Arc::new(Semaphore::new(MAX_CONNECTIONS)),
-                &Arc::new(Subscriptions::default()),
-            )
-            .await
-        });
+        let server =
+            tokio::spawn(async move { connection(server, &Server::fixture(), None).await });
         let request = br#"{"version":1,"id":"old","operation":{"kind":"status"}}"#;
         client.write_u32(request.len() as u32).await.unwrap();
         client.write_all(request).await.unwrap();
@@ -3418,8 +3554,8 @@ mod tests {
         client.ended().await;
     }
 
-    async fn status(clients: &Clients) -> Vec<crate::server::wire::ConnectedClient> {
-        let mut probe = Client::connect_with(clients, Default::default());
+    async fn status(server: &Arc<Server>) -> Vec<crate::server::wire::ConnectedClient> {
+        let mut probe = Client::connect_to(server);
         probe.send(&ClientMessage::Status).await;
         let Some(ServerMessage::Status(status)) = probe.receive().await else {
             panic!("expected status")
@@ -3431,8 +3567,8 @@ mod tests {
     #[test]
     fn status_lists_welcomed_clients_until_they_close() {
         with_empty_home(async {
-            let clients = Clients::default();
-            let mut desktop = Client::connect_with(&clients, Default::default());
+            let shared = Server::fixture();
+            let mut desktop = Client::connect_to(&shared);
             let ServerMessage::Welcome(welcome) = desktop.hello(REVISION, REVISION).await else {
                 panic!("expected welcome");
             };
@@ -3446,14 +3582,14 @@ mod tests {
                 })
                 .await;
             desktop.receive().await.unwrap();
-            let listed = status(&clients).await;
+            let listed = status(&shared).await;
             assert_eq!(listed.len(), 1, "{listed:?}");
             assert_eq!(listed[0].id, welcome.client_id);
             assert_eq!(listed[0].client.name, "fixture");
             assert_eq!(listed[0].requests, 1);
             drop(desktop.writer);
             desktop.server.await.unwrap().unwrap();
-            assert!(status(&clients).await.is_empty());
+            assert!(status(&shared).await.is_empty());
         });
     }
 
@@ -3483,9 +3619,7 @@ mod tests {
             };
             assert!(frame["unavailable"].is_null());
             // Lose the actual socket while its watch is live.
-            drop(first.writer);
-            drop(first.reader);
-            first.server.await.unwrap().unwrap();
+            first.disconnect().await;
 
             let mut next = Client::connect();
             next.hello(REVISION, REVISION).await;
@@ -4033,8 +4167,8 @@ mod tests {
     #[test]
     fn flooded_requests_and_subscriptions_refuse_by_id_and_recover_checkpoints() {
         with_empty_home(async {
-            let clients = Clients::default();
-            let mut client = Client::connect_to(&clients);
+            let shared = Server::fixture();
+            let mut client = Client::connect_to(&shared);
             assert!(matches!(
                 client.hello(REVISION, REVISION).await,
                 ServerMessage::Welcome(_)
@@ -4068,7 +4202,7 @@ mod tests {
             let mut subscription = None;
             let mut refused = 0;
             while answered.len() < 1300 {
-                for reading in super::connected(&clients) {
+                for reading in super::connected(&shared) {
                     assert!(reading.open <= super::MAX_OPEN);
                     assert!(reading.retained_bytes <= super::MAX_RETAINED);
                 }
@@ -4251,9 +4385,104 @@ mod tests {
             assert!(
                 matches!(client.receive().await.unwrap(), ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, .. } if id == "terminal")
             );
-            drop(client.writer);
-            drop(client.reader);
-            client.server.await.unwrap().unwrap();
+            client.disconnect().await;
+        });
+    }
+
+    #[test]
+    fn a_stalled_peer_subscription_releases_its_id_and_connection() {
+        use loopflow_execution::config::remote::Profile;
+        use loopflow_execution::machine::wire::{Selection, Sender, MACHINE_CLIENT};
+        use loopflow_model::durable::RepositoryId;
+
+        with_empty_home(async {
+            let lifecycle = async {
+                let shared = Server::fixture();
+                let sender = Sender {
+                    repository: RepositoryId::new(),
+                    selection: Selection {
+                        profile: Profile {
+                            origin: "fixture".into(),
+                            revision: 0,
+                            repository: None,
+                            global_path: "/sender/.lf/config.yaml".into(),
+                            global: Default::default(),
+                            repository_path: None,
+                            repository_values: Default::default(),
+                            definitions: Vec::new(),
+                        },
+                        participant: None,
+                        agent: None,
+                        settings: None,
+                        source: None,
+                    },
+                    secrets: Default::default(),
+                };
+                let subscribe = ClientMessage::Subscribe {
+                    id: "placing".into(),
+                    operation: Read::RepoTracker {
+                        directory: "/sender".into(),
+                    },
+                    select: None,
+                    resume: None,
+                    sender: Some(sender.clone()),
+                };
+                let mut client = Client::connect_to(&shared);
+                client.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
+                let cancelled = super::subscription_measurement::pause("placing", "placement");
+                client.send(&subscribe).await;
+                cancelled.entered.await.unwrap();
+
+                client
+                    .send(&ClientMessage::Request {
+                        id: "catalog".into(),
+                        operation: catalog(),
+                        select: None,
+                        sender: Some(sender.clone()),
+                        request_id: None,
+                    })
+                    .await;
+                assert!(matches!(
+                    client.receive().await.unwrap(),
+                    ServerMessage::Response { id, .. } if id == "catalog"
+                ));
+
+                client
+                    .send(&ClientMessage::Cancel {
+                        id: "placing".into(),
+                    })
+                    .await;
+                client.send(&subscribe).await;
+                assert!(matches!(
+                    client.receive().await.unwrap(),
+                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, message, .. }
+                        if id == "placing" && message.contains(sender.repository.as_str())
+                ));
+                cancelled.release.send(()).unwrap();
+                cancelled.finished.await.unwrap();
+
+                let disconnected = super::subscription_measurement::pause("placing", "placement");
+                client.send(&subscribe).await;
+                disconnected.entered.await.unwrap();
+                client.disconnect().await;
+                assert_eq!(shared.slots.available_permits(), MAX_CONNECTIONS);
+
+                let mut retry = Client::connect_to(&shared);
+                retry.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
+                retry.send(&subscribe).await;
+                assert!(matches!(
+                    retry.receive().await.unwrap(),
+                    ServerMessage::Error { id: Some(id), code: ErrorCode::NotFound, message, .. }
+                        if id == "placing" && message.contains(sender.repository.as_str())
+                ));
+                disconnected.release.send(()).unwrap();
+                disconnected.finished.await.unwrap();
+                drop(retry.writer);
+                retry.server.await.unwrap().unwrap();
+            };
+            tokio::time::timeout(Duration::from_secs(10), lifecycle)
+                .await
+                .expect("requests, cancellation and EOF proceed before placement resumes");
         });
     }
 
@@ -4336,9 +4565,7 @@ mod tests {
                 };
                 assert_eq!(id, "peer");
                 assert_eq!(frame["answers"], 8);
-                drop(client.writer);
-                drop(client.reader);
-                client.server.await.unwrap().unwrap();
+                client.disconnect().await;
             });
         }
     }
@@ -4347,10 +4574,9 @@ mod tests {
     fn identical_subscriptions_share_one_reader_across_connections() {
         use loopflow_execution::performance::subscription_measurement as meter;
         with_empty_home(async {
-            let registry = Arc::new(Subscriptions::default());
-            let clients = Clients::default();
-            let mut first = Client::connect_shared(&clients, Default::default(), &registry);
-            let mut second = Client::connect_shared(&clients, Default::default(), &registry);
+            let shared = Server::fixture();
+            let mut first = Client::connect_to(&shared);
+            let mut second = Client::connect_to(&shared);
             first.hello(REVISION, REVISION).await;
             second.hello(REVISION, REVISION).await;
             meter::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -4505,9 +4731,7 @@ mod tests {
             }
             let _entered = pause.entered.await;
             pause.finished.await.unwrap();
-            drop(client.writer);
-            drop(client.reader);
-            client.server.await.unwrap().unwrap();
+            client.disconnect().await;
         });
         drop(runtime);
         let work = meter::snapshot().since(before);
@@ -4690,20 +4914,21 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-            assert_eq!(std::path::Path::new(&start.argv[0]), binary);
+            let launch = start.launch;
+            assert_eq!(std::path::Path::new(&launch.argv[0]), binary);
             assert_eq!(
-                start.argv[1..],
+                launch.argv[1..],
                 ["session", "resume", "--", session.id.as_str()]
             );
-            assert_eq!(start.cwd, session.cwd);
+            assert_eq!(launch.cwd, session.cwd);
             assert_eq!(start.session.as_ref(), Some(&session.id));
             assert_eq!(
                 (start.request.as_str(), start.rows, start.cols),
                 ("phone-continue", 40, 60)
             );
-            assert!(start.env.iter().any(|(name, value)| name == "LF_HOME"
+            assert!(launch.env.iter().any(|(name, value)| name == "LF_HOME"
                 && std::path::Path::new(value) == loopflow_execution::store::lf_home_dir()));
-            assert!(start
+            assert!(launch
                 .env
                 .iter()
                 .any(|(name, value)| name == "LF_BIN" && std::path::Path::new(value) == binary));
@@ -4797,6 +5022,142 @@ mod tests {
                 "{changed}"
             );
         });
+    }
+
+    #[test]
+    fn a_memory_watch_follows_served_edits_promotions_and_retirement() {
+        with_empty_home(async {
+            use crate::lf::commands::memory::{ListArgs, Target};
+            use crate::lf::commands::write::Write;
+
+            let store = home_store();
+            let repo = loopflow_test_support::TestRepo::new();
+            let directory = repo.path().canonicalize().unwrap();
+            let task = create_task(&store, &repo, "Has memory");
+            let query = Read::MemoryList {
+                directory: directory.clone(),
+                args: ListArgs {
+                    target: Target::Task(task.id.to_string()),
+                    local: false,
+                    retired: false,
+                },
+            };
+            let mut watch = Client::connect();
+            watch.hello(REVISION, REVISION).await;
+            let initial = subscribe(&mut watch, "notes", query.clone()).await;
+            assert_eq!(
+                initial["body"]["entries"],
+                serde_json::json!([]),
+                "{initial}"
+            );
+            let mut writes = Client::connect();
+            writes.hello(REVISION, REVISION).await;
+            let id = write_memory(
+                &mut writes,
+                "add",
+                Write::MemoryAdd {
+                    directory: directory.clone(),
+                    target: Target::Task(task.id.to_string()),
+                    body: "Keep the receipt.".into(),
+                },
+            )
+            .await;
+            let added = reading(&mut watch, "notes").await;
+            let entry = &added["body"]["entries"][0];
+            assert_eq!(entry["id"], id);
+            assert_eq!(entry["owner"], added["body"]["selected"]);
+            assert_eq!(entry["body"], "Keep the receipt.");
+            assert!(task
+                .identifier
+                .contains(entry["owner_name"].as_str().unwrap()));
+            assert_eq!(request(&mut writes, "list", query).await, added["body"]);
+
+            assert_eq!(
+                write_memory(
+                    &mut writes,
+                    "edit",
+                    Write::MemoryEdit {
+                        directory: directory.clone(),
+                        id: id.clone(),
+                        body: "Receipt\n\nKeep the immutable receipt.".into(),
+                    },
+                )
+                .await,
+                id
+            );
+            let edited = reading(&mut watch, "notes").await;
+            assert_eq!(
+                edited["body"]["entries"][0]["body"],
+                "Receipt\n\nKeep the immutable receipt."
+            );
+
+            assert_eq!(
+                write_memory(
+                    &mut writes,
+                    "promote",
+                    Write::MemoryPromote {
+                        directory: directory.clone(),
+                        id: id.clone(),
+                        target: Target::Ambient,
+                    },
+                )
+                .await,
+                id
+            );
+            let promoted = reading(&mut watch, "notes").await;
+            assert_eq!(promoted["body"]["entries"][0]["id"], id);
+            assert_ne!(
+                promoted["body"]["entries"][0]["owner"],
+                promoted["body"]["selected"]
+            );
+            assert_eq!(
+                promoted["body"]["entries"][0]["owner"]["owner_kind"],
+                "repository"
+            );
+
+            assert_eq!(
+                write_memory(
+                    &mut writes,
+                    "retire",
+                    Write::MemoryRetire {
+                        directory,
+                        id: id.clone()
+                    }
+                )
+                .await,
+                id
+            );
+            let retired = reading(&mut watch, "notes").await;
+            assert_eq!(retired["body"]["entries"], serde_json::json!([]));
+        });
+    }
+
+    async fn write_memory(
+        client: &mut Client,
+        id: &str,
+        change: crate::lf::commands::write::Write,
+    ) -> String {
+        client
+            .send(&ClientMessage::Request {
+                id: id.into(),
+                operation: Operation::Write(change),
+                select: None,
+                sender: None,
+                request_id: Some(format!("memory-test-{id}")),
+            })
+            .await;
+        match client.receive().await.unwrap() {
+            ServerMessage::Response {
+                id: of,
+                result,
+                revisions,
+                ..
+            } if of == id => {
+                assert!(revisions.unwrap().0.contains_key("planning"));
+                result["id"].as_str().unwrap().to_owned()
+            }
+            other => panic!("expected a saved note: {other:?}"),
+        }
     }
 
     #[test]

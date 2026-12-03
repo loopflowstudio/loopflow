@@ -27,6 +27,22 @@ struct DTOFixtureTests {
         }
     }
 
+    @Test func sessionSteersExplainWhatIsWaiting() throws {
+        let data = try loadFixtureData("session_steers.json")
+        let page = try JSONDecoder().decode(SessionSteerPage.self, from: data)
+        #expect(page.pending == 1)
+        #expect(page.items[0].deliveredAt == 1794000000)
+        #expect(page.items[1].deliveredAt == nil)
+        #expect(page.waiting == "will read it when you submit your draft")
+        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        wire["waiting"] = NSNull()
+        #expect(try JSONDecoder().decode(SessionSteerPage.self, from: JSONSerialization.data(withJSONObject: wire)).waiting == nil)
+        wire.removeValue(forKey: "waiting")
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(SessionSteerPage.self, from: JSONSerialization.data(withJSONObject: wire))
+        }
+    }
+
     @Test func screenReadsDecodeTheirCompletePayloads() throws {
         let board = try JSONDecoder().decode(PlanBoard.self, from: loadFixtureData("plan_board.json"))
         #expect(!board.tasks.items.isEmpty)

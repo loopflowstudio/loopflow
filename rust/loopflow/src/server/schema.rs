@@ -76,6 +76,11 @@ fn add_examples(schema: &mut Value) {
 /// Recorded requests, embedded so `describe` needs no source tree. Each
 /// names its operation; a test fails when a request fixture is missing here.
 pub(super) const REQUESTS: &[&str] = &[
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_list.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_add.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_edit.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_promote.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_retire.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_write.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_read.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/attach.json"),
@@ -99,6 +104,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_release.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_boundary.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steers.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_status.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_list.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_run.json"),
@@ -131,6 +137,16 @@ pub(super) const REQUESTS: &[&str] = &[
 /// Recorded answers and the operation each answers. A new `response`
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
+    (
+        "memory_reading",
+        "memory.list",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_reading.json"),
+    ),
+    (
+        "memory_saved",
+        "memory.add",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_saved.json"),
+    ),
     (
         "checkout_committed",
         "checkout.commit",
@@ -455,6 +471,23 @@ mod tests {
             }
         }
         assert!(failed.is_empty(), "{failed:#?}");
+    }
+
+    #[test]
+    fn a_memory_entry_requires_its_nullable_fields_and_names_its_owner() {
+        use loopflow_model::durable::MemoryOwner;
+        use loopflow_storage::sqlite::work_memories::MemoryEntry;
+
+        let fixtures = fixtures();
+        let entries = &fixtures["memory_reading"]["result"]["entries"];
+        let read: Vec<MemoryEntry> = serde_json::from_value(entries.clone()).unwrap();
+        assert!(matches!(&read[0].owner, MemoryOwner::Task(_)));
+        assert_eq!(read[0].owner_name, "LOO-1");
+        assert_eq!(read[1].owner, MemoryOwner::Repository);
+        assert_eq!(&serde_json::to_value(&read).unwrap(), entries);
+        let mut incomplete = entries[0].clone();
+        incomplete.as_object_mut().unwrap().remove("retired_at");
+        assert!(serde_json::from_value::<MemoryEntry>(incomplete).is_err());
     }
 
     #[test]

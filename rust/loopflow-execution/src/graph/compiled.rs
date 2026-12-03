@@ -611,11 +611,7 @@ mod tests {
         let cases: &[Case<'_>] = &[
             ("refresh", &["sync", "realign"], &[]),
             ("task-design", &["kickoff"], &[]),
-            (
-                "incident",
-                &["unbreak", "debug", "5whys", "launch-plan"],
-                &[],
-            ),
+            ("incident", &["unbreak", "5whys", "launch-plan"], &[]),
             (
                 "pursue",
                 &[

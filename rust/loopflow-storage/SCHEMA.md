@@ -69,7 +69,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Shared plan
 
-- `plan_carriers`: repo, carrier, peer, sent_seq, seen_seq, error, failing_since, not_taken, not_taken_reason
+- `plan_carriers`: repo, carrier, peer, sent_seq, seen_seq, error, failing_since, not_taken, not_taken_reason, scope
 - `plan_changes`: seq, repo, owner_table, owner_id
 - `plan_refs`: repo, machine_id, tip
 - `plan_stamps`: owner_id, field, at, machine_id
@@ -186,3 +186,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 ## Desktop shell
 
 - `desktop_shells`: id, task_id, checkout, owner, created_at, jobs_settled, ~~close_requested~~ (leaving → LOO-954, unused_store_members), terminal_id, launcher_lf_process_id
+
+## Work memory
+
+- `work_memories`: id, repo, owner_kind, owner_id, body, source, created_at, updated_at, retired_at

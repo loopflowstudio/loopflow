@@ -90,13 +90,7 @@ fn context_targets_measure_checkout_wave_and_refresh_local_edits() {
         "---\ncontext_budgets:\n  memory_tokens: 400\n---\nLocal objective.\n",
     )
     .unwrap();
-    let memory = repo.path().join(".lf/wave/local/MEMORY.md");
     let scratch = repo.path().join("scratch/plan.md");
-    fs::write(
-        &memory,
-        "Live decision and unresolved evidence. ".repeat(500),
-    )
-    .unwrap();
     fs::write(&scratch, "Pending work. ".repeat(500)).unwrap();
     loopflow_execution::work::wave::bootstrap::ensure_wave(
         &loopflow_execution::store::open_sqlite(&home.path().join(".lf/loopflow.db")).unwrap(),
@@ -104,6 +98,18 @@ fn context_targets_measure_checkout_wave_and_refresh_local_edits() {
         "local",
     )
     .unwrap();
+    let save = |body: &str| {
+        success(
+            command(
+                home.path(),
+                repo.path(),
+                &["memory", "add", "--wave", "local", body],
+            )
+            .output()
+            .unwrap(),
+        )
+    };
+    save(&"Live decision and unresolved evidence. ".repeat(500));
     let query = || -> serde_json::Value {
         serde_json::from_str(&success(
             command(
@@ -134,12 +140,14 @@ fn context_targets_measure_checkout_wave_and_refresh_local_edits() {
     let usage = report["context"]["usage"].as_array().unwrap();
     assert_eq!(usage.len(), 1, "{usage:?}");
     assert!(usage[0]["tokens"].as_u64().unwrap() > usage[0]["token_limit"].as_u64().unwrap());
-    fs::write(memory, "Live decision retained.").unwrap();
+    let added = save("Live decision retained.");
     fs::write(scratch, "Pending work retained.").unwrap();
     let refreshed = query();
-    for source in refreshed["context"]["usage"].as_array().unwrap() {
-        assert!(source["tokens"].as_u64().unwrap() < 100);
-    }
+    assert!(refreshed["memory"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|note| note["id"] == added.trim()));
 }
 
 #[test]

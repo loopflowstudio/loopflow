@@ -23,7 +23,7 @@ minutes after install say the same thing in words they would use.
 
 ## Process
 
-Read MEMORY.md before changing public copy; it holds Jack's accepted
-decisions and the rules for writing. Judge a page by reading it aloud to
+Read the decisions and writing rules in `lf memory list --wave growth --local`
+before changing public copy. Judge a page by reading it aloud to
 someone who does not code. Walk the install and first run on a machine that
 has never had Loopflow, and turn the first wall into a Task.

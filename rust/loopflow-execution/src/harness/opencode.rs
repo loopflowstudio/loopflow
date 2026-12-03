@@ -20,7 +20,7 @@ use crate::agent::AgentConfig;
 use crate::harness::fact_writer::FactWriter;
 use crate::harness::Recording;
 use crate::harness::{Driver as StreamDriver, HarnessError};
-use crate::steer::{IdleEndpoints, IdleReach, Inbox};
+use crate::steer::{Endpoints, Inbox, Reach};
 use loopflow_harness::fact::{ProviderFact, ProviderTurn};
 use loopflow_harness::opencode_decode::Turn;
 use loopflow_harness::Harness;
@@ -367,11 +367,16 @@ impl super::Launcher for loopflow_harness::OpenCode {
             crate::agent::routing_failure(code, message)
         }
     }
-    fn idle_reach(&self, endpoints: &IdleEndpoints) -> Option<IdleReach> {
+    fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {
         endpoints
             .socket
             .clone()
-            .map(|path| IdleReach::Inbox(Inbox::Socket(path)))
+            .map(|path| Reach::Inbox(Inbox::Socket(path)))
+    }
+
+    fn step_display(&self, _endpoints: &Endpoints) -> super::StepDisplay {
+        // Its TUI draws only described synthetic messages, and each reaches the model.
+        super::StepDisplay::None
     }
 
     fn capabilities(&self) -> super::Capabilities {
@@ -381,7 +386,6 @@ impl super::Launcher for loopflow_harness::OpenCode {
                 managed: super::ThreadName::Assigned,
             },
             initial_prompt_on_resume: false,
-            reopen_steers: super::ReopenSteers::ServerBoundary,
             native_skills: None,
             installed_skills: super::InstalledSkills {
                 global: ".agents/skills",

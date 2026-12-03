@@ -813,8 +813,19 @@ impl SqliteStore {
         steps: &[(&str, Option<&str>)],
         graph_outcome: Option<&str>,
     ) -> LfProcessId {
+        self.test_graph_started(name, cwd, steps, graph_outcome, crate::rows::now_unix())
+    }
+
+    /// [`Self::test_graph`], with the run and each step started and ended at `now`.
+    pub fn test_graph_started(
+        &self,
+        name: &str,
+        cwd: &str,
+        steps: &[(&str, Option<&str>)],
+        graph_outcome: Option<&str>,
+        now: i64,
+    ) -> LfProcessId {
         let graph_process = LfProcessId::new();
-        let now = crate::rows::now_unix();
         let start = ExecutionStart::reserved(now);
         // The journal still records each run as a Process beside its Graph record.
         let process = |id: &LfProcessId, parent: Option<&LfProcessId>, outcome: Option<&str>| {

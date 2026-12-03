@@ -58,9 +58,10 @@ findings go into one Task, not one each.
 PR; then it is this work. File Tasks once they have said which. Don't change
 the code or the plan until they say what they want.
 
-**Keep their words.** Write what they said, word for word, in a note under
-`scratch/`, apart from your reading of it. "Looks fine" stays "looks fine".
-Going quiet or closing the window is never approval.
+**Record real direction.** When they give substantive direction or change what
+ships, record it in a note under `scratch/` apart from your reading of it.
+Don't log casual nods ("lgtm", "looks fine") as design notes, and never treat
+going quiet or closing the window as approval.
 
 Finish with one outcome: build more, with their words written into the plan
 for the next pass; or go on to delivery.

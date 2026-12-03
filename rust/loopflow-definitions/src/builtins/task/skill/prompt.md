@@ -28,7 +28,7 @@ Put each instruction in the narrowest place that uses it:
 | Skill | One repeatable job and how to do it | Repo conventions, Wave policy |
 | Graph | The order of Skills and where a person takes part | How to do a step |
 | Wave `GOAL.md` | What the Wave owns and refuses, how it picks work | Task lists, implementation steps |
-| Wave `MEMORY.md` | Decisions and lessons that change future work | A second plan, a transcript |
+| Wave memory (`lf memory list`) | Decisions and lessons that change future work | A second plan, a transcript |
 | Agent guide | Rules every task in the repository follows | One feature's design |
 | Inline prompt | One concrete request | Guidance that deserves a skill |
 
@@ -59,8 +59,8 @@ the same name; it doesn't append to it.
 4. **Give uncertain work a feedback loop.** Keep observations apart from
    hypotheses, run the smallest check that separates the leading explanations,
    and replan after a counterexample. A skill that writes notes keeps only what
-   can't be worked out again: what people said, word for word, what a run
-   showed, outside facts. A reply is never a verdict; ask numbered questions so
+   can't be worked out again: considered direction, what a run showed, outside
+   facts — not casual nods or navigation chatter. Ask numbered questions so
    "2b" is a complete answer.
 
 5. **Audit it as a lazy agent.** Could it satisfy the words and miss the

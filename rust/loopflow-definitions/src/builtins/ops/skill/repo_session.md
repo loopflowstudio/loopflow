@@ -30,7 +30,7 @@ instructions and what this one knew.
 ## Develop direction
 
 Explore new ideas here and write them under `scratch/` as self-contained
-notes, keeping what people said word for word. When the direction is ready and
+notes, keeping considered direction and real constraints. When the direction is ready and
 Tasks are wanted, follow `lf help capture-tasks`. Captured Tasks start when
 someone picks them. To open a Wave, run `lf wave create <wave> --json`; an
 existing Wave is left as it is.

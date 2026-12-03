@@ -59,6 +59,35 @@ struct ServerProtocolTests {
         }
     }
 
+    @Test func workMemoryReadsAndWritesUseTheSharedFixtures() throws {
+        let directory = "/repo"
+        let id = "mem_11111111111111111111111111111111"
+        let task = MemoryTarget.task("task_11111111111111111111111111111111")
+        let args = MemoryListArgs(target: task, local: false, retired: false)
+        let operations: [(String, ServerOperation)] = [
+            ("memory_list", .read(.memoryList(directory: directory, args: args))),
+            ("memory_add", .command(.memoryAdd(directory: directory, target: task, body: "Keep the receipt."))),
+            ("memory_edit", .command(.memoryEdit(directory: directory, id: id, body: "Keep the immutable receipt."))),
+            ("memory_promote", .command(.memoryPromote(directory: directory, id: id, target: .ambient))),
+            ("memory_retire", .command(.memoryRetire(directory: directory, id: id))),
+        ]
+        for (name, operation) in operations {
+            #expect(try encoded(.request(id: name, operation: operation, select: nil, requestID: nil)) == value(name))
+        }
+        guard case .response("memory_list", _, let result, _) = try message("memory_reading"),
+              case .response("memory_add", _, let saved, _) = try message("memory_saved") else {
+            Issue.record("Missing memory answers")
+            return
+        }
+        let notes = try result.decode(WorkMemoryReading.self)
+        #expect(notes.selected == task)
+        #expect(notes.entries.map(notes.isLocal) == [true, false])
+        #expect(notes.entries.map(\.ownerName) == ["LOO-1", "repository"])
+        #expect(notes.entries.first?.id == id)
+        #expect(notes.plan?.git?.standing.unsent == 1)
+        #expect(try saved.decode([String: String].self) == ["id": id])
+    }
+
     @Test func helloAndWelcomeNegotiateTheRevision() throws {
         let hello = ServerClientMessage.hello(ServerHello(revision: ServerProtocol.revision, minRevision: ServerProtocol.minRevision, client: ServerClientIdentity(
             kind: "desktop", platform: "macos", name: "Loopflow", version: "0.15.1")))
@@ -225,6 +254,13 @@ struct ServerProtocolTests {
         #expect(answer["waiting"] == .bool(false))
     }
 
+    @Test func sessionSteersUsesTheSharedRequest() throws {
+        let request = ServerClientMessage.request(id: "steers-1", operation: .sessionSteers(
+            session: "session_5e55105e000040008000000000000001", after: 0, limit: 32),
+            select: nil, requestID: nil)
+        #expect(try encoded(request) == value("session_steers"))
+    }
+
     @Test func primarySessionSelectionUsesTheSharedViewPlanRead() throws {
         let request = ServerClientMessage.request(id: "view-1", operation: .read(
             .desktopViewGet(directory: "/repo", expression: "task:INF-123")), select: nil, requestID: nil)
@@ -342,10 +378,23 @@ struct ServerProtocolTests {
             Issue.record("Missing task.auto.off result"); return
         }
         #expect(autoOff["was_on"] == .bool(true))
-        guard case .response(_, _, .object(let steered)) = try answer("session_steered") else {
+        guard case .response(_, _, let steered, _) = try message("session_steered") else {
             Issue.record("Missing session.steer result"); return
         }
-        #expect(steered["text"] == .string("Ship the smallest slice first"))
+        let steer = try steered.decode(JSONValue.self)
+        guard case .object(let fields) = steer, case .object(let delivery) = fields["delivery"],
+              case .array(let readers) = delivery["sessions"],
+              case .string(let sentence) = delivery["sentence"] else {
+            Issue.record("Missing steer delivery"); return
+        }
+        #expect(fields["identifier"] == .null)
+        #expect(delivery["runs_on"] == .null)
+        let reader = try #require(readers.first)
+        #expect(reader["session"] == .string("session_11111111111111111111111111111111"))
+        guard case .string(let readerSentence) = reader["sentence"] else {
+            Issue.record("Missing Session delivery sentence"); return
+        }
+        #expect(sentence.contains(readerSentence))
         guard case .response(_, _, .array(let connected)) = try answer("wave_plan_connected") else {
             Issue.record("Missing wave.plan.connect result"); return
         }

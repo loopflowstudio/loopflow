@@ -3,12 +3,12 @@ import Loopflow
 import Observation
 
 /// Phone-owned presentation of a shared creation receipt, not a server response.
-struct MobileTaskOutcome: Codable, Hashable {
-    enum State: String, Codable { case inProgress = "in_progress", started, failed, unknown }
-    let taskId: String
-    let state: State
-    let receipt: TaskCreateReceipt?
-    let message: String?
+public struct MobileTaskOutcome: Codable, Hashable {
+    public enum State: String, Codable { case inProgress = "in_progress", started, failed, unknown }
+    public let taskId: String
+    public let state: State
+    public let receipt: TaskCreateReceipt?
+    public let message: String?
 
     private enum CodingKeys: String, CodingKey {
         case taskId = "task_id", state, receipt, message
@@ -21,7 +21,7 @@ struct MobileTaskOutcome: Codable, Hashable {
         self.message = message
     }
 
-    init(from decoder: any Decoder) throws {
+    public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         taskId = try fields.decode(String.self, forKey: .taskId)
         state = try fields.decode(State.self, forKey: .state)
@@ -37,21 +37,21 @@ struct MobileTaskOutcome: Codable, Hashable {
     }
 }
 
-struct MobileCreationContext {
-    let machineID: String
-    let name: String
-    let repositories: [PortfolioRepo]
+public struct MobileCreationContext {
+    public let machineID: String
+    public let name: String
+    public let repositories: [PortfolioRepo]
 }
 
 /// The Task as its phone workspace shows it: from `task.create`'s answer on
 /// Start, or from a reading's row in the Task list.
-struct MobileTask: Hashable {
-    let id: String
-    let identifier: String?
-    let title: String
-    let primarySession: String?
+public struct MobileTask: Hashable {
+    public let id: String
+    public let identifier: String?
+    public let title: String
+    public let primarySession: String?
 
-    init(_ row: WorkViewPlan.Content) {
+    public init(_ row: WorkViewPlan.Content) {
         id = row.work.id
         identifier = row.identifier
         title = row.title
@@ -67,9 +67,9 @@ struct MobileTask: Hashable {
 }
 
 /// A first Start's live answer: the outcome kept for recovery, and the Task to open.
-struct MobileTaskStart {
-    let outcome: MobileTaskOutcome
-    let task: MobileTask
+public struct MobileTaskStart {
+    public let outcome: MobileTaskOutcome
+    public let task: MobileTask
 
     init(outcome: MobileTaskOutcome, task: MobileTask) {
         self.outcome = outcome
@@ -85,22 +85,22 @@ struct MobileTaskStart {
 }
 
 @MainActor
-struct MobileTaskOpening {
-    let task: MobileTask
-    let presented: () -> Void
+public struct MobileTaskOpening {
+    public let task: MobileTask
+    public let presented: () -> Void
 }
 
 /// Local recovery state, not another Machine wire type. Credentials stay in Keychain.
-struct MobileTaskSubmission: Codable, Equatable {
-    let id: UUID
-    let machineID: String
-    let machineName: String
-    let directory: String
-    let request: String
+public struct MobileTaskSubmission: Codable, Equatable {
+    public let id: UUID
+    public let machineID: String
+    public let machineName: String
+    public let directory: String
+    public let request: String
 }
 
 @MainActor
-protocol MobileTaskCreationClient {
+public protocol MobileTaskCreationClient {
     func creationContext() async throws -> MobileCreationContext
     /// The first send: saved, sent, and the Machine's answer.
     func startTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskStart
@@ -111,19 +111,19 @@ protocol MobileTaskCreationClient {
     func taskPresented(_ submission: MobileTaskSubmission) async throws
 }
 
-struct MobileSavedTaskRequest: Codable, Identifiable, Equatable {
-    let submission: MobileTaskSubmission
-    var outcome: MobileTaskOutcome?
-    var id: UUID { submission.id }
+public struct MobileSavedTaskRequest: Codable, Identifiable, Equatable {
+    public let submission: MobileTaskSubmission
+    public var outcome: MobileTaskOutcome?
+    public var id: UUID { submission.id }
 }
 
-struct MobileTaskDraft: Codable, Equatable {
-    var text = ""
-    var directory = ""
+public struct MobileTaskDraft: Codable, Equatable {
+    public internal(set) var text = ""
+    public internal(set) var directory = ""
     var machineID: String?
-    var submission: MobileTaskSubmission?
-    var outcome: MobileTaskOutcome?
-    var savedRequests: [MobileSavedTaskRequest] = []
+    public internal(set) var submission: MobileTaskSubmission?
+    public internal(set) var outcome: MobileTaskOutcome?
+    public internal(set) var savedRequests: [MobileSavedTaskRequest] = []
 
     init() {}
 
@@ -131,7 +131,7 @@ struct MobileTaskDraft: Codable, Equatable {
         case text, directory, machineID, submission, outcome, savedRequests
     }
 
-    init(from decoder: any Decoder) throws {
+    public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         text = try values.decode(String.self, forKey: .text)
         directory = try values.decode(String.self, forKey: .directory)
@@ -168,21 +168,25 @@ struct MobileTaskDraftStore {
 
 @MainActor
 @Observable
-final class MobileTaskCreation: Identifiable {
+public final class MobileTaskCreation: Identifiable {
     private let client: any MobileTaskCreationClient
     private let store: MobileTaskDraftStore
-    private(set) var draft = MobileTaskDraft()
+    public private(set) var draft = MobileTaskDraft()
     private var savedDraft = MobileTaskDraft()
-    private(set) var context: MobileCreationContext?
-    private(set) var busy = false
+    public private(set) var context: MobileCreationContext?
+    public private(set) var busy = false
     /// A first Start is on its one send; recovery and opening are other work.
-    private(set) var starting = false
-    private(set) var error: String?
-    private(set) var storageUnavailable = false
+    public private(set) var starting = false
+    public private(set) var error: String?
+    public private(set) var storageUnavailable = false
     /// Tasks a first Start's answer named, by submission; opening one reads nothing.
     @ObservationIgnored private var answered: [UUID: MobileTask] = [:]
 
-    init(client: any MobileTaskCreationClient, store: MobileTaskDraftStore = .application) {
+    public convenience init(client: any MobileTaskCreationClient) {
+        self.init(client: client, store: .application)
+    }
+
+    init(client: any MobileTaskCreationClient, store: MobileTaskDraftStore) {
         self.client = client
         self.store = store
         do { draft = try store.load(); savedDraft = draft }
@@ -192,35 +196,35 @@ final class MobileTaskCreation: Identifiable {
         }
     }
 
-    var canCreate: Bool {
+    public var canCreate: Bool {
         !busy && !storageUnavailable && draft.submission == nil && context != nil
             && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !instructionsTooLong
             && context?.repositories.contains(where: { $0.path == draft.directory && $0.error == nil }) == true
     }
 
-    var settled: Bool { draft.outcome.map { $0.state != .inProgress } ?? false }
-    var hasUnsavedChanges: Bool { draft != savedDraft }
+    public var settled: Bool { draft.outcome.map { $0.state != .inProgress } ?? false }
+    public var hasUnsavedChanges: Bool { draft != savedDraft }
 
-    var instructionsTooLong: Bool {
+    public var instructionsTooLong: Bool {
         guard draft.text.utf8.count <= 32_768,
               let encoded = try? JSONEncoder().encode(draft.text) else { return true }
         // Escaped characters also count toward the bounded Machine frame.
         return encoded.count > 48 * 1024
     }
 
-    func editText(_ text: String) {
+    public func editText(_ text: String) {
         guard draft.submission == nil, !storageUnavailable else { return }
         draft.text = text
     }
 
-    func selectRepository(_ path: String) {
+    public func selectRepository(_ path: String) {
         guard draft.submission == nil, !storageUnavailable else { return }
         draft.directory = path
     }
 
     @discardableResult
-    func saveDraft() -> Bool {
+    public func saveDraft() -> Bool {
         persist(draft)
     }
 
@@ -231,7 +235,7 @@ final class MobileTaskCreation: Identifiable {
     }
 
     @discardableResult
-    func saveForLater() -> Bool {
+    public func saveForLater() -> Bool {
         guard !busy, let submission = draft.submission else { return false }
         var next = draft
         next.savedRequests.insert(MobileSavedTaskRequest(submission: submission, outcome: draft.outcome), at: 0)
@@ -247,15 +251,15 @@ final class MobileTaskCreation: Identifiable {
         return true
     }
 
-    func savedRequest(_ id: UUID) -> MobileSavedTaskRequest? {
+    public func savedRequest(_ id: UUID) -> MobileSavedTaskRequest? {
         draft.savedRequests.first { $0.id == id }
     }
 
-    func clearError() {
+    public func clearError() {
         if !storageUnavailable { error = nil }
     }
 
-    func prepare() async {
+    public func prepare() async {
         guard !storageUnavailable, !busy else { return }
         busy = true
         error = nil
@@ -278,7 +282,7 @@ final class MobileTaskCreation: Identifiable {
     }
 
     /// Reusing this method after uncertain delivery always submits the saved intent.
-    func submit(savedRequestID: UUID? = nil) async {
+    public func submit(savedRequestID: UUID? = nil) async {
         guard !busy, !storageUnavailable else { return }
         let saved = savedRequestID.flatMap { savedRequest($0) }
         if savedRequestID != nil && saved == nil { return }
@@ -328,7 +332,7 @@ final class MobileTaskCreation: Identifiable {
         }
     }
 
-    func openTask(savedRequestID: UUID? = nil) async -> MobileTaskOpening? {
+    public func openTask(savedRequestID: UUID? = nil) async -> MobileTaskOpening? {
         guard !busy, !storageUnavailable else { return nil }
         let saved = savedRequestID.flatMap { savedRequest($0) }
         if savedRequestID != nil && saved == nil { return nil }

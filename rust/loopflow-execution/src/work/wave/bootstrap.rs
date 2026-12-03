@@ -289,10 +289,10 @@ fn seed_wave_files(directory: &Path, id: &WaveId, name: &str) -> StoreResult<()>
     // A Wave authored before config.yaml keeps its id in GOAL.md frontmatter.
     let config =
         (!directory.join("GOAL.md").exists()).then(|| ("config.yaml", format!("id: {id}\n")));
-    for (file, content) in config.into_iter().chain([
-        ("GOAL.md", format!("## Objective\n\n{name}\n")),
-        ("MEMORY.md", format!("# {name} wave memory\n")),
-    ]) {
+    for (file, content) in config
+        .into_iter()
+        .chain([("GOAL.md", format!("## Objective\n\n{name}\n"))])
+    {
         let path = directory.join(file);
         match std::fs::OpenOptions::new()
             .write(true)
@@ -334,8 +334,8 @@ mod tests {
         assert!(parent.id.is_some());
         assert!(repo.path().join(".lf/wave/tools/GOAL.md").is_file());
         assert!(!directory.join("config.yaml").exists());
-        assert!(directory.join("MEMORY.md").is_file());
-        std::fs::write(directory.join("MEMORY.md"), "Edited directly.\n").unwrap();
+        assert!(!directory.join("MEMORY.md").exists());
+        std::fs::write(directory.join("NOTES.md"), "Edited directly.\n").unwrap();
         assert_eq!(
             super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").unwrap(),
             id
@@ -345,7 +345,7 @@ mod tests {
             goal
         );
         assert_eq!(
-            std::fs::read_to_string(directory.join("MEMORY.md")).unwrap(),
+            std::fs::read_to_string(directory.join("NOTES.md")).unwrap(),
             "Edited directly.\n"
         );
     }
@@ -459,7 +459,7 @@ mod tests {
             .unwrap()
             .unwrap();
         std::fs::write(
-            repo.path().join(".lf/wave/tools/parser/MEMORY.md"),
+            repo.path().join(".lf/wave/tools/parser/NOTES.md"),
             "Retained",
         )
         .unwrap();
@@ -489,7 +489,7 @@ mod tests {
             "tools/parser"
         );
         assert_eq!(
-            std::fs::read_to_string(repo.path().join(".lf/wave/tools/parser/MEMORY.md")).unwrap(),
+            std::fs::read_to_string(repo.path().join(".lf/wave/tools/parser/NOTES.md")).unwrap(),
             "Retained"
         );
     }
@@ -498,8 +498,12 @@ mod tests {
         let repo = loopflow_test_support::TestRepo::new();
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
-        let blocked = repo.path().join(".lf/wave/tools/parser/MEMORY.md");
+        let child_dir = repo.path().join(".lf/wave/tools/parser");
+        let blocked = child_dir.join("GOAL.md");
         std::fs::create_dir_all(&blocked).unwrap();
+        // Read the child's identity from config.yaml so the failure happens during seeding.
+        let child = WaveId::new();
+        std::fs::write(child_dir.join("config.yaml"), format!("id: {child}\n")).unwrap();
         assert!(super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").is_err());
         let canonical = crate::repository::discover(repo.path())
             .unwrap()
@@ -511,8 +515,10 @@ mod tests {
             .id
             .unwrap();
         std::fs::remove_dir(blocked).unwrap();
-        let child =
-            super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").unwrap();
+        assert_eq!(
+            super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").unwrap(),
+            child
+        );
         assert_eq!(
             store.get_wave(&child).unwrap().unwrap().parent_wave_id(),
             Some(&parent)

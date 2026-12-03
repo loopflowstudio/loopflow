@@ -1,26 +1,7 @@
 import Foundation
 import Loopflow
 import SwiftUI
-
-func machineConnectionMessage(_ error: any Error) -> String {
-    if let error = error as? RegistryQueryError { return error.message }
-    if let error = error as? ServerError { return error.localizedDescription }
-    if let error = error as? URLError {
-        switch error.code {
-        case .cannotFindHost, .dnsLookupFailed:
-            return "Couldn’t find this Machine. Connect Tailscale on both devices and check the address in Desktop’s Mobile settings."
-        case .cannotConnectToHost, .networkConnectionLost, .timedOut:
-            return "Couldn’t reach this Machine. Check that it is awake, Tailscale is connected, and mobile access is enabled in Loopflow."
-        case .notConnectedToInternet:
-            return "This device is offline. Connect to Wi-Fi or cellular, then reconnect Tailscale and try again."
-        case .secureConnectionFailed, .serverCertificateHasBadDate,
-             .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid:
-            return "Couldn’t verify this Machine’s HTTPS certificate. Check its date and time, then set up mobile access again with Tailscale HTTPS enabled."
-        default: break
-        }
-    }
-    return "Couldn’t connect. Check that both devices use the same Tailscale account and mobile access is enabled on the Machine."
-}
+import LoopflowMobile
 
 /// The app's root: the paired Machine's Tasks in that Machine's theme, or pairing in Loopflow's.
 struct MachineConnectionView: View {
@@ -34,7 +15,7 @@ struct MachineConnectionView: View {
         let theme = machineTheme.theme(dark: colorScheme == .dark)
         Group {
             if let savedMachine {
-                TaskListView(client: RemoteMobileClient(savedMachine: savedMachine, endpoint: .machine(savedMachine.endpoint)),
+                TaskListView(client: RemoteMobileClient(savedMachine: savedMachine),
                     machineTheme: machineTheme, onForget: forget, onChangeAddress: { changingAddress = true })
                     .id(savedMachine.endpoint)
             } else {
@@ -250,6 +231,7 @@ struct MachineAddressView: View {
             do {
                 let connected = try await RemoteMobileClient.connect(endpoint: endpoint, replacing: replacing)
                 try Task.checkCancellation()
+                try MachineKeychain.save(connected)
                 onConnected(connected)
             } catch {
                 if !Task.isCancelled { self.error = machineConnectionMessage(error) }

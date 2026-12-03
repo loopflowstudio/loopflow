@@ -8,6 +8,8 @@ pub const PROVIDER_CONTEXT_ENV: &str = "LF_PROVIDER_CONTEXT";
 pub const BARE_STEER_ENV: &str = "LF_BARE_STEER";
 /// The provider process's seen marker; see [`loopflow_storage::steer_markers::latest_marker`].
 pub const STEER_SEEN_ENV: &str = "LF_STEER_SEEN";
+/// The provider process's step line file; see [`crate::harness::step_lines::file`].
+pub const STEP_LINE_ENV: &str = "LF_STEP_LINE";
 
 /// The Session's own marker and, when it belongs to exactly one Task, that
 /// Task's; see [`loopflow_storage::steer_markers::latest_marker`].
@@ -16,8 +18,13 @@ pub(crate) const STEER_TASK_ENV: &str = "LF_STEER_TASK";
 
 pub use loopflow_storage::steer::*;
 
+/// The replacement launcher receives rendered input and its claims from the holder.
+pub const WAKE_STEERS_ENV: &str = "LF_WAKE_STEERS";
+/// The opening hook receives only the IDs of the steers the provider took.
+pub const LAUNCH_STEERS_ENV: &str = "LF_LAUNCH_STEERS";
+
 /// Steers claimed for one conversation and rendered for its provider.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct ClaimedSteers {
     pub steers: Vec<loopflow_model::id::SteerId>,
     pub text: String,
@@ -63,15 +70,53 @@ fn claim_with(
     }
     store.with_provider_context(adapter, thread, boundary, || {
         let (steers, remaining) = store.claim_session_steers(adapter, thread)?;
-        if steers.is_empty() {
-            return Ok(None);
-        }
-        // A render that fails leaves its claim to lapse, like a hook that died.
-        let text = render(&steers, remaining)
-            .map_err(|error| crate::store::StoreError::InvalidData(error.to_string()))?;
-        let steers = steers.into_iter().map(|steer| steer.id).collect();
-        Ok(Some(ClaimedSteers { steers, text }))
+        render_claim(steers, remaining, render)
     })
+}
+
+/// Supply opening input to a provider that takes steers on its command line.
+pub fn claim_launch(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    cwd: &Path,
+    adapter: &SteerAdapter,
+    require_idle: bool,
+) -> crate::store::StoreResult<Option<(ClaimedSteers, i64)>> {
+    if !store.has_undelivered_steers(&adapter.session)? {
+        return Ok(None);
+    }
+    let (steers, remaining, claimed_at) = store.claim_launch_steers(adapter, require_idle)?;
+    let claimed = render_claim(steers, remaining, |steers, remaining| {
+        render(cwd, &adapter.session, steers, remaining)
+    })?;
+    Ok(claimed.map(|steers| (steers, claimed_at)))
+}
+
+/// Claim the named direction for a chat's idle turn.
+pub fn claim_chat_wake(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    cwd: &Path,
+    adapter: &SteerAdapter,
+    thread: Option<&str>,
+) -> crate::store::StoreResult<Option<ClaimedSteers>> {
+    let (steers, remaining) = store.claim_chat_steers(adapter, thread)?;
+    render_claim(steers, remaining, |steers, remaining| {
+        render(cwd, &adapter.session, steers, remaining)
+    })
+}
+
+fn render_claim(
+    steers: Vec<Steer>,
+    remaining: usize,
+    render: impl FnOnce(&[Steer], usize) -> anyhow::Result<String>,
+) -> crate::store::StoreResult<Option<ClaimedSteers>> {
+    if steers.is_empty() {
+        return Ok(None);
+    }
+    // A render that fails leaves its claim to lapse, like a hook that died.
+    let text = render(&steers, remaining)
+        .map_err(|error| crate::store::StoreError::InvalidData(error.to_string()))?;
+    let steers = steers.into_iter().map(|steer| steer.id).collect();
+    Ok(Some(ClaimedSteers { steers, text }))
 }
 
 /// The conversation took the claimed steers.
@@ -198,11 +243,7 @@ pub fn render_complete(steers: &[Steer]) -> String {
     text
 }
 
-/// Short interactive prompt sent to a provider whose steers arrive through its
-/// turn hook (`PreInvocation`), rather than a server-side inbox or RPC.
-pub const WAKE_PROMPT: &str = "Read the waiting steers and Task updates for this Session.";
-
-/// A managed conversation whose last boundary was a turn end, and how the
+/// A conversation whose last boundary was a turn end, and how the
 /// Machine server reaches it there.
 #[derive(Debug, Clone)]
 pub struct IdleConversation {
@@ -211,31 +252,29 @@ pub struct IdleConversation {
     pub thread: Option<String>,
     /// The Session's working directory, where rendered steers are saved.
     pub cwd: std::path::PathBuf,
-    pub reach: IdleReach,
+    pub reach: Reach,
+    pub pid: u32,
+    pub chat: bool,
 }
 
-/// Screen-readiness predicate deciding whether a held terminal is at an empty,
-/// idle top-level prompt safe to receive a bracketed-paste wake.
-pub type PromptReady = fn(&loopflow_terminal::ghostty_vt::Terminal) -> bool;
-
 #[derive(Debug, Clone)]
-pub enum IdleReach {
+pub enum Reach {
     /// The Session's private app-server.
     Codex(std::path::PathBuf),
     /// What the provider's own code listens on.
     Inbox(Inbox),
-    /// The held terminal hosting the provider's interactive TUI, paired with
-    /// the harness's screen-readiness guard.
-    Terminal {
-        terminal: loopflow_model::id::TerminalId,
-        prompt_ready: PromptReady,
-    },
+    /// The held terminal whose child takes a new turn at launch.
+    Terminal(loopflow_model::id::TerminalId),
+    /// The parent waiting for Antigravity in the person's terminal.
+    AntigravityChat(std::path::PathBuf),
 }
 
-fn idle_reach(candidate: &IdleCandidate) -> Option<IdleReach> {
+fn reach(candidate: &ConversationCandidate) -> Option<Reach> {
     let kind = loopflow_harness::HarnessKind::parse(candidate.provider.as_deref()?)?;
-    let reach = crate::harness::launcher(kind).idle_reach(&candidate.endpoints)?;
-    if candidate.thread.is_none() && !matches!(reach, IdleReach::Terminal { .. }) {
+    let reach = crate::harness::launcher(kind).reach(&candidate.endpoints)?;
+    if candidate.thread.is_none()
+        && !matches!(reach, Reach::Terminal(_) | Reach::AntigravityChat(_))
+    {
         return None;
     }
     Some(reach)
@@ -252,18 +291,18 @@ pub fn is_idle_reachable(
         .iter()
         .any(|candidate| {
             candidate.adapter.agent_process_id == adapter.agent_process_id
-                && idle_reach(candidate).is_some()
+                && reach(candidate).is_some()
         }))
 }
 
-fn is_live(identity: Option<(u32, i64)>) -> bool {
+pub(crate) fn is_live(identity: Option<(u32, i64)>) -> bool {
     identity.is_some_and(|(pid, start)| {
         crate::process::os_process::process_identity_evidence(pid, start)
             == crate::store::ProcessIdentityEvidence::Live
     })
 }
 
-/// Only confirmed live, managed conversations can be woken.
+/// Only confirmed live conversations can be woken.
 pub fn idle_conversations(
     store: &loopflow_storage::sqlite::SqliteStore,
     session: Option<&str>,
@@ -274,15 +313,71 @@ pub fn idle_conversations(
         .filter_map(|candidate| {
             // Check the harness endpoint before querying the OS process table
             // so sessions without one cost no syscalls.
-            let reach = idle_reach(&candidate)?;
-            is_live(candidate.identity).then_some(IdleConversation {
+            let reach = reach(&candidate)?;
+            let (pid, started) = candidate.identity?;
+            is_live(Some((pid, started))).then_some(IdleConversation {
                 adapter: candidate.adapter,
                 thread: candidate.thread,
                 cwd: candidate.cwd,
                 reach,
+                pid,
+                chat: candidate.endpoints.held_terminal.is_none(),
             })
         })
         .collect())
+}
+
+/// An open work session that shows its Task's step lines, busy or idle.
+#[derive(Debug, Clone)]
+pub struct StepConversation {
+    pub adapter: SteerAdapter,
+    pub thread: String,
+    pub task: loopflow_model::durable::TaskId,
+    /// When its provider process started: a run that ended before then is
+    /// not this conversation's to show.
+    pub started_at: i64,
+    /// `Log` or `Latest`, never `None`.
+    pub display: crate::harness::StepDisplay,
+}
+
+/// Every live work session whose harness shows step lines, with its Task.
+/// Chats get none, as they hear Task updates only at their next prompt.
+pub fn step_conversations(
+    store: &loopflow_storage::sqlite::SqliteStore,
+) -> crate::store::StoreResult<Vec<StepConversation>> {
+    let mut conversations = Vec::new();
+    for candidate in store.open_conversation_candidates()? {
+        let Some(kind) = candidate
+            .provider
+            .as_deref()
+            .and_then(loopflow_harness::HarnessKind::parse)
+        else {
+            continue;
+        };
+        let display = crate::harness::launcher(kind).step_display(&candidate.endpoints);
+        if display == crate::harness::StepDisplay::None {
+            continue;
+        }
+        let (Some(thread), Some(_)) = (candidate.thread, &candidate.endpoints.held_terminal) else {
+            continue;
+        };
+        let Some(task) = store.session_task(&candidate.adapter.session)? else {
+            continue;
+        };
+        let Some(identity @ (_, started_at)) = candidate.identity else {
+            continue;
+        };
+        if is_live(Some(identity)) {
+            conversations.push(StepConversation {
+                adapter: candidate.adapter,
+                thread,
+                task,
+                started_at,
+                display,
+            });
+        }
+    }
+    Ok(conversations)
 }
 
 /// The stopped Sessions the steers saved since the server last read name,
@@ -302,11 +397,11 @@ pub fn sessions_to_start(
 /// Publication is local; Session claims and receipts never enter planning sync.
 pub async fn save_steer(
     store: &crate::store::SharedStore,
+    directory: &std::path::Path,
     wave: &str,
     author: &str,
     message: &str,
 ) -> anyhow::Result<crate::steer::Steer> {
-    let wave = crate::work::wave::context::resolve_in(store, &std::env::current_dir()?, Some(wave))
-        .await?;
+    let wave = crate::work::wave::context::resolve_in(store, directory, Some(wave)).await?;
     Ok(store.sqlite.save_wave_steer(wave.id(), author, message)?)
 }

@@ -11,22 +11,67 @@ use crate::context_block::ContextDelivery;
 use crate::harness::LaunchKind;
 use crate::prompt::write_prompt_log;
 
-/// Managed launches accept messages through Claude's inbox so the Machine
+/// Chats and managed launches accept messages through Claude's inbox so the Machine
 /// server can wake idle conversations.
 pub(crate) fn claude_args(context: &ContextDelivery, kind: LaunchKind) -> Result<Vec<String>> {
     let mut hooks = context.hook_settings(kind)?;
     hooks["PostToolUseFailure"] = hooks["PostToolUse"].clone();
     let mut settings = json!({"hooks": hooks});
-    if kind.is_managed() {
+    if kind.reports_turns() {
         // The Machine server wakes an idle conversation with steers and Task
         // updates through Claude's cross-session inbox. lf runs in no
         // permission mode it could attest, and a session that bypasses
         // prompts holds such a message for review unless it accepts peers.
         settings["crossSessionInbound"] = json!("accept");
     }
+    if kind == LaunchKind::WorkSession {
+        settings["statusLine"] = step_status_line(&context.repo);
+    }
     let bytes = serde_json::to_vec(&settings)?;
     let path = save_hook(&context.home, "claude", "json", &bytes)?;
     Ok(vec!["--settings".into(), path.display().to_string()])
+}
+
+/// A work session's status line: the person's own, unchanged, then the Task's
+/// newest step line from the file the Machine server keeps for this provider
+/// process. A missing file adds nothing; Claude reruns it every 10 s.
+fn step_status_line(repo: &Path) -> Value {
+    let own = person_status_line(repo);
+    let step = format!(
+        "f=\"${}\"; [ -s \"$f\" ] && cat \"$f\"; true",
+        crate::steer::STEP_LINE_ENV
+    );
+    // Trailing newlines go so the step line starts the next row, never a blank one.
+    let command = match own.as_ref().and_then(|own| own["command"].as_str()) {
+        Some(command) => {
+            format!("o=$(\n{command}\n); [ -n \"$o\" ] && printf '%s\\n' \"$o\"; {step}")
+        }
+        None => step,
+    };
+    let mut line = json!({"type": "command", "command": command, "refreshInterval": 10});
+    if let Some(padding) = own.as_ref().and_then(|own| own.get("padding")) {
+        line["padding"] = padding.clone();
+    }
+    line
+}
+
+/// The `statusLine` Claude would run here without lf: local project settings
+/// over shared project settings over the person's own.
+fn person_status_line(repo: &Path) -> Option<Value> {
+    let user = crate::transcript::native_home(crate::provider_auth::Provider::Claude);
+    [
+        repo.join(".claude/settings.local.json"),
+        repo.join(".claude/settings.json"),
+        user.join("settings.json"),
+    ]
+    .iter()
+    .find_map(|path| {
+        let settings: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        settings
+            .get("statusLine")
+            .filter(|line| line["type"] == "command")
+            .cloned()
+    })
 }
 
 /// The app-server's session-flags `hooks`: a wrapper's declarations, then lf's,
@@ -99,12 +144,12 @@ pub(crate) fn add_opencode_context(
     kind: LaunchKind,
     thread: &str,
 ) -> Result<()> {
-    // A work session listens for the server on the conversation lf named.
-    let wake = (kind == LaunchKind::WorkSession).then_some(thread);
+    // A native conversation listens for the server on the thread lf named.
+    let wake = (kind.mode() == crate::harness::Mode::Interactive).then_some(thread);
     // The configuration's model picks a new conversation's; the plugin sets it
     // on a reopened one.
     let model = config.get("model").cloned();
-    let spec = json!({"executable":crate::os_process::resolve_lf_binary()?, "delivery":context, "instructions":instructions, "turns":kind.is_managed(), "wake":wake, "model":model,
+    let spec = json!({"executable":crate::os_process::resolve_lf_binary()?, "delivery":context, "instructions":instructions, "turns":kind.reports_turns(), "wake":wake, "model":model,
         "steers":loopflow_storage::steer_markers::latest_marker(&context.home), "server":server_spec("lf opencode plugin")});
     let delivery = write_prompt_log(
         &context.repo,
@@ -148,7 +193,7 @@ pub(crate) fn pi_args(
         .unwrap_or_else(crate::store::lf_home_dir);
     let source = format!(
         "const spec = {};\n{}\n{}",
-        json!({"native":native, "turns":kind.is_managed(), "wake":native && kind == LaunchKind::WorkSession, "executable":crate::os_process::resolve_lf_binary()?,
+        json!({"native":native, "turns":kind.reports_turns(), "wake":native && kind.mode() == crate::harness::Mode::Interactive, "executable":crate::os_process::resolve_lf_binary()?,
             "log":home.join("logs").join("pi-extension.log"), "server":server_spec("lf pi extension"),
             "steers":loopflow_storage::steer_markers::latest_marker(&home),
             "bashGuard":pi_bash_guard()}),
@@ -281,8 +326,63 @@ mod tests {
         assert_eq!(restored, contexts[0]);
     }
 
+    /// A work session's status line prints the person's own line, then the
+    /// Task's newest step line; a chat keeps the person's status line alone.
     #[test]
-    fn only_managed_claude_launches_accept_inbox_messages() {
+    fn a_claude_work_session_shows_the_step_line_under_the_persons_status_line() {
+        let _lock = loopflow_test_support::env_lock().lock().unwrap();
+        let _env =
+            crate::test_ambient::EnvGuard::clear(&["LF_HOME", "LF_BIN", "CLAUDE_CONFIG_DIR"]);
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("LF_HOME", home.path());
+        std::env::set_var("LF_BIN", std::env::current_exe().unwrap());
+        let claude = home.path().join("claude");
+        std::fs::create_dir(&claude).unwrap();
+        std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
+        std::fs::write(
+            claude.join("settings.json"),
+            r#"{"statusLine":{"type":"command","command":"read -r input; printf 'mine %s\\n\\n' \"$input\"","padding":1}}"#,
+        )
+        .unwrap();
+        let context = ContextDelivery {
+            identity: None,
+            repository: None,
+            repo: home.path().to_owned(),
+            home: home.path().to_owned(),
+            wave: None,
+            skill_file: None,
+            submitted_docs: None,
+            references: Vec::new(),
+        };
+        let settings = |kind: LaunchKind| -> serde_json::Value {
+            let args = super::claude_args(&context, kind).unwrap();
+            serde_json::from_slice(&std::fs::read(&args[1]).unwrap()).unwrap()
+        };
+        assert!(settings(LaunchKind::Chat).get("statusLine").is_none());
+        let line = settings(LaunchKind::WorkSession)["statusLine"].clone();
+        assert_eq!(line["padding"], 1);
+        assert_eq!(line["refreshInterval"], 10);
+        let step = home.path().join("step");
+        let show = || {
+            let mut child = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(line["command"].as_str().unwrap())
+                .env("LF_STEP_LINE", &step)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            use std::io::Write;
+            child.stdin.take().unwrap().write_all(b"{}\n").unwrap();
+            String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+        };
+        assert_eq!(show(), "mine {}\n", "no run yet: the person's line alone");
+        std::fs::write(&step, "LOO-7 · build (lfp_1) · implement started").unwrap();
+        assert_eq!(show(), "mine {}\nLOO-7 · build (lfp_1) · implement started");
+    }
+
+    #[test]
+    fn claude_chats_and_work_launches_accept_inbox_messages() {
         let _lock = loopflow_test_support::env_lock().lock().unwrap();
         let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME", "LF_BIN"]);
         let home = tempfile::tempdir().unwrap();
@@ -314,7 +414,11 @@ mod tests {
             assert!(command.ends_with("--moment steer"), "{event}: {command}");
         }
         assert!(bare.get("crossSessionInbound").is_none());
-        for kind in [LaunchKind::WorkSession, LaunchKind::Worker] {
+        for kind in [
+            LaunchKind::Chat,
+            LaunchKind::WorkSession,
+            LaunchKind::Worker,
+        ] {
             let managed = settings(kind);
             assert!(managed["hooks"]["Stop"].is_array(), "{kind:?}");
             let prompt = managed["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
@@ -508,7 +612,7 @@ const wake = (path, thread, text) => new Promise((resolve, reject) => {
     /// One conversation through the OpenCode plugin: a prompt, three model
     /// requests with a compaction before the third, then the turn's end.
     fn opencode_turn(kind: LaunchKind) -> Probe {
-        let turns = kind.is_managed();
+        let turns = kind.reports_turns();
         let _lock = loopflow_test_support::env_lock().lock().unwrap();
         let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME", "LF_BIN"]);
         let repo = tempfile::tempdir().unwrap();
@@ -573,7 +677,7 @@ for (const compact of [false, false, true]) {{
 assert.deepEqual(texts.map((text) => text[1]), ['STEER BLOCK', 'STEER BLOCK', 'STEER BLOCK']);
 end();
 await new Promise((resolve) => setTimeout(resolve, 200));
-// Only a work session listens for the server while it is idle. A message
+// The interactive conversation listens for the server while it is idle. A message
 // for its conversation starts a turn; one for another is not taken.
 const inbox = seen.requests.at(-1)?.inbox?.socket ?? null;
 assert.equal(inbox !== null, {wakes});
@@ -585,7 +689,7 @@ if (inbox) {{
 }}
 await close();
 "#,
-                wakes = kind == LaunchKind::WorkSession,
+                wakes = kind.mode() == crate::harness::Mode::Interactive,
                 plugin = serde_json::to_string(&format!("{plugin}/index.js")).unwrap(),
             ),
         )
@@ -647,6 +751,12 @@ await close();
     }
 
     #[test]
+    fn an_opencode_chat_reports_an_idle_wake_socket() {
+        let chat = opencode_turn(LaunchKind::Chat);
+        assert_eq!(moments(&chat).last(), Some(&"stop"));
+    }
+
+    #[test]
     fn a_bare_opencode_run_reads_its_own_steers_and_opens_no_connection() {
         let bare = opencode_turn(LaunchKind::Batch);
         // One steer check, at the first request; later ones find nothing newer.
@@ -663,7 +773,7 @@ await close();
     /// One headless Pi turn with two tool calls through the extension, with
     /// Pi's package stood in.
     fn pi_turn(native: bool, kind: LaunchKind, frozen: bool) -> Probe {
-        let turns = kind.is_managed();
+        let turns = kind.reports_turns();
         let _lock = loopflow_test_support::env_lock().lock().unwrap();
         let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME", "LF_BIN"]);
         let home = tempfile::tempdir().unwrap();
@@ -710,6 +820,7 @@ const fire = async (name, event) => {{
 const pi = {{
   on: (name, handler) => {{ (handlers[name] ??= []).push(handler); }},
   getSettings: () => ({{}}), getAllTools: () => [], getActiveTools: () => [],
+  registerEntryRenderer: () => {{}},
   sendMessage: (message, options) => {{ steers.push([message.content, options]); }},
 }};
 const ctx = {{ cwd: '/', sessionManager: {{ getSessionFile: () => '/pi/session.jsonl' }},
@@ -730,7 +841,7 @@ for (const tool of ['one', 'two']) {{
 await fire('agent_settled', {{ type: 'agent_settled' }});
 // One steer check finds the launch has never checked; later ones find nothing newer.
 assert.deepEqual(steers, [["STEER ", {{ deliverAs: "steer" }}]]);
-// Only a work session listens for the server while it is idle. A message
+// The interactive conversation listens for the server while it is idle. A message
 // for its conversation starts a turn; one for another is not taken.
 const inbox = seen.requests.at(-1)?.inbox?.socket ?? null;
 assert.equal(inbox !== null, {wakes});
@@ -742,7 +853,7 @@ if (inbox) {{
 }}
 await fire('session_shutdown', {{}});
 "#,
-                wakes = native && kind == LaunchKind::WorkSession && !frozen,
+                wakes = native && kind.mode() == crate::harness::Mode::Interactive && !frozen,
                 extension = serde_json::to_string(&args[1]).unwrap(),
                 ran =
                     serde_json::to_string(&home.path().join("ran").display().to_string()).unwrap(),
@@ -795,6 +906,12 @@ await fire('session_shutdown', {{}});
         let bare = pi_turn(false, LaunchKind::Batch, false);
         assert_eq!(bare.calls, checks);
         assert!(moments(&bare).is_empty(), "{}", bare.server);
+    }
+
+    #[test]
+    fn a_pi_chat_reports_an_idle_wake_socket() {
+        let chat = pi_turn(true, LaunchKind::Chat, false);
+        assert_eq!(moments(&chat).last(), Some(&"stop"));
     }
 
     #[test]

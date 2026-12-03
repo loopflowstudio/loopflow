@@ -199,7 +199,9 @@ struct TaskFileBrowserJourneyTests {
             // Wait for the watcher batch to reach the rail before checking what stayed in place.
             for await updates in Observations({ files.browser.updated }) where updates.contains(path) { break }
             try #require(files.openAndScratch.contains(path) && files.browser.updated.filter { $0 == path }.count == 1)
-            #expect(files.browser.notice == .updated(path))
+            // A watcher batch can include late writes to a previous page. Its notice names the last entry it added.
+            let notifiedPath = try #require(files.browser.updated.last)
+            #expect(files.browser.notice == .updated(notifiedPath))
             #expect(files.page == panePage && files.mode == mode && files.selection == call)
             #expect(doc.dirty && editor.selectedRange() == range && workspace.multiplexer.focusedPane.id == terminal.id)
         }

@@ -26,9 +26,9 @@ pub enum NativeBoundary<'a> {
     Turn,
 }
 
-/// The endpoints recorded for an idle managed session.
+/// The endpoints a conversation recorded.
 #[derive(Debug)]
-pub struct IdleEndpoints {
+pub struct Endpoints {
     pub endpoint: Option<std::path::PathBuf>,
     pub inbox: Option<std::path::PathBuf>,
     pub socket: Option<std::path::PathBuf>,
@@ -36,12 +36,12 @@ pub struct IdleEndpoints {
 }
 
 #[derive(Debug)]
-pub struct IdleCandidate {
+pub struct ConversationCandidate {
     pub adapter: SteerAdapter,
     pub thread: Option<String>,
     pub cwd: std::path::PathBuf,
     pub provider: Option<String>,
-    pub endpoints: IdleEndpoints,
+    pub endpoints: Endpoints,
     pub identity: Option<(u32, i64)>,
 }
 
@@ -54,7 +54,7 @@ pub enum Inbox {
     /// `sessions/<pid>.<sha256 of socket>.key` in its configuration
     /// directory; the server reads the key when it sends.
     Claude(std::path::PathBuf),
-    /// The Unix socket an OpenCode plugin or Pi extension listens on.
+    /// The Unix socket a plugin, extension or chat launcher listens on.
     Socket(std::path::PathBuf),
 }
 
@@ -78,7 +78,7 @@ pub struct Steer {
 }
 
 /// One steer as a Session sees it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SessionSteerStatus {
     pub steer: Steer,
     /// When the Session read it, in Unix seconds; null while it waits.
@@ -87,12 +87,66 @@ pub struct SessionSteerStatus {
 }
 
 /// A bounded page of the steers that apply to a Session or that it read.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SessionSteerPage {
     pub items: Vec<SessionSteerStatus>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub next_after: Option<i64>,
     pub pending: i64,
+    /// Why the pending steers are waiting, if any.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub waiting: Option<String>,
+}
+
+/// A Session that could read a newly saved steer, and its receipt so far.
+#[derive(Debug)]
+pub struct SteerRecipient {
+    pub session: loopflow_model::id::LfSessionId,
+    pub interactive: bool,
+    pub identity: Option<(u32, i64)>,
+    pub idle: bool,
+    pub chat: bool,
+    pub start_failure: Option<String>,
+    /// The steer is this Session's own.
+    pub addressed: bool,
+    /// The Session is the primary conversation of the steer's Task.
+    pub task_conversation: bool,
+    pub queued_start: bool,
+    pub claimed: bool,
+    pub delivered: bool,
+    pub finished_batch: bool,
+    /// The skill this Session runs, if it was launched with one.
+    pub skill: Option<String>,
+    /// The Session runs a step of a Graph.
+    pub graph_step: bool,
+    /// The current worker step's launcher, while its provider is starting.
+    pub starting_step: Option<(u32, i64)>,
+    pub title: String,
+}
+
+impl SteerRecipient {
+    /// The steer names this Session: the server starts it for the steer.
+    pub fn named(&self) -> bool {
+        self.addressed || self.task_conversation
+    }
+}
+
+/// Who can read a newly saved steer.
+#[derive(Debug)]
+pub struct SteerRecipients {
+    pub readers: Vec<SteerRecipient>,
+    /// The Task a Task steer was saved to, as the steer finds it.
+    pub task: Option<SteerTask>,
+}
+
+/// The Task of a saved Task steer, read with its readers.
+#[derive(Debug)]
+pub struct SteerTask {
+    pub identifier: String,
+    pub state: crate::execution::TaskState,
+    /// The Graph whose next step takes the steer: the Task's Graph has not
+    /// ended and no worker has read it yet.
+    pub next_graph: Option<String>,
 }
 
 /// A steer the server read that names `session`, an interactive Session

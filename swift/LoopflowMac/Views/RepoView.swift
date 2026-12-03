@@ -24,7 +24,8 @@ struct RepoView: View {
         taskLinks: WorkLinkRouter? = nil,
         repository: String? = nil,
         openingRequests: Set<UUID> = [],
-        openRepository: ((String, LinkedWork?) -> Void)? = nil
+        openRepository: ((String, LinkedWork?) -> Void)? = nil,
+        openResolvedWorkLink: ((WorkLink) async throws -> Void)? = nil
     ) {
         self.portfolioService = portfolioService
         self.sessionWorkspaces = sessionWorkspaces
@@ -37,6 +38,7 @@ struct RepoView: View {
             ? loadLoopflowState()?.selectedRepoPath : nil
         let model = WorkModel.window(query: query, launchCandidates: [initialRepoPath, restored].compactMap { $0 })
         model.openRepository = openRepository
+        model.openResolvedWorkLink = openResolvedWorkLink
         _model = State(initialValue: model)
     }
 
@@ -44,6 +46,25 @@ struct RepoView: View {
     private var workToolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) { TitleBar(model: model) }
             .sharedBackgroundVisibility(.hidden)
+        if let directory = model.repoPath, let scope = memoryScope {
+            ToolbarItem {
+                WorkMemoryButton(directory: directory, target: scope.target, name: scope.name, query: query)
+                    .id(scope.target)
+            }
+        }
+    }
+
+    private var memoryScope: (target: MemoryTarget, name: String)? {
+        guard let selection = model.selection else { return (.repository, model.repositoryName) }
+        switch selection.kind {
+        case .wave:
+            return (.wave(selection.id), model.wave(id: selection.id)?.wave.displayName ?? selection.id)
+        case .task:
+            guard let task = model.task(id: selection.id)?.task else { return nil }
+            return (.task(task.id), task.task.identifier)
+        case .project:
+            return nil
+        }
     }
 
     var body: some View {

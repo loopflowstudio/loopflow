@@ -78,8 +78,9 @@ export default function (pi) {
     log(`recording gap closed (${gap}); lf records from here`);
     gap = undefined;
   };
-  // The conversation Pi runs now, by its session file.
+  // The conversation Pi runs now, by its session file and entries.
   let sessionFile;
+  let sessionManager;
   // A work session takes the server's steers while idle, as a turn Pi starts;
   // one already running queues the message as a steer.
   const delivery = process.env.LF_CONTEXT_DELIVERY;
@@ -87,7 +88,24 @@ export default function (pi) {
     if (thread !== sessionFile) throw new Error(`this Pi runs ${sessionFile}, not ${thread}`);
     await pi.sendMessage({ customType: "loopflow-steer", content: text, display: true },
       { triggerTurn: true });
-  }, log) : null;
+  }, log, async (thread, steps) => {
+    // The server sends the Task's whole current run each time; an entry is
+    // kept once, never sent to the model, and starts no turn.
+    if (thread !== sessionFile) throw new Error(`this Pi runs ${sessionFile}, not ${thread}`);
+    const held = new Set(sessionManager.getEntries()
+      .filter((entry) => entry.type === "custom" && entry.customType === "loopflow-step")
+      .map((entry) => entry.data?.key));
+    for (const step of steps) {
+      if (!held.has(step.key)) pi.appendEntry("loopflow-step", step);
+    }
+  }) : null;
+  // One dim row cut to the width, drawn without importing Pi's TUI package,
+  // which an extension loaded outside Pi cannot resolve.
+  pi.registerEntryRenderer("loopflow-step", (entry, _options, theme) => ({
+    render: (width) =>
+      [` ${theme.fg("dim", (entry.data?.text ?? "").slice(0, Math.max(0, width - 2)))}`],
+    invalidate() {},
+  }));
   const server = spec.turns && delivery ? machineServer(delivery, log, wake) : undefined;
   // The block comes from checkout files, rendered without the launch's
   // capability; the Session's news is read apart from it.
@@ -112,6 +130,7 @@ export default function (pi) {
   const report = async (event, ctx, extra = {}) => {
     if (!started && event.type !== "session_start") return;
     sessionFile = ctx.sessionManager.getSessionFile();
+    sessionManager = ctx.sessionManager;
     if (server && spec.native) {
       await server.boundary("event", { ...event, ...extra, sessionFile,
         turn, openTools: tools.size, pendingInput }, { skippable: !kept.has(event.type) });

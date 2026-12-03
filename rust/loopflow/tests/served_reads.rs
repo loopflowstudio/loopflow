@@ -261,7 +261,7 @@ fn describe_prints_the_protocol_with_no_server_and_no_store() {
 fn configuration_edits_use_the_server_without_work_processes() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
-    use loopflow::server::wire::Operation;
+    use loopflow::server::wire::{Operation, ServerOperation};
     use loopflow_execution::config::files::Destination;
 
     let home = tempfile::tempdir().unwrap();
@@ -273,6 +273,11 @@ fn configuration_edits_use_the_server_without_work_processes() {
     // over a later overwrite of just the main database file.
     fs::write(&database, "unreadable Work registry").unwrap();
     let before = fs::read(&database).unwrap();
+    fs::write(
+        home.path().join("mobile.yaml"),
+        "enabled: true\nendpoint: https://fixture.tail.ts.net:8443\nowner: {node: node1, user: 1}\n",
+    )
+    .unwrap();
     let _server = Server::start(repo.path(), home.path());
     let status: Value =
         serde_json::from_str(&read(repo.path(), home.path(), &["server", "status"], None)).unwrap();
@@ -292,6 +297,20 @@ fn configuration_edits_use_the_server_without_work_processes() {
                     .unwrap()
             })
     };
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let mobile = request(Operation::Server(ServerOperation::MobileStatus)).unwrap();
+        assert_eq!(mobile["configuration"]["enabled"], true);
+        assert_eq!(mobile["ready"], false);
+        if mobile["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("not a database"))
+        {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{mobile}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let catalog = request(Operation::Read(Read::ConfigCatalog)).unwrap();
     assert!(catalog
         .as_array()
@@ -1316,6 +1335,14 @@ fn server_operations_match_their_lf_commands() {
     let plans = || Read::DesktopViewList {
         directory: repo.path().to_owned(),
     };
+    let memory = || Read::MemoryList {
+        directory: repo.path().to_owned(),
+        args: loopflow::lf::commands::memory::ListArgs {
+            target: loopflow::lf::commands::memory::Target::Task("INF-123".into()),
+            local: false,
+            retired: false,
+        },
+    };
     // A new Read fails to compile here until it is compared too.
     let (reads, subscriptions) = match task_diff(None, None) {
         Read::SessionHistoryGet { .. }
@@ -1359,6 +1386,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::SessionHistory(_)
         | Read::PlanList { .. }
         | Read::RepoTracker { .. }
+        | Read::MemoryList { .. }
         | Read::WorkResolve { .. }
         | Read::RepoPath { .. }
         | Read::WaveGraph { .. }
@@ -1372,6 +1400,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::TaskWait { .. } => (
             [
                 plans(),
+                memory(),
                 sessions(true),
                 task_pane(),
                 Read::TaskStatus {
@@ -1584,6 +1613,7 @@ fn server_operations_match_their_lf_commands() {
                     expression: Some("kind:task state:open".into()),
                 },
                 plans(),
+                memory(),
                 sessions(false),
                 sessions(true),
                 Read::RepoTracker {
@@ -1711,8 +1741,14 @@ fn server_operations_match_their_lf_commands() {
         directory: directory.clone(),
         issue: "INF-123".into(),
     }) {
+        // Memory creates a fresh ID and promotion moves it up one edge.
+        // a_memory_watch_follows_served_edits_promotions_and_retirement follows the same note.
+        Write::MemoryAdd { .. }
+        | Write::MemoryEdit { .. }
+        | Write::MemoryPromote { .. }
+        | Write::MemoryRetire { .. }
         // Creation has its own two-order comparison in served_session_adoption_matches_cli_without_new_execution.
-        Write::TaskCreate { .. }
+        | Write::TaskCreate { .. }
         | Write::TaskComplete { .. }
         | Write::TaskReopen { .. }
         | Write::TaskAbandon { .. }
@@ -2536,6 +2572,36 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
     use loopflow_execution::portfolio::PortfolioCommand;
     let path = |path: &Path| path.display().to_string();
     let (directory, words): (String, Vec<String>) = match write {
+        Write::MemoryAdd {
+            directory,
+            target,
+            body,
+        } => {
+            let mut args = words(&["memory", "add", "--json"]);
+            args.extend(target.flags());
+            args.extend(words(&["--", body]));
+            (path(directory), args)
+        }
+        Write::MemoryEdit {
+            directory,
+            id,
+            body,
+        } => (
+            path(directory),
+            words(&["memory", "edit", id, "--json", "--", body]),
+        ),
+        Write::MemoryRetire { directory, id } => {
+            (path(directory), words(&["memory", "retire", id, "--json"]))
+        }
+        Write::MemoryPromote {
+            directory,
+            id,
+            target,
+        } => {
+            let mut args = words(&["memory", "promote", id, "--json"]);
+            args.extend(target.flags());
+            (path(directory), args)
+        }
         Write::TaskCreate {
             directory,
             request_id,

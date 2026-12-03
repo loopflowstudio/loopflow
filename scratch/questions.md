@@ -12,3 +12,4 @@
 - Pass 7 checks a same-name stage and stop through a released-style workflow fixture. The Graph compiler rejects ambiguous breakpoint names in newly authored Graphs.
 - Compression assumes chat recipes render freshly compiled Graphs. The recipe tests cover the released YAML spelling as a worker followed by its review.
 - Standalone continuation keeps the captured Graph, cursor, directory, and original message. Launch flags such as `-b` and `-a` apply to the invocation that supplies them. A claim is recorded when the next Graph registers so validation or registration errors leave the checkpoint available.
+- The sync keeps main’s named chat wakes and bounded Antigravity launch input. Direct inbox wakes for work sessions carry the complete breakpoint review.

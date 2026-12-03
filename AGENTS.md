@@ -33,16 +33,18 @@ The creator's flow is sacred. Every interaction either sustains it or breaks it.
 
 Write down what can't be recovered. The intelligence available later will be at
 least what's available now, so anything that can be worked out again from the
-code, the history or a fresh run can be worked out again. What can't be: a
-person's exact words, what a run showed at the time, facts from outside the
-repository. Capture those exactly. Plans
-still help people and agents think; optimize for quality per word, not the
-number of words.
+code, the history or a fresh run can be worked out again. What can't be:
+considered direction a person expressed (vision, real constraints, deliberate
+trade-offs), what a run showed at the time, facts from outside the repository.
+Capture those accurately. Plans still help people and agents think; optimize
+for quality per word, not the number of words.
 
 Docs, skills, PRs, Task briefs and memory describe the system and the work as
 they are. They don't say who asked for something, and they don't say "the
-user". Record what people said, word for word, not a verdict about it: "looks
-fine" stays "looks fine", never "the design was accepted". To get a real answer,
+user". Record only direction someone thoughtfully meant to steer the work —
+quote it plainly without upgrading it into a stronger verdict, and skip casual
+nods or quick navigation ("looks fine", "lgtm", "go") rather than turning them
+into formal approval or archiving them in notes and PRs. To get a real answer,
 ask a specific question rather than "is this plan good?". Exact quotes with
 names belong in `scratch/` and design notes, not in anything meant to last. Agents work for people; never write a person up as a
 blocker or as owing an agent attention.
@@ -158,9 +160,10 @@ app-server), the plan says why at the top, before anything is deleted.
 
 ## Work model
 
-Waves hold durable objectives, memory, cadence and budget under
-`.lf/wave/<name>/`; top-level `wave/` is ordinary content. A Wave is
-exactly one Project, made with it, a Linear Project when connected; it groups
+Waves hold durable objectives, cadence and budget under `.lf/wave/<name>/`
+and keep notes in the work memory store (`lf memory list`). Top-level
+`wave/` is ordinary content. A Wave is exactly one Project, made with it,
+a Linear Project when connected; it groups
 the Wave's Tasks and starts and ends.
 Linear or Asana is the repository's tracker; without one each Machine's store
 holds the plan, carried by Git and a hub when one is named. A Task belongs to a repository
@@ -351,6 +354,12 @@ Make the choice; don't leave it as a question.
 **Rust tests:**
 - Unix-socket fixtures use short `/tmp` directories: canonicalizing macOS
   `/var/folders` paths can exceed the socket address limit.
+- On macOS a PTY session leader's exit revokes the existing slave.
+  To replace the child, keep the master and reopen the slave by device path
+  after reaping the leader. Verify the slave path from each child and keep
+  the same viewer open across the replacement.
+  When a fixture keeps the master open while waiting for the session leader,
+  drain the master's output so the leader can finish exiting.
 - External terminal-host tests use an isolated socket, configuration, state directory
   and process group. Check native identity and command replay separately: stable
   pane IDs do not prove that the same processes survived a host restart.
@@ -384,12 +393,13 @@ Make the choice; don't leave it as a question.
   Use `MachineServer::start_with_path` for provider stand-ins. A held `resume --task` finds its provider on the server's PATH.
   `lf` restores system tool directories on startup. The missing-CLI Graph fixture uses `scripts/test_network.py` to hide installed providers from its processes.
 - To test a peer outage, disconnect the fixture's SSH before stopping its server. A reconnecting `lf server connect` starts the service again.
-- A fixture expecting turn hooks or `LF_PROVIDER_CONTEXT` launches a Task Graph
-  worker or resumes a work session, with a `MachineServer` for its home.
-  Direct `lf <skill>` and `lf graph <name>` launches are chats or batches, including with
-  `--task` or `LF_AS`: context hooks, `LF_BARE_STEER` reads the store, no turn
-  reports or required server. The [four launch names](docs/glossary.md#loopflows-words)
-  are work session, worker, chat and batch.
+- A fixture that expects recorded turn boundaries starts a `MachineServer`
+  for its home. Direct `lf <skill>` and `lf graph <name>` launches are chats
+  or batches, including with `--task` or `LF_AS`. Chats report turns via
+  `LF_PROVIDER_CONTEXT` when the server answers. Batches read steers from
+  the store via `LF_BARE_STEER`. The
+  [four launch names](docs/glossary.md#loopflows-words) are work session,
+  worker, chat and batch.
 - Claims name their person by the repository's Git `user.email`; fixtures set a repository-local identity (`TestRepo` does).
 - Fixtures that change process environment share `loopflow_test_support::env_lock`.
 - macOS SMAppService fixtures register temporary bundles with LaunchServices and launch bundle-owned update code through it. An external test runner writing a registered app can fail App Management; it does not model an app update. Cleanup unregisters the unique service job and LaunchServices entry.
@@ -436,12 +446,11 @@ Test what people would notice, not implementation details. A test that wouldn't
 fail when the feature breaks isn't worth keeping. Use a mix of smoke tests,
 edge cases at real boundaries, and tests of what users expect.
 
-No flaky tests. A test that fails and then passes with nothing changed is
-broken, whichever branch it shows up on: make it deterministic or delete it, in
-the change where it failed. Rerunning is never the fix, and neither is a retry,
-a longer timeout or a wider tolerance. Usual causes: reading state before the
-thing that writes it has finished, asserting an exact duration or timestamp,
-depending on test order, a shared port or path.
+Fix the root cause of intermittent test failures, including red CI checks and
+earlier failures in suites the change touches. Track each unrelated flake in
+its own Task if it remains unfixed. A green rerun, retry, longer timeout or
+wider tolerance leaves the cause in place. Check for unfinished writes, exact
+timing assertions, test order dependencies and shared ports or paths.
 
 Mock network, databases, file systems (when testing logic), subprocesses and
 slow operations. Don't mock to check internal wiring: assert on results, not on

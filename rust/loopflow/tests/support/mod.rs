@@ -19,6 +19,56 @@ fn initialize_application_build() {
 #[allow(dead_code)]
 pub const CALLER: &str = "run_00000000000000000000000000000002";
 
+/// Start a command as the foreground job in a private controlling terminal.
+#[cfg(unix)]
+#[allow(dead_code)]
+pub fn spawn_in_terminal(
+    launch: &mut std::process::Command,
+) -> (std::fs::File, std::process::Child) {
+    use std::fs::File;
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+
+    let mut master = -1;
+    let mut slave = -1;
+    // SAFETY: valid output pointers; null selects default PTY settings.
+    assert_eq!(
+        unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        },
+        0
+    );
+    // SAFETY: openpty returned two independently owned descriptors.
+    let master = unsafe { File::from_raw_fd(master) };
+    // SAFETY: the fresh slave descriptor is owned only by this File.
+    let slave = unsafe { File::from_raw_fd(slave) };
+    // SAFETY: fcntl only changes this fixture's own descriptor. Only the
+    // fixture holds the master so dropping it hangs up the terminal.
+    unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
+    launch
+        .env("TERM", "xterm-256color")
+        .stdin(Stdio::from(slave.try_clone().unwrap()))
+        .stdout(Stdio::from(slave.try_clone().unwrap()))
+        .stderr(Stdio::from(slave));
+    // SAFETY: setsid and TIOCSCTTY are async-signal-safe.
+    unsafe {
+        launch.pre_exec(|| {
+            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    (master, launch.spawn().unwrap())
+}
+
 /// A prepared conversation, before a provider has started.
 #[allow(dead_code)]
 pub fn prepare_conversation(

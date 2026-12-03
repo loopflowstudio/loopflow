@@ -2,14 +2,20 @@ import Foundation
 import Loopflow
 
 /// One repository's Tasks in a reading, in the Machine's order.
-struct RepositoryTasks: Equatable {
+public struct RepositoryTasks: Equatable, Sendable {
     /// The repository's durable ID, as `WorkWorkspaceKey.repository` carries it.
-    let repository: String
+    public let repository: String
     /// Its path on the Machine, which is how Waves name their repository.
-    let path: String
-    let tasks: [WorkViewPlan.Content]
+    public let path: String
+    public let tasks: [WorkViewPlan.Content]
 
-    var name: String { URL(fileURLWithPath: path).lastPathComponent }
+    public init(repository: String, path: String, tasks: [WorkViewPlan.Content]) {
+        self.repository = repository
+        self.path = path
+        self.tasks = tasks
+    }
+
+    public var name: String { URL(fileURLWithPath: path).lastPathComponent }
 }
 
 /// The Tasks a Work reading shows, in the Machine's order.
@@ -31,8 +37,8 @@ func mobileTasks(_ plan: WorkViewPlan) throws -> [WorkViewPlan.Content] {
 /// lost connection resumes the same reading on the next one. Each good reading's
 /// wire bytes are saved under `subscription`.
 @MainActor
-final class RemoteTaskObservation {
-    let readings: AsyncThrowingStream<Reading<[RepositoryTasks]>, any Error>
+public final class RemoteTaskObservation {
+    public let readings: AsyncThrowingStream<Reading<[RepositoryTasks]>, any Error>
     private let continuation: AsyncThrowingStream<Reading<[RepositoryTasks]>, any Error>.Continuation
     private let saved: SavedReadings
     private let subscription: String
@@ -66,13 +72,13 @@ final class RemoteTaskObservation {
         }
     }
 
-    func refresh() async throws {
+    public func refresh() async throws {
         guard !closed else { throw RegistryQueryError("Task updates disconnected; reconnect for current Tasks") }
         guard refreshing == nil else { return }
         nextCheckpoint += 1
         let checkpoint = nextCheckpoint
         let timeout = Task { [weak self] in
-            do { try await Task.sleep(for: RemoteMobileClient.requestDeadline) } catch { return }
+            do { try await Task.sleep(for: ServerLink.readDeadline) } catch { return }
             self?.close(error: RegistryQueryError("The Machine did not respond in time"))
         }
         defer { timeout.cancel() }
@@ -86,7 +92,7 @@ final class RemoteTaskObservation {
         }
     }
 
-    func close() { close(error: CancellationError()) }
+    public func close() { close(error: CancellationError()) }
 
     private func close(error: any Error) {
         guard !closed else { return }
@@ -107,7 +113,7 @@ final class RemoteTaskObservation {
         }
     }
 
-    nonisolated static func decode(frame: RawJSON) throws -> (answers: UInt64?, reading: Reading<[RepositoryTasks]>) {
+    public nonisolated static func decode(frame: RawJSON) throws -> (answers: UInt64?, reading: Reading<[RepositoryTasks]>) {
         struct Frame: Decodable {
             let answers: UInt64?
             let unavailable: String?

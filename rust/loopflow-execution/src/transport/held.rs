@@ -51,6 +51,7 @@ pub struct Source {
     place: Place,
     terminal: TerminalId,
     pid: u32,
+    holder_revision: u32,
     /// The next PTY byte not yet read.
     at: u64,
     output: Option<(UnixStream, Decoder)>,
@@ -71,11 +72,18 @@ pub struct Source {
 
 impl Source {
     /// Read `terminal`, whose child is `pid`, from byte `at`.
-    pub fn new(place: Place, terminal: TerminalId, pid: u32, at: u64) -> Self {
+    pub fn new(
+        place: Place,
+        terminal: TerminalId,
+        pid: u32,
+        at: u64,
+        holder_revision: u32,
+    ) -> Self {
         Self {
             place,
             terminal,
             pid,
+            holder_revision,
             at,
             output: None,
             input: None,
@@ -94,6 +102,32 @@ impl Source {
 
     pub fn pid(&self) -> u32 {
         self.pid
+    }
+
+    pub fn supports_cycle_state(&self) -> bool {
+        self.holder_revision >= wire::CYCLE_STATE_REVISION
+    }
+
+    /// A replacement can hand off its exit before its cycle frame reaches
+    /// this reader. In that case ask the holder which child owns the PTY.
+    pub fn owns(&self, pid: u32) -> bool {
+        use crate::terminal_holder::wire::Answer;
+
+        if pid == self.pid {
+            return true;
+        }
+        self.holder_revision >= wire::CYCLE_REVISION
+            && Client::connect_within(&self.place, CONNECT)
+                .and_then(|mut client| {
+                    client
+                        .request(&Request::Child {
+                            terminal: self.terminal.to_string(),
+                        })
+                        .map_err(io::Error::other)
+                })
+                .is_ok_and(
+                    |answer| matches!(answer, Answer::Child { pid: current } if current == pid),
+                )
     }
 
     /// The PTY position everything returned by `read` so far ends at.
@@ -205,6 +239,7 @@ impl Source {
                     });
                 }
                 Frame::Mode(mode) => self.raw = mode.raw,
+                Frame::Cycle(cycle) => self.pid = cycle.pid,
                 Frame::Gap(gap) => {
                     self.at = gap.ring_start;
                     self.gap = Some(gap.ring_start);
@@ -380,8 +415,15 @@ impl Source {
     }
 
     /// End the child and everything in its process group.
-    pub fn retire(&self) {
-        if self.ended.is_none() {
+    pub fn retire(&mut self) {
+        if self.ended.is_some() {
+            return;
+        }
+        if self.holder_revision >= wire::CYCLE_REVISION {
+            self.request(&Request::Retire {
+                terminal: self.terminal.to_string(),
+            });
+        } else {
             crate::os_process::kill_process_group(self.pid);
         }
     }
@@ -434,7 +476,7 @@ impl CatchUp {
                         caught.extend_from_slice(&bytes[..wanted as usize]);
                         self.at += bytes.len() as u64;
                     }
-                    Frame::Mode(_) => {}
+                    Frame::Mode(_) | Frame::Cycle(_) => {}
                     Frame::Gap(_) => {
                         return Err(io::Error::other(
                             "the ring no longer holds this view's position",
@@ -555,7 +597,7 @@ mod tests {
                 }
                 received
             });
-            let mut source = Source::new(place, TerminalId::new(), 1, 0);
+            let mut source = Source::new(place, TerminalId::new(), 1, 0, revision);
             let mut pending = PendingInput::default();
             pending.push(b"\x1b[200~one");
             source.forward(&mut pending);

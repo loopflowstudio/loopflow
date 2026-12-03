@@ -307,8 +307,8 @@ a described kind with exactly its fields, every client fixture must be encoded
 by a test and every server fixture must decode.
 
 ```text
-→ {"type":"hello","revision":10,"min_revision":10,"client":{"kind":"desktop","platform":"macos","name":"Loopflow","version":"0.15.1"}}
-← {"type":"welcome","client_id":"…","revision":10,"server_revision":10,"min_revision":10,"instance":"…","build":"0.15.1","executable_sha256":"…","machine":{…},"limits":{"max_message":1048576,"max_connections":64,"max_open":256,"max_retained_bytes":67108864}}
+→ {"type":"hello","revision":11,"min_revision":10,"client":{"kind":"desktop","platform":"macos","name":"Loopflow","version":"0.15.1"}}
+← {"type":"welcome","client_id":"…","revision":11,"server_revision":11,"min_revision":10,"instance":"…","build":"0.15.1","executable_sha256":"…","machine":{…},"limits":{"max_message":1048576,"max_connections":64,"max_open":256,"max_retained_bytes":67108864}}
 → {"type":"request","id":"a","operation":{"kind":"plan.list","directory":"/","wave":null,"task":null,"all":true},"select":null,"request_id":null,"sender":null}
 → {"type":"subscribe","id":"b","operation":{"kind":"session.list","directory":"/repo","headless":false,"after":null,"limit":null,"task":null},"select":["id","title","state"],"resume":null,"sender":null}
 ← {"type":"response","id":"a","trace_id":"…","result":{…}}
@@ -325,17 +325,21 @@ by a test and every server fixture must decode.
 ```
 
 The first message is `hello` with the revisions the client speaks. The server
-chooses the newest revision both sides speak and answers `welcome` with it, a
-server-assigned `client_id`, the server's own range, its incarnation (`instance` changes with every start), build,
-executable SHA-256, the Machine reading (`null` while the registry is
-unavailable or uninitialized) and limits. The negotiated revision is the whole
-compatibility check: a server that speaks it offers every operation below, so
-no capability list travels. With no revision in
-common it answers `error {code: incompatible}` naming the side to update in
-its message and in `data.update` (`client` or `server`), then closes. This build speaks revision 10 only; the shape lets a later server speak
-two. A revision-1 client's four-byte length prefix starts below `0x20`; the
-server answers it a revision-1 framed `incompatible` error carrying `instance`
-and closes. That sniff is the whole compatibility layer and goes with revision 1.
+chooses the newest shared revision and sends `welcome` without waiting for
+Work. The welcome carries the negotiated revision, the server's revision range,
+a server-assigned `client_id`, `instance` (new on every start), the build,
+executable SHA-256, limits and the Machine identity. The server reads its
+identity in the background at startup and keeps the first successful result
+until it restarts. Before the first success, admitted hellos request a retry
+and receive `null` for the identity. A connection enters `status.clients` after
+the welcome is sent. A failed send returns its slot.
+
+A server offers every operation in the negotiated revision. With no revision
+in common it answers `error {code: incompatible}` naming the side to update in
+its message and in `data.update` (`client` or `server`), then closes. This build
+speaks revisions 10 and 11. A revision-1 client's four-byte length prefix starts
+below `0x20`. The server answers it with a revision-1 framed `incompatible`
+error carrying `instance` and closes.
 
 Revision 10 routes Task operations to the Task's Machine
 ([Tasks on another Machine](#tasks-on-another-machine)).
@@ -521,7 +525,7 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `session.history` | `lf session history` (`lf history`) | read |
 | `session.retention` | `lf session retention` | read |
 | `session.rename`, `.bind`, `.resume`, `.new` | `lf session <verb>`, `lf resume` | write |
-| `session.steer` | `lf [--wave <wave>] steer [<id>] <message>` | write; `engine::session::steer` |
+| `session.steer` | `lf [--wave <wave>] steer [<id>] <message>` | write; the saved steer ID and delivery receipt |
 | `session.boundary` | none; provider hooks through `lf __context-block` ([Turn and tool boundaries](#turn-and-tool-boundaries)) | server |
 | `plan.changes`, `plan.apply` | none; another Machine whose hub this is (`lf machine hub`), over `lf server connect` | server; stamped records in both directions, `ops::plan_hub::changes_here`, `apply_here` (revision 9); `plan.apply` answers how many records the hub could not write, which the sender keeps unsent |
 | `session.status` | `lf session observe-status <id> --terminal <terminal> --stream <stream> --sequence <n>`, the snapshot on stdin | write; one Program Status reading from the terminal showing a Session. A stream's first reading replaces any earlier stream; a late reading never replaces a newer one |
@@ -628,18 +632,22 @@ the phone's `view.select` Task list and its creation destinations all read it.
   {id,checkpoint}` asks for a reading now; the next reading's `answers` carries
   that consumer's newest requested number, changed or not; numbers need not
   increase. Concurrent checkpoints coalesce. The answer comes from a read begun
-  after the request. Identical operation, arguments, selection and server context
-  share one reader across connections. Each consumer has its own acknowledgement,
-  checkpoints and latest delivery; a slow consumer does not hold up siblings.
-  Cancelling the last consumer removes the demand, including queued setup or
-  pulls. Already admitted reads may finish and release their resources. Reader
-  execution remains independent of the server's blocking pool. These readers
-  own no provider or terminal lifetime. A subscription's arguments are fixed: new
-  arguments are a new subscription with a complete first reading. A terminal
-  reader failure sends its `unavailable` reading, then `error {id, code: unavailable}`
-  ends the subscription; the connection stays open. A read with no subscription is
-  `invalid`. On reconnect, supply the last applied reading's checkpoint to resume the
-  same read without receiving an unchanged complete reading; see
+  after the request. Connections share a reader for the same operation,
+  arguments, selection and peer repository (if any). Each consumer has its own
+  acknowledgement, checkpoints and latest delivery. A slow consumer leaves its
+  siblings free to receive updates.
+  The reader resolves the peer repository during setup. The connection can
+  still handle other requests, cancellation and disconnect while placement waits.
+  Cancelling the last consumer releases queued placement, setup and pulls.
+  Admitted reads may finish. Idle readers wait for changes without holding a
+  blocking worker. Readers own no provider or terminal lifetime.
+  Changing arguments starts a new subscription with a complete first reading.
+  A setup failure sends an error for that ID before acknowledgement, such as
+  `not_found` for an unknown `sender.repository`. A terminal reader failure
+  after acknowledgement sends an `unavailable` reading followed by
+  `error {id, code: unavailable}`. Both leave the connection open. A read
+  without subscription support is `invalid`. On reconnect, supply the last
+  applied checkpoint to skip an unchanged first reading. See
   [Reconnect a watch](#reconnect-a-watch). `task.wait {issue,
   until}` (`breakpoint`, `submitted` or `terminal`) reads `{reached, task}` whenever the Task
   changes; after the reading whose `reached` is true and its events, the server
@@ -659,7 +667,10 @@ the phone's `view.select` Task list and its creation destinations all read it.
   otherwise parks at the next one. A null `agent` uses each step's
   configured harness. `lf task run <issue> --json` and `lf task auto on --json`
   print the same value. `task.auto.off {directory, issue, reason}` turns auto off (`{issue, was_on}`); only `task.auto.on` turns it on. `task.report {message}` returns the updated thread. `task.steer`
-  returns the identifier, steer ID and delivery receipt. `task.interrupt` returns its receipt.
+  and `session.steer` return `SteerReceipt`. Its `identifier` names the Task
+  for a Task steer and is null for other scopes. `delivery.sessions` carries one
+  Rust-written sentence per reader. `delivery.sentence` is what the CLI and
+  review pages display. `task.interrupt` returns its receipt.
 - A write uses the shared `Write` shape. `Write::run` calls the shared Rust
   function its CLI handler calls and returns the typed value; the CLI prints
   that value with `--json` and renders it as text otherwise. Nothing parses
@@ -780,6 +791,11 @@ bytes and a control failure never closes a bridged terminal. Follow
 The [attachment contract above](#terminal-attachment) applies over the remote
 carrier (`lf server mobile`), with these transport differences.
 
+The phone listener waits for the server's Machine identity. The phone closes
+a control link whose welcome lacks its paired Machine ID and opens a fresh link
+on the next request. For setup, status and cancellation, see
+[Phone access](../../../../docs/server.md#phone-access).
+
 Connect to the host's `/v1/machine` WebSocket, complete
 [`hello`/`welcome`](#local-protocol), and request `session.attach`
 with a Session ID from `session.list`:
@@ -874,7 +890,7 @@ takes messages while idle, and names which kind it is. From Claude it is
 `{"claude": key}`, the key file the conversation publishes for peers of its
 cross-session inbox, `sessions/<pid>.<sha256 of socket>.key` in its
 configuration directory, found from the `CLAUDE_CODE_MESSAGING_SOCKET` Claude
-gives its children. From an OpenCode or Pi work session it is `{"socket": path}`, the Unix socket
+gives its children. From an interactive OpenCode or Pi launch it is `{"socket": path}`, the Unix socket
 its plugin or extension listens on. It is null from Codex, Antigravity, and
 workers.
 
@@ -919,12 +935,10 @@ be lost. `lf session steers <session>` shows each steer `delivered` or
 `pending`. A store the hook cannot read is a
 line in `logs/lf.log`; the tool goes on and the next boundary asks again.
 
-The launch carries its capability as `LF_PROVIDER_CONTEXT` when the server
-records its boundaries and as `LF_BARE_STEER` when no one does. For chats and
-batches, tool and prompt hooks run only `--moment steer`, which reports
-nothing. A chat idle at its prompt reads a steer when its person next types.
-When the server can wake a work session, its start hook leaves waiting steers
-for the server to deliver as a turn.
+Work sessions, workers and chats carry `LF_PROVIDER_CONTEXT` for turn reports.
+Batches carry `LF_BARE_STEER` and use `--moment steer` in both tool and prompt
+hooks. When the server can wake a conversation, its start hook leaves waiting
+steers for the server to deliver as a turn.
 
 Every tool hook first compares files and starts `lf` only when a steer may be
 waiting. Saving a steer touches one marker under `steers/` inside the write:
@@ -932,53 +946,86 @@ waiting. Saving a steer touches one marker under `steers/` inside the write:
 Wave's or repository's. A launch names its Session's marker and its Task's
 (`LF_STEER_SESSION`, `LF_STEER_TASK`); its hook exits while `LF_STEER_SEEN`,
 touched at each check, is newer than all three. So a comment on one Task
-starts `lf` only in that Task's conversations. A managed launch's prompt hook
-always runs, which reaches a Session bound to a Task after launch. For chats
-and batches, prompt hooks are gated like tool hooks.
+starts `lf` only in that Task's conversations. A reporting launch's prompt
+hook always runs, which reaches a Session bound to a Task after launch.
 
 ### Waking an idle conversation
 
 The server keeps no list of conversations (`wake.rs`); it reads them from the
-store. A work session is idle when its last recorded native turn yielded
+store. A conversation is idle when its last recorded native turn yielded
 (`session_activity`) and its AgentProcess is live. Its launcher selects the
 recorded endpoint for its provider. Codex uses its app-server in
 `agent_sessions.agent_endpoint`, Claude the inbox key in `agent_sessions.agent_inbox`, where
 `sessions/<pid>.json` beside the key names the socket and must still name the
 conversation. OpenCode and Pi use the socket their plugin or extension
-publishes in `agent_sessions.agent_socket`. One
-server thread waits on the store's change signal (`store::changes`) and reads
-the `task_updates` revision and the newest steer at start and whenever either
-moves; every idle conversation with news gets its unread steers, Task updates
-among them, in one message, and is recorded as in a turn until its next Stop.
-One with no news is not connected to. A turn end checks
-its own conversation the same way. The steers are claimed as a hook claims
-them and stamped once the message is sent, so a failed send leaves a claim
-that lapses for the next boundary:
+publishes in `agent_sessions.agent_socket`.
+
+One server thread reads the `task_updates` revision and newest steer together
+at startup and on store changes. A work session wakes for applicable steers
+and Task updates. A chat wakes for a steer naming it, or its Task when it is
+the primary conversation. Task updates, Wave steers and repository steers
+reach a chat during its next turn.
+
+The same thread sends step lines
+([Step lines](../../../loopflow-execution/src/harness/README.md#step-lines)) on
+each reading: when the current run's newest line is not the one the thread
+last showed a conversation, the run's lines go as one
+`{"thread","steps"}` JSON line on a Pi conversation's socket, busy or idle,
+answered `posted`, and the newest line to a Claude conversation's step file.
+Each Task's run is rendered once per reading, so a run whose Graph process
+died without writing its end shows the ending the settle update reads
+(`unknown at <step>`). The newest key is recorded only for a conversation
+shown its lines, so one that refused or could not be reached is sent them
+again on the next reading. Step
+files whose conversation is not open are removed on every reading. A
+new server, or a newly opened conversation, gets the whole run once, unless
+the run ended before that conversation's provider started. Each reading
+reads only each Task's latest run. A post
+claims no steer and calls no `record_woken`; only the settled run wakes anyone.
+
+A turn end checks its own conversation for waiting input. The server
+connects only when there is news. Each provider takes claimed steers through
+its own endpoint. A failed delivery leaves the claim to lapse.
 
 - Claude: a message in its cross-session inbox, from `loopflow`, which Claude
-  runs as the conversation's next turn. Managed Claude launches set
+  runs as the conversation's next turn. Claude launches that report turns set
   `crossSessionInbound` to `accept`: lf has no permission mode to attest, and
   a session that bypasses permission prompts otherwise holds the message for
-  review. Bare launches keep Claude's default.
+  review.
 - Codex: a `turn/start` on the Session's private app-server whose tool output
   is the message.
 - OpenCode and Pi: one JSON line, `{"thread", "text"}`, on the socket the
-  plugin or extension opened under `/tmp/lf-wake-…/` when its work session
+  plugin or extension opened under `/tmp/lf-wake-…/` when its conversation
   started. It asks its provider for a turn (`session.synthetic`; Pi's
   `sendMessage` with `triggerTurn`) and answers `started`. One that runs
   another conversation, or whose provider refuses, closes without answering.
   A turn already running takes the message as a steer. OpenCode's TUI shows
   the answer but not the message that caused it.
-- Antigravity: its held terminal (`agent_sessions.held_terminal_id`). When the
-  held terminal's retained `libghostty-vt` screen shows `agy`'s empty idle
-  prompt (`───` / `>` / `───` with `? for shortcuts`, bracketed paste enabled,
-  main screen, no `esc to cancel` or navigation menu) and no recent user
-  keystrokes or open paste, the server injects the trigger prompt via bracketed
-  paste (`ESC[200~ … ESC[201~\r`) and marks the conversation woken without
-  claiming steers; `PreInvocation` claims and stamps them once `agy` starts the
-  turn. The relay reads waiting viewer input and provider output before
-  checking readiness. A draft, menu, dialog, or holder still being adopted
-  defers the wake for a retry.
+- Antigravity uses its held terminal (`agent_sessions.held_terminal_id`).
+  The server waits for `Stop` with `fullyIdle: true` when background work
+  is running. The holder replaces `agy` in the same PTY and starts it with
+  the claimed steers in `-i`. Its first `PreInvocation` confirms delivery.
+  The relay checks for edits since the last turn boundary before cycling.
+  A draft waits for the person's next submit. Holders without cycle status
+  deliver steers at the next provider boundary. If the holder skips a
+  cycle before sending SIGTERM, the next hook can claim the steers. A
+  holder that is still waiting after ten seconds reports the wake as pending.
+  The watcher leaves the armed replacement to open with its original steers.
+  At twenty seconds the holder kills the outgoing child's process group and
+  starts the replacement in the same PTY.
+- An Antigravity chat publishes its parent lf's socket in
+  `agent_sessions.agent_socket`. The parent claims the named steers, reaps
+  its child and starts the same conversation in the existing terminal with
+  the claimed steers in `-i`. The provider's first `PreInvocation` confirms
+  them. The parent reports a pending wake after ten seconds and kills the
+  outgoing child's process group at twenty seconds if it is still running.
+  Ctrl+C, a terminal hangup, or a move ends the chat even when a wake is
+  armed. An unsent draft disappears when the child restarts.
+
+`steer.delivery` and `session.steers` use the same readiness reading. The
+former returns a summary and each recipient's line. The latter reads a
+bounded page and explains its pending steers in `waiting`. The CLI can read
+the page from the store when the server is offline.
 
 A reopened work session takes steers saved while it was closed as a turn
 before anyone types. Without a steer or an opening prompt, it waits for input.
@@ -990,15 +1037,22 @@ app-server holds the conversation. If Codex has an opening prompt, lf reports
 the prompt before starting its turn. OpenCode names its socket when the plugin
 loads, and Pi names its socket at `session_start`. Antigravity opens with `-i`
 when news is waiting and records its opening idle state when opened without
-`-i`, so steers arriving while it sits idle wake its held terminal as soon as
-its prompt is ready. The next boundary claims any steers the server could not
-deliver.
+`-i`, so it can wake before its provider has a conversation ID.
+During a turn, `PreInvocation` delivers waiting steers as inline messages.
 
 A server that restarts reads the same conversations again. An unreachable
 Claude inbox, extension socket, or busy held terminal leaves its news
 unclaimed. After a failed send the steers arrive again. One watcher serves
 every Session, with a 60 s fallback for a missed checkpoint, a Machine's sleep,
-or a steer that arrived during launch. Deferred terminal wakes retry within 2 s.
+or a steer that arrived during launch.
+
+The sender's receipt uses the same idle endpoints, chat naming rule, and held
+terminal draft check. A receipt can record that the steer was claimed or
+delivered by the time it answers. A queued wake represents the action the
+watcher can take. Check `lf session steers <session>` for actual delivery.
+The CLI saves with the caller's Session attribution and asks the local server
+for the delivery reading. A saved steer remains pending when the Machine
+server is down.
 
 ### Starting a stopped conversation
 
@@ -1023,13 +1077,11 @@ Still nothing, and the launch fails before the agent starts:
 Loopflow server is not running, and Task and Wave work needs it (…); run `lf install server`, then `lf server status`
 ```
 
-A chat or batch, here or through `lf --machine`, runs without a server.
-It prints the context block from checkout files at session start and compaction. Those
-two callbacks make no request and log no gap, and the run reports no turn
-boundary; whoever started it reads its output. Its steer check reads the
-store directly. On Pi the extension still guards bash tools, which ends a
-tool's process group with its provider. A chat in a Desktop shell has the
-same hooks.
+A chat or batch, here or through `lf --machine`, can run without a server.
+Both render context from checkout files and read steers directly from the
+store. Chat hooks attempt to report turn boundaries and log a gap when the
+server is unavailable. On Pi the extension still guards bash tools, which
+ends a tool's process group with its provider.
 
 The hook resolves the server at its fixed path on every call; no address is
 put in the agent's environment. Connecting, `hello` and the answer share a
@@ -1283,14 +1335,25 @@ error so the window reports unavailability and retries.
 
 
 Bulk fetches and oversize uploads use ticketed connections of their own. The phone
-(`swift/LoopflowiOS/MachineConnection.swift`) keeps one control connection per
+(`swift/LoopflowMobile/MachineConnection.swift`) keeps one control connection per
 foreground session and the same ticket flow. It starts a fresh subscription with
 `resume: null`, then replaces its cached Task rows with the current reading.
 
-Every client gives the server ten seconds to answer `status`, `hello`,
-`session.attach` or `attach`; a server that accepts and stalls fails the open
-with that diagnosis and the caller's backoff retries. A welcomed session's waits and the bridged
-stream are unbounded unless the caller sets its own limit.
+The server probes and protocol handshakes (`status`, `hello` and ticket
+redemption) have a 10-second limit. The peer SSH connection and welcome each
+have the same limit. If a peer never welcomes a watch connection, the local
+server names the peer and the missed welcome. Established watch and terminal
+streams can stay quiet indefinitely. Desktop and the phone give ordinary
+reads 60 seconds. For a routed read, a Session or shell attach request, a
+watch acknowledgement or a bulk fetch, the local server waits up to 45 seconds
+and names an unavailable peer before the app's deadline. The local CLI's
+direct Session attach uses its 10-second handshake limit.
+
+Saves, Session continuation and shell start or close have a 120-second peer
+answer limit. If the reply is lost after sending one of these requests, the
+server reports an unknown outcome. Requests that carry a repeatable ID can
+retry once after a lost pipe. Apps wait for the server's write outcome without
+a client deadline. One-shot SSH probes have their own 20-second limit.
 
 Request diagnostics correlate the response trace with its target, duration,
 result, service incarnation and request ID. The existing log formatter adds the

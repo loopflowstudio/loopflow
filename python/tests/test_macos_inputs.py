@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from scripts.macos_inputs import (
@@ -26,6 +28,7 @@ def test_rust_only_change_runs_no_macos_job() -> None:
     "path",
     [
         "swift/LoopflowMac/WorkModel.swift",
+        "swift/LoopflowMobile/RemoteMobileClient.swift",
         "swift/LoopflowiOS/MobileClient.swift",
         "swift/project.yml",
         "swift/GhosttyKitPatches/a",
@@ -62,6 +65,11 @@ def test_wire_fixtures_and_swift_scripts_run_swift_test(path: str) -> None:
     assert _jobs(path) == {SWIFT_TEST}
 
 
+@pytest.mark.parametrize("file", ["client.rs", "ssh.rs"])
+def test_peer_transport_changes_run_two_machine_swift_tests(file: str) -> None:
+    assert _jobs(f"rust/loopflow-execution/src/machine/{file}") == {SWIFT_TEST}
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -95,6 +103,13 @@ def test_macos_rust_runs_the_process_test(path: str) -> None:
 
 def test_tailscale_discovery_runs_the_native_fixtures() -> None:
     assert MACOS_PROCESS_TEST in _jobs("rust/loopflow/src/server/mobile/tailscale/macos.rs")
+
+
+@pytest.mark.parametrize("source", ["observe.rs", "observe/fs.rs", "observe/fs/tests.rs"])
+def test_filesystem_observation_runs_the_native_fixtures(source: str) -> None:
+    path = f"rust/loopflow-execution/src/{source}"
+    root = Path(__file__).resolve().parents[2]
+    assert affected_jobs([path], lambda name: (root / name).read_text()) == {MACOS_PROCESS_TEST}
 
 
 def test_deleted_rust_file_without_text_skips_the_process_test() -> None:

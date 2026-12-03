@@ -5,6 +5,7 @@ import UIKit
 import ViewInspector
 import XCTest
 @testable import LoopflowiOS
+@testable import LoopflowMobile
 
 @MainActor
 final class MobileTaskCreationTests: XCTestCase {

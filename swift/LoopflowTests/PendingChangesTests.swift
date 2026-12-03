@@ -111,6 +111,32 @@ struct PendingChangesTests {
                      write: .taskComplete(directory: "/repo", issue: issue, children: nil), notices: notices, show: nil)
     }
 
+    @Test func retirementHidesOnlyTheSelectedNoteUntilAReadingOrRefusal() async {
+        let changes = changes()
+        let id = "mem_11111111111111111111111111111111"
+        let previous = at(4)
+        changes.read("memory", Reading.available(true, readAt: previous))
+
+        func retire() -> Task<Void, Never> {
+            changes.make(.memory(id: id, retiring: true), subject: "Note", verb: "retired",
+                         write: .memoryRetire(directory: "/repo", id: id), notices: notices, show: nil)
+        }
+
+        let refused = retire()
+        #expect(changes.memoryChange(id: id, readAt: previous) == true)
+        #expect(changes.memoryChange(id: "other", readAt: previous) == nil)
+        await machine.fail(ServerError(code: "invalid", message: "Memory has moved", data: .null))
+        await refused.value
+        #expect(changes.memoryChange(id: id, readAt: previous) == nil)
+
+        let saved = retire()
+        await machine.answer(at(5))
+        await saved.value
+        #expect(changes.memoryChange(id: id, readAt: previous) == true)
+        changes.read("memory", Reading.available(false, readAt: at(5)))
+        #expect(changes.memoryChange(id: id, readAt: at(5)) == nil)
+    }
+
     @Test func pauseKeepsTheWorkingRowAndARefusalRestoresItsGroup() async throws {
         let changes = changes()
         let row = try task("LOO-2")

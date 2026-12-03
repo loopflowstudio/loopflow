@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use super::activity::HistoryWindow;
 use super::graph_inventory;
 use super::machine::machines;
+use super::memory::{self, ListArgs};
 use super::usage;
 use super::waves::list as list_waves;
 use crate::lf::SessionListArgs;
@@ -362,6 +363,10 @@ pub enum Read {
     #[serde(rename = "repo.tracker")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::tracker::TrackerStatus>()))]
     RepoTracker { directory: PathBuf },
+    /// `lf memory list`: active or historical notes on this Work and its ancestors.
+    #[serde(rename = "memory.list")]
+    #[schemars(extend("x-result" = generator.subschema_for::<memory::MemoryReading>()))]
+    MemoryList { directory: PathBuf, args: ListArgs },
     /// `lf --cwd <directory> open <url> --link`: what a Work address opens.
     #[serde(rename = "work.resolve")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::open::WorkLink>>()))]
@@ -691,6 +696,17 @@ impl Read {
                 argv
             }
             Self::RepoTracker { directory } => at(directory, &["repo", "tracker", "--json"]),
+            Self::MemoryList { directory, args } => {
+                let mut argv = at(directory, &["memory", "list", "--json"]);
+                argv.extend(args.target.flags());
+                if args.local {
+                    argv.push("--local".into());
+                }
+                if args.retired {
+                    argv.push("--retired".into());
+                }
+                argv
+            }
             Self::WorkResolve { directory, url } => {
                 at(directory, &["open", url, "--link", "--json"])
             }
@@ -1146,6 +1162,9 @@ impl Read {
                 false,
             )?),
             Self::RepoTracker { directory } => value(&super::tracker::read_status(directory)?),
+            Self::MemoryList { directory, args } => {
+                value(&memory::read_list(directory, args.clone())?)
+            }
             Self::WorkResolve { directory, url } => value(&super::open::url_links(directory, url)?),
             // The command prints the path alone.
             Self::RepoPath { id } => {
@@ -1228,6 +1247,7 @@ impl Read {
             | Self::TaskList { directory, .. }
             | Self::PlanList { directory, .. }
             | Self::RepoTracker { directory }
+            | Self::MemoryList { directory, .. }
             | Self::WorkResolve { directory, .. }
             | Self::WaveGraph { directory, .. }
             | Self::RepoTokens { directory, .. }
@@ -1329,6 +1349,9 @@ impl Read {
                 task,
                 all,
             } => super::waves::subscribe_show(directory, wave, task, all, transport),
+            Self::MemoryList { directory, args } => {
+                memory::subscribe_list(directory, args, transport)
+            }
             Self::RepoTracker { directory } => super::tracker::subscribe_status(
                 &super::tracker::status_repository(&directory)?,
                 transport,

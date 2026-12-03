@@ -58,15 +58,14 @@ struct WorkSurfaceView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let selection = model.selection, selection.kind == .task,
-           model.navigation.selectedTaskEvidence?.task.id == selection.id {
-            taskDetail
-        } else if snapshot == nil, model.roadmap.isLoading {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityIdentifier("loopflow-work-loading")
-        } else if snapshot == nil {
-            Color.clear
+        if snapshot == nil, model.selection?.kind != .task {
+            if model.roadmap.isLoading {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("loopflow-work-loading")
+            } else {
+                Color.clear
+            }
         } else {
             switch model.selection?.kind {
             case nil:
@@ -74,7 +73,7 @@ struct WorkSurfaceView: View {
             case .wave:
                 if let selection = model.selection { BacklogView(model: model, view: .wave(selection.id)) }
             case .project:
-                missingSelection
+                missingSelection()
             case .task:
                 taskDetail
             }
@@ -220,7 +219,14 @@ struct WorkSurfaceView: View {
                 Perf.stateObserved(Perf.taskWorkspaceReady, id: id, owner: model.navigation.performanceOwner, inputReady: false)
             }
         } else {
-            missingSelection
+            switch model.workStatus {
+            case .loading, .updating:
+                ProgressView("Reading the plan…")
+            case .failed:
+                missingSelection(sentence: "The current Work reading is unavailable.")
+            case .current:
+                missingSelection()
+            }
         }
     }
 
@@ -231,9 +237,10 @@ struct WorkSurfaceView: View {
 
     // MARK: - Shared pieces
 
-    private var missingSelection: some View {
-        EmptyState(title: "Selected Work is unavailable",
-                   sentence: "The latest plan does not include it. Its workspace and conversations are kept.") {
+    private func missingSelection(
+        sentence: String = "The latest plan does not include it. Its workspace and conversations are kept."
+    ) -> some View {
+        EmptyState(title: "Selected Work is unavailable", sentence: sentence) {
             Button("Read the plan again") { model.rescanWork() }
                 .buttonStyle(LoopflowButtonStyle(.accent))
                 .accessibilityIdentifier("loopflow-work-reread")

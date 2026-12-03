@@ -594,7 +594,20 @@ pub(crate) mod fake {
 
 #[cfg(test)]
 mod tests {
-    use super::visible_text;
+    use super::{creation_id, visible_text};
+    use loopflow_model::durable::TaskId;
+
+    /// Linear and Asana carry the creation ID as the issue's identity, and
+    /// every Machine imports an issue as `TaskId::from_issue`: a Task created
+    /// here keeps its ID, and its notes, on every other Machine.
+    #[test]
+    fn a_created_task_imports_under_its_own_id() {
+        let task = TaskId::new();
+        assert_eq!(
+            TaskId::from_issue(&creation_id(task.as_str()).unwrap()),
+            task
+        );
+    }
 
     #[test]
     fn visible_text_hides_loopflow_markers() {

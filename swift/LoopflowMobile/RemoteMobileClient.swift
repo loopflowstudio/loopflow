@@ -1,65 +1,80 @@
 import Foundation
 import Loopflow
 
+/// An admitted terminal's byte stream. Closing wakes pending sends and reads.
+@MainActor
+protocol TerminalCarrier {
+    func sendBytes(_ bytes: Data) async throws
+    func receiveBytes() async throws -> Data
+    func close()
+    func keepAlive()
+}
+
+extension TerminalCarrier {
+    func keepAlive() {}
+}
+
 /// One control connection to the Machine while the app is in use, opened on
 /// first use and reopened after a loss; terminals get connections of their own.
 @MainActor
-final class RemoteMobileClient: MobileTaskCreationClient {
-    let savedMachine: SavedMachine
+public final class RemoteMobileClient: MobileTaskCreationClient {
+    public let savedMachine: SavedMachine
     /// Where its control connections open.
     private let endpoint: ServerEndpoint
+    private let openTerminal: @MainActor (URL, String) async throws -> any TerminalCarrier
     private var opening: Task<ServerLink, any Error>?
 
-    /// How long a request may wait for its answer.
-    static let requestDeadline = Duration.seconds(15)
-
-    init(savedMachine: SavedMachine, endpoint: ServerEndpoint) {
-        self.savedMachine = savedMachine
-        self.endpoint = endpoint
+    public convenience init(savedMachine: SavedMachine) {
+        self.init(savedMachine: savedMachine, endpoint: .machine(savedMachine.endpoint))
     }
 
-    static func connect(endpoint: URL, replacing: SavedMachine? = nil) async throws -> SavedMachine {
+    init(savedMachine: SavedMachine, endpoint: ServerEndpoint,
+         openTerminal: @escaping @MainActor (URL, String) async throws -> any TerminalCarrier = MachineSocket.terminal) {
+        self.savedMachine = savedMachine
+        self.endpoint = endpoint
+        self.openTerminal = openTerminal
+    }
+
+    public static func connect(endpoint: URL, replacing: SavedMachine? = nil) async throws -> SavedMachine {
         let link = try await ServerLink.open(.machine(endpoint))
-        let machineID: String
-        do { machineID = try identity(link.welcome) } catch { await link.close(); throw error }
         await link.close()
+        let machineID = try identity(link.welcome)
         if let replacing, replacing.machineID != machineID {
             throw RegistryQueryError("This address belongs to a different Machine. Scan the code from your original Machine’s Mobile settings.")
         }
         try Task.checkCancellation()
-        let saved = SavedMachine(endpoint: endpoint, machineID: machineID)
-        try MachineKeychain.save(saved)
-        return saved
+        return SavedMachine(endpoint: endpoint, machineID: machineID)
     }
 
-
     /// Creations saved before their first send, for this Machine.
-    private lazy var journal: CreationSubmissions = {
+    private lazy var journal = creationJournal()
+
+    private func creationJournal() -> CreationSubmissions {
         let directory = URL.applicationSupportDirectory.appending(path: "submissions-\(savedMachine.machineID)")
         let machineID = savedMachine.machineID
         return CreationSubmissions(directory: directory, machine: { machineID }, lookup: { [self] id, task in
-            try await connection().read(.creationGet(requestID: id, task: task), deadline: Self.requestDeadline)
+            try await connection().read(.creationGet(requestID: id, task: task), deadline: ServerLink.readDeadline)
         }, send: { [self] payload in
             let creation = try JSONDecoder().decode(JSONValue.self, from: payload)
-            return String(decoding: try await connection().request(.submittedCreation(creation), deadline: Self.requestDeadline).bytes,
+            return String(decoding: try await connection().request(.submittedCreation(creation)).bytes,
                           as: UTF8.self)
         })
-    }()
+    }
 
     /// The Machine's typed reads and writes, as Desktop makes them.
-    var query: RegistryQuery {
-        RegistryQuery.served(deadline: Self.requestDeadline) { [self] in try await connection() }
+    public var query: RegistryQuery {
+        RegistryQuery.served(readDeadline: ServerLink.readDeadline) { [self] in try await connection() }
     }
 
     /// Every repository's Tasks matching `expression`, kept current.
-    func observeTasks(expression: String, saved: SavedReadings, subscription: String) -> RemoteTaskObservation {
+    public func observeTasks(expression: String, saved: SavedReadings, subscription: String) -> RemoteTaskObservation {
         RemoteTaskObservation(query: .viewSelect(expression: expression), saved: saved, subscription: subscription) { [self] in
             try await connection()
         }
     }
 
     /// One Task as `lf task show` reads it, kept current: each update is a whole reading as sent.
-    func observeTask(issue: String) -> ServerWatch<RawJSON> {
+    public func observeTask(issue: String) -> ServerWatch<RawJSON> {
         // The Machine finds a Task by its ID from any directory, as Desktop asks.
         ServerLink.subscribe(.taskGet(directory: "/", issue: issue), connect: { [self] in try await connection() }, map: { update in
             guard case .reading(let frame) = update else { return nil }
@@ -68,12 +83,12 @@ final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// The Machine's Waves that are still in use.
-    func waves() async throws -> [Wave] {
+    public func waves() async throws -> [Wave] {
         try await query.allWaves().filter { $0.status != .abandoned }
     }
 
     /// The Machine's `theme:` text; nil when it names none.
-    func themeChoice() async throws -> String? {
+    public func themeChoice() async throws -> String? {
         try await request(.config(.configTheme(value: nil))).decode(ConfigurationFileValue.self).text
     }
 
@@ -81,25 +96,24 @@ final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// The Session the Task opens on: its saved primary, read from the Machine
     /// that runs the Task. Nil before it has one.
-    func primarySession(task: String) async throws -> String? {
+    public func primarySession(task: String) async throws -> String? {
         try await query.taskDetail(issue: task).currentSession?.id
     }
 
     /// Attaching fits the terminal to `size`. The Machine attaches wherever the Task runs.
     func attach(_ terminal: TerminalTarget, task: String, size: TerminalGeometry) async throws -> RemoteAttachment {
         let ticket = try await ticket(terminal, task: task)
-        let socket = try await MachineSocket.terminal(endpoint: savedMachine.endpoint, ticket: ticket)
-        do { return try await RemoteAttachment.open(socket: socket, size: size) }
-        catch { socket.close(); throw error }
+        let carrier = try await openTerminal(savedMachine.endpoint, ticket)
+        return try await RemoteAttachment.open(carrier, size: size)
     }
 
     /// A single-use ticket for the running terminal; `SessionNotRunning` when none runs.
-    func ticket(_ terminal: TerminalTarget, task: String) async throws -> String {
+    private func ticket(_ terminal: TerminalTarget, task: String) async throws -> String {
         let operation: ServerOperation = switch terminal {
         case .session(let id): .sessionAttach(session: id, task: task)
         case .shell: .taskShellAttach(issue: task, shellID: Self.shellID(task: task))
         }
-        do { return try decode(Ticket.self, await request(operation)).ticket }
+        do { return try await request(operation).decode(Ticket.self).ticket }
         catch let error as ServerError where error.code == .notFound && !error.notStarted { throw SessionNotRunning() }
     }
 
@@ -109,18 +123,18 @@ final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// Start the terminal where the Task runs: continue a recorded conversation
-    /// whose terminal stopped (repeating `request` starts nothing), or the
+    /// whose terminal stopped under a fresh request ID, or the
     /// phone's shell in the Task's checkout (repeating its ID starts nothing).
-    func start(_ terminal: TerminalTarget, task: String, request: String, size: TerminalGeometry) async throws {
+    func start(_ terminal: TerminalTarget, task: String, size: TerminalGeometry) async throws {
         let operation: ServerOperation = switch terminal {
         case .session(let id):
-            .sessionContinue(session: id, request: request, rows: size.rows, cols: size.columns, task: task, agent: nil)
+            .sessionContinue(session: id, request: UUID().uuidString.lowercased(), rows: size.rows, cols: size.columns, task: task, agent: nil)
         case .shell:
             .taskShellStart(issue: task, shellID: Self.shellID(task: task), rows: size.rows, cols: size.columns)
         }
         // Starting a terminal can spawn its holder over SSH; wait for the server
         // rather than cancelling at the read deadline and leaving the outcome unknown.
-        _ = try decode(Started.self, await connection().request(operation))
+        _ = try await connection().request(operation).decode(Started.self)
     }
 
     /// The phone's one shell in a Task, named the same on every Machine.
@@ -134,7 +148,7 @@ final class RemoteMobileClient: MobileTaskCreationClient {
         })
     }
 
-    func creationContext() async throws -> MobileCreationContext {
+    public func creationContext() async throws -> MobileCreationContext {
         let portfolio = try await query.portfolio()
         if let error = portfolio.error { throw RegistryQueryError(error) }
         let machineID = savedMachine.machineID
@@ -143,7 +157,7 @@ final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// Saved before it is sent, then sent once; the answer names the Task and
     /// its conversation, so opening it reads nothing more.
-    func startTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskStart {
+    public func startTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskStart {
         try verifySubmission(submission)
         let id = submission.id.uuidString.lowercased()
         let answer = try await journal.submit(taskCreate(submission, requestID: id), requestID: id)
@@ -153,7 +167,7 @@ final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// A saved request asks the Machine first and resends the same payload
     /// only when the Machine says to continue.
-    func recoverTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskOutcome {
+    public func recoverTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskOutcome {
         try verifySubmission(submission)
         let id = submission.id.uuidString.lowercased()
         let record = try await journal.record(taskCreate(submission, requestID: id), requestID: id)
@@ -178,11 +192,11 @@ final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// The created Task is on screen: its saved creation is done.
-    func taskPresented(_ submission: MobileTaskSubmission) async throws {
+    public func taskPresented(_ submission: MobileTaskSubmission) async throws {
         try await journal.presented(submission.id.uuidString.lowercased())
     }
 
-    func createdTask(_ submission: MobileTaskSubmission, taskID: String) async throws -> MobileTask {
+    public func createdTask(_ submission: MobileTaskSubmission, taskID: String) async throws -> MobileTask {
         try verifySubmission(submission)
         guard let task = try await task(id: taskID, directory: submission.directory) else {
             throw RegistryQueryError("The Task was created, but its workspace is not available yet. Try Open Task again.")
@@ -214,40 +228,42 @@ final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// The live control connection, opened once for concurrent callers.
     private func connection() async throws -> ServerLink {
-        let link: ServerLink
-        if let opening, let live = try? await opening.value, await !live.isClosed {
-            link = live
-        } else {
-            let endpoint = endpoint
-            let task = Task { try await ServerLink.open(endpoint) }
-            opening = task
-            do { link = try await task.value } catch {
-                if opening == task { opening = nil }
+        while let cached = opening {
+            let link = try await cached.value
+            if await !link.isClosed { return link }
+            if opening == cached { opening = nil }
+        }
+        let task = Task {
+            do { return try await openPairedLink() } catch {
+                // Clear the failed opening before any waiter receives its error.
+                opening = nil
                 throw error
             }
-            if opening != task { await link.close(); return try await connection() }
         }
-        guard try Self.identity(link.welcome) == savedMachine.machineID else {
-            throw RegistryQueryError("This address now identifies a different Machine. Forget this connection and scan its code again.")
+        opening = task
+        return try await task.value
+    }
+
+    private func openPairedLink() async throws -> ServerLink {
+        let link = try await ServerLink.open(endpoint)
+        do {
+            guard try Self.identity(link.welcome) == savedMachine.machineID else {
+                throw RegistryQueryError("This address now identifies a different Machine. Forget this connection and scan its code again.")
+            }
+            return link
+        } catch {
+            await link.close()
+            throw error
         }
-        return link
     }
 
     /// A Task change under its request ID; a repeat after a lost answer runs nothing.
-    func change(_ change: ServedWrite, requestID: String) async throws -> Revisions? {
+    public func change(_ change: ServedWrite, requestID: String) async throws -> Revisions? {
         try await connection().write(change, requestID: requestID).revisions
     }
 
     private func request(_ operation: ServerOperation) async throws -> RawJSON {
-        try await connection().request(operation, deadline: Self.requestDeadline)
-    }
-
-    private func read(_ query: ServedRead) async throws -> RawJSON {
-        try await request(.read(query))
-    }
-
-    private func decode<T: Decodable>(_ type: T.Type, _ value: RawJSON) throws -> T {
-        try value.decode(type)
+        try await connection().request(operation, deadline: ServerLink.readDeadline)
     }
 }
 
@@ -258,7 +274,7 @@ final class RemoteAttachment {
     }, onCancel: { [weak self] in
         Task { @MainActor in self?.close() }
     })
-    private let connection: MachineSocket
+    private let connection: any TerminalCarrier
     private var decoder = OwnerStream()
     private var pendingEvents: ArraySlice<TerminalEvent> = []
     private var failure: String?
@@ -271,34 +287,37 @@ final class RemoteAttachment {
     private var closed = false
     private var attachDeadline: Task<Void, Never>?
 
-    private init(socket: MachineSocket) {
-        connection = socket
+    private init(_ connection: any TerminalCarrier) {
+        self.connection = connection
         (writes, outgoing) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(64))
     }
 
-    /// `socket` is an admitted terminal connection carrying the owner protocol.
-    static func open(socket connection: MachineSocket, size: TerminalGeometry) async throws -> RemoteAttachment {
-        let link = RemoteAttachment(socket: connection)
-        let timeout = connection.deadline(seconds: 5)
-        defer { timeout.cancel() }
-        link.decoder.expectAttachment(1)
-        try await connection.sendBytes(link.attachRequest(id: 1, size: size))
-        while !link.decoder.ready && !link.decoder.ended {
-            link.pendingEvents.append(contentsOf: try link.decoder.receive(await connection.receiveBytes()))
+    static func open(_ connection: any TerminalCarrier, size: TerminalGeometry) async throws -> RemoteAttachment {
+        let link = RemoteAttachment(connection)
+        do {
+            try await connection.sendBytes(link.attachmentRequest(size))
+            while !link.decoder.ready && !link.decoder.ended {
+                let bytes = try await connection.receiveBytes()
+                if let failure = link.failure { throw RegistryQueryError(failure) }
+                link.pendingEvents.append(contentsOf: try link.decoder.receive(bytes))
+            }
+            link.attachDeadline?.cancel()
+            connection.keepAlive()
+            link.startWriter()
+            link.startHeartbeat()
+            return link
+        } catch {
+            link.close()
+            if let failure = link.failure { throw RegistryQueryError(failure) }
+            throw error
         }
-        connection.keepAlive()
-        link.startWriter()
-        link.startHeartbeat()
-        return link
     }
 
     /// Take the size back after another device took it.
     func takeSize(_ size: TerminalGeometry) throws {
         guard !closed, decoder.ready else { throw RegistryQueryError("The Session is not ready") }
         nextRequest += 1
-        decoder.expectAttachment(nextRequest)
-        attachDeadline = connection.deadline(seconds: 5)
-        try enqueue(attachRequest(id: nextRequest, size: size))
+        try enqueue(attachmentRequest(size))
     }
 
     func send(_ bytes: Data) throws {
@@ -392,7 +411,14 @@ final class RemoteAttachment {
         close()
     }
 
-    private func attachRequest(id: UInt64, size: TerminalGeometry) throws -> Data {
-        try OwnerStream.attachRequest(id: id, columns: size.columns, rows: size.rows, name: "Loopflow iPhone")
+    private func attachmentRequest(_ size: TerminalGeometry) throws -> Data {
+        let request = try OwnerStream.attachRequest(id: nextRequest, columns: size.columns, rows: size.rows, name: "Loopflow iPhone")
+        decoder.expectAttachment(nextRequest)
+        attachDeadline?.cancel()
+        attachDeadline = Task { [weak self] in
+            do { try await Task.sleep(for: ServerLink.handshake) } catch { return }
+            self?.fail(ServerLink.unanswered)
+        }
+        return request
     }
 }

@@ -113,13 +113,14 @@ lf task status LOO-12
   breakpoint keeps its place through recovery.
 - **Work sessions you quit** (`/exit`, `Ctrl+D`, `Ctrl+C` at the prompt) stay
   quit until you resume them, steer the Session or its Task, or the Task
-  reaches a new breakpoint. On arrival, Loopflow opens the primary Task
+  reaches a new breakpoint while unpaused. On arrival, Loopflow opens the primary Task
   conversation in a held terminal with the finished step's result. Attach
   with `lf resume --task <ID>`. Quitting after the result arrives leaves
   the Task at that breakpoint.
 - **Paused Tasks** (`lf task pause`) keep their primary conversation open.
-  Conversation recovery and steers work as usual. Graph runs and worker
-  retries stay quiet until an [explicit run](work.md#pause-a-task).
+  Conversation recovery and steers work as usual. A new breakpoint review
+  waits for your next turn or explicit reopen. Graph runs and worker retries
+  stay quiet until an [explicit run](work.md#pause-a-task).
 - **Backoff.** After a reboot, the server brings Tasks back one at a time, most
   recently active first. Repeated deaths back off from 1 minute up to 30
   minutes and stop after 5 attempts without a finished turn or step, printing

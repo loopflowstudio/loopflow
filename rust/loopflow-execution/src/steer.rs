@@ -48,13 +48,14 @@ pub fn claim(
 }
 
 /// Claim the complete text for a provider starting a turn of its own.
-pub fn claim_complete(
+pub fn claim_work_session_wake(
     store: &loopflow_storage::sqlite::SqliteStore,
     adapter: &SteerAdapter,
     thread: &str,
 ) -> crate::store::StoreResult<Option<ClaimedSteers>> {
-    claim_with(store, adapter, thread, NativeBoundary::Turn, |steers, _| {
-        Ok(render_complete(steers))
+    store.with_provider_context(adapter, thread, NativeBoundary::Turn, || {
+        let (steers, remaining) = store.claim_wake_steers(adapter, Some(thread), false)?;
+        render_claim(steers, remaining, |steers, _| Ok(render_complete(steers)))
     })
 }
 
@@ -98,7 +99,7 @@ pub fn claim_chat_wake(
     adapter: &SteerAdapter,
     thread: Option<&str>,
 ) -> crate::store::StoreResult<Option<ClaimedSteers>> {
-    let (steers, remaining) = store.claim_chat_steers(adapter, thread)?;
+    let (steers, remaining) = store.claim_wake_steers(adapter, thread, true)?;
     render_claim(steers, remaining, |steers, remaining| {
         render(cwd, &adapter.session, steers, remaining)
     })

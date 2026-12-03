@@ -1100,8 +1100,8 @@ fn breakpoint_arrival_scoping_lifecycle_and_query_plans() {
     assert!(woken(&store).is_empty());
     assert!(store.take_steers_to_start("primary").unwrap().is_empty());
 
-    // A command finishing during a pause can park a new review. The hold keeps
-    // it from either the next turn or a wake of the stopped primary.
+    // A command finishing during a pause can park a new review. The stopped
+    // primary stays quiet and takes the review when explicitly reopened.
     let pause = || {
         store
             .begin_task_pause(
@@ -1115,14 +1115,17 @@ fn breakpoint_arrival_scoping_lifecycle_and_query_plans() {
     pause();
     let second = park("after-explore", "Second visit: updated explore");
     let reads = crate::query_plans::statements(&store, || {
-        assert!(!store.has_undelivered_steers("primary").unwrap());
+        assert!(store.has_undelivered_steers("primary").unwrap());
+        assert!(!store.has_steers_to_wake("primary", true).unwrap());
         assert!(woken(&store).is_empty());
     });
     assert_eq!(
         crate::query_plans::growing_scans(&store, &reads),
         Vec::<String>::new()
     );
-    assert!(store.take_steers_to_start("primary").unwrap().is_empty());
+    let taken = store.take_steers_to_start("primary").unwrap();
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0].revision, second.as_str());
     // Continue claims and clears the hold and arrival together.
     assert!(store.end_task_graph(&task, None, Some(&second)).unwrap());
     assert!(!store.is_task_held(&task).unwrap());

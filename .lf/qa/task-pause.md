@@ -108,6 +108,10 @@ consumes the arrival without another review wake. Repeat with Auto on and
 check that it crosses subsequent breakpoints. At a landing stop with Auto
 off, turn on Auto to land.
 
+When a command drains into a breakpoint during pause, check that the primary
+stays quiet. Open its conversation and send a prompt. The review arrives on
+that turn and the workflow still shows the hold.
+
 To stop the private home from zsh, put the PIDs in an array (`P=(…); kill -STOP $P`).
 A scalar `P="1 2"` is one word in zsh and `kill` answers "illegal pid".
 

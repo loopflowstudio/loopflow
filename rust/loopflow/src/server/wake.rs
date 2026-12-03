@@ -316,13 +316,10 @@ fn wake(
         chat,
     } = conversation;
     let session = &adapter.session;
-    let pending = if *chat {
-        store.has_undelivered_named_steers(session)?
-    } else {
+    if !chat {
         loopflow_execution::harness::task_updates::write(store, session)?;
-        store.has_undelivered_steers(session)?
-    };
-    if !pending {
+    }
+    if !store.has_steers_to_wake(session, *chat)? {
         return Ok(());
     }
 
@@ -355,7 +352,7 @@ fn wake(
     let steers = if *chat {
         steer::claim_chat_wake(store, cwd, adapter, Some(thread))?
     } else {
-        steer::claim_complete(store, adapter, thread)?
+        steer::claim_work_session_wake(store, adapter, thread)?
     };
     let Some(steers) = steers else { return Ok(()) };
     match reach {
@@ -536,7 +533,7 @@ mod tests {
     }
     use loopflow_execution::context_block::ContextDelivery;
     use loopflow_execution::harness::step_lines;
-    use loopflow_execution::steer::{Inbox, NativeBoundary, SteerAdapter};
+    use loopflow_execution::steer::{self, Inbox, NativeBoundary, SteerAdapter};
     use loopflow_storage::sqlite::SqliteStore;
     use std::io::Read;
     use std::os::unix::net::UnixListener;
@@ -2237,6 +2234,51 @@ mod tests {
             .arrive_task_graph(&fixture.task, &carrier, step, Some((&record, text)))
             .unwrap();
         carrier
+    }
+
+    #[test]
+    fn a_held_task_review_waits_for_its_primarys_next_turn() {
+        let held = fixture("held-review");
+        held.check_out();
+        let store = &held.store;
+        store
+            .choose_task_primary(&held.task, "held-review")
+            .unwrap();
+        let (listener, _) = held.idle_claude();
+        listener.set_nonblocking(true).unwrap();
+        store
+            .begin_task_pause(
+                &held.task,
+                &loopflow_storage::process::Starter::Person { name: None },
+                vec![],
+            )
+            .unwrap();
+        store.settle_task_pause(&held.task, true).unwrap();
+        park_breakpoint(&held, "after-explore", "Read scratch/explore.html");
+
+        wake_idle(store, None, None);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(store.session_steers("held-review", 0, 10).unwrap().pending > 0);
+
+        let review = steer::claim(
+            store,
+            held.home.path(),
+            &held.adapter,
+            "native",
+            steer::NativeBoundary::Turn,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(review.text.contains("Read scratch/explore.html"));
+        steer::delivered(store, "held-review", &review);
+        assert!(store.is_task_held(&held.task).unwrap());
+        assert_eq!(
+            store.session_steers("held-review", 0, 10).unwrap().pending,
+            0
+        );
     }
 
     /// Breakpoint delivery through provider inboxes and at an Antigravity turn

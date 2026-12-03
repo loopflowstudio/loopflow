@@ -44,7 +44,7 @@ If opening fails, the Graph keeps running: fix the host issue and run
 Task conversations stay alive while the Graph runs and come back automatically
 after a kill, crash, or reboot ([Sessions](sessions.md#auto-recovery-after-a-kill-crash-or-reboot)).
 If you quit the conversation while work runs, the next breakpoint reopens it
-in a held terminal. Attach with `lf resume --task LOO-12`.
+in a held terminal when the Task is unpaused. Attach with `lf resume --task LOO-12`.
 
 To investigate a failure, run `lf incident` inside any Task checkout (even
 after the Task is done) to run an independent investigation with that Task's
@@ -126,7 +126,9 @@ finishes at its current step. The pause receipt names the finishing run.
 If cleanup was interrupted, repeat `lf task pause LOO-12` to finish it.
 
 The primary conversation stays open. You can talk to it, send steers, or
-attach with `lf resume --task LOO-12`. The Task keeps its branch, dirty files,
+attach with `lf resume --task LOO-12`. If a run reaches a breakpoint while
+held, its review waits for your next turn in the primary conversation.
+The Task keeps its branch, dirty files,
 PR, and auto setting. Worker retries stay quiet across Machine restarts.
 Held Tasks appear as **Idle** in **Working** and stay out of Now.
 `lf task list --json` reports the hold in `run_control.held`.

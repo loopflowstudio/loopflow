@@ -1,69 +1,66 @@
-<h1>LOO-1221 concept review: a Claude turn, after pass 3</h1>
+<h1>LOO-1221 concept review: a Claude turn, after pass 4</h1>
 
-<p><strong>Area taken:</strong> how Loopflow reads a Claude turn out of the native transcript
-(<code>loopflow-harness/src/transcript</code>) and everything that reads or keeps those turns: the answer a
-Graph step routes on, and the answer, usage and completion <code>history.turns</code> keeps. The use it
-serves: a <code>claude -p --json-schema</code> Graph step run as a Worker on one Machine, where the model
-sometimes ends on prose first and gets nudged, and sometimes leaves a background job running.</p>
+<p><strong>Area taken:</strong> what Loopflow calls a Claude turn, from the native transcript
+(<code>loopflow-harness/src/transcript</code>) through the answer a Graph step routes on to the row
+<code>history.turns</code> keeps and <code>lf session history</code> prints. The use it serves: a
+<code>claude -p --json-schema</code> Graph step run as a Worker on one Machine, where the model sometimes
+ends on prose and gets nudged, and often leaves a background job running; chats on the same Machine read
+through the same code.</p>
 
-<p><strong>State:</strong> passes 1, 2 and 3 are built and committed (<code>d2a28bb2a8</code>,
-<code>3f3726f2a6</code>, <code>99b1996f03</code>). This page reviews the area with all three in it against
-base <code>5ab9d6c64f</code>. Finding 1 is a proposal; nothing for it is built.</p>
+<p><strong>State:</strong> passes 1–4 are built and committed (<code>d2a28bb2a8</code>,
+<code>3f3726f2a6</code>, <code>99b1996f03</code>, <code>ae29194c87</code>). This page reviews the whole
+branch against base <code>7749ca2cfe</code>. The proposal under "Biggest mismatch" is not built.</p>
 
-<p><strong>Verdict:</strong> the review targets hold and the walk now comes out right end to end: the
-Graph advances on the JSON, and history keeps that same JSON and the step's full token count whenever the
-Stop hook reads. One thing left over: pass 3 changed three store write rules and the replay needed two of
-them. The third, a later completion replacing a kept one, has no caller that can reach it.</p>
+<p><strong>Verdict:</strong> the review targets hold and the brief's outcome is delivered: steps route on
+their JSON, finish <code>completed</code>, and history keeps the same answer. One model question is left,
+and pass 3 is what opened it. A background job's wake is still read as a second turn, joined to the first
+by a flag for the answer only. The live stream already treats it as the same turn, and the reason the plan
+gave for keeping them apart (choice C) stopped being true when usage learned to advance.</p>
 
 <h2>Review targets</h2>
 
 <table>
   <thead><tr><th>Target</th><th>Met</th><th>What was seen</th></tr></thead>
   <tbody>
-    <tr><td>The Stop-hook-then-exit replay keeps the structured answer and full usage for <code>u1</code></td>
-      <td>yes</td>
-      <td><code>claude_exit_replaces_the_stop_hooks_provisional_answer_and_usage</code>: the hook read
-      writes "The build is running." and 10 output tokens; the exit read leaves the same row with
-      <code>{"summary":"Build passed"}</code> and 30.</td></tr>
-    <tr><td><code>n1</code> and <code>u2</code> keep their own completed rows</td><td>yes</td>
-      <td>Same test: <code>completed</code>, 120 and 160 output tokens.</td></tr>
-    <tr><td>Reading the whole file again changes nothing</td><td>yes</td>
-      <td>Second <code>record</code> returns 0 and <code>session_export_changes.position</code> does not
-      move.</td></tr>
-    <tr><td>The store ignores older readings and reports a conflict at the same saved time</td><td>yes</td>
-      <td><code>usage_advances_to_a_later_end_and_conflicts_at_the_same_end</code> and its completion
-      twin.</td></tr>
-    <tr><td>Focused suites pass</td><td>yes</td>
-      <td>Run on this checkout at <code>6ad7df5f0e</code>: storage <code>sqlite::turns::</code> 7,
-      execution <code>transcript::</code> 31, harness <code>transcript::</code> 27. The 100,000-turn query
-      plan check was not re-run; the lookups are unchanged since pass 3 (only <code>scratch/</code> moved).</td></tr>
+    <tr><td><code>write_completion_in</code> is back to its base behavior; <code>turn_in</code> stays for
+      usage</td><td>yes</td>
+      <td>The branch's diff of <code>rust/loopflow-storage/src/sqlite/turns.rs</code> against base has no
+      hunk in <code>write_completion_in</code>; it reads "keeps its first end; another with a different
+      status is a conflict".</td></tr>
+    <tr><td>The later-completion test is gone; the module comment says only usage and the answer
+      advance</td><td>yes</td>
+      <td>Six tests remain in the module; the comment reads "A turn keeps its first completion. Usage and
+      the final answer can advance".</td></tr>
+    <tr><td>Storage and execution suites pass</td><td>yes</td>
+      <td>Storage <code>sqlite::turns::</code> run on this checkout at <code>d96ba6c84c</code>: 6 passed.
+      Execution <code>transcript::</code> was not re-run; only <code>scratch/</code> moved since
+      <code>ae29194c87</code>.</td></tr>
+    <tr><td>Completion lookup and update use the primary key at 100,000 turns</td><td>not re-checked</td>
+      <td>The function is the base's, unchanged.</td></tr>
   </tbody>
 </table>
 
 <h2>The walk</h2>
 
-<p>A person writes a Graph whose step declares an output schema and runs the Task. They never see a turn.
-They see the Graph advance, and later <code>lf history show</code> with each step's answer, status and
-tokens. On the transcript this Task was found on, one step is: prose, a schema nudge, Loopflow's Stop hook,
-<code>StructuredOutput</code> #1, a background job's notification, prose, the Stop hook again,
+<p>A person writes a Graph whose step declares an output schema and runs the Task. They never see a turn
+until they look: the Graph advances, and <code>lf session history &lt;id&gt;</code> lists each turn with a
+status and tokens. On the transcript this Task was found on, one step is: prose, a schema nudge, the Stop
+hook, <code>StructuredOutput</code> #1, a background job's notification, prose, a nudge,
 <code>StructuredOutput</code> #2, exit.</p>
 
 <ol>
-  <li><strong>Reader.</strong> The nudge wakes nothing, so the model's next row re-opens <code>u1</code>
-  under its own id; <code>toolEndsTurn</code> ends it; the notification starts <code>n1</code>, flagged
-  <code>continuation</code>.</li>
-  <li><strong>Routing.</strong> <code>final_answer</code> for <code>u1</code> walks into <code>n1</code>
-  and returns <code>StructuredOutput</code> #2. No retry steer.</li>
-  <li><strong>History, at the first hook.</strong> <code>u1</code> gets the prose and 10 tokens.</li>
-  <li><strong>History, at exit.</strong> The same row is rewritten with the JSON and the full count.</li>
+  <li><strong>Stream.</strong> <code>ClaudeDecoder</code> holds the step's completion until the background
+  job is done, so the store's row for <code>u1</code> runs from dispatch to the last result.</li>
+  <li><strong>Reader.</strong> The nudge re-opens <code>u1</code> under its own id. The notification
+  starts a second turn, <code>n1</code>, flagged <code>continuation</code>.</li>
+  <li><strong>Routing.</strong> <code>final_answer</code> for <code>u1</code> walks on into
+  <code>n1</code> and returns <code>StructuredOutput</code> #2. The Graph advances; no retry steer.</li>
+  <li><strong>History.</strong> <code>u1</code>: completed, the final JSON, 30 output tokens.
+  <code>n1</code>: the same JSON again, 120 tokens, and no status, because the Worker's one completion
+  already covers its span.</li>
 </ol>
 
-<p>Step 4 is what pass 3 added. The part of it the replay uses:</p>
-
-<lf-diff path="rust/loopflow-storage/src/sqlite/turns.rs" lines="174-196">
-  <lf-note line="185">An older reading, or the same one again, writes nothing. A later, different one
-  falls through to the UPDATE. Two different readings with the same end are still a recording gap.</lf-note>
-</lf-diff>
+<p>Steps 1–3 are right. Step 4 is where the two definitions of the turn show.</p>
 
 <h2>Do the concepts line up?</h2>
 
@@ -72,142 +69,200 @@ tokens. On the transcript this Task was found on, one step is: prose, a schema n
     <tr><th>What exists in the domain</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr>
   </thead>
   <tbody>
-    <tr><td>Where Claude says a turn starts</td>
-      <td><code>turnOrigin</code> on a meta row; any non-meta row</td><td>yes</td><td></td></tr>
-    <tr><td>Where Claude says a structured answer ends the turn</td>
+    <tr><td>A structured answer ends the turn</td>
       <td><code>toolEndsTurn</code> → <code>turns.end(Ended)</code></td><td>yes</td><td></td></tr>
-    <tr><td>A nudge inside a turn</td>
-      <td>no wake; <code>Turns::current</code> re-opens the same turn</td><td>yes</td><td></td></tr>
+    <tr><td>A nudge inside a turn (schema enforce, cut-off, stop-hook check-in)</td>
+      <td>wakes nothing; <code>Turns::current</code> re-opens the same turn</td><td>yes</td><td></td></tr>
     <tr><td>Resume filler (<code>"No response requested."</code>)</td>
       <td>skipped unless <code>isApiErrorMessage</code></td><td>yes</td><td></td></tr>
-    <tr><td>A turn Claude started because a background job finished</td>
-      <td><code>Turn.continuation</code>, from <code>turnOrigin == "task_notification"</code></td>
-      <td>yes</td><td></td></tr>
-    <tr><td>A step's answer</td>
-      <td><code>final_answer(turns, position)</code>, the one scan routing and history share</td>
-      <td>yes</td><td></td></tr>
-    <tr><td>What a step said and cost, in history</td>
-      <td><code>final_message</code> and the usage columns; a later reading replaces the kept one</td>
-      <td>yes</td><td>Was first-kept; pass 3 fixed it.</td></tr>
-    <tr><td>How a turn ended (<code>completed</code> / <code>interrupted</code>)</td>
-      <td>Callers: written once, each checks that the turn has no end before writing. Store, since pass 3:
-      a later end replaces the kept one.</td>
+    <tr><td>A new request from someone else (peer, scheduled, a steer)</td>
+      <td><code>turnOrigin</code> on a meta row, or any non-meta row, wakes a turn</td><td>yes</td><td></td></tr>
+    <tr><td>The agent's own background job finishing</td>
+      <td>Stream: same turn (<code>ClaudeDecoder</code> defers the result). Reader: a new turn with
+      <code>Turn.continuation</code>. Answer: a walk across flagged turns. Usage and status: per reader
+      turn.</td>
       <td>no</td>
-      <td>Two rules for one fact, and the store's new one never runs. Biggest mismatch, below.</td></tr>
-    <tr><td>One reading of a turn (the hook or the exit reads the transcript once)</td>
-      <td>Three store calls with three rules: the answer replaces whenever it differs, usage when the end
-      is later, completion only when none is kept.</td>
-      <td>partly</td>
-      <td>Finding 2. The answer and usage calls predate this branch; only their rules changed.</td></tr>
+      <td>One event, two answers to "is this the same turn". Biggest mismatch, below.</td></tr>
+    <tr><td>A step's answer</td>
+      <td><code>final_answer(turns, position)</code>, shared by routing and history</td>
+      <td>partly</td><td>One rule, but it takes a slice and a position only to cross the flag.</td></tr>
+    <tr><td>What a step cost</td>
+      <td>usage columns on <code>u1</code> and on <code>n1</code></td><td>no</td>
+      <td>The row that spans the step has part of its tokens.</td></tr>
+    <tr><td>How a turn ended</td>
+      <td>first completion kept, in the store and in every caller</td><td>yes</td>
+      <td>Pass 4 fixed it.</td></tr>
+    <tr><td>One reading of a turn</td>
+      <td>two store calls: answer replaces when it differs, usage when the end is later</td>
+      <td>partly</td><td>Finding 2; older than this branch.</td></tr>
     <tr><td>Who typed a row</td>
       <td><code>is_user_input</code>, a text deny-list</td><td>no</td>
-      <td>Claude writes <code>turnOrigin: "human"</code>. Its own Task; unchanged here.</td></tr>
+      <td>Claude writes <code>turnOrigin: "human"</code>. Finding 3; unchanged here.</td></tr>
     <tr><td>Codex, Pi, OpenCode, Antigravity turns</td><td>their own readers</td><td>yes</td>
-      <td>Untouched; their re-reads are identical, so the new usage rule writes nothing for them.</td></tr>
+      <td>Untouched; their re-reads are identical, so the usage rule writes nothing new for them.</td></tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: the store learned to replace a completion, and nothing asks it to</h2>
+<h2>Biggest mismatch: a background job's wake is the same turn to the stream and a new turn to the reader</h2>
 
-<p>Pass 3 rewrote <code>write_completion_in</code> alongside the usage rule:</p>
+<p>The stream side, unchanged by this branch:</p>
 
-<lf-diff path="rust/loopflow-storage/src/sqlite/turns.rs" lines="222-252">
-  <lf-note line="229">New: an earlier end is ignored, a later one overwrites status, duration, error and
-  context.</lf-note>
-  <lf-note line="239">New: at the same second the comparison widened from status alone to status,
-  duration, error and context.</lf-note>
+<lf-file path="rust/loopflow-harness/src/claude_decode.rs" lines="90-94"></lf-file>
+
+<p>The reader side, as built. A nudge takes the last branch and wakes nothing; a notification gets its own
+branch and its own turn:</p>
+
+<lf-diff path="rust/loopflow-harness/src/transcript/claude.rs" lines="47-58">
+  <lf-note line="53">The only caller of <code>wake_continuation</code>, and the only source of
+  <code>Turn.continuation</code>.</lf-note>
 </lf-diff>
 
-<p>Its three production callers each refuse to call it for a turn that already has an end:</p>
+<p>The answer then has to put the two back together:</p>
 
-<lf-file path="rust/loopflow-execution/src/harness/fact_writer.rs" lines="156-166"></lf-file>
-<lf-file path="rust/loopflow-execution/src/transcript/facts.rs" lines="118-127"></lf-file>
-<lf-file path="rust/loopflow-storage/src/sqlite/turns.rs" lines="612-622"></lf-file>
+<lf-diff path="rust/loopflow-execution/src/transcript/answer.rs" lines="107-116"></lf-diff>
 
-<p>Checked by running, not only by reading: with a panic placed on the "later end replaces" branch, the
-execution <code>transcript::</code>, <code>store::</code>, <code>harness::fact_writer</code> and
-<code>session_record::</code> suites still passed (289 tests, the hook-then-exit replay among them). The
-probe is removed. The only thing that reaches the branch is the store's own
-<code>completion_advances_to_a_later_end_and_conflicts_at_the_same_end</code>.</p>
+<p>Usage and status are not put back together. What a person sees for the notification's row, which never
+gets a status:</p>
 
-<p>The domain agrees with the callers. In the replay the Stop hook writes usage and an answer, never a
-completion; a Worker's completion comes once from the stream when the step is over, and a chat's comes
-once from the exit read. No trace in the scans shows a completion written early and then outgrown.</p>
+<lf-file path="rust/loopflow/src/lf/commands/session.rs" lines="283-290"></lf-file>
+
+<p><strong>How often.</strong> In this Machine's <code>history.db</code>, Claude turns with usage recorded
+between 14 days and 1 day ago and no end: 577 of about 8,700. Each prints as <code>running</code>. Matched
+to the transcript row that started them:</p>
+
+<table>
+  <thead><tr><th>Started by</th><th>Turns</th><th>Output tokens on them</th><th>After this branch</th></tr></thead>
+  <tbody>
+    <tr><td>background-job notification</td><td>293</td><td>1,100,327</td><td>still separate rows</td></tr>
+    <tr><td>meta nudge</td><td>128</td><td>762,018</td><td>gone: the nudge re-opens its turn</td></tr>
+    <tr><td>a person's row</td><td>122</td><td>228,491</td><td>unchanged (input queued into a turn)</td></tr>
+    <tr><td>peer message</td><td>32</td><td>44,655</td><td>unchanged</td></tr>
+    <tr><td>scheduled</td><td>2</td><td>1,184</td><td>unchanged</td></tr>
+  </tbody>
+</table>
+
+<p>Those rows were written by the released reader, which is the base's. The branch removes the second
+line and leaves the first, the largest.</p>
+
+<p><strong>Why they were kept apart.</strong> Plan choice C: folding the notification into the request's
+turn "breaks interactive usage recording (the first turn's usage is written at its end, minutes before the
+notification)". That was true while a turn kept its first usage reading. Pass 3 (choice H) made usage and
+the answer advance to a later reading, for the nudge case. The same rule carries the notification case, so
+C's reason no longer holds, and the flag is what is left of it.</p>
 
 <lf-component name="before-after">
   <slot name="before">
     <p><strong>Built</strong></p>
     <ul>
-      <li>Usage: a reading with a later end replaces the kept one. Used.</li>
-      <li>Answer: a different answer replaces the kept one. Used.</li>
-      <li>Completion: a later end replaces the kept one, and the same-second check compares four fields.
-      Reached only from its unit test; the callers' "has no end yet" checks stand in front of it.</li>
+      <li>Nudge: re-opens the turn. Notification: new turn, <code>continuation: true</code>.</li>
+      <li><code>Wake { id, at, continuation }</code>, <code>wake</code>, <code>wake_continuation</code>,
+      <code>wake_from</code>.</li>
+      <li><code>final_answer(turns, position)</code> walks across flagged turns;
+      <code>facts::usage</code> threads <code>turns</code> and <code>position</code> to reach it.</li>
+      <li>History for the replay step: <code>u1</code> completed, 30 tokens, the JSON;
+      <code>n1</code> no status, 120 tokens, the same JSON.</li>
     </ul>
   </slot>
   <slot name="after">
     <p><strong>Proposed</strong></p>
     <ul>
-      <li>Usage and answer: as built.</li>
-      <li>Completion: <code>write_completion_in</code> as it is on the base. A turn keeps its first end; a
-      second with a different status is a recording gap. <code>turn_in</code> stays for
-      <code>write_usage_in</code>.</li>
-      <li>Remove <code>completion_advances_to_a_later_end_and_conflicts_at_the_same_end</code>; restore the
-      base wording of the module comment for completions.</li>
-      <li>About 45 lines smaller, and the rule a reader finds in the store is the one that runs.</li>
+      <li>Nudge and notification both re-open the turn they follow. Peer, scheduled, steers and people
+      still wake their own.</li>
+      <li><code>Turn.continuation</code>, <code>Wake.continuation</code>, <code>wake_continuation</code>
+      and <code>wake_from</code> go. <code>final_answer(turn)</code> scans one turn again;
+      <code>facts::usage</code> takes the turn.</li>
+      <li><code>Turns::current</code>, when it re-opens a turn, takes what is in <code>waiting</code>, so
+      the notification's text stays with the turn it woke.</li>
+      <li>History for the replay step: <code>u1</code> completed, 150 tokens, the JSON. No
+      <code>n1</code>.</li>
     </ul>
   </slot>
 </lf-component>
 
-<p><strong>What must survive:</strong> the replay test and both usage tests, unchanged.
-<strong>Counterexample looked for:</strong> a turn recorded <code>interrupted</code> at an exit and then
-finished after <code>claude --resume</code>. A resume starts from a new user row, so the old turn is not
-re-opened, and the synthetic filler that used to re-open it is now skipped. If a trace ever shows one, the
-fix belongs in <code>facts::record</code>'s check as much as in the store, and the store change alone would
-not have delivered it.</p>
+<p>Proposed reader ladder (not built):</p>
+
+<pre><code>} else if answered {
+    turns.current();
+} else if !is_task_notification(row) &amp;&amp; (!meta || row["turnOrigin"].is_string()) {
+    turns.wake(request(), stamp());
+}
+// a nudge or the agent's own background job finishing is inside the turn it follows</code></pre>
+
+<p><strong>What must survive, and does:</strong> <code>u1</code> answers
+<code>{"summary":"Build passed"}</code> and <code>u2</code> <code>{"summary":"Tests passed"}</code>; the
+unanswered cleanup notification before <code>u2</code> starts nothing; the Stop-hook-then-exit replay ends
+with the JSON and the full count on <code>u1</code> through the usage rule pass 3 built; a steer that
+quotes the notification tag is still its own turn (the test is on <code>turnOrigin</code>).</p>
+
+<p><strong>What changes on purpose:</strong></p>
+<ul>
+  <li>The base test <code>a_turn_starts_at_what_woke_the_agent_and_holds_input_queued_before_it_ends</code>
+  asserts a notification opens turn <code>n1</code>, started when it arrived. Under the proposal the
+  notification re-opens the turn before it, which keeps its original start. In a chat whose job finishes
+  an hour later, the turn shows as running again with a start an hour old for the seconds the wake lasts.
+  The surface that shows that start was not traced.</li>
+  <li>The reader stops following Claude's own <code>turnOrigin</code> for this one origin and follows
+  Loopflow's stream instead.</li>
+  <li>The Stop hook reads the transcript's tail. A turn whose start is before the tail has no id there and
+  is left to the exit read, so a long chat's woken turn gets its added tokens at exit, not at the
+  wake.</li>
+</ul>
+
+<p><strong>Counterexample looked for:</strong> a job started in one request finishing after a later
+request has ended. It joins the later turn. The built walk does the same (it extends whatever turn the
+notification follows), so nothing is lost.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="Put the completion write rule back to first-end-kept" recommendation="Fix here">
-  <p>This work: pass 3 added it and nothing uses it. One function and one test in
-  <code>rust/loopflow-storage/src/sqlite/turns.rs</code>. Passed over: keeping it as cover for a future
-  resumed-turn case, which is behavior nobody has met and which the callers would block anyway.
-  Reversible; no schema or wire change.</p>
+<lf-component name="decision" id="f1" title="Read a background job's wake as the turn it follows" recommendation="Fix here">
+  <p>This work: the branch added the flag, the walk and the two extra wake constructors, and pass 3 removed
+  the reason for them. Revisits plan choice C, which an earlier concept review drew; not a product
+  principle. Changes one base-tested behavior (a notification no longer starts its own turn). No schema or
+  wire change; rows already written stay as they are. Passed over: keeping the split and writing a
+  completion for the notification's row, which adds a rule to <code>facts::covers</code> and still leaves
+  one step's cost on two rows. Turns on question 1.</p>
 </lf-component>
 
 <lf-component name="decision" id="f2" title="Write a turn's answer and usage as one reading" recommendation="File Task">
-  <p>Separate outcome. <code>facts::usage</code> makes two store calls per turn per read, each its own
-  write transaction on the shared lock, with different rules: usage checks the end time, the answer takes
-  whatever arrived last. One <code>record_turn_reading(turn, ended, usage, answer)</code> would give both
-  the usage rule and take the write lock once. The two-call shape is older than this branch, and it runs
-  for every ended turn in the tail on every Stop hook, so it deserves a measurement of how often it writes
-  nothing before it is reshaped.</p>
+  <p>Separate outcome, carried. <code>facts::usage</code> makes two store calls per ended turn per read,
+  each its own write transaction on the shared lock, with different rules. One
+  <code>record_turn_reading(turn, ended, usage, answer)</code> would give both the usage rule and take the
+  lock once. Older than this branch; measure how often it writes nothing first.</p>
 </lf-component>
 
 <lf-component name="decision" id="f3" title="Who typed it: is_user_input and turnOrigin: human" recommendation="File Task">
-  <p>Separate outcome, carried from the plan's deferred findings. Needs a comparison over real rows (801
-  <code>human</code> rows begin with <code>&lt;</code>, slash commands among them) and a decision on what
+  <p>Separate outcome, carried. Needs a comparison over real rows (801 <code>human</code> rows begin with
+  <code>&lt;</code>, slash commands among them) and a decision on what
   <code>RequestSource::Person</code> means for slash commands.</p>
 </lf-component>
 
 <h3>Notes (no fix asked)</h3>
 <ul>
-  <li><code>write_usage_in</code> now writes <code>model=?14</code> where the base kept the old model when
-  a reading had none. Consistent with replacing a whole reading, and usage is the only writer of the
-  column. Speculative: a later Claude reading with no model would blank it.</li>
+  <li>Usage conflicts when two different readings share an end second. Checked against 12,476 transcripts
+  from the last 30 days: 353 turns were re-opened by a nudge and ended again, none in the same second as
+  their first end (shortest gap 3.0 s, median 13 s). Not met.</li>
+  <li>122 never-ended rows start on a person's row: input typed while a Worker turn was open, covered by
+  that turn's completion. Same shape as the notification rows, different cause; not this Task.</li>
+  <li><code>write_usage_in</code> writes <code>model</code> from the reading even when the reading has
+  none, where the base kept the old one. Speculative.</li>
   <li>The answer has no time order, so a slower, older read finishing after a newer one would put the
-  older answer back. The two readers are the Stop hook and the exit read, seconds apart in the trace.
-  Speculative; finding 2 would close it.</li>
-  <li>With a live stream, the Worker's one completion for <code>u1</code> covers <code>n1</code>
-  (<code>facts::covers</code>), so in real history <code>n1</code> has usage and no status; the fixture
-  shows <code>completed</code> because it has no stream. Same as input queued into a turn today. Not traced
-  to a surface that reads it.</li>
+  older answer back. Speculative; finding 2 would close it.</li>
   <li>Nothing detects a Claude release renaming <code>turnOrigin</code> or <code>toolEndsTurn</code>.
   Speculative.</li>
-  <li><code>Turns</code> has <code>wake</code>, <code>wake_continuation</code> and <code>wake_from</code>
-  for one action. Cosmetic.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<p>None open. Finding 1 removes a rule no one meets, so it asks for no ruling; earlier questions were
-taken as 1a/2a and are recorded in <code>scratch/questions.md</code>.</p>
+<div data-choice="q1" data-label="1. A background job finishes after the agent answered">
+  <p><strong>1.</strong> An agent answers a request and leaves a background job running. The job finishes
+  and the agent speaks again without anyone asking. In <code>lf session history</code>, what should that
+  be?</p>
+  <p><strong>1a (recommended).</strong> One turn, the request's: one status, the final answer, and all the
+  tokens, including those spent after the job finished. In a chat the turn briefly shows as running again
+  with its original start time.</p>
+  <p><strong>1b.</strong> Two turns, as built: the request's turn carries the final answer and the tokens
+  up to its first end; the second carries the same answer and the rest of the tokens, and for a Graph step
+  prints <code>running</code> for good. Fixing that status is then its own change.</p>
+  <button data-value="1a">1a: one turn</button>
+  <button data-value="1b">1b: two turns</button>
+</div>

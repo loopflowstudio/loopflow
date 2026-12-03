@@ -18,6 +18,11 @@ Further ship-review answers (see `scratch/ship-review-direction.md`):
 - **Stacked on LOO-1229** (`b68c5601ee`). With branch-added scratch excluded there, fix the delivery skills here: the `pr-publish`/`pr-submit`/`pr-land` skills drop the `pr-` prefix the commands dropped, or go where the command alone does the job. Delete `pr-land`/`pr-submit` if, without the scratch paragraph, they only restate `lf land`/`lf submit`; then `landing_name`'s skill-name branch goes too. Rename `pr-publish` (it reads the diff against the outcome, syncs, resolves conflicts) and rewrite stored Graphs naming it in this Task's migration, the same way `land --wait-and-fix` is rewritten. A skill can't share a command's name.
 - **Delete `lf land --local`**: the flag, its merge path, its tests and help line.
 
+The LOO-1229 update at `569d56bdfc` moves working notes to the configured
+checkout directory, defaulting to `.lf/scratch/` with its own ignore file.
+LOO-1229 still owns the removal of legacy delivery cleanup and the local
+checkout sweep.
+
 ## Outcome
 
 lf claims delivery, not the pull request. The `pr` group goes. `lf wt` owns worktree delivery and GitHub CLI handles the PR itself.

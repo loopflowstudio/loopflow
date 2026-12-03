@@ -34,7 +34,7 @@ static CODE_RE: LazyLock<Regex> =
 static HEX_TOKEN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b[0-9a-fA-F]{7,40}\b").expect("static hex regex"));
 
-/// Compile `<source>` (`scratch/<name>.page.html`) into `scratch/<name>.html`.
+/// Compile a `.page.html` fragment into an HTML page alongside it.
 pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Result<PathBuf> {
     let output_path = output_path_for(source)?;
     let cwd = std::env::current_dir()?;
@@ -50,6 +50,10 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     let repo_root =
         loopflow_execution::repo::working_directory_in(&start_dir).unwrap_or_else(|_| cwd.clone());
     let repo_root = std::fs::canonicalize(&repo_root).unwrap_or(repo_root);
+    let scratch = loopflow_execution::git::scratch::ScratchDir::resolve(&repo_root)?;
+    if start_dir.canonicalize()?.starts_with(scratch.path()) {
+        scratch.ensure()?;
+    }
 
     check_forbidden_tags(&source_text)?;
 
@@ -159,7 +163,7 @@ fn output_path_for(source: &Path) -> Result<PathBuf> {
         .with_context(|| format!("Invalid source path {}", source.display()))?;
     if !is_page_source(source) {
         bail!(
-            "Page source must end with `.page.html` (got `{}`); write body fragments to `scratch/<name>.page.html`",
+            "Page source must end with `.page.html` (got `{}`); write body fragments as `<name>.page.html`",
             source.display()
         );
     }

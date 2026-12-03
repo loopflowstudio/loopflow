@@ -1325,8 +1325,8 @@ for line in sys.stdin:
         repo.stage_all();
         repo.commit("test basis");
         let head = loopflow_execution::git::rev_parse(repo.path(), "HEAD").unwrap();
-        let runtime = repo.path().join("scratch/research-runtime-model.md");
-        let handoff = repo.path().join("scratch/research-design-handoff.md");
+        let runtime = repo.path().join(".lf/scratch/research-runtime-model.md");
+        let handoff = repo.path().join(".lf/scratch/research-design-handoff.md");
         let first = research_build(
             repo.path(),
             &runtime,
@@ -1421,10 +1421,10 @@ for line in sys.stdin:
         std::env::set_var("LF_HOME", home.path());
         let repo = loopflow_test_support::TestRepo::new();
         repo.create_file(".lf/skills/proof.md", "inspect the complete basis");
-        repo.create_file("scratch/a-committed.md", "committed evidence bytes");
+        repo.create_file(".lf/scratch/a-committed.md", "committed evidence bytes");
         repo.stage_all();
         repo.commit("committed basis");
-        repo.create_file("scratch/z-untracked.md", "untracked evidence bytes");
+        repo.create_file(".lf/scratch/z-untracked.md", "untracked evidence bytes");
         let store =
             loopflow_execution::store::opening::open_ephemeral(&home.path().join("loopflow.db"))
                 .unwrap();
@@ -1546,7 +1546,7 @@ for line in sys.stdin:
     fn interactive_bound_skill_refreshes_scratch_and_keeps_saved_work_direction() {
         let repo = loopflow_test_support::TestRepo::new();
         repo.create_file(".lf/skills/proof.md", "inspect the complete basis");
-        repo.create_file("scratch/research-runtime.md", "runtime evidence bytes");
+        repo.create_file(".lf/scratch/research-runtime.md", "runtime evidence bytes");
         repo.stage_all();
         repo.commit("bound basis");
         let cli = Cli {
@@ -1565,7 +1565,7 @@ for line in sys.stdin:
         )
         .unwrap();
         repo.create_file(
-            "scratch/research-runtime.md",
+            ".lf/scratch/research-runtime.md",
             "evidence published after launch",
         );
 

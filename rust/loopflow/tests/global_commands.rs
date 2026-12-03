@@ -144,7 +144,8 @@ fn context_targets_measure_checkout_wave_and_refresh_local_edits() {
         "---\ncontext_budgets:\n  memory_tokens: 400\n---\nLocal objective.\n",
     )
     .unwrap();
-    let scratch = repo.path().join("scratch/plan.md");
+    let scratch = repo.path().join(".lf/scratch/plan.md");
+    fs::create_dir_all(scratch.parent().unwrap()).unwrap();
     fs::write(&scratch, "Pending work. ".repeat(500)).unwrap();
     loopflow_execution::work::wave::bootstrap::ensure_wave(
         &loopflow_execution::store::open_sqlite(&home.path().join(".lf/loopflow.db")).unwrap(),

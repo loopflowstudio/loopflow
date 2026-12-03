@@ -12,9 +12,13 @@ use crate::agent::AgentConfig;
 use loopflow_harness::fact::Decoded;
 use loopflow_model::chat::types::ConversationEvent;
 
-pub(super) fn exclude_scratch(cwd: &Path) {
-    if let Err(error) = crate::git::ensure_scratch_excluded(cwd) {
-        tracing::warn!(%error, path = %cwd.display(), "could not exclude scratch notes from Git");
+pub(super) fn prepare_scratch(cwd: &Path) {
+    if let Ok(root) = crate::git::worktree_root(cwd) {
+        if let Err(error) =
+            crate::git::scratch::ScratchDir::resolve(&root).and_then(|scratch| scratch.ensure())
+        {
+            tracing::warn!(%error, path = %root.display(), "could not prepare scratch");
+        }
     }
 }
 

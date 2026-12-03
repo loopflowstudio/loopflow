@@ -323,10 +323,10 @@ fn copy_up(
     if let Some(after) = after {
         args.extend(["--after".into(), serde_json::to_string(&after)?]);
     }
-    // Git holdings omit ignored notes. The final export must install their
+    // Git holdings omit working notes. The final export must install their
     // snapshots before give-back can delete the sandbox.
-    let request_notes = [(crate::machine_records::CHECKOUT_NOTES_ENV, "1")];
-    let environment: &[_] = if final_copy { &request_notes } else { &[] };
+    let request_scratch = [(crate::machine_records::CHECKOUT_SCRATCH_ENV, "1")];
+    let environment: &[_] = if final_copy { &request_scratch } else { &[] };
     let script = crate::machine::ssh::build_preamble(&args, environment);
     // A disconnected SSH may leave valid-looking JSON lines. Only import a
     // successful command; spool stdout so the rental's size does not set RAM.
@@ -352,9 +352,9 @@ fn copy_up(
     crate::machine_records::import(sqlite, &home, &machine.id, BufReader::new(spool))
 }
 
-/// Export notes in the rental's checkouts, including an empty snapshot for
+/// Export scratch in the rental's checkouts, including an empty snapshot for
 /// each Task it still owns so deletions travel back too.
-pub(crate) fn checkout_notes(sqlite: &SqliteStore) -> anyhow::Result<Vec<MovedCheckout>> {
+pub(crate) fn checkout_scratch(sqlite: &SqliteStore) -> anyhow::Result<Vec<MovedCheckout>> {
     let tasks: HashMap<_, _> = sqlite
         .task_checkout_paths()?
         .into_iter()
@@ -394,8 +394,8 @@ pub(crate) fn checkout_notes(sqlite: &SqliteStore) -> anyhow::Result<Vec<MovedCh
                     continue;
                 }
             }
-            let notes = scratch::read_notes(&path)?;
-            if notes.is_empty() && task.is_none() {
+            let scratch = scratch::read_scratch(&path)?;
+            if scratch.is_empty() && task.is_none() {
                 continue;
             }
             let branch = branch
@@ -406,18 +406,18 @@ pub(crate) fn checkout_notes(sqlite: &SqliteStore) -> anyhow::Result<Vec<MovedCh
                     format!("{} has notes but no registered repository", path.display())
                 })?,
                 branch,
-                notes,
+                scratch,
             )?);
         }
     }
     Ok(checkouts)
 }
 
-pub(crate) fn place_checkout_notes(
+pub(crate) fn place_checkout_scratch(
     sqlite: &SqliteStore,
     checkout: &MovedCheckout,
 ) -> anyhow::Result<()> {
-    let Some(notes) = &checkout.notes else {
+    let Some(scratch) = &checkout.scratch else {
         return Ok(());
     };
     let repo = sqlite.repository_path(&checkout.repository_id)?;
@@ -428,8 +428,8 @@ pub(crate) fn place_checkout_notes(
         .flatten()
         .filter(|path| path.join(".git").exists());
     if let Some(worktree) = existing {
-        scratch::write_notes(&worktree, notes)?;
-    } else if !notes.is_empty() {
+        scratch::write_scratch(&worktree, scratch)?;
+    } else if !scratch.is_empty() {
         let repo =
             repo.with_context(|| format!("no checkout for notes from {}", checkout.origin))?;
         moves::check_out(Path::new(&repo), checkout)?;

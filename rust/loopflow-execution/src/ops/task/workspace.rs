@@ -195,9 +195,14 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
             scratch: true,
         };
     }
-    let scratch = paths
-        .iter()
-        .any(|p| p == "scratch" || p.starts_with("scratch/"));
+    let scratch = crate::git::scratch::ScratchDir::resolve(root).map_or(true, |scratch| {
+        paths.iter().any(|path| {
+            let relative = Path::new(path);
+            scratch.contains(relative)
+                || scratch.relative().starts_with(relative)
+                || path == ".lf/config.yaml"
+        })
+    });
     if paths.iter().any(|p| p == ".git" || p.starts_with(".git/")) {
         return ChangeKind {
             tree: true,
@@ -222,7 +227,7 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
 }
 
 fn scan_scratch_pages(root: &Path) -> std::io::Result<Vec<TaskScratchPage>> {
-    let (paths, _) = crate::git::scratch::paths(root)?;
+    let (paths, _) = crate::git::scratch::ScratchDir::resolve(root)?.paths()?;
     Ok(paths
         .into_iter()
         .filter(|path| super::find::is_scratch_page(Path::new(path)))
@@ -264,7 +269,11 @@ mod tests {
                 .success())
         };
         git(&["init", "-q"]);
-        std::fs::write(repo.path().join(".gitignore"), "target/\nscratch/\n").unwrap();
+        std::fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
+        crate::git::scratch::ScratchDir::resolve(repo.path())
+            .unwrap()
+            .ensure()
+            .unwrap();
         let classify = |paths: &[&str]| {
             let paths: BTreeSet<_> = paths.iter().map(|p| p.to_string()).collect();
             classify_changes(repo.path(), &paths, &mut false)
@@ -284,14 +293,14 @@ mod tests {
             }
         );
         assert_eq!(
-            classify(&["scratch/.!4312!page.tmp"]),
+            classify(&[".lf/scratch/.!4312!page.tmp"]),
             ChangeKind {
                 tree: false,
                 scratch: true
             }
         );
         assert_eq!(
-            classify(&["scratch/page.html"]),
+            classify(&[".lf/scratch/page.html"]),
             ChangeKind {
                 tree: false,
                 scratch: true
@@ -319,14 +328,18 @@ mod tests {
             }
         );
 
-        std::fs::create_dir_all(repo.path().join("scratch")).unwrap();
-        std::fs::write(repo.path().join("scratch/page.html"), "<p>v1</p>").unwrap();
-        std::fs::write(repo.path().join("scratch/notes.tmp"), "ignore").unwrap();
+        std::fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+        std::fs::write(repo.path().join(".lf/scratch/page.html"), "<p>v1</p>").unwrap();
+        std::fs::write(repo.path().join(".lf/scratch/notes.tmp"), "ignore").unwrap();
         let first = scan_scratch_pages(repo.path()).unwrap();
         assert_eq!(first.len(), 1);
-        assert_eq!(first[0].path, "scratch/page.html");
+        assert_eq!(first[0].path, ".lf/scratch/page.html");
 
-        std::fs::write(repo.path().join("scratch/page.html"), "<p>v2 longer</p>").unwrap();
+        std::fs::write(
+            repo.path().join(".lf/scratch/page.html"),
+            "<p>v2 longer</p>",
+        )
+        .unwrap();
         let second = scan_scratch_pages(repo.path()).unwrap();
         assert_eq!(second.len(), 1);
         assert_ne!(first[0].stamp, second[0].stamp);

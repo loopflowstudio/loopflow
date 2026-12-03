@@ -777,30 +777,30 @@ struct DTOFixtureTests {
                     var content: Data
                 }
 
-                var notes: [Note]?
+                var scratch: [Note]?
 
                 init(from decoder: Decoder) throws {
                     let container = try decoder.container(keyedBy: CodingKeys.self)
-                    notes = try container.decode([Note]?.self, forKey: .notes)
+                    scratch = try container.decode([Note]?.self, forKey: .scratch)
                 }
 
-                private enum CodingKeys: String, CodingKey { case notes }
+                private enum CodingKeys: String, CodingKey { case scratch }
             }
 
             var checkout: Checkout
         }
 
         let data = try loadFixtureData("move.json")
-        let notes = try #require(JSONDecoder().decode(Move.self, from: data).checkout.notes)
-        #expect(notes.count == 1)
-        #expect(notes[0].path == "scratch/plan.md")
-        #expect(notes[0].content == Data("# Plan\n".utf8))
+        let scratch = try #require(JSONDecoder().decode(Move.self, from: data).checkout.scratch)
+        #expect(scratch.count == 1)
+        #expect(scratch[0].path == "plan.md")
+        #expect(scratch[0].content == Data("# Plan\n".utf8))
         var wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var checkout = try #require(wire["checkout"] as? [String: Any])
-        checkout["notes"] = NSNull()
+        checkout["scratch"] = NSNull()
         wire["checkout"] = checkout
-        #expect(try JSONDecoder().decode(Move.self, from: JSONSerialization.data(withJSONObject: wire)).checkout.notes == nil)
-        checkout.removeValue(forKey: "notes")
+        #expect(try JSONDecoder().decode(Move.self, from: JSONSerialization.data(withJSONObject: wire)).checkout.scratch == nil)
+        checkout.removeValue(forKey: "scratch")
         wire["checkout"] = checkout
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(Move.self, from: JSONSerialization.data(withJSONObject: wire))

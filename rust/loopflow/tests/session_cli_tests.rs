@@ -1125,8 +1125,8 @@ fn a_headless_steer_reads_the_saved_workspace_and_names_its_caller() {
     let caller = home.path().join("caller");
     let bin = home.path().join("bin");
     for (path, marker) in [(&saved, "SAVED_CONTEXT"), (&caller, "CALLER_CONTEXT")] {
-        std::fs::create_dir_all(path.join("scratch")).unwrap();
-        std::fs::write(path.join("scratch/context.md"), marker).unwrap();
+        std::fs::create_dir_all(path.join(".lf/scratch")).unwrap();
+        std::fs::write(path.join(".lf/scratch/context.md"), marker).unwrap();
     }
     claude_resume_probe(&bin);
     let (id, input, dir) = prepare_conversation(home.path(), &saved, "claude", "Original input");

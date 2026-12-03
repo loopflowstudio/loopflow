@@ -383,7 +383,8 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
     let task_json: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
     let issue = task_json["task"]["identifier"].as_str().unwrap().to_owned();
 
-    let scratch = repo.path().join("scratch");
+    repo.create_file(".lf/config.yaml", "scratch: work/field notes\n");
+    let scratch = repo.path().join("work/field notes");
     fs::create_dir_all(&scratch).unwrap();
     let source = scratch.join("ship-review.page.html");
     fs::write(
@@ -427,7 +428,7 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
             &issue,
             "page",
             "build",
-            "scratch/ship-review.page.html",
+            "work/field notes/ship-review.page.html",
             "--base",
             "HEAD",
         ])
@@ -440,6 +441,12 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
     );
 
     assert!(output_path.is_file());
+    assert!(Command::new("git")
+        .current_dir(repo.path())
+        .args(["check-ignore", "-q", "work/field notes/ship-review.html"])
+        .status()
+        .unwrap()
+        .success());
     assert_eq!(fs::read_to_string(&outside).unwrap(), "Unrelated file");
     let html = fs::read_to_string(&output_path).unwrap();
 
@@ -513,7 +520,7 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
         serde_json::from_str(&html[stamp_json_start..stamp_json_end]).unwrap();
     assert_eq!(stamp["work"]["kind"], "task");
     assert_eq!(stamp["work"]["issue"], issue);
-    assert_eq!(stamp["path"], "scratch/ship-review.html");
+    assert_eq!(stamp["path"], "work/field notes/ship-review.html");
     assert_eq!(stamp["build_id"].as_str().unwrap().len(), 16);
     assert_eq!(stamp["protocol"]["revision"], REVISION);
     assert_eq!(stamp["protocol"]["min_revision"], MIN_REVISION);
@@ -569,7 +576,7 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
             .args([
                 "page",
                 "build",
-                &format!("scratch/{name}.page.html"),
+                &format!("work/field notes/{name}.page.html"),
                 "--base",
                 "HEAD",
             ])

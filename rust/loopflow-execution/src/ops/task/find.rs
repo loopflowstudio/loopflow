@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -7,6 +7,7 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use super::{file_context, file_store};
+use crate::git::scratch::ScratchDir;
 use crate::ops::OpsResult;
 
 const LOCAL_PATH_LIMIT: usize = 2_000;
@@ -52,7 +53,9 @@ impl TaskFileInventory {
                 String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             ));
         }
-        let (scratch, truncated) = crate::git::scratch::paths(&root)?;
+        let directory = ScratchDir::resolve(&root)?;
+        let marker = directory.marker();
+        let (scratch, truncated) = directory.paths()?;
         let mut paths: BTreeSet<String> = scratch.into_iter().collect();
         for bytes in output
             .stdout
@@ -81,7 +84,7 @@ impl TaskFileInventory {
             if !metadata.is_file() {
                 continue;
             }
-            if path.starts_with("scratch/") {
+            if Path::new(&path) != marker.as_path() && directory.contains(Path::new(&path)) {
                 if scratch.len() < LOCAL_PATH_LIMIT {
                     scratch.push(path.clone());
                 }
@@ -115,6 +118,7 @@ impl TaskFileInventory {
                 self.paths.len() > limit,
             )
         } else {
+            let scratch: HashSet<_> = self.scratch.iter().collect();
             let mut matches: Vec<_> = self
                 .paths
                 .iter()
@@ -122,12 +126,7 @@ impl TaskFileInventory {
                     let lower = path.to_lowercase();
                     let span = match_span(&lower, &query)?;
                     let name = lower.rsplit('/').next().expect("a path has a filename");
-                    Some((
-                        !path.starts_with("scratch/"),
-                        !name.contains(&query),
-                        span,
-                        path,
-                    ))
+                    Some((!scratch.contains(path), !name.contains(&query), span, path))
                 })
                 .collect();
             let omitted = matches.len() > limit;
@@ -154,9 +153,6 @@ impl TaskFileInventory {
 }
 
 pub(super) fn is_scratch_page(path: &Path) -> bool {
-    if !path.starts_with("scratch") {
-        return false;
-    }
     if path
         .file_name()
         .and_then(|name| name.to_str())
@@ -191,6 +187,5 @@ mod tests {
         assert!(is_scratch_page(Path::new("scratch/notes.md")));
         assert!(!is_scratch_page(Path::new("scratch/ship-review.page.html")));
         assert!(!is_scratch_page(Path::new("scratch/EXPLORE.PAGE.HTML")));
-        assert!(!is_scratch_page(Path::new("docs/index.html")));
     }
 }

@@ -49,7 +49,7 @@ pub struct Move {
 }
 
 impl Move {
-    /// Read persisted moves and moves from released peers. Their notes are on
+    /// Read persisted moves and moves from released peers. Their working notes are on
     /// the pushed branch, so receiving them leaves local untracked notes alone.
     /// LOO-1233 removes this after those senders and persisted moves drain.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
@@ -61,7 +61,7 @@ impl Move {
             .get_mut("checkout")
             .and_then(serde_json::Value::as_object_mut)
         {
-            checkout.entry("notes").or_insert(serde_json::Value::Null);
+            checkout.entry("scratch").or_insert(serde_json::Value::Null);
         }
         Ok(serde_json::from_value(wire)?)
     }
@@ -122,7 +122,7 @@ pub enum MovedPrimary {
     Wave { wave_id: WaveId },
 }
 
-/// A pushed commit and the notes Git leaves in its checkout.
+/// A pushed commit and the working notes Git leaves in its checkout.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MovedCheckout {
     pub repository_id: RepositoryId,
@@ -130,9 +130,9 @@ pub struct MovedCheckout {
     pub origin: String,
     pub branch: String,
     pub commit: String,
-    /// Null when a released sender carried its notes on the pushed branch.
+    /// Null when a released sender carried its notes on the pushed branch. Paths are relative to scratch.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub notes: Option<Vec<MovedFile>>,
+    pub scratch: Option<Vec<MovedFile>>,
 }
 
 /// The provider's own transcript, file by file. Claude's paths are relative to
@@ -540,7 +540,8 @@ fn checkpoint(
     let branch = crate::git::current_branch(root)?.ok_or_else(|| {
         anyhow!("{name}'s worktree has no branch checked out; check one out, then move it")
     })?;
-    let clean = crate::git::scratch::source_is_clean(root)?;
+    crate::git::scratch::ScratchDir::resolve(root)?.ensure()?;
+    let clean = crate::git::is_clean(root)?;
     if branch == crate::git::get_default_branch(root)? {
         anyhow::ensure!(
             clean,
@@ -566,7 +567,7 @@ fn checkpoint(
         root,
         repository,
         branch,
-        crate::git::scratch::read_notes(root)?,
+        crate::git::scratch::read_scratch(root)?,
     )
 }
 
@@ -575,7 +576,7 @@ impl MovedCheckout {
         root: &Path,
         repository_id: RepositoryId,
         branch: String,
-        notes: Vec<MovedFile>,
+        scratch: Vec<MovedFile>,
     ) -> Result<Self> {
         Ok(Self {
             repository_id,
@@ -584,7 +585,7 @@ impl MovedCheckout {
                 .to_string(),
             branch,
             commit: crate::git::rev_parse(root, "HEAD")?,
-            notes: Some(notes),
+            scratch: Some(scratch),
         })
     }
 }
@@ -877,8 +878,8 @@ async fn take_in_task(
                 .join()
                 .expect("Task checkout thread panicked")
         })?;
-        if let Some(notes) = &checkout.notes {
-            crate::git::scratch::write_notes(placed.worktree()?, notes)?;
+        if let Some(scratch) = &checkout.scratch {
+            crate::git::scratch::write_scratch(placed.worktree()?, scratch)?;
         }
     }
     store
@@ -919,8 +920,9 @@ pub(crate) fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf
         }
     };
     if !crate::git::is_ancestor(&path, &checkout.commit, "HEAD")? {
+        crate::git::scratch::ScratchDir::resolve(&path)?.ensure()?;
         anyhow::ensure!(
-            crate::git::scratch::source_is_clean(&path)?
+            crate::git::is_clean(&path)?
                 && crate::git::is_ancestor(&path, "HEAD", &checkout.commit)?,
             "{} has work on {branch} that {} lacks; reconcile it there, then move again",
             path.display(),
@@ -928,8 +930,8 @@ pub(crate) fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf
         );
         crate::git::git_stdout(&path, &["merge", "--ff-only", &checkout.commit])?;
     }
-    if let Some(notes) = &checkout.notes {
-        crate::git::scratch::write_notes(&path, notes)?;
+    if let Some(scratch) = &checkout.scratch {
+        crate::git::scratch::write_scratch(&path, scratch)?;
     }
     Ok(path)
 }
@@ -1007,18 +1009,18 @@ mod tests {
             serde_json::from_str::<Move>(&serde_json::to_string(&moved).unwrap()).unwrap(),
             moved
         );
-        let notes = moved.checkout.as_ref().unwrap().notes.as_ref().unwrap();
-        assert_eq!(notes[0].path, "scratch/plan.md");
-        assert_eq!(notes[0].bytes().unwrap(), b"# Plan\n");
+        let scratch = moved.checkout.as_ref().unwrap().scratch.as_ref().unwrap();
+        assert_eq!(scratch[0].path, "plan.md");
+        assert_eq!(scratch[0].bytes().unwrap(), b"# Plan\n");
 
-        let mut missing_notes: serde_json::Value = serde_json::from_str(json).unwrap();
-        missing_notes["checkout"]
+        let mut missing_scratch: serde_json::Value = serde_json::from_str(json).unwrap();
+        missing_scratch["checkout"]
             .as_object_mut()
             .unwrap()
-            .remove("notes");
-        assert!(serde_json::from_value::<Move>(missing_notes.clone()).is_err());
-        let old = Move::decode(&serde_json::to_vec(&missing_notes).unwrap()).unwrap();
-        assert!(old.checkout.unwrap().notes.is_none());
+            .remove("scratch");
+        assert!(serde_json::from_value::<Move>(missing_scratch.clone()).is_err());
+        let old = Move::decode(&serde_json::to_vec(&missing_scratch).unwrap()).unwrap();
+        assert!(old.checkout.unwrap().scratch.is_none());
         let task = moved.task.unwrap();
         assert_eq!(task.graph.unwrap().step, "explore");
         assert_eq!(task.stopped.unwrap().step.as_deref(), Some("implement"));

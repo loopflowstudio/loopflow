@@ -31,6 +31,9 @@ Ship-review chose `wt` as the command owner, kept B–F, and moved the skill cle
 - The publication skill is named `review-and-publish` because its extra work is reviewing the diff and syncing before calling `lf publish`. Saved Graphs retain the prompt and step IDs they captured.
 - `pr-land` and `pr-submit` leave the builtins. Both invoked the corresponding command after generic review guidance. Review requests are covered in `docs/ops.md`.
 - At the start of this pass, the Machine store had 599 captured skill steps named `pr-publish`. No captured steps named either removed skill or used `land --local`.
+- When syncing LOO-1229 at `569d56bdfc`, keep this Task's plan, questions, and
+  tour. Take its configured scratch documentation in `docs/config.md`; its
+  remaining rollout work stays with LOO-1229.
 
 Open outside this pass:
 

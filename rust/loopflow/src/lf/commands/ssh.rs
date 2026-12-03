@@ -144,13 +144,13 @@ pub(super) fn run_with_io(
             .or(issue.as_deref())
             .or(source_task);
         if let Some(selector) = selector {
-            let notes = loopflow_execution::ops::task::remote::launch_notes(
+            let scratch = loopflow_execution::ops::task::remote::launch_scratch(
                 selector,
                 task_route.as_ref().map(|route| &route.machine_id),
             )?;
-            if !notes.is_empty() {
+            if !scratch.is_empty() {
                 source_task = Some(selector);
-                forwarded.carry_task_notes(notes);
+                forwarded.carry_task_scratch(scratch);
             }
         }
     }

@@ -43,7 +43,7 @@ final class TaskActionsTests: XCTestCase {
 
     func testHeldTaskOffersRunInWorking() throws {
         for control in [(action: WorkflowControl.Action.run, label: "Run: implement"),
-                        (action: .continue, label: "after-demo")] {
+                        (action: .continue, label: "after-research")] {
             guard case .value(let held) = try reading(sessions: true, heldAt: control) else { return XCTFail("missing Task") }
             let row = try XCTUnwrap(held.row)
             var requested = false

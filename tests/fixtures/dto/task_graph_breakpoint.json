@@ -23,6 +23,6 @@
   "sentence": "At breakpoint after-research.",
   "control": {
     "action": "continue",
-    "label": "after-demo"
+    "label": "after-research"
   }
 }

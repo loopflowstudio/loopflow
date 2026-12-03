@@ -204,20 +204,21 @@ passed. With 10,000 rentals and ten live, the live-rental lookup scanned the
 partial index in 7.1 µs per read. The rental binding lookup used both indexes
 in 2.1 µs per read. Full suites stay with CI.
 
-### Pass 8c. Place, attach to and return a rental through the selected hub.
+### Pass 8c complete (`86f7bd9a6a`). `rental.place` and `rental.end` run on the hub; `lf machine login <provider> <rental>` goes to the hub over SSH. The three-Machine fixture rents with a real `lf task run --rent` from the laptop (hub clones its checkout onto the rental and starts the Task once), gives back a hub-held rental from the laptop, and keeps cross-Wave delivery, the laptop outage and the final drain.
 
-Extend the paid request in `machine/wire.rs` and `server/service.rs` to place
-the Task from the hub's checkout. Move the initial and final plan exchanges
-from the local rental command into the hub server. Route `lf machine end` and
-`lf machine login <provider> <rental>` to the hub that holds the rental.
+Findings for 8d: `lf task run --rent` through a hub returns once the rental starts the Task, and the laptop's `--graph`, `--from` and `--agent` are not carried yet (Q26). A relayed login failure quoted the rental's route, lease token included (`machine "ssh://<token>@…": unreachable`); the login error path names a Machine by route.
+
+### Pass 8d. Reach a hub-held rental from the laptop through SSH ProxyJump.
 
 In `lf/commands/work_route.rs` and `lf/commands/ssh.rs`, make `lf resume --task`
-reach the owning rental through SSH ProxyJump. Key-based providers authorize
-the hub's SSH key at bootstrap, and Daytona puts a lease access token in the
-SSH destination. Authorize the spoke's final SSH hop outside plan records.
-Replace the prepared-checkout setup in the three-Machine fixture with a real
-`lf task run --rent` from the laptop. Keep Task delivery inside and outside
-the Wave, the laptop outage and the final plan and history copy in that check.
+(and the follow-on `lf task run` dispatch) reach an owning rental this Machine
+has not added. Ask the hub (`rental.route`) for the route; the hub authorizes
+the laptop's public key on the rental and returns the rental's host key, since
+the laptop's SSH checks host keys strictly. Machine routes are destination
+strings passed to 13 `bounded_ssh_args` callers; carry the jump without a
+second route format. Carry `--graph`, `--from` and `--agent` in `rental.place`.
+Keep the lease token out of relayed errors. Extend the three-Machine fixture
+with a resume through mini.
 
 ### Pass 9: Exchange when a held connection announces changes.
 

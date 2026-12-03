@@ -78,37 +78,23 @@ before the rollout and leaves their contents on disk.
   path consumers into readers and fences, and it raised the four decisions
   below.
 
-## Decisions needed before the next pass
+## Decisions (answered 2026-12-03)
 
-The concept review (`scratch/concept-review.html`, 2026-12-03) asks four
-questions. Two cannot be taken headless: question 1 replaces the mechanism
-named in the Task title, and question 4 names a wire field before it ships.
-Each recommendation below is the review's. The next pass builds on them once
-they are answered.
-
-1. **How Git ignores the directory.** Recommended: the directory ignores
-   itself. `ScratchDir::ensure` creates it with an untracked `.gitignore`
-   containing `*`. In a throwaway repository, markers in `.lf/scratch/` and in
-   `work/no tes[1]/` let `git add -A` stage only `scratch/catalog.md` and
-   `.lf/config.yaml`. A tracked file inside the directory still showed as
-   modified. Alternative: keep the shared `.git/info/exclude` line from the
-   title. One launch covers every linked worktree. A setting change leaves a
-   stale line that hides source in existing clones, and handling it needs
-   marked lines, escaping, and deletion rules.
-2. **A custom directory belongs entirely to scratch.** Recommended. Force-committed
-   files stay tracked and are never overwritten by a Move. Mixed use is
-   unsupported. That decision drops demo 1's tracked-file edit and the merge
-   overwrite question.
-3. **Tasks with a committed `scratch/plan.md`.** Recommended: at Session
-   launch and delivery start, if the branch added `scratch/plan.md` and the
-   scratch directory has no plan, commit the untracking of branch-added
-   `scratch/` files with `Selection::UntrackScratch`. Then move them into the
-   scratch directory. Their PR loses the notes then. Alternative: leave them
-   until landing and read both paths. The repository cannot use `scratch/`
-   for source until those branches drain.
-4. **One name.** Recommended: `scratch` in commands, settings, and data, and
-   "working notes" only in prose. Rename `MovedCheckout.notes`, `read_notes`,
-   `write_notes`, and `latest_note` before release.
+1. **The directory ignores itself** (1a): `ScratchDir::ensure` creates it with an
+   untracked `.gitignore` containing `*`. No `.git/info/exclude` line.
+2. **A custom directory belongs entirely to scratch** (2a). Mixed use is
+   unsupported; force-committed files stay tracked and a Move never overwrites them.
+3. **No migration code and no dual read path.** Answer: "manually migrate all
+   the repos i hae on my disk, oterwise dont worry about it". After this ships,
+   a one-time manual sweep of the local checkouts moves `scratch/` notes into
+   `.lf/scratch/` and commits the untracking of branch-added `scratch/` files on
+   their branches. The product carries no legacy `scratch/` handling, so the
+   delivery-time "clear added scratch files" step goes too. Remaining Review
+   targets that assume migration (`Selection::UntrackScratch`, two read paths)
+   drop out.
+4. **One name** (4a): `scratch` in commands, settings and data; "working notes"
+   only in prose. Rename `MovedCheckout.notes`, `read_notes`, `write_notes`,
+   `latest_note` before release.
 
 The released CLI rejects unknown repository config keys
 (`config/catalog.rs` `deny_unknown_fields`). Keep this repository on the

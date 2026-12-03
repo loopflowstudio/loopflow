@@ -12,7 +12,8 @@ Base: LOO-1145 (#2069) has merged into this branch. The concept review informed 
 - **Naming a hub on a Machine that already holds the plan:** the Machine reads first; for a record both hold, the hub's copy stands; the Machine sends only the records the hub lacks, then only what it changes.
 - **Explicit protocol mismatch:** If a spoke and hub speak different plan protocol versions, the exchange fails with an error naming which side to upgrade (`upgrade the hub` or `upgrade this Machine`).
 - **One Work identity:** `lf memory list --json` and `lf memory show --json` emit `WorkRef` (`{"kind": "repository"|"wave"|"project"|"task", "id": "..."}`) instead of `MemoryOwner` (`{"owner_kind": ..., "owner_id": ...}`).
-- **One carrier status:** `lf repo tracker` shows `Hub <machine>.` (with unsent count, errors, or not-taken reason) when a hub is named, or `Plan: this Machine.` without one. When the hub has no checkout bound to this repository, the hub line shows that error with the `lf config repo --bind <id>` step. Linear and Asana trackers keep working alongside a hub (carrying Waves and work memory through the hub while the tracker owns Tasks and Projects).
+- **One carrier status:** `lf repo tracker` shows `Hub <machine>.` (with unsent count, errors, or not-taken reason) when a hub is named, or `Plan: this Machine.` without one. Tracker and memory JSON carry the delivery status as `hub`, null without a hub reading. Linear and Asana trackers keep working alongside a hub, which carries Waves and work memory.
+- **Repository pairing:** `lf machine hub mini` starts sharing repositories with an origin. When mini has no checkout for a repository ID, the laptop server prepares it over SSH. Mini clones if needed and binds the checkout without replacing an existing identity. A failed clone appears on the hub line. Repositories without a remote still bind by hand until LOO-1199.
 
 ## Demo and acceptance check
 
@@ -59,7 +60,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 3. **Tagged `WorkRef` is the Work identity.** A bare identifier waits for LOO-1199.
 4. **One field type and one unsent set.** The spoke freezes a page across retries. The hub stores one high-water mark and the latest refusals per repository and sender.
 5. **First exchange after naming a hub: hub's copy stands** (review finding 3, question 4 a). The joining Machine reads first, keeps the hub's copy of every record both hold, and sends only records the hub lacks; from then on only what it changes. *Passed over:* one last merge by old stamps, which keeps the deleted code alive for one use; or the joining Machine's copy on top, which puts stale fields over newer ones.
-6. **Repository pairing stays a hand bind** (review finding 4, question 3 a): `lf config repo --bind <id>` becomes a documented hub setup step in `docs/work.md`, and `lf repo tracker` shows the hub's no-checkout error on the hub line. *Passed over:* the hub matching clones by `origin` URL (needs a remote-spelling rule and a wire field). Hand bind is reversible; matching can come later.
+6. **The Machine server pairs repositories with the hub.** Ship review reversed the hand-bind choice for repositories with an origin. Retain the hand bind for repositories without a remote and keep existing checkout identities.
 7. **Explicit `protocol_version: u32` (`PLAN_PROTOCOL_VERSION = 1`) on `plan.apply` and `plan.changes`**, exact match, error names the side to upgrade. Independent of `lf server connect`'s handshake so a hosted hub speaks the same interface. Server `REVISION` bumps (11 -> 12) separately, for the memory DTO change Desktop decodes.
 8. **Sync verbs ask the server** (review finding 5; post-Pass-2 question 2 a). `lf task sync` and, on a repository without Linear or Asana, `lf wave sync` both call the local server's `plan.sync`; neither exchanges in its own process. `lf memory sync` (#2069, unreleased) is deleted. `lf wave status --sync` does not route to the hub. *Passed over:* dropping the hub from `lf wave sync`, which leaves a verb that does nothing on a trackerless repository.
 11. **Moving from Git refs to a hub is two release-note steps, no code** (post-Pass-2 finding 2, question 3 a). No released lf has a hub cursor or plan refs; the migration already resets any hub row to a first read. Release notes: let both Machines exchange on the old build, install, then run `lf machine hub <machine>` right away. Edits to shared records made between installing and naming the hub take the hub's copy at the first read; new records are sent. *Passed over:* recording edits before a hub is named, new code serving one move and the rare unname-then-rename case.
@@ -82,7 +83,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 | No hub configured (`hub: null` or Machine is its own hub) | Server sync loop stays idle (zero network work). `lf repo tracker` prints `Plan: this Machine.` (or `Tracker: <t>.`). `lf task sync` (trackerless) succeeds as a local no-op. |
 | Hub unreachable or stopped | Local writes, reads, launches, and Graph steps never talk to the hub and succeed immediately. Server sync loop records `error` and `failing_since` on `plan_carriers`, backs off (2s -> 60s), and sends every field in `plan_unsent` automatically when the hub returns. |
 | Hub newly named on a Machine already holding the plan | First exchange reads the hub's changes first; records both hold take the hub's copy; only records the hub lacks are sent. |
-| Hub lacks checkout for `repository` | Hub returns actionable error naming `lf config repo --bind <id>`. Server records the error on that repository's `plan_carriers` row, `lf repo tracker` shows it on the hub line, and only that repository backs off. |
+| Hub lacks checkout for `repository` | The spoke prepares the checkout through the Machine connection, then retries the exchange. Clone failures and identity conflicts show on the hub line and only that repository backs off. Without an origin, the hub line gives the manual bind step. |
 | Plan protocol version mismatch | Hub rejects with `ErrorCode::Incompatible` (and client validates response version too): `hub speaks plan protocol vH, client speaks vC; upgrade the hub` (if `C > H`) or `upgrade this Machine` (if `C < H`). No partial writes. |
 | Wave name collision (`not_taken`) | Hub applies all non-conflicting records in the batch, skips the colliding Wave (and dependent Project/Tasks), and returns `not_taken` with an actionable rename hint. Their fields stay in `plan_unsent`; `lf repo tracker` shows `not_taken`. `lf wave create` no longer reads the hub first, so a name taken elsewhere in the last ~15 s collides the same way an offline create does today. |
 | Local server not running during `lf task sync` (when hub is set) | Command fails with `only the Machine server syncs with a hub: Loopflow server unavailable; check lf server status …: Connection refused`. Ordinary local writes/reads never require the server to be running. |
@@ -177,9 +178,25 @@ checks passed. The full Rust, Desktop, and iOS matrices stay with CI.
 
 The rollout from Git refs is in `release/unreleased/DECISIONS.md`.
 
-### Pass 5 (next): Flatten the carrier status to `hub`.
+### Pass 5 complete (`4c79104625`). Tracker and memory carry one nullable `hub` field.
 
-Delivers review target 1. Teaches nothing new; it closes the last two-carrier remnant on the wire before anything released reads it. Then concept-review checks the target and the loop can advance.
+### Pass 6 (next): Pair repositories on first exchange.
+
+Use the existing remote checkout preparation in
+`ops/human_session/moves.rs::checkout_of` as the shared clone-and-bind path.
+Have `server/plan_sync.rs` recognize a typed refusal for the missing repository,
+prepare it on the hub over SSH, and retry the exchange. Keep the preparation
+outside versioned plan records and local writes. An existing checkout with
+an identity stays bound to it. Preserve repository-specific backoff and
+surface clone failures in `lf repo tracker`.
+
+Extend `rust/loopflow/tests/machine_commands.rs` with a hub that starts with
+no checkout. Name it on the laptop and create a Wave there. The fixture reads
+the Wave from the hub's store after automatic exchange, with no setup command
+on the hub. Check that a failed clone reports on the hub line and an identity
+conflict leaves the existing binding intact. Keep the outage and lost-reply
+demo. Update `docs/work.md` and the migration guidance in
+`release/unreleased/DECISIONS.md` for automatic pairing and the no-remote case.
 
 ### Ship-review changes complete
 
@@ -195,7 +212,7 @@ The ship-review-and-QA review (`scratch/concept-review.html`, at `852dde5ad3`) f
 
 1. **`lf repo tracker --json` and the memory reading carry `hub` directly**, null without a hub; `PlanCarriers` is gone from Rust (`lf/commands/tracker.rs`, `lf/commands/memory.rs`) and Swift (`RepositoryPlan.swift`, `WorkMemory.swift`, `WorkMemoryView.swift`), with the DTO fixtures and each language's fixture test updated. Checkable: the JSON has no `plan` wrapper and a reader meets one null (`"hub": null`) for "no hub", beside the existing null for "no store". *Passed over:* leaving the wrapper for LOO-1206. The wrapper is the two-carrier design's remainder, and nothing released reads it, so moving it now costs one small diff instead of a compatibility round later. **Surface at ship-review** as a wire-shape choice.
 
-Settled by realign without a pass: `docs/work.md` now teaches the same bind direction as the hub's no-checkout error (bind mini's clone to the laptop's ID; the other way round only when mini already holds a plan), and `scratch/security-review.md` names the self-reported `sender_machine` that ship review added (note N).
+`scratch/security-review.md` names the self-reported `sender_machine` that ship review added (note N).
 
 ## Deferred findings
 
@@ -204,9 +221,8 @@ Settled by realign without a pass: `docs/work.md` now teaches the same bind dire
 - **Hub tables key a repository two ways**: `plan_carriers`, `plan_unsent`, `plan_changes` by checkout path; `plan_outgoing`, `plan_received` by repository id. The older three move with LOO-1199's storage collapse (note F).
 - **Tracker-owned refusal doesn't name the pull** (note L, met in QA): "this repository's tracker owns that record" could say to pull `.lf/config.yaml`. Docs carry the recovery.
 - **Mini's private server exited once without a log line during QA**; cause not found. Worth its own look before relying on an always-on hub.
-- **The Machine server pairs a repository with the hub** (review finding 1, question 1 a recommends filing it as its own Task; not filed yet, ship-review decides) (finished-branch review finding 1 and question 2, recommended "file a Task"). Today the person clones on mini, runs `lf config repo`, and binds the laptop by hand (`docs/work.md:380-395`); deleting Git refs made this a step. A Task moved to the hub (`ops/session_move.rs:446`) and a rental (`lf/commands/rental.rs:945`) already clone and bind on their own. Would take: the worker recognizing the hub's no-checkout refusal (`server/plan_sync.rs:517`), reusing that preparation (clone if absent, bind to the laptop's id, never rebind a checkout that has an id), the hub line showing a failed clone, and three lines out of `docs/work.md`. No wire change. Replaces matching clones by `origin` URL, passed over for needing a wire field and a spelling rule.
 - **`plan.sync` with a null directory means "reread the hub setting"** (note H). Dropping it deletes `plan_hub::wake`, the reload flag and a nullable field, at up to 15 s before the first exchange after `lf machine hub`. Local socket only.
-- **Hub standing is per repository** (note I): a hub outage shows once per repository under `lf repo tracker`; Desktop's tracker-connected line hides it. A Machine-wide answer from `lf machine hub` belongs with the pairing Task or LOO-1206.
+- **Hub standing is per repository** (note I): a hub outage shows once per repository under `lf repo tracker`. A Machine-wide answer from `lf machine hub` belongs with LOO-1206.
 - **Launching on the hub needs the laptop's server** (note K, `lf/commands/ssh.rs:517`); it fails with the server-not-running message. Says how to fix it.
 - **Scope stored and derived** (note L): `plan_carriers.scope` beside each checkout's tracker config; a difference resets to a first read. Nothing lost.
 - **Held hub connection with push**: live instead of 15 s polling. Later choice.
@@ -219,4 +235,4 @@ Settled by realign without a pass: `docs/work.md` now teaches the same bind dire
 
 ## Done when
 
-On a laptop and a second Machine named as hub, a Wave, a Task, and a memory note made on one appear on the other through the hub alone, with the Git-ref exchange deleted and never running; two edits to the same note made on both Machines end in the hub's order on both (independent of wall clocks); stopping the hub leaves local work and launches unaffected, with unsent records draining automatically once the hub returns; a plan protocol version mismatch fails with an error naming which side to upgrade; after a lost reply and an intervening edit, replay leaves the newer edit on both Machines; `MemoryOwner` is gone in favor of the tagged `WorkRef` and one public `WorkAncestry` walker; and `docs/dev/wire.md` specifies all three wire planes.
+On a laptop and a second Machine named as hub, a Wave, a Task, and a memory note made on one appear on the other through the hub alone, with the Git-ref exchange deleted and never running; two edits to the same note made on both Machines end in the hub's order on both (independent of wall clocks); stopping the hub leaves local work and launches unaffected, with unsent records draining automatically once the hub returns; a plan protocol version mismatch fails with an error naming which side to upgrade; after a lost reply and an intervening edit, replay leaves the newer edit on both Machines; `MemoryOwner` is gone in favor of the tagged `WorkRef` and one public `WorkAncestry` walker; and `docs/dev/wire.md` specifies all three wire planes. When a hub starts without the repository, naming it and creating a Wave on the laptop brings the Wave to the hub without a setup command there.

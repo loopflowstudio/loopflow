@@ -4,7 +4,7 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 
 1. **Delete Git plan refs, including the merged, unreleased teammate case.** Two people sharing a plan through the Git remote alone (docs/work.md, #2053; not in v0.16.0) lose it until they share an SSH hub or the hosted hub (LOO-1188) exists. Taken: delete (brief recommends it). Alternative: keep Git refs only where no hub is named, which keeps LWW stamp merging alive. Hard to undo once the code is gone.
 2. **Work identity.** Ship review kept the tagged `WorkRef`. A bare identifier waits for LOO-1199.
-3. **Repository pairing on a hub.** Taken: hand bind (`lf config repo --bind <id>`), documented as hub setup, error shown in `lf repo tracker`. Alternative: hub matches clones by `origin` URL (remote-spelling rule, wire field). The finished-branch review recommends a separate Task where the Machine server clones and binds on the hub, as a Task move already does (plan, Deferred findings).
+3. **Repository pairing on a hub.** Ship review chose automatic clone and bind in LOO-1187. The server prepares the hub checkout without changing an existing repository ID. The hand bind remains for repositories without a remote until LOO-1199.
 4. **First exchange after naming a hub.** Taken: hub's copy stands; joining Machine sends only records the hub lacks. Alternative: joining Machine's copy on top.
 5. **Hub replay.** Ship review chose a high-water mark per repository and sender. A retry keeps the page and sequence, so an already applied edit cannot overwrite an intervening edit.
 6. **Minimal Swift DTO decoder updates.** Only wire decoders and compile sites; Desktop UX stays in LOO-1206.
@@ -22,4 +22,3 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 14. If the hub and a spoke check out different tracker settings during a cutover, pull the shared configuration and use the existing `lf task sync <id>` to queue and send the local Task to the tracker.
 
 15. **Carrier status shape.** Taken (Pass 5): `hub` directly on `lf repo tracker --json` and the memory reading; `PlanCarriers` deleted in Rust and Swift. Alternative: keep `plan.hub` until LOO-1206.
-16. **Pairing repositories with the hub.** The review recommends filing a separate Task (the server clones and binds on the hub, as a move does). Not filed; ship-review decides.

@@ -849,11 +849,22 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>LOO-1227 concept review: what Swift knows about the server</h1>
 
-<p><strong>Area taken:</strong> the Swift client of <code>loopflow-server</code> — <code>ServedRead</code>, <code>ServedWrite</code>, <code>ServerOperation</code>, the DTOs they answer with, and the tests that hold them to Rust. <strong>Use it serves:</strong> someone adding or changing a button in Desktop or the phone app, who needs one operation to reach the server and its answer to decode. Nothing is built yet; this reviews the plan in <code>scratch/plan.md</code> (commit <code>d9bb7ebf76</code>) against the code at its base. The plan has no <code>## Review targets</code>.</p>
+<p><strong>Area taken:</strong> the Swift client of <code>loopflow-server</code> as it stands on this branch — <code>ServedRead</code>, <code>ServedWrite</code>, <code>ServerOperation</code>, the answer types beside them, and the tests that hold them to Rust. <strong>Use it serves:</strong> someone adding or changing a button in Desktop or the phone app, who needs one operation to reach the server and its answer to decode. The cleanup is built and committed (<code>e2060504d8</code>); this reviews the whole branch against its base <code>d32d488985</code>, not the last pass.</p>
 
-<p><strong>Verdict on the premise:</strong> it holds. The server catalog is complete in Rust and described by <code>lf server describe --json</code>; Swift is a client that speaks a subset. Re-adding a case later costs a few lines, and <code>everyEncodedOperationIsTheDescribedOperation</code> names the kind and fields when it is wrong. The plan's list was recounted independently and matches: 8 reads and 18 writes have no caller in <code>swift/Loopflow</code>, <code>LoopflowMac</code>, <code>LoopflowiOS</code> or <code>LoopflowMobile</code>; <code>waveCreate</code> and <code>skillRun</code> are live; <code>runTask</code> is the only dead <code>RegistryQuery</code> method. The plan's fixture rule was simulated against the 106 fixtures: 39 client fixtures stay required (all already encoded by a test), 24 are skipped, and the two fixtures skipped by name today (<code>mobile_status_request</code>, <code>configure_remote</code>) fall out of the rule with no list.</p>
+<p><strong>Verdict:</strong> the premise holds and the build follows it. Rust keeps the complete catalog; Swift went from 47 + 60 + 16 cases to 39 + 42 + 12, with 600 lines removed and nothing added to Rust or the fixtures. Four of the five review targets hold. The one that does not is small: one write case nothing sends is still there, missed by the brief, the plan and the previous review alike. Looking at the area fresh also shows the same rule unapplied on the answer side: about 300 lines of answer types no app reads.</p>
 
-<p>The plan draws its line around two enum names. The rule it writes down is about the whole client. Three of the four findings come from that gap.</p>
+<h2>Review targets from the plan</h2>
+
+<table>
+  <thead><tr><th>#</th><th>Target</th><th>Met</th><th>What was seen</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>None of the 30 removed cases, <code>runTask</code>, <code>prArgv</code>, <code>PlanBoard</code>, <code>BoardPr</code>, <code>SessionCard</code> remain in <code>swift/</code></td><td>yes</td><td>Word-boundary <code>grep</code> over every <code>.swift</code> file finds none of them, nor <code>SessionMoveReport</code>, <code>SessionSteerPage</code>, <code>ServerDiagnostics</code>.</td></tr>
+    <tr><td>2</td><td>Every remaining case of the three enums has a non-test caller</td><td><strong>no</strong></td><td>92 of 93 do. <code>ServedWrite.taskSteer</code> is built only by <code>ServerProtocolTests</code>. Finding 1.</td></tr>
+    <tr><td>3</td><td>Fixture test named for what it checks, shares the kind helper, no hardcoded fixture list</td><td>yes</td><td><code>everyFixtureSwiftSendsIsEncodedHere</code> and <code>everyEncodedOperationIsTheDescribedOperation</code> both call <code>encodedOperations(in:)</code>; the only skips are a non-null <code>sender</code> and a kind Swift does not encode.</td></tr>
+    <tr><td>4</td><td>Rule stated once per enum and in the server README; not in <code>AGENTS.md</code> or <code>swift/README.md</code></td><td>yes</td><td>One doc line on each enum; three README sentences changed; the other two files have no diff.</td></tr>
+    <tr><td>5</td><td>Acceptance check passes headless; no diff under <code>rust/</code> or <code>tests/</code> beyond the README</td><td>yes for the diff; check not rerun</td><td>The diff is empty against both <code>d32d488985</code> and <code>dc202b50b7</code>. The plan records the three suites passing at <code>e2060504d8</code>; the one commit since touches only <code>scratch/</code>. This review did not build Swift again.</td></tr>
+  </tbody>
+</table>
 
 <h2>Do the concepts line up?</h2>
 
@@ -864,88 +875,170 @@ button.lf-btn-quiet[aria-pressed="true"] {
   <tbody>
     <tr>
       <td>Everything the server can do</td>
-      <td>Rust <code>Read</code>, <code>Write</code>, <code>ServerOperation</code>; <code>tests/fixtures/dto/server_schema.json</code></td>
+      <td>Rust <code>Read</code>, <code>Write</code>, <code>ServerOperation</code>; <code>lf server describe --json</code></td>
       <td>yes</td>
-      <td>One catalog, untouched by this work.</td>
+      <td>One catalog, untouched.</td>
     </tr>
     <tr>
       <td>What the apps ask the server for</td>
-      <td><code>ServedRead</code> (47 cases), <code>ServedWrite</code> (60)</td>
-      <td>no → yes with the plan</td>
-      <td>26 cases nothing sends. The plan removes exactly those.</td>
+      <td><code>ServedRead</code> (39), <code>ServedWrite</code> (42), <code>ServerOperation</code> (12)</td>
+      <td>yes, less one</td>
+      <td><code>taskSteer</code>. Finding 1.</td>
     </tr>
     <tr>
-      <td>The same, for terminals, hooks and diagnostics</td>
-      <td><code>ServerOperation</code> (16 cases)</td>
+      <td>An action on a review page</td>
+      <td>Raw JSON through <code>TaskHTMLBridge</code>, no enum case</td>
+      <td>yes</td>
+      <td>The page names the operation; Swift carries it without typing it. This is why <code>task.steer</code> and <code>pr.land</code> reach the server from Desktop with no Swift case, and it fits the rule: Swift types only what Swift code builds.</td>
+    </tr>
+    <tr>
+      <td>An answer the app shows</td>
+      <td>Types under <code>swift/Loopflow/Models</code></td>
       <td>no</td>
-      <td>Four cases only a test sends: <code>sessionStart</code>, <code>sessionSteers</code>, <code>serverDiagnostics</code>, <code>sessionBoundary</code>. The plan leaves them, so the rule it documents is false the day it lands. Finding 1.</td>
+      <td>The types answering removed operations are gone. Twelve others were never read by an app and never had a Swift operation: everything in <code>ContextExplanation.swift</code> except <code>WorkLink</code>, and <code>SessionEvent</code>. Finding 2.</td>
     </tr>
     <tr>
       <td>One operation</td>
       <td>Two spellings per case: <code>tagged</code> (the wire) and <code>argv</code> (the <code>lf</code> command)</td>
       <td>no</td>
-      <td>No shipped app runs the <code>argv</code> spelling of a served operation. It is the transport for test stubs. Finding 4, a separate outcome.</td>
-    </tr>
-    <tr>
-      <td>An answer the app shows</td>
-      <td>DTOs in <code>ScreenReads.swift</code></td>
-      <td>no → mostly</td>
-      <td><code>PlanBoard</code> goes with the plan. <code>SessionCard</code> stays in the library for two test fixtures that read one field of it. Finding 2.</td>
+      <td>No shipped app runs the <code>argv</code> spelling of a served operation; 327 test stubs do. Finding 3, a separate outcome, not yet filed.</td>
     </tr>
     <tr>
       <td>"Swift can't drift from Rust"</td>
-      <td><code>everyEncodedOperationIsTheDescribedOperation</code> (names and fields), <code>everyFixtureIsMirrored</code> (values)</td>
-      <td>yes with the plan</td>
-      <td>The second test's name and doc comment still say Swift mirrors every fixture. Finding 3.</td>
+      <td><code>everyEncodedOperationIsTheDescribedOperation</code> (names and fields), <code>everyFixtureSwiftSendsIsEncodedHere</code> (values)</td>
+      <td>yes</td>
+      <td>Both read one inventory of what Swift encodes.</td>
     </tr>
     <tr>
       <td>The rule itself</td>
-      <td>Planned in three places: enum doc comments, <code>AGENTS.md</code>, <code>swift/README.md</code></td>
-      <td>no</td>
-      <td>One rule, three copies. Neither doc claims full mirroring today. Finding 3.</td>
+      <td>A doc line on each enum; the server README</td>
+      <td>yes for operations</td>
+      <td>The README's sentence about answers says more than the code does. Finding 2.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>The biggest mismatch: every operation is written twice</h2>
+<h2>The biggest mismatch: the rule holds for what Swift sends, not for what it reads</h2>
 
-<p>Adding a served operation in Swift means three arms: the case, its wire fields, and its <code>lf</code> command line. The third is used only when a <code>RegistryQuery</code> is built without <code>serve</code> or <code>write</code>:</p>
+<p>The branch wrote this into the server README:</p>
 
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/RegistryQuery.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/Loopflow/Services/RegistryQuery.swift:846-861</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="846"><td class="lf-ln lf-ln-single">846</td><td>        self.runWithInput = runWithInput</td></tr>
-<tr class="lf-code-row" data-line="847"><td class="lf-ln lf-ln-single">847</td><td>        self.serve = serve ?? { query in</td></tr>
-<tr class="lf-code-row" data-line="848"><td class="lf-ln lf-ln-single">848</td><td>            if let input = query.input { return ReadOutput(try await runWithInput(query.argv, query.cwd, input)) }</td></tr>
-<tr class="lf-code-row" data-line="849"><td class="lf-ln lf-ln-single">849</td><td>            let output = try await run(query.argv, query.cwd)</td></tr>
-<tr class="lf-code-row" data-line="850"><td class="lf-ln lf-ln-single">850</td><td>            // These CLI commands print bare text. Their served reads return JSON strings.</td></tr>
-<tr class="lf-code-row" data-line="851"><td class="lf-ln lf-ln-single">851</td><td>            switch query {</td></tr>
-<tr class="lf-code-row" data-line="852"><td class="lf-ln lf-ln-single">852</td><td>            case .sessionHistoryGet, .repoPath:</td></tr>
-<tr class="lf-code-row" data-line="853"><td class="lf-ln lf-ln-single">853</td><td>                return ReadOutput(RawJSON(try JSONEncoder().encode(output)))</td></tr>
-<tr class="lf-code-row" data-line="854"><td class="lf-ln lf-ln-single">854</td><td>            default:</td></tr>
-<tr class="lf-code-row" data-line="855"><td class="lf-ln lf-ln-single">855</td><td>                return ReadOutput(output)</td></tr>
-<tr class="lf-code-row" data-line="856"><td class="lf-ln lf-ln-single">856</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="857"><td class="lf-ln lf-ln-single">857</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="858"><td class="lf-ln lf-ln-single">858</td><td>        let write = write ?? { change in</td></tr>
-<tr class="lf-code-row" data-line="859"><td class="lf-ln lf-ln-single">859</td><td>            if let input = change.input { return try await runWithInput(change.argv, change.cwd, input) }</td></tr>
-<tr class="lf-code-row" data-line="860"><td class="lf-ln lf-ln-single">860</td><td>            return try await run(change.argv, change.cwd)</td></tr>
-<tr class="lf-code-row" data-line="861"><td class="lf-ln lf-ln-single">861</td><td>        }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/README.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/README.md:1279-1285</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1275,8 +1278,9 @@ by `head_sha` and `observed_at`, with aggregate state and named failing checks;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1276" data-line="1279"><td class="lf-ln lf-ln-old">1276</td><td class="lf-ln lf-ln-new">1279</td><td class="lf-sign"> </td><td>recorded primary conversation, not whichever run started most recently.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1277" data-line="1280"><td class="lf-ln lf-ln-old">1277</td><td class="lf-ln lf-ln-new">1280</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1279"><td class="lf-ln lf-ln-old">1279</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>`select: null` and decode the read&#39;s complete DTO, with no field defaults.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1281"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1281</td><td class="lf-sign">+</td><td>Each read has its own Rust DTO, mirrored in Swift when Desktop or iOS requests</td></tr>
+<tr class="lf-add lf-code-row" data-line="1282"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1282</td><td class="lf-sign">+</td><td>it (such as `task.detail`). Typed clients send `select: null` and decode the</td></tr>
+<tr class="lf-add lf-code-row" data-line="1283"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1283</td><td class="lf-sign">+</td><td>read&#39;s complete DTO, with no field defaults.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1280" data-line="1284"><td class="lf-ln lf-ln-old">1280</td><td class="lf-ln lf-ln-new">1284</td><td class="lf-sign"> </td><td>Use the host&#39;s `lf server describe --json` for operation arguments and the</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1281" data-line="1285"><td class="lf-ln lf-ln-old">1281</td><td class="lf-ln lf-ln-new">1285</td><td class="lf-sign"> </td><td>`x-result` schema. Missing optional data, such as a Task with no PR or current</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1282" data-line="1286"><td class="lf-ln lf-ln-old">1282</td><td class="lf-ln lf-ln-new">1286</td><td class="lf-sign"> </td><td>Session, is represented by the DTO&#39;s optional fields; do not manufacture a PR,</td></tr>
 </tbody></table></div></div>
 
-<p>Both shipped constructions pass all three closures. Desktop:</p>
+<p>It removed six answer types on that principle (<code>PlanBoard</code>, <code>PlanBoardTask</code>, <code>BoardPr</code>, <code>SessionCard</code>, <code>SessionMoveReport</code>, <code>SessionSteerPage</code>, plus <code>ServerDiagnostics</code>) because the operations that returned them went. The check was "follow each deleted case to what it leaves unused". Answer types that never had a case were outside that walk, so they are still here:</p>
 
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Services/RegistryQueryLocal.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/Services/RegistryQueryLocal.swift:9-14</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    static let shared = RegistryQuery(runWithInput: { args, cwd, input in</td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>        try await LocalWaveAgentLauncher.queryLf(args, cwd: cwd, input: input)</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    }, serve: { query in</td></tr>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>        try await ServerClient.read(query)</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    }, write: { change in</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>        switch change {</td></tr>
+<table>
+  <thead><tr><th>Type</th><th>Read by an app</th><th>Read by a test</th></tr></thead>
+  <tbody>
+    <tr><td><code>ContextExplanation</code>, <code>ContextFact</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
+    <tr><td><code>TaskRunExplanation</code>, <code>TaskRunAction</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
+    <tr><td><code>SessionResumeExplanation</code>, <code>SessionResumeAction</code>, <code>SessionResumeIntent</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
+    <tr><td><code>TaskPlanningExplanation</code>, <code>TaskPlanningAction</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
+    <tr><td><code>TaskCheckoutExplanation</code>, <code>TaskCheckoutAction</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
+    <tr><td><code>SessionEvent</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
+    <tr><td><code>WorkLink</code> (same file)</td><td>yes, six files</td><td>yes</td></tr>
+  </tbody>
+</table>
+
+<p>These are hand-written decoders with every-field-required checks, kept honest by six Swift fixture tests, for answers no screen shows. Rust tests the same fixtures. The file was last touched by rename sweeps on 2026-11-18; nothing on <code>origin/main</code> since the base adds a reader.</p>
+
+<div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+    <p><strong>On this branch.</strong> <code>ContextExplanation.swift</code> is 365 lines and eleven of its twelve types exist for tests. A rename on the Rust side of <code>lf task run --explain</code> breaks a Swift test for a type no app decodes.</p>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Models/ContextExplanation.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/Loopflow/Models/ContextExplanation.swift:140-146</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>public struct TaskRunExplanation: Codable, Equatable, Sendable {</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>    public let resolution: ContextExplanation</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>    public let action: TaskRunAction?</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    public let impediments: [String]</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    public let unavailable: [String]</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td></td></tr>
 </tbody></table></div></div>
+  
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+    <p><strong>Proposed.</strong> <code>WorkLink</code> (lines 148–214) stays, in a file named for it. The other eleven types, <code>SessionEvent</code> and their six tests in <code>DTOFixtureTests</code> go. About 330 library lines and 110 test lines, deletion only. An explanation screen, when one is built, adds its type with its read, and the README sentence is true as written.</p>
+  
+  </div>
+</div>
 
-<p>The phone and remote Machines, which say so outright:</p>
 
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift:503-516</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="503"><td class="lf-ln lf-ln-single">503</td><td>    /// Typed reads and writes over the server `link` returns; nothing runs `lf`.</td></tr>
-<tr class="lf-code-row" data-line="504"><td class="lf-ln lf-ln-single">504</td><td>    /// Reads can expire at `readDeadline`. Writes wait for the answer.</td></tr>
+<p>What must survive: <code>WorkLink</code>, <code>JSONValue</code>, <code>AgentSessionId</code> and <code>AgentProcessId</code>, which apps use. What changes on purpose: Swift stops checking fixtures for answers it does not read. The counterexample that would break it: a Desktop explanation view in flight on another branch. None is visible from here; question 1 asks.</p>
+
+<h2>Findings</h2>
+
+<div class="lf-decision" data-decision-id="f1">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">1. ServedWrite.taskSteer is still a case nothing sends</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>Review target 2 fails on this one case. It has no caller at the base either, so the brief's list, the plan's verification and the previous review all missed it.</p>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Services/RegistryQuery.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/Loopflow/Services/RegistryQuery.swift:498-499</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="498"><td class="lf-ln lf-ln-single">498</td><td>        case .taskSteer(let directory, let issue, let message):</td></tr>
+<tr class="lf-code-row" data-line="499"><td class="lf-ln lf-ln-single">499</td><td>            TaggedFields(&quot;task.steer&quot;, [&quot;directory&quot;: directory, &quot;issue&quot;: issue, &quot;message&quot;: message])</td></tr>
+</tbody></table></div></div>
+  <p>Why it hid: <code>ServerEvent</code> has its own <code>taskSteer</code> case (the steer event Desktop does decode), so a search for the name finds library hits. The only code that builds the write is one row of a test:</p>
+  <div class="lf-codeblock" data-path="swift/LoopflowTests/ServerProtocolTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowTests/ServerProtocolTests.swift:309</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>            (&quot;task_steer&quot;, &quot;steer-1&quot;, .taskSteer(directory: &quot;/repo&quot;, issue: &quot;LOO-1&quot;, message: &quot;Keep the API small&quot;)),</td></tr>
+</tbody></table></div></div>
+  <p>The apps steer by typing in the conversation, or from a review page, whose <code>task.steer</code> goes through <code>TaskHTMLBridge</code> as JSON. Removing the case is its declaration, one <code>argv</code> arm, one <code>tagged</code> arm and that test row; the fixture test then skips <code>task_steer.json</code> by rule. Every other case was rechecked with same-named cases in other enums excluded: 92 of 93 have an app caller, and every <code>RegistryQuery</code> method has one.</p>
+</div>
+  <div data-choice="f1" data-label="1. ServedWrite.taskSteer is still a case nothing sends">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">2. Twelve answer types no app reads</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>Described above. This is the same deletion the branch already made for seven types, applied to the ones the "follow the deleted case" walk could not reach. It belongs here because the README sentence this branch wrote describes the state after it, not before.</p>
+  <p>Passed over: filing it separately. It would be a second PR with the same title and the same reviewer question, and the README would be wrong in between. Also passed over: softening the README sentence to match; that keeps 330 lines to protect a sentence.</p>
+  <p>Reversible: each type is a decoder that can be restored from history with the screen that needs it.</p>
+</div>
+  <div data-choice="f2" data-label="2. Twelve answer types no app reads">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">3. Served operations keep a CLI spelling only tests run</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>Unchanged from the last review and recorded under Deferred findings in the plan, but no Task exists yet. Each case is written twice, as wire fields and as an <code>lf</code> command line. The command line is used only when a <code>RegistryQuery</code> is built without <code>serve</code> or <code>write</code>:</p>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Services/RegistryQuery.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/Loopflow/Services/RegistryQuery.swift:653-656</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="653"><td class="lf-ln lf-ln-single">653</td><td>        self.serve = serve ?? { query in</td></tr>
+<tr class="lf-code-row" data-line="654"><td class="lf-ln lf-ln-single">654</td><td>            if let input = query.input { return ReadOutput(try await runWithInput(query.argv, query.cwd, input)) }</td></tr>
+<tr class="lf-code-row" data-line="655"><td class="lf-ln lf-ln-single">655</td><td>            let output = try await run(query.argv, query.cwd)</td></tr>
+<tr class="lf-code-row" data-line="656"><td class="lf-ln lf-ln-single">656</td><td>            // These CLI commands print bare text. Their served reads return JSON strings.</td></tr>
+</tbody></table></div></div>
+  <p>Desktop and the phone both pass those closures; the phone's runner throws if anything asks for a command line:</p>
+  <div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift:505-514</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="505"><td class="lf-ln lf-ln-single">505</td><td>    public static func served(readDeadline: Duration?, link: @escaping @Sendable () async throws -&gt; ServerLink) -&gt; RegistryQuery {</td></tr>
 <tr class="lf-code-row" data-line="506"><td class="lf-ln lf-ln-single">506</td><td>        RegistryQuery(serve: { read in</td></tr>
 <tr class="lf-code-row" data-line="507"><td class="lf-ln lf-ln-single">507</td><td>            try await link().read(read, deadline: readDeadline)</td></tr>
@@ -956,127 +1049,11 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="512"><td class="lf-ln lf-ln-single">512</td><td>        }) { args, _ in</td></tr>
 <tr class="lf-code-row" data-line="513"><td class="lf-ln lf-ln-single">513</td><td>            throw RegistryQueryError(&quot;`lf \(args.joined(separator: &quot; &quot;))` runs only on the Machine&quot;)</td></tr>
 <tr class="lf-code-row" data-line="514"><td class="lf-ln lf-ln-single">514</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="515"><td class="lf-ln lf-ln-single">515</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="516"><td class="lf-ln lf-ln-single">516</td><td>}</td></tr>
 </tbody></table></div></div>
-
-<p>So the fallback runs in tests: about 330 <code>RegistryQuery { args, _ in … }</code> stubs across <code>swift/LoopflowTests</code> answer by matching on <code>args</code>, plus <code>DiffScrollMeasurement</code>, which runs a real <code>lf</code>. The <code>argv</code> switches are roughly 120 lines for reads and 175 for writes today. The helpers this plan deletes (<code>prArgv</code>, <code>flags</code>) are part of that machinery, which is why 26 dead cases cost more than 26 lines each.</p>
-
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-    <p><strong>Today, and after this plan.</strong> An operation is "what <code>argv</code> prints in <code>cwd</code>", encoded a second time as its wire kind. The enum doc comments define it that way. Tests stand in for the server by parsing command lines the app never runs.</p>
-    <pre>case .taskDetail(_, let issue):
-    return ["task", "detail", issue, "--json"]     // argv
-…
-case .taskDetail(let directory, let issue):
-    TaggedFields("task.detail", ["directory": directory, "issue": issue])</pre>
-  
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-    <p><strong>Proposed, as its own Task.</strong> An operation is its wire kind and fields, once. A test stands in for the server by answering the operation.</p>
-    <pre>// proposed
-case .taskDetail(let directory, let issue):
-    TaggedFields("task.detail", ["directory": directory, "issue": issue])
-
-// in a test
-RegistryQuery(serve: { read in
-    guard case .taskDetail = read else { … }
-    return ReadOutput(fixture)
-})</pre>
-  
-  </div>
-</div>
-
-
-<p>What must survive: the non-served commands that do run <code>lf</code> through <code>RegistryRunner</code> (execution launches, the four direct <code>run(</code> calls in <code>RegistryQuery.swift</code>), and <code>DiffScrollMeasurement</code>'s real-binary measurement, which would name its command itself. What changes on purpose: Swift stops knowing the CLI spelling of served operations, and <code>screenReadOperationsKeepCliAndWireNames</code> loses its CLI half. The counterexample that would break it: a transport that can only run <code>lf</code>. None exists in the apps; <code>RegistryQuery.served</code> throws for exactly that case.</p>
-
-<p>This is not this Task. It touches hundreds of test call sites, and LOO-1227 makes it cheaper by shrinking the enums first. It is on the page because the plan's doc comment would otherwise restate "what <code>argv</code> prints" as the definition of an operation on the same line that says Swift keeps only what the apps send.</p>
-
-<h2>Findings</h2>
-
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">1. The rule covers the client, so four ServerOperation cases go too</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><code>sessionStart</code>, <code>sessionSteers</code>, <code>serverDiagnostics</code> and <code>sessionBoundary</code> are referenced only from <code>ServerProtocolTests.swift</code>. One of them says so itself:</p>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerProtocol.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerProtocol.swift:236-239</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>    /// A provider hook&#39;s turn or tool boundary, answered `{steers, update, waiting}`.</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>    /// Desktop never sends it; `lf __context-block` and the OpenCode and Pi plugins do.</td></tr>
-<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>    case sessionBoundary(moment: String, delivery: String, adapter: JSONValue, callback: JSONValue, gap: JSONValue?,</td></tr>
-<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>                         printed: [String], inbox: JSONValue?)</td></tr>
-</tbody></table></div></div>
-  <p>The plan lists <code>sessionBoundary</code> under Exclusions as "outside <code>ServedRead</code>/<code>ServedWrite</code> scope". That fence comes from the Task's title, not from a product reason, and it collides with the sentence the plan adds to the code: Swift carries only what Desktop or iOS send. Removing the four cases, their encoder arms and the encode half of four tests (<code>commandTraceAndHeldTerminalShareRustFixtures</code>, <code>hookBoundarySharesTheRustServerContract</code>, <code>sessionSteersUsesTheSharedRequest</code>, <code>serverDiagnosticsSharesTheRustContract</code>) needs nothing new: the plan's fixture rule already skips a client fixture whose kind Swift does not encode, and the answers still decode as envelopes.</p>
-  <p>Passed over: keeping them and wording the rule as "<code>ServedRead</code> and <code>ServedWrite</code> only". That makes the rule about two type names, and the next reader has to learn which enum is exempt and why.</p>
-  <p>Worth one look before deleting: whether a Desktop caller of <code>sessionStart</code> or <code>sessionSteers</code> is in flight on another branch. Nothing on this base sends them.</p>
-</div>
-  <div data-choice="f1" data-label="1. The rule covers the client, so four ServerOperation cases go too">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">2. SessionCard leaves the library with its read</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>The plan removes <code>ServedRead.sessionCard</code> and keeps the <code>SessionCard</code> DTO because <code>DesktopPerformanceTests.swift:1513</code> and <code>DesktopNativeSessionFixture.swift:57</code> decode <code>lf session card --json</code> with it. Both read one field, <code>.session</code>. A public library type with a hand-written decoder then exists for two fixtures. Each fixture can decode <code>{ session: SessionRecord }</code> with a private three-line struct, and the three <code>SessionCard</code> checks in <code>DTOFixtureTests</code> go with the type. Rust's own test keeps the fixture honest.</p>
-</div>
-  <div data-choice="f2" data-label="2. SessionCard leaves the library with its read">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Say the rule once, and name the test for what it checks</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>The plan writes the rule into the enum doc comments, <code>AGENTS.md</code> and <code>swift/README.md</code>. The Task asked for the last two only "if they currently imply full mirroring". They do not: <code>AGENTS.md:249</code> is about wire types having no defaults, and the README passage says every served operation crosses one protocol. The doc comment on the enums is where someone adding a case reads it. Drop the other two edits.</p>
-  <p>The fixture test changes meaning, so its name and comment change with it:</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowTests/ServerProtocolTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowTests/ServerProtocolTests.swift:534-541</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="534"><td class="lf-ln lf-ln-single">534</td><td>    /// A fixture the mirror neither encodes nor decodes is one it can drift from.</td></tr>
-<tr class="lf-code-row" data-line="535"><td class="lf-ln lf-ln-single">535</td><td>    @Test func everyFixtureIsMirrored() throws {</td></tr>
-<tr class="lf-code-row" data-line="536"><td class="lf-ln lf-ln-single">536</td><td>        let client = try arms(&quot;ClientMessage&quot;, tag: &quot;type&quot;, of: schema())</td></tr>
-<tr class="lf-code-row" data-line="537"><td class="lf-ln lf-ln-single">537</td><td>        let tests = try source(&quot;swift/LoopflowTests/ServerProtocolTests.swift&quot;)</td></tr>
-<tr class="lf-code-row" data-line="538"><td class="lf-ln lf-ln-single">538</td><td>        let directory = root.appendingPathComponent(&quot;rust/loopflow-execution/tests/fixtures/dto/server&quot;)</td></tr>
-<tr class="lf-code-row" data-line="539"><td class="lf-ln lf-ln-single">539</td><td>        for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {</td></tr>
-<tr class="lf-code-row" data-line="540"><td class="lf-ln lf-ln-single">540</td><td>            let name = url.deletingPathExtension().lastPathComponent</td></tr>
-<tr class="lf-code-row" data-line="541"><td class="lf-ln lf-ln-single">541</td><td>            let object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])</td></tr>
-</tbody></table></div></div>
-  <p>After the plan it checks that every fixture for something Swift sends is encoded by a test, and that every server message decodes. Something like <code>everyFixtureSwiftSendsIsEncodedHere</code>. The set of kinds Swift encodes is already extracted by <code>everyEncodedOperationIsTheDescribedOperation</code> two tests above; one private helper should feed both, not a second pair of regexes.</p>
-</div>
-  <div data-choice="f3" data-label="3. Say the rule once, and name the test for what it checks">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Served operations keep a CLI spelling only tests run</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>Described above. A separate outcome: tests stub <code>serve</code> and <code>write</code> by operation; <code>argv</code>, the <code>argv</code>-derived <code>cwd</code>/<code>input</code> fallback and the default <code>serve</code>/<code>write</code> closures are deleted; the enum doc comments stop defining an operation by its command line. About 330 stub sites, mechanical for most. Best done after this Task lands.</p>
+  <p>So the fallback serves 327 <code>RegistryQuery { args, _ in … }</code> test stubs and <code>DiffScrollMeasurement</code>. The separate outcome: tests answer the operation (<code>guard case .taskDetail = read</code>) instead of parsing a command line; <code>argv</code>, the <code>argv</code>-derived <code>cwd</code>/<code>input</code> fallback and the default closures go; <code>RegistryRunner</code> stays for execution launches. This branch made it cheaper by removing 30 cases first.</p>
   <button data-lf='{"kind":"task.create","directory":"/Users/jack/src/loopflow.loo-1227-remove-unused-servedread","request_id":"__LF_REQUEST_ID__","title":"Served operations in Swift have one spelling: tests answer the operation, not an lf argv","request":null,"wave":null,"parent":null,"graph":null,"session":null,"run":false}'>File this Task</button>
 </div>
-  <div data-choice="f4" data-label="4. Served operations keep a CLI spelling only tests run">
+  <div data-choice="f3" data-label="3. Served operations keep a CLI spelling only tests run">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1086,27 +1063,28 @@ RegistryQuery(serve: { read in
 
 <h3>Notes, not fixes</h3>
 <ul>
-  <li><strong>Speculative:</strong> an answer fixture for an operation Swift no longer sends (<code>pr_published</code>, <code>checkout_committed</code>, …) is still decoded as a bare envelope. That checks only that <code>ServerMessage</code> reads a response, which a dozen other fixtures already do. Harmless; leaving it keeps the loop free of a second skip rule.</li>
-  <li>The fixture test asks only that a fixture's name appears as a string somewhere in the test file. That weakness exists today and the plan does not widen it.</li>
-  <li>The word "mirror" survives in <code>theMirrorSpeaksTheDescribedRevision</code>. For the protocol revision it is accurate.</li>
+  <li><code>TaskSessionGroups</code> (<code>SessionRecord.swift:418</code>) is built only by <code>DesktopHeadlessTests</code>. It is view logic, not a server answer, and outside this rule; the next person in that file can judge it.</li>
+  <li><strong>Speculative:</strong> answer fixtures for operations Swift no longer sends (<code>pr_published</code>, <code>checkout_committed</code>, …) still decode as bare envelopes. Harmless, and skipping them would need a second rule.</li>
+  <li>The fixture test asks only that a client fixture's name appears as a string in the test file. That weakness predates the branch and is not widened by it.</li>
+  <li>The plan and <code>scratch/questions.md</code> count "26 served + 4" removals; with finding 1 it is 27 + 4.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Operations only a test sends">
-  <p>1. Desktop's code can build four messages that neither app ever sends: start a held terminal, page a Session's steers, read server diagnostics, report a hook boundary. Should this change remove them along with the 26?</p>
-  <button data-value="a">1a. Remove them here (recommended)</button>
-  <button data-value="b">1b. Keep them; the rule is only about reads and writes</button>
-  <button data-value="c">1c. Keep some: one is about to be used</button>
+<div data-choice="q1" data-label="1. Answers Desktop can decode but never shows">
+  <p>1. The shared Swift library can decode the "explain" answers (what a run, a resume, a planning change or a checkout would do) and a Session's raw event history. No screen in Desktop or the phone app shows any of them. Should this change remove that decoding too?</p>
+  <button data-value="a">1a. Remove it here (recommended)</button>
+  <button data-value="b">1b. Its own Task after this lands</button>
+  <button data-value="c">1c. Keep it: an explanation screen is coming soon</button>
 </div>
 
 <div data-choice="q2" data-label="2. The lf command line inside each operation">
-  <p>2. Each operation the apps send also carries the equivalent <code>lf</code> command, which the apps never run and about 330 tests rely on. Removing it makes adding an operation two steps and rewrites those tests to answer operations directly.</p>
+  <p>2. Each operation the apps send also carries the equivalent <code>lf</code> command, which the apps never run and 327 tests rely on. Removing it makes adding an operation two steps and rewrites those tests to answer operations directly. Earlier recommendation was its own Task; none has been filed.</p>
   <button data-value="a">2a. File it as its own Task after this one (recommended)</button>
   <button data-value="b">2b. Leave it; tests reading command lines is fine</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1227"},"directory":"/Users/jack/src/loopflow.loo-1227-remove-unused-servedread","base":"dc202b50b769af26a751f078a4955949e14b9952","head":"d9bb7ebf76","path":"scratch/concept-review.html","build_id":"6b7eb280782bf034","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1227"},"directory":"/Users/jack/src/loopflow.loo-1227-remove-unused-servedread","base":"d32d488985","head":"cc48c3d48e","path":"scratch/concept-review.html","build_id":"e37f4a953e8e9e24","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

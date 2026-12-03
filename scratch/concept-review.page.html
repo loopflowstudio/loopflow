@@ -1,0 +1,261 @@
+<h1>LOO-1229 concept review: where a Task's notes live and how they follow it</h1>
+
+<p><strong>Area taken:</strong> a Task's working notes (<code>scratch/plan.md</code>, review pages,
+<code>questions.md</code>): where they sit, who sees them, what a PR shows, and how they reach another
+Machine. <strong>Use served:</strong> one person with a laptop, an always-on Machine and the occasional
+rental, shipping one PR per Task on GitHub. Nothing is built yet: the branch holds
+<code>scratch/plan.md</code> only, so this reviews the plan.</p>
+
+<p><strong>Verdict.</strong> Ignoring <code>/scratch/</code> through <code>info/exclude</code> is right and
+makes the system smaller. Three things around it are not settled by the plan:</p>
+<ol>
+  <li>The carrier. The plan adds a Git ref family on <code>origin</code> the day after plan exchange was
+  pointed away from Git refs, and cites as precedent the ref family LOO-1187 is deleting.</li>
+  <li>CI in this repository reads "the tree has scratch files" as "this PR is a checkpoint, skip the
+  matrix". The plan never mentions it. Once notes stop being committed, every push runs the full matrix.</li>
+  <li>A rental is given back when <code>git status</code> says nothing is unpushed. Ignored notes are
+  invisible to that check.</li>
+</ol>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+  <thead>
+    <tr><th>What a person knows</th><th>Code today</th><th>Code under the plan</th><th>Lines up?</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Notes</strong>: the plan and pages beside the work, mine to read and edit</td>
+      <td>Files under <code>scratch/</code>, committed to the branch, deleted by a "Clear added scratch files" commit at delivery</td>
+      <td>Ignored files, plus a snapshot commit at <code>refs/lf/scratch/&lt;branch&gt;</code> kept current by about ten push, pull and cleanup hooks</td>
+      <td><strong>Today no</strong>: notes are part of the change until stripped. <strong>Plan: half.</strong> On disk yes; the second copy on <code>origin</code> is a thing the person never asked for and has to be kept in step.</td>
+    </tr>
+    <tr>
+      <td><strong>The PR</strong>: the code I am shipping</td>
+      <td>Branch tree, notes included until the clearing commit</td>
+      <td>Branch tree</td>
+      <td><strong>Plan: yes.</strong> This is the win.</td>
+    </tr>
+    <tr>
+      <td><strong>Checkpoint or ready</strong>: is this PR head meant to land?</td>
+      <td>CI job <code>scratch-clear</code>: any file under <code>scratch/</code> besides <code>.gitkeep</code> means checkpoint</td>
+      <td>Not addressed. No committed notes, so every head is a landing candidate</td>
+      <td><strong>No, both.</strong> "Checkpoint" is stored only as a side effect of another fact (notes are in the tree). The plan removes the side effect and loses the fact.</td>
+    </tr>
+    <tr>
+      <td><strong>Moving a Task</strong>: it goes to the other Machine with its conversation, its code and its notes</td>
+      <td><code>Move { session, checkout, history, task }</code>. Transcript files ride inside it; notes ride the branch</td>
+      <td><code>Move</code> unchanged; notes pushed to the side ref inside <code>checkpoint</code>, fetched inside <code>check_out</code></td>
+      <td><strong>No.</strong> The record named for what moves would not hold one of the three things that move.</td>
+    </tr>
+    <tr>
+      <td><strong>Running on a rental</strong> and getting the work back</td>
+      <td><code>TaskSource</code> (branch and commit) down; branch pushes and <code>lf history export</code> up; give-back refuses while <code>git status</code> shows work</td>
+      <td>Side ref both ways; give-back check unchanged</td>
+      <td><strong>No.</strong> "Holds the only copy" no longer sees notes, under any carrier.</td>
+    </tr>
+    <tr>
+      <td><strong>Landing</strong></td>
+      <td>Sync, clearing commit, scratch-conflict resolution for stacks, "no authored changes remain" refusal</td>
+      <td>All kept for branches that already committed notes</td>
+      <td><strong>Yes, for now.</strong> It all exists for a state new branches never reach. The plan defers removal to "a later follow-up Task" and files none.</td>
+    </tr>
+    <tr>
+      <td>Nothing. A person never thinks about "branch-added" versus "pre-existing" scratch</td>
+      <td><code>git::scratch::added</code> against a base</td>
+      <td>Same split, now also in <code>commit_selected_with</code> (<code>add -u</code> versus <code>add -A</code>) and in <code>pull</code> (skip tracked paths)</td>
+      <td><strong>No.</strong> A code concept with no person behind it. In this repository the only tracked file is <code>scratch/.gitkeep</code>, and it exists for the CI job's <code>test -d scratch</code>.</td>
+    </tr>
+    <tr>
+      <td>Nothing. "Git ignores notes here" should just be true</td>
+      <td>None</td>
+      <td><code>ensure_scratch_excluded</code> at about ten entry points</td>
+      <td><strong>Yes</strong>, invisible as it should be. Ten call sites for one fact is the concern (finding 5).</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>No <code>## Review targets</code> in the plan; this is the first review.</p>
+
+<h2>Biggest mismatch: a third carrier</h2>
+
+<p>After LOO-1187, work crosses Machines two ways: code on the branch, everything else over lf's own
+connection between Machines (plan records through the hub, a Task's conversation inside its
+<code>Move</code>, a rental's records by <code>lf history export</code>). The plan adds a third, and
+gives it the lifecycle the other two do not need: orphan commits, a local mirror ref, empty-tree
+tombstones, path and symlink checks on arrival, cleanup when a branch dies.</p>
+
+<p>The plan's reasons, as written:</p>
+<lf-file path="scratch/plan.md" lines="56-62"></lf-file>
+
+<p>Two of them do not survive the code. Transcripts, which are larger than any notes directory, already
+travel as files inside the <code>Move</code> and are stored in <code>task_moves.payload</code>:</p>
+<lf-file path="rust/loopflow-execution/src/ops/human_session/moves.rs" lines="116-132"></lf-file>
+
+<p>And "proven on GitHub" points at <code>refs/loopflow/plan/*</code>. LOO-1187, running now, lists as its
+first choice: "Delete Git plan refs (<code>plan_git.rs</code>, <code>plan_refs</code>,
+<code>plan_stamps</code>)", after its predecessor "spent ~3.5k lines hardening dual Git-ref + hub sync".
+The direction recorded on 2026-12-02 was "a cloud hub", with the working rule: do not add Git-ref
+transport features.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>The plan: notes on a side ref</strong></p>
+    <pre>lf task move LOO-1 --machine mini
+  checkpoint:  push branch
+               hash scratch/, commit-tree, push +refs/lf/scratch/&lt;branch&gt;   (strict)
+  Move { session, checkout, history, task }
+  check_out:   fetch branch
+               ls-remote, fetch ref, validate, write, prune stale
+
+every step:    push_if_changed          (best effort)
+lf commit:     push_if_changed          (best effort)
+branch delete: delete ref, both sides   (best effort)</pre>
+    <p>New: <code>git::scratch::{push_ref, pull_ref, delete_ref}</code>,
+    <code>ops::scratch::{push_if_changed, push_required, pull, delete}</code>, about ten hooks, a ref
+    namespace on every repository's remote.</p>
+  </div>
+  <div slot="after">
+    <p><strong>Proposed: notes travel with the conversation</strong></p>
+    <pre>lf task move LOO-1 --machine mini
+  checkpoint:  push branch
+  Move { session, checkout, history, task,
+         notes: Vec&lt;MovedFile&gt; }        # untracked files under scratch/
+  receive:     check out branch
+               replace untracked scratch/ with notes
+
+rental:        notes go down with the launch,
+               come up with the rental's records
+               (beside `lf history export`)</pre>
+    <p>New: one field on <code>Move</code>, one reader beside <code>read_tree</code>, one writer beside
+    <code>write_file</code> (which already refuses paths that leave their directory), and notes added to
+    the rental copy. Nothing on <code>origin</code>, nothing to clean up, no step or commit hook.</p>
+  </div>
+</lf-component>
+
+<p><strong>The rule a person can hold:</strong> a Task's notes go wherever its conversation goes. Both are
+the run's working record and neither is the deliverable.</p>
+
+<h3>Tested</h3>
+<table>
+  <thead><tr><th>Case</th><th>Side ref</th><th>In the Move</th></tr></thead>
+  <tbody>
+    <tr><td>Laptop to mini and back, with an edit, an added page and a deleted note</td><td>Works; needs the empty-tree tombstone and <code>prune_stale</code></td><td>Works; the receiver replaces the untracked set with what arrived</td></tr>
+    <tr><td>Receive fails halfway (likely: the other Machine is asleep)</td><td>Ref already pushed; retry re-fetches</td><td>The sent <code>Move</code> is stored and re-read, as today for transcripts</td></tr>
+    <tr><td>Rental preempted mid-step</td><td><strong>Notes pushed at the last step survive</strong></td><td><strong>Notes since the last copy are lost</strong>, like the transcript since the last copy. The step runs again.</td></tr>
+    <tr><td>PR merged in GitHub's UI with "delete branch"</td><td><strong>Ref stays on <code>origin</code></strong> until some Machine prunes it</td><td>Nothing to leave behind</td></tr>
+    <tr><td>Standalone Session on a branch, no Task</td><td>Works (keyed by branch)</td><td>Works (<code>Move</code> without <code>task</code>)</td></tr>
+    <tr><td>Fresh checkout of a branch on a Machine the Task never moved to</td><td>Notes appear</td><td>No notes. Nothing moved there.</td></tr>
+  </tbody>
+</table>
+
+<p>The preempted rental is the one case where the ref keeps something the Move loses. What is lost is
+regenerable by rerunning the step, and LOO-1187 has the hub copying a rental's records continuously
+rather than at give-back. Recommended: take the Move. It is flagged in question 1 because it narrows the
+Task's brief (which offers either) and because a ref namespace written into other people's remotes is hard
+to withdraw once released, while a field on <code>Move</code> is not.</p>
+
+<p><strong>Passed over.</strong> Notes as Task-owned memory records carried by the hub: one carrier in the
+end, but it puts a store-to-file sync under files that agents edit with ordinary tools, and binary
+screenshots into plan records. Moving notes out of the checkout to <code>.lf/</code>: removes the tracked
+versus ignored split, but renames a path 41 builtin files and every repository's habits use.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Notes ride the Move, not a ref on origin" recommendation="Fix here">
+  <p>This work. Replaces Pass 2 of the plan. Exclusion cannot ship without a carrier (a moved Task would
+  arrive without its plan), so both stay in this Task; the carrier gets smaller. Covers
+  <code>lf task move --machine</code> and <code>lf session send</code> / <code>receive</code> through
+  <code>Move.notes</code>, and remote and rental runs through the launch and the rental's record copy.
+  <code>move.json</code> gains the field.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. CI reads draft or ready, not the notes directory" recommendation="Fix here">
+  <p>This work, because this change breaks it. Today:</p>
+  <lf-file path=".github/workflows/ci.yml" lines="88-117"></lf-file>
+  <p>With notes ignored, <code>EXTRA</code> is always empty: every <code>lf pr publish</code> checkpoint
+  runs the Linux and macOS matrix that deferral exists to avoid, and
+  <code>lf scratch clear</code> stops being the way to ask for a full run. "Checkpoint" has no other home: <code>lf pr publish</code>
+  publishes a <em>ready</em> PR, so draft state does not carry it today. The nearest GitHub fact is draft:
+  have <code>lf pr publish</code> keep the PR a draft as <code>lf pr open</code> does, leave marking ready
+  to <code>lf pr submit</code>, <code>lf pr arm</code> and <code>lf land</code>, key the matrix on
+  <code>github.event.pull_request.draft</code> and add <code>ready_for_review</code> to the trigger. That
+  changes what <code>lf pr publish</code> shows on GitHub during <code>ship-review</code> (question 2). The queue's "reject scratch artifacts" check stays while
+  old branches drain, then goes with <code>scratch/.gitkeep</code>. <code>.github/CI.md</code> and
+  <code>docs/ops.md</code> ("Working notes and CI") are rewritten, not amended.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Rental give-back must count notes as work" recommendation="Fix here">
+  <p>This work. The probe that decides whether a rental "holds the only copy":</p>
+  <lf-file path="rust/loopflow-execution/src/rental/recovery.rs" lines="410-420"></lf-file>
+  <p><code>git status --porcelain</code> omits ignored files, so a rental whose only output is a plan or
+  a review page reads as empty and is deleted. The plan's step hook narrows the window; it does not make
+  the check true. Under finding 1 the final record copy takes the notes before give-back, and give-back
+  refuses if that copy failed.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Old branches: stop tracking notes, do not delete them" recommendation="Fix here">
+  <p>This work. Every open Task branch has committed notes today, this one included, so the drain is
+  real. The plan keeps delivery's delete-and-commit for them, which leaves two behaviors: new branches keep
+  notes on disk after landing, old ones lose them. Make delivery's commit untrack
+  (<code>git rm --cached</code>) instead of delete, and an old branch behaves like a new one from that
+  commit on. Then file the removal Task in this change, naming what goes once no open branch tracks notes:
+  <code>ops/scratch.rs</code>, <code>git/scratch.rs</code>, <code>lf scratch clear</code>,
+  <code>continue_delivery_scratch_conflicts</code>, the checks in <code>ops/land.rs</code>, the
+  <code>add -u</code> partition, the CI job and <code>.gitkeep</code>, and the land, sync and scratch tests
+  that cover them.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Two owners for the exclude line, not ten" recommendation="Fix here">
+  <p>This work, and smaller. Notes reach a commit only two ways: an agent writes them (a Session
+  launches) and something stages them. Call <code>ensure_scratch_excluded</code> from Session launch and
+  from <code>git::stage_all</code>, the way <code>.lf/prompts/</code> is excluded where it is written.
+  Worktree creation, placement, checkout restore and repository reconcile do not need their own calls;
+  each is a place the next entry point forgets. A person running raw <code>git add -A</code> in a
+  repository where lf has never launched has no notes to commit.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. The locked, atomic rewrite of git::exclude" recommendation="Fix here">
+  <p>This work, kept as planned. One shared file, many worktrees, and three existing callers
+  (<code>.lf/prompts/</code>, <code>.lf/tmp/</code>, the journal) already write it unlocked. Using the
+  lock <code>protect_private_file</code> holds makes two writers into one.</p>
+</lf-component>
+
+<h3>Notes, not fixes</h3>
+<ul>
+  <li><strong>Speculative:</strong> a tampered <code>refs/lf/scratch/*</code> writing through symlinks. The
+  plan spends four validation rules on it. Under finding 1 the sender is a Machine you added, and the
+  existing <code>write_file</code> check covers it.</li>
+  <li><strong>Speculative:</strong> the 128 KB environment limit on <code>LF_TASK_SOURCE</code>. True, and a
+  reason not to put notes in an environment variable; not a reason for <code>origin</code>.</li>
+  <li><code>lf task files</code> showing <code>scratch/</code> although Git ignores it is right: to the
+  person these are their notes, not build output. Keep the plan's exemption.</li>
+  <li>Other repositories that track real documents under <code>scratch/</code> keep working by Git's own
+  rules. No lf code needs to know.</li>
+</ul>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. How notes reach another Machine">
+  <p><strong>1. When a Task moves or runs elsewhere, how do its notes get there?</strong> This decides
+  whether Loopflow writes a second kind of ref into every repository's GitHub remote.</p>
+  <button type="button" data-value="a">a. With the conversation. Notes arrive when you move a Task or a rental's records are copied back. A branch checked out on a Machine the Task never moved to has no notes. A rental killed mid-step loses that step's notes and reruns it. (recommended)</button>
+  <button type="button" data-value="b">b. Through GitHub, as the plan has it. Notes appear on any Machine that checks out the branch and survive a killed rental. Each branch leaves a hidden ref on the remote that Loopflow must clean up, and this adds Git-ref exchange while LOO-1187 removes it for plans.</button>
+  <button type="button" data-value="c">c. Wait for LOO-1187 and carry notes through the hub with the plan. LOO-1229 stops until then.</button>
+</div>
+
+<div data-choice="q2" data-label="2. What tells CI a PR is a checkpoint">
+  <p><strong>2. Today a PR with notes in it skips the test matrix. With notes out of the PR, what should
+  skip it?</strong></p>
+  <button type="button" data-value="a">a. Draft PRs skip. <code>lf pr publish</code> leaves the PR a draft instead of ready; <code>lf pr submit</code> and <code>lf land</code> mark it ready and everything runs. To get a full run early, mark the PR ready. (recommended)</button>
+  <button type="button" data-value="b">b. A "checkpoint" label skips. <code>lf pr publish</code> still shows a ready PR and adds the label; submit and land remove it. One more thing on the PR, and <code>lf pr publish</code> looks as it does today.</button>
+  <button type="button" data-value="c">c. Nothing skips. Every push to a PR runs the full matrix.</button>
+</div>
+
+<div data-choice="q3" data-label="3. Notes after landing">
+  <p><strong>3. After <code>lf land</code>, should the notes still be in the worktree?</strong> For new
+  branches they will be, since nothing commits or deletes them. This asks whether branches opened before
+  the change should match.</p>
+  <button type="button" data-value="a">a. Yes. Landing takes notes out of the PR and leaves the files on disk until the worktree is pruned. (recommended)</button>
+  <button type="button" data-value="b">b. No. Landing deletes them from disk as it does today, for old and new branches alike.</button>
+</div>

@@ -1,0 +1,13 @@
+at: afd75b2015849c875a9bfe8ccd0af145158e909b
+first:
+  - path: docs/getting-started.md
+    why: Private installs and version switches
+  - path: release/install.sh
+    why: Home selection, artifact placement, and promotion preflight
+  - path: python/tests/test_shell_installer.py
+    why: Incident replays and main store frontier checks
+  - path: scratch/plan.md
+    why: Same-version release handoff needs a new check
+hide:
+  - path: scratch/concept-review.html
+    why: Compiled copy of the concept review page

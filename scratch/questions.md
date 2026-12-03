@@ -4,3 +4,5 @@
 2. **Placement after last viewer leaves** (concept-review Q2). Took 2a: keep the last viewed place, as today.
 3. **Codex `app-server`** strips host context unconditionally, including under `ApprovalPolicy::NativeClient`; its TUI client keeps it on direct launches.
 4. **Desktop sibling fix**: add `"REX_"` to `ProcessEnvironment.swift::launcherTerminalPrefixes`; keep Swift's wider list separate.
+5. **Placement timing**. A held viewer can connect before the child binds its Session. The relay records placement on the native-ready event, which follows the bind and is replayed to each new viewer.
+6. **OpenCode environment**. The launch matrix caught OpenCode reapplying the entire configured environment after shared cleanup. OpenCode now sets only its computed `OPENCODE_CONFIG_CONTENT` after the common setup.

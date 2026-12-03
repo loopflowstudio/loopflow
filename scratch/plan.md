@@ -58,7 +58,7 @@ Not strip sites (downstream of the five): `detached.rs::shell_command`'s `unset`
 
 Today `attached_terminal_id` is written by the held child at start (`harness/native_session.rs:534` and `:633`, from `current_terminal_id().or_else(host_placement)`) and again by the reattach path (`ops/human_session.rs:1300-1311`, with `?`, so a failed write fails the open). After stripping, the child's write stores NULL for every multiplexer, and the correct value would depend on write order.
 
-Replace with one function in the transport attach path that both `delegate` (first launch, `transport.rs:378`) and `attach` (`transport.rs:1331`) pass the Session to: when a viewer's view attaches, record `current_terminal_id().or_else(host_placement)` for the Session's attachment. Desktop and multiplexers take the same route. Best-effort: on any failure (no store, no attachment, Rex unreachable) log at `debug` and keep relaying; never fail the view. Remote SSH viewers (`id` is `None`) skip it.
+Initial delegation and reattachment share the relay. A viewer can attach before the held child binds its Session, so the relay records placement on the first native-ready event after attachment. The holder replays that event to new viewers. The relay looks up the Session by terminal ID and records `current_terminal_id().or_else(host_placement)` on its current attachment. Desktop and multiplexers use the same path. Failures log at `debug` and the view continues. Remote SSH viewers (`id` is `None`) skip the write.
 
 - Delete the `human_session.rs:1300-1311` write.
 - The held child's writes in `native_session.rs` run only when `transport::current().is_none()` (a direct launch is its own viewer).
@@ -85,14 +85,7 @@ Updated in place for review before implementation:
 
 ## Passes
 
-1. **Build it end to end** (next). `HOST_CONTEXT` + `remove_host_context`; the five strip sites; the single placement writer with the `human_session.rs` block deleted and the child's write gated; Swift `REX_`; verify the docs above match what lands. Tests:
-   - `terminal_host`: list contents; `remove_host_context` clears each name.
-   - `os_process::detached`: a child spawned from an environment carrying every `HOST_CONTEXT` name prints none of them.
-   - `installation::server` detached builder: strips host context while setting `LF_HOME`/`LF_BIN`.
-   - `harness::launch_matrix`: for every `HarnessKind::ALL`, headless strips; direct interactive keeps.
-   - `transport::registry::tests::held_children_get_ghostty_identity_and_default_terminal_colors` (or sibling): held child has no `HOST_CONTEXT`, keeps `TERM_PROGRAM=ghostty`.
-   - `transport_tests`: a held Session launched from a tmux/cmux-environment viewer records that viewer's placement, then a reattach from a different host env records the new one; held child env is clean. Existing `held_desktop_launch_links_its_session_to_the_pane` and `work_open_tests` still pass.
-   Teaches: whether `launch.env` needs filtering; whether gating the child's write breaks `agent_process.rs:1000`-style fixtures.
+1. **Built end to end** in `debe726757`. The relay records placement after native readiness, and OpenCode applies shared environment cleanup once.
 2. **Review and land.**
 
 ## Review targets

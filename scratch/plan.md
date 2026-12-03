@@ -210,39 +210,58 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 9 complete (`63e07dd24b`). Held `plan.watch` requests woke ordinary cursor exchanges across both SSH links within the eight-second fixture window. Reconnect drained offline edits and lost-reply replay kept the hub's later edit. All 21 focused Rust and 28 Swift protocol checks passed. At 10,000 change rows SQLite read the last row in about 1.5 µs. Full suites and Clippy stay with CI.
 
-### Pass 10: Have the hub own tracker exchange.
+### Pass 10: Have the hub own tracker exchange. Blocked on a wire choice.
 
-**Replan the upload before cutting over.** The records-only upload loses an
-existing tracker operation. A Task's PR link and its Open, Merged, or Abandoned
-state are queued by `enqueue_pr_link` in `tracker_actions`. That call leaves
-the Task's Work fields and its plan cursor unchanged. Linear and Asana both
-consume the queued link. Deleting the spoke drain would strand it, including
-links already queued when a Machine names its hub.
+**What the last pass found.** Pass 9 delivered held connections. Pass 10 stopped
+before code: the records-only upload strands the one tracker operation that is
+not worked out from a Work field. `enqueue_pr_link` (`sqlite/tracker_actions.rs`,
+called from `ops/task.rs` `link_pr_to_planning`) queues a Task's PR link and
+Open/Merged/Abandoned state in `tracker_actions` without changing the Task's
+fields or plan cursor. A storage probe confirmed it: after an exchange with full
+plan scope, the laptop still held the Merged action and the hub had none.
 
-A focused storage probe used the existing two-store exchange with full plan
-scope. The laptop's title edit appeared on the hub. Queueing Open and then
-Merged after reconciliation left the laptop's sequence unchanged and unsent
-plan count at zero. After an exchange for each state, the laptop held the
-Merged action and the hub had no link action. The probe passed. The tracker
-cutover and the two-Machine provider acceptance check remain open.
+**The concept review at `3895339e8b` reframed the question.** Every other
+tracker action is derived from a `WorkValue` change; the PR is the exception
+only because the plan has no PR field. Recommended (review question 1 a): add
+the Task's current pull request (URL, number, Open/Merged/Abandoned) as a
+`WorkValue`; the hub queues tracker actions from the records it applies; spokes
+keep no tracker queue, drain or tracker reads when a remote hub is selected; a
+Machine that is its own hub runs the same path because it is the hub. Passed
+over: a tracker-intent cargo in the upload (two cargoes, two cutover stories,
+a provider queue in the interface a hosted hub must speak) and PR links sent by
+whichever Machine opened the PR (two writers, a Linear sign-in on rentals).
+This adds a field to protocol version 1, so it waits for a decision (questions.md
+Q32). The plan's earlier sentence "deliver the existing tracker intent through
+the same frozen upload" is withdrawn either way until that answer.
 
-Review `loopflow-model/src/plan.rs`, `sqlite/plan_carriers.rs`,
-`sqlite/tracker_actions.rs` (`enqueue_pr_link`), and
-`ops/task.rs` (`link_pr_to_planning`). Decide how to deliver the existing
-tracker intent through the same frozen upload and replay receipt, including
-pending actions at cutover. Keep tracker attempts and provider credentials on
-the hub. Extend the demo with a PR link queued during the hub outage and
-verify that it arrives once after reconnect. The everyday field edit and
-incoming tracker edit remain the acceptance check for the plan cursor.
-
-Start with `ops/planning_sync.rs`, `ops/tracker/drain.rs`,
-`ops/tracker_events.rs` and `server/plan_sync.rs`. Route spoke saves through
-the sequenced plan exchange into the hub's tracker queue. Drain in hub order
-under one rate budget, and carry acquired tracker events back on the plan
-cursor. Remove direct tracker acquisition and delivery from spoke paths.
-Keep errors on the hub line, and exercise spoke edit, tracker edit, and hub
-outage with a stand-in tracker and two Machine servers. Preserve current
-behavior for a Machine using its own hub.
+**Once Q32 is answered, the pass builds:**
+- The PR field (or the intent cargo under b) through `loopflow-model/src/plan.rs`,
+  `sqlite/plan_carriers.rs`, the DTO fixtures and Swift decoders.
+- The hub derives tracker actions from applied records (ranks give order; a Task
+  new to the hub with no tracker id is a create; the PR field gives the link) and
+  drains under one rate budget from `ops/tracker/drain.rs`; tracker events return
+  on the plan cursor (`ops/tracker_events.rs`, `server/plan_sync.rs`).
+- The first exchange after naming a hub carries existing `linear_attachment_id`
+  / `linear_comment_id` once, or the hub finds the managed comment before
+  creating one, so already-linked PRs are not commented twice.
+- Delete `CarrierScope`, `plan_carriers.scope`, the "tracker owns that record"
+  refusal, the rental's Linear sign-in and `lf wave plan connect` in rental setup
+  (`rental.rs:933-952`), and the docs sentences in `docs/work.md` and
+  `docs/dev/wire.md` that the hub carries only Waves and memory beside a tracker.
+  Add them to "What goes". End with fewer than fourteen `hub.is_local()` sites
+  (review note D).
+- Same-field conflicts between a spoke edit and a Linear edit end in hub order
+  (review question 2 a, taken; Q33). A Machine that is its own hub keeps today's
+  lost-line answer for its own edits.
+- `lf repo tracker`, `lf repo tracker answer` and `lf task sync <id>` on the
+  laptop show and act on the hub's tracker lines over the one-hop SSH path
+  (review finding 2, question 3 a, taken; Q34). The hub line's first sentence
+  says when the hub has no Linear or Asana sign-in for the repository, with the
+  command that fixes it.
+- Demo: spoke edit reaches Linear only from mini; Linear edit reaches the laptop;
+  a PR opened during a mini outage arrives once; the Asana fixture routes the same
+  way; the laptop's name for a new Task before mini returns its LOO- number
+  (review note E).
 
 ### Replay verification
 
@@ -254,13 +273,27 @@ and averaged about 2 µs with 10,000 rows in each table.
 
 ## Review targets
 
-The concept review at `5b200afc35` found the earlier target met: tracker and memory readings carry `hub` directly, and `PlanCarriers` is gone. After the fence decision, Pass 8b makes these true:
+The concept review at `3895339e8b` found the Pass 8b targets met: every rental
+verb, placement, exchange, resume and give-back goes through the hub, and
+`plan.replica` carries the spoke's page, sequence and receipt. The next review
+checks:
 
-1. **Every rental verb goes to the hub** (review finding 2, question 2 a). The `lf ondemand` verbs already use mini's templates and rentals. Route `lf machine end <rental>`, `lf machine login <provider> <rental>` and `lf task run --rent` there too. `lf resume --task` asks the hub for the rental route used by ProxyJump. Rental rows live on the hub.
-2. **Task placement, exchange, resume and give-back through the hub.** The three-Machine fixture keeps the original demo and delivers a standalone Task and a cross-Wave follow-up. Give-back waits for one final plan exchange and the history copy.
-3. **Rental exchange uses the spoke's page, sequence and receipt** in the same hub transaction (review note B). `plan.replica` hands the existing `plan.apply` and `plan.changes` payloads across the hub-opened connection.
-
-Pass 10 adds one target (review finding 3, question 3 a, taken as recommended): **the hub carries the whole plan for every repository.** Delete `CarrierScope`, `plan_carriers.scope` and its reset. Delete the "this repository's tracker owns that record" refusal, the rental's Linear sign-in and the `lf wave plan connect` step in rental setup (`rental.rs:933-952`). Also delete the docs sentence that the hub carries only Waves and memory beside a tracker. The hub clone's `.lf/config.yaml` decides the tracker, and a hub behind on that file reports it on the hub line. Add these to "What goes" when Pass 10 is built.
+1. **The plan carries what a tracker is told.** No spoke holds a tracker queue
+   when a remote hub is selected; a PR opened or merged on a rental shows on the
+   laptop's `lf task list` with or without a tracker, and reaches Linear once,
+   from mini. (Shape decided by Q32.)
+2. **The hub carries the whole plan.** `CarrierScope`, the tracker-owned refusal
+   and the rental Linear connect step are gone; the hub clone's config decides
+   the tracker and a hub behind on that file says so on its hub line.
+3. **Tracker commands act on the hub.** `lf repo tracker`, its `answer` and
+   `lf task sync <id>` typed on the laptop read and act on mini's queue; the hub
+   line says first when mini lacks a tracker sign-in.
+4. **Rental hints and keys name the hub.** The line printed after renting says
+   plain `lf machine login` / `lf machine end`, not `lf --machine mini`
+   (review finding 3). A missing provider key on mini is looked up the way
+   `forward.env` does (environment, else Doppler) and the laptop's error names
+   mini and the secret (review finding 4, question 4 a, taken; Q35). Check
+   whether mini's installed server can reach Doppler.
 
 `scratch/security-review.md` names the self-reported `sender_machine` that ship review added (note N).
 
@@ -269,17 +302,19 @@ Pass 10 adds one target (review finding 3, question 3 a, taken as recommended): 
 - **A page below the hub's saved sequence is answered "all taken"** (review note M, `plan_carriers.rs:649-655`): a spoke whose store went backwards (restored `~/.lf` backup, a home copied to a second running laptop) has those fields cleared from `plan_unsent` without a line anywhere. Would take: answering with a refusal so it shows on the hub line. Speculative for one laptop and one mini.
 - **`sender_machine` is self-reported** (note N): right over your own SSH login; LOO-1188's hosted hub must take it from the signed-in connection.
 - **Hub tables key a repository two ways**: `plan_carriers`, `plan_unsent`, `plan_changes` by checkout path; `plan_outgoing`, `plan_received` by repository id. The older three move with LOO-1199's storage collapse (note F).
-- **Tracker-owned refusal doesn't name the pull** (note L, met in QA): "this repository's tracker owns that record" could say to pull `.lf/config.yaml`. Docs carry the recovery.
 - **Mini's private server exited once without a log line during QA**; cause not found. Worth its own look before relying on an always-on hub.
 - **`plan.sync` with a null directory means "reread the hub setting"** (note H). Dropping it deletes `plan_hub::wake`, the reload flag and a nullable field, at up to 15 s before the first exchange after `lf machine hub`. Local socket only.
 - **Hub standing is per repository** (note I): a hub outage shows once per repository under `lf repo tracker`. A Machine-wide answer from `lf machine hub` belongs with LOO-1206.
 - **Launching on the hub needs the laptop's server** (note K, `lf/commands/ssh.rs:517`); it fails with the server-not-running message. Says how to fix it.
-- **Scope stored and derived** (note L): resolved by Pass 10 (review target above deletes `CarrierScope`).
 - **Unsent count before the first read is the whole plan** (post-Pass-2 note A): `lf repo tracker` can read thousands unsent for one exchange, then send nothing. Cosmetic; lasts one exchange.
 - **Two version checks** (note B): `PlanConnection::connect` refuses a hub with server revision < 12 beside `protocol_version`. Deletable when `MIN_REVISION` passes 12; a hosted hub never needs it.
 - **`scope_defaults.rs:52-61` walks Wave parents itself** (note C): folds into `WorkAncestry` with LOO-1199's one parent relation. `DefaultScope` stays, being narrower in a true way.
 - **Four parent field names on the wire** (note E): `wave_parent`, `project_wave`, `task_project`, `task_parent`; LOO-1199 makes them one with a protocol bump. LOO-1199 should land before LOO-1188.
 - **The hub must hold a clone of every repository it carries** (note F): plan rows are keyed by checkout path, so a hosted hub can't work this way. Storage collapse, outside this Task.
+- **`lf task run --rent` returns at two moments** (review note A): once the Task starts with a remote hub, after the Graph with a local one (choice 26). Would take one line in the command's output.
+- **Two roads to the hub for rental commands** (note B): SSH `lf` for templates and sign-in, server operations for rent/place/end/route. Tracker commands take the SSH road.
+- **`plan.replica` is the exchange turned around** (note C): `docs/dev/wire.md` could say only `plan.apply`, `plan.changes` and `plan.watch` are the carrier interface a hosted hub speaks.
+- **`task_prs` history does not travel** (review counterexample): stacked PRs, CI readings and merge bookkeeping stay on the Machine that ran the Task; the PR field is the current PR's line only.
 - **Unnaming then renaming a hub** reopens the first-read window: unsent fields are recorded only while a hub has been read (`plan_carriers.rs:176-181`).
 
 ## Done when

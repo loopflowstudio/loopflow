@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1221 concept review: what a Claude turn is</title>
+<title>LOO-1221 concept review: what a Claude turn is, as built</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,43 +847,188 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1221 concept review: what a Claude turn is</h1>
+<h1>LOO-1221 concept review: what a Claude turn is, as built</h1>
 
 <p><strong>Area taken:</strong> how Loopflow reads a Claude turn out of the native transcript
-(<code>loopflow-harness/src/transcript</code>) and everything that reads those turns: a Graph step's
-answer, the <code>completed</code>/<code>interrupted</code> row in history, live turn state. The use it
-serves: a headless <code>claude -p --json-schema</code> Graph step on one Machine, sometimes with a
-background task still running when the first answer lands, sometimes steered afterwards.</p>
+(<code>loopflow-harness/src/transcript</code>) and what reads those turns: a Graph step's answer, the
+<code>completed</code>/<code>interrupted</code> row and final message in history, live turn state. The use
+it serves: a headless <code>claude -p --json-schema</code> Graph step on one Machine, sometimes with a
+background task still running when the first answer lands, sometimes steered or resumed afterwards.</p>
 
-<p><strong>State:</strong> nothing is built. The branch holds only <code>scratch/plan.md</code>; this
-reviews the plan before its single pass. There is no <code>## Review targets</code> section in the plan.</p>
+<p><strong>State:</strong> built and committed at <code>d2a28bb2a8</code> (reader, answer walk, replay
+fixture, tests). This page reviews the area with that change in it against base <code>5ab9d6c64f</code>.
+Nothing on this page is built beyond that commit; the two "Fix here" findings are proposals.</p>
 
-<p><strong>Verdict:</strong> the plan fixes the right four failures and its diagnosis is correct. Its
-turn-boundary rules are larger than the transcript requires: Claude already writes where a turn starts
-and where a structured answer ends it. Reading those two fields removes the <code>promptId</code>
-tracking, the <code>same_prompt</code> ladder, <code>has_pending_wake</code>, the immediate re-open, and
-the change to <code>Turns::resolve</code>. One flag on <code>Turn</code> stays.</p>
+<p><strong>Verdict:</strong> all six review targets hold. The reader now takes turn starts and structured
+ends from what Claude writes, and the earlier plan's <code>promptId</code> machinery is not there. Two
+places still carry a second way of knowing one thing: history stores a turn's answer with a different rule
+than the Graph reads it with, and a notification is recognised by its text as well as by Claude's field,
+which lets an ordinary steer be mistaken for one.</p>
+
+<h2>Review targets</h2>
+
+<table>
+  <thead><tr><th>#</th><th>Target</th><th>Met</th><th>What was seen</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code data-no-check>2cfdbe8a</code>-shaped replay</td><td>yes</td>
+      <td><code>testdata/claude_structured_output.jsonl</code> has the full row sequence.
+      <code>structured_output_ends_each_turn_and_notifications_can_continue_the_answer</code> reads
+      <code>u1</code>, <code>n1</code> (continuation), <code>u2</code>, all ended;
+      <code>claude_answers_with_the_latest_structured_output_before_the_next_steer</code> gives
+      <code>u1</code> → "Build passed" (#2), <code>u2</code> → "Tests passed" (#3);
+      <code>claude_structured_output_turns_record_separate_completed_usage</code> writes three
+      <code>completed</code> turns with 30 / 120 / 160 output tokens and a second read writes none.</td></tr>
+    <tr><td>2</td><td>Peer meta row wakes; meta without <code>turnOrigin</code> never does</td><td>yes</td>
+      <td><code>only_meta_rows_with_a_turn_origin_can_wake_a_turn</code>: turns <code>u1</code> (20 tokens,
+      nudge folded in) and <code>p1</code>.</td></tr>
+    <tr><td>3</td><td>Rejected <code>StructuredOutput</code> leaves the turn open and is not the answer</td><td>yes</td>
+      <td><code>a_rejected_structured_output_leaves_the_turn_open</code> (reader, <code>Running</code>,
+      <code>Failed</code>) and <code>a_rejected_structured_output_is_not_an_answer</code> (answer
+      <code>None</code>, then the later success wins).</td></tr>
+    <tr><td>4</td><td><code>isApiErrorMessage</code> synthetic row stays visible</td><td>yes</td>
+      <td><code>synthetic_filler_does_not_wake_a_notification_but_api_errors_are_visible</code>.</td></tr>
+    <tr><td>5</td><td>User-row rule reads Claude's fields; no <code>promptId</code>, no
+      <code>has_pending_wake</code>, <code>Turns::resolve</code> unchanged</td><td>yes</td>
+      <td>No match for either name under <code>transcript/</code>; <code>resolve</code> is not in the diff.</td></tr>
+    <tr><td>6</td><td>Both focused suites pass</td><td>yes</td>
+      <td>Run on this checkout: harness <code>transcript::</code> and execution <code>transcript::</code>
+      both green (execution with <code>LOOPFLOW_MIGRATION_ORDER</code> set, as the shallow checkout needs).</td></tr>
+  </tbody>
+</table>
 
 <h2>The walk</h2>
 
-<p>A person writes a Graph whose step declares an output schema and runs it. They never see a turn.
-What they see today: the step gets a retry steer it did not need, or the Graph stops with
-<code>read the final answer of &lt;input&gt; from &lt;file&gt;: it has no turn &lt;uuid&gt;</code>, and
-<code>lf history show</code> lists every structured step as <code>interrupted</code>. After the change
-they should see nothing: the step's JSON routes the Graph on the first pass.</p>
+<p>A person writes a Graph whose step declares an output schema and runs it. They never see a turn. Before
+this change they saw a retry steer the step did not need, or the Graph stopping with
+<code>it has no turn &lt;uuid&gt;</code>, and every structured step listed as <code>interrupted</code>.
+With the change the step's JSON routes the Graph on the first pass and history says
+<code>completed</code>.</p>
 
-<p>Underneath, two readers each decide what a turn is, and the store joins them by turn id:</p>
+<p>The rule that does it, as built:</p>
 
-<ul>
-  <li>the live decoder (<code>claude_decode.rs</code>) names a turn by the request row's uuid and
-  closes it at the <code>result</code> line, holding it open while background tasks run;</li>
-  <li>the transcript reader (<code>transcript/claude.rs</code>) starts a turn at whatever row the model
-  answered next and closes it at <code>stop_reason: end_turn</code>.</li>
-</ul>
+<div class="lf-codeblock" data-path="rust/loopflow-harness/src/transcript/claude.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-harness/src/transcript/claude.rs:29-66</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -30,7 +29,10 @@ pub fn read(rows: &amp;[Value]) -&gt; Vec&lt;Turn&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="29"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign"> </td><td>                    continue;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="30"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="31"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>                let text = text_of(content);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if row[&quot;isMeta&quot;].as_bool() != Some(true) &amp;&amp; !text.trim().is_empty() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td>                let meta = row[&quot;isMeta&quot;] == true;</td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>                let notification = row[&quot;turnOrigin&quot;] == &quot;task_notification&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>                    || text.contains(&quot;&lt;task-notification&gt;&quot;);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Second way to know a notification; see finding 2.</td></tr>
+<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>                if !meta &amp;&amp; !text.trim().is_empty() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="36"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign"> </td><td>                    turns.request(stamp(), text, RequestSource::Injected);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="37"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="38"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td>                let mut answered = false;</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -46,14 +48,21 @@ pub fn read(rows: &amp;[Value]) -&gt; Vec&lt;Turn&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="48"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="47" data-line="49"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign"> </td><td>                if is_interruption(row) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="48" data-line="50"><td class="lf-ln lf-ln-old">48</td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign"> </td><td>                    turns.end(TurnState::Interrupted, stamp());</td></tr>
+<tr class="lf-add lf-code-row" data-line="51"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign">+</td><td>                } else if row[&quot;toolEndsTurn&quot;] == true {</td></tr>
+<tr class="lf-add lf-code-row" data-line="52"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign">+</td><td>                    turns.end(TurnState::Ended, stamp());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="49" data-line="53"><td class="lf-ln lf-ln-old">49</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td>                } else if answered {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="50" data-line="54"><td class="lf-ln lf-ln-old">50</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td>                    turns.current();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="51"><td class="lf-ln lf-ln-old">51</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>                } else if notification {</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td>                    turns.wake_continuation(request(), stamp());</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>                } else if !meta || row[&quot;turnOrigin&quot;].is_string() {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">A meta row with no <code>turnOrigin</code> falls through: it wakes nothing, and the
+  model's next row re-opens the turn it followed.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="52" data-line="58"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>                    turns.wake(request(), stamp());</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="53" data-line="59"><td class="lf-ln lf-ln-old">53</td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign"> </td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="54" data-line="60"><td class="lf-ln lf-ln-old">54</td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="55" data-line="61"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign"> </td><td>            Some(&quot;assistant&quot;) =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="56" data-line="62"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign"> </td><td>                let message = &amp;row[&quot;message&quot;];</td></tr>
+<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>                if message[&quot;model&quot;] == &quot;&lt;synthetic&gt;&quot; &amp;&amp; row[&quot;isApiErrorMessage&quot;] != true {</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>                    continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="57" data-line="66"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign"> </td><td>                turns.current();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="58" data-line="67"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign"> </td><td>                for block in content.as_array().into_iter().flatten() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="59" data-line="68"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign"> </td><td>                    match block[&quot;type&quot;].as_str() {</td></tr>
+</tbody></table></div></div>
 
-<p>Every failure in the Task is a place where the second reader's guess disagrees with the first:
-a meta row splits one turn in two, a tool result re-opens a finished turn so the next steer's uuid
-never becomes a turn, a background-task turn carries the answer the decoder filed under the request.</p>
+<p>And the answer for a step, which follows background-task turns until the next real request:</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transcript/answer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/transcript/answer.rs:92-140</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -92,32 +93,49 @@ fn last_assistant_message(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="92" data-line="93"><td class="lf-ln lf-ln-old">92</td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign"> </td><td>    let turns = read(harness, source)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="93" data-line="94"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign"> </td><td>    let found = turns</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="94" data-line="95"><td class="lf-ln lf-ln-old">94</td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign"> </td><td>        .iter()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="95"><td class="lf-ln lf-ln-old">95</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .rev()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="96"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .find(|candidate| candidate.id.as_deref() == Some(turn))</td></tr>
+<tr class="lf-add lf-code-row" data-line="96"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign">+</td><td>        .rposition(|candidate| candidate.id.as_deref() == Some(turn))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="97" data-line="97"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign"> </td><td>        // Pi names its turns differently from what lf records.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="98"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .or_else(|| turns.last().filter(|_| harness == HarnessKind::Pi))</td></tr>
+<tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign">+</td><td>        .or_else(|| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign">+</td><td>            (harness == HarnessKind::Pi)</td></tr>
+<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>                .then(|| turns.len().checked_sub(1))</td></tr>
+<tr class="lf-add lf-code-row" data-line="101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign">+</td><td>                .flatten()</td></tr>
+<tr class="lf-add lf-code-row" data-line="102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign">+</td><td>        })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="99" data-line="103"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign"> </td><td>        .ok_or_else(|| anyhow!(&quot;it has no turn {turn}&quot;))?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="100"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    Ok(final_message(found))</td></tr>
+<tr class="lf-add lf-code-row" data-line="104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign">+</td><td>    let continuations = turns[found + 1..]</td></tr>
+<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td>        .iter()</td></tr>
+<tr class="lf-add lf-code-row" data-line="106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign">+</td><td>        .take_while(|turn| turn.continuation)</td></tr>
+<tr class="lf-add lf-code-row" data-line="107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign">+</td><td>        .count();</td></tr>
+<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign">+</td><td>    Ok(final_answer(&amp;turns[found..=found + continuations]))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="101" data-line="109"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="102" data-line="110"><td class="lf-ln lf-ln-old">102</td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="103" data-line="111"><td class="lf-ln lf-ln-old">103</td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign"> </td><td>/// The agent&#39;s last message in `turn`, or the object a structured answer</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="104" data-line="112"><td class="lf-ln lf-ln-old">104</td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign"> </td><td>/// returned, as JSON: Claude keeps a structured answer as its</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="105" data-line="113"><td class="lf-ln lf-ln-old">105</td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign"> </td><td>/// `StructuredOutput` tool call.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="106" data-line="114"><td class="lf-ln lf-ln-old">106</td><td class="lf-ln lf-ln-new">114</td><td class="lf-sign"> </td><td>pub(crate) fn final_message(turn: &amp;Turn) -&gt; Option&lt;String&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="107"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let items: Vec&lt;&amp;ConversationItem&gt; = turn.agent().collect();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="108"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    items.into_iter().rev().find_map(|item| match item {</td></tr>
+<tr class="lf-add lf-code-row" data-line="115"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">115</td><td class="lf-sign">+</td><td>    final_answer(std::slice::from_ref(turn))</td></tr>
+<tr class="lf-add lf-code-row" data-line="116"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">116</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="117"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">117</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">118</td><td class="lf-sign">+</td><td>fn final_answer(turns: &amp;[Turn]) -&gt; Option&lt;String&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="119"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">119</td><td class="lf-sign">+</td><td>    let items = || turns.iter().rev().flat_map(|turn| turn.agent().rev());</td></tr>
+<tr class="lf-add lf-code-row" data-line="120"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">120</td><td class="lf-sign">+</td><td>    let structured = items().find_map(|item| match item {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="109" data-line="121"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">121</td><td class="lf-sign"> </td><td>        ConversationItem::Tool {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="110" data-line="122"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new">122</td><td class="lf-sign"> </td><td>            name,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="111" data-line="123"><td class="lf-ln lf-ln-old">111</td><td class="lf-ln lf-ln-new">123</td><td class="lf-sign"> </td><td>            input: Some(input),</td></tr>
+<tr class="lf-add lf-code-row" data-line="124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">124</td><td class="lf-sign">+</td><td>            status,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="112" data-line="125"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign"> </td><td>            ..</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="113"><td class="lf-ln lf-ln-old">113</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        } if name == &quot;StructuredOutput&quot; =&gt; Some(input.to_string()),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="114"><td class="lf-ln lf-ln-old">114</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ConversationItem::Message { text, phase, .. }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="115"><td class="lf-ln lf-ln-old">115</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if phase.as_deref().is_none_or(|phase| phase == &quot;final_answer&quot;)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="116"><td class="lf-ln lf-ln-old">116</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                &amp;&amp; !text.trim().is_empty() =&gt;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="117"><td class="lf-ln lf-ln-old">117</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="118"><td class="lf-ln lf-ln-old">118</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Some(text.clone())</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="119"><td class="lf-ln lf-ln-old">119</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign">+</td><td>        } if name == &quot;StructuredOutput&quot; &amp;&amp; *status != Lifecycle::Failed =&gt; Some(input.to_string()),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="120" data-line="127"><td class="lf-ln lf-ln-old">120</td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign"> </td><td>        _ =&gt; None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>    });</td></tr>
+<tr class="lf-add lf-code-row" data-line="129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign">+</td><td>    structured.or_else(|| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign">+</td><td>        items().find_map(|item| match item {</td></tr>
+<tr class="lf-add lf-code-row" data-line="131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign">+</td><td>            ConversationItem::Message { text, phase, .. }</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>                if phase.as_deref().is_none_or(|phase| phase == &quot;final_answer&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>                    &amp;&amp; !text.trim().is_empty() =&gt;</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>            {</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>                Some(text.clone())</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>            _ =&gt; None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>        })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="121" data-line="139"><td class="lf-ln lf-ln-old">121</td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign"> </td><td>    })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="122" data-line="140"><td class="lf-ln lf-ln-old">122</td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="123" data-line="141"><td class="lf-ln lf-ln-old">123</td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -126,14 +144,15 @@ mod tests {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="144"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign"> </td><td>    use std::path::{Path, PathBuf};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="145"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="128" data-line="146"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>    use super::{input_final_answer, input_final_answer_for_people, last_assistant_message};</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="129"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    use loopflow_harness::transcript::Source;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="130" data-line="148"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>    use loopflow_harness::HarnessKind;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="131" data-line="150"><td class="lf-ln lf-ln-old">131</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="132" data-line="151"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>    fn testdata(name: &amp;str) -&gt; Source {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="133" data-line="152"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>        Source::File(loopflow_harness::transcript::testdata(name))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="134" data-line="153"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="135" data-line="154"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="136"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    fn transcript(dir: &amp;Path, rows: &amp;[serde_json::Value]) -&gt; Source {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="137" data-line="156"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td>        let path: PathBuf = dir.join(&quot;conversation.jsonl&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="138" data-line="157"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign"> </td><td>        let lines: Vec&lt;String&gt; = rows.iter().map(ToString::to_string).collect();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="139" data-line="158"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td>        std::fs::write(&amp;path, lines.join(&quot;\n&quot;)).unwrap();</td></tr>
+</tbody></table></div></div>
 
 <h2>Do the concepts line up?</h2>
 
@@ -893,202 +1038,149 @@ never becomes a turn, a background-task turn carries the answer the decoder file
   </thead>
   <tbody>
     <tr>
-      <td>A step's answer: the JSON the agent returned for this request</td>
-      <td><code>answer::input_final_answer</code> → <code>last_assistant_message</code> → <code>final_message(turn)</code></td>
-      <td>no</td>
-      <td>Looked up as "the turn whose id equals the recorded id". The recorded id comes from the decoder,
-      whose turn can span several transcript turns. The plan closes this with the <code>continuation</code>
-      span. Right fix.</td>
-    </tr>
-    <tr>
       <td>Where Claude says a turn starts</td>
-      <td><code>Turns::wake</code> on any non-tool-result user row, then <code>is_user_input</code></td>
-      <td>no</td>
-      <td>Claude writes <code>turnOrigin</code> on the row that starts a turn. The reader ignores it and
-      infers a start from "a row arrived and the model spoke". The plan adds a second inference
-      (<code>promptId</code> equality) on top instead of reading the field. Biggest mismatch, below.</td>
+      <td><code>turnOrigin</code> on a meta row; any non-meta row</td>
+      <td>yes</td>
+      <td></td>
     </tr>
     <tr>
       <td>Where Claude says a structured answer ends the turn</td>
-      <td>nothing; a tool result calls <code>turns.current()</code>, which re-opens an ended turn</td>
-      <td>no</td>
-      <td>Claude writes <code>toolEndsTurn: true</code>. The plan reads it, and also matches the tool's
-      name through a changed <code>resolve</code>. The name match is not needed.</td>
+      <td><code>toolEndsTurn</code> → <code>turns.end(Ended)</code></td>
+      <td>yes</td>
+      <td></td>
     </tr>
     <tr>
-      <td>A nudge inside a turn (schema enforcement, cut-off retry, stop-hook feedback)</td>
-      <td>a wake row: starts a new <code>Turn</code> under the nudge's uuid</td>
-      <td>no</td>
-      <td>One turn under two ids. Fixed by the plan.</td>
-    </tr>
-    <tr>
-      <td>A turn Claude started itself because a background task finished</td>
-      <td>an ordinary <code>Turn</code>, indistinguishable from a steer</td>
-      <td>no</td>
-      <td>The plan's <code>continuation: bool</code>. The concept is real and the flag belongs on the
-      turn, not on its first request (the unanswered-notification case in the plan shows why).</td>
+      <td>A nudge inside a turn (schema enforcement, cut-off retry, stop hook)</td>
+      <td>no wake; <code>Turns::current</code> re-opens the same turn</td>
+      <td>yes</td>
+      <td></td>
     </tr>
     <tr>
       <td>Resume filler (<code>"No response requested."</code>)</td>
-      <td>an assistant message that re-opens the turn and becomes its last text</td>
+      <td>skipped unless <code>isApiErrorMessage</code></td>
+      <td>yes</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>A turn Claude started because a background task finished</td>
+      <td><code>Turn.continuation</code>, set from <code>turnOrigin == "task_notification"</code>
+      <em>or</em> the text containing <code>&lt;task-notification&gt;</code></td>
       <td>no</td>
-      <td>A row the person never sees treated as an answer. Fixed by the plan; skipping on
-      <code>isApiErrorMessage != true</code> rather than on the text is the right test.</td>
+      <td>One idea known two ways. The text test also matches a steer or step prompt that merely mentions
+      the tag. Finding 2.</td>
+    </tr>
+    <tr>
+      <td>A step's answer: what the agent returned for this request</td>
+      <td>Read from the transcript: <code>final_answer(span)</code> across continuation turns. Kept in
+      history: <code>final_message(turn)</code>, one turn only, first write wins.</td>
+      <td>no</td>
+      <td>One name, two answers. For the replay, the Graph routes on "Build passed" and history keeps
+      "Build pending" for the same turn id. Biggest mismatch, below.</td>
     </tr>
     <tr>
       <td>A finished turn in history</td>
-      <td><code>facts::record</code> writing <code>completed</code> / <code>interrupted</code> from <code>TurnState</code></td>
+      <td><code>facts::record</code> writing <code>completed</code> from <code>TurnState::Ended</code></td>
       <td>yes</td>
-      <td>Correct once the reader ends the turn; no change to <code>facts.rs</code> beyond tests.</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>Who typed a row</td>
+      <td><code>is_user_input</code>, a twelve-marker text deny-list</td>
+      <td>no</td>
+      <td>Claude writes <code>turnOrigin: "human"</code>. Already deferred in the plan as its own Task;
+      unchanged here.</td>
     </tr>
     <tr>
       <td>Codex, Pi, OpenCode, Antigravity turns</td>
       <td>their own readers</td>
       <td>yes</td>
-      <td>Untouched, as the plan says.</td>
+      <td>Untouched.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: the reader infers what Claude states</h2>
+<h2>Biggest mismatch: a turn's answer has two definitions</h2>
 
-<p>Scan of every Claude transcript on this Machine modified in the last 30 days (12,456 files):</p>
+<p>History keeps each turn's final message so <code>lf history show --final</code> still answers once
+Claude has cleaned up the transcript. The writer is unchanged by this branch and asks about one turn:</p>
 
-<table>
-  <thead><tr><th>Question</th><th>Count</th></tr></thead>
-  <tbody>
-    <tr><td>Files with user rows and no <code>turnOrigin</code> anywhere</td><td>4 of 12,456</td></tr>
-    <tr><td>Turn-starting rows by <code>turnOrigin</code> (14 days)</td><td><code>sdk</code> 5,636 · <code>peer</code> 2,254 · <code>human</code> 1,792 · <code>task_notification</code> 674 · <code>scheduled</code> 3</td></tr>
-    <tr><td>Rows without <code>turnOrigin</code> that the model answered after an ended turn</td><td>all <code>isMeta: true</code> nudges (enforce 185, stop-hook and goal check-ins ~135, cut-off 40); 0 non-meta</td></tr>
-    <tr><td>Successful <code>StructuredOutput</code> results carrying <code>toolEndsTurn: true</code></td><td>3,323 of 3,323</td></tr>
-    <tr><td>Failed <code>StructuredOutput</code> results carrying it</td><td>0 of 4</td></tr>
-    <tr><td>Other tools carrying it</td><td>0</td></tr>
-    <tr><td>Time from <code>end_turn</code> to the enforcement row</td><td>median 15 ms, max 326 ms (185 rows)</td></tr>
-  </tbody>
-</table>
-
-<p>So the two facts the reader needs are already in the rows. The current start rule, for reference:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-harness/src/transcript/claude.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-harness/src/transcript/claude.rs:32-53</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>                let text = text_of(content);</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>                if row[&quot;isMeta&quot;].as_bool() != Some(true) &amp;&amp; !text.trim().is_empty() {</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>                    turns.request(stamp(), text, RequestSource::Injected);</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>                let mut answered = false;</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>                for block in content.as_array().into_iter().flatten() {</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>                    if block[&quot;type&quot;] == &quot;tool_result&quot; {</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>                        answered = true;</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>                        turns.resolve(</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>                            block[&quot;tool_use_id&quot;].as_str().unwrap_or_default(),</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>                            block[&quot;is_error&quot;].as_bool() == Some(true),</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>                            text_of(&amp;block[&quot;content&quot;]),</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>                        );</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>                if is_interruption(row) {</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>                    turns.end(TurnState::Interrupted, stamp());</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>                } else if answered {</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>                    turns.current();</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>                } else {</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>                    turns.wake(request(), stamp());</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>                }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transcript/facts.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/transcript/facts.rs:133-147</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>fn usage(</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    store: &amp;SqliteStore,</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>    session: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>    thread: &amp;AgentSessionId,</td></tr>
+<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>    id: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>    turn: &amp;Turn,</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>    ended: i64,</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>) -&gt; bool {</td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>    if let Some(message) = super::answer::final_message(turn) {</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>        store.record_turn_final_message(session, thread, id, &amp;message);</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    match &amp;turn.receipt.usage {</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>        usage @ Value::Object(_) =&gt; store.record_turn_usage(session, thread, id, ended, usage),</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>        _ =&gt; false,</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    }</td></tr>
 </tbody></table></div></div>
+
+<p>Read from the code, not run: on the replay fixture <code>u1</code> holds only
+<code>StructuredOutput #1</code>, so history keeps <code>{"summary":"Build pending"}</code> for
+<code>u1</code>, and <code>record_turn_final_message</code> writes only where the column is NULL. The Graph
+read <code>{"summary":"Build passed"}</code> for the same turn. The Task's fourth bullet ("the latest
+result of that step rather than a stale earlier <code>StructuredOutput</code>") is met on the path that
+routes and not on the path that keeps.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>The plan's rules for a user row</strong></p>
+    <p><strong>Built</strong></p>
     <ul>
-      <li>Track <code>prompt_id</code> for the active or pending turn; update it on person input and on
-      a waking row when no turn is open.</li>
-      <li>End on <code>toolEndsTurn</code> <em>or</em> on a non-error result whose tool is named
-      <code>StructuredOutput</code>; <code>Turns::resolve</code> returns the tool name to allow that.</li>
-      <li><code>isMeta</code> with <code>turnOrigin</code> and a different <code>promptId</code>: wake.</li>
-      <li><code>isMeta</code>, same <code>promptId</code>, no turn open, no pending wake, at least one
-      turn: re-open the last turn now (needs <code>has_pending_wake</code>).</li>
-      <li>Any other <code>isMeta</code>: nothing.</li>
-      <li>Non-meta: wake, or <code>wake_continuation</code> for a task notification.</li>
+      <li><code>last_assistant_message</code> finds the turn, counts the continuation turns after it, and
+      calls <code>final_answer(&amp;turns[found..=found + n])</code>.</li>
+      <li><code>facts::usage</code> calls <code>final_message(turn)</code>, a one-turn wrapper around
+      the same function.</li>
+      <li>While the transcript exists a person sees the step's last answer; after cleanup, its first.</li>
     </ul>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed: read what Claude wrote</strong></p>
-    <pre>if is_interruption(row) {
-    turns.end(TurnState::Interrupted, stamp());
-} else if row["toolEndsTurn"] == true {
-    turns.end(TurnState::Ended, stamp());
-} else if answered {
-    turns.current();
-} else if is_task_notification(row, &amp;text) {
-    turns.wake_continuation(request(), stamp());
-} else if row["isMeta"] != true || row["turnOrigin"].is_string() {
-    turns.wake(request(), stamp());
-}
-// a meta row with no turnOrigin is inside the turn it follows</pre>
-    <p>No <code>prompt_id</code>, no <code>same_prompt</code>, no <code>has_pending_wake</code>,
-    <code>resolve</code> keeps its signature. A nudge after <code>end_turn</code> wakes nothing, so the
-    next assistant row re-opens the same turn through <code>Turns::current</code>, which already does
-    exactly that.</p>
+    <p><strong>Proposed</strong></p>
+    <ul>
+      <li>One function in <code>answer.rs</code> takes the turns and a position and returns that turn's
+      answer across its continuation turns. <code>last_assistant_message</code> and both
+      <code>facts</code> writers call it; the one-turn <code>final_message</code> wrapper goes.</li>
+      <li>For a <code>claude -p</code> step the first write happens when the decoder reports the turn
+      complete, which it holds until the background task's turn is done, so the span is whole at that
+      write and the NULL guard stays as it is.</li>
+      <li><code>claude_structured_output_turns_record_separate_completed_usage</code> gains one assertion:
+      <code>u1</code> keeps "Build passed".</li>
+    </ul>
   
   </div>
 </div>
 
 
-<p>The re-open path the proposal leans on, unchanged:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-harness/src/transcript/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-harness/src/transcript/mod.rs:649-664</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="649"><td class="lf-ln lf-ln-single">649</td><td>    /// The turn a model call or tool result belongs to. With none open that is</td></tr>
-<tr class="lf-code-row" data-line="650"><td class="lf-ln lf-ln-single">650</td><td>    /// what last woke the agent, else the last turn going on, else one begun</td></tr>
-<tr class="lf-code-row" data-line="651"><td class="lf-ln lf-ln-single">651</td><td>    /// before the rows read.</td></tr>
-<tr class="lf-code-row" data-line="652"><td class="lf-ln lf-ln-single">652</td><td>    fn current(&amp;mut self) -&gt; &amp;mut Turn {</td></tr>
-<tr class="lf-code-row" data-line="653"><td class="lf-ln lf-ln-single">653</td><td>        if self.open().is_none() {</td></tr>
-<tr class="lf-code-row" data-line="654"><td class="lf-ln lf-ln-single">654</td><td>            if let Some((id, at)) = self.woke.take() {</td></tr>
-<tr class="lf-code-row" data-line="655"><td class="lf-ln lf-ln-single">655</td><td>                self.push(id, live::TurnState::Running, at);</td></tr>
-<tr class="lf-code-row" data-line="656"><td class="lf-ln lf-ln-single">656</td><td>            } else if let Some(turn) = self.turns.last_mut() {</td></tr>
-<tr class="lf-code-row" data-line="657"><td class="lf-ln lf-ln-single">657</td><td>                turn.state = live::TurnState::Running;</td></tr>
-<tr class="lf-code-row" data-line="658"><td class="lf-ln lf-ln-single">658</td><td>                turn.ended_at = None;</td></tr>
-<tr class="lf-code-row" data-line="659"><td class="lf-ln lf-ln-single">659</td><td>            } else {</td></tr>
-<tr class="lf-code-row" data-line="660"><td class="lf-ln lf-ln-single">660</td><td>                self.push(None, live::TurnState::Running, None);</td></tr>
-<tr class="lf-code-row" data-line="661"><td class="lf-ln lf-ln-single">661</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="662"><td class="lf-ln lf-ln-single">662</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="663"><td class="lf-ln lf-ln-single">663</td><td>        self.turns.last_mut().expect(&quot;a turn was just ensured&quot;)</td></tr>
-<tr class="lf-code-row" data-line="664"><td class="lf-ln lf-ln-single">664</td><td>    }</td></tr>
-</tbody></table></div></div>
-
-<p><strong>Tested on the normal path:</strong> prose <code>end_turn</code> → enforce (meta, no origin: nothing)
-→ assistant <code>StructuredOutput</code> (re-opens the same turn) → result with <code>toolEndsTurn</code>
-(ends it) → <code>&lt;lf:message&gt;</code> steer (<code>sdk</code>: wakes, own uuid). Same turns as the plan.</p>
-
-<p><strong>Tested on the likely failure:</strong> schema-rejected <code>StructuredOutput</code> carries no
-<code>toolEndsTurn</code>, so the turn stays open for the retry. Same as the plan.</p>
-
-<p><strong>What changes on purpose:</strong> between a nudge row and the model's first row after it, live
-state reads <code>Ended</code> rather than <code>Running</code>. That window already exists before the
-nudge row is written, and today the same rows show nothing until the model speaks, so nothing a person
-sees gets worse. See question 1.</p>
-
-<p><strong>Counterexample kept:</strong> existing fixtures and the 4 old transcripts have no
-<code>turnOrigin</code>. Non-meta rows still wake without it, so
-<code>a_turn_starts_at_what_woke_the_agent_and_holds_input_queued_before_it_ends</code> stands. Only a
-meta row needs the field to start a turn, which is what stops caveats and reminders from starting one.</p>
+<p><strong>What must survive:</strong> first write wins, and <code>n1</code> keeps its own usage row.
+<strong>Counterexample kept:</strong> in an interactive Session the first turn's message is written at its
+own end, minutes before the notification; it keeps its own answer. That is question 1's ground, and the
+proposal does not change it.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Start a turn from turnOrigin; drop promptId tracking and the immediate re-open</span>
+    <span class="lf-decision-title">Keep the same answer in history that the Graph read</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work. Replaces plan Design §2 step 4 and design choice 2. A meta row starts a turn only when it
-  carries <code>turnOrigin</code>; every other meta row is inside the turn it follows. Passed over: the
-  plan's <code>promptId</code> equality, which exists to tell an in-turn nudge from a caveat so the turn
-  can be re-opened a few seconds early. Reversible either way; no wire or schema change.</p>
+  <p>This work: it is the Task's own fourth bullet on the second read path. One answer function, used by
+  the transcript read and by <code>facts::usage</code>. Passed over: leaving it, since the kept message is
+  only read for people after the transcript is gone; that leaves <code>lf history show --final</code>
+  changing its answer for the same step on the day Claude's cleanup runs. Reversible; no schema change.</p>
 </div>
-  <div data-choice="f1" data-label="Start a turn from turnOrigin; drop promptId tracking and the immediate re-open">
+  <div data-choice="f1" data-label="Keep the same answer in history that the Graph read">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1098,17 +1190,22 @@ meta row needs the field to start a turn, which is what stops caveats and remind
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">End a structured turn on toolEndsTurn alone</span>
+    <span class="lf-decision-title">Know a notification from turnOrigin only</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work. 3,323 of 3,323 successful <code>StructuredOutput</code> results carry the flag and
-  nothing else does, so the name match and the new return value on <code>Turns::resolve</code> add a
-  second way to know the same thing. Passed over: keeping the name match as a fallback for a Claude
-  version that drops the flag; no such version is in 30 days of transcripts, and a turn that failed to
-  end would show up as <code>interrupted</code> in history, which is how this Task was found.</p>
+  <p>This work. <code>text.contains("&lt;task-notification&gt;")</code> is there for three test rows
+  written before the field existed (<code>claude.rs</code> tests at "build finished" and "Cleanup
+  finished.", and <code>provider_conversation.rs:364</code>); 4 of 12,456 real files lack
+  <code>turnOrigin</code>. The cost of keeping it, read from the code and not run: a steer or step prompt
+  that mentions the tag (this Task's own brief does) is an <code>sdk</code> row whose text contains it, so
+  its turn is flagged <code>continuation</code>, and a later read of the step before it in the same
+  resumed conversation returns this step's answer. Proposed: drop the text test, put
+  <code>turnOrigin</code> on the three fixture rows. Passed over: preferring the field and falling back to
+  <code>starts_with</code> when it is absent, which keeps two rules for transcripts older than a month
+  whose steps were already routed.</p>
 </div>
-  <div data-choice="f2" data-label="End a structured turn on toolEndsTurn alone">
+  <div data-choice="f2" data-label="Know a notification from turnOrigin only">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1118,73 +1215,15 @@ meta row needs the field to start a turn, which is what stops caveats and remind
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Keep the flag on Turn; the answer walk is the right shape</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>This work, as planned. Folding background-task turns into the request's turn would be the smaller
-  model, and it fails: in an interactive Session the first turn's usage is written at its end, minutes
-  before the background task re-opens it. Reading the answer straight from rows between two request
-  uuids (as the Codex branch does) would make a second Claude row reader beside
-  <code>claude::read</code>. The plan's choice holds. One edit: <code>final_message</code> keeps a single
-  reverse scan per turn; only the span walk in <code>last_assistant_message</code> needs
-  structured-before-text across turns, so the split into two public-in-crate helpers can stay private to
-  that function.</p>
-</div>
-  <div data-choice="f3" data-label="Keep the flag on Turn; the answer walk is the right shape">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transcript/answer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/transcript/answer.rs:92-121</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>    let turns = read(harness, source)?;</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>    let found = turns</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>        .iter()</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>        .rev()</td></tr>
-<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>        .find(|candidate| candidate.id.as_deref() == Some(turn))</td></tr>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>        // Pi names its turns differently from what lf records.</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>        .or_else(|| turns.last().filter(|_| harness == HarnessKind::Pi))</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        .ok_or_else(|| anyhow!(&quot;it has no turn {turn}&quot;))?;</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>    Ok(final_message(found))</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td></td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>/// The agent&#39;s last message in `turn`, or the object a structured answer</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>/// returned, as JSON: Claude keeps a structured answer as its</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>/// `StructuredOutput` tool call.</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>pub(crate) fn final_message(turn: &amp;Turn) -&gt; Option&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>    let items: Vec&lt;&amp;ConversationItem&gt; = turn.agent().collect();</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>    items.into_iter().rev().find_map(|item| match item {</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>        ConversationItem::Tool {</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>            name,</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>            input: Some(input),</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>            ..</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>        } if name == &quot;StructuredOutput&quot; =&gt; Some(input.to_string()),</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>        ConversationItem::Message { text, phase, .. }</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>            if phase.as_deref().is_none_or(|phase| phase == &quot;final_answer&quot;)</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>                &amp;&amp; !text.trim().is_empty() =&gt;</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>        {</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>            Some(text.clone())</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>        _ =&gt; None,</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>    })</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Who typed it: is_user_input and turnOrigin are two answers to one question</span>
+    <span class="lf-decision-title">Who typed it: is_user_input and turnOrigin: human</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>Separate outcome. <code>is_user_input</code> is a twelve-marker text deny-list deciding whether a
-  person typed a row; Claude now writes <code>turnOrigin: "human"</code>. They do not agree today (801
-  <code>human</code> rows begin with <code>&lt;</code>, slash commands among them), so replacing one with
-  the other changes what <code>RequestSource::Person</code> means in conversation logs and history. It
-  would take a comparison over real rows and a decision about slash commands. Not needed for this Task.</p>
+  <p>Separate outcome, carried from the plan's deferred findings and unchanged by the build. It needs a
+  comparison over real rows (801 <code>human</code> rows begin with <code>&lt;</code>, slash commands
+  among them) and a decision on what <code>RequestSource::Person</code> means for slash commands.</p>
 </div>
-  <div data-choice="f4" data-label="Who typed it: is_user_input and turnOrigin are two answers to one question">
+  <div data-choice="f3" data-label="Who typed it: is_user_input and turnOrigin: human">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1194,37 +1233,30 @@ meta row needs the field to start a turn, which is what stops caveats and remind
 
 <h3>Notes (speculative, no fix asked)</h3>
 <ul>
-  <li>A Claude release that renames <code>turnOrigin</code> or <code>toolEndsTurn</code> would bring back
-  today's behavior for peer messages and structured turns. Nothing here detects that; the symptom is
-  the <code>interrupted</code> rows this Task started from.</li>
-  <li>One row in 30 days had a real assistant row directly after a <code>toolEndsTurn</code> result. It
-  re-opens the ended turn under the same id, which is the correct reading.</li>
-  <li>The plan's acceptance check carries a 20-line script to rebuild the migration order. It is checkout
-  housekeeping and already documented in <code>AGENTS.md</code>; the plan could name the variable and stop.</li>
+  <li>A Claude release that renames <code>turnOrigin</code> or <code>toolEndsTurn</code> brings back
+  <code>interrupted</code> structured turns and peer messages merging into turns. Nothing detects it;
+  the symptom is how this Task was found.</li>
+  <li><code>Turns</code> now has <code>wake</code>, <code>wake_continuation</code> and
+  <code>wake_from</code> for one action, and <code>start</code> builds a <code>Wake</code> by hand. A
+  single <code>wake(Wake)</code> would read the same; cosmetic.</li>
+  <li><code>an_answer_needs_only_the_input_row_and_the_transcript</code> was rewritten onto the structured
+  fixture and renamed. The plain-text answer it used to show is still covered by the
+  <code>text-turn</code> case in the Claude answer test.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Session shown as working during a nudge">
-  <p>1. When Claude nudges the agent inside a turn (schema enforcement, a stop hook, a goal check-in),
-  there are a few seconds, sometimes longer while the model thinks, before it writes anything. During
-  that time should <code>lf session list</code> show the Session as working, or as finished until the
-  agent's next line appears? Showing it as working is what costs the extra tracking in the plan. Today
-  it shows as finished, so the simpler option changes nothing a person sees.</p>
-  <button data-value="a">1a. Finished until the agent speaks (simpler, recommended)</button>
-  <button data-value="b">1b. Working at once (keep the plan's promptId tracking)</button>
-</div>
-
-<div data-choice="q2" data-label="2. Fallback if Claude stops marking structured answers">
-  <p>2. Every successful structured answer in 30 days carries Claude's own "this ends the turn" mark.
-  If a future Claude drops the mark, structured steps would again be recorded as interrupted and
-  follow-up steers would fail to find their turn. Keep a second check by tool name now, or rely on the
-  mark and fix it when it breaks?</p>
-  <button data-value="a">2a. Rely on the mark (recommended)</button>
-  <button data-value="b">2b. Also match the tool name</button>
+<div data-choice="q1" data-label="1. Answer of an interactive request after a background job reports">
+  <p>1. In a chat you ask the agent for something, it answers and leaves a background job running. Later
+  the job finishes and the agent, unprompted, says more. When you then run
+  <code>lf history show --final</code> on your original request, what should you get? As built, while
+  Claude's transcript exists you get the later words (the same rule a Graph step needs); after the
+  transcript is cleaned up you get the first answer, and finding 1 does not change that for chats.</p>
+  <button data-value="a">1a. The later words, as built (recommended; one rule for chats and Graph steps)</button>
+  <button data-value="b">1b. Only what it said before going quiet; follow background jobs only for Graph steps</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1221"},"directory":"/Users/jack/src/loopflow.error-in-runs","base":"9e35958c59962dca8429aed41062bbc12ca5ec83","head":"66c90cb9f9","path":"scratch/concept-review.html","build_id":"24416c1f1fc3db0d","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1221"},"directory":"/Users/jack/src/loopflow.error-in-runs","base":"5ab9d6c64f","head":"25cbd7b40c","path":"scratch/concept-review.html","build_id":"0f5d9c5f58fe249e","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

@@ -231,6 +231,7 @@ changes parsed and passed the shared platform boundary check.
 - [TaskWorkflowControls.swift](../swift/Loopflow/Design/TaskWorkflowControls.swift), [WorkflowLine.swift](../swift/Loopflow/Design/WorkflowLine.swift), `TaskActions.swift` (“i like vision 1 but i like the green running state on vision 2”):
   - Waiting at a breakpoint: accent-filled ▶ and accent `👤 ⌄` chip, the loudest state in the bar.
   - Running with Auto off: blue ⏸ and stage chip. With Auto on: green (already from main's `ink`), and upcoming `👤` markers muted/outlined.
-  - Idle, including after ⏸: the track recedes around the quiet ▶.
+  - Idle, including after ⏸: the track recedes around the quiet ▶. `ink` already paints held and Idle in `palette.text`; the amber `resume` case went with Pass 9, so only the track's recession remains.
   - Blocked: unchanged from Pass 7.
-- Sync onto `origin/main`, regenerate DTO fixtures and `server_schema.json`, run the focused Rust, Swift and website suites named in Pass 8's checks, then `ship-review` and delivery of PR #2042. LOO-1100 stays separate.
+  - Today `ink` treats `.continue` like Idle (`default: palette.text`, unfilled). The breakpoint case and the Auto-muted 👤 markers are the work.
+- Sync onto `origin/main` (0 commits behind on December 2 after `219a9cf9b5`; recheck before delivery), regenerate DTO fixtures and `server_schema.json`, run the focused Rust, Swift and website suites named in Pass 8's checks, then `ship-review` and delivery of PR #2042. LOO-1100 stays separate.

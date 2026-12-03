@@ -1,4 +1,4 @@
-at: c3d1e657701111a2030020a467188dc461cd2002
+at: b986de79a9c285f06c4f1088f42b5990052d6741
 first:
   - path: docs/work.md
     why: Pause and continue from a saved position.
@@ -17,7 +17,9 @@ first:
   - path: rust/loopflow-execution/src/graph/mod.rs
     why: Compile authored workers, review markers and loop edges.
   - path: rust/loopflow-execution/src/graph/compiled.rs
-    why: Translate a nested cursor into its recorded position.
+    why: Record the node and loop counts together.
+  - path: rust/loopflow-execution/src/task_graph.rs
+    why: Map the saved position to the workflow action.
   - path: rust/loopflow-execution/src/graph/runner.rs
     why: Follow the runner’s cursor through work and review.
   - path: rust/loopflow-execution/src/graph/transitions.rs
@@ -46,14 +48,14 @@ first:
     why: Keep held reviews quiet until the next turn.
   - path: rust/loopflow-definitions/src/builtins/task/skill/task_session.md
     why: Discuss the recorded work in the Task conversation.
-  - path: rust/loopflow-execution/src/task_graph.rs
-    why: Place the review on the workflow track.
   - path: rust/loopflow-execution/src/ops/task_actions.rs
     why: Decide which action the review offers.
   - path: rust/loopflow/src/lf/commands/waves.rs
     why: Show arrivals and holds on Roadmap.
+  - path: swift/Loopflow/Design/TaskActions.swift
+    why: Read the available actions for both Task workspaces.
   - path: swift/Loopflow/Design/TaskWorkflowControls.swift
-    why: Highlight the breakpoint and continue with play.
+    why: Send the displayed arrival or the chosen step.
   - path: swift/LoopflowMac/Views/TaskWorkView.swift
     why: Keep workflow actions in the Task context menu.
   - path: swift/LoopflowiOS/TaskWorkspaceView.swift

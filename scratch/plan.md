@@ -325,8 +325,8 @@ removal of unused Swift server models and retains the `TaskGraph` reading and
 The 90 focused headless Mac checks passed across two runs. They cover the
 highlight and Continue action at standalone and composed breakpoints, the
 Task menu, and the Swift DTOs and server protocol. iPhone source parsing and
-the Swift platform boundary check passed. The iPhone Simulator suite remains
-with gate.
+the Swift platform boundary check passed. The seven Task action tests also
+passed on an iOS 26.2 Simulator with the shared workflow controls.
 
 `lf task status` on a temporary copy of the demo's store read the saved
 `after-explore` arrival as Idle, with a Continue action and “Paused at
@@ -339,10 +339,6 @@ DTOs, schema, and documented commands.
 
 One pass: publish for ship review and deliver PR #2042.
 
-- `scratch/ship-review.html` and `ship-review.page.html` describe `76e089394f`,
-  before Pass 13: they still show the tinted `👤 ⌄` review chip that Pass 13
-  removed. Regenerate both at HEAD from the review source so the page matches
-  the highlighted chip, Continue on ▶ and the Task-menu actions.
 - `scratch/demo.md` records the pre-Pass 13 demo build. Its private server
   (PID 63152) has exited; the Dev bundle and runtime root may remain. Rebuild
   the demo at HEAD if another demo is wanted, otherwise run its teardown.

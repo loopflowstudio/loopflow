@@ -67,6 +67,8 @@ impl CompiledGraph {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphPosition {
     pub key: u32,
+    /// Return counts in authored order for each body from root to leaf.
+    /// An empty level keeps the following counts aligned with their XOR path.
     pub iterations: Vec<Vec<u32>>,
 }
 
@@ -157,14 +159,15 @@ pub fn project_position(
 }
 
 pub fn loop_passes(iterations: &[Vec<u32>]) -> Option<String> {
-    let counts: Vec<u32> = iterations.iter().flatten().copied().collect();
-    let passes: Vec<String> = counts
+    let loops: usize = iterations.iter().map(Vec::len).sum();
+    let passes: Vec<String> = iterations
         .iter()
+        .flatten()
         .enumerate()
         .filter(|(_, count)| **count > 0)
         .map(|(index, count)| {
             let pass = u64::from(*count) + 1;
-            if counts.len() == 1 {
+            if loops == 1 {
                 format!("pass {pass}")
             } else {
                 format!("loop {} pass {pass}", index + 1)
@@ -172,4 +175,19 @@ pub fn loop_passes(iterations: &[Vec<u32>]) -> Option<String> {
         })
         .collect();
     (!passes.is_empty()).then(|| passes.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loop_passes;
+
+    #[test]
+    fn pass_labels_number_loops_across_nesting_levels() {
+        assert_eq!(loop_passes(&[vec![], vec![2]]).as_deref(), Some("pass 3"));
+        assert_eq!(
+            loop_passes(&[vec![2, 0], vec![1]]).as_deref(),
+            Some("loop 1 pass 3, loop 3 pass 2")
+        );
+        assert_eq!(loop_passes(&[vec![0, 0]]), None);
+    }
 }

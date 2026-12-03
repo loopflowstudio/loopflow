@@ -3,7 +3,7 @@ public struct TaskActions: Equatable {
     public let control: WorkflowControl?
     public let canPause: Bool
     public let canStartFrom: Bool
-    public let runRefusal: String?
+    public let autoRefusal: String?
     public let primaryRefusal: String?
     public let auto: Auto?
     public let completeReady: Bool
@@ -36,7 +36,8 @@ public struct TaskActions: Equatable {
         let held = row.runControl.held
         let on = autoPending ?? execution.map { $0.auto?.state == .on } ?? row.selectionStates.contains(.auto)
         auto = on ? .on : row.isCompleted ? nil : .off
-        runRefusal = row.runControl.unavailable
+        let runRefusal = row.runControl.unavailable
+        autoRefusal = on ? nil : runRefusal
         completeReady = row.lifecycle == .done || row.pr?.phase == .merged || graph?.control.action == .done
 
         if row.isCompleted {
@@ -78,6 +79,4 @@ public struct TaskActions: Equatable {
             step.kind != .breakpoint && seen.insert(step.name).inserted ? step.name : nil
         }
     }
-
-    public var autoRefusal: String? { auto == .on ? nil : runRefusal }
 }

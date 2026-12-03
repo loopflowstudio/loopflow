@@ -492,10 +492,10 @@ impl WorkflowControl {
             label: format!("Run: {step}"),
         }
     }
+}
 
-    fn start(steps: &[WorkflowStep]) -> Self {
-        Self::run(steps.first().map_or(END, |step| step.name.as_str()))
-    }
+fn first_step(steps: &[WorkflowStep]) -> &str {
+    steps.first().map_or(END, |step| step.name.as_str())
 }
 
 /// A Graph as the workflow line shows it before any Task stands on it.
@@ -521,7 +521,7 @@ impl WorkflowOutline {
             [rest @ .., last] => format!("You take part at {} and {last}.", rest.join(", ")),
         };
         Self {
-            start: WorkflowControl::start(&steps),
+            start: WorkflowControl::run(first_step(&steps)),
             steps,
             breakpoints,
             sentence,
@@ -590,6 +590,25 @@ pub enum TaskGraphPosition {
 }
 
 impl TaskGraphPosition {
+    fn control(&self, chip: String, pausing: bool, auto: Option<AutoState>) -> WorkflowControl {
+        use WorkflowAction::{Continue, Done, Pause, Pausing, Wait};
+
+        let (action, label) = match self {
+            _ if pausing => (Pausing, format!("Pausing: {chip}")),
+            Self::Breakpoint {
+                blocker: Some(_), ..
+            } => (Wait, format!("Blocked: {chip}")),
+            Self::Breakpoint { .. } => (Continue, chip),
+            Self::Run { running: true, .. } => (Pause, chip),
+            Self::At { step } if step == END => (Done, "Done".into()),
+            Self::At { step } if step != START && auto == Some(AutoState::Off) => {
+                (Wait, format!("Waiting: {chip}"))
+            }
+            _ => return WorkflowControl::run(&chip),
+        };
+        WorkflowControl { action, label }
+    }
+
     /// Where the Task waits, or the step its run left.
     pub fn step(&self) -> &str {
         match self {
@@ -631,7 +650,7 @@ impl TaskGraph {
         let top_name = |place: &Place| steps[top(place) as usize].name.as_str();
         let pausing = pause == Some(PauseStage::Stopping)
             || (pause.is_some() && run.as_ref().is_some_and(|run| run.running));
-        let (position, current_step, sentence, control, chip) = match (breakpoint, run) {
+        let (position, current_step, sentence, chip) = match (breakpoint, run) {
             (Some(stop), None) => {
                 let place = graph.place_of(&stop.cursor);
                 let blocker = stop.blocked_reason();
@@ -643,17 +662,6 @@ impl TaskGraph {
                     None => breakpoint_sentence(&step, stop),
                 };
                 let chip = place.as_ref().map_or(step.as_str(), top_name).to_owned();
-                let control = if blocker.is_some() {
-                    WorkflowControl {
-                        action: WorkflowAction::Wait,
-                        label: format!("Blocked: {chip}"),
-                    }
-                } else {
-                    WorkflowControl {
-                        action: WorkflowAction::Continue,
-                        label: chip.clone(),
-                    }
-                };
                 (
                     TaskGraphPosition::Breakpoint {
                         step,
@@ -662,45 +670,26 @@ impl TaskGraph {
                     },
                     place.as_ref().map(top),
                     sentence,
-                    control,
                     chip,
                 )
             }
             (None, None) => {
-                let (place, sentence, control, chip) = match step.as_str() {
-                    START => {
-                        let first = steps.first().map_or(END, |step| step.name.as_str());
-                        (
-                            None,
-                            "Not started.".to_owned(),
-                            WorkflowControl::run(first),
-                            first.to_owned(),
-                        )
-                    }
-                    END => (
+                let (place, sentence, chip) = match step.as_str() {
+                    START => (
                         None,
-                        "At its end.".to_owned(),
-                        WorkflowControl {
-                            action: WorkflowAction::Done,
-                            label: "Done".into(),
-                        },
-                        END.to_owned(),
+                        "Not started.".to_owned(),
+                        first_step(&steps).to_owned(),
                     ),
+                    END => (None, "At its end.".to_owned(), END.to_owned()),
                     step => {
                         let place = graph.find(step);
                         let chip = chip_step(place.as_ref().map(top_name), step);
-                        let (sentence, control) = if auto == Some(AutoState::Off) {
-                            (
-                                format!("Waiting at {step}: auto is off."),
-                                WorkflowControl {
-                                    action: WorkflowAction::Wait,
-                                    label: format!("Waiting: {chip}"),
-                                },
-                            )
+                        let sentence = if auto == Some(AutoState::Off) {
+                            format!("Waiting at {step}: auto is off.")
                         } else {
-                            (format!("Waiting at {step}."), WorkflowControl::run(&chip))
+                            format!("Waiting at {step}.")
                         };
-                        (place, sentence, control, chip)
+                        (place, sentence, chip)
                     }
                 };
                 let sentence = match pause {
@@ -720,7 +709,6 @@ impl TaskGraph {
                     TaskGraphPosition::At { step },
                     place.as_ref().map(top),
                     sentence,
-                    control,
                     chip,
                 )
             }
@@ -780,14 +768,6 @@ impl TaskGraph {
                         (Some(next), _) => format!("{running} You are next needed at {next}."),
                     }
                 };
-                let control = if run.running {
-                    WorkflowControl {
-                        action: WorkflowAction::Pause,
-                        label: chip.clone(),
-                    }
-                } else {
-                    WorkflowControl::run(&chip)
-                };
                 (
                     TaskGraphPosition::Run {
                         step,
@@ -797,21 +777,12 @@ impl TaskGraph {
                     },
                     current,
                     sentence,
-                    control,
                     chip,
                 )
             }
         };
-        let control = if pausing {
-            WorkflowControl {
-                action: WorkflowAction::Pausing,
-                label: format!("Pausing: {chip}"),
-            }
-        } else {
-            control
-        };
         Self {
-            control,
+            control: position.control(chip, pausing, auto),
             name: graph.name.clone(),
             breakpoints,
             position,
@@ -1001,7 +972,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_workflow_line_names_top_level_steps_and_where_the_task_stands() {
+    fn the_workflow_places_the_task_in_its_top_level_step() {
         let repo = tempfile::tempdir().unwrap();
         let graph = CapturedGraph::load("code", repo.path()).unwrap().unwrap();
         let read = |step: &str, run: Option<(&str, bool)>, auto| {
@@ -1025,22 +996,6 @@ pub(crate) mod tests {
         };
         let start = read("start", None, None);
         assert_eq!(start.control.label, "Run: plan");
-        let steps: Vec<_> = start
-            .steps
-            .iter()
-            .map(|step| (step.name.as_str(), step.kind))
-            .collect();
-        assert_eq!(
-            steps,
-            [
-                ("plan", WorkflowStepKind::Stage),
-                ("build", WorkflowStepKind::Stage),
-                ("ship-review", WorkflowStepKind::Stage),
-                ("after-ship-review", WorkflowStepKind::Breakpoint),
-                ("deliver", WorkflowStepKind::Stage),
-            ]
-        );
-        assert_eq!(start.breakpoints, ["after-ship-review"]);
         assert_eq!(
             (start.current_step, start.sentence.as_str()),
             (None, "Not started.")

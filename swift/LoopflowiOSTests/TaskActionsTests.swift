@@ -48,7 +48,11 @@ final class TaskActionsTests: XCTestCase {
             let row = try XCTUnwrap(held.row)
             var requested = false
             let bar = TaskWorkflowControls(task: row, actions: held.actions(for: row), pending: nil,
-                run: { step in XCTAssertNil(step); requested = true }, pause: { XCTFail("Play should run the Task") },
+                run: { step, arrival in
+                    XCTAssertNil(step)
+                    XCTAssertEqual(arrival != nil, control.action == .continue)
+                    requested = true
+                }, pause: { XCTFail("Play should run the Task") },
                 toggleAuto: {}, complete: {})
             let view = try bar.inspect()
             let chip = try view.find(viewWithAccessibilityIdentifier: "task-workflow-position-chip")
@@ -72,7 +76,7 @@ final class TaskActionsTests: XCTestCase {
             }
             let row = try XCTUnwrap(reading.row)
             let controls = TaskWorkflowControls(task: row, actions: reading.actions(for: row), pending: nil,
-                run: { _ in }, pause: {}, toggleAuto: {}, complete: {})
+                run: { _, _ in }, pause: {}, toggleAuto: {}, complete: {})
             return UIHostingController(rootView: controls).sizeThatFits(in: CGSize(width: 360, height: 80)).width
         }
         let running = try width(paused: false)
@@ -94,7 +98,7 @@ final class TaskActionsTests: XCTestCase {
         }
         let pausingRow = try XCTUnwrap(pausing.row)
         let pausingBar = try TaskWorkflowControls(task: pausingRow, actions: pausing.actions(for: pausingRow), pending: nil,
-            run: { _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
+            run: { _, _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
         let primary = try pausingBar.find(viewWithAccessibilityIdentifier: "task-workflow-primary")
         XCTAssertEqual(try primary.find(ViewType.Image.self).actualImage().name(), "pause.fill")
         XCTAssertTrue(try primary.isDisabled())
@@ -111,7 +115,7 @@ final class TaskActionsTests: XCTestCase {
                      notices: NoticeCenter(), show: nil)
         let patched = changes.apply(to: [rawRow], readAt: open.readAt).first ?? rawRow
         let bar = try TaskWorkflowControls(task: patched, actions: open.actions(for: patched), pending: nil,
-            run: { _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
+            run: { _, _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
         XCTAssertTrue(try bar.find(viewWithAccessibilityIdentifier: "task-complete").isDisabled())
         _ = try bar.find(text: "Done")
     }

@@ -90,9 +90,7 @@ struct TaskWorkflowBar: View {
                                   outline: model.workflowOutline(task.graphName),
                                   autoPending: model.pendingChanges.autoRequest(for: task.task.identifier))
         TaskWorkflowControls(task: task, actions: actions, pending: model.pendingChanges.controlRequest(for: task.task.identifier),
-                             run: { step in
-                                 model.startTaskFromInput(nil, from: step, arrival: step == nil ? actions.breakpointArrival : nil, task: task)
-                             },
+                             run: { model.startTaskFromInput(nil, from: $0, arrival: $1, task: task) },
                              pause: { model.pauseTask(task) },
                              toggleAuto: { if actions.auto == .on { model.turnAutoOff(task) } else { model.turnAutoOn(task) } },
                              complete: { model.beginComplete(task) })
@@ -108,19 +106,6 @@ struct TaskWorkflowBar: View {
         .task(id: work.value != nil && work.value?.graph == nil) {
             if work.value != nil, work.value?.graph == nil { await model.loadGraphCatalog() }
         }
-    }
-}
-
-private struct TaskStartGraphMenu: View {
-    let model: WorkModel
-    let task: RoadmapTask
-
-    var body: some View {
-        Menu("Start with…") {
-            StartFlowItems(model: model, chosen: task.graphName) { model.startTaskFromInput($0, task: task) }
-        }
-        .disabled(model.runRefusal(task) != nil)
-        .accessibilityIdentifier("task-workflow-choose")
     }
 }
 
@@ -175,16 +160,14 @@ struct TaskActionItems: View {
     var body: some View {
         let actions = TaskActions(work: work, row: task, execution: model.taskExecution[task.id].value)
         if work?.graph != nil {
-            Menu("Start from…") {
-                ForEach(actions.steps, id: \.self) { step in
-                    Button(step) { model.startTaskFromInput(nil, from: step, task: task) }
-                        .accessibilityIdentifier("task-workflow-move-\(step)")
-                }
-            }
-            .disabled(!actions.canStartFrom || model.runRefusal(task) != nil)
-            .accessibilityIdentifier("task-workflow-move")
+            TaskStartFromMenu(steps: actions.steps) { model.startTaskFromInput(nil, from: $0, task: task) }
+                .disabled(!actions.canStartFrom || model.runRefusal(task) != nil)
         } else if work != nil, !task.isCompleted {
-            TaskStartGraphMenu(model: model, task: task)
+            Menu("Start with…") {
+                StartFlowItems(model: model, chosen: task.graphName) { model.startTaskFromInput($0, task: task) }
+            }
+            .disabled(model.runRefusal(task) != nil)
+            .accessibilityIdentifier("task-workflow-choose")
         }
         if actions.control?.action == .pause {
             Button("Interrupt step") { model.interruptStep(task) }

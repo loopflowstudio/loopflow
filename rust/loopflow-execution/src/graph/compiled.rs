@@ -274,63 +274,46 @@ fn nodes(steps: &[ConcreteStep], next: &mut u32) -> Vec<GraphNode> {
 /// Exact occurrence in this compiled graph: its preorder node key, counting
 /// every XOR alternative, and the returns taken at each nesting level.
 pub fn location(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> anyhow::Result<GraphPosition> {
-    fn locate(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> anyhow::Result<usize> {
+    fn locate(
+        steps: &[ConcreteStep],
+        cursor: &ExecutionCursor,
+        iterations: &mut Vec<Vec<u32>>,
+    ) -> anyhow::Result<usize> {
         let step = steps
             .get(cursor.index)
             .ok_or_else(|| anyhow::anyhow!("cursor has no captured node"))?;
-        let mut index = occurrences(&steps[..cursor.index]).count();
-        if let Some(child) = cursor.child.as_deref() {
-            let (ConcreteStep::Xor(branch), NestedCursor::Xor { selected, cursor }) = (step, child)
-            else {
-                anyhow::bail!("cursor child does not belong to a captured XOR");
-            };
-            index += 1;
-            for (name, path) in &branch.paths {
-                if name == selected {
-                    return Ok(index + locate(&path.steps, cursor)?);
-                }
-                index += occurrences(&path.steps).count();
+        let counts = (0..steps.len())
+            .filter(|index| return_target(steps, *index).is_some())
+            .map(|index| {
+                cursor
+                    .progress
+                    .repeats
+                    .get(&index.to_string())
+                    .copied()
+                    .unwrap_or(0)
+            })
+            .collect();
+        iterations.push(counts);
+        let mut key = occurrences(&steps[..cursor.index]).count();
+        let Some(NestedCursor::Xor { selected, cursor }) = cursor.child.as_deref() else {
+            return Ok(key);
+        };
+        let ConcreteStep::Xor(branch) = step else {
+            anyhow::bail!("cursor child does not belong to a captured XOR");
+        };
+        key += 1;
+        for (name, path) in &branch.paths {
+            if name == selected {
+                return Ok(key + locate(&path.steps, cursor, iterations)?);
             }
-            anyhow::bail!("cursor selects an uncaptured XOR alternative");
+            key += occurrences(&path.steps).count();
         }
-        Ok(index)
+        anyhow::bail!("cursor selects an uncaptured XOR alternative")
     }
-    Ok(GraphPosition {
-        key: u32::try_from(locate(steps, cursor)?)?,
-        iterations: graph_iterations(steps, cursor),
-    })
+    let mut iterations = Vec::new();
+    let key = u32::try_from(locate(steps, cursor, &mut iterations)?)?;
+    Ok(GraphPosition { key, iterations })
 }
-
-/// Ordered backward-edge traversal counts at each active nesting level, outermost
-/// first. Empty levels are retained so nested counts never masquerade as root
-/// counts. Visit tokens used for step identity are deliberately absent.
-pub fn graph_iterations(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> Vec<Vec<u32>> {
-    let counts = (0..steps.len())
-        .filter(|index| return_target(steps, *index).is_some())
-        .map(|index| {
-            let traversals = cursor.progress.repeats.get(&index.to_string());
-            traversals.copied().unwrap_or(0)
-        })
-        .collect();
-    let mut levels = vec![counts];
-    if let (
-        Some(ConcreteStep::Xor(branch)),
-        Some(NestedCursor::Xor {
-            selected,
-            cursor: child,
-        }),
-    ) = (steps.get(cursor.index), cursor.child.as_deref())
-    {
-        if let Some(path) = branch.paths.get(selected) {
-            levels.extend(graph_iterations(&path.steps, child));
-        }
-    }
-    levels
-}
-
-/// Recorded return counts (see `graph_iterations`) in words: the pass each
-/// returned loop is on, loops numbered in authored order. `None` on a first pass.
-pub use loopflow_storage::graph::loop_passes;
 
 #[cfg(test)]
 mod tests {
@@ -516,16 +499,14 @@ mod tests {
     use std::collections::BTreeMap;
 
     use crate::graph::compile_graph;
-    use crate::graph::compiled::{
-        graph_iterations, project_position, GraphNodeKind, PositionProjection,
-    };
+    use crate::graph::compiled::{location, project_position, GraphNodeKind, PositionProjection};
     use crate::graph::load_graph;
     use crate::graph::runner::{ExecutionCursor, NestedCursor};
     use crate::graph::{ConcretePath, ConcreteSkill, ConcreteStep, ConcreteXor, Skill};
 
     /// The projection of the step `cursor` selects, as its Graph process records it.
     fn project(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> PositionProjection {
-        let position = super::location(steps, cursor).unwrap();
+        let position = location(steps, cursor).unwrap();
         project_position(
             &crate::graph::compiled::compile("", steps),
             &position,
@@ -719,14 +700,14 @@ mod tests {
             .map(|edge| (edge.decider, edge.traversals))
             .collect();
         assert_eq!(counts, [(2, 2), (4, 1)]);
-        assert_eq!(graph_iterations(&steps, &cursor), [vec![2, 1]]);
+        assert_eq!(location(&steps, &cursor).unwrap().iterations, [vec![2, 1]]);
         // Moving beyond one span does not collapse its independent count.
         let later = ExecutionCursor {
             index: 3,
             iteration: 99,
             ..cursor
         };
-        assert_eq!(graph_iterations(&steps, &later), [vec![2, 1]]);
+        assert_eq!(location(&steps, &later).unwrap().iterations, [vec![2, 1]]);
     }
 
     #[test]
@@ -796,16 +777,10 @@ mod tests {
         assert_eq!(projection.completed, [0, 1, 2]);
         // The active child's own count wins over an older settled visit.
         assert_eq!(projection.returns[0].traversals, 2);
-        assert_eq!(graph_iterations(&steps, &cursor), [vec![], vec![2]]);
         assert_eq!(
-            super::loop_passes(&[vec![], vec![2]]).as_deref(),
-            Some("pass 3")
+            location(&steps, &cursor).unwrap().iterations,
+            [vec![], vec![2]]
         );
-        assert_eq!(
-            super::loop_passes(&[vec![2, 0], vec![1]]).as_deref(),
-            Some("loop 1 pass 3, loop 3 pass 2")
-        );
-        assert_eq!(super::loop_passes(&[vec![0, 0]]), None);
     }
 
     #[test]
@@ -885,7 +860,7 @@ mod tests {
         }
         let mut ids = Vec::new();
         for cursor in cursors(&steps) {
-            let id = super::location(&steps, &cursor).unwrap().key;
+            let id = location(&steps, &cursor).unwrap().key;
             ids.push(id);
             assert_eq!(project(&steps, &cursor).current, Some(id));
             assert_eq!(compiled.node_at(id).unwrap().key, id);
@@ -922,7 +897,10 @@ mod tests {
         assert_eq!(projection.current, pinned.current);
         assert_eq!(projection.completed, pinned.completed);
         assert_eq!(projection.returns, pinned.returns);
-        assert_eq!(graph_iterations(&steps, &cursor), pinned.iterations);
+        assert_eq!(
+            location(&steps, &cursor).unwrap().iterations,
+            pinned.iterations
+        );
         // A step outside the alternatives reports their deciders untraversed.
         let last = ExecutionCursor {
             index: 2,

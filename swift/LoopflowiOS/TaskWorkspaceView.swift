@@ -44,8 +44,11 @@ struct TaskWorkspaceView: View {
     private var pane: Pane { chosen ?? (session == nil ? .changes : .session) }
 
     var body: some View {
+        let current = patchedReading
         VStack(spacing: 0) {
-            header
+            if let (reading, row, actions) = current, feed.pendingChanges.acceptsChanges {
+                header(reading, row, actions)
+            }
             Picker("View", selection: Binding(get: { pane }, set: { chosen = $0 })) {
                 ForEach(Pane.allCases) { Text($0.rawValue).tag($0) }
             }
@@ -58,9 +61,9 @@ struct TaskWorkspaceView: View {
         .navigationTitle(task.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let (reading, row) = patchedReading {
+            if let (reading, row, actions) = current {
                 ToolbarItem(placement: .topBarTrailing) {
-                    metadata(row, actions(reading, row), sessions: reading.work.sessions)
+                    metadata(row, actions, sessions: reading.work.sessions)
                 }
             }
         }
@@ -73,45 +76,39 @@ struct TaskWorkspaceView: View {
         }
     }
 
-    private var patchedReading: (reading: Reading, row: RoadmapTask)? {
+    private var patchedReading: (Reading, RoadmapTask, TaskActions)? {
         guard case .value(let reading) = reading, let rawRow = reading.row else { return nil }
         let row = feed.pendingChanges.apply(to: [rawRow], readAt: reading.readAt).first ?? rawRow
-        return (reading, row)
+        let actions = reading.actions(for: row, outline: outline,
+                                      autoPending: feed.pendingChanges.autoRequest(for: row.task.identifier))
+        return (reading, row, actions)
     }
 
-    @ViewBuilder private var header: some View {
-        if let (reading, row) = patchedReading, feed.pendingChanges.acceptsChanges {
-            let actions = self.actions(reading, row)
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                if let machine = reading.machine(pairedWith: client.savedMachine.machineID) {
-                    Label("On \(machine)", systemImage: "desktopcomputer")
-                        .font(Typography.meta)
-                        .foregroundStyle(theme.palette.textSecondary)
-                        .accessibilityIdentifier("task-machine")
-                }
-                controls(row, actions)
-                if let reason = actions.primaryRefusal ?? actions.autoRefusal {
-                    Text(reason).font(Typography.meta).foregroundStyle(theme.palette.warning)
-                        .accessibilityIdentifier("task-actions-refusal")
-                }
+    private func header(_ reading: Reading, _ row: RoadmapTask, _ actions: TaskActions) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            if let machine = reading.machine(pairedWith: client.savedMachine.machineID) {
+                Label("On \(machine)", systemImage: "desktopcomputer")
+                    .font(Typography.meta)
+                    .foregroundStyle(theme.palette.textSecondary)
+                    .accessibilityIdentifier("task-machine")
             }
-            .font(Typography.text)
-            .padding(.horizontal, Spacing.sm)
-            .padding(.vertical, Spacing.xs)
-            .overlay(alignment: .bottom) { Rectangle().fill(theme.palette.border).frame(height: 1) }
-            .task(id: reading.work.graph == nil ? row.graphName : nil) {
-                outline = nil
-                if reading.work.graph == nil, let name = row.graphName {
-                    let catalog = try? await client.query.graphCatalog(cwd: row.task.repo)
-                    if !Task.isCancelled { outline = catalog?.first { $0.name == name }?.workflow }
-                }
+            controls(row, actions)
+            if let reason = actions.primaryRefusal ?? actions.autoRefusal {
+                Text(reason).font(Typography.meta).foregroundStyle(theme.palette.warning)
+                    .accessibilityIdentifier("task-actions-refusal")
             }
         }
-    }
-
-    private func actions(_ reading: Reading, _ row: RoadmapTask) -> TaskActions {
-        reading.actions(for: row, outline: outline,
-                        autoPending: feed.pendingChanges.autoRequest(for: row.task.identifier))
+        .font(Typography.text)
+        .padding(.horizontal, Spacing.sm)
+        .padding(.vertical, Spacing.xs)
+        .overlay(alignment: .bottom) { Rectangle().fill(theme.palette.border).frame(height: 1) }
+        .task(id: reading.work.graph == nil ? row.graphName : nil) {
+            outline = nil
+            if reading.work.graph == nil, let name = row.graphName {
+                let catalog = try? await client.query.graphCatalog(cwd: row.task.repo)
+                if !Task.isCancelled { outline = catalog?.first { $0.name == name }?.workflow }
+            }
+        }
     }
 
     /// What a Machine read of one Task: its work (the Graph it took up and
@@ -203,7 +200,7 @@ struct TaskWorkspaceView: View {
             feed.change(command, issue: issue, verb: verb, write: write)
         }
         return TaskWorkflowControls(task: row, actions: actions, pending: feed.pendingChanges.controlRequest(for: issue),
-            run: { step in run(row, from: step, arrival: step == nil ? actions.breakpointArrival : nil) },
+            run: { run(row, from: $0, arrival: $1) },
             pause: { pause(row) },
             toggleAuto: {
                 guard let auto = actions.auto else { return }
@@ -245,12 +242,8 @@ struct TaskWorkspaceView: View {
                     Button("Reopen Task") { change(.reopen(task: issue), "reopened", .taskReopen(directory: directory, issue: issue)) }
                 } else {
                     if !actions.steps.isEmpty {
-                        Menu("Start from…") {
-                            ForEach(actions.steps, id: \.self) { step in
-                                Button(step) { run(row, from: step) }
-                            }
-                        }
-                        .disabled(!actions.canStartFrom || pending)
+                        TaskStartFromMenu(steps: actions.steps) { run(row, from: $0) }
+                            .disabled(!actions.canStartFrom || pending)
                     }
                     if actions.control?.action == .pause {
                         Button("Interrupt step") { change(.interrupt(task: issue), "interrupted", .taskInterrupt(directory: directory, issue: issue)) }

@@ -5,13 +5,14 @@ public struct TaskWorkflowControls: View {
     let task: RoadmapTask
     let actions: TaskActions
     let pending: String?
-    let run: (String?) -> Void
+    let run: (_ from: String?, _ atArrival: String?) -> Void
     let pause: () -> Void
     let toggleAuto: () -> Void
     let complete: () -> Void
     @Environment(\.palette) private var palette
 
-    public init(task: RoadmapTask, actions: TaskActions, pending: String?, run: @escaping (String?) -> Void,
+    public init(task: RoadmapTask, actions: TaskActions, pending: String?,
+                run: @escaping (_ from: String?, _ atArrival: String?) -> Void,
                 pause: @escaping () -> Void, toggleAuto: @escaping () -> Void, complete: @escaping () -> Void) {
         self.task = task
         self.actions = actions
@@ -71,10 +72,6 @@ public struct TaskWorkflowControls: View {
         if actions.chip >= actions.track.count { chip }
     }
 
-    private var jumpDisabled: Bool {
-        pending != nil || !actions.canStartFrom
-    }
-
     private func stepLabel(_ step: TaskGraph.Step, index: Int) -> some View {
         WorkflowStepLabel(step: step, outlinedBreakpoint: actions.auto == .on && index > actions.chip)
             .foregroundStyle(index < actions.chip && !quietTrack ? palette.textSecondary : palette.textTertiary)
@@ -83,12 +80,12 @@ public struct TaskWorkflowControls: View {
     }
 
     private func stepButton(_ step: TaskGraph.Step, index: Int) -> some View {
-        Button { run(step.name) } label: {
+        Button { run(step.name, nil) } label: {
             stepLabel(step, index: index).contentShape(Rectangle())
         }
         .buttonStyle(StepButtonStyle())
         .fixedSize()
-        .disabled(jumpDisabled)
+        .disabled(pending != nil || !actions.canStartFrom)
         .help("Start from \(step.name)")
         .accessibilityIdentifier("task-workflow-step-\(index)")
     }
@@ -167,7 +164,7 @@ public struct TaskWorkflowControls: View {
         default: "play.fill"
         }
         let primaryAction: (() -> Void)? = switch control?.action {
-        case .run, .continue: { run(nil) }
+        case .run, .continue: { run(nil, actions.breakpointArrival) }
         case .pause: { pause() }
         case .done, .wait, .pausing, nil: nil
         }
@@ -214,6 +211,27 @@ public struct TaskWorkflowControls: View {
         .disabled(task.isCompleted)
         .accessibilityLabel("Complete Task").help("Complete Task")
         .accessibilityIdentifier("task-complete")
+    }
+}
+
+/// Jump directly to one of the Task's runnable steps, including its start.
+public struct TaskStartFromMenu: View {
+    let steps: [String]
+    let run: (String) -> Void
+
+    public init(steps: [String], run: @escaping (String) -> Void) {
+        self.steps = steps
+        self.run = run
+    }
+
+    public var body: some View {
+        Menu("Start from…") {
+            ForEach(steps, id: \.self) { step in
+                Button(step) { run(step) }
+                    .accessibilityIdentifier("task-workflow-move-\(step)")
+            }
+        }
+        .accessibilityIdentifier("task-workflow-move")
     }
 }
 

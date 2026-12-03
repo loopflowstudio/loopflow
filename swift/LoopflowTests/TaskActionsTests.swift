@@ -44,9 +44,9 @@ struct TaskActionsTests {
             let actions = TaskActions(work: work, row: row, execution: nil)
             var arrivals: [String?] = []
             let bar = TaskWorkflowControls(task: row, actions: actions, pending: nil,
-                run: { step in
+                run: { step, arrival in
                     #expect(step == nil)
-                    arrivals.append(actions.breakpointArrival)
+                    arrivals.append(arrival)
                 }, pause: { Issue.record("Play must use the run action") },
                 toggleAuto: {}, complete: {})
             let primary = try bar.inspect().find(viewWithAccessibilityIdentifier: "task-workflow-primary")
@@ -63,24 +63,30 @@ struct TaskActionsTests {
         let actions = TaskActions(work: work, row: row, execution: nil)
         #expect(actions.track.map(\.name) == ["plan", "review-design", "build", "demo"] && actions.chip == 2)
         #expect(actions.steps == ["start", "plan", "review-design", "build"])
-        var jumped: [String?] = []
-        let bar = try TaskWorkflowControls(task: row, actions: actions, pending: nil, run: { jumped.append($0) },
+        let bar = try TaskWorkflowControls(task: row, actions: actions, pending: nil, run: { _, _ in },
             pause: { }, toggleAuto: {}, complete: {}).inspect()
         _ = try bar.find(text: "build · implement")
         #expect(throws: (any Error).self) { try bar.find(viewWithAccessibilityIdentifier: "task-workflow-step-2") }
         // A running step holds the other steps until it stops.
         #expect(try bar.find(viewWithAccessibilityIdentifier: "task-workflow-step-0").isDisabled())
 
-        let stopped = TaskActions(work: try self.work(.init(action: .run, label: "Run: implement")), row: try self.row(), execution: nil)
-        let idle = try TaskWorkflowControls(task: row, actions: stopped, pending: nil, run: { jumped.append($0) },
+        let marker = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-step-3")
+        #expect(try marker.find(ViewType.Image.self).actualImage().name() == "person.fill")
+        #expect(throws: (any Error).self) { try marker.button() }
+
+        let parked = try self.work(.init(action: .continue, label: "demo"), breakpoint: (3, nil))
+        let stopped = TaskActions(work: parked, row: try self.row(), execution: nil)
+        var jumped: [String?] = []
+        let idle = try TaskWorkflowControls(task: row, actions: stopped, pending: nil,
+            run: { step, arrival in
+                #expect(arrival == nil)
+                jumped.append(step)
+            },
             pause: { }, toggleAuto: {}, complete: {}).inspect()
         let stage = try idle.find(viewWithAccessibilityIdentifier: "task-workflow-step-1")
         _ = try stage.find(text: "review-design")
         try stage.button().tap()
         #expect(jumped == ["review-design"])
-        let marker = try idle.find(viewWithAccessibilityIdentifier: "task-workflow-step-3")
-        #expect(try marker.find(ViewType.Image.self).actualImage().name() == "person.fill")
-        #expect(throws: (any Error).self) { try marker.button() }
     }
 
     @MainActor @Test(arguments: [1, 3], [false, true])
@@ -90,7 +96,7 @@ struct TaskActionsTests {
         let work = try work(.init(action: .continue, label: name), breakpoint: (index, nil))
         let row = try row(lifecycle: held ? "idle" : "active", held: held)
         let bar = try TaskWorkflowControls(task: row, actions: TaskActions(work: work, row: row, execution: nil),
-            pending: nil, run: { _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
+            pending: nil, run: { _, _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
         let button = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary")
         let play = try button.find(ViewType.Image.self)
         #expect(try button.accessibilityLabel().string() == "Continue")
@@ -114,7 +120,7 @@ struct TaskActionsTests {
         for auto in [false, true] {
             let row = try row(lifecycle: "moving", auto: auto)
             let bar = try TaskWorkflowControls(task: row, actions: TaskActions(work: work, row: row, execution: nil),
-                pending: nil, run: { _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
+                pending: nil, run: { _, _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
             let pause = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary").find(ViewType.Image.self)
             #expect(try pause.actualImage().name() == "pause.fill")
             #expect(try pause.background().shape(0).fillShapeStyle(Color.self) == (auto ? palette.success : palette.working))
@@ -128,7 +134,7 @@ struct TaskActionsTests {
     @MainActor @Test func aPendingPauseShowsTheHeldGlyph() throws {
         let row = try row(lifecycle: "moving")
         let actions = TaskActions(work: try work(.init(action: .pause, label: "build · implement")), row: row, execution: nil)
-        let bar = try TaskWorkflowControls(task: row, actions: actions, pending: PendingChanges.pausing, run: { _ in },
+        let bar = try TaskWorkflowControls(task: row, actions: actions, pending: PendingChanges.pausing, run: { _, _ in },
             pause: { }, toggleAuto: {}, complete: {}).inspect()
         let primary = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary")
         #expect(try primary.find(ViewType.Image.self).actualImage().name() == "pause.fill")
@@ -147,7 +153,7 @@ struct TaskActionsTests {
         let work = try JSONDecoder().decode(TaskOverview.self, from: loadFixtureData("task_overview.json"))
         let row = try row()
         let bar = TaskWorkflowControls(task: row, actions: TaskActions(work: work, row: row, execution: nil), pending: nil,
-            run: { _ in }, pause: { }, toggleAuto: {}, complete: {})
+            run: { _, _ in }, pause: { }, toggleAuto: {}, complete: {})
         let view = try bar.inspect()
         _ = try view.find(text: "Waiting: land")
         #expect(try view.find(viewWithAccessibilityIdentifier: "task-workflow-primary").isDisabled())
@@ -161,7 +167,7 @@ struct TaskActionsTests {
         let actions = TaskActions(work: try work(.init(action: .pausing, label: "Pausing: build · implement")),
                                   row: row, execution: nil)
         #expect(actions.control?.action == .pausing)
-        let bar = try TaskWorkflowControls(task: row, actions: actions, pending: nil, run: { _ in },
+        let bar = try TaskWorkflowControls(task: row, actions: actions, pending: nil, run: { _, _ in },
             pause: { Issue.record("Pausing must not trigger pause") },
             toggleAuto: {}, complete: {}).inspect()
         let primary = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary")
@@ -211,7 +217,7 @@ struct TaskActionsTests {
         let work = try work(.init(action: .wait, label: "Blocked: review-design"), breakpoint: (1, blocker))
         let actions = TaskActions(work: work, row: row, execution: nil)
         let bar = try TaskWorkflowControls(task: row, actions: actions, pending: nil,
-            run: { _ in }, pause: { }, toggleAuto: {}, complete: {}).inspect()
+            run: { _, _ in }, pause: { }, toggleAuto: {}, complete: {}).inspect()
         let track = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-track")
         _ = try track.find(text: "Blocked: review-design")
         _ = try bar.find(text: blocker)
@@ -225,7 +231,7 @@ struct TaskActionsTests {
         let actions = TaskActions(work: work, row: row, execution: nil)
         #expect(actions.breakpointArrival == "arr_1")
         let bar = try TaskWorkflowControls(task: row, actions: actions, pending: nil,
-            run: { _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
+            run: { _, _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
         _ = try bar.find(text: "Choose a layout")
         #expect(throws: (any Error).self) { try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary") }
     }

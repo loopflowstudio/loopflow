@@ -1,0 +1,150 @@
+<h1>LOO-1227 concept review: what Swift knows about the server</h1>
+
+<p><strong>Area taken:</strong> the Swift client of <code>loopflow-server</code> — <code>ServedRead</code>, <code>ServedWrite</code>, <code>ServerOperation</code>, the DTOs they answer with, and the tests that hold them to Rust. <strong>Use it serves:</strong> someone adding or changing a button in Desktop or the phone app, who needs one operation to reach the server and its answer to decode. Nothing is built yet; this reviews the plan in <code>scratch/plan.md</code> (commit <code>d9bb7ebf76</code>) against the code at its base. The plan has no <code>## Review targets</code>.</p>
+
+<p><strong>Verdict on the premise:</strong> it holds. The server catalog is complete in Rust and described by <code>lf server describe --json</code>; Swift is a client that speaks a subset. Re-adding a case later costs a few lines, and <code>everyEncodedOperationIsTheDescribedOperation</code> names the kind and fields when it is wrong. The plan's list was recounted independently and matches: 8 reads and 18 writes have no caller in <code>swift/Loopflow</code>, <code>LoopflowMac</code>, <code>LoopflowiOS</code> or <code>LoopflowMobile</code>; <code>waveCreate</code> and <code>skillRun</code> are live; <code>runTask</code> is the only dead <code>RegistryQuery</code> method. The plan's fixture rule was simulated against the 106 fixtures: 39 client fixtures stay required (all already encoded by a test), 24 are skipped, and the two fixtures skipped by name today (<code>mobile_status_request</code>, <code>configure_remote</code>) fall out of the rule with no list.</p>
+
+<p>The plan draws its line around two enum names. The rule it writes down is about the whole client. Three of the four findings come from that gap.</p>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+  <thead>
+    <tr><th>What a person works with</th><th>What the code has</th><th>Match</th><th>What is off</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Everything the server can do</td>
+      <td>Rust <code>Read</code>, <code>Write</code>, <code>ServerOperation</code>; <code>tests/fixtures/dto/server_schema.json</code></td>
+      <td>yes</td>
+      <td>One catalog, untouched by this work.</td>
+    </tr>
+    <tr>
+      <td>What the apps ask the server for</td>
+      <td><code>ServedRead</code> (47 cases), <code>ServedWrite</code> (60)</td>
+      <td>no → yes with the plan</td>
+      <td>26 cases nothing sends. The plan removes exactly those.</td>
+    </tr>
+    <tr>
+      <td>The same, for terminals, hooks and diagnostics</td>
+      <td><code>ServerOperation</code> (16 cases)</td>
+      <td>no</td>
+      <td>Four cases only a test sends: <code>sessionStart</code>, <code>sessionSteers</code>, <code>serverDiagnostics</code>, <code>sessionBoundary</code>. The plan leaves them, so the rule it documents is false the day it lands. Finding 1.</td>
+    </tr>
+    <tr>
+      <td>One operation</td>
+      <td>Two spellings per case: <code>tagged</code> (the wire) and <code>argv</code> (the <code>lf</code> command)</td>
+      <td>no</td>
+      <td>No shipped app runs the <code>argv</code> spelling of a served operation. It is the transport for test stubs. Finding 4, a separate outcome.</td>
+    </tr>
+    <tr>
+      <td>An answer the app shows</td>
+      <td>DTOs in <code>ScreenReads.swift</code></td>
+      <td>no → mostly</td>
+      <td><code>PlanBoard</code> goes with the plan. <code>SessionCard</code> stays in the library for two test fixtures that read one field of it. Finding 2.</td>
+    </tr>
+    <tr>
+      <td>"Swift can't drift from Rust"</td>
+      <td><code>everyEncodedOperationIsTheDescribedOperation</code> (names and fields), <code>everyFixtureIsMirrored</code> (values)</td>
+      <td>yes with the plan</td>
+      <td>The second test's name and doc comment still say Swift mirrors every fixture. Finding 3.</td>
+    </tr>
+    <tr>
+      <td>The rule itself</td>
+      <td>Planned in three places: enum doc comments, <code>AGENTS.md</code>, <code>swift/README.md</code></td>
+      <td>no</td>
+      <td>One rule, three copies. Neither doc claims full mirroring today. Finding 3.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>The biggest mismatch: every operation is written twice</h2>
+
+<p>Adding a served operation in Swift means three arms: the case, its wire fields, and its <code>lf</code> command line. The third is used only when a <code>RegistryQuery</code> is built without <code>serve</code> or <code>write</code>:</p>
+
+<lf-file path="swift/Loopflow/Services/RegistryQuery.swift" lines="846-861"></lf-file>
+
+<p>Both shipped constructions pass all three closures. Desktop:</p>
+
+<lf-file path="swift/LoopflowMac/Services/RegistryQueryLocal.swift" lines="9-14"></lf-file>
+
+<p>The phone and remote Machines, which say so outright:</p>
+
+<lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="503-516"></lf-file>
+
+<p>So the fallback runs in tests: about 330 <code>RegistryQuery { args, _ in … }</code> stubs across <code>swift/LoopflowTests</code> answer by matching on <code>args</code>, plus <code>DiffScrollMeasurement</code>, which runs a real <code>lf</code>. The <code>argv</code> switches are roughly 120 lines for reads and 175 for writes today. The helpers this plan deletes (<code>prArgv</code>, <code>flags</code>) are part of that machinery, which is why 26 dead cases cost more than 26 lines each.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Today, and after this plan.</strong> An operation is "what <code>argv</code> prints in <code>cwd</code>", encoded a second time as its wire kind. The enum doc comments define it that way. Tests stand in for the server by parsing command lines the app never runs.</p>
+    <pre>case .taskDetail(_, let issue):
+    return ["task", "detail", issue, "--json"]     // argv
+…
+case .taskDetail(let directory, let issue):
+    TaggedFields("task.detail", ["directory": directory, "issue": issue])</pre>
+  </div>
+  <div slot="after">
+    <p><strong>Proposed, as its own Task.</strong> An operation is its wire kind and fields, once. A test stands in for the server by answering the operation.</p>
+    <pre>// proposed
+case .taskDetail(let directory, let issue):
+    TaggedFields("task.detail", ["directory": directory, "issue": issue])
+
+// in a test
+RegistryQuery(serve: { read in
+    guard case .taskDetail = read else { … }
+    return ReadOutput(fixture)
+})</pre>
+  </div>
+</lf-component>
+
+<p>What must survive: the non-served commands that do run <code>lf</code> through <code>RegistryRunner</code> (execution launches, the four direct <code>run(</code> calls in <code>RegistryQuery.swift</code>), and <code>DiffScrollMeasurement</code>'s real-binary measurement, which would name its command itself. What changes on purpose: Swift stops knowing the CLI spelling of served operations, and <code>screenReadOperationsKeepCliAndWireNames</code> loses its CLI half. The counterexample that would break it: a transport that can only run <code>lf</code>. None exists in the apps; <code>RegistryQuery.served</code> throws for exactly that case.</p>
+
+<p>This is not this Task. It touches hundreds of test call sites, and LOO-1227 makes it cheaper by shrinking the enums first. It is on the page because the plan's doc comment would otherwise restate "what <code>argv</code> prints" as the definition of an operation on the same line that says Swift keeps only what the apps send.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. The rule covers the client, so four ServerOperation cases go too" recommendation="Fix here">
+  <p><code>sessionStart</code>, <code>sessionSteers</code>, <code>serverDiagnostics</code> and <code>sessionBoundary</code> are referenced only from <code>ServerProtocolTests.swift</code>. One of them says so itself:</p>
+  <lf-file path="swift/Loopflow/Services/ServerProtocol.swift" lines="236-239"></lf-file>
+  <p>The plan lists <code>sessionBoundary</code> under Exclusions as "outside <code>ServedRead</code>/<code>ServedWrite</code> scope". That fence comes from the Task's title, not from a product reason, and it collides with the sentence the plan adds to the code: Swift carries only what Desktop or iOS send. Removing the four cases, their encoder arms and the encode half of four tests (<code>commandTraceAndHeldTerminalShareRustFixtures</code>, <code>hookBoundarySharesTheRustServerContract</code>, <code>sessionSteersUsesTheSharedRequest</code>, <code>serverDiagnosticsSharesTheRustContract</code>) needs nothing new: the plan's fixture rule already skips a client fixture whose kind Swift does not encode, and the answers still decode as envelopes.</p>
+  <p>Passed over: keeping them and wording the rule as "<code>ServedRead</code> and <code>ServedWrite</code> only". That makes the rule about two type names, and the next reader has to learn which enum is exempt and why.</p>
+  <p>Worth one look before deleting: whether a Desktop caller of <code>sessionStart</code> or <code>sessionSteers</code> is in flight on another branch. Nothing on this base sends them.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. SessionCard leaves the library with its read" recommendation="Fix here">
+  <p>The plan removes <code>ServedRead.sessionCard</code> and keeps the <code>SessionCard</code> DTO because <code>DesktopPerformanceTests.swift:1513</code> and <code>DesktopNativeSessionFixture.swift:57</code> decode <code>lf session card --json</code> with it. Both read one field, <code>.session</code>. A public library type with a hand-written decoder then exists for two fixtures. Each fixture can decode <code>{ session: SessionRecord }</code> with a private three-line struct, and the three <code>SessionCard</code> checks in <code>DTOFixtureTests</code> go with the type. Rust's own test keeps the fixture honest.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Say the rule once, and name the test for what it checks" recommendation="Fix here">
+  <p>The plan writes the rule into the enum doc comments, <code>AGENTS.md</code> and <code>swift/README.md</code>. The Task asked for the last two only "if they currently imply full mirroring". They do not: <code>AGENTS.md:249</code> is about wire types having no defaults, and the README passage says every served operation crosses one protocol. The doc comment on the enums is where someone adding a case reads it. Drop the other two edits.</p>
+  <p>The fixture test changes meaning, so its name and comment change with it:</p>
+  <lf-file path="swift/LoopflowTests/ServerProtocolTests.swift" lines="534-541"></lf-file>
+  <p>After the plan it checks that every fixture for something Swift sends is encoded by a test, and that every server message decodes. Something like <code>everyFixtureSwiftSendsIsEncodedHere</code>. The set of kinds Swift encodes is already extracted by <code>everyEncodedOperationIsTheDescribedOperation</code> two tests above; one private helper should feed both, not a second pair of regexes.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Served operations keep a CLI spelling only tests run" recommendation="File Task">
+  <p>Described above. A separate outcome: tests stub <code>serve</code> and <code>write</code> by operation; <code>argv</code>, the <code>argv</code>-derived <code>cwd</code>/<code>input</code> fallback and the default <code>serve</code>/<code>write</code> closures are deleted; the enum doc comments stop defining an operation by its command line. About 330 stub sites, mechanical for most. Best done after this Task lands.</p>
+  <button data-lf='{"kind":"task.create","title":"Served operations in Swift have one spelling: tests answer the operation, not an lf argv"}'>File this Task</button>
+</lf-component>
+
+<h3>Notes, not fixes</h3>
+<ul>
+  <li><strong>Speculative:</strong> an answer fixture for an operation Swift no longer sends (<code>pr_published</code>, <code>checkout_committed</code>, …) is still decoded as a bare envelope. That checks only that <code>ServerMessage</code> reads a response, which a dozen other fixtures already do. Harmless; leaving it keeps the loop free of a second skip rule.</li>
+  <li>The fixture test asks only that a fixture's name appears as a string somewhere in the test file. That weakness exists today and the plan does not widen it.</li>
+  <li>The word "mirror" survives in <code>theMirrorSpeaksTheDescribedRevision</code>. For the protocol revision it is accurate.</li>
+</ul>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. Operations only a test sends">
+  <p>1. Desktop's code can build four messages that neither app ever sends: start a held terminal, page a Session's steers, read server diagnostics, report a hook boundary. Should this change remove them along with the 26?</p>
+  <button data-value="a">1a. Remove them here (recommended)</button>
+  <button data-value="b">1b. Keep them; the rule is only about reads and writes</button>
+  <button data-value="c">1c. Keep some: one is about to be used</button>
+</div>
+
+<div data-choice="q2" data-label="2. The lf command line inside each operation">
+  <p>2. Each operation the apps send also carries the equivalent <code>lf</code> command, which the apps never run and about 330 tests rely on. Removing it makes adding an operation two steps and rewrites those tests to answer operations directly.</p>
+  <button data-value="a">2a. File it as its own Task after this one (recommended)</button>
+  <button data-value="b">2b. Leave it; tests reading command lines is fine</button>
+</div>

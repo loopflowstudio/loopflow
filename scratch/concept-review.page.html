@@ -1,43 +1,66 @@
-<h1>LOO-1187 concept review: which Wave is "the same Wave" on two Machines</h1>
+<h1>LOO-1187 concept review: one Task, one id, before mini takes over Linear</h1>
 
-<p><strong>Area taken:</strong> what happens to a plan two Machines already hold when
-<code>lf machine hub mini</code> joins them: how a Wave, its Project and its Tasks are recognised as
-the same on both sides, and the tracker cutover (Pass 10b, 10c) that waits on it. <strong>Use
-served:</strong> one person, a laptop, mini as always-on hub that has run this repository for
-months, occasional rentals, repositories in Linear. No teammates, nothing hosted. The whole branch
-is reviewed against its base; the last page reviewed <code>db44ebca10</code> and this one replaces
+<p><strong>Area taken:</strong> how two Machines recognise a Wave, its Project and a Task as the
+same thing when <code>lf machine hub mini</code> joins their plans, and the tracker cutover (Pass
+10b, 10c) that waits on it. <strong>Use served:</strong> one person, a laptop, mini as always-on
+hub, occasional rentals, repositories in Linear. No teammates, nothing hosted. The whole branch is
+reviewed against its base; the last page reviewed <code>d1accd5295</code> and this one replaces
 it.</p>
 
-<p><strong>Built and committed since then:</strong> the PR line is never cleared and survives the
-first exchange (<code>ab66c04bb3</code>, last page's finding 1); rental hints and provider keys name
-the hub (<code>c0ae0f46e5</code>). <strong>Not built:</strong> Pass 10b (the hub alone talks to
-Linear) and 10c (tracker commands act on the hub). 10b stopped on a refusal it recorded in the
-plan, and that refusal is one face of the biggest mismatch below. This review read code, docs, the
-plan and this Machine's Wave list; it ran no tests.</p>
+<p><strong>Built and committed since then:</strong> a Wave at the same path takes the hub's id
+(<code>872088b1ac</code>; last page's finding 1, question 1 a, taken with nobody there).
+<strong>Not built:</strong> Pass 10b and 10c. 10b stopped again, this time on Tasks: the plan
+records that one Linear issue can sit under two Task ids and asks for a rule.</p>
+
+<p>This review read code, docs and the plan, and ran no tests. It also counted rows, read-only, in
+this laptop's store and in mini's (<code>ssh mini-heart</code>, <code>sqlite3 -readonly</code>),
+because the question is whether two Machines hold one issue under two ids, and that can be looked
+up.</p>
+
+<h2>What the two stores hold today</h2>
+
+<table>
+<thead><tr><th></th><th>Laptop</th><th>mini</th></tr></thead>
+<tbody>
+<tr><td>Tasks with a Linear link</td><td>1,898</td><td>47</td></tr>
+<tr><td>…whose id is not the one worked out from the issue</td><td>533 (made 14 Jul to 11 Oct; 69
+still open, 5 of those have runs)</td><td>0</td></tr>
+<tr><td>Issues both hold</td><td colspan="2">47, all under the same id on both</td></tr>
+<tr><td>Projects connected to Linear</td><td>one per Wave</td><td>none</td></tr>
+<tr><td>Wave ids for <code>flow</code>, <code>runtime</code>, <code>list</code>,
+<code>apps</code>, <code>growth</code></td><td colspan="2">equal on both, including
+<code>flow</code>, which has no committed <code>id:</code></td></tr>
+</tbody>
+</table>
+
+<p>Two things follow. No Task collides today: the plan's probe built its collision by hand. And
+the cutover is where one would be made. Mini has no Linear Projects; it learns them from the
+laptop's first upload, which sends Projects before their Tasks. Once mini is the Machine that reads
+Linear (10b), it starts reading about 1,900 issues for those Projects while the laptop's Task pages
+are still arriving. For each of the 533 that Linear reaches first, mini makes the worked-out id,
+the laptop's row arrives under its old one, and mini refuses it with
+<code>UNIQUE constraint failed: tasks.external_issue_id</code>. Nothing the person can run fixes
+that line. This is read from the code and the row counts, not run.</p>
 
 <h2>Review targets</h2>
 
 <table>
 <thead><tr><th>Target</th><th>At HEAD</th></tr></thead>
 <tbody>
-<tr><td>1. A published PR survives naming a hub</td>
-<td>Met, as read. <code>TaskPullRequest</code> carries no <code>Option</code>; a null fails to
-decode; both clears are gone; the first read keeps the field unsent when the hub's record lacks it
-(<code>the_first_hub_read_sends_the_publication_it_lacks</code>). It can only be seen on a Linear
-repository once target 3 lets Tasks through.</td></tr>
+<tr><td>1. A Wave at the same path is the same Wave</td>
+<td>Met, as read, with two stale lines. <code>why_not_taken</code> and the docs section are gone;
+the cut-off first read and the running Graph are in
+<code>an_interrupted_first_read_keeps_tasks_notes_and_a_running_graph_under_the_hubs_wave</code>;
+the pulled-id case is in <code>registering_a_pulled_wave_id_moves_the_tasks_at_its_path</code>.
+The rename hint is still in <code>tests/fixtures/dto/subscribe_frames.json:325</code> and
+<code>.lf/qa/tracker.md:45-47</code> (finding 3).</td></tr>
 <tr><td>2. The plan carries what a tracker is told</td>
-<td>Not met. A spoke still queues its own link (<code>ops/task.rs:3513</code>,
-<code>enqueue_pr_link</code>).</td></tr>
+<td>Not met. A spoke still queues its own link (<code>ops/task.rs:3513</code>).</td></tr>
 <tr><td>3. The hub carries the whole plan</td>
-<td>Not met. <code>CarrierScope</code>, the "tracker owns that record" refusal and the rental's
-Linear connect step (<code>rental.rs:1187-1223</code>) are present.</td></tr>
+<td>Not met. <code>CarrierScope</code> is named on 25 lines; the "tracker owns that record" refusal
+is at <code>plan_carriers.rs:792</code>.</td></tr>
 <tr><td>4. Tracker commands act on the hub</td>
-<td>Not met. <code>lf repo tracker</code> reads the local queue
-(<code>tracker.rs:191-198</code>).</td></tr>
-<tr><td>5. Rental hints and keys name the hub</td>
-<td>Met, as read. The receipt prints plain <code>lf machine login</code> / <code>lf machine
-end</code>; keys come from <code>Sandboxes::for_machine</code> on the Machine that owns the
-rental.</td></tr>
+<td>Not met. Unchanged since the last page.</td></tr>
 </tbody>
 </table>
 
@@ -50,186 +73,174 @@ rental.</td></tr>
 <tr><td>"My hub"; "my rentals live with it"; "nothing I run waits on it"</td>
 <td><code>plan_hub::hub</code>, <code>rental.*</code> on the hub, one server worker</td>
 <td>yes</td><td></td></tr>
-<tr><td>"LOO-12 has PR #7, and it merged"</td>
-<td><code>task_pull_request</code>: the last published PR, never null</td>
-<td>yes</td><td>Fixed since the last page.</td></tr>
-<tr><td>"The <code>flow</code> Wave" — the directory <code>.lf/wave/flow/</code> in the repository,
-and in Linear the Project it is connected to</td>
-<td>Four identities: a random <code>WaveId</code>, the name under its parent, a
-<code>ProjectId</code> worked out from the <code>WaveId</code>, and
-<code>external_project_id</code></td>
+<tr><td>"The <code>flow</code> Wave"</td>
+<td>A <code>WaveId</code>; at the same path the hub's id is taken</td>
+<td>yes</td><td>Fixed since the last page. On this pair the ids already agreed.</td></tr>
+<tr><td>"LOO-412 is one Task, here and on mini"</td>
+<td>Two identities. On the plan plane a <code>TaskId</code>, compared by equality. On the live
+plane a "portable selector": the Linear issue id when there is one, translated back to a local
+<code>TaskId</code> on arrival</td>
 <td>no</td>
-<td>The exchange compares only the random id. Two Machines agree on it only when
-<code>config.yaml</code> carried an <code>id:</code> line, committed and pulled before the second
-Machine first saw the Wave. Biggest mismatch.</td></tr>
-<tr><td>"A Linear issue is one Task"</td>
-<td><code>TaskId::from_issue</code>: every Machine works out the same id</td>
-<td>yes</td>
-<td>This is the pattern the Wave lacks. A Task both Machines hold points at a Project only one of
-them has.</td></tr>
+<td>One idea under two names, and the two planes disagree about which is the Task. The doc
+comments say every Machine works out the same <code>TaskId</code>; 533 rows here say otherwise.
+Biggest mismatch.</td></tr>
 <tr><td>"When I name mini, what each Machine knows is put together"</td>
-<td>First read: for a record both hold, the hub's copy stands. "Both hold" means equal ids</td>
-<td>no</td>
-<td>Right for Tasks. For a Wave the Machines hold the same thing under two ids, so neither copy
-stands: each side refuses the other's.</td></tr>
-<tr><td>"Two Waves can't have the same name"</td>
-<td>A refused record and a line asking the person to rename one</td>
-<td>no</td>
-<td>The person has one Wave. Renaming gives them two.</td></tr>
+<td>For a record both hold, the hub's copy stands. "Both hold" means equal ids</td>
+<td>no, for those Tasks</td>
+<td>Right for Waves now. A Task both hold under two ids is refused instead.</td></tr>
+<tr><td>"A Wave's Project"</td>
+<td><code>ProjectId::for_wave</code> beside ids made from the Linear Project
+(<code>made_as</code>)</td>
+<td>yes, on this pair</td><td>Two ways to work out one id; note B.</td></tr>
 <tr><td>"This repository's Tasks are in Linear"; "did my edit reach Linear?"</td>
 <td>Each Machine's own <code>tracker_actions</code>; local <code>lf repo tracker</code></td>
 <td>no, until 10b and 10c</td><td>Targets 2 to 4, as planned.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: a Wave is recognised by an id the person never chose and the Machines often do not share</h2>
+<h2>Biggest mismatch: a Task from Linear has two ids, and each plane picks a different one</h2>
 
-<p>The plan records the refusal as a Linear problem with two differently named Waves:</p>
+<p>The plan frames this as something for the carrier to reconcile:</p>
 
-<lf-file path="scratch/plan.md" lines="225-234"></lf-file>
+<lf-file path="scratch/plan.md" lines="222-229"></lf-file>
 
-<p>The same thing happens with no Linear in the picture and with the names equal, and it is already
-reachable at HEAD. This repository shows it. Four of its five Waves carry a committed id; the Wave
-this Task belongs to does not:</p>
+<p>The id is already meant to follow from the issue. The model says how, and a test says every
+Machine does it:</p>
 
-<lf-file path=".lf/wave/flow/config.yaml"></lf-file>
-<lf-file path=".lf/wave/runtime/config.yaml"></lf-file>
+<lf-file path="rust/loopflow-model/src/durable.rs" lines="80-91"></lf-file>
+<lf-file path="rust/loopflow-execution/src/ops/tracker.rs" lines="600-602"></lf-file>
 
-<p>This Machine's store holds <code>flow</code> under an id of its own
-(<code>lf wave list --json</code>: <code data-no-check>cb366067-4821-…</code>). Any other Machine that registered
-<code>flow</code> from the same checkout made a different one. Walk it from the front door: mini has
-run this repository for months; you run <code>lf machine hub mini</code>. Beside a tracker the hub
-already carries Waves and memory (<code>CarrierScope::LoopflowOnly</code>), so today the first
-exchange answers:</p>
+<p>Ingestion keeps whatever id an older row already has, which is where the 533 come from:</p>
 
-<lf-file path="rust/loopflow-storage/src/sqlite/plan_carriers.rs" lines="953-966"></lf-file>
+<lf-file path="rust/loopflow-storage/src/sqlite/linear_events.rs" lines="661-665"></lf-file>
 
-<p>Each side skips the other's <code>flow</code> and every memory note under it, and
-<code>lf repo tracker</code> asks you to rename a Wave that is a directory both checkouts already
-have. Once 10b lets Projects and Tasks through, the same pair of rows fails one level down:
-<code>projects.external_project_id</code> is unique, the two Projects have different ids because
-the two Waves do, and every Linear Task under them is refused with "Task Project must belong to its
-repository". The plan's probe used two names to get past the name check; the ordinary case never
-gets that far.</p>
+<p>The live plane met the same rows earlier and answered with a second identity. A command sent to
+another Machine names the Task by its Linear issue, and the receiving side looks its own id up:</p>
 
-<p>The code already knows how to avoid this for the other two kinds. A Task from Linear and a
-Wave's Project are made so that "every Machine that makes it makes the same record":</p>
+<lf-file path="rust/loopflow-execution/src/machine/task.rs" lines="36-46"></lf-file>
+<lf-file path="rust/loopflow/src/lf/commands/work_route.rs" lines="147-160"></lf-file>
 
-<lf-file path="rust/loopflow-model/src/durable.rs" lines="51-60"></lf-file>
-
-<p>The Wave at the top of that chain is the one record still made at random.</p>
+<p>So a branch titled "one Work identity on the wire" carries two for a Task: the plan exchange
+sends <code>TaskId</code> and trusts it; live routing sends the issue id because it does not. The
+set of rows that makes them differ is closed. Nothing has made a new one since 11 October, and once
+the hub is the only Machine that reads Linear, a spoke never makes an id for an issue at all.</p>
 
 <lf-component name="before-after">
 <slot name="before">
 <p><strong>At HEAD</strong></p>
 <ul>
-<li>"Both hold this Wave" means equal random ids.</li>
-<li>Same path, different ids: refused both ways; the person is told to rename one.</li>
-<li>Same Linear Project, different ids (after 10b): a raw <code>UNIQUE constraint</code> line, and
-the cursor never advances.</li>
-<li>10b waits for a rule on how a Project "adopts the hub's identity".</li>
+<li>A Linear Task's id is worked out from the issue, except for rows made before 11 October.</li>
+<li>Plan exchange compares ids; one issue under two ids is refused with a raw SQLite line.</li>
+<li>Live routing sends the issue id and translates on arrival
+(<code>peer_task_id</code>, <code>TaskSource.issue_id</code>).</li>
+<li>10b waits for a reconciliation rule in <code>plan_carriers.rs</code>.</li>
 </ul>
 </slot>
 <slot name="after">
 <p><strong>Recommended (proposed, not built)</strong></p>
 <ul>
-<li>A Wave arriving from the hub at a path this Machine also holds is that Wave. This Machine takes
-the hub's id for it. One sentence covers records and identity: the hub's copy stands.</li>
-<li>Its Project follows without a rule of its own, because <code>ProjectId::for_wave</code> gives
-the hub's Project id on both sides. The Linear link arrives as a field of that Project.</li>
-<li>The rename line, its docs section and the not-taken count for Waves go.</li>
-<li>10b's question becomes an acceptance case for this rule.</li>
+<li>A Task with a tracker link has the id worked out from that link, in every store. Each store
+gives its older rows that id once, on upgrade.</li>
+<li>"Both hold" is equal ids, with no exception, and the carrier gets no new rule.</li>
+<li>Live routing sends the <code>TaskId</code>; the translation and the issue selector go.</li>
+<li>10b's blocker becomes an upgrade step with a test, and its cutover test starts from a hub that
+learns its Projects from the laptop.</li>
 </ul>
 </slot>
 </lf-component>
 
-<p><strong>How this Machine takes the hub's id.</strong> The store already has the shape: a Wave can
-be retired with <code>superseded_by_wave_id</code>. When a hub Wave arrives at a held path, the
-local row is retired in favour of the hub's, its Tasks and memory notes move to the hub's Wave and
-Project, and Waves under it take the hub's Wave as parent (parents are already applied before
-children). Sessions, steers and recorded events keep the old id, which now names a retired Wave
-with a successor. The checkout is covered by a branch that exists: when the id in
-<code>config.yaml</code> names a retired Wave, the next registration writes the live one.</p>
+<p><strong>How a store gives a row its id.</strong> The id changes in <code>tasks</code> and in
+every column that names a Task: 31 tables in this store, 28 of them by foreign key, plus recorded
+events. The canonical-id release already rewrote the spelling of every such column in one
+transaction, with a check for running processes before it starts
+(<code>canonical_ids::preflight</code>), so the list of columns and the fencing exist. On this
+laptop it touches 533 Tasks, 2,152 comments and no memory notes. Every tracker link here is a
+Linear UUID, so the new id is a string operation on the link.</p>
 
-<lf-file path="rust/loopflow-execution/src/work/wave/bootstrap.rs" lines="101-116"></lf-file>
+<p><strong>Normal path.</strong> Install on both Machines. Each store rewrites its older Task ids
+on first open; mini has none. Name mini. The 47 Tasks both hold have equal ids and mini's copy
+stands. The laptop sends the rest. Mini reads Linear for the Projects it just learned; whichever
+arrives first, the id is the same, so the other is an edit to a record mini holds.</p>
 
-<p><strong>Normal path.</strong> Laptop holds <code>flow</code> (id A) with three unpublished Tasks,
-two notes and the Linear Tasks; mini holds <code>flow</code> (id B) with the same Linear Tasks. Name
-mini. The laptop reads B at <code>wave/flow</code>, retires A in favour of B, and moves its Tasks
-and notes under B. Mini's fields stand for the Linear Tasks; the three local Tasks, the two notes
-and the laptop's PR lines go up. <code>lf repo tracker</code> reads <code>Hub mini.</code> with
-nothing refused, and no command was run on either Machine.</p>
+<p><strong>Likely failure.</strong> An agent is running in one of the 5 open, older Tasks that have
+runs when the laptop upgrades. Its environment and hooks carry the old id. The canonical-id
+release met the same thing and waited for or fenced those processes; this needs the same answer,
+checked with a run in progress, before anything else is built on it.</p>
 
-<p><strong>Likely failure.</strong> The first read is cut off after the Wave page and before its
-Tasks. The retirement and the moves are in the same transaction as the page that brought the Wave,
-and the moved records are unsent like any other local edit, so the next exchange carries on.</p>
+<p><strong>What must survive.</strong> Checkouts, Sessions, PR history, comments, steers and
+ownership for the 533; <code>lf resume --task</code> by LOO-number and by either long id typed from
+an old PR body or note; a run in progress.</p>
 
-<p><strong>What must survive.</strong> Local Tasks the hub lacks, with their checkouts, Sessions
-and PRs; memory notes; the Wave's goal and settings in the checkout; the Linear link (the hub's);
-a run in progress in a Task of that Wave, which must find its Wave through the Task after the
-move. That last one is the thing to prove first.</p>
-
-<p><strong>What changes on purpose.</strong> A Wave row is retired on the joining Machine without
-anyone asking, and <code>config.yaml</code> gains or changes an <code>id:</code> line to commit.
-After pairing, two Machines that each make <code>wave/design</code> before exchanging end with one
-Wave, the hub's, where today they end with a refusal on each.</p>
+<p><strong>What changes on purpose.</strong> The long <code>task_…</code> id of 533 Tasks on this
+laptop. LOO-numbers, branches and PRs do not change. A PR body or note that quoted the old long id
+no longer resolves unless old ids are kept as a lookup (question 1).</p>
 
 <p><strong>Counterexamples kept.</strong></p>
 <ul>
-<li><em>The plan's probe: <code>billing</code> on the laptop and <code>payments</code> on mini,
-both connected to one Linear Project.</em> Paths differ, so the path rule does not join them. With
-one checkout history both Machines hold both Waves, and the difference is which one carries the
-link; the hub's copy of that field should stand, applied so the old link is cleared before the new
-one is set. Needs two connect commands that disagree, on two Machines. Speculative for this use;
-question 2.</li>
-<li><em>A path matches one hub Wave and the Linear Project matches another.</em> Follows from the
-case above. A note, no fix.</li>
-<li><em>Passed over: rewrite the id in place.</em> Every table that names a Wave or Project changes,
-including recorded Session events, in the person's store, on the first exchange.</li>
-<li><em>Passed over: keep both ids and translate at the wire.</em> Two names for one Wave for good,
-and a table a hosted hub would have to learn.</li>
-<li><em>Passed over: work the Wave id out from the repository and path at creation.</em> Right for
-Waves made from now on and does nothing for the ones already in two stores. Could follow in
-LOO-1199; this rule is needed either way.</li>
+<li><em>A link that is not a UUID (Asana).</em> The id is a hash of it, which SQL cannot compute,
+so the rewrite runs in Rust beside the migration as the canonical-id step did. No such row exists
+in either store.</li>
+<li><em>The new id is already taken by another row.</em> Would need two rows with one link, which
+the unique index forbids.</li>
+<li><em>Passed over: translate at the carrier.</em> Each store keeps its ids and the exchange sends
+the worked-out id, as live routing does today. No store is rewritten and nothing can go wrong at
+upgrade. Every id that crosses Machines then needs translating (records, a comment's Task, a
+parent Task, a note's owner, rental placement, steers), and <code>lf task list --json</code> shows
+a different id for one Task on each Machine for good. The wire carries the same ids either way, so
+this can be built first and the rewrite done later without a protocol change.</li>
+<li><em>Passed over: take the hub's id at the first read, as Waves do.</em> The same rewrite, at a
+moment nobody chose, depending on what the hub happened to hold. A Wave needed the hub because
+nothing else names it; a Linear Task's issue already does.</li>
+<li><em>Passed over: send Tasks before the Project's Linear link so mini cannot read Linear
+early.</em> A few lines, and right only while the laptop is the first and only spoke with older
+rows.</li>
 </ul>
 
-<p>Nothing here changes the wire, so it can be reversed after release. The retirement it performs
-on a store cannot be undone by hand without knowing which Tasks moved.</p>
+<p>The rewrite cannot be undone on a store once run. It does not change the wire.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. A Wave at the same path is the same Wave, and takes the hub's id" recommendation="Fix here">
-<p>This work. It is the decision 10b names as its blocker, and it is also wrong in what is already
-built: on a repository beside Linear the hub carries Waves and memory today, and a Wave without a
-shared id is refused with its notes. Build it before 10b's cutover and use both cases in the
-acceptance test: equal names with different ids (trackerless and Linear), then the Linear Tasks
-under them. Delete with it: the rename branch of <code>why_not_taken</code>, the "Wave name
-collision" section below, and the row for it in the plan's error table.</p>
-<lf-file path="docs/work.md" lines="518-529"></lf-file>
-<p>The Wave error "is already registered with another id" in <code>bootstrap.rs:106-109</code>
-refuses the mirror case from the checkout side (a pulled <code>config.yaml</code> naming an id this
-store has never seen, for a name it holds). Under the same rule the checkout's id is the shared
-one and the local Wave gives way to it. Same finding; one more refusal that goes.</p>
+<lf-component name="decision" id="f1" title="1. A Task with a tracker link has one id on every Machine" recommendation="Fix here">
+<p>This work: it is the identity the Task's title promises, and 10b cannot move tracker reading to
+mini safely without it. Recommended: rewrite the older ids once per store, then delete
+<code>peer_task_id</code>, <code>TaskSource.issue_id</code> and the "independently retained Task
+IDs" branch of live routing, and change <code>server_routed_task_workspace</code> to one id. The
+smaller step, if the rewrite is too much for this pass, is the carrier translation above; it
+unblocks 10b and leaves the rewrite for LOO-1199, which rebuilds these tables anyway. Question
+1.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. 10b's remaining steps stand as planned, after finding 1" recommendation="Fix here">
-<p>This work, already planned. Resetting cursors when the scope goes, the hub taking tracker
-authority, deleting <code>CarrierScope</code> and the rental's Linear sign-in, and 10c's command
-routing need no new decision. One thing to add to the cutover test: the first read on a repository
-paired under the Waves-and-memory scope now meets Waves it refused before; they should join under
-finding 1 and their held-back notes should arrive.</p>
+<lf-component name="decision" id="f2" title="2. 10b's cutover test should start from mini as it is" recommendation="Fix here">
+<p>This work, already planned, with one change. The plan's demo gives mini the Linear Tasks before
+the laptop joins. On the real pair mini holds 47 Tasks and no Linear Projects, and learns the
+Projects from the laptop. The test that matters: laptop with older-id Tasks under a connected
+Project, mini with none of them; name mini; mini's Linear read and the laptop's upload overlap;
+both end with one row per issue and nothing refused. The rest of 10b and 10c need no new
+decision.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Two places still tell the person to rename a Wave" recommendation="Fix here">
+<p>This work; review target 1 asks for none left.</p>
+<lf-file path="tests/fixtures/dto/subscribe_frames.json" lines="323-326"></lf-file>
+<lf-file path=".lf/qa/tracker.md" lines="45-47"></lf-file>
 </lf-component>
 
 <h3>Notes (not fixes)</h3>
 <ul>
-<li><strong>A. <code>flow</code> has no committed id in this repository.</strong> Whatever is
-decided above, committing the line would make this one Wave agree on the next pull. It is a fact
-about this checkout, outside the Task.</li>
-<li><strong>B. <code>hub.is_local()</code></strong> is at twenty-two lines including tests, up
-again. 10b is still the pass that should lower it.</li>
-<li><strong>C. A fresh hub clone has no stored Waves</strong>, so the pairing demo in the plan
-(mini starts without a checkout) never meets this. The acceptance fixtures all share ids for the
-same reason; the case needs a hub that registered the Wave itself.</li>
+<li><strong>A. Wave adoption serves a case this pair does not have today.</strong> All five Wave
+ids checked agree on the laptop and mini, including <code>flow</code>; the last page said they
+would differ and was wrong about this pair. The rule still replaces a refusal with an answer for
+two Machines that each make a Wave of one name before exchanging, and the plan already marks it
+for ship review.</li>
+<li><strong>B. A Project's id is worked out two ways.</strong> <code>ProjectId::for_wave</code>,
+and from the Linear Project (<code>flow</code>'s Project here is the Linear Project's UUID). When
+adoption finds no Project under the hub's Wave it makes the <code>for_wave</code> one; a hub
+Project under another id for that Wave is not matched to it, as read. Mini has no Projects, so
+this pair cannot meet it. Belongs with LOO-1199's one-table rebuild.</li>
+<li><strong>C. <code>hub.is_local()</code></strong> is still on twenty-two lines. 10b is the pass
+that lowers it.</li>
+<li><strong>D. Mini's store was last written on 25 November</strong> (4.9 MB). Whatever runs there
+is not exchanging with this laptop yet; the first real exchange is still ahead.</li>
 <li><strong>Still standing from the plan's deferred list:</strong> a page below the hub's saved
 sequence is answered "all taken"; <code>sender_machine</code> is self-reported; hub tables key a
 repository two ways; four parent field names on the wire; <code>task_prs</code> history does not
@@ -238,28 +249,23 @@ travel; mini's server exited once without a log line during QA.</li>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. The same Wave name on both Machines">
-<p><strong>1. Your laptop and mini each have a Wave called <code>flow</code>, made separately. You
-run <code>lf machine hub mini</code>.</strong> With a, they become one Wave with nothing to do: the
-laptop's Tasks and notes appear under mini's <code>flow</code>, and the next commit of
-<code>.lf/wave/flow/config.yaml</code> carries one changed line. The same happens later if both
-Machines make a Wave of the same name before they next exchange. With b, as today,
-<code>lf repo tracker</code> shows both as not taken and asks you to rename one; you then have
-<code>flow</code> and a second Wave, and move Tasks between them by hand. Recommended: a. It moves
-Tasks and notes in your store without asking, which is hard to reverse by hand.</p>
-<button data-value="a">a. Same name is the same Wave</button>
-<button data-value="b">b. Keep asking me to rename</button>
-</div>
-
-<div data-choice="q2" data-label="2. Two Waves connected to one Linear Project">
-<p><strong>2. On the laptop <code>billing</code> is connected to the Linear Project "Refunds"; on
-mini <code>payments</code> is connected to the same Project.</strong> With a, mini's choice stands
-when you name it as hub: "Refunds" belongs to <code>payments</code> on both Machines, its Linear
-Tasks show under <code>payments</code>, and <code>billing</code> keeps only Tasks that were never
-in Linear. With b, the exchange stops for those two Waves and the hub line names both and the
-<code>lf wave plan connect</code> command that settles it. Recommended: a, as the same rule as
-every other field. This needs two connect commands that disagree, so it may never happen to
-you.</p>
-<button data-value="a">a. Mini's connection stands</button>
-<button data-value="b">b. Stop and show me both</button>
+<div data-choice="q1" data-label="1. Older Tasks and their long ids">
+<p><strong>1. 533 Tasks on your laptop, made before 11 October, have a long <code>task_…</code> id
+that no other Machine would give them.</strong> LOO-numbers are the same everywhere and do not
+change under any option.</p>
+<p>With a, installing this build changes those 533 long ids once, on each Machine, to the one that
+follows from the Linear issue. After that every Machine shows the same id for a Task, and naming
+mini as hub joins them with nothing to do. An old long id pasted in a PR body or note still opens
+the Task only if old ids are kept as a lookup; say if you want that. Agents running in those Tasks
+at install have to be waited for. It cannot be undone on a store.</p>
+<p>With b, nothing in your store changes. Machines agree on an id only while talking to each
+other, so <code>lf task list --json</code> on the laptop and on mini show different long ids for
+those Tasks for good. Naming mini still works. The change in a can follow later.</p>
+<p>With c, nothing is added. If mini hears about one of those Tasks from Linear before your
+laptop's copy reaches it, <code>lf repo tracker</code> shows that Task as not sent, with no command
+that clears it.</p>
+<p>Recommended: a, or b now with a in LOO-1199 if this Task should end sooner.</p>
+<button data-value="a">a. Change the 533 ids once</button>
+<button data-value="b">b. Keep ids, agree only between Machines</button>
+<button data-value="c">c. Leave it</button>
 </div>

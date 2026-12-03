@@ -308,6 +308,16 @@ the full suites remain for CI and ship review.
   differs from the issue's; both Machines run 0.16.0, neither has a hub set,
   mini last written 25 November.
 
+### Pass 11: ship-review fixes (answers in scratch/ship-review-answers.md)
+
+- **One rule for same-field edits, everywhere (f1, Q45 a, fix here).** The later edit to reach the ordering Machine stands on every Machine, with one notice line naming the overwritten value; this holds for spokes, rentals, a self-hub and Linear/Asana edits alike. Delete lost lines and their answer path: `lf repo tracker answer`, `lf task sync --keep-theirs/--use-mine`, Desktop's Keep / Use mine (Swift: remove the buttons and their protocol cases), the lost-line storage and docs. The brief's "a Machine that uses itself as hub keeps its existing tracker behavior" changes to this rule.
+- **Bare `lf machine hub` (f2):** sum `plan_carriers` from SQLite: `Hub mini, failing since …, 7 unsent in 2 repositories.`; healthy reads `Hub mini.`
+- **`lf machine hub --clear` (f3):** name what stays queued for the tracker on the old hub ("7 tracker edits stay queued on mini; they reach Linear when mini signs in") from the saved reading.
+- **Tracker hub line age (f4):** print the age only when the hub is failing, the refresh failed, or the reading is several polls old.
+- **Output bugs (f5):** `lf memory list` shows Wave-only notes; `lf memory show … | head` exits quietly on a closed pipe; `lf config set --shared` stops printing `DomainAction`.
+- **New Task visible at once (f7):** a Task sent to the hub but not yet in the saved tracker reading still shows on the laptop (refresh the reading right after an exchange that sent records, or list it as sent and awaiting the hub).
+- Before delivery: `lf security-review` on the branch (credentials on the hub, Doppler lookup, rental routes and host keys, ProxyJump, tracker commands on the hub postdate `scratch/security-review.md`).
+
 ## Deferred findings
 
 - **Wave adoption serves a case this pair lacks** (review note A): all five

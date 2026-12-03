@@ -2,7 +2,9 @@
 
 Taken headless with the concept review's recommendation; ship-review decides.
 
-1. **Carrier for notes.** Chosen: notes ride the `Move` and the rental launch/copy. Alternatives: a `refs/lf/scratch/<branch>` side ref on origin (notes on any checkout, survives preempted rentals, but a ref namespace on every GitHub remote while LOO-1187 removes Git-ref exchange), or wait for LOO-1187's hub. Partly irreversible either way: `Move` gains a wire field.
+1. **Carrier for notes.** Chosen: notes are a field of `MovedCheckout` (wire field, hard to change once shipped), carried by Move and the rental launch/copy. Alternatives: a `refs/lf/scratch/<branch>` side ref on origin (notes on any checkout, survives preempted rentals, but a ref namespace on every GitHub remote while LOO-1187 removes Git-ref exchange), or wait for LOO-1187's hub. Partly irreversible either way: `Move` gains a wire field.
 2. **What skips the CI matrix once notes leave the tree.** Chosen: draft PRs skip; `lf pr publish` leaves a draft, submit/arm/land mark ready. Alternative: a `checkpoint` label; or nothing skips.
-3. **Exclude-line owners.** Brief says "every repo entry point"; review says Session launch + `stage_all`. Chosen: those two plus `worktree_add_inheriting`.
+3. **Exclude-line owners.** Brief says "every repo entry point". Chosen (second review): Session launch, `git::stage_all`, `git::scratch::untrack`; the worktree and named-path commit calls go. Alternative: keep all seven.
 4. **Older checkouts without the exclusion.** Install it when committing a selection, running `lf commit --no-add`, or untracking legacy notes. These entry points can run against a checkout opened before the worktree or Session setup writes the rule. A `git rm --cached` followed by a raw `git add -A` would otherwise add the notes back.
+5. **Notes after a Task merges.** Chosen: they go with the worktree; what should last goes into the PR body, docs or memory. Not recoverable later for Tasks that land in between. Alternative: keep a finished Task's last notes readable from the Task (separate Task, store/hub home).
+6. **`lf pr publish` vs `lf pr open`.** Same operation now except open presents the PR. Chosen: fold into one command in a separate Task; here only the engine alias goes.

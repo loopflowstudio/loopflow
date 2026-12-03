@@ -1,17 +1,19 @@
 <h1>LOO-1223 concept review: releasing Loopflow from GitHub Actions</h1>
 
-<p><strong>Area taken:</strong> how a Loopflow version is cut and reaches an install: the version, a candidate, promoting it, the three streams (<code>dev</code>, <code>preview</code>, <code>stable</code>), building and signing, where the files live, the website, what a failed run leaves behind, and every command in the repository that can still move one of those. Reviewed as built at <code>7fc0b44541</code> against its base; passes 1–7 are committed.</p>
-<p><strong>Use it serves:</strong> one maintainer cutting a release from a laptop a few times a month, on a <code>main</code> that agents merge into around ten times a day; agents asked to "cut a release" or "promote" in this repository; a small number of Macs on <code>preview</code> or <code>stable</code>.</p>
-<p><strong>Read, not run:</strong> nothing was dispatched or changed. Live state was read with <code>gh</code>, <code>curl</code> and one <code>--dry-run</code> on 2026-12-03.</p>
+<p><strong>Area taken:</strong> how a Loopflow version is cut and reaches an install: the version, a candidate, promoting it, the three streams (<code>dev</code>, <code>preview</code>, <code>stable</code>), building and signing, where the files live, the website, what a failed run leaves behind, and every way a person or an agent in this repository starts or moves one of those. Reviewed as built at <code>abddc9c506</code> against its base; passes 1–8 are committed.</p>
+<p><strong>Use it serves:</strong> one maintainer cutting a release from a laptop a few times a month, on a <code>main</code> that agents merge into around ten times a day; agents asked to "cut a release" or "promote" here; a small number of Macs on <code>preview</code> or <code>stable</code>.</p>
+<p><strong>Read, not run:</strong> nothing was dispatched or changed. Live state was read with <code>gh</code> and <code>curl</code> on 2026-12-03.</p>
 
-<h2>Review targets from the plan</h2>
+<h2>Review target from the plan</h2>
 <table>
 <thead><tr><th>#</th><th>Target</th><th>Met?</th><th>What was seen</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>A site deploy deploys the tag it is given, on both triggers</td><td>yes</td><td><code>website-deploy.yml</code> has a required <code>tag</code> on <code>workflow_call</code> and <code>workflow_dispatch</code>. The "Resolve the stable release" step and <code>steps.release.outputs.tag</code> are gone; checkout, CLI download and deploy all read <code>inputs.tag</code>. The test is <code>test_website_deploy_uses_the_tag_supplied_by_both_triggers</code>. README and <code>.github/CI.md</code> show <code>-f tag=v0.16.0</code>. <code>deploy_website.py</code> says "website checkout needs tag". The cutover warning is gone from "Outside the repository".</td></tr>
-<tr><td>2</td><td><code>package-build.yml</code> describes its two callers</td><td>yes</td><td><code>revision</code> is <code>required: true</code> with no comment; <code>LOOPFLOW_MAIN_PACKAGE_RUN</code> reads <code>inputs.release_tag == '' &amp;&amp; github.run_id || ''</code>; the job a release skips is <code>acceptance</code>.</td></tr>
+<tr><td>1</td><td>Only a <code>promote=</code> run moves stable in this repository</td><td>yes</td><td><code>.lf/config.yaml</code> line 16 reads <code>completion: workflow</code>; the rest of the block is unchanged. <code>resolve_stable_target</code> refuses anything that is not <code>GithubRelease</code>, so <code>lf release promote</code> and its <code>--dry-run</code> stop there, and <code>lf release status</code> no longer prints <code>Preview:</code>/<code>Stable:</code> by the 7-day rule (<code>release.rs:425</code>). <code>test_only_the_release_workflow_can_promote_stable</code> asserts the value. The plan records the branch build's refusal: <code>release target default has no stable stream: it does not complete on a GitHub Release</code>. No Rust changed. Live today: GitHub <code>Latest</code> <code>v0.15.1</code>, <code>appcast-stable.xml</code> <code>0.15.1</code>, <code>appcast-preview.xml</code> and <code>/healthz</code> <code>v0.16.0</code>, as decision F expects.</td></tr>
 </tbody>
 </table>
+
+<lf-diff path=".lf/config.yaml"></lf-diff>
+<lf-file path="rust/loopflow-execution/src/ops/release.rs" lines="861-874"></lf-file>
 
 <h2>Do the concepts line up?</h2>
 <table>
@@ -20,110 +22,104 @@
 <tr><td><strong>Version</strong>: "this is 0.17.0"</td><td>The Git tag, created when the GitHub Release goes public; stamped into <code>lf</code> and <code>Loopflow.app</code> at build time. Manifests hold <code>0.0.0</code>.</td><td>yes</td><td></td></tr>
 <tr><td><strong>Cut a candidate</strong> from the newest dev build, or a commit I name</td><td><code>candidate=X.Y.Z</code>, optional <code>ref=</code>; one <code>ReleasePlan(tag, commit, previous_tag)</code>.</td><td>yes</td><td></td></tr>
 <tr><td><strong>Promote it</strong> and watch one run until it is out</td><td><code>promote=vX.Y.Z-rc.N</code>; the run rebuilds that commit, publishes, and deploys the site from the tag it made.</td><td>yes</td><td></td></tr>
-<tr><td><strong>"Promote"</strong>, the word</td><td>Two things. <code>release.yml -f promote=</code> rebuilds and publishes a named candidate. <code>lf release promote</code> marks the newest release older than 7 days as GitHub <code>Latest</code>.</td><td>no</td><td>One name, two ideas, and both write the same pointer. The biggest mismatch, below.</td></tr>
-<tr><td><strong>Stream I follow</strong></td><td><code>preview</code> = last published GitHub Release; <code>stable</code> = GitHub <code>Latest</code>. <code>lf install</code>, <code>install.sh</code> and <code>_streams()</code> read the same two facts.</td><td>yes for readers, no for writers</td><td><code>stable</code> has a second writer the promotion does not know about.</td></tr>
+<tr><td><strong>Stream I follow</strong></td><td><code>preview</code> = last published GitHub Release; <code>stable</code> = GitHub <code>Latest</code>. <code>lf install</code>, <code>install.sh</code> and <code>_streams()</code> read the same two facts; one thing writes each.</td><td>yes</td><td>Fixed in pass 8: <code>stable</code> had a second writer.</td></tr>
 <tr><td><strong>A build</strong>: <code>lf</code> for four platforms and the Mac app</td><td><code>package-build.yml</code>, called by the dev build and the release, both naming a commit.</td><td>yes</td><td></td></tr>
-<tr><td><strong>"Which version is the website showing?"</strong></td><td>The tag the deploy was given: by the promotion, or typed by hand.</td><td>yes</td><td>Fixed in pass 7.</td></tr>
+<tr><td><strong>"Which version is the website showing?"</strong></td><td>The tag the deploy was given: by the promotion, or typed by hand.</td><td>yes</td><td></td></tr>
 <tr><td><strong>"That run failed. Fix it and cut again."</strong></td><td>Before anything is public a new dispatch reuses the number and replaces the draft. After, "Re-run failed jobs" finishes from the kept artifacts, including the site deploy.</td><td>yes</td><td></td></tr>
-<tr><td><strong>The Mac app download</strong></td><td><code>Loopflow.dmg</code> on the GitHub Release, <code>Loopflow-&lt;version&gt;.dmg</code> and <code>Loopflow-latest.dmg</code> on R2.</td><td>no</td><td>The same bytes three times. Open since the first review; kept for ship-review (question 2).</td></tr>
-<tr><td><strong>"Cut a release"</strong>, said to an agent here</td><td>The builtin <code>release-run</code> skill, which runs <code>lf repo release run</code>: version PR, merge, then a dispatch <code>release.yml</code> refuses.</td><td>no</td><td>The front door an agent finds is the retired one. Removal is LOO-1224 (unstarted).</td></tr>
+<tr><td><strong>"Cut a release"</strong>, said to an agent here</td><td>The skill listing offers one entry: builtin <code>release-run</code>, "Cut a release end to end with one command". It runs <code>lf repo release run</code>.</td><td>no</td><td>The only front door an agent finds is the retired one. The biggest mismatch left, below.</td></tr>
+<tr><td><strong>The Mac app download</strong></td><td><code>Loopflow.dmg</code> on the GitHub Release, <code>Loopflow-&lt;version&gt;.dmg</code> and <code>Loopflow-latest.dmg</code> on R2.</td><td>no</td><td>The same bytes three times. Open since the first review; built with the copies kept (question 2).</td></tr>
 <tr><td><em>(never seen)</em> app build number</td><td><code>bundle_version()</code>, one function.</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: <code>stable</code> has two writers</h2>
-<p>This branch makes GitHub <code>Latest</code> mean "the promoted version": a promotion sets it, then writes <code>appcast-stable.xml</code> and <code>Loopflow-latest.dmg</code> to match. Decision F says <code>stable</code> stays at <code>v0.15.1</code> until <code>v0.17.0</code> is promoted.</p>
-<p>The older command is still in the tree and still configured for this repository, and it moves the same marker by a different rule. Run read-only today:</p>
-<pre><code>$ lf repo release promote --dry-run
-Stable: v0.15.1 (would move to v0.16.0)</code></pre>
+<p>The model this branch builds holds: a release is one run, the tag is the version, each stream has one writer and the readers agree with it. Nothing below changes that model.</p>
 
-<lf-file path=".lf/config.yaml" lines="7-16"></lf-file>
-<lf-file path="rust/loopflow-execution/src/ops/release.rs" lines="4635-4656"></lf-file>
+<h2>Biggest mismatch left: the release an agent is offered</h2>
+<p>A person reads <code>release/README.md</code> and finds two <code>gh workflow run</code> lines. An agent told "cut 0.17.0" reads its skill listing first, and in this repository that listing has exactly one release entry:</p>
 
-<p>On <code>main</code> the publisher in that block updated the app's stable files before the marker moved. This branch deletes the <code>publisher</code> lines, so <code>split_first()</code> finds nothing and the command goes straight to <code>gh release edit v0.16.0 --latest</code>. After merge, one <code>lf release promote</code> leaves:</p>
+<lf-file path="rust/loopflow-definitions/src/builtins/ops/skill/release-run.md" lines="1-30"></lf-file>
+
+<p>What that does here after merge, read from the skill and <code>ops/release.rs</code>, not run:</p>
 <table>
-<thead><tr><th>Where</th><th>Now</th><th>After a stray <code>lf release promote</code></th></tr></thead>
+<thead><tr><th>Step</th><th>Result in this repository</th></tr></thead>
 <tbody>
-<tr><td>GitHub <code>Latest</code>, so <code>lf install</code> and <code>install.sh</code> on <code>stable</code></td><td><code>v0.15.1</code></td><td><code>v0.16.0</code></td></tr>
-<tr><td><code>appcast-stable.xml</code>, so the Mac app on <code>stable</code></td><td><code>0.15.1</code></td><td><code>0.15.1</code></td></tr>
-<tr><td><code>Loopflow-latest.dmg</code></td><td>0.15.1</td><td>0.15.1</td></tr>
+<tr><td>Bump manifests from the latest tag</td><td><code>Cargo.toml</code> and <code>pyproject.toml</code> leave <code>0.0.0</code> for <code>0.16.1</code>. No test holds them at <code>0.0.0</code>, so CI passes.</td></tr>
+<tr><td>Write notes, archive them</td><td><code>RELEASE_NOTES.md</code>, which this branch deleted, comes back, with a <code>release/v0.16.1/</code> directory the README says ended at <code>v0.16.0</code>.</td></tr>
+<tr><td>Land the release PR</td><td>That commit merges to <code>main</code>.</td></tr>
+<tr><td>Dispatch <code>release.yml -f tag=…</code></td><td>Refused: the workflow has no <code>tag</code> input. Nothing is published.</td></tr>
 </tbody>
 </table>
-<p>How likely: <code>docs/ops.md</code> teaches the command as "move stable now", the new workflow uses the same verb, and nothing in this repository says the old one is retired except a README sentence about <code>lf release run</code>.</p>
-<lf-file path="docs/ops.md" lines="170-173"></lf-file>
-
-<p>The collision to see plainly: the brief fenced "deleting <code>lf release</code>" out so the old path stayed until the new one had published. Decision A already removed its ability to publish. What is left of it here can only open a version PR that goes nowhere, or move <code>stable</code> halfway. The fence no longer protects a fallback.</p>
+<p>Nothing public moves, and a revert undoes it. It is still the one entrance an agent finds, labelled as the way to release, and the plan's remedy is LOO-1224, which is unstarted and whose brief today is only its title. <code>.lf/skills/</code> holds this repository's overrides (13 of them) and none for <code>release-run</code>; the builtin's last line says to copy it there when a repository's release differs.</p>
 
 <lf-component name="before-after">
 <slot name="before">
 <p><strong>As built</strong></p>
 <ul>
-<li><code>completion: github-release</code> stays in the <code>release:</code> block.</li>
-<li><code>lf release promote</code> moves GitHub <code>Latest</code> by the 7-day rule, with no app files.</li>
-<li><code>lf release status</code> reports streams by the 7-day rule and <code>regressed-in:</code> holds the README says are gone.</li>
-<li>Promotion in <code>release.yml</code> is one of two things that can set <code>Latest</code>.</li>
+<li>Skill listing: <code>release-run</code>, "Cut a release end to end with one command" → <code>lf repo release run</code>.</li>
+<li>An agent that follows it lands a version PR on <code>main</code>, then fails at dispatch.</li>
+<li>The working commands live only in <code>release/README.md</code>.</li>
+<li>Waits for LOO-1224.</li>
 </ul>
 </slot>
 <slot name="after">
 <p><strong>Proposed</strong></p>
 <ul>
-<li><code>completion: workflow</code> in this repository's block: one word.</li>
-<li><code>lf release promote</code> answers with the message that already exists: "release target default has no stable stream".</li>
-<li><code>lf release status</code> stops describing a soak.</li>
-<li>Only a <code>promote=</code> run sets <code>Latest</code>. No Rust changes.</li>
+<li><code>.lf/skills/release-run.md</code> in this repository: the two dispatches, each followed by a wait on its own run.</li>
+<li>The listing an agent reads describes the release that works.</li>
+<li>No Rust, no change to <code>lf release</code>, nothing for other repositories.</li>
+<li>LOO-1224 keeps it or folds it into its front door.</li>
 </ul>
 </slot>
 </lf-component>
 
-<lf-file path="rust/loopflow-execution/src/ops/release.rs" lines="861-874"></lf-file>
-
 <p>Proposed, not built:</p>
-<pre><code> release:
-   targets:
-     default:
-       workflow: .github/workflows/release.yml
-       ...
--      completion: github-release
-+      completion: workflow</code></pre>
+<pre><code>---
+requires: "candidate X.Y.Z" or "promote vX.Y.Z-rc.N" in message text
+diff_files: false
+---
+Cut a Loopflow candidate or promote one. A release is a run of release.yml on main.
 
-<p><strong>What survives:</strong> everything this branch built; <code>lf release</code> for other repositories; the block's remaining keys, which stop a stray <code>lf release run</code> from falling back to the default target that bumps and pushes a tag (plan, decision A). <strong>What changes on purpose:</strong> in this repository the old command can no longer touch <code>stable</code>. <strong>Counterexample kept:</strong> a stray <code>lf release run</code> still opens and lands a version PR before failing at dispatch. Harmless now that nothing reads the manifest version, and it ends with LOO-1224.</p>
-<p><strong>Passed over:</strong> deleting the whole <code>release:</code> block (the default target tags <code>main</code>, and a stray <code>v0.16.1</code> tag would become the nearest tag every build reports). Deleting <code>lf release</code> here (the brief's fence; LOO-1224 owns it and the product still offers it to other repositories). Leaving it and relying on nobody typing it (two rules for one pointer, and today they disagree).</p>
+gh workflow run release.yml -f candidate=X.Y.Z        # newest dev build; add -f ref=&lt;sha&gt; to name a commit
+gh workflow run release.yml -f promote=vX.Y.Z-rc.N    # rebuilds that commit, moves stable, deploys the site
+
+Then wait on that run: take its id from `gh run list --workflow release.yml --limit 1`
+and `gh run watch &lt;id&gt; --exit-status`. A failed run after publication is finished with
+`gh run rerun &lt;id&gt; --failed`; before publication, dispatch again. Promote only when asked.
+`lf repo release run` does not release this repository. See release/README.md.</code></pre>
+
+<p><strong>What survives:</strong> everything built; the builtin for other repositories; the brief's fence (<code>lf release</code> is not deleted). <strong>What changes on purpose:</strong> in this repository "cut a release" resolves to the workflow for agents as it already does for people. <strong>Counterexample kept:</strong> someone typing <code>lf repo release run</code> by hand still gets the noise PR; that ends with LOO-1224. <strong>Passed over:</strong> a test pinning manifests at <code>0.0.0</code> so the stray PR cannot land (a guard on a path that should stop being offered); editing the builtin (it serves other repositories); waiting for LOO-1224 (the trap is live from merge until an unstarted Task ships).</p>
+<p>This collides with the previous review, which sent the skill to LOO-1224, and with the plan's line that pass 8 takes one finding only. It is a file, not a model change; the page shows it so the choice is made knowingly.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. Only a promotion run moves stable" recommendation="Fix here">
-<p>The section above. This work: <code>completion: workflow</code> in <code>.lf/config.yaml</code>, and <code>test_release_automation.py</code> (near line 173, where it already asserts the publisher is gone) asserts the target does not complete on a GitHub Release. Worth one run of <code>lf repo release promote --dry-run</code> from the branch build to see the refusal.</p>
+<lf-component name="decision" id="f1" title="1. The release skill an agent finds here is the workflow" recommendation="Fix here">
+<p>The section above: one skill file under <code>.lf/skills/</code>. If it goes to LOO-1224 instead, that Task's brief needs it written in; today the brief is its title.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. The run title says which version" recommendation="Fix here">
-<p>The runs list, and the picker <code>gh run watch</code> shows, read "Cut release candidate" and "Promote release" for every run. Nothing matches on the title since pass 6, so it can carry the input. One line; the plan lists it under deferred findings.</p>
+<lf-component name="decision" id="f2" title="2. LOO-1224 has no brief" recommendation="File Task">
+<p>The plan lists what the sixth review said LOO-1224 should own: the builtin <code>release-run</code> skill, <code>docs/ops.md</code> 155–173 and <code>README.md</code> 126, the rest of this repository's <code>release:</code> block, a dispatch-and-wait front door, and what LOO-1173 and LOO-524 keep for other repositories. None of that is on the Task. Not this work's code; ship-review writes it onto the Task so it outlives <code>scratch/</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. The run title says which version" recommendation="Drop">
+<p>Runs read "Cut release candidate" and "Promote release" for every run. One line would carry the input. A nicer shape, already under the plan's deferred findings; not a mismatch.</p>
 <lf-file path=".github/workflows/release.yml" lines="3-3"></lf-file>
-<p>Proposed, not built:</p>
-<pre><code>run-name: ${{ inputs.promote != '' &amp;&amp; format('Promote {0}', inputs.promote) || format('Cut {0} candidate', inputs.candidate) }}</code></pre>
-</lf-component>
-
-<lf-component name="decision" id="f3" title="3. Remove lf release from this repository's front doors" recommendation="File Task">
-<p>Already filed: LOO-1224, "Remove lf release; release notes become a skill", unstarted. The plan still says no such Task was found; that line is stale. What it needs to own, seen in this review: the builtin <code>release-run</code> skill an agent picks for "cut a release"; <code>docs/ops.md</code> lines 155–173 and <code>README.md</code> line 126; the rest of the <code>release:</code> block; a dispatch-and-wait front door; and what LOO-1173 and LOO-524 keep for other repositories. Nothing to do here beyond finding 1.</p>
 </lf-component>
 
 <h3>Notes, not fixes</h3>
 <ul>
-<li><strong>Why <code>Latest</code> has not already moved to <code>v0.16.0</code></strong> under the old schedule was not determined. The dry run says the rule would move it now.</li>
-<li><strong>Before merge:</strong> the host's <code>release-run</code> agent must be gone (it lands a version PR daily otherwise). Environments read today: <code>github-pages</code>, <code>pypi</code>, <code>signing</code>. <code>release</code> and <code>website</code> do not exist yet; a job naming a missing environment creates it open. The plan lists the steps.</li>
-<li><strong><code>--ref main</code></strong> in every documented command is the default for <code>gh workflow run</code>. Dispatching from another branch skips every job and shows a run that did nothing. Not seen; the commands could lose the flag.</li>
-<li><strong><code>gh run watch</code> with no run id</strong> shows a picker in a terminal and fails without one. Belongs with the front door in LOO-1224.</li>
-<li><strong>First run, new credentials.</strong> A wrong R2 key on the first candidate leaves <code>v0.17.0-rc.1</code> public on GitHub with no R2 DMG until <code>gh run rerun &lt;id&gt; --failed</code>. Environment secrets forwarded by name to called workflows are first exercised by the first <code>Packages (main)</code> after merge. Apple's reaction to <code>0.17.0-rc.1</code> and an eight-digit build number is known when the first candidate signs, before anything is public.</li>
-<li><strong>Unchanged, none seen:</strong> "newest" is newest-started package run; "Re-run all jobs" on a published candidate cuts the next <code>-rc.N</code>; promoting an older candidate when a newer one exists is allowed and would move <code>Latest</code> back.</li>
+<li><strong>Before merge, outside the repository:</strong> environments read today are <code>github-pages</code>, <code>pypi</code> and <code>signing</code>. <code>release</code> and <code>website</code> do not exist, and a job naming a missing environment creates it open. The host's <code>release-run</code> agent must be gone first. The plan lists the steps.</li>
+<li><strong>First run, new credentials.</strong> A wrong R2 key on the first candidate leaves <code>v0.17.0-rc.1</code> public on GitHub with no R2 DMG until <code>gh run rerun &lt;id&gt; --failed</code>. Apple's reaction to <code>0.17.0-rc.1</code> and an eight-digit build number is known when the first candidate signs, before anything is public.</li>
+<li><strong><code>--ref main</code></strong> in every documented command is <code>gh</code>'s default; <code>gh run watch</code> with no id needs a terminal. Both belong with the front door.</li>
+<li><strong>Unchanged, none seen:</strong> "newest" is the newest-started package run; "Re-run all jobs" on a published candidate cuts the next <code>-rc.N</code>; promoting an older candidate while a newer one is on <code>preview</code> moves both feeds back.</li>
 <li><strong>Separate outcome, unchanged:</strong> renaming the install code's "candidate"/"promotion" vocabulary to "downloaded build"/"switch".</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. The old promote command in this repository">
-<p><strong>1.</strong> After merge, someone types <code>lf release promote</code> in the Loopflow repository.</p>
-<button data-value="a">a. It says this repository has no stable stream to move, and changes nothing (recommended, finding 1)</button>
-<button data-value="b">b. As built: it marks 0.16.0 as the stable version for <code>lf install</code>, while the Mac app's stable updates stay on 0.15.1</button>
-<button data-value="c">c. Start LOO-1224 now and land it with this change, so the command is gone</button>
+<div data-choice="q1" data-label="1. An agent asked to cut a Loopflow release">
+<p><strong>1.</strong> After merge, you tell an agent in the Loopflow repository "cut 0.17.0". The only release skill it is offered opens a version-bump pull request, merges it to <code>main</code>, and then fails without publishing.</p>
+<button data-value="a">a. Add a Loopflow-only release skill now, so the agent starts the GitHub run and waits for it (recommended, finding 1)</button>
+<button data-value="b">b. Leave it until LOO-1224 removes the old command; until then, tell agents the <code>gh</code> command yourself</button>
 </div>
 
 <div data-choice="q2" data-label="2. Where the Mac app is downloaded from">
@@ -139,9 +135,10 @@ Stable: v0.15.1 (would move to v0.16.0)</code></pre>
 <li><strong>Promotion rebuilds the candidate's commit</strong> as the final version instead of re-labelling the candidate's files.</li>
 <li><strong>A candidate pointed at a commit with no successful dev build is cut anyway.</strong></li>
 <li><strong>A promotion whose site deploy fails shows red</strong> even though the release is public.</li>
-<li><strong>A hand-started site deploy takes whatever tag is typed,</strong> including a candidate or an older version (pass 7).</li>
+<li><strong>A hand-started site deploy takes whatever tag is typed,</strong> including a candidate or an older version.</li>
 <li><strong>A failed candidate keeps its number:</strong> <code>rc.1</code> is the first one anyone could install.</li>
-<li><strong>Stable stays at 0.15.1 until 0.17.0 is promoted;</strong> 0.16.0 is never marked stable. Finding 1 is what makes this hold.</li>
+<li><strong>Stable stays at 0.15.1 until 0.17.0 is promoted;</strong> 0.16.0 is never marked stable.</li>
+<li><strong>The old <code>lf release promote</code> refuses in this repository</strong> (pass 8); it still works elsewhere.</li>
 <li><strong>Release notes are GitHub's generated list</strong>, edited on the Release page.</li>
 <li><strong>No daily candidate:</strong> <code>preview</code> moves when someone cuts one.</li>
 <li><strong>The host publisher and its schedule are gone in this change.</strong></li>

@@ -13,11 +13,10 @@ struct TelemetryDashboardView: View {
     @State private var errorMessage: String?
     @State private var isLoading = true
 
-    private var repos: [String] { usage.localRepositories }
-
     var body: some View {
+        let history = usage.shown(in: selectedRepo)
         VStack(spacing: 0) {
-            header
+            header(history: history)
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.xl) {
@@ -27,7 +26,7 @@ struct TelemetryDashboardView: View {
                         "Session usage · 30 days",
                         subtitle: "Provider-authored cumulative counters. Dashes are unknown; final receipts and evidence gaps remain explicit."
                     ) {
-                        DirectSessionUsageList(history: usage.shown(in: selectedRepo))
+                        DirectSessionUsageList(history: history)
                     }
 
                     card(
@@ -44,8 +43,10 @@ struct TelemetryDashboardView: View {
         .task { await refresh() }
     }
 
-    private var header: some View {
-        HStack(spacing: Spacing.lg) {
+    private func header(history: [SessionHistory]) -> some View {
+        let repos = usage.localRepositories.sorted()
+        let gaps = history.reduce(0) { $0 + $1.evidenceGaps }
+        return HStack(spacing: Spacing.lg) {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Telemetry")
                     .serif(.title)
@@ -55,8 +56,9 @@ struct TelemetryDashboardView: View {
                     .foregroundStyle(palette.textSecondary)
             }
             Spacer()
-            if repos.count > 1 {
+            if !repos.isEmpty {
                 Picker("Repo", selection: $selectedRepo) {
+                    Text("All repositories").tag(String?.none)
                     ForEach(repos, id: \.self) { repo in
                         Text(shortRepoName(repo)).tag(Optional(repo))
                     }
@@ -64,7 +66,7 @@ struct TelemetryDashboardView: View {
                 .labelsHidden()
                 .frame(maxWidth: 220)
             }
-            Text(totalLabel)
+            Text("\(history.count) Sessions · \(gaps) evidence gaps")
                 .font(Typography.mono)
                 .foregroundStyle(palette.textSecondary)
             Button {
@@ -82,11 +84,6 @@ struct TelemetryDashboardView: View {
 
     private func shortRepoName(_ repo: String) -> String {
         repo.split(separator: "/").last.map(String.init) ?? repo
-    }
-
-    private var totalLabel: String {
-        let gaps = usage.reduce(0) { $0 + $1.evidenceGaps }
-        return "\(usage.count) Sessions · \(gaps) evidence gaps"
     }
 
     @ViewBuilder
@@ -144,7 +141,11 @@ struct TelemetryDashboardView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            usage = try await RegistryQueryLocal.shared.usage()
+            let latestUsage = try await RegistryQueryLocal.shared.usage()
+            if let selectedRepo, !latestUsage.localRepositories.contains(selectedRepo) {
+                self.selectedRepo = nil
+            }
+            usage = latestUsage
             errorMessage = nil
             do {
                 doctor = try await RegistryQueryLocal.shared.doctor()
@@ -162,9 +163,6 @@ struct TelemetryDashboardView: View {
             retention = nil
             retentionError = error.localizedDescription
         }
-        if selectedRepo == nil || !repos.contains(selectedRepo ?? "") {
-            selectedRepo = repos.first
-        }
     }
 
     private func healthColor(_ status: String) -> Color {
@@ -178,17 +176,17 @@ struct TelemetryDashboardView: View {
 
 extension [SessionHistory] {
     /// The picker lists repositories with runs from this Machine.
-    var localRepositories: [String] {
-        Set(filter { $0.origin == nil }.compactMap(\.repo)).sorted()
+    var localRepositories: Set<String> {
+        Set(filter { $0.origin == nil }.compactMap(\.repo))
     }
 
     /// Keep runs in the selected repository and collected runs without a
     /// matching local repository.
     func shown(in repo: String?) -> [SessionHistory] {
+        guard let repo else { return self }
         let repositories = localRepositories
-        guard let repo, repositories.count > 1 else { return self }
         return filter { run in
-            run.repo == repo || (run.origin != nil && !repositories.contains(run.repo ?? ""))
+            run.repo == repo || (run.origin != nil && run.repo.map(repositories.contains) != true)
         }
     }
 }

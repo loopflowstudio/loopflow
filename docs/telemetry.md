@@ -6,6 +6,9 @@ Telemetry shows what each conversation cost, what each command did, what is runn
 whether Loopflow's own records are sound. Desktop's Telemetry view shows the
 same records; it keeps no copy of its own.
 
+**Go → Telemetry** opens on **All repositories**. Use the Repo picker to filter
+Session usage and its Session and evidence-gap totals by a local repository.
+
 Missing evidence stays missing. Usage a provider never reported reads as `-`,
 never as zero, and a process with no exit record is unknown, not still running.
 

@@ -22,10 +22,19 @@ struct TelemetryRepositoryFilterTests {
         let usage = [mac, other, modalTask, bareModal]
 
         #expect(usage.localRepositories == ["/Users/me/src/loopflow", "/Users/me/src/manabot"])
+        #expect(usage.shown(in: nil).map(\.sessionId) == ["local", "other", "modal-task", "bare-modal"])
         #expect(usage.shown(in: "/Users/me/src/manabot").map(\.sessionId)
             == ["local", "modal-task", "bare-modal"])
         #expect(usage.shown(in: "/Users/me/src/loopflow").map(\.sessionId) == ["other", "bare-modal"])
-        // With one repository there is nothing to choose between.
-        #expect([mac, bareModal].shown(in: "/Users/me/src/manabot").count == 2)
+    }
+
+    @Test("Selecting the only repository hides local runs with no repository")
+    func singleRepositoryCanBeFiltered() throws {
+        let local = try run("local", repo: "/Users/me/src/manabot", collected: false)
+        let unscoped = try run("unscoped", repo: nil, collected: false)
+        let usage = [local, unscoped]
+
+        #expect(usage.shown(in: nil).map(\.sessionId) == ["local", "unscoped"])
+        #expect(usage.shown(in: "/Users/me/src/manabot").map(\.sessionId) == ["local"])
     }
 }

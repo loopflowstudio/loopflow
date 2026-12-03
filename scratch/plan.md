@@ -266,21 +266,9 @@ both Machines after retry. Storage checks also covered an older sequence and
 a replay with refused records. Both sequence lookups used their primary keys
 and averaged about 2 µs with 10,000 rows in each table.
 
-## Decision needed before Pass 8b: the rental's write fence
+## Decided before Pass 8b: no rental write fence
 
-The brief (from folded-in LOO-1214) says the hub "takes only writes inside the rental's placed Wave" and "Done when" checks "An out-of-Wave write is not taken." The concept review at `5b200afc35` (finding 1, question 1) recommends dropping the fence. A rental becomes a spoke that its hub dials. It reads the whole repository plan, and the hub orders its writes like any other Machine's. Reasons, checked against the Pass 8b probe above:
-
-- Neither rental path names a Wave. `--rent` names a Task, which may have none, and `lf ondemand rent` names nothing.
-- A follow-up Task under a parent in another Wave needs the parent's whole record on the rental (`push_record`; `a_cross_wave_follow_up_needs_its_parent_on_the_receiving_machine`), so a Wave read filter cannot hide it.
-- Local saves never wait on the hub, so a refusal arrives after the agent was told the Task exists. The refused record then sits on a Machine that is deleted after give-back.
-- The rental already holds the source, an agent login and, on Linear repositories, a workspace token. The brief excludes per-Work access.
-
-Options (review's question 1):
-- **a (recommended): no fence.** Delete the placement scope, read filter and refusal path from Pass 8b, and replace the acceptance check with "an out-of-Wave Task filed on the rental appears on the laptop."
-- **b: fence by placed Work.** A write is inside when its `WorkAncestry` reaches a Task placed there, or that Task's Wave. A standalone Task is its own scope, and a by-hand rental takes nothing until a Task moves to it. Reads stay whole. Refusals must show on the laptop's hub line naming the rental, and not-taken records must be copied home before give-back.
-- **c: fence by Wave, as written.** Standalone Tasks and by-hand rentals have no defined scope.
-
-The choice changes a "Done when" sentence that a person wrote, so this run stops for it. Either way, Pass 8b adds "give-back waits for the rental's unsent plan records" (review note E) beside the history copy.
+Q21 answered **a** at ship-review: a rental is a spoke its hub dials. It reads the whole repository plan and the hub orders its writes like any other Machine's. Pass 8b deletes the placement scope, read filter and refusal path, and the acceptance check becomes "a Task filed on the rental outside its Wave appears on the laptop." Give-back still waits for the rental's unsent plan records (review note E) beside the history copy.
 
 ## Review targets
 

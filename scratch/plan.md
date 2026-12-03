@@ -105,15 +105,14 @@ Expected result:
 
 ## Review targets
 
-Targets 1, 3, 4 and 5 held at the `de710ce8a2` review. The next concept review passes when:
+All four held at the `8713282490` concept review (whole branch against base): every remaining case of `ServedRead` (39), `ServedWrite` (41), `ServerOperation` (12) and `ConfigOperation` (7) has an app caller; every answer type under `swift/Loopflow/Models` is read by app code; none of the 51 removed names appears in `swift/`; both fixture tests share `encodedOperations(in:)`; the Rust/fixture diff is empty; the acceptance check passed at `c61328524d` (only `scratch/` changed since). No target remains for this Task.
 
-1. Every remaining case of `ServedRead`, `ServedWrite` and `ServerOperation` has a non-test caller in `swift/Loopflow`, `LoopflowMac`, `LoopflowiOS` or `LoopflowMobile` — including `taskSteer` gone, checked with same-named cases in other enums excluded.
-2. Every public answer type under `swift/Loopflow/Models` is decoded or read by app code, not only by `LoopflowTests`; `WorkLink` lives in its own file.
-3. Still true from pass 1: none of the removed names appear in `swift/` outside fixture JSON names; the fixture test derives encoded kinds from the shared helper with no hardcoded list; `git diff dc202b50b7 -- rust/ ':!rust/loopflow/src/server/README.md' tests/` is empty.
-4. The acceptance check passes headless after pass 2.
+## PR notes
+
+- The PR title and body name what was removed (27 served cases, 4 `ServerOperation` cases, 19 answer types), not the Task title alone.
 
 ## Deferred findings
 
-- **Served operations are written twice (wire + argv).** No shipped app runs the argv spelling; ~330 `RegistryQuery { args, _ in … }` test stubs and `DiffScrollMeasurement` use it. Separate outcome after this lands: tests stub `serve`/`write` by operation; delete `argv`, the argv-derived cwd/input fallback and the default closures; `taskDetailKeepsItsCliAndWireNames` loses its CLI half. Keep `RegistryRunner` for execution launches and the direct `run(` calls; `DiffScrollMeasurement` names its own command. Needs a Task (concept review question 2, recommended 2a).
+- **Served operations are written twice (wire + argv).** No shipped app runs the argv spelling; ~330 `RegistryQuery { args, _ in … }` test stubs and `DiffScrollMeasurement` use it. Separate outcome after this lands: tests stub `serve`/`write` by operation; delete `argv`, the argv-derived cwd/input fallback and the default closures; `taskDetailKeepsItsCliAndWireNames` loses its CLI half. Keep `RegistryRunner` for execution launches and the direct `run(` calls; `DiffScrollMeasurement` names its own command. Needs a Task (recommended at all three concept reviews, 2a/1a); ship-review files it. Also lets `ConfigOperation`'s seven cases join `ServedRead`/`ServedWrite`, and is the place to rename `ServerOperation.command` to `.write` (~85 call sites).
 - **Fixture test only checks the name string appears in the test file.** Pre-existing weakness; this change doesn't widen it.
 - **Not a finding for this rule:** `TaskSessionGroups` (`SessionRecord.swift:418`) is view logic built only by `DesktopHeadlessTests`, not a server answer.

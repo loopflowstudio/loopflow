@@ -11,7 +11,7 @@
 laptop$ lf task list     (after a Task made on mini)
 4533e8 · — · Ship carrier boundary
 bfffa5 · — · Made on mini            arrived in under 1 s through the held watch</pre>
-<p><code>lf memory list --wave sync-demo --json</code> carries <code>"owner": {"kind": "wave", "id": "68cafbee-…"}</code> and the <code>hub</code> object. <code>git for-each-ref</code> on the origin shows only <code>refs/heads/main</code>.</p>
+<p><code>lf memory list --wave sync-demo --json</code> carries <code data-no-check>"owner": {"kind": "wave", "id": "68cafbee-…"}</code> and the <code>hub</code> object. <code>git for-each-ref</code> on the origin shows only <code>refs/heads/main</code>.</p>
 
 <h3>2. Hub outage, same note edited on both Machines</h3>
 <p>The <code>down-mini</code> flag alone did not cut the hub: the held <code>lf server connect</code> kept carrying edits. With that child also killed:</p>

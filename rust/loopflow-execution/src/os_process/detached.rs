@@ -88,6 +88,21 @@ pub struct Launched {
     lines: BufReader<io::PipeReader>,
 }
 
+/// A detached process has its own session and no caller's terminal.
+pub(crate) fn configure(command: &mut Command) {
+    crate::terminal_host::remove_host_context(command);
+    command.stdin(Stdio::null());
+    // SAFETY: setsid is async-signal-safe and changes only the child.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
 /// Start `command` in its own session with stdin from `/dev/null` unless
 /// `inherit` sets another, dropping every descriptor this process inherited
 /// except those `inherit` hands on.
@@ -95,16 +110,12 @@ pub struct Launched {
 pub fn spawn(mut command: Command, inherit: &dyn Fn(&mut Command)) -> Result<Launched> {
     let (reader, writer) = io::pipe()?;
     let pipe = writer.as_raw_fd();
-    command
-        .stdin(Stdio::null())
-        .env(LAUNCHER_ENV, pipe.to_string());
+    configure(&mut command);
+    command.env(LAUNCHER_ENV, pipe.to_string());
     let descriptors = inherited_descriptors();
     // SAFETY: only async-signal-safe syscalls are used between fork and exec.
     unsafe {
         command.pre_exec(move || {
-            if libc::setsid() < 0 {
-                return Err(io::Error::last_os_error());
-            }
             for fd in &descriptors {
                 libc::fcntl(*fd, libc::F_SETFD, libc::FD_CLOEXEC);
             }
@@ -114,7 +125,6 @@ pub fn spawn(mut command: Command, inherit: &dyn Fn(&mut Command)) -> Result<Lau
             Ok(())
         });
     }
-    crate::terminal_host::remove_host_context(&mut command);
     // After the sweep, so descriptors the caller hands on stay open.
     inherit(&mut command);
     let child = command.spawn()?;

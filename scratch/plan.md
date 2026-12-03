@@ -40,13 +40,11 @@ Add `pub(crate) fn remove_host_context(command: &mut Command)` (`env_remove` for
 
 **Choice for review (concept-review Q1, plan previously chose prefixes):** exact names only. Prefixes would also strip `TMUX_TMPDIR` and anything a person exports under `CMUX_`/`HERDR_`/`REX_`; a headless agent that runs tmux wants `TMUX_TMPDIR`. Passed over: prefix matching for `REX_`/`CMUX_`/`HERDR_`, which would catch a variable a host adds later. Reversible by adding a prefix set to the same function.
 
-### Five strip sites
+### Launch paths
 
 | Site | Change |
 |---|---|
-| `os_process/detached.rs::spawn` | `remove_host_context` before `inherit(&mut command)` (an explicit override still wins). Covers `run`, `start_lf`, `transport::detach_current()`. |
-| `installation/server/detached.rs::start` | `remove_host_context` beside its existing `vars_os()` scrub. |
-| `terminal_holder/client.rs::spawn` | `remove_host_context` when starting `lf holder run`. |
+| Detached process, server and holder | All three call `os_process::detached::configure` for host cleanup, null stdin and a fresh OS session. Detached work can hand on descriptors and override stdin after configuration. |
 | `harness/mod.rs::configure_agent_env` | `remove_host_context(command.as_std_mut())` when the launch's `Mode` is `Headless` (pass 3; built unconditionally in passes 1–2). Its callers: claude/opencode/pi/antigravity drivers, `claude --version`, Codex `app-server` and its `read_inherited_config` probe, which replays `get_envs()`. Direct clients (`native_session.rs` `NativeClient::new`, Codex's TUI) don't strip; with the mode check, a direct Codex chat's app-server keeps the pane too. |
 | `transport/registry.rs::held_launch` | Drop every `HOST_CONTEXT` name (replaces the hard-coded `TERM_PROGRAM`/`TERM_PROGRAM_VERSION` at `registry.rs:841`), keep `("TERM_PROGRAM", "ghostty")`. |
 
@@ -111,7 +109,6 @@ All met as of review 4 (`ceaaa22b4d`). Next: `ship-review` files the server-held
 - **One shape in `attached_terminal_id`.** It holds the held terminal ID (from `attach_in`), Desktop markers and `host:{json}`. Stop `attach_in` writing the held terminal ID there (`held_terminal_id` already carries it) after checking who reads the attach-time value. Recording on every ready event (pass 2) already fixes the ordering.
 
 - **`SessionStart.placement` → `LF_TERMINAL_ID`/`LF_TERMINAL_TTY` in the held child** (concept-review finding 5): after the single viewer writer lands, this route serves only `departure_here()` (`human_session.rs:1571`) and the input-ready marker. Removing it touches the server and holder wire shapes and Swift; its own Task once this lands.
-- **Three "start in its own session" implementations** (`detached::spawn`, server `detached::start`, holder `spawn`) could be one. Speculative.
 - **Hosts lf has no integration with** (Warp, iTerm, VS Code) still leak their variables to headless agents; nothing reported says it hurts.
 - **Stale placement after the last viewer leaves** (Q2 option 2b): forget the place on last detach. Not wanted now.
 - **Host window titles.** The pre-existing cmux/tmux title observer has its own synchronous reads in the relay. This pass moves placement lookup and recording off it.

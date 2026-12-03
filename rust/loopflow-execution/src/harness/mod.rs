@@ -209,16 +209,6 @@ pub enum HarnessError {
     TurnAlreadyInProgress,
 }
 
-/// How a harness answers vendor approval/permission requests.
-///
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ApprovalPolicy {
-    /// Approve every request the vendor asks about.
-    AutoApprove,
-    /// Bootstrap a conversation without answering for the native client.
-    NativeClient,
-}
-
 #[async_trait]
 pub trait Driver: Send + Sync {
     /// The invocation owner receives replacement attachment snapshots when a
@@ -547,7 +537,6 @@ pub trait Launcher: Harness {
         &self,
         launch: &Launch<'_>,
         events: mpsc::UnboundedSender<ConversationEvent>,
-        approval: ApprovalPolicy,
     ) -> Box<dyn Driver>;
 
     /// The native name of the conversation lf assigned `assigned` to.

@@ -359,7 +359,7 @@ final class GhosttySurfacePool {
                     $0.id == id && $0.workspace?.machineId == view.terminal.machineId
                 }) {
                     view.observeSessionForMeasurements(record)
-                    view.programStatus.associate(sessionId: id, terminalId: marker,
+                    view.programStatus.associate(sessionId: id,
                         provider: SessionProviderReading(record: record, terminal: marker))
                 }
                 continue
@@ -374,7 +374,6 @@ final class GhosttySurfacePool {
             view.observeSessionForMeasurements(match?.0)
             view.programStatus.associate(
                 sessionId: match?.0.id,
-                terminalId: match == nil ? nil : marker,
                 provider: match?.1
             )
         }
@@ -729,7 +728,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         self.terminal = terminal
         super.init(frame: frameRect)
         if case .session(let id, _) = terminal {
-            programStatus.associate(sessionId: id, terminalId: terminalMarker, provider: nil)
+            programStatus.associate(sessionId: id, provider: nil)
         }
         setupView()
         themeObserver = NotificationCenter.default.addObserver(forName: .loopflowThemeChanged, object: nil, queue: .main) { [weak self] notification in

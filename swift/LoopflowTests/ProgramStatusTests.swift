@@ -199,7 +199,7 @@ struct ProgramStatusTests {
         let sink = StatusSink(refusals: 1)
         let surface = ProgramStatusSurface(send: { try sink.send($0) })
         defer { surface.close() }
-        surface.associate(sessionId: "retained", terminalId: "terminal", provider: .init(agentProcessId: AgentProcessId(rawValue: "agent")))
+        surface.associate(sessionId: "retained", provider: .init(agentProcessId: AgentProcessId(rawValue: "agent"), placement: "terminal"))
         surface.receive(.report(report(.working, msg: "First turn")), incarnation: surface.incarnation)
         try await eventually { surface.observationError != nil }
         #expect(surface.sessionId == "retained")
@@ -229,9 +229,9 @@ struct ProgramStatusTests {
         func received() -> ProgramStatusRecords? { sink.received.last?.records }
         surface.receive(.report(report(.blocked, msg: "Original question")), incarnation: surface.incarnation)
         try await eventually { surface.snapshot.summary?.state == .blocked }
-        surface.associate(sessionId: "retained", terminalId: "terminal", provider: .init(agentProcessId: AgentProcessId(rawValue: "first")))
+        surface.associate(sessionId: "retained", provider: .init(agentProcessId: AgentProcessId(rawValue: "first"), placement: "terminal"))
         try await eventually { received()?.summary?.msg == "Original question" }
-        surface.associate(sessionId: "retained", terminalId: "terminal", provider: .init(agentProcessId: AgentProcessId(rawValue: "replacement")))
+        surface.associate(sessionId: "retained", provider: .init(agentProcessId: AgentProcessId(rawValue: "replacement"), placement: "terminal"))
         surface.receive(.report(report(.idle, id: "new")), incarnation: surface.incarnation)
         try await eventually { received()?.summary?.state == .idle }
         #expect(received()?.records.count == 1)

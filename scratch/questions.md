@@ -10,3 +10,4 @@
 8. **Desktop pane identity.** The relay and direct native clients use `desktop:{"bundle":…,"pane":…}` for validated Desktop markers. Desktop resolves the marker to a retained pane when focusing and keeps reading bare markers already in the store.
 9. **Title reads.** Placement now runs off the relay loop. The pre-existing tmux/cmux title observer still reads separately in that loop. Moving title observation is outside this pass.
 10. **Held agent and its viewer's host tools** (review 3 Q2, review 4 Q1). Took 2a: a held agent reaches its viewer only through `lf open`/`lf page`. 2b (lf hands the agent its viewer's host) is in Deferred findings.
+11. **Codex driver mode.** The native-client and headless entry points select the mode. A native resume can carry a worker launch kind, so deriving the driver's mode from that kind would change who handles approvals.

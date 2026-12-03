@@ -858,7 +858,8 @@ fn route(requested: OpenHost) -> OpenRoute {
 }
 
 use loopflow_execution::terminal_host::{
-    in_cmux, in_herdr, in_rex, in_tmux, run_host, DesktopLocation, DESKTOP_ENV, HOST_TIMEOUT,
+    desktop_environment, in_cmux, in_herdr, in_rex, in_tmux, run_host, DesktopLocation,
+    HOST_TIMEOUT,
 };
 
 /// The Desktop a caller runs in, else the installed app.
@@ -874,8 +875,8 @@ pub(super) fn named_bundle(desktop: Option<&str>) -> &str {
 
 /// The Desktop bundle and pane addressed by this invocation.
 pub(super) fn desktop_context() -> (Option<String>, Option<String>) {
-    if loopflow_execution::journal::agent_caller().is_some() {
-        return match viewed_placement() {
+    if let Some(caller) = loopflow_execution::journal::agent_caller() {
+        return match session_placement(&caller.session_id) {
             Some((OpenHost::Desktop, placement)) => {
                 serde_json::from_str::<DesktopLocation>(&placement)
                     .map(|location| (Some(location.bundle), Some(location.pane)))
@@ -890,10 +891,6 @@ pub(super) fn desktop_context() -> (Option<String>, Option<String>) {
             .ok()
             .filter(|id| !id.is_empty()),
     )
-}
-
-pub(super) fn desktop_environment() -> Option<String> {
-    std::env::var(DESKTOP_ENV).ok().filter(|id| !id.is_empty())
 }
 
 /// The Desktop an opening reaches. Launch Services resolves a bundle id to any
@@ -938,13 +935,18 @@ impl DesktopApp {
 /// Where an agent caller's own conversation is viewed now. Its environment
 /// names the terminal it launched in, which may since be closed or left.
 pub(crate) fn viewed_placement() -> Option<(OpenHost, String)> {
-    let caller = loopflow_execution::journal::agent_caller()?;
+    session_placement(&loopflow_execution::journal::agent_caller()?.session_id)
+}
+
+pub(super) fn session_placement(
+    session: &loopflow_model::id::LfSessionId,
+) -> Option<(OpenHost, String)> {
     let store = loopflow_execution::store::read_existing_registry()
         .ok()
         .flatten()?;
     let placement = session_projection::session_summary(
         &store.sqlite,
-        caller.session_id.as_str(),
+        session.as_str(),
         time::OffsetDateTime::now_utc().unix_timestamp(),
     )
     .ok()

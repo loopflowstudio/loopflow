@@ -6,7 +6,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()> {
@@ -32,7 +32,7 @@ pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()>
         .mode(0o600)
         .open(logs.join("server.log"))?;
     let mut command = Command::new(executable);
-    crate::terminal_host::remove_host_context(&mut command);
+    crate::os_process::detached::configure(&mut command);
     for (key, _) in std::env::vars_os() {
         if key.as_encoded_bytes().starts_with(b"LF_") {
             command.env_remove(key);
@@ -43,20 +43,16 @@ pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()>
         .current_dir(home)
         .env("LF_HOME", home)
         .env("LF_BIN", executable)
-        .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
     // Close every inherited descriptor above stderr (including caller release
     // locks and worktree leases, which intentionally clear FD_CLOEXEC for work
     // children) so the long-lived daemon never holds a caller's lock open.
     let descriptors = open_descriptors_above_stderr();
-    // SAFETY: setsid and fcntl(F_SETFD, FD_CLOEXEC) are async-signal-safe and
-    // affect only the child; Rust's own exec-error pipe is already CLOEXEC.
+    // SAFETY: fcntl(F_SETFD, FD_CLOEXEC) is async-signal-safe and
+    // affects only the child; Rust's own exec-error pipe is already CLOEXEC.
     unsafe {
         command.pre_exec(move || {
-            if libc::setsid() < 0 {
-                return Err(io::Error::last_os_error());
-            }
             for fd in &descriptors {
                 libc::fcntl(*fd, libc::F_SETFD, libc::FD_CLOEXEC);
             }

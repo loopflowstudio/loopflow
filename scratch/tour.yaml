@@ -1,29 +1,31 @@
-at: ceaaa22b4dbde043f3d8e5ce9028e8bf92acebb6
+at: 6893fe0d39f3a28403749c60f6a0599f7efe0edf
 first:
+  - path: docs/sessions.md
+    why: What direct chats and held Sessions see
   - path: docs/dev/environment.md
-    why: Terminal-host variables and the viewer's placement
+    why: Which variables belong to a pane
   - path: rust/loopflow-execution/src/terminal_host.rs
-    why: Shared environment scrub and viewer locations
+    why: Host variables and the current viewer's placement
+  - path: rust/loopflow-execution/src/os_process/detached.rs
+    why: Shared setup for detached processes, server and holder
   - path: rust/loopflow-execution/src/harness/mod.rs
-    why: Headless launches drop terminal-host variables
+    why: Headless provider environment
   - path: rust/loopflow-execution/src/harness/codex.rs
-    why: The app-server uses the native client's mode
+    why: Native and headless app-server modes
+  - path: rust/loopflow-execution/src/transport/registry.rs
+    why: The held child's environment
   - path: rust/loopflow-execution/src/transport.rs
-    why: Readiness precedes the asynchronous placement write
-  - path: rust/loopflow-execution/src/harness/native_session.rs
-    why: Direct native launches record their own placement
+    why: Viewer records placement after acknowledging readiness
   - path: rust/loopflow/src/lf/commands/open.rs
-    why: Agent commands resolve the recorded viewer
-  - path: rust/loopflow/src/lf/commands/desktop.rs
-    why: Bundle socket and retained pane selection
+    why: Resolve the Session's current viewer
   - path: rust/loopflow/src/lf/commands/page.rs
-    why: Review pages follow the Session's viewer
+    why: Page routing for direct and agent callers
   - path: swift/LoopflowMac/Services/Ghostty/ProgramStatusObservation.swift
-    why: Pane matching keeps the stored placement for status writes
-  - path: rust/loopflow/tests/transport_tests.rs
-    why: Dev socket, tmux reattach, and readiness under contention
+    why: Status writes use the Session's recorded placement
   - path: rust/loopflow-execution/src/harness/launch_matrix.rs
-    why: Environment checks across every harness and launch kind
+    why: Every harness, launch kind and permission setting
+  - path: rust/loopflow/tests/transport_tests.rs
+    why: Desktop focus, page routing and reattachment
 hide:
-  - path: scratch/concept-review.page.html
-    why: Compiled copy of the earlier concept review
+  - path: scratch/concept-review.html
+    why: Generated from the concept review source

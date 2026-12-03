@@ -3,7 +3,6 @@
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -273,21 +272,11 @@ fn spawn(executable: &Path) -> Result<Option<String>> {
         .open(logs.join("holder.log"))
         .with_context(|| format!("Cannot open holder log in {}", logs.display()))?;
     let mut command = Command::new(executable);
-    crate::terminal_host::remove_host_context(&mut command);
+    crate::os_process::detached::configure(&mut command);
     command
         .args(["holder", "run"])
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(log);
-    // SAFETY: only an async-signal-safe syscall is used between fork and exec.
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
     let mut child = command.spawn().context("Start lf holder run")?;
     let output = child.stdout.take().expect("ready pipe configured");
     // Reap it when it exits.

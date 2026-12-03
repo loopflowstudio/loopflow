@@ -1333,7 +1333,6 @@ impl super::Launcher for loopflow_harness::Claude {
         &self,
         launch: &super::Launch<'_>,
         events: mpsc::UnboundedSender<ConversationEvent>,
-        _approval: super::ApprovalPolicy,
     ) -> Box<dyn super::Driver> {
         Box::new(Driver::new(launch, events))
     }

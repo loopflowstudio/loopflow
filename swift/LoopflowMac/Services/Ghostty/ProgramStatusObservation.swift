@@ -15,13 +15,10 @@ enum DesktopPlacement {
 /// launched has no AgentProcess; that absence is itself the reading.
 struct SessionProviderReading: Equatable, Sendable {
     let agentProcessId: AgentProcessId?
-    let placement: String?
+    let placement: String
+}
 
-    init(agentProcessId: AgentProcessId?) {
-        self.agentProcessId = agentProcessId
-        placement = nil
-    }
-
+extension SessionProviderReading {
     init?(record: SessionRecord, terminal: String) {
         guard record.state == .active,
               let placement = record.terminalIds.first(where: { DesktopPlacement.paneMarker($0) == terminal })
@@ -41,7 +38,6 @@ final class ProgramStatusSurface {
     private var sessionReducer = ProgramStatusReducer()
     private(set) var sessionId: String?
     private var association = UUID()
-    private var terminalId: String?
     private var provider: SessionProviderReading?
     private var writer: ProgramStatusWriter?
     private var publication: Task<Void, Never>?
@@ -56,15 +52,14 @@ final class ProgramStatusSurface {
         self.send = send
     }
 
-    func associate(sessionId: String?, terminalId: String?, provider: SessionProviderReading?) {
-        guard self.sessionId != sessionId || self.terminalId != terminalId || self.provider != provider else { return }
-        let firstSessionReading = self.sessionId == sessionId && self.terminalId == terminalId && self.provider == nil
+    func associate(sessionId: String?, provider: SessionProviderReading?) {
+        guard self.sessionId != sessionId || self.provider != provider else { return }
+        let firstSessionReading = self.sessionId == sessionId && self.provider == nil
         let firstAssociation = !hasAssociatedSession && sessionId != nil
         writer?.stop()
         writer = nil
         association = UUID()
         self.sessionId = sessionId
-        self.terminalId = terminalId
         self.provider = provider
         if firstAssociation {
             // A restored screen can report before Desktop's Session subscription names
@@ -94,11 +89,11 @@ final class ProgramStatusSurface {
 
     private func publish() {
         if snapshot != reducer.snapshot { snapshot = reducer.snapshot }
-        guard sessionReducer.snapshot.seen, let sessionId, let terminalId, let provider else { return }
+        guard sessionReducer.snapshot.seen, let sessionId, let provider else { return }
         if writer == nil {
             association = UUID()
             let association = self.association
-            writer = ProgramStatusWriter(sessionId: sessionId, terminalId: provider.placement ?? terminalId, provider: provider, send: send) { [weak self] error in
+            writer = ProgramStatusWriter(sessionId: sessionId, provider: provider, send: send) { [weak self] error in
                 Task { @MainActor in
                     guard let self, self.active, self.association == association else { return }
                     self.observationError = error
@@ -129,7 +124,6 @@ final class ProgramStatusSurface {
 private final class ProgramStatusWriter: @unchecked Sendable {
     private let queue = DispatchQueue(label: "studio.loopflow.program-status")
     private let sessionId: String
-    private let terminalId: String
     private let provider: SessionProviderReading
     private let send: ProgramStatusSurface.Send
     private let observation: @Sendable (String?) -> Void
@@ -141,10 +135,9 @@ private final class ProgramStatusWriter: @unchecked Sendable {
     private var stopped = false
     private var last: ProgramStatusRecords?
 
-    init(sessionId: String, terminalId: String, provider: SessionProviderReading,
+    init(sessionId: String, provider: SessionProviderReading,
          send: @escaping ProgramStatusSurface.Send, observation: @escaping @Sendable (String?) -> Void) {
         self.sessionId = sessionId
-        self.terminalId = terminalId
         self.provider = provider
         self.send = send
         self.observation = observation
@@ -165,7 +158,7 @@ private final class ProgramStatusWriter: @unchecked Sendable {
         sending = true
         sequence += 1
         let write = ServedWrite.sessionStatus(
-            directory: "/", id: sessionId, terminal: terminalId, agentProcess: provider.agentProcessId?.rawValue,
+            directory: "/", id: sessionId, terminal: provider.placement, agentProcess: provider.agentProcessId?.rawValue,
             stream: stream, sequence: sequence, records: snapshot)
         Task { [self] in
             let failure: String?

@@ -139,9 +139,8 @@ any older holder, and no field has a default:
 When starting a held terminal, the server fills missing or empty `TERM` with
 `xterm-256color` and `COLORTERM` with `truecolor`. Programs launched from
 Desktop can detect color, and a terminal caller keeps its color settings.
-Every held terminal strips the launching shell's `HOST_CONTEXT` variables
-([list](../../../../docs/dev/environment.md#terminal-host-context)) and sets `TERM_PROGRAM=ghostty` so programs detect hyperlink support without
-inheriting the caller's pane.
+Held terminals set `TERM_PROGRAM=ghostty` for hyperlink support and drop the
+launching shell's [terminal-host variables](../../../../docs/dev/environment.md#terminal-host-context).
 
 Anything else answers `error {message}` and the connection keeps taking
 requests. A `TerminalId` names one PTY and is never reused: a `read` of a

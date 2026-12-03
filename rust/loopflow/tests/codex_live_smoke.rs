@@ -13,7 +13,7 @@ use std::time::Duration;
 use loopflow_execution::agent::AgentConfig;
 use loopflow_execution::chat::types::{ConversationEvent, ConversationItem, Lifecycle};
 use loopflow_execution::harness::codex::Driver as CodexDriver;
-use loopflow_execution::harness::{ApprovalPolicy, Driver};
+use loopflow_execution::harness::{Driver, Mode};
 use loopflow_execution::session::{LfSession, TitleSource};
 use loopflow_execution::store::{open_ephemeral_store, StorageConfig};
 use loopflow_model::id::LfProcessId;
@@ -87,7 +87,7 @@ async fn codex_live_one_turn_smoke() {
             },
         ),
         tx,
-        ApprovalPolicy::AutoApprove,
+        Mode::Headless,
     );
     harness.start().await.expect("codex start");
     assert!(

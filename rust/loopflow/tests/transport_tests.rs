@@ -173,15 +173,14 @@ read -r answer < /dev/tty
         let view = Terminal::spawn(launch);
         let launched = self.launches(count).pop().unwrap();
         let provider: libc::pid_t = launched.split(':').next().unwrap().parse().unwrap();
-        let _provider = KillOnDrop(provider);
+        let provider_guard = KillOnDrop(provider);
         assert!(
             launched.contains("--session-id ") && !launched.contains("--resume "),
             "{launched}"
         );
         let held = self.terminal_of(&session_of(&self.sql(), &launched));
         view.stop();
-        // SAFETY: the pid the fixture's provider recorded for itself.
-        unsafe { libc::kill(provider, libc::SIGKILL) };
+        drop(provider_guard);
         self.held_ends(&held);
         launched
     }
@@ -814,7 +813,7 @@ fn held_desktop_view_routes_commands_to_its_pane_and_bundle() {
     let session = session_of(&fixture.sql(), &launch);
     let held = fixture.terminal_of(&session);
     let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     fixture.wait_for_placement(&session, placement);
     terminal.stop();
 
@@ -873,69 +872,17 @@ fn held_desktop_view_routes_commands_to_its_pane_and_bundle() {
         ))
         .unwrap();
         inspection["windows"][0]["actions"] = receipt["actions"].clone();
-        for (args, action, pane) in [
-            (
-                vec!["open", "--session", &session, "--focus", "--json"],
-                "focus",
-                "session-pane",
-            ),
-            (
-                vec!["page", "open", page.to_str().unwrap()],
-                "files",
-                "files-pane",
-            ),
-        ] {
-            let mut command = fixture.command(&args);
-            command.envs((action == "files").then_some(("LF_AGENT_CALLER", &caller)));
-            let mut child = Terminal::stream(command);
-            let deadline = Instant::now() + Duration::from_secs(10);
-            let (mut stream, _) = loop {
-                match listener.accept() {
-                    Ok(accepted) => break accepted,
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        assert!(
-                            Instant::now() < deadline,
-                            "{action} never reached the Dev socket"
-                        );
-                        child.assert_viewing(action);
-                        std::thread::sleep(Duration::from_millis(20));
-                    }
-                    Err(error) => panic!("{error}"),
-                }
-            };
-            stream.set_nonblocking(false).unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(10)))
-                .unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            for method in ["inspect", "perform"] {
-                let mut line = String::new();
-                assert_ne!(
-                    reader.read_line(&mut line).unwrap(),
-                    0,
-                    "{action}: missing {method}"
-                );
-                let request: Value = serde_json::from_str(&line).unwrap();
-                assert_eq!(request["method"], method);
-                let result = if method == "inspect" {
-                    &inspection
-                } else {
-                    assert_eq!(request["params"]["action"], action);
-                    assert_eq!(request["params"]["pane"]["pane"], pane);
-                    if action == "files" {
-                        assert_eq!(request["params"]["args"]["path"], page.to_str().unwrap());
-                    }
-                    &receipt["receipt"]
-                };
-                writeln!(stream, "{}", json!({"id": request["id"], "result": result})).unwrap();
-            }
-            let status = child.wait_exit();
-            assert!(
-                status.success(),
-                "{action}: {}",
-                String::from_utf8_lossy(&child.screen.lock().unwrap())
-            );
-        }
+        let focus = fixture.command(&["open", "--session", &session, "--focus", "--json"]);
+        let focus = desktop_action(&listener, focus, &inspection, &receipt["receipt"]);
+        assert_eq!(focus["action"], "focus");
+        assert_eq!(focus["pane"]["pane"], "session-pane");
+
+        let mut files = fixture.command(&["page", "open", page.to_str().unwrap()]);
+        files.env("LF_AGENT_CALLER", &caller);
+        let files = desktop_action(&listener, files, &inspection, &receipt["receipt"]);
+        assert_eq!(files["action"], "files");
+        assert_eq!(files["pane"]["pane"], "files-pane");
+        assert_eq!(files["args"]["path"], page.to_str().unwrap());
     }
     desktop.stop();
 
@@ -970,9 +917,54 @@ fn held_desktop_view_routes_commands_to_its_pane_and_bundle() {
         fixture.wait_file("browser-url")
     );
     tmux.stop();
-    // SAFETY: the pid the fixture's provider recorded for itself.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
+}
+
+/// Answer one CLI invocation on the fixture's Desktop socket and return the requested action.
+#[cfg(target_os = "macos")]
+fn desktop_action(
+    listener: &UnixListener,
+    command: Command,
+    inspection: &Value,
+    receipt: &Value,
+) -> Value {
+    let mut child = Terminal::stream(command);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                child.assert_viewing("Desktop action");
+                assert!(
+                    Instant::now() < deadline,
+                    "CLI never reached the Dev socket"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => panic!("{error}"),
+        }
+    };
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut requests = BufReader::new(stream.try_clone().unwrap()).lines();
+    let mut reply = |method: &str, result: &Value| {
+        let line = requests.next().expect("missing Desktop request").unwrap();
+        let mut request: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(request["method"], method);
+        writeln!(stream, "{}", json!({"id": request["id"], "result": result})).unwrap();
+        request["params"].take()
+    };
+    reply("inspect", inspection);
+    let action = reply("perform", receipt);
+    assert!(
+        child.wait_exit().success(),
+        "{}",
+        String::from_utf8_lossy(&child.screen.lock().unwrap())
+    );
+    action
 }
 
 #[test]
@@ -996,7 +988,7 @@ read -r answer < /dev/tty
     let mut first = Terminal::spawn(command);
     let launch = fixture.launches(1).pop().unwrap();
     let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     let session = session_of(&fixture.sql(), &launch);
     let held = fixture.terminal_of(&session);
     first.wait_text("host=unset pane=unset program=ghostty");
@@ -1019,8 +1011,7 @@ read -r answer < /dev/tty
     assert_eq!(fixture.terminal_of(&session), held);
     assert!(alive(provider));
     second.stop();
-    // SAFETY: the pid the fixture's provider recorded for itself.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
 }
 
@@ -1037,7 +1028,7 @@ fn a_held_conversation_outlives_its_view() {
     let view = Terminal::spawn_with_placement(command, Some(true));
     let launch = fixture.launches(1).pop().unwrap();
     let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     let session = session_of(&fixture.sql(), &launch);
     let held = fixture.terminal_of(&session);
     view.stop();
@@ -1052,8 +1043,7 @@ fn a_held_conversation_outlives_its_view() {
         .unwrap();
     assert!(!ended, "an unviewed held conversation ended for being idle");
     assert!(alive(provider), "the held agent ended for being idle");
-    // SAFETY: the pid the fixture's provider recorded for itself.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
 }
 
@@ -1105,7 +1095,7 @@ fn simultaneous_resumes_share_one_provider_and_leave_no_view_behind() {
     second.wait_text("ready for");
     let launches = fixture.launches(1);
     let provider: libc::pid_t = launches[0].split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     first.assert_viewing("the first view");
     second.assert_viewing("the second view");
     assert_eq!(fixture.launches(1).len(), 1, "{launches:?}");
@@ -1132,8 +1122,7 @@ fn simultaneous_resumes_share_one_provider_and_leave_no_view_behind() {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
-    // SAFETY: the pid the fixture's provider recorded for itself.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
 }
 
@@ -3521,7 +3510,7 @@ done
     let mut first = Terminal::spawn(launch);
     let launched = fixture.launches(1).pop().unwrap();
     let provider: libc::pid_t = launched.split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     let session = session_of(&fixture.sql(), &launched);
     let held = fixture.terminal_of(&session);
     let agent: String = fixture
@@ -3619,8 +3608,7 @@ done
     assert_eq!(current_agent, agent);
     assert!(alive(provider));
     refreshed.stop();
-    // SAFETY: this fixture's provider recorded its own pid.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
 }
 
@@ -3646,7 +3634,7 @@ read -r answer < /dev/tty
     let first = Terminal::spawn_with_placement(launch, Some(true));
     let launched = fixture.launches(1).pop().unwrap();
     let provider: libc::pid_t = launched.split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     let session = session_of(&fixture.sql(), &launched);
     let held = fixture.terminal_of(&session);
     assert_eq!(
@@ -3757,8 +3745,7 @@ read -r answer < /dev/tty
         }
     }
     view.stop();
-    // SAFETY: the pid the fixture's provider recorded for itself.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
 }
 
@@ -3891,7 +3878,7 @@ read -r answer < /dev/tty
     let first = Terminal::spawn_with_placement(launch, Some(true));
     let launched = fixture.launches(1).pop().unwrap();
     let provider: libc::pid_t = launched.split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     let session = session_of(&fixture.sql(), &launched);
     let held = fixture.terminal_of(&session);
     first.stop();
@@ -3920,8 +3907,7 @@ read -r answer < /dev/tty
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    // SAFETY: the pid the fixture's provider recorded for itself.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
 }
 

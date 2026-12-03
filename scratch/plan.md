@@ -11,6 +11,34 @@ A repository whose `main` has moved to `v0.6.0` can ship `v0.5.3` from `release/
 
 The release line is named only by `--branch` (long-only; `-b` is `--batch`). Omitted means the default branch.
 
+## Implementation finding
+
+Pass 1 stopped at PR re-entry. The planned ancestry check protects the tag
+and candidate build, but cannot protect an open PR's base. Release PR heads
+are named by author, target and version. `find_release_pr` searches by that
+head alone, and `release_version` calls `arm_resumed_release` on an open match
+before it has a merge commit to check. Exact-head auto-merge checks the PR
+head, so it can merge the correct head into the wrong branch.
+
+A local bare-origin probe used the demo's divergent branches.
+`origin/release/v0.5` selected `v0.5.2` and `origin/main` selected `v0.6.0`.
+An interrupted exact `0.5.3` release against `main` and the maintenance
+`patch` both selected `jack/release-default-v0-5-3`. Simulating GitHub's
+merge of the open PR advanced `origin/main`. Only then did
+`git merge-base --is-ancestor <merged-commit> origin/release/v0.5` refuse.
+
+Revisit the single ancestry invariant before building the run path. Use the
+observed PR base to decide whether an open release PR belongs to the line
+before arming or rebuilding it. Keep commit ancestry for merged PRs,
+candidates and tags. Also account for interruption after pushing the PR
+head but before creating the PR. `create_named_worktree` prefers an existing
+remote head over the supplied start commit, so a base-filtered PR query
+alone would leave that head eligible for reuse.
+
+Keep the original demo. Add a re-entry case with an open PR for the same
+target and version against another branch. The run must refuse before
+arming, retargeting or pushing the PR, and both branch tips must stay put.
+
 ## Demo
 
 Repository with `v0.5.2`, then `v0.6.0` on `main` (GitHub `Latest`), and a fix merged into `release/v0.5`:

@@ -1503,7 +1503,7 @@ impl Remote {
     /// `change` for `machine`'s checkout of `repository`, with what this `lf`
     /// runs with and, for a launch, the secrets `forward` names. Its files are
     /// delivered to `machine` now.
-    fn new(
+    pub(super) fn new(
         machine: loopflow_model::durable::Machine,
         repository: loopflow_model::durable::RepositoryId,
         change: Write,

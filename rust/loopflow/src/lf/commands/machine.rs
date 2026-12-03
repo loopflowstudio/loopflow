@@ -23,6 +23,12 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result
         MachineCommand::Pool { cmd } => return super::rental::run_pool(cmd),
         MachineCommand::Ondemand { cmd } => return super::rental::run_ondemand(cmd, batch, args),
         MachineCommand::Prune { json } => return prune(*json),
+        // A rental the hub holds signs in with the hub's logins.
+        MachineCommand::Login { machines, .. } => {
+            if let Some(hub) = super::rental::hub_holding(machines)? {
+                return super::rental::on_hub(&hub, args);
+            }
+        }
         _ => {}
     }
     loopflow_execution::runtime::block_on(run_async(cmd, batch))

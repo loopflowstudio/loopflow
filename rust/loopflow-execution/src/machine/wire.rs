@@ -384,6 +384,27 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         max_usd: Option<loopflow_storage::rental::Usd>,
     },
+    /// Rent from a template on the selected hub and hand it a Task from the
+    /// hub's checkout of `repository`. The hub signs the rental in with its own
+    /// logins, prepares the checkout, and drains the placement before answering.
+    /// Send a null request_id because this operation cannot be replayed.
+    #[serde(rename = "rental.place")]
+    #[schemars(extend("x-result" = generator.subschema_for::<RentalPlaced>()))]
+    RentalPlace {
+        hub: loopflow_model::durable::MachineId,
+        repository: loopflow_model::durable::RepositoryId,
+        task: loopflow_model::durable::TaskId,
+        name: String,
+    },
+    /// Give a rental back from the hub that holds it, after a final plan
+    /// exchange and history copy. Send a null request_id.
+    #[serde(rename = "rental.end")]
+    #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
+    RentalEnd {
+        hub: loopflow_model::durable::MachineId,
+        label: String,
+        force: bool,
+    },
     /// Live runtime counters for the serving process: OS threads, cumulative
     /// SQLite opens, spawned subprocesses, and held observation facts.
     #[serde(rename = "server.diagnostics")]
@@ -427,6 +448,12 @@ pub enum PlanReplicaAnswer {
         upload: Option<PlanApplyRequest>,
     },
     Acknowledged,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct RentalPlaced {
+    /// The rental's Machine label on the hub.
+    pub label: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]

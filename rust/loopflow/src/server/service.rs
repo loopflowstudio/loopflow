@@ -856,6 +856,8 @@ impl Start {
                         | ServerOperation::PlanReplica { .. }
                         | ServerOperation::RepoCheckout { .. }
                         | ServerOperation::RentalRent { .. }
+                        | ServerOperation::RentalPlace { .. }
+                        | ServerOperation::RentalEnd { .. }
                 ),
                 ..,
             )
@@ -2235,7 +2237,11 @@ async fn operate(
     if request_id.is_some()
         && matches!(
             operation,
-            Operation::Server(ServerOperation::RentalRent { .. })
+            Operation::Server(
+                ServerOperation::RentalRent { .. }
+                    | ServerOperation::RentalPlace { .. }
+                    | ServerOperation::RentalEnd { .. }
+            )
         )
     {
         return Answer::read(Err(Error::new(
@@ -2491,35 +2497,20 @@ async fn served(
             })
             .await
         }
-        Operation::Server(ServerOperation::RentalRent {
-            hub,
-            name,
-            hours,
-            max_usd,
-        }) => {
+        Operation::Server(
+            operation @ (ServerOperation::RentalRent { .. }
+            | ServerOperation::RentalPlace { .. }
+            | ServerOperation::RentalEnd { .. }),
+        ) => {
             if local_authority.is_none() || matches!(origin, Origin::Machine(_)) {
                 return Err(Error::new(
                     ErrorCode::Invalid,
                     "Request a rental through the Machine connection or the local socket",
                 ));
             }
+            let relay = matches!(origin, Origin::Local(_));
             with_machine_store(reservation, move |store| {
-                if store.saved_local_machine()?.id == hub {
-                    return Ok(serde_json::to_value(
-                        crate::lf::commands::rental::rent_here(store, &name, hours, max_usd)?,
-                    )?);
-                }
-                anyhow::ensure!(
-                    matches!(origin, Origin::Local(_)),
-                    "rental request reached the wrong Machine"
-                );
-                let target = loopflow_execution::store::machines::machine_by_id(store, &hub)?
-                    .with_context(|| format!("rental hub {hub} is no longer registered"))?;
-                let mut connection =
-                    loopflow_execution::machine::client::Connection::open_peer(&target, None)?;
-                Ok(serde_json::to_value(
-                    connection.rent(&hub, &name, hours, max_usd)?,
-                )?)
+                rental_on_hub(store, relay, operation)
             })
             .await
         }
@@ -2598,6 +2589,49 @@ async fn mobile_control(
 }
 
 /// Read or write the Machine store without opening provider or planning clients.
+/// Answer a rental request when this Machine is the named hub. A request on
+/// the local socket for another hub goes on over that hub's Machine connection.
+fn rental_on_hub(
+    store: &loopflow_execution::store::sqlite::SqliteStore,
+    relay: bool,
+    operation: ServerOperation,
+) -> Result<serde_json::Value> {
+    use crate::lf::commands::rental;
+
+    let (ServerOperation::RentalRent { hub, .. }
+    | ServerOperation::RentalPlace { hub, .. }
+    | ServerOperation::RentalEnd { hub, .. }) = &operation
+    else {
+        unreachable!("only rental operations reach the hub")
+    };
+    if store.saved_local_machine()?.id != *hub {
+        anyhow::ensure!(relay, "rental request reached the wrong Machine");
+        let target = loopflow_execution::store::machines::machine_by_id(store, hub)?
+            .with_context(|| format!("rental hub {hub} is no longer registered"))?;
+        return loopflow_execution::machine::client::Connection::open_peer(&target, None)?
+            .rental(operation);
+    }
+    Ok(match operation {
+        ServerOperation::RentalRent {
+            name,
+            hours,
+            max_usd,
+            ..
+        } => serde_json::to_value(rental::rent_here(store, &name, hours, max_usd)?)?,
+        ServerOperation::RentalPlace {
+            repository,
+            task,
+            name,
+            ..
+        } => serde_json::to_value(rental::place_here(store, &repository, &task, &name)?)?,
+        ServerOperation::RentalEnd { label, force, .. } => {
+            rental::end_here(store, &label, force)?;
+            serde_json::json!({})
+        }
+        _ => unreachable!("only rental operations reach the hub"),
+    })
+}
+
 async fn with_machine_store(
     reservation: Arc<Reservation>,
     answer: impl FnOnce(&loopflow_execution::store::sqlite::SqliteStore) -> Result<serde_json::Value>

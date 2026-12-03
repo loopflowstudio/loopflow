@@ -13,13 +13,12 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 
 use super::wire::{
-    ClientIdentity, ConnectedClient, Hello, RentalRented, Sender, ServerMessage, ServerOperation,
+    ClientIdentity, ConnectedClient, Hello, Sender, ServerMessage, ServerOperation,
     SessionAttached, Welcome, MAX_BULK, MAX_MESSAGE, MIN_REVISION, REVISION,
 };
 use crate::engine::{Error, ErrorCode};
-use loopflow_model::durable::{Machine, MachineId};
+use loopflow_model::durable::Machine;
 use loopflow_model::id::LfSessionId;
-use loopflow_storage::rental::Usd;
 
 type ClientMessage = super::wire::ClientMessage;
 
@@ -427,33 +426,19 @@ impl Connection {
             .map_err(RequestError::into_error)
     }
 
-    /// Rental bootstrap can take minutes. Wait for its receipt while SSH is
-    /// connected so an accepted rent is never retried as a read.
-    pub fn rent(
+    /// Rental bootstrap can take minutes. Wait for the hub's answer while SSH
+    /// is connected so an accepted rental request is never retried as a read.
+    pub fn rental<T: serde::de::DeserializeOwned>(
         &mut self,
-        hub: &MachineId,
-        name: &str,
-        hours: Option<f64>,
-        max_usd: Option<Usd>,
-    ) -> Result<RentalRented> {
-        let answer = match self.request_on(
-            ServerOperation::RentalRent {
-                hub: hub.clone(),
-                name: name.to_owned(),
-                hours,
-                max_usd,
-            },
-            None,
-            None,
-            ErrorCode::OutcomeUnknown,
-            None,
-        ) {
+        operation: ServerOperation,
+    ) -> Result<T> {
+        let answer = match self.request_on(operation, None, None, ErrorCode::OutcomeUnknown, None) {
             Ok(answer) => answer,
             Err(RequestError::Refused(error)) => return Err(error.into()),
             Err(error) => return Err(Error::outcome_unknown(&error.into_error()).into()),
         };
         serde_json::from_value(answer.result)
-            .context("decode the rental receipt")
+            .context("decode the hub's rental answer")
             .map_err(|error| Error::outcome_unknown(&error).into())
     }
 

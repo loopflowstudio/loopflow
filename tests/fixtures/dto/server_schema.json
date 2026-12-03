@@ -8600,6 +8600,18 @@
       ],
       "type": "object"
     },
+    "RentalPlaced": {
+      "properties": {
+        "label": {
+          "description": "The rental's Machine label on the hub.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
     "RentalRented": {
       "properties": {
         "label": {
@@ -11013,6 +11025,69 @@
               "state": "running",
               "usd_per_hour": "0.25"
             }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rent from a template on the selected hub and hand it a Task from the\nhub's checkout of `repository`. The hub signs the rental in with its own\nlogins, prepares the checkout, and drains the placement before answering.\nSend a null request_id because this operation cannot be replayed.",
+          "properties": {
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "rental.place",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "task": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "hub",
+            "repository",
+            "task",
+            "name"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/RentalPlaced"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Give a rental back from the hub that holds it, after a final plan\nexchange and history copy. Send a null request_id.",
+          "properties": {
+            "force": {
+              "type": "boolean"
+            },
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "rental.end",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "hub",
+            "label",
+            "force"
+          ],
+          "type": "object",
+          "x-result": {
+            "additionalProperties": false,
+            "type": "object"
           }
         },
         {

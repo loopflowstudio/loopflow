@@ -250,12 +250,15 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   (`MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` or `~/.modal.toml`), RunPod
   (`RUNPOD_API_KEY`), and AWS (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
   `AWS_REGION`). Pass keys via `doppler run -- lf …`.
-- With a remote hub, run `lf ondemand add`, `lf ondemand list`,
-  `lf ondemand max`, `lf ondemand remove` and `lf ondemand rent` from your
-  current Machine. They use the hub's templates and rentals. Give the hub's
-  Machine server access to the provider credentials. The hub records the
-  deadline and spending cap and collects Session history. Run `lf machine end`
-  on the hub to give the rental back.
+- With a remote hub, run `lf ondemand` commands, `lf task run --rent`,
+  `lf machine login <provider> <rental>` and `lf machine end <rental>` from
+  your current Machine. They use the hub's templates and rentals. Give the
+  hub's Machine server access to the provider credentials. The hub signs the
+  rental in with its own logins, clones its checkout there, and starts the Task
+  with what the hub's checkout forwards. It records the deadline and spending
+  cap, collects Session history, and gives the rental back once its work is
+  done. `lf task run --rent` returns once the Task starts; it does not wait for
+  the Graph.
 - **Options:** `--gpu` requests a GPU (RunPod, AWS, Modal); `--spot` rents
   interruptible capacity (AWS, RunPod); `--reserved` (Modal only) pins the CPU
   and memory floor to `--vcpus` and `--memory-gb` instead of bursting.

@@ -519,7 +519,11 @@ the rental as `requested` with its sandbox name `lf-<id>` before the create,
 creates once, waits for SSH, installs `lf`, adds the Machine, forwards GitHub
 and, when the repository plans in Linear, installs a freshly refreshed Linear
 access token, clones and binds the
-repository, and exchanges its plan before handing off. The renting Machine
+repository, and exchanges its plan before handing off. With a remote hub the
+laptop sends the Task to the hub, and `rental.place` runs every step above on
+the hub from its checkout, then starts the Task through the hub's Machine
+connection with the hub's `forward` values. `rental.end` gives a hub-held
+rental back. Neither request is replayed. The renting Machine
 opens the connection and exchanges changes with the rental while the laptop
 is offline. The repository binding includes Tasks beyond the placed Task's
 Wave. A sandbox that never answers SSH is deleted at once.

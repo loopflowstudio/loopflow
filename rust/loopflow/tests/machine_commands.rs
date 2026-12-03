@@ -1789,7 +1789,7 @@ def up():
         if not line:
             break
         message = json.loads(line)
-        if message.get("operation", {{}}).get("kind") in ("plan.apply", "plan.changes", "repo.checkout", "rental.rent"):
+        if message.get("operation", {{}}).get("kind") in ("plan.apply", "plan.changes", "repo.checkout", "rental.rent", "rental.place", "rental.end"):
             assert message.get("sender") is None, "Machine operation sent a launch profile"
         for operation, flag in drops.items():
             if operation in line and os.path.exists(os.path.join(flags, flag)):
@@ -1835,35 +1835,29 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     let mini = root.join("remote");
     let mini_home = mini.join("store");
     let mini_bin = mini.join("bin");
+    let by_hand = root.join("rental-by-hand");
     let rental = root.join("rental");
     let provider_request = mini.join("created");
+    let deleted_by_hand = mini.join("deleted-by-hand");
     let deleted = mini.join("deleted");
     let pause_plan = mini.join("pause-plan");
     let route = "ssh://fixture-lease-token@rental.invalid";
+    let placed_route = "ssh://fixture-lease-token@placed.invalid";
     let lf = env!("CARGO_BIN_EXE_lf");
-    support::seed_store(&rental);
+    let mut servers = Vec::new();
+    for home in [&by_hand, &rental] {
+        support::seed_store(home);
+        servers.push(MachineServer::start(lf, home));
+        fs::create_dir_all(home.join(".local/bin")).unwrap();
+        std::os::unix::fs::symlink(lf, home.join(".local/bin/lf")).unwrap();
+    }
+    let by_hand_id = open_sqlite(&by_hand.join("loopflow.db"))
+        .unwrap()
+        .saved_local_machine()
+        .unwrap()
+        .id;
     let rental_store = open_sqlite(&rental.join("loopflow.db")).unwrap();
     let rented_id = rental_store.saved_local_machine().unwrap().id;
-    let _rental_server = MachineServer::start(lf, &rental);
-    fs::create_dir_all(rental.join(".local/bin")).unwrap();
-    std::os::unix::fs::symlink(lf, rental.join(".local/bin/lf")).unwrap();
-    let checkout = rental.join("checkout");
-    git(
-        root,
-        &[
-            "clone",
-            "-q",
-            plan.remote_path.to_str().unwrap(),
-            checkout.to_str().unwrap(),
-        ],
-    );
-    let checkout = checkout.canonicalize().unwrap();
-    loopflow_execution::repository::location::bind_repository(
-        &rental_store,
-        checkout.to_str().unwrap(),
-        &plan.repository,
-    )
-    .unwrap();
 
     // The laptop has no provider key and its SSH only reaches mini. The
     // provider and the rental bootstrap answer only mini.
@@ -1879,7 +1873,7 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     executable(
         &mini_lf,
         &format!(
-            "#!/bin/sh\nexport DAYTONA_API_KEY=provider-fixture LF_BIN='{lf}' LF_RENT_LINUX_BIN='{lf}'\nexec '{lf}' \"$@\"\n"
+            "#!/bin/sh\nexport DAYTONA_API_KEY=provider-fixture CLAUDE_CODE_OAUTH_TOKEN=fixture-agent-token LF_BIN='{lf}' LF_RENT_LINUX_BIN='{lf}'\nexec '{lf}' \"$@\"\n"
         ),
     );
     let hub_path = format!("{}:/usr/bin:/bin", mini_bin.display());
@@ -1891,17 +1885,29 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
 for op do :; done
 case "$op" in
   create)
-    [ ! -e '{created}' ] || exit 91
-    cat > '{created}'
-    printf '%s\n' '{{"id":"sandbox-1","gone":false,"route":"{route}"}}'
+    if [ ! -e '{created}' ]; then
+      cat > '{created}'
+      printf '%s\n' '{{"id":"sandbox-1","gone":false,"route":"{route}"}}'
+    elif [ ! -e '{created}-placed' ]; then
+      cat > '{created}-placed'
+      printf '%s\n' '{{"id":"sandbox-2","gone":false,"route":"{placed_route}"}}'
+    else
+      exit 91
+    fi
     ;;
   get) cat >/dev/null; printf '%s\n' '{{"id":"sandbox-1","gone":false,"route":null}}' ;;
-  delete) cat >/dev/null; touch '{deleted}'; printf '%s\n' 'null' ;;
+  delete)
+    case "$(cat)" in
+      *sandbox-1*) touch '{deleted_by_hand}' ;;
+      *) touch '{deleted}' ;;
+    esac
+    printf '%s\n' 'null' ;;
   *) exit 92 ;;
 esac
 "#,
             created = provider_request.display(),
             deleted = deleted.display(),
+            deleted_by_hand = deleted_by_hand.display(),
         ),
     );
     executable(&mini_bin.join("ssh-keygen"), "#!/bin/sh\nexit 0\n");
@@ -1911,10 +1917,15 @@ esac
             r#"#!/bin/sh
 while [ "$1" != "--" ]; do [ "$#" -gt 0 ] || exit 93; shift; done
 shift
-[ "$1" = '{route}' ] || exit 255
-[ ! -e '{deleted}' ] || exit 255
-export HOME='{home}' LF_HOME='{home}' LF_BIN='{lf}' PATH='/usr/bin:/bin'
+case "$1" in
+  '{route}') home='{by_hand}' deleted='{deleted_by_hand}' ;;
+  '{placed_route}') home='{home}' deleted='{deleted}' ;;
+  *) exit 255 ;;
+esac
+[ ! -e "$deleted" ] || exit 255
+export HOME="$home" LF_HOME="$home" LF_BIN='{lf}' PATH='/usr/bin:/bin'
 case "$2" in
+  *'lf config repo --bind'*|*'.lf/forward'*) exec /bin/sh -c "$2" ;;
   "uname -m") echo x86_64 ;;
   *'candidate=$(mktemp'*) cat >/dev/null ;;
   *'lf install server --profile-stdin'*) cat >/dev/null; exec '{lf}' server status ;;
@@ -1932,7 +1943,9 @@ case "$2" in
 esac
 "#,
             home = rental.display(),
+            by_hand = by_hand.display(),
             deleted = deleted.display(),
+            deleted_by_hand = deleted_by_hand.display(),
             pause_plan = pause_plan.display(),
         ),
     );
@@ -2002,7 +2015,7 @@ esac
         "0.25",
         "--json",
     ]);
-    assert_eq!(receipt["machine_id"], rented_id.as_str());
+    assert_eq!(receipt["machine_id"], by_hand_id.as_str());
     assert_eq!(receipt["state"], "running");
     assert_eq!(receipt["cap_usd"], "0.25");
     assert!(!receipt.to_string().contains("fixture-lease-token"));
@@ -2018,17 +2031,25 @@ esac
         .is_empty());
     assert!(local.rentals(None).unwrap().is_empty());
     assert!(local.saved_machine(&rented_id).unwrap().is_none());
-    let registered = loopflow_execution::store::machines::machine_by_id(&hub, &rented_id)
+    let registered = loopflow_execution::store::machines::machine_by_id(&hub, &by_hand_id)
         .unwrap()
         .unwrap();
     assert_eq!(registered.route, route);
-    let recorded = hub.rental_for_machine(&rented_id).unwrap().unwrap();
+    let recorded = hub.rental_for_machine(&by_hand_id).unwrap().unwrap();
     assert_eq!(serde_json::to_value(&recorded).unwrap(), receipt);
 
-    // Task placement associates a prepared checkout with this rental. The
-    // hub does the first exchange and wakes on its own clock thereafter.
-    hub.track_rental_repository(&recorded.id, &plan.repository)
-        .unwrap();
+    // The laptop gives back a rental only the hub holds.
+    assert_success(&fixture.run(&["machine", "end", "code-1"]));
+    assert!(deleted_by_hand.exists());
+    assert!(!hub
+        .rental_for_machine(&by_hand_id)
+        .unwrap()
+        .unwrap()
+        .state
+        .is_live());
+
+    // `--rent` from the laptop: mini rents, clones its checkout onto the
+    // rental, places the Task there and starts it with mini's forwarded token.
     let wait_for = |description: &str, done: &dyn Fn() -> bool| {
         let until = Instant::now() + Duration::from_secs(42);
         while !done() {
@@ -2036,15 +2057,68 @@ esac
             std::thread::sleep(Duration::from_millis(200));
         }
     };
-    wait_for("the placed Wave's plan on the rental", &|| {
-        rental_store.task(&parent).unwrap().is_some()
+    let set_forward = Command::new(&mini_lf)
+        .env_clear()
+        .env("PATH", &hub_path)
+        .env("HOME", &mini_home)
+        .env("LF_HOME", &mini_home)
+        .args([
+            "set",
+            "--global",
+            "forward.env",
+            r#"["CLAUDE_CODE_OAUTH_TOKEN"]"#,
+        ])
+        .output()
+        .unwrap();
+    assert_success(&set_forward);
+    wait_for("the hub's Task on the laptop", &|| {
+        local.task(&parent).unwrap().is_some()
     });
-    let other_project = loopflow_execution::test_support::seed_wave_project(
-        &rental_store,
-        checkout.to_str().unwrap(),
-        "elsewhere",
-    )
-    .unwrap();
+    let placed = fixture.run(&["task", "run", parent.as_str(), "--rent", "code"]);
+    assert_success(&placed);
+    let said = String::from_utf8_lossy(&placed.stderr);
+    assert!(said.contains("on code-2 through mini"), "{said}");
+    assert!(rental_store.task(&parent).unwrap().is_some());
+    let checkout = rental_store
+        .repository_path(&plan.repository)
+        .unwrap()
+        .expect("the rental's checkout is bound");
+    let graphs: i64 = rusqlite::Connection::open(rental.join("loopflow.db"))
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM graph_processes WHERE task_id=?1",
+            [parent.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(graphs, 1, "the rental starts the placed Task once");
+    assert_eq!(
+        hub.rental_for_machine(&rented_id)
+            .unwrap()
+            .unwrap()
+            .ondemand,
+        "code"
+    );
+    assert!(local.rentals(None).unwrap().is_empty());
+    let login = fixture.run(&["machine", "login", "github", "code-2"]);
+    // Mini signs in a rental only it has added. Its own SSH cannot reach the
+    // fixture's rental address, so the attempt fails there, not here.
+    let refused = String::from_utf8_lossy(&login.stderr);
+    assert!(!login.status.success());
+    assert!(refused.contains("unreachable"), "{refused}");
+    assert!(!refused.contains("is not added"), "{refused}");
+    wait_for("the placement on the laptop", &|| {
+        local
+            .saved_task_ownership(&parent)
+            .unwrap()
+            .1
+            .owner
+            .is_some_and(|owner| owner.machine.id.as_ref() == Some(&rented_id))
+    });
+
+    let other_project =
+        loopflow_execution::test_support::seed_wave_project(&rental_store, &checkout, "elsewhere")
+            .unwrap();
     let create = |title: &str, project_id, parent_task_id| {
         rental_store
             .create_task(&loopflow_execution::work::task::NewTask {
@@ -2108,7 +2182,7 @@ esac
         .env("HOME", &mini_home)
         .env("LF_HOME", &mini_home)
         .env("RENTAL_FIXTURE_FINAL_DRAIN", "1")
-        .args(["machine", "end", "code-1"])
+        .args(["machine", "end", "code-2"])
         .output()
         .unwrap();
     assert_success(&end);

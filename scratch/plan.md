@@ -337,4 +337,12 @@ DTOs, schema, and documented commands.
 
 ## Remaining
 
-Publish for ship review and deliver PR #2042.
+One pass: publish for ship review and deliver PR #2042.
+
+- `scratch/ship-review.html` and `ship-review.page.html` describe `76e089394f`,
+  before Pass 13: they still show the tinted `👤 ⌄` review chip that Pass 13
+  removed. Regenerate both at HEAD from the review source so the page matches
+  the highlighted chip, Continue on ▶ and the Task-menu actions.
+- `scratch/demo.md` records the pre-Pass 13 demo build. Its private server
+  (PID 63152) has exited; the Dev bundle and runtime root may remain. Rebuild
+  the demo at HEAD if another demo is wanted, otherwise run its teardown.

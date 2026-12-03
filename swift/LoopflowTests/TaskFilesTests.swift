@@ -1822,6 +1822,7 @@ struct TaskFilesTests {
             return String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
         })
         store.autosave = false
+        store.diffReview.hidden = [.init(pattern: "scratch/", source: nil)]
         await store.diffReview.loadReview()
         #expect(store.diffReview.review?.files.map(\.path) == paths)
         #expect(Set(reads.withLock { $0 }) == ["diff a.swift", "diff data.json", "diff z.swift"])

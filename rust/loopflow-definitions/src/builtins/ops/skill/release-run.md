@@ -11,12 +11,13 @@ Cut a release end to end with one command.
 token is `patch`, `minor` or `major` (bump from the latest tag) or an exact
 `vX.Y.Z` / `X.Y.Z`. No version input means `patch`.
 
-Pass `--branch <branch>` (or name a maintenance branch in the message) to cut
-from a branch other than the default branch. On a non-default branch, `patch`
-bumps from the newest tag reachable from `origin/<branch>`, `minor` and `major`
-are refused, and an exact `X.Y.Z` is accepted.
+Pass `--branch <branch>` to the release command when the message names a
+branch. The command defaults to the repository's default branch. `patch`
+bumps from the newest tag reachable from `origin/<branch>`. Only the default
+branch accepts `minor` and `major`. An exact `X.Y.Z` below the branch's
+last tag can only resume an existing release.
 
-`minor` cuts from current main like any release, including changes merged
+`minor` cuts from the default branch, including changes merged
 since the latest patch. Its notes cover the cycle since the preceding `.0`
 tag; patch notes cover only what's new since the last patch.
 
@@ -44,10 +45,11 @@ That command:
   to release; version ordering keeps `Latest` from moving backward after a
   maintenance patch; when those issues can't be read, `stable` stays put
 
-The repository's `.lf/config.yaml` in the running checkout defines, under
-`release.targets`, the `verify` and `prepare` commands, the candidate workflow
-and the publisher. `verify`, `prepare`, and publisher commands run in the
-release line's checkout with `LF_RELEASE_BRANCH` set to the branch name.
+The invoking checkout's `.lf/config.yaml` defines the release commands and
+candidate workflow under `release.targets`. The hooks run in worktrees for
+the selected branch. The publisher runs its host `check` in the main checkout
+and `prepare` and `publish` in worktrees at the release commit. All of those
+commands receive `LF_RELEASE_BRANCH`.
 Credential-free builds and smoke tests go in the workflow; signing,
 publication, deployment and secrets go in the publisher.
 
@@ -64,12 +66,12 @@ A GitHub issue labelled `regressed-in:v<version>` is all a regression takes.
 
 ## Re-entry
 
-`lf release run` resumes an existing release PR or an incomplete latest tag
-(pass the same `--branch` to resume a maintenance line; commits not reachable
-from `origin/<branch>` are refused). An unpublished preparation commit doesn't
-use up a version: fix it with another commit under the same version. Never bump
-the version to escape a failed build, a late migration, or an interrupted
-publication.
+Rerun with the same `--branch` to resume its PR, candidate, or tag. The release
+PR head carries the branch name when releasing from another branch. A candidate
+or tagged commit must be reachable from `origin/<branch>` to resume. An
+unpublished preparation commit doesn't use up a version. Fix it with another
+commit under the same version. Never bump the version to escape a failed build,
+a late migration, or an interrupted publication.
 
 Process death does not make generated release state temporary. Re-entry picks up:
 

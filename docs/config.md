@@ -519,16 +519,18 @@ release:
 ```
 
 `verify` and `prepare` accept `{target}`, `{version}`, and `{previous_tag}`.
-`verify`, `prepare`, and `publisher` also receive `LF_RELEASE_BRANCH` set to
-the branch being released (the default branch, or the `--branch` value for a
-maintenance line). Hook definitions come from the running checkout's
-`.lf/config.yaml` and run inside the release line's checkout, where manifest
-auto-detection also runs.
+During `lf repo release run`, both hooks and the publisher receive
+`LF_RELEASE_BRANCH` with the selected branch name. Loopflow reads the commands
+from the invoking checkout's `.lf/config.yaml`. It runs `verify`, `prepare`,
+and manifest auto-detection in worktrees for the selected branch. The publisher
+runs its host `check` in the repository's main checkout and runs `prepare`
+and `publish` in worktrees at the release commit. Stable promotion runs in
+the main checkout.
 
-The first release of a target takes an exact `X.Y.Z`; later releases on the
-default branch take `patch`, `minor`, or `major`. Maintenance branches
-(`--branch <branch>`) accept `patch` or an exact `X.Y.Z` and refuse `minor`
-and `major`.
+The first release of a target takes an exact `X.Y.Z`. Later releases on the
+default branch also accept `patch`, `minor`, and `major`. For another branch,
+pass `--branch <branch>` and use `patch` or an exact `X.Y.Z`. An exact version
+below the branch's last tag can only resume an existing release.
 
 ## Merge policy
 

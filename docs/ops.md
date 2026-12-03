@@ -166,9 +166,7 @@ instead of bumping again.
 
 ### Maintenance branches
 
-To ship a patch from an older release line after `main` has moved on (for
-example, `v0.5.3` from `release/v0.5` while `main` is on `v0.6.0`), pass
-`--branch` to `check`, `notes`, `status`, or `run`:
+After `main` ships `v0.6.0`, cut `v0.5.3` from `release/v0.5`.
 
 ```bash
 lf repo release check --branch release/v0.5
@@ -190,20 +188,23 @@ Commit: 9c2e8b104a1f7d3652e0c4b8a1f3d5e7c9012345
 GitHub Release: yes
 ```
 
-- Run from any checkout of the repository; Loopflow fetches `origin/<branch>`
-  and prepares the release PR in a worktree against that branch. Omitting
-  `--branch` targets the default branch.
-- `--branch` scopes tag lookup (newest tag reachable from `origin/<branch>`),
-  commits, PRs, release notes, and the release PR's base branch to that line.
-- Non-default branches accept `patch` or an exact `X.Y.Z`, and refuse `minor`
-  and `major`.
-- Releases publish with `--latest=false` and GitHub's `Latest` (`stable`) stays
-  ordered by version, so shipping `v0.5.3` leaves `Latest` on `v0.6.0`.
-- `verify`, `prepare`, and publisher commands come from the running checkout's
-  `.lf/config.yaml`, run in the release line's checkout, and receive
-  `LF_RELEASE_BRANCH=<branch>`.
-- Rerunning with the same `--branch` after an interruption resumes that line's
-  PR, candidate, or tag.
+`check`, `notes`, `status`, and `run` accept `--branch` and use the default
+branch when you omit it. They fetch the selected branch from `origin` and
+look up the newest tag reachable from it. The release range and PR base
+follow that branch. After this run, `status` shows
+`Last release: v0.5.3 on release/v0.5`. GitHub's Latest stays on `v0.6.0`
+because releases publish with `--latest=false` and stable advances by version.
+
+Use `patch` or an exact `X.Y.Z` on a branch other than the default branch.
+`minor` and `major` work only on the default branch. To start a release, the
+exact version must be at least as new as the branch's last tag. An existing
+tag can resume a release if its commit is reachable from the selected branch.
+Rerun with the same `--branch` after an interruption to pick up its PR,
+candidate, or tag.
+
+`lf repo release notes 0.5.3 --branch release/v0.5 --preview` reads committed
+context from the selected revision. Omit `--preview` to update
+`RELEASE_NOTES.md` in the checkout where you ran the command.
 
 Manage regressions and the `stable` release marker:
 

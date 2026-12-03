@@ -1,17 +1,21 @@
-at: d72176627b1cfe09a4c57b8f123009dd1c35ac8d
+at: 501a39986f0758f7e0e700a7063efeb0db5cca7d
 first:
   - path: docs/ops.md
     why: Ship a backport while main advances
   - path: docs/config.md
-    why: Hook configuration, working directories, and branch environment
+    why: Which checkout's hooks run, LF_RELEASE_BRANCH
   - path: rust/loopflow/src/lf/mod.rs
-    why: Target and branch selection across release commands
+    why: --branch beside --target on four commands
   - path: rust/loopflow-execution/src/ops/release.rs
-    why: Reachable tags, PR recovery, and publication
+    why: ReleaseLine, reachable tags, PR heads, ancestry
   - path: rust/loopflow-execution/src/ops/land.rs
-    why: Base branch for an already integrated PR
+    why: Release PR lands on its own base
   - path: rust/loopflow/src/lf/commands/ops/mod.rs
-    why: Release receipts and branch status
+    why: Status and receipt wording
   - path: rust/loopflow/tests/release_tests.rs
-    why: End-to-end maintenance patch from a linked checkout
-hide: []
+    why: End-to-end v0.5.3 beside v0.6.0
+  - path: .lf/qa/releases.md
+    why: Local-origin QA recipe with stand-in gh
+hide:
+  - path: rust/loopflow/tests/land_tests.rs
+    why: Removed base_branch field from literals

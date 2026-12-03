@@ -1,0 +1,134 @@
+<h1>Ship review: patch releases from a maintenance branch (LOO-1220, #2079)</h1>
+
+<h2>1. What was built</h2>
+
+<p>Suppose <code>main</code> has shipped <code>v0.6.0</code> and a fix has been merged into <code>release/v0.5</code>. You can now ship <code>v0.5.3</code> from that branch with the same command used on <code>main</code>. GitHub's Latest stays on <code>v0.6.0</code>, and <code>main</code> doesn't move.</p>
+
+<pre>$ lf repo release check --branch release/v0.5
+  # only the fix since v0.5.2, with its PR
+
+$ lf repo release run minor --branch release/v0.5
+Error: cannot bump minor on release/v0.5 (last release: v0.5.2); pass an explicit X.Y.Z version
+
+$ lf repo release run 0.5.3
+Error: 0.5.3 is older than v0.6.0, the last release on main; to patch an older branch pass --branch
+
+$ lf repo release run patch --branch release/v0.5
+  # PR head jack/release-default-v0-5-3-on-release-v0-5-6ec2b261, --base release/v0.5
+  # candidate built on the merge commit on release/v0.5, then tag v0.5.3
+  # gh release edit v0.5.3 --draft=false --latest=false   → Latest stays v0.6.0
+
+$ lf repo release status --branch release/v0.5
+Last release: v0.5.3 on release/v0.5
+Stable: v0.6.0
+
+$ lf repo release run patch --branch release/v0.5
+No release (default): no changes on release/v0.5 since v0.5.3</pre>
+
+<p>On <code>main</code> nothing changes except one line of wording. <code>status</code> used to print <code>Preview: v0.6.0</code> and now prints <code>Last release: v0.6.0 on main</code>. <code>check</code> with nothing new now names the branch and tag: <code>No commits on main since v0.6.0.</code></p>
+
+<p><strong>How to try it:</strong> <code>QA_LF=$PWD/target/debug/lf $Q/lfq repo release run patch --branch release/v0.5</code>, after the four-line setup in <code>.lf/qa/releases.md</code>. That setup uses a bare local origin and a stand-in <code>gh</code>, so no real repository is touched.</p>
+
+<h2>2. How it works</h2>
+
+<p>Each command builds one <code>ReleaseLine</code>, from <code>--target</code> and <code>--branch</code>. <code>--branch origin/release/v0.5</code> and <code>--branch refs/heads/release/v0.5</code> mean the same branch. Git validates the name, so <code>;rm -rf x</code> is refused before any fetch.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/release.rs" lines="210-245"></lf-diff>
+
+<p>The last release on a branch is the newest tag that branch can reach. <code>check</code>, <code>notes</code>, <code>status</code> and <code>run</code> all use this one definition.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/release.rs" lines="276-292"></lf-diff>
+
+<p>The release PR's head name includes the branch whenever it isn't the default branch. Without it, <code>run patch --branch release/v0.5</code> could find an interrupted <code>0.5.3</code> PR opened against <code>main</code>, turn on its auto-merge, and GitHub would merge it into <code>main</code>. A local probe hit exactly this. The eight hex characters keep <code>release/v0.5</code> and <code>release-v0.5</code> apart; the security review found that collision. Head names on <code>main</code> are unchanged, so a release already in flight on <code>main</code> survives the upgrade.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/release.rs" lines="1284-1295">
+  <lf-note line="1292">The default branch gets no suffix. Changing this format once a maintenance release is in flight would give that release a second PR.</lf-note>
+</lf-diff>
+
+<p>On a maintenance branch, <code>minor</code> and <code>major</code> are refused, and so is an exact version older than the branch's last tag. The one exception is a version whose tag already exists, which is a resume. Both refusals happen after the fetch and before any hook, worktree, GitHub call or push.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/release.rs" lines="3181-3222"></lf-diff>
+
+<p>One check replaces three separate guards. Before a commit is tagged or resumed, it must be reachable from <code>origin/&lt;branch&gt;</code>. That one check covers a merged PR, a tag from another line, and a candidate built off the line.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/release.rs" lines="307-330"></lf-diff>
+
+<p>Landing the release PR now uses the release's own base. Only the release path passes one; <code>lf land</code> and <code>lf pr submit</code> still use the default branch.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/land.rs" lines="186-200"></lf-diff>
+
+<p>The CLI shares a single argument group across the four commands. <code>--branch</code> has no short form, because <code>-b</code> already means <code>--batch</code>.</p>
+<lf-diff path="rust/loopflow/src/lf/mod.rs" lines="3297-3305"></lf-diff>
+
+<h2>3. Key data structures and APIs</h2>
+
+<table>
+<thead><tr><th>What</th><th>Shape</th></tr></thead>
+<tbody>
+<tr><td><code>ReleaseLine</code> (private)</td><td><code>{ repo, target, branch, is_default }</code>. <code>repo</code> is the main checkout. The only places that branch on <code>is_default</code> are the keyword refusal, the PR head suffix, and the "pass --branch" hint.</td></tr>
+<tr><td>Library calls</td><td><code>release_run</code>, <code>release_check</code>, <code>release_notes</code>, <code>preview_release_notes</code> and <code>release_status</code> each take <code>branch: Option&lt;&amp;str&gt;</code>. <code>engine/repo.rs</code> passes <code>None</code>, so the server write is unchanged.</td></tr>
+<tr><td>Results</td><td><code>branch: String</code> on <code>ReleaseChangeSet</code>, <code>ReleaseReceipt</code>, <code>ReleaseRunOutcome::NoChanges</code>, <code>ReleaseStatusResult</code> and <code>ReleaseNotesContext</code>. <code>ReleaseStatusResult.preview_tag</code> is renamed <code>last_tag</code>, and <code>preview_published_at</code> is renamed <code>last_published_at</code>. <code>run --json</code> now writes exactly one JSON value to stdout; progress goes to stderr.</td></tr>
+<tr><td>Hook environment</td><td><code>LF_RELEASE_BRANCH=&lt;branch&gt;</code> on <code>verify</code>, <code>prepare</code> and every publisher command. Hook strings get no <code>{branch}</code> placeholder, because Git allows <code>;</code> and <code>$(</code> in branch names.</td></tr>
+<tr><td>Release PR head</td><td><code>&lt;author&gt;/release-&lt;target&gt;-v&lt;X-Y-Z&gt;</code> on the default branch. Elsewhere it gets <code>-on-&lt;sanitized branch&gt;-&lt;sha256[:8]&gt;</code> appended.</td></tr>
+<tr><td><code>finish_arm_after_sync(repo, base_branch, …)</code></td><td>A new <code>base_branch: Option&lt;&amp;str&gt;</code>. <code>LandOptions</code> doesn't gain one.</td></tr>
+</tbody>
+</table>
+
+<h2>4. Trade-offs and invariants going forward</h2>
+
+<ul>
+<li><strong>Release commands come from the main checkout's <code>.lf/config.yaml</code>.</strong> They run against the maintenance branch's files. This keeps a Task worktree's unmerged hook edit from driving a real release. The cost: if a hook script is renamed on <code>main</code> after <code>release/v0.5</code> was cut, the hook fails with "not found", and the fix is a backport or a conditional in the hook.</li>
+<li><strong><code>stable</code> is unchanged.</strong> It advances by version, so <code>v0.5.3</code> can't pull Latest back from <code>v0.6.0</code>. Releases already publish with <code>--latest=false</code>.</li>
+<li><strong>The only way to name a line is <code>--branch</code>.</strong> There is no config key and no field on the <code>repo.release</code> server write or its Swift mirror.</li>
+<li><strong>Exact versions have no ceiling.</strong> <code>run 0.6.1 --branch release/v0.5</code> is accepted. A ceiling would refuse a <code>release/v1</code> line shipping <code>1.4.0</code> while <code>main</code> is on 2.x.</li>
+<li><strong>Two changes on purpose.</strong> First, <code>status</code> says <code>Last release: … on …</code> everywhere, so <code>Preview:</code> is gone. Second, <code>prepare_pr</code> now skips <code>restart_landed_branch</code> on every already-integrated land, not just releases, including <code>lf pr</code> recovery (<code>land.rs:69-72</code>). That is harmless as the code reads, but it is gated on the mode when the real reason is the base.</li>
+<li><strong>What must hold:</strong> every tag a release pushes is reachable from <code>origin/&lt;branch&gt;</code>. Two branches never share a release PR head. <code>main</code>'s head format stays as it is.</li>
+</ul>
+
+<p><strong>Security-relevant.</strong> The change touches untrusted input (the branch name reaching <code>git</code> and <code>gh</code>), hook environments, and deployment. <code>scratch/security-review.md</code> traced those paths at <code>77a274745a</code>. Its one High finding, the head-name collision, was fixed in <code>10734cccfb</code> and has a unit test. After that, <code>compress</code> rewrote about 1,000 lines of <code>release.rs</code>, so running <code>lf security-review</code> again before delivery would cover the code that actually ships (Q3).</p>
+
+<h2>5. Findings outside this PR</h2>
+
+<lf-component name="decision" id="f1" title="A fix PR for a maintenance branch can't go through lf land" recommendation="File Task">
+<p>Step two of every maintenance release is getting the fix onto <code>release/v0.5</code>, and the Task model can't do it. <code>lf land</code> lands onto the default branch and retargets the PR there. For now the docs and the skill say to open it with <code>gh pr create --base release/v0.5</code> and merge on GitHub. A real fix means the Task records its base, and <code>git::integration_base</code> reads it so sync, restart and land all follow. <code>LandOptions</code> would take its base from there. The <code>restart_landed_branch</code> gate above would then key on the base, not the mode. That is too large for this PR and is its own concept. Concept review 4 recommended filing it now rather than waiting for a first adopter.</p>
+<button data-lf='{"kind":"task.create","title":"Tasks whose PR targets a non-default branch: record the base so sync, restart and lf land follow it"}'>File it now</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="A wrong-branch exact-version resume runs verify hooks before it is refused" recommendation="Fix here">
+<p>QA's worst rough edge: <code>run 0.6.0 --branch release/v0.5</code>, where the tag exists on <code>main</code>. It runs the publisher check and the <code>verify</code> hooks on the branch head, and only then does the reachability check refuse it. Nothing moves, but a slow test suite runs for a release that was always going to be refused. The fix is to run <code>require_reachable</code> before <code>verify_source</code> on the exact-tag resume path: a few lines, plus one assertion in the <code>maintenance_branch</code> fixture.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="The receipt says (default) next to a Branch: line" recommendation="Fix here">
+<p>The receipt prints <code>Released v0.5.3 (default)</code> and then <code>Branch: release/v0.5</code>, while <code>status</code> prints <code>Last release: v0.5.3 on release/v0.5</code>. Here <code>(default)</code> is the target's name, not the branch's, and it reads like a contradiction. One line in <code>print_release_receipt</code> would make it <code>Released v0.5.3 (default) on release/v0.5</code> and drop the separate <code>Branch:</code> line.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Regressions cover releases by version, not by ancestry" recommendation="Drop">
+<p>A regression filed on <code>v0.5.3</code> counts as covering <code>v0.6.0</code>, even though <code>v0.6.0</code> never contained the backport, and it would hold <code>stable</code>. Fixing it would take one Git ancestry read per release in the stable stream. This only matters once a repository keeps a maintenance line alive. Loopflow has no <code>release/*</code> branch, and no other repository has adopted this yet.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="status shows 'Release notes: missing / gate unsafe' for releases cut outside lf" recommendation="Drop">
+<p>QA saw this for <code>v0.5.2</code> and <code>v0.6.0</code> in the demo repository. The behavior existed before this branch, and a repository that releases with <code>lf</code> has notes.</p>
+</lf-component>
+
+<p>Also dropped without a card: if <code>main</code> and a maintenance branch share a last tag, <code>patch</code> names the same version on both (the first tag wins and ancestry refuses the other). <code>tag</code>, <code>bump</code> and <code>publish</code> also take no <code>--branch</code>, and none needs one.</p>
+
+<h2>6. Questions</h2>
+
+<div data-choice="q1" data-label="Q1 Fix PRs for a maintenance branch">
+<p>Q1. Getting the fix onto <code>release/v0.5</code> currently means plain <code>gh</code> and merging on GitHub (f1).</p>
+<button data-value="a">a. File the Task now (recommended)</button>
+<button data-value="b">b. Wait until a repository cuts its first maintenance line</button>
+<button data-value="c">c. Make it part of this PR</button>
+</div>
+
+<div data-choice="q2" data-label="Q2 Which checkout's release commands run">
+<p>Q2. Release hooks come from the main checkout's config and run against the maintenance branch's files. A hook renamed on <code>main</code> after the line was cut fails with "not found".</p>
+<button data-value="a">a. Keep the main checkout as the one source (as built)</button>
+<button data-value="b">b. Read hooks from the release branch's own <code>.lf/config.yaml</code></button>
+</div>
+
+<div data-choice="q3" data-label="Q3 Before delivery">
+<p>Q3. QA used a stand-in <code>gh</code>. It checked that <code>lf</code> sends <code>--latest=false</code>, not what GitHub does with it, and the security review predates the <code>compress</code> rewrite.</p>
+<button data-value="a">a. Deliver as is</button>
+<button data-value="b">b. Run <code>lf security-review</code> again first</button>
+<button data-value="c">c. Also do one real run against a throwaway GitHub repository</button>
+</div>
+
+<div data-question="q4" data-label="Q4 Anything else">
+<p>Q4. Anything that should change before this ships?</p>
+<textarea></textarea>
+</div>

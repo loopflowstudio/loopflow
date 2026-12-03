@@ -1,0 +1,190 @@
+<h1>A shape for <code>lf release</code></h1>
+
+<p>A proposal, not a plan. Everything under "Proposed" is a sketch; everything under "Today" was read from the repositories on 2026-12-03.</p>
+
+<h2>The one-sentence shape</h2>
+
+<p><strong>A release is a numbered, immutable build of a repository that people install, plus pointers saying which number each audience should get.</strong> <code>lf release</code> owns the number, the order of steps, the notes, the pointers and picking up where an interrupted run stopped. The repository owns how to build and where to upload.</p>
+
+<p>That split is what lets four different repositories share one process: the part <code>lf</code> owns is the same everywhere, and the part that differs is two or three commands in <code>.lf/config.yaml</code>.</p>
+
+<h2>Today: four repositories, four processes</h2>
+
+<table>
+<thead><tr><th>Repository</th><th>How a release happens now</th><th>What it ships to</th></tr></thead>
+<tbody>
+<tr><td><strong>loopflow</strong></td><td><code>lf release run patch</code> from a daily crontab line on the release host. GitHub builds; the host signs and publishes. <code>stable</code> trails by a 7-day soak and regression issues.</td><td>GitHub Release, R2, crates.io, Sparkle appcasts, and a Fly deploy of the website</td></tr>
+<tr><td><strong>etude</strong></td><td><code>lf release run</code> with one <code>prepare</code> hook (migrations) and a release workflow. Adopted 2026-10-14.</td><td>GitHub Release</td></tr>
+<tr><td><strong>kata</strong></td><td><code>weekly-release.yml</code>, cron on Sundays: about 280 lines of YAML that find the last tag, bump <code>project.yml</code>, write notes, commit, verify, publish and tag. No <code>lf</code>.</td><td>GitHub Release, TestFlight; PyPI by a separate hand-started workflow</td></tr>
+<tr><td><strong>manabot</strong></td><td>Push a <code>v*</code> tag; <code>release.yml</code> builds wheels, installs them outside the checkout, plays a game, then publishes. Notes are hand-kept at <code>release/vX/NOTES.md</code>. No <code>lf</code>.</td><td>PyPI (trusted publishing from the workflow)</td></tr>
+</tbody>
+</table>
+
+<p>kata's workflow and manabot's <code>scripts/release/</code> each rebuild what <code>lf release run</code> already does: find the range, bump, write notes, verify, then tag. What genuinely differs is the manifest (Cargo, pyproject, an Xcode <code>project.yml</code> with a build number), the destination, and the rhythm.</p>
+
+<h2>What other teams do, and what was already taken</h2>
+
+<p>Regressions holding <code>stable</code> came from the survey done for LOO-669 on 2026-10-28, recorded in <code>release/README.md</code> ("What we took from other projects"):</p>
+
+<table>
+<thead><tr><th>Practice</th><th>Seen in</th><th>Here</th></tr></thead>
+<tbody>
+<tr><td>Stable is a pointer to a build that already shipped, moved forward, never rebuilt</td><td>Claude Code, Rust, Zed, Deno</td><td>Adopted: <code>stable</code> follows releases at least 7 days old</td></tr>
+<tr><td>Skip bad builds instead of yanking them</td><td>Claude Code, Rust's regression labels</td><td>Adopted: a <code>regressed-in:vX.Y.Z</code> issue holds <code>stable</code> below it (#1776, moved to GitHub issues in #1780)</td></tr>
+<tr><td>Release branches and cherry-picks for hotfixes</td><td>Zed, Tailscale</td><td><strong>Declined for now</strong>: "fix forward on main; branch only when main can't carry the fix (Docker's rule)"</td></tr>
+</tbody>
+</table>
+
+<p>The third row matters for LOO-1220: that Task builds the thing this table declined five weeks ago. It isn't wrong to build it (Codex keeps about 70 release branches, OpenCode a long-lived <code>v1</code>), but none of the four repositories above has a second line today. See question 4.</p>
+
+<p>From this week's reading of Codex, OpenCode, t3code, cmux and Rex:</p>
+<ul>
+<li><strong>Everyone ships continuously to an early audience and promotes later.</strong> t3code says it most plainly: stable "only ever ships a build that nightly users have already run". That is already Loopflow's <code>preview</code> → <code>stable</code>; they decide by time, Loopflow by time and recorded regressions.</li>
+<li><strong>Nobody has both a release PR and verify-before-tag.</strong> cmux has the PR, OpenCode and t3code verify first. <code>lf</code> has both.</li>
+<li><strong>Every pointer only moves forward</strong> (Codex's npm tags, cmux's <code>sort -V</code>, OpenCode's <code>--latest=false</code>).</li>
+<li><strong>Agents already cut releases elsewhere</strong>: cmux's <code>/release</code> command, OpenCode's LLM-drafted notes that a person edits.</li>
+</ul>
+
+<p><strong>Capy</strong> (capy.ai, closed source; read from its docs and update feeds) is the nearest thing to a peer factory, and two facts about it bear on this shape:</p>
+<ul>
+<li><strong>It ships itself on two feeds, <code>stable</code> and <code>nightly</code>.</strong> Stable is 0.10.0, about one version every 3–7 days, each with a hand-written changelog page. Nightly is a separate app with dated versions (<code data-no-check>0.10.0-nightly.20261202.391</code>), the same scheme as t3code. That is option 2c below. Its headless CLI installs from a per-channel script into per-version directories, and its version (0.9.2) isn't in lockstep with the desktop app's.</li>
+<li><strong>It gives its users nothing for releasing.</strong> No notes, tags, versions or backports in the product. What it offers nearby is a PR merge menu, Vercel deploy status on PR pages, and automations fired by cron or GitHub events. So a factory with a release station would be a difference, and Capy's "automation on a cron" is the same answer as "nightly is a cron line".</li>
+</ul>
+<p>Not found for Capy: what triggers a release, or how a nightly becomes stable.</p>
+
+<h2>Proposed: five nouns</h2>
+
+<table>
+<thead><tr><th>Noun</th><th>The real thing</th><th>Exists today?</th></tr></thead>
+<tbody>
+<tr><td><strong>Target</strong></td><td>One thing a repository releases: its paths, tag prefix and version files.</td><td>Yes (<code>release.targets</code>)</td></tr>
+<tr><td><strong>Release</strong></td><td>One version of a target: a tag on a verified commit, its notes, its uploaded files. Never rebuilt.</td><td>Yes</td></tr>
+<tr><td><strong>Stream</strong></td><td>A named pointer to a release, for an audience: <code>preview</code> is every release, <code>stable</code> is the newest one that soaked with no regression. Moves forward only.</td><td>Half. <code>stable</code> is in <code>lf release</code>; <code>preview</code> and <code>dev</code> live in <code>lf install</code> and the Loopflow publisher, so other repositories can't use them.</td></tr>
+<tr><td><strong>Regression</strong></td><td>A GitHub issue saying "broken since vX", which holds <code>stable</code> below vX.</td><td>Yes</td></tr>
+<tr><td><strong>Line</strong></td><td>The branch a release is cut from; the default branch unless named.</td><td>In LOO-1220 (<code>--branch</code>)</td></tr>
+</tbody>
+</table>
+
+<p>Not nouns, on purpose: environment, rollout, health check, rollback, service. Those belong to deployment (below).</p>
+
+<h2>Proposed: one fixed sequence, three places a repository plugs in</h2>
+
+<pre>lf release run patch
+  1. range     what merged since the last tag on this line          lf
+  2. prepare   bump version files, write notes, run `prepare`       lf + your hook
+  3. PR        open and land the release PR                         lf
+  4. build     build the merged commit                              your workflow
+  5. verify    run `verify`; refuse to go on if it fails            your hook
+  6. tag       tag that exact commit                                lf
+  7. publish   upload                                               your workflow or publisher
+  8. streams   move `preview` now; move `stable` when it has soaked lf decides, your publisher moves</pre>
+
+<p>A repository chooses how far <code>lf</code> goes with the existing <code>completion:</code> key, which is the whole adoption ladder:</p>
+
+<table>
+<thead><tr><th>You want</th><th>Config</th><th>Fits</th></tr></thead>
+<tbody>
+<tr><td>Just the notes, or just "did anything merge?"</td><td>None. <code>lf release notes --preview</code>, <code>lf release check --json</code></td><td>Anyone, alongside any other release tool</td></tr>
+<tr><td><code>lf</code> bumps, writes notes, lands the PR and tags; your tag-push workflow does the rest</td><td><code>completion: tag</code></td><td>manabot (its workflow publishes to PyPI by itself)</td></tr>
+<tr><td>The tag exists only if the build passed</td><td><code>completion: workflow</code> + <code>workflow:</code></td><td>kata, etude</td></tr>
+<tr><td>Also a GitHub Release and your own uploader</td><td><code>completion: github-release</code> + <code>publisher:</code></td><td>loopflow</td></tr>
+<tr><td>A stable audience that trails</td><td>add <code>streams:</code> (new)</td><td>loopflow now; kata's TestFlight → App Store later</td></tr>
+</tbody>
+</table>
+
+<p>Each rung works without the ones above it, and every command has <code>--json</code>. That is the "small but helpful part" for someone who uses Loopflow as their factory but has their own release habits: rung one or two costs nothing to try and nothing to leave.</p>
+
+<h2>Proposed: what changes in the code</h2>
+
+<ol>
+<li><strong>Streams become a release concept.</strong> Today <code>lf release</code> hard-codes one stream (<code>stable</code>, 7 days, GitHub Latest), and <code>preview</code>/<code>dev</code> are Loopflow's own install plumbing. Proposed: <code>lf</code> decides which release each stream points at and calls the publisher with <code>promote &lt;stream&gt; &lt;tag&gt;</code>; what a pointer physically is (GitHub Latest, an npm dist-tag, an appcast, TestFlight → App Store) is the repository's command. The soak becomes config (<code>streams: { stable: { soak: 7d } }</code>), default as today.</li>
+<li><strong>Nightlies are a cron line, not a feature.</strong> <code>lf -b release run patch</code> is already safe to run on a schedule: it does nothing when nothing merged and resumes when interrupted. Loopflow's host already does exactly this daily. So "nightly" is the <code>preview</code> stream on a timer; no <code>-nightly.20261203</code> version scheme, no second pipeline. The only addition worth making is <code>lf schedule release daily|weekly</code> beside the existing install schedule, so kata's Sunday cron becomes one line instead of 280.</li>
+<li><strong>Version files beyond three.</strong> <code>bump</code> knows <code>Cargo.toml</code>, <code>package.json</code> and <code>pyproject.toml</code>. kata needs an Xcode <code>project.yml</code> with a build number. Rather than teach <code>lf</code> every format: anything else is bumped by the <code>prepare</code> hook, which already receives <code>{version}</code>. No new code; one documented sentence.</li>
+<li><strong><code>lf release init</code></strong> writes the target block for the rung you pick and, for rungs three and up, a starter workflow. It's how the process gets reused: the standard lives in <code>lf</code>, each repository holds ten lines.</li>
+<li><strong>Trim the surface to what people run</strong>: <code>run</code>, <code>check</code>, <code>notes</code>, <code>status</code>, <code>promote</code>, <code>regress</code>, <code>issues</code>. <code>bump</code>, <code>tag</code> and <code>publish</code> are steps of <code>run</code>; they stay callable for someone composing their own pipeline but leave the front page of help.</li>
+</ol>
+
+<h2>Release is not deployment</h2>
+
+<table>
+<thead><tr><th></th><th>Release</th><th>Deployment</th></tr></thead>
+<tbody>
+<tr><td>What changes</td><td>A new numbered build becomes available</td><td>What a running service is doing</td></tr>
+<tr><td>Who acts</td><td>Users pull it (install, update, <code>pip install</code>)</td><td>You push it to machines you operate</td></tr>
+<tr><td>Undo</td><td>Never rebuilt or yanked; hold <code>stable</code> back and ship the next number</td><td>Roll back to the previous image</td></tr>
+<tr><td>Needs to know</td><td>A commit, a version, a destination</td><td>Environments, secrets, health, traffic, data migrations in flight</td></tr>
+<tr><td>Done when</td><td>The files are up and the pointers moved</td><td>The service is healthy on the new version</td></tr>
+</tbody>
+</table>
+
+<p><code>lf release</code> stops at "the files are up and the pointers moved" and has no word for environment or health. The one deployment that exists today (Loopflow's website to Fly, with a <code>/healthz</code> check and rollback) lives inside Loopflow's own publisher script; it stays there, as that repository's business. If deployment ever becomes a Loopflow concept it is a separate noun (<code>lf deploy</code>) that takes a released tag as its input, never a mode of release.</p>
+
+<h3>Where Capy's Vercel integration sits</h3>
+
+<p>Capy's docs say it plainly: "Capy does not trigger Vercel deployments; your existing Vercel setup handles the deploy pipeline." It reads the preview link and status (ready, building, failed) off the PR and shows a Preview button. Separately, its automations can react to a failed <code>workflow_run</code> on main or an incoming webhook by starting an agent that opens a fix PR.</p>
+
+<p>So the space next to deployment has three different jobs, and they belong in three different places:</p>
+
+<table>
+<thead><tr><th>Job</th><th>Capy</th><th>Proposed for Loopflow</th></tr></thead>
+<tbody>
+<tr><td><strong>See</strong> a deployment someone else made: the preview for this PR, whether production took the merge</td><td>Yes (Vercel)</td><td>Belongs to the Task and its PR, at review and demo. Not part of <code>lf release</code>. A sketch: the Task shows the preview link its PR's checks already carry, from any host that posts one.</td></tr>
+<tr><td><strong>React</strong> to a deployment or CI failure by starting work</td><td>Yes (automations)</td><td>Belongs to the factory's intake: an event becomes a Task. Loopflow has <code>ci-fix</code> for a PR's own checks; an outside event starting a Task is the self-hosted webhook direction, also not release.</td></tr>
+<tr><td><strong>Perform</strong> a deployment: push, health check, roll back</td><td>No</td><td>No. This is the complex one nothing here does.</td></tr>
+</tbody>
+</table>
+
+<p>The line this draws: Loopflow may <em>watch</em> a deployment and <em>turn its failure into work</em>, and it never <em>runs</em> one. Release touches none of the three.</p>
+
+<h2>How it sits in the factory</h2>
+
+<p>The factory turns ideas into Tasks and Tasks into merged PRs. Release is the next station on the same line, and three joins make it more than a script:</p>
+<ul>
+<li><strong>Notes come from the work.</strong> The range is merged PRs; each PR already names its Task. Notes are written from what the Tasks said they delivered, not from commit subjects. (Exists.)</li>
+<li><strong>A Task knows when it shipped.</strong> After a release, each Task in the range can show "in v0.5.3" and, later, "in stable". (Sketch: one read from tags, no new storage.)</li>
+<li><strong>A regression is work.</strong> <code>lf release regress v0.5.3 "…"</code> files the issue that holds <code>stable</code>; that issue should also be a Task, so fixing it is ordinary factory work and closing it frees <code>stable</code>. (Sketch: #1780 moved regressions off Tasks so every Machine could read them; this would link back without moving the record.)</li>
+</ul>
+<p>The release itself stays a command a cron or a person runs, with the <code>release-run</code> skill for an agent to drive it. It is not a Graph and not a Task: nothing about it ends in a PR someone reviews.</p>
+
+<h2>What this deliberately isn't</h2>
+<ul>
+<li>No version inference from commit messages; a person or the cron says <code>patch</code>.</li>
+<li>No built-in uploaders for npm, PyPI, Homebrew, TestFlight. Your workflow or publisher does that.</li>
+<li>No hosting other than GitHub.</li>
+<li>No deployment, environments or rollback.</li>
+<li>No prerelease version schemes (<code>-alpha.N</code>, <code>-nightly.DATE</code>). Streams carry that meaning.</li>
+</ul>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="Q1 Streams">
+<p>Q1. Should <code>preview</code> and <code>stable</code> become something any repository can declare, with the publisher moving the actual pointer?</p>
+<button data-value="a">a. Yes, streams move into <code>lf release</code> (proposed)</button>
+<button data-value="b">b. Keep <code>stable</code> as the one built-in; other repositories don't need more yet</button>
+</div>
+
+<div data-choice="q2" data-label="Q2 Nightlies">
+<p>Q2. Nightly as "the same <code>run patch</code> on a timer", with real version numbers every time?</p>
+<button data-value="a">a. Yes, plus <code>lf schedule release</code> to install the timer (proposed)</button>
+<button data-value="b">b. Yes, but leave the timer to each machine's crontab</button>
+<button data-value="c">c. No, nightlies should be unnumbered builds separate from releases (t3code's <code>-nightly.DATE</code>)</button>
+</div>
+
+<div data-choice="q3" data-label="Q3 First migration">
+<p>Q3. Which repository moves onto the shared process first? It decides what gets built before anything else.</p>
+<button data-value="a">a. kata: replaces the 280-line weekly workflow; needs the hook-bumped version file and a schedule</button>
+<button data-value="b">b. manabot: smallest step (<code>completion: tag</code>), proves the bottom rung</button>
+<button data-value="c">c. Neither yet; settle the shape in loopflow and etude first</button>
+</div>
+
+<div data-choice="q4" data-label="Q4 LOO-1220">
+<p>Q4. LOO-1220 (<code>--branch</code>, PR #2079) builds what the October survey declined "for now", and no repository of yours has a second line. In this shape a Line is a small, optional noun.</p>
+<button data-value="a">a. Ship it as built; it's done and contained</button>
+<button data-value="b">b. Ship it, but drop the "land fix PRs onto the branch" addition (1c): cherry-pick and plain GitHub is what Codex and OpenCode do</button>
+<button data-value="c">c. Park the PR until a repository needs a second line</button>
+</div>
+
+<div data-question="q5" data-label="Q5 What's missing">
+<p>Q5. What does your release process need that none of the five nouns can say?</p>
+<textarea></textarea>
+</div>

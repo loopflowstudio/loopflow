@@ -30,9 +30,9 @@ Each process chain is worker `claude -p` → `zsh -c` → `cargo` → `build-scr
 The primary `claude --name <id>` runs beside it. macOS `ps -o sess` prints 0, so
 check survivors by PID.
 
-After pause, `lf task status` shows the saved Graph step and the same primary
-Session. Send a steer to that conversation and check that it receives the turn
-while the Graph stays held. In `lf task list --json` the owned Task has
+After pause, `lf task status` says “Paused” at the saved Graph step and shows
+the same primary Session. Send a steer to that conversation and check that it
+receives the turn while the Graph stays paused. In `lf task list --json` the owned Task has
 `section: working`, `run_control.held: true` and `working_group: active`. An auto Task beside it stays
 under Shipping. Both count toward Working on Mac and iPhone.
 
@@ -99,11 +99,12 @@ A private home last migrated by an earlier branch build refuses a build whose
 merge from main added a migration ("migration history or schema differs").
 Make a new home rather than reusing it.
 
-# Run from a held position
+# Run from a paused position
 
 Pause a `runfirst` Graph (`- compile`, `- step: demo`, `- breakpoint`) during
 compile. Check that `task.run` starts a new build in the same checkout.
-For a held breakpoint, send the saved arrival in `task.run`. Check that it
+For a paused breakpoint, check that the highlighted person marker stays on the
+breakpoint. Send the saved arrival in `task.run`, the same action as ▶. Check that it
 consumes the arrival without another review wake. Check that the previous
 run changes from **Breakpoint** to **Completed**, and that it shows the
 successor ID when a new run starts. Its diagram still marks the saved
@@ -112,7 +113,7 @@ breakpoints. At a landing stop with Auto off, turn on Auto to land.
 
 When a command drains into a breakpoint during pause, check that the primary
 stays quiet. Open its conversation and send a prompt. The review arrives on
-that turn and the workflow still shows the hold.
+that turn and the workflow still highlights the paused breakpoint.
 
 To see what a held review hands the conversation without a provider login,
 have the stand-in `claude` write `env | grep '^LF_\|^CLAUDE_CONFIG'` and its
@@ -151,9 +152,8 @@ Task the window has selected.
 Complete posts a Notice whose Undo lives for six seconds; at 1500×900 Undo sits
 at (811, 863). Send ✓ and Undo from the same shell command about a second
 apart; a `snap` between them can outlast the Notice. Undo reselects the
-reopened Task. The hook's `tree`
-doesn't list the bar's controls, and the chip's menu is unreachable (the hook
-timer stops while an `NSMenu` tracks).
+reopened Task. The hook's `tree` doesn't list the bar's controls. Use a stage
+button on the track or **Start from…** in the Task context menu.
 
 `sips --cropOffset` crops from the center on macOS. To cut the bar out of a
 snapshot, use a small Swift `CGImage.cropping(to:)` tool.

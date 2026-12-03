@@ -593,10 +593,15 @@ impl Driver {
             // Failed startup owns this child; after connection, stop consults
             // the Session fence before deciding whether to terminate it.
             .kill_on_drop(false);
-        super::configure_agent_env(&mut command, launch);
-        if let (ApprovalPolicy::NativeClient, None, Some(context)) =
-            (self.approval, &connection, &launch.conversation_context)
-        {
+        // A native client attached answers its own approvals.
+        let native = self.approval == ApprovalPolicy::NativeClient;
+        let mode = if native {
+            super::Mode::Interactive
+        } else {
+            super::Mode::Headless
+        };
+        super::configure_agent_env(&mut command, launch, mode);
+        if let (true, None, Some(context)) = (native, &connection, &launch.conversation_context) {
             // Hooks run on the app-server. A conversation the person starts
             // there with /new or /fork has no binding of its own and reads this.
             context.configure_hooks(command.as_std_mut())?;
@@ -622,14 +627,6 @@ impl Driver {
         }
         // Caller/capture provenance reaches tools only through that policy.
         crate::agent::remove_caller_session_env(command.as_std_mut());
-        let native = self.approval == ApprovalPolicy::NativeClient;
-        // A native client attached answers its own approvals; otherwise
-        // nobody is there to.
-        let mode = if native {
-            super::Mode::Interactive
-        } else {
-            super::Mode::Headless
-        };
         let (thread_method, mut thread_params) =
             build_thread_request(launch, self.resume_agent_session.as_ref(), mode);
         if native {

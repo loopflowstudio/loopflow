@@ -111,7 +111,7 @@ impl Driver {
         let mut command = Command::new("opencode");
         command.args(["run", "--standalone", "--format", "json", "--auto"]);
         command.args(["--session", thread.as_str()]);
-        super::configure_agent_env(&mut command, config);
+        super::configure_agent_env(&mut command, config, self.kind.mode());
         command.env(
             "OPENCODE_CONFIG_CONTENT",
             settings(config, None, self.kind, thread)?,

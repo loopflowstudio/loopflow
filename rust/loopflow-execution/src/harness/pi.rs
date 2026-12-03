@@ -236,7 +236,7 @@ impl Driver {
             false,
             self.kind,
         )?);
-        super::configure_agent_env(&mut command, config);
+        super::configure_agent_env(&mut command, config, self.kind.mode());
         if let Some(context) = &config.conversation_context {
             context.configure_hooks(command.as_std_mut())?;
         }

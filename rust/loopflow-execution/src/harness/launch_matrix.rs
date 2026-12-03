@@ -322,15 +322,9 @@ fn every_harness_runs_all_four_launch_kinds() {
                             "{row}: OpenCode run ownership"
                         );
                     }
+                    let in_pane = mode == Mode::Interactive;
+                    let expected = if in_pane { HOST_CONTEXT } else { &[] };
                     for command in &commands {
-                        let remote_client = command["args"]
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .any(|arg| arg == "--remote");
-                        let in_pane = mode == Mode::Interactive
-                            && (harness != HarnessKind::Codex || remote_client);
-                        let expected = if in_pane { HOST_CONTEXT } else { &[] };
                         anyhow::ensure!(
                             command["host"] == serde_json::json!(expected),
                             "{row}: wrong terminal-host context: {command}"

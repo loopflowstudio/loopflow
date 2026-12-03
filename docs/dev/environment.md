@@ -78,8 +78,8 @@ headless agent launches across every member of `HarnessKind::ALL` (including
 Codex `app-server`), the OS link receiver, and held terminals strip the
 launching shell's terminal-host context (`HOST_CONTEXT` in
 `rust/loopflow-execution/src/terminal_host.rs`). Held terminals then set
-`TERM_PROGRAM=ghostty`. Direct interactive chats (`lf`, `lf -i`, Codex's direct
-TUI client) run inside the caller's pane and keep these variables.
+`TERM_PROGRAM=ghostty`. Direct interactive chats (`lf`, `lf -i`) run inside
+the caller's pane and keep these variables, including in Codex's app-server.
 
 ```bash
 # From a Rex, cmux, Herdr, or tmux pane:

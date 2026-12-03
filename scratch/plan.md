@@ -72,6 +72,7 @@ Tracker acceptance uses mini as hub for a Linear repository. Edit a Task from th
 8. **Sync verbs ask the server** (review finding 5; post-Pass-2 question 2 a). `lf task sync` and, on a repository without Linear or Asana, `lf wave sync` both call the local server's `plan.sync`; neither exchanges in its own process. `lf memory sync` (#2069, unreleased) is deleted. `lf wave status --sync` does not route to the hub. *Passed over:* dropping the hub from `lf wave sync`, which leaves a verb that does nothing on a trackerless repository.
 11. **Moving from Git refs to a hub is two release-note steps, no code** (post-Pass-2 finding 2, question 3 a). No released lf has a hub cursor or plan refs; the migration already resets any hub row to a first read. Release notes: let both Machines exchange on the old build, install, then run `lf machine hub <machine>` right away. Edits to shared records made between installing and naming the hub take the hub's copy at the first read; new records are sent. *Passed over:* recording edits before a hub is named, new code serving one move and the rare unname-then-rename case.
 12. **A Wave at the same path is the same Wave, under the hub's id** (Q40 a, headless; **surface at ship-review**). The joining Machine retires its row in favour of the hub's and moves its Tasks and notes. *Passed over:* the rename hint (two Waves where the person had one). Hard to undo by hand on a store; no wire change.
+13. **Tracker rule: once sent, Linear's reading is the value; one line for a day when a send is retired** (concept review `137b2f714b` Q1/Q2, taken headless; **surface at ship-review**). Unsent edits always go out (Q2 a, matches ship review's "the later edit stands"). The notice line ship review chose stays, reworded to need no answer. *Passed over:* the review's recommendation Q1 a (show nothing), because it reverses ship review's recorded "one notice line"; on the laptop's store nearly every such line would be about identical text, so a person may prefer a. Reversible: drop the line.
 9. **Run receipts are defined in `docs/dev/wire.md` only** (review finding 6). `RunReceipt` / `RunReceiptId` Rust types wait for LOO-1198, which writes and reads them.
 10. **Minimal Swift DTO decoder updates only** (Desktop UX stays in LOO-1206): `WorkMemory.swift`, `WorkStatus.swift`, `RepositoryPlan.swift`, `ServerProtocol.swift`, the `WorkReference.Kind` switch arms, and removing `plan.git` lines, so `ServerProtocolTests` and `DTOFixtureTests` stay green.
 
@@ -271,15 +272,15 @@ and averaged about 2 µs with 10,000 rows in each table.
 
 ## Review targets
 
-All four met at `adca384e51` (concept review, as read, no tests run): one
-Linear issue is one Task on every Machine (code; the hand cutover on the real
-pair is still ahead); the plan carries what a tracker is told; the hub carries
-the whole plan; tracker commands act on the hub, with the reading served from
-SQLite. No target for the next pass: the review raised nothing that blocks
-"Done when". `docs/dev/wire.md` now says `plan.tracker`, `plan.replica` and
-`repo.checkout` are Machine operations outside the versioned exchange, and a
-hosted hub speaks `plan.apply`, `plan.changes` and `plan.watch` (review
-finding 3, fixed in realign).
+Set by the concept review at `137b2f714b` (read at `73abeb2001`, no tests run). The next pass must make these true:
+
+1. **One tracker rule on every Machine.** An edit not yet sent is always sent; sent and Linear shows it, confirmed; sent and Linear still shows the baseline, sent again; sent and Linear shows anything else, Linear's value stands and the action is retired with a reason. Same result typed on mini, on a self-hub, on the laptop as spoke and on a rental. Checks: both arrival orders at mini; a matching read confirming a send while a newer edit is queued, which then goes out; a re-rendered description (Linear's markdown echo) neither asking nor dropping the next edit; a tracker write between mini's read and its send ending with the sent value. Run for both hub placements, Linear and Asana.
+2. **No question left.** `hub_ordered`, the separate spoke enqueue road (`enqueue_spoke`, `send_spoke_order_in`), `ActionPhase::Conflicted`, `LostAnswer`, `retire_changed_again`, `lf repo tracker answer`, `lf task sync --keep-theirs/--use-mine`, Desktop Keep / Use mine and their protocol cases are gone (`conflict_json` marked `-- leaving:`). The migration retires open lost lines with a reason (56 on the laptop). Exact Task sync by shared ID stays.
+3. **A retired send shows one line for a day, with nothing to answer** (keeps ship review's "one notice line"; see choice 13).
+4. **A Daytona lease never appears as a route.** The hub stores a credential-free alias as `Machine.route` and keeps the token in private connection configuration; `a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub` checks the stand-in lease is absent from `lf machine list` (text and JSON) and from connection failures.
+5. **`plan.apply`, `plan.changes` and `plan.tracker` refuse the mobile carrier** like `plan.watch` and `plan.replica`, checked in the existing mobile carrier tests.
+
+Earlier targets (one Linear issue is one Task; the plan carries what a tracker is told; the hub carries the whole plan; tracker commands act on the hub) stay met.
 
 ### Pass 10e complete (`7b4ddea884`). The CLI and Desktop subscription read mini's saved tracker queue during an outage, explain config mismatches, and leave tracker answers and exact Task sync on SSH.
 
@@ -302,40 +303,19 @@ the full suites remain for CI and ship review.
 
 ### Pass 11a complete (`d38a4a2ef`). Machine-wide hub status, clear-hub queue, tracker age, memory and config output, and immediate tracker visibility for uploaded Tasks (f2–f5, f7).
 
-### Pass 11b: one rule for same-field edits (f1, Q45 a).
+### Pass 11b (next): one tracker rule, no lost lines, and the two security fixes
 
-- The later edit to reach the ordering Machine stands everywhere, with one notice line naming the overwritten value. The same rule applies to spokes, rentals, a self-hub, Linear and Asana. Start with the split at `tracker_actions::reconcile_in`, `planning/rules.rs`, and `planning_order.rs`. Check both arrival orders.
-- Delete lost lines and their answer path: `lf repo tracker answer`, `lf task sync --keep-theirs/--use-mine`, Desktop's Keep / Use mine and their protocol cases, the lost-line storage reads and docs. Use the staged removal rules for existing storage. Keep exact Task sync by shared Task ID.
-- **Naming a hub leaves execution on its selected Machine.** The two-Machine test ran a Task, a Graph step and a chat on the laptop both before and after naming mini. Mini held the Task's plan during the second run. The hub introduction in `docs/work.md` states the behavior.
-- **Live cutover after land (Q3, revised):** land after Pass 11 with no further stop; after merge the Task conversation cuts over laptop and mini (rekey both stopped stores, `lf machine hub mini` on the laptop) and checks live Linear delivery from mini. `scripts/rekey_linear_tasks.py` stays until then and is deleted afterwards (Q2).
-- [Security review](security-review.md) traced hub credentials, rental routes, ProxyJump and tracker routing. Ship review has two findings to assess before delivery.
+Built so far in 11: hub outage line, clear-hub queue, tracker age, memory/config output, immediate tracker visibility (11a), and a two-Machine test that naming a hub leaves Task runs, Graph steps and chats on the laptop (`3f680434be`, documented in `docs/work.md`). Not built: the same-field rule.
 
-**Counterexample for ship review.** The concept review promises that no edit is
-dropped without a notice and that Linear never receives an older value than it
-already shows. Start with title A on both sides. The hub takes a local edit to B
-and reads A from Linear. A coworker saves C in Linear before B's mutation lands.
-The mutation sets B unconditionally and returns B, so the hub may never see C
-or be able to name it in a notice. A fresh read before every send still leaves
-this window. The same trace applies to Asana's title PUT. Neither documented
-update surface provides an expected revision for these requests.
-[Linear GraphQL updates](https://linear.app/developers/graphql#creating--editing-issues)
-[Asana task updates](https://developers.asana.com/reference/updatetask)
+**What the store taught.** The laptop (0.16.0, its own hub) has 56 open lost lines, oldest 18 November. 54 of 55 description lines hold Linear's markdown re-rendering of the text lf sent, not a coworker edit. The hub-ordered branch at `tracker_actions::reconcile_in` (`tracker_actions.rs:877-908`) retires a queued spoke action on any newer differing reading without checking whether it was sent, so the echo of a first quick edit can drop the second (read, not reproduced). Generalising that branch, as Pass 11b first planned, would spread both faults.
 
-There is also an ambiguity after a lost reply. With B sent and a newer local C
-queued, a title snapshot of B could acknowledge our earlier send or come from a
-coworker's later edit to B. The queued actions and provider snapshot supplied to
-`tracker_actions::reconcile_in` are identical. Applying the spoke rule to every
-queued action would let the earlier send undo C even when the snapshot is an
-acknowledgement. Keep the answer path until ship review settles whether the
-guarantee applies only to distinct tracker field changes the hub can observe,
-with matching reads acknowledging sent values, or needs conditional writes and
-attributed field history from the trackers. For the narrower rule, test each
-arrival order, a matching lost reply while a newer edit is queued, and a
-tracker write between the read and send. Live cutover stays at ship review.
+**Shape.** Two orderers: the hub orders the plan between Machines; Linear orders what Linear holds; toward Linear the hub delivers. Start from `planning/rules.rs::field`: `adopt` becomes a retire with a reason; then delete the `hub_ordered` branch in `reconcile_in` and `planning_order.rs`, then the answer path out to the CLI, server protocol, Swift and docs (about 160 mentions). Keep lost-reply handling (look, resend, confirm on match), send order per Task, rate-limit holds, deletion restored in the tracker, and the adopted-state Task event. Desktop tracker DTO loses one phase; plan protocol unchanged. Then the Daytona alias (security finding 1) and the mobile-carrier refusal (finding 2).
 
-Verification passed for local launches, hub reconnect and replay, hub-owned
-rentals and the four documented-command checks. The shallow checkout used
-the merged migration order from Pass 6. Full suites stay with CI.
+**Dropped on purpose** (cannot be kept without conditional writes, which neither Linear's GraphQL update nor Asana's task PUT offers): "Linear never receives a value older than one it shows" and a notice naming every replaced value. Counterexample kept for ship review: mini offline an hour, a coworker renames the issue, the queued older title replaces it; Linear's history keeps theirs.
+
+**Live cutover after land (Q3, revised):** after merge the Task conversation rekeys both stopped stores with `scripts/rekey_linear_tasks.py`, runs `lf machine hub mini` on the laptop, checks live Linear delivery from mini, then deletes the script (Q2).
+
+Verification so far: local launches, hub reconnect and replay, hub-owned rentals, four documented-command checks. The shallow checkout uses the merged migration order from Pass 6. Full suites stay with CI.
 
 ## Deferred findings
 

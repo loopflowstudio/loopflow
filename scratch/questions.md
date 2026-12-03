@@ -111,3 +111,14 @@ writer as the poll for the new Task ID. At 10,000 Tasks, the eligibility read
 used the Task's primary key and took about 9 µs in SQLite. The Machine-wide
 delivery read used the outbox and plan indexes and took about 4 ms for 10,000
 pending records across two repositories.
+
+50. **Notice when a sent tracker edit is replaced** (concept review
+    `137b2f714b` question 1). Taken headless as b for Pass 11b: one line in
+    `lf repo tracker` and Desktop for a day, nothing to answer, keeping ship
+    review's "one notice line". The review recommends a (show nothing):
+    54 of 55 lost description lines on the laptop were Linear re-rendering
+    the text lf sent. For ship review; dropping the line is a small change.
+51. **Queued edit vs. a Linear edit before delivery** (review question 2).
+    Taken as a: the queued edit is delivered and stands wherever it was
+    typed; Linear's issue history keeps the coworker's value. Matches ship
+    review's Q45 a.

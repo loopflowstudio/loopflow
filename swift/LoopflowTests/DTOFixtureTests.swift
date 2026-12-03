@@ -7,38 +7,11 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
-    @Test func sessionSteersExplainWhatIsWaiting() throws {
-        let data = try loadFixtureData("session_steers.json")
-        let page = try JSONDecoder().decode(SessionSteerPage.self, from: data)
-        #expect(page.pending == 1)
-        #expect(page.items[0].deliveredAt == 1794000000)
-        #expect(page.items[1].deliveredAt == nil)
-        #expect(page.waiting == "will read it when you submit your draft")
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        wire["waiting"] = NSNull()
-        #expect(try JSONDecoder().decode(SessionSteerPage.self, from: JSONSerialization.data(withJSONObject: wire)).waiting == nil)
-        wire.removeValue(forKey: "waiting")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(SessionSteerPage.self, from: JSONSerialization.data(withJSONObject: wire))
-        }
-    }
-
-    @Test func screenReadsDecodeTheirCompletePayloads() throws {
-        let board = try JSONDecoder().decode(PlanBoard.self, from: loadFixtureData("plan_board.json"))
-        #expect(!board.tasks.items.isEmpty)
-        #expect(board.tasks.items[0].identifier == "W2-144")
+    @Test func taskDetailDecodesItsCompletePayload() throws {
         let detail = try JSONDecoder().decode(TaskDetail.self, from: loadFixtureData("task_screen_detail.json"))
         #expect(detail.state == .paused && detail.section == .working)
         #expect(detail.checks?.failingChecks.first?.name == "rust-test")
         #expect(detail.currentSession?.state == .unknown)
-        let card = try JSONDecoder().decode(SessionCard.self, from: loadFixtureData("session_card.json"))
-        #expect(card.liveness == .unknown)
-        #expect(card.controlHolder == nil)
-        #expect(card.lastLine == nil)
-        #expect(card.session.turn?.state == .ended)
-        #expect(card.session.turn?.id == "u1")
-        #expect(card.session.turn?.usage?.cachedInputTokens == 38000)
-        #expect(card.session.raw == false)
     }
 
     @Test func providerTransitionRoundTrips() throws {
@@ -66,10 +39,7 @@ struct DTOFixtureTests {
         #expect(try JSONDecoder().decode(SessionTurn.self, from: turnData) == turn)
     }
 
-    @Test func screenReadsRejectSelectedAnswers() throws {
-        var card = try #require(JSONSerialization.jsonObject(with: loadFixtureData("session_card.json")) as? [String: Any])
-        card.removeValue(forKey: "last_line")
-        let selected = try JSONSerialization.data(withJSONObject: card)
+    @Test func taskDetailRejectsSelectedAnswers() throws {
         var detail = try #require(JSONSerialization.jsonObject(with: loadFixtureData("task_screen_detail.json")) as? [String: Any])
         detail.removeValue(forKey: "pr")
         let selectedDetail = try JSONSerialization.data(withJSONObject: detail)
@@ -77,35 +47,16 @@ struct DTOFixtureTests {
             try JSONDecoder().decode(TaskDetail.self, from: selectedDetail)
         }
         #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(SessionCard.self, from: selected)
-        }
-
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(PlanBoard.self, from: Data(#"{"tasks":{"state":"ok","items":[{"identifier":"LOO-1"}],"truncated":false}}"#.utf8))
-        }
-        #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(TaskDetail.self, from: Data(#"{"task":{"identifier":"LOO-1"}}"#.utf8))
-        }
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(SessionCard.self, from: Data(#"{"liveness":"live"}"#.utf8))
         }
     }
 
-    @Test func screenReadOperationsKeepCliAndWireNames() throws {
-        let reads: [(ServedRead, String, [String])] = [
-            (.planBoard(directory: "/repo", wave: "product", task: nil, all: false),
-             "plan.board", ["plan", "board", "product", "--json"]),
-            (.taskDetail(directory: "/repo", issue: "LOO-1"),
-             "task.detail", ["task", "detail", "LOO-1", "--json"]),
-            (.sessionCard(id: "session_123"),
-             "session.card", ["session", "card", "session_123", "--json"]),
-        ]
-        for (read, kind, argv) in reads {
-            let data = try JSONEncoder().encode(read)
-            let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-            #expect(object["kind"] as? String == kind)
-            #expect(read.argv == argv)
-        }
+    @Test func taskDetailKeepsItsCliAndWireNames() throws {
+        let read = ServedRead.taskDetail(directory: "/repo", issue: "LOO-1")
+        let data = try JSONEncoder().encode(read)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["kind"] as? String == "task.detail")
+        #expect(read.argv == ["task", "detail", "LOO-1", "--json"])
     }
 
     @Test func waveRemovalPreviewDecodesEveryField() throws {
@@ -767,15 +718,6 @@ struct DTOFixtureTests {
         #expect(session.graphMembership.label.contains("position unavailable"))
         #expect(session.terminalIds.isEmpty)
         #expect(try JSONDecoder().decode(SessionRecord.self, from: JSONEncoder().encode(session)) == session)
-    }
-
-    @Test("A Session move report round-trips and summarizes every outcome")
-    func sessionMoveReportFixture() throws {
-        let report = try JSONDecoder().decode(SessionMoveReport.self, from: loadFixtureData("session_move_report.json"))
-        #expect(report.moved.count == 1)
-        #expect(report.pending.first?.how == "continues on claude:opus after its turn")
-        #expect(report.summary.contains("Release notes: skipped, its transcript is missing"))
-        #expect(try JSONDecoder().decode(SessionMoveReport.self, from: JSONEncoder().encode(report)) == report)
     }
 
     @Test("Sessions fixture preserves the unresolved Session projection")

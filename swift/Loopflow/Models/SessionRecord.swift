@@ -427,33 +427,6 @@ public struct TaskSessionGroups: Sendable, Equatable {
     }
 }
 
-/// What `lf session move --json` reports: Sessions moved now, Sessions that
-/// move after their turn, and Sessions skipped with why.
-public struct SessionMoveReport: Codable, Sendable, Hashable {
-    public struct Moved: Codable, Sendable, Hashable {
-        public let id: String
-        public let title: String
-        public let how: String
-    }
-
-    public struct Skipped: Codable, Sendable, Hashable {
-        public let id: String
-        public let title: String
-        public let reason: String
-    }
-
-    public let moved: [Moved]
-    public let pending: [Moved]
-    public let skipped: [Skipped]
-
-    /// One line per outcome, as the Desktop shows after a move.
-    public var summary: String {
-        let lines = moved.map { "\($0.title): \($0.how)" } + pending.map { "\($0.title): \($0.how)" }
-            + skipped.map { "\($0.title): skipped, \($0.reason)" }
-        return lines.isEmpty ? "No blocked Sessions." : lines.joined(separator: "\n")
-    }
-}
-
 /// A bounded inventory page; nil next marks a complete enumeration.
 public struct SessionPage: Codable, Sendable, Hashable {
     public let entries: [SessionRecord]

@@ -203,7 +203,7 @@ public struct MachineMobileStatus: Codable, Sendable {
     public let error: String?
 }
 
-/// What a request asks for, named by its `kind`: a dotted resource and verb.
+/// Server operations sent by Desktop or iOS.
 /// A read or write encodes its own `kind` and fields.
 public enum ServerOperation: Encodable, Sendable {
     case read(ServedRead)
@@ -218,10 +218,6 @@ public enum ServerOperation: Encodable, Sendable {
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
     case sessionAttach(session: String, task: String?)
     case requestUpload(bytes: Int)
-    /// Start `argv` in a terminal held beside the server, answered `{terminal_id}`.
-    /// Repeating `request` answers the same terminal and starts nothing. `placement` is the
-    /// pane (`LF_TERMINAL_ID`) the child continues.
-    case sessionStart(session: String?, request: String, argv: [String], cwd: String, env: [(String, String)], rows: Int, cols: Int, placement: String?)
     /// Continue an existing Session in a held terminal the server starts with its own
     /// environment, answered `{terminal_id}`. Repeating `request` starts nothing.
     /// Naming the Task continues it wherever it runs.
@@ -233,18 +229,11 @@ public enum ServerOperation: Encodable, Sendable {
     /// A ticket for a Task shell's running terminal, like `sessionAttach`; an
     /// ended or unknown shell is `not_found`.
     case taskShellAttach(issue: String, shellID: String)
-    /// A provider hook's turn or tool boundary, answered `{steers, update, waiting}`.
-    /// Desktop never sends it; `lf __context-block` and the OpenCode and Pi plugins do.
-    case sessionBoundary(moment: String, delivery: String, adapter: JSONValue, callback: JSONValue, gap: JSONValue?,
-                         printed: [String], inbox: JSONValue?)
-    case sessionSteers(session: String, after: Int64, limit: Int)
-    /// Live runtime counters for the serving process: threads, SQLite opens, spawns, and held facts.
-    case serverDiagnostics
 
     private enum Keys: String, CodingKey {
-        case kind, bytes, session, request, argv, cwd, env, rows, cols, placement, task, machine, agent, terminalID = "terminal_id"
+        case kind, bytes, session, request, rows, cols, task, machine, agent, terminalID = "terminal_id"
         case issue, shellID = "shell_id", bootstrap, command
-        case moment, delivery, adapter, callback, gap, printed, inbox, query, change, after, limit
+        case query, change
     }
     public func encode(to encoder: Encoder) throws {
         switch self {
@@ -276,17 +265,6 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encodeNil(forKey: .terminalID)
             try box.encode(task, forKey: .task)
             try box.encodeNil(forKey: .machine)
-        case .sessionStart(let session, let request, let argv, let cwd, let env, let rows, let cols, let placement):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("session.start", forKey: .kind)
-            try box.encode(session, forKey: .session)
-            try box.encode(request, forKey: .request)
-            try box.encode(argv, forKey: .argv)
-            try box.encode(cwd, forKey: .cwd)
-            try box.encode(env.map { [$0.0, $0.1] }, forKey: .env)
-            try box.encode(rows, forKey: .rows)
-            try box.encode(cols, forKey: .cols)
-            try box.encode(placement, forKey: .placement)
         case .sessionContinue(let session, let request, let rows, let cols, let task, let agent):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.continue", forKey: .kind)
@@ -312,40 +290,7 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode("task.shell.attach", forKey: .kind)
             try box.encode(issue, forKey: .issue)
             try box.encode(shellID, forKey: .shellID)
-        case .sessionBoundary(let moment, let delivery, let adapter, let callback, let gap, let printed, let inbox):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("session.boundary", forKey: .kind)
-            try box.encode(moment, forKey: .moment)
-            try box.encode(delivery, forKey: .delivery)
-            try box.encode(adapter, forKey: .adapter)
-            try box.encode(callback, forKey: .callback)
-            try box.encode(gap, forKey: .gap)
-            try box.encode(printed, forKey: .printed)
-            try box.encode(inbox, forKey: .inbox)
-        case .sessionSteers(let session, let after, let limit):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("session.steers", forKey: .kind)
-            try box.encode(session, forKey: .session)
-            try box.encode(after, forKey: .after)
-            try box.encode(limit, forKey: .limit)
-        case .serverDiagnostics:
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("server.diagnostics", forKey: .kind)
         }
-    }
-}
-
-/// Live runtime counters answered by `server.diagnostics`.
-public struct ServerDiagnostics: Decodable, Equatable, Sendable {
-    public let threads: UInt64
-    public let storeOpens: UInt64
-    public let spawns: UInt64
-    public let heldFacts: UInt64
-
-    private enum CodingKeys: String, CodingKey {
-        case threads, spawns
-        case storeOpens = "store_opens"
-        case heldFacts = "held_facts"
     }
 }
 
@@ -442,40 +387,6 @@ public struct Steer: Decodable, Sendable {
     public let revision: String
     public let author: WorkAuthor
     public let text: String
-}
-
-public struct SessionSteerPage: Decodable, Sendable {
-    public struct Item: Decodable, Sendable {
-        public let steer: Steer
-        public let deliveredAt: Int64?
-
-        private enum Keys: String, CodingKey {
-            case steer, deliveredAt = "delivered_at"
-        }
-
-        public init(from decoder: Decoder) throws {
-            let box = try decoder.container(keyedBy: Keys.self)
-            steer = try box.decode(Steer.self, forKey: .steer)
-            deliveredAt = try box.decode(Int64?.self, forKey: .deliveredAt)
-        }
-    }
-
-    public let items: [Item]
-    public let nextAfter: Int64?
-    public let pending: Int64
-    public let waiting: String?
-
-    private enum Keys: String, CodingKey {
-        case items, nextAfter = "next_after", pending, waiting
-    }
-
-    public init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: Keys.self)
-        items = try box.decode([Item].self, forKey: .items)
-        nextAfter = try box.decode(Int64?.self, forKey: .nextAfter)
-        pending = try box.decode(Int64.self, forKey: .pending)
-        waiting = try box.decode(String?.self, forKey: .waiting)
-    }
 }
 
 /// One message from the server. Answers keep their bytes: the caller who asked

@@ -1506,11 +1506,12 @@ actor SnapshotReads {
     }
 
     func records(binary: String, home: String, cwd: String, fixture: DesktopNativeSessionFixture? = nil) async throws -> [SessionRecord] {
+        struct Card: Decodable { let session: SessionRecord }
         let ids = try snapshotSessionIDs(home: home)
         var records: [SessionRecord] = []
         for id in ids {
             let output = try await read(binary: binary, home: home, args: ["session", "card", id, "--json"], cwd: cwd).get()
-            records.append(try JSONDecoder().decode(SessionCard.self, from: Data(output.utf8)).session)
+            records.append(try JSONDecoder().decode(Card.self, from: Data(output.utf8)).session)
         }
         if let fixture { records += try await fixture.records() }
         return records

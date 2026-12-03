@@ -1,10 +1,19 @@
 # LOO-1237: A sandboxed install stays in its sandbox; no build goes behind the store
 
-Shell and Rust isolation are built. Pass 3 needs review before implementation.
-The proposed edits to the current installer cannot enforce strict `--cli-only`
-when `lf install` runs a pre-fix release's installer. Those release installs,
-legacy rollback and receipt recovery also need to enforce the store rule. See
-[the security review](security-review.md).
+Shell and Rust isolation and the store rule are built (passes 1-2). The
+concept review at `417f6c4fb0` (`scratch/concept-review.html`) found both
+passes match their concepts and shrank pass 3 to a deletion, doc corrections,
+one printed line and a renamed word. It drops the extra store checks the
+security review proposed: no build running this code can be handed a pre-fix
+candidate. The open half of the incident is outside the diff: the public
+installer and the preview release are both pre-fix (see Steps left outside).
+
+**Brief collision, surfaced for ship-review (Q3).** Task item 1 reads
+"`--cli-only` … must keep install.sh and `lf install promote` away from
+/Applications/Loopflow.app". Pass 3 keeps LOO-723's pairing on the main
+Machine instead (concept review question 1, option a) and only corrects the
+docs to what the code does. Strict `--cli-only` is not built and not ruled
+out; a person decides at ship-review.
 
 ## Root cause (confirmed 2026-12-03)
 
@@ -49,8 +58,9 @@ legacy rollback and receipt recovery also need to enforce the store rule. See
   every path; an older build at the same store frontier installs with a line
   naming both builds; a release stream behind the installed build keeps the
   installed build and says so.
-- **`--cli-only` / `LF_INSTALL_CLI_ONLY=1`** never downloads or replaces
-  `Loopflow.app` (Q3, pending ruling).
+- **`--cli-only` / `LF_INSTALL_CLI_ONLY=1`** skips first-time Desktop setup;
+  an installed app updates with the CLI and the installer says so (Q3 taken:
+  a, for ship-review).
 
 ## Design
 
@@ -131,16 +141,10 @@ legacy rollback and receipt recovery also need to enforce the store rule. See
   release's copy, so it becomes a cross-version protocol (adding later is
   easy, removing is not); commit time can't order branch builds; a launchd job
   can't pass a flag.
-- **Q3 — `--cli-only` on the main Machine with Loopflow.app installed (pending).**
-  Task item 1: "`--cli-only`, LF_INSTALL_DIR and
-  an isolated HOME/LF_HOME must keep install.sh and `lf install promote` away
-  from /Applications/Loopflow.app". This reverses LOO-723 (an installed app
-  stays part of the install). **The concept review recommends keeping LOO-723**:
-  the private-Home branch already protects sandboxes, and strict `--cli-only`
-  on the main Machine moves CLI + server to a build while Desktop and its
-  bundled `lf` stay on the old one — a small version of this incident,
-  reachable with a documented flag. The pass 3 review traces both options
-  through the tagged installer.
+- **Q3 — `--cli-only` on the main Machine with Loopflow.app installed (taken:
+  a, keep LOO-723's pairing and print it; for ship-review).** Collides with
+  Task item 1's wording (see the top). Sandboxes are private without the flag.
+  Passed over (b) strict: see pass 3.
 - **Q5 — a dev build running `lf install --preview` while preview is the
   release it was cut after (taken: a, keep the dev build).** Records the
   stream, prints one line, moves when preview passes it. Passed over (b):
@@ -163,46 +167,88 @@ The focused Rust run passed 13 checks with a migration order verified against
 all 50 merged slugs in the shallow checkout's base. The shell installer suite
 passed 37 rows, including the inherited main `LF_HOME` and replacement notices.
 
-### Pass 3 — `--cli-only` (Q3) and security review
+### Pass 3 — shrink to what the code can be asked (next)
 
-- Review the main-Machine `--cli-only` policy before changing the installer or
-  landing the docs. The original implementation plan changed the current
-  script, `app_destination` and `include_installed_app`. The tagged v0.16.0
-  script and promotion code both select an existing app. If the policy stays
-  paired, report the pairing in the shell
-  and align `docs/getting-started.md`, `release/README.md` and
-  `docs/dev/environment.md` with that behavior.
-- Replan the main-Machine store check around the code that authorizes each
-  switch. A release tag can compare at least as new as the installed CLI and
-  still be behind the store. The current `install.sh` check does not run when
-  `lf install` executes the old tagged script, and the retained binary's
-  `Promote` verdict can also pass legacy rollback and receipt recovery.
-  Keep the original sandboxed replay and add the retained-candidate checks in
-  [the security review](security-review.md).
+From the concept review at `417f6c4fb0`:
+
+- **Delete `lf install rollback`.** Hidden, no caller (scripts, tests, Swift,
+  shell), refuses every receipt-managed install. Removes
+  `InstallCommand::Rollback` (`rust/loopflow/src/lf/mod.rs:2725`, `:1506`),
+  `rollback`, `rollback_from_store` and `activate_rollback`
+  (`install.rs:1640`, `:3113`, `:3141`) and the sentence at
+  `docs/dev/machines.md:720`. `validate_rollback_verdict` stays for the
+  published fallback (`install.rs:2204`). Answers security finding 3.
+- **`--cli-only` docs match the code (Q3 taken: a, pending ship-review).**
+  `docs/getting-started.md:175`, `release/README.md:69`,
+  `docs/dev/environment.md:135` say: skips first-time Desktop setup; an
+  installed app updates with the CLI. `install.sh` prints
+  `Loopflow.app is part of this install; updating it too` when the flag is
+  passed and an app is present. Passed over (b) strict: lasts only until the
+  next scheduled `lf install` re-pairs it (`published.rs:236-246`, `:695-699`)
+  unless the Machine records a CLI-only setting, still can't reach shipped
+  releases (v0.16.0 script line 263 and promote both select an existing app),
+  and splits terminal/server from Desktop's bundled `lf` on one store.
+- **Hold the curl sandbox examples.** Remove the `curl … | LF_HOME=… sh`
+  example from `docs/getting-started.md:184-191`; `release/README.md` shows
+  `sh release/install.sh` from a checkout instead. Today `loopflow.studio/
+  install.sh` redirects to stable's v0.15.1 script (`website/main.py:896`),
+  which has no private branch, so the documented command is the 14:47 rerun.
+- **Rename** "disposable home" to "private Home" (`install.rs:87`).
+- **No new store checks** in release handoff, receipt recovery or the
+  published fallback (security findings 1-2, see Deferred).
+
+## Steps left outside the repository (PR body, post-merge)
+
+- Cut a release from main once this lands, so preview serves a candidate that
+  checks itself and stays private whichever script calls it.
+- Keep v0.16.0 from becoming stable: a `regressed-in:v0.16.0` issue holds
+  stable below it (`release/README.md`).
+- Restore a curl sandbox example once the release carrying this script is stable.
 
 ## Review targets
 
 The next concept-review passes when:
 
 1. (Met, keep green) `uv run pytest python/tests/test_shell_installer.py`
-   shows the three sandboxed commands, plus alternate `HOME` with an inherited
-   `LF_HOME=<account>/.lf`, place only `$d/bin/lf` and `$d/home/.lf/config.yaml`,
-   never request `Loopflow.dmg` and never execute the candidate.
-2. `lf install` decides private once at group dispatch; in a private Home
-   `promote` touches only `--cli-target`, `recover-switch`/`schedule` do
-   nothing, and no group code path calls `installation::root()`. `schedule()`
-   has no inline "disposable home" copy; no `LF_INSTALL_DIR` heuristic.
-3. A new build's `classify_compatibility` returns `Incompatible` on a store
-   with an unknown applied tail; `install.sh` still refuses a `current`
-   candidate whose `frontier != latest_known_migration`.
-4. `lf install --preview` on a `0.16.0+rev` build against preview `v0.16.0`
-   downloads nothing and prints `… is not newer than the installed …;
-   keeping it`.
-5. `install.sh` prints `replacing A with B` for any differing build, with no
-   semver comparison; no `--allow-downgrade` or `source_committed_at`.
-6. Docker smoke (`HOME=/root`) takes the main path (CI).
+   shows the sandboxed commands place only `$d/bin/lf` and
+   `$d/home/.lf/config.yaml`, never request `Loopflow.dmg`, never execute the
+   candidate; plus a row where `--cli-only` with an existing app prints the
+   pairing line.
+2. (Met) Private decided once in `install::run`; no `installation::root()` on
+   the private path; the private `schedule` message says "private Home".
+3. (Met) Unknown applied tail → `Incompatible`; the shell fence refuses a
+   `current` candidate whose `frontier != latest_known_migration`.
+4. `lf install rollback` is gone: `lf install rollback` is an unknown
+   subcommand, no `rollback`/`rollback_from_store`/`activate_rollback` in the
+   tree, `machines.md` no longer names it; `cargo build -p loopflow` and the
+   focused install tests pass.
+5. No doc under `docs/` or `release/` says `--cli-only` never touches
+   `Loopflow.app`, and none pipes `loopflow.studio/install.sh` with a private
+   `LF_HOME`/`HOME`.
+6. Every security-review finding has a recorded answer in this plan (fixed,
+   deleted or deferred with its reachability argument).
+7. Docker smoke (`HOME=/root`) takes the main path (CI).
 
 ## Deferred findings
+
+- **Store checks for legacy activation paths** (security findings 1, 2 and the
+  published fallback half of 3). Concept review: drop. `lf install` on this
+  code runs a pre-fix tagged script only if the tag orders at or above
+  `0.16.0+rev`, which no pre-fix tag does; recovery reactivates a pre-fix
+  candidate only after such a switch started; the main store only holds
+  merged migrations (`decide` rejects unmerged ones), so later builds know
+  them. Counterexamples kept: (a) the installed entry is missing or can't
+  answer `--version` beside a store ahead of the stream, so
+  `kept_release_version` returns nothing and the release installs — fix by
+  falling back to the running build's version, not a new checker; (b) a
+  v0.16.0 switch killed after `check_candidate` and before settling.
+- **Serve `/install.sh` from the newest release, not stable** (concept review
+  question 2, recommended b as its own Task). Shortens how long an installer
+  fix waits behind a soak; saved commands keep hitting whatever the URL
+  serves. Separate outcome: `website/main.py` route plus a check that the
+  newest script installs the stable candidate.
+- **Strict `--cli-only` with a recorded Machine setting** (Q3 option b), if
+  ship-review chooses it over the pairing.
 
 - **`Behind` variant instead of reusing `Incompatible`** (concept review: drop).
   Truer name, but a new variant breaks older readers of the preview JSON and
@@ -214,12 +260,6 @@ The next concept-review passes when:
   moved entry; the store rule bounds the damage. No heuristic.
 - **Dev stream fetching a pre-fix main artifact** after a branch build
   advanced the store. Closes when this fix's main build goes green.
-- **v0.16.0's `recover-switch` finishing an interrupted switch after
-  `check_candidate` passed.** Needs a switch interrupted at that moment.
-- **Public installer lags by a soak.** loopflow.studio/install.sh serves
-  stable's script, so the private branch reaches `curl … | sh` only when a
-  release carrying it becomes stable. Step left outside the code: cut the
-  release.
 - **Two default private `bin` directories** (`$HOME/.local/bin` vs
   `$LF_HOME/bin`): review says leave; each is where that variable's user looks.
 - **Store exists, no `lf` installed**: only the candidate's own check and the

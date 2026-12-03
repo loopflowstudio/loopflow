@@ -849,9 +849,60 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>LOO-1218 concept review: what a skill name means, and which skills Loopflow puts in harness menus</h1>
 
-<p><strong>Area taken:</strong> skill discovery and export together: <code>SkillCatalog</code> (what <code>lf &lt;name&gt;</code>, Graph steps and <code>lf list skill</code> resolve) and <code>lf self sync-skills</code> (what shows in each harness's own <code>/</code> menu). The plan changes the export; the cause sits in the catalog, so both are reviewed. <strong>Use it serves:</strong> one Machine with Claude Code, Codex and a few third-party skill packs installed, where <code>lf install</code> runs the export on every upgrade.</p>
+<p><strong>Area taken:</strong> skill discovery and export together, as built on this branch: <code>SkillCatalog</code> (what <code>lf &lt;name&gt;</code>, Graph steps and <code>lf list skill</code> resolve) and <code>lf self sync-skills</code> (what shows in each harness's own <code>/</code> menu). <strong>Use it serves:</strong> one Machine with Claude Code, Codex and a few third-party skill packs installed, where <code>lf install</code> runs the export on every upgrade.</p>
 
-<p><strong>State:</strong> nothing is built. The branch holds only <code>scratch/plan.md</code> and <code>scratch/questions.md</code>. The plan has no <code>## Review targets</code>.</p>
+<p><strong>State:</strong> the change is built and committed (<code>1ad3ed9c04</code>, docs in <code>20e9c45a88</code>). Everything under "Findings" is proposed, not built.</p>
+
+<h2>What this Machine gets</h2>
+
+<p>The branch build was run in a throwaway home holding a copy of this Machine's <code>~/.claude/skills</code>, <code>~/.claude/commands</code>, <code>~/.codex/skills</code>, <code>~/.codex/prompts</code>, <code>~/.agents/skills</code> and <code>~/.lf/skills</code>. The real directories were only read.</p>
+
+<pre><code>$ lf list skill --json | jq length        # installed lf, real home
+100
+$ lf list skill --json | jq length        # branch build, the copy
+66
+$ lf self sync-skills --yes
+synced skills (31 written, 74 pruned, 4 skipped)
+$ lf self sync-skills --yes
+synced skills (0 written, 0 pruned, 4 skipped)
+$ lf list skill | grep -A1 '^  advance'
+  advance                    Move the current Loopflow work forward from a review, …
+    lf skill advance (builtin)</code></pre>
+
+<p>The 74 pruned files are the 28 Claude Desktop copies and 6 Codex system copies in both directories, plus <code>gmail-triage</code> and <code>rams</code> in both and <code>workos</code> and <code>workos-widgets</code> in <code>.agents/skills</code>. Nothing else left either directory. Nine non-builtin skills remain runnable through <code>lf</code>: <code>find-skills</code>, <code>gmail-triage</code>, <code>loopflow</code>, <code>pair</code>, <code>rams</code>, <code>rex</code>, <code>workos</code>, <code>workos-widgets</code> and <code>skillregistry/frontend-design</code>. The 31 written are builtins that changed since the installed release. The 4 skipped are finding 1.</p>
+
+<h2>Review targets</h2>
+
+<table>
+  <thead><tr><th>Target</th><th>Met</th><th>What was seen</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code>lf advance</code>, a Graph step <code>advance</code> and the exported <code>/advance</code> resolve to the builtin when <code>~/.codex/skills/advance/SKILL.md</code> exists; <code>lf workos</code> still runs the native skill</td>
+      <td>yes</td>
+      <td>The copy of this Machine lists <code>advance (builtin)</code> with the September file still on disk. <code>global_skill_sync_exports_loopflow_and_prunes_native_copies</code> compares the export with the builtin body and reads <code>lf help workos</code>. No test runs a Graph step, but Graph compilation resolves through the same catalog.</td>
+    </tr>
+    <tr>
+      <td><code>lf list skill</code> lists neither <code>synced/&lt;acct&gt;/pdf</code> nor <code>.system/openai-docs</code></td>
+      <td>yes</td>
+      <td>100 entries become 66 on the copy; none starts with <code>synced/</code> or <code>.system/</code>.</td>
+    </tr>
+    <tr>
+      <td>Sync writes only Loopflow skills and Graphs, prunes the stale copies, and a repeat prints <code>0 written, 0 pruned</code> with the same skip count</td>
+      <td>yes</td>
+      <td>Output above. The skips are the <code>research</code> and <code>deep-clean</code> Graphs yielding to the builtin skills of those names, once per directory.</td>
+    </tr>
+    <tr>
+      <td>One collector (no <code>loopflow_sources</code>); <code>render_skill</code> has no native-dialect branch</td>
+      <td>yes</td>
+      <td><code>walk</code> is the only collector and the export filters it. The branch did add a second name set, <code>reserved</code> (finding 2).</td>
+    </tr>
+    <tr>
+      <td><code>docs/config.md</code> states the order the code follows</td>
+      <td>yes</td>
+      <td>The paragraph matches <code>walk</code> and the <code>files</code> flags. Its example output line is not what a home sync prints (finding 1).</td>
+    </tr>
+  </tbody>
+</table>
 
 <h2>Do the concepts line up?</h2>
 
@@ -862,117 +913,127 @@ button.lf-btn-quiet[aria-pressed="true"] {
   <tbody>
     <tr>
       <td>Loopflow's skills: builtins, mine in <code>~/.lf/skills</code>, the repository's in <code>.lf/skills</code></td>
-      <td><code>SkillSource</code> with <code>SkillDialect::Loopflow</code></td>
+      <td><code>SkillSource</code> with <code>SkillDialect::Loopflow</code>, collected first</td>
       <td>yes</td>
       <td></td>
     </tr>
     <tr>
       <td>A skill another tool installed for Claude or Codex, which <code>lf &lt;name&gt;</code> can also run</td>
-      <td><code>SkillSource</code> with <code>SkillDialect::Claude</code> / <code>Codex</code></td>
+      <td>Native <code>SkillSource</code>, collected after builtins</td>
       <td>yes</td>
-      <td>Works as LOO-420 meant. The plan keeps it.</td>
+      <td></td>
     </tr>
     <tr>
       <td>A skill name means one skill</td>
-      <td><code>SkillCatalog</code> precedence, plus (in the plan) a second collector <code>loopflow_sources</code> for exports</td>
-      <td><strong>no</strong></td>
-      <td>One name, two answers. On this Machine <code>lf advance</code> runs a September file in <code>~/.codex/skills</code>; after the plan, <code>/advance</code> in every harness menu is the builtin and <code>lf advance</code> and Graph steps still run the old file. See the biggest mismatch.</td>
+      <td>One walk order; the export is the catalog's Loopflow entries</td>
+      <td>yes</td>
+      <td>Was the biggest mismatch in the last review. Fixed.</td>
     </tr>
     <tr>
-      <td>"Repository &gt; personal (<code>~/.lf/skills</code>) &gt; builtins" (<code>docs/config.md</code>)</td>
-      <td>Per scope, six directories; any of the five native ones in home outranks a builtin</td>
-      <td><strong>no</strong></td>
-      <td>The sentence people read is not the rule the code follows.</td>
+      <td>"Repository <code>.lf/skills</code>, personal <code>~/.lf/skills</code>, then builtins" (<code>docs/config.md</code>)</td>
+      <td><code>SkillCatalog::walk</code></td>
+      <td>yes</td>
+      <td></td>
     </tr>
     <tr>
-      <td>A provider's private files (Claude Desktop's cloud cache, Codex's shipped skills)</td>
-      <td>Nothing today; in the plan, a hidden-name skip and a rule for a directory named <code>synced</code></td>
+      <td>Loopflow's skills and Graphs appear in each harness's own menu, and nobody else's are copied</td>
+      <td><code>sync_skills</code> writes <code>loopflow: true</code> files and prunes the ones it no longer writes</td>
+      <td>yes</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td>"Skipped" in the sync summary: something of mine was in the way</td>
+      <td><code>report.skipped</code> also counts a Loopflow Graph that shares a name with a Loopflow skill</td>
+      <td><strong>no</strong></td>
+      <td>One count, two ideas. A clean install prints <code>4 skipped</code> forever. Finding 1.</td>
+    </tr>
+    <tr>
+      <td>A Graph's menu name is Loopflow's, like a skill's</td>
+      <td><code>reserved</code>: a Graph yields to any skill in the catalog, third-party ones in another directory included</td>
+      <td><strong>no</strong></td>
+      <td>Skills follow "Loopflow's names win"; Graph menu names follow the old rule. Finding 2.</td>
+    </tr>
+    <tr>
+      <td>A Claude or Codex file that shares a name with a Loopflow skill</td>
+      <td>Nothing. The catalog keeps only the winner</td>
+      <td>no</td>
+      <td><code>lf list skill</code> used to say <code>replaces builtin</code> beside such a file; now the file is not mentioned. Finding 3.</td>
+    </tr>
+    <tr>
+      <td>A provider's private files</td>
+      <td>Hidden names skipped in every root; a rule for a Claude directory named <code>synced</code></td>
       <td>partly</td>
-      <td>Hidden-name skip is the convention every tool follows. The <code>synced</code> rule names one vendor's folder; the next vendor folder leaks the same way. See finding 2.</td>
-    </tr>
-    <tr>
-      <td>Loopflow's skills and Graphs appear in each harness's own menu</td>
-      <td><code>sync_skills</code> writes <code>loopflow: true</code> files; prune removes ones it no longer writes</td>
-      <td>yes, with the plan</td>
-      <td>Today it also copies everyone else's skills. The plan stops that, and the marker makes cleanup automatic.</td>
+      <td>One vendor's folder name is in the code. The one-level reading the last review preferred was ruled out: Claude Code 2.1.335 loads nested skills. Note, no change.</td>
     </tr>
     <tr>
       <td>"Sync"</td>
       <td><code>lf self sync-skills</code>; Claude Desktop's <code>skills/synced/</code></td>
-      <td>no (note)</td>
-      <td>One word, two ideas. Loopflow's action is a one-way export. Reading "sync" as "mirror between harnesses" is what LOO-420 built.</td>
+      <td>no</td>
+      <td>One word, two ideas; the action is a one-way export. Deferred in the plan, not filed. Question 3.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>The plan's direction holds</h2>
+<h2>Biggest remaining mismatch: Graph names did not get the rule skills got</h2>
 
-<p>Exporting only Loopflow's own skills is the right cut, and it deletes more than it adds: the native-frontmatter branch in <code>render_skill</code>, the repo path post-filter, and the test that asserted exporting a <code>synced/&lt;uuid&gt;</code> skill. Walked from first contact: a person upgrades, <code>lf install</code> runs the export with pruning, and roughly 74 generated files leave <code>~/.claude/skills</code> and <code>~/.agents/skills</code> on this Machine (34 provider-managed skills in two directories, plus the <code>workos</code>, <code>workos-widgets</code>, <code>gmail-triage</code> and <code>rams</code> copies). No command to learn, originals untouched. The session that wrote this page lists <code data-no-check>pdf-0ba5634c</code>, <code data-no-check>pdf-746376d6</code>, <code>system-imagegen</code> and thirty more in its own menu; those are what goes.</p>
+<p>It is small. The branch changed what a skill name means and kept the earlier behavior for Graph menu names by adding a set of every skill name in the catalog:</p>
 
-<h2>Biggest mismatch: a name with two answers</h2>
-
-<p>Read on this Machine with the installed <code>lf</code>:</p>
-
-<pre><code>$ lf list skill | grep -A1 '^  advance'
-  advance                    Move the current Loopflow work forward from a review, …
-    lf skill advance (/Users/jack/.codex/skills/advance/SKILL.md, replaces builtin)
-
-$ ls -la ~/.codex/skills/advance/SKILL.md
--rw-r--r--@ 1 jack  staff  3243 Sep 24 18:34 SKILL.md</code></pre>
-
-<p>The file speaks of "Flow Session", a term the product no longer uses. It wins because within the home scope every native directory is collected before builtins are filled in:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/skills/catalog.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/skills/catalog.rs:246-262</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>        if let Some(repo) = repo {</td></tr>
-<tr class="lf-code-row" data-line="247"><td class="lf-ln lf-ln-single">247</td><td>            catalog.collect_scope(repo, None, None)?;</td></tr>
-<tr class="lf-code-row" data-line="248"><td class="lf-ln lf-ln-single">248</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="249"><td class="lf-ln lf-ln-single">249</td><td>        if let Some(home) = home {</td></tr>
-<tr class="lf-code-row" data-line="250"><td class="lf-ln lf-ln-single">250</td><td>            catalog.collect_scope(home, claude, codex)?;</td></tr>
-<tr class="lf-code-row" data-line="251"><td class="lf-ln lf-ln-single">251</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="252"><td class="lf-ln lf-ln-single">252</td><td>        for name in builtins::builtin_skill_names() {</td></tr>
-<tr class="lf-code-row" data-line="253"><td class="lf-ln lf-ln-single">253</td><td>            catalog</td></tr>
-<tr class="lf-code-row" data-line="254"><td class="lf-ln lf-ln-single">254</td><td>                .sources</td></tr>
-<tr class="lf-code-row" data-line="255"><td class="lf-ln lf-ln-single">255</td><td>                .entry(name.to_string())</td></tr>
-<tr class="lf-code-row" data-line="256"><td class="lf-ln lf-ln-single">256</td><td>                .or_insert_with(|| SkillSource {</td></tr>
-<tr class="lf-code-row" data-line="257"><td class="lf-ln lf-ln-single">257</td><td>                    name: name.to_string(),</td></tr>
-<tr class="lf-code-row" data-line="258"><td class="lf-ln lf-ln-single">258</td><td>                    path: None,</td></tr>
-<tr class="lf-code-row" data-line="259"><td class="lf-ln lf-ln-single">259</td><td>                    dialect: SkillDialect::Loopflow,</td></tr>
-<tr class="lf-code-row" data-line="260"><td class="lf-ln lf-ln-single">260</td><td>                });</td></tr>
-<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>        Ok(catalog)</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/skills/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/skills/mod.rs:130-170</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -118,25 +118,36 @@ pub fn sync_skills(options: &amp;SkillSyncOptions) -&gt; Result&lt;SkillSyncReport, LoadEr</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="130"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign"> </td><td>    // A skill renders the same everywhere; a Graph recipe names its input files</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="131"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign"> </td><td>    // under the directory it lands in, so Graphs render per directory.</td></tr>
+<tr class="lf-add lf-code-row" data-line="132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">132</td><td class="lf-sign">+</td><td>    let skills = project_names(</td></tr>
+<tr class="lf-add lf-code-row" data-line="133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">133</td><td class="lf-sign">+</td><td>        catalog</td></tr>
+<tr class="lf-add lf-code-row" data-line="134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign">+</td><td>            .entries()</td></tr>
+<tr class="lf-add lf-code-row" data-line="135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign">+</td><td>            .filter(|skill| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign">+</td><td>                skill.dialect == SkillDialect::Loopflow</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>                    &amp;&amp; repo_skills.as_ref().is_none_or(|root| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>                        skill</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>                            .path</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>                            .as_ref()</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>                            .is_some_and(|path| path.starts_with(root))</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>                    })</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>            })</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td>            .map(|skill| skill.name.as_str()),</td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>    );</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>    // Skills in any scope still take priority over Graphs with the same menu name.</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>    let reserved = project_names(catalog.entries().map(|skill| skill.name.as_str()));</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Every catalog entry, so a third-party skill in <code>~/.claude/skills</code> reserves a name in <code>~/.agents/skills</code> and in a repository's directories.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="129" data-line="148"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign"> </td><td>    let mut skill_exports = BTreeMap::new();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="130" data-line="149"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign"> </td><td>    for (name, source) in &amp;skills {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="131" data-line="150"><td class="lf-ln lf-ln-old">131</td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign"> </td><td>        let skill = catalog.exact(source).expect(&quot;projected source exists&quot;);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="132"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if repo.as_ref().is_some_and(|repo| {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="133"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            !skill</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="134"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .path</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .as_ref()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="136"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                .is_some_and(|path| path.starts_with(repo))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="138"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            continue;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="139"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="140" data-line="151"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>        skill_exports.insert(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="152"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td>            name.clone(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="142" data-line="153"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>            Export {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -150,7 +161,7 @@ pub fn sync_skills(options: &amp;SkillSyncOptions) -&gt; Result&lt;SkillSyncReport, LoadEr</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="161"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign"> </td><td>        let mut exports = skill_exports.clone();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="151" data-line="162"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>        let mut sources = skills.clone();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="152" data-line="163"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>        for (name, graph) in project_names(graphs.iter().map(String::as_str)) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="153"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            if skills.contains_key(&amp;name) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>            if reserved.contains_key(&amp;name) || skills.contains_key(&amp;name) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>skills</code> is a subset of the catalog, so the second test adds nothing. Both cases land in <code>report.skipped</code>.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="154" data-line="165"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>                let path = root.join(&amp;name).join(SKILL_FILE_NAME);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="166"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>                tracing::debug!(%graph, path = %path.display(), &quot;skill owns the Graph export name&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="167"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign"> </td><td>                report.skipped.push(path);</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/skills/catalog.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/skills/catalog.rs:502-518</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="502"><td class="lf-ln lf-ln-single">502</td><td>        for (root, dialect, files) in [</td></tr>
-<tr class="lf-code-row" data-line="503"><td class="lf-ln lf-ln-single">503</td><td>            (base.join(&quot;.lf/skills&quot;), SkillDialect::Loopflow, true),</td></tr>
-<tr class="lf-code-row" data-line="504"><td class="lf-ln lf-ln-single">504</td><td>            (claude.join(&quot;skills&quot;), SkillDialect::Claude, false),</td></tr>
-<tr class="lf-code-row" data-line="505"><td class="lf-ln lf-ln-single">505</td><td>            (claude.join(&quot;commands&quot;), SkillDialect::Claude, true),</td></tr>
-<tr class="lf-code-row" data-line="506"><td class="lf-ln lf-ln-single">506</td><td>            (base.join(&quot;.agents/skills&quot;), SkillDialect::Codex, false),</td></tr>
-<tr class="lf-code-row" data-line="507"><td class="lf-ln lf-ln-single">507</td><td>            (codex.join(&quot;skills&quot;), SkillDialect::Codex, false),</td></tr>
-<tr class="lf-code-row" data-line="508"><td class="lf-ln lf-ln-single">508</td><td>            (codex.join(&quot;prompts&quot;), SkillDialect::Codex, true),</td></tr>
-<tr class="lf-code-row" data-line="509"><td class="lf-ln lf-ln-single">509</td><td>        ] {</td></tr>
-<tr class="lf-code-row" data-line="510"><td class="lf-ln lf-ln-single">510</td><td>            let mut scope = Self {</td></tr>
-<tr class="lf-code-row" data-line="511"><td class="lf-ln lf-ln-single">511</td><td>                repo: self.repo.clone(),</td></tr>
-<tr class="lf-code-row" data-line="512"><td class="lf-ln lf-ln-single">512</td><td>                sources: BTreeMap::new(),</td></tr>
-<tr class="lf-code-row" data-line="513"><td class="lf-ln lf-ln-single">513</td><td>            };</td></tr>
-<tr class="lf-code-row" data-line="514"><td class="lf-ln lf-ln-single">514</td><td>            scope.collect(&amp;root, &amp;root, dialect, files, &amp;mut HashSet::new())?;</td></tr>
-<tr class="lf-code-row" data-line="515"><td class="lf-ln lf-ln-single">515</td><td>            for (key, source) in scope.sources {</td></tr>
-<tr class="lf-code-row" data-line="516"><td class="lf-ln lf-ln-single">516</td><td>                self.sources.entry(key).or_insert(source);</td></tr>
-<tr class="lf-code-row" data-line="517"><td class="lf-ln lf-ln-single">517</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="518"><td class="lf-ln lf-ln-single">518</td><td>        }</td></tr>
-</tbody></table></div></div>
-
-<p>The plan sees this ("a stale <code>~/.codex/skills/advance/SKILL.md</code> overrode Loopflow's builtin <code>advance</code> in both export targets") and fixes the export only, by collecting Loopflow's skills a second time outside the catalog. Its exclusions say "Do not change <code>SkillCatalog</code> precedence". That fence is where this review disagrees: it is the earlier tactical choice, and keeping it means the menu and the launcher disagree about the same name.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>The plan as written</strong></p>
+    <p><strong>Built</strong></p>
     <ul>
-      <li><code>/advance</code> typed in Claude Code or Codex: the builtin.</li>
-      <li><code>lf advance</code>, and any Graph step named <code>advance</code>: <code>~/.codex/skills/advance/SKILL.md</code>.</li>
-      <li>Two collectors: <code>SkillCatalog::walk</code> for running, <code>SkillCatalog::loopflow_sources</code> for exporting.</li>
-      <li>Any skill pack that installs <code>debug</code>, <code>design</code>, <code>research</code> or <code>qa</code> into <code>~/.claude/skills</code> replaces that step in every Graph on the Machine, in every repository.</li>
+      <li>A skill pack installs <code>plan</code> into <code>~/.claude/skills</code>. Loopflow's <code>/plan</code> Graph leaves Codex, OpenCode, Pi and Antigravity too, where nothing was in the way.</li>
+      <li>The summary counts it as skipped, in the same number as <code>research</code> and <code>deep-clean</code>, which are skipped on every Machine by design.</li>
+      <li>Two name sets: <code>skills</code> and <code>reserved</code>.</li>
     </ul>
   
   </div>
@@ -981,33 +1042,39 @@ $ ls -la ~/.codex/skills/advance/SKILL.md
     
     <p><strong>Recommended</strong></p>
     <ul>
-      <li>A name Loopflow has (repository <code>.lf/skills</code>, <code>~/.lf/skills</code>, builtin) always means Loopflow's skill. Native skills add names; they never replace one.</li>
-      <li><code>/advance</code> and <code>lf advance</code> are the same text.</li>
-      <li>One collector. The export is the catalog's Loopflow entries: <code>catalog.entries().filter(|s| s.dialect == SkillDialect::Loopflow)</code>. No <code>loopflow_sources</code>.</li>
-      <li>The docs sentence "repository &gt; personal (<code>~/.lf/skills</code>) &gt; builtins" becomes true as written. Replacing a builtin stays what it already is: <code>lf skill customize</code>.</li>
+      <li>A Graph yields its menu name to a Loopflow skill of the same name, in any scope. That is how <code>/research</code> is meant to work, so it is not counted.</li>
+      <li>A file that is not Loopflow's and sits at the export path is kept and counted as skipped, for Graphs as for skills. <code>writable_target</code> already does this per directory.</li>
+      <li><code>reserved</code> is the catalog's Loopflow names; the <code>|| skills.contains_key</code> clause goes.</li>
+      <li>"Skipped" means one thing, and a clean install prints <code>0 skipped</code>, as the docs example already says.</li>
     </ul>
   
   </div>
 </div>
 
 
-<p><strong>Tested on the normal path:</strong> <code>lf workos</code>, <code>lf rams</code>, <code>extends: audit</code> onto a native skill and the Graph-name reservation in <code>portable_graph_export_yields_to_third_party_skills_in_any_scope</code> all keep working, since none of those names belong to Loopflow.</p>
-
-<p><strong>Counterexample kept:</strong> a repository that ships <code>.claude/skills/qa/SKILL.md</code> and relies on <code>lf qa</code> running it instead of the builtin. Under the recommendation the builtin runs and <code>lf list skill</code> must say why the native file is not selected. The test <code>precedence_bundles_and_generated_exports_share_one_selection</code> asserts today's order and changes. This is question 1.</p>
-
-<p><strong>Passed over:</strong> moving only builtins ahead of home native skills. It fixes <code>advance</code> but leaves a rule with an exception in it (repository native beats builtin, home native does not), which is harder to say than either alternative.</p>
+<p><strong>Normal path:</strong> on this Machine nothing changes except the summary reading <code>0 skipped</code>. <strong>Counterexample kept:</strong> with a third-party <code>plan</code> only in <code>~/.claude/skills</code>, <code>/plan</code> is theirs in Claude Code and Loopflow's Graph in Codex. That is what was installed where; the built behavior gives Codex no <code>/plan</code> at all. <code>portable_graph_export_yields_to_third_party_skills_in_any_scope</code> asserts the built behavior and would flip. Not checked here: which of a Graph and a native skill a bare <code>lf plan</code> runs.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Loopflow&#39;s names resolve to Loopflow&#39;s skills</span>
+    <span class="lf-decision-title">1. Skipped means a file of yours was in the way</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work. Change the collection order so Loopflow sources (repository, personal, builtin) fill the catalog before native directories do, then export by filtering the catalog. Removes the planned <code>loopflow_sources</code> and the "builtin shadowed by a third-party file" case the plan's item 2 reasons around. Revisits the plan's exclusion on precedence and LOO-420's order; flagged for a person in question 1.</p>
+  <p>This work, a few lines. A Graph that shares a name with a Loopflow skill is not pushed to <code>report.skipped</code>. Today every home sync on every Machine ends in <code>4 skipped</code>, which reads as four problems, and the docs example beside the command shows <code>0 skipped</code>:</p>
+  <div class="lf-codeblock" data-path="docs/config.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/config.md:404-410</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>```bash</td></tr>
+<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>lf list skill                 # resolved source for every runnable skill</td></tr>
+<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>lf help qa                    # resolved source and instructions for qa</td></tr>
+<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>lf self sync-skills --yes     # export Loopflow skills and Graphs to harness menus</td></tr>
+<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td># synced skills (3 written, 0 pruned, 0 skipped)</td></tr>
+<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>agy -p &quot;/skills&quot; | cut -f1    # implement, kickoff, code, … beside Antigravity&#39;s own</td></tr>
+<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>```</td></tr>
+</tbody></table></div></div>
+  <p>Passed over: correcting the docs example to <code>4 skipped</code>, which documents the confusion.</p>
 </div>
-  <div data-choice="f1" data-label="1. Loopflow&#39;s names resolve to Loopflow&#39;s skills">
+  <div data-choice="f1" data-label="1. Skipped means a file of yours was in the way">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1017,14 +1084,13 @@ $ ls -la ~/.codex/skills/advance/SKILL.md
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Read Claude&#39;s skills directory the way Claude reads it</span>
+    <span class="lf-decision-title">2. Graph menu names yield to Loopflow skills only</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work, conditional on one check. The plan skips a child named <code>synced</code> unless it holds a <code>SKILL.md</code>: a vendor folder name plus an exception to it. What was seen here: Claude Code's own menu in this session lists the flat exports and the plugin's <code>anthropic-skills:pdf</code>, and no entry read from <code>~/.claude/skills/synced/&lt;org&gt;_&lt;user&gt;/pdf</code>. If Claude Code loads only <code>skills/&lt;name&gt;/SKILL.md</code>, the truer rule is: a Claude <code>skills</code> root is read one level deep. <code>synced/</code> falls out with no name in the code, <code>synced/SKILL.md</code> needs no exception, and the next vendor cache is already excluded.</p>
-  <p>Check before building: put <code>team/audit/SKILL.md</code> under a throwaway <code>CLAUDE_CONFIG_DIR/skills</code> and see whether Claude Code lists it. If it does, keep the plan's rule. The cost either way: <code>namespaces_and_symlink_cycles_terminate_without_exposing_assets</code> and the <code>team/ship</code> fixture use nested Claude skills and would move to <code>.lf/skills</code> or a Codex root. Namespaces under <code>.lf/skills</code> (<code>skillregistry/frontend-design</code>) and Claude <code>commands</code> stay.</p>
+  <p>This work, and it changes a tested behavior on purpose, so it is question 1. Narrow <code>reserved</code> to Loopflow entries. Third-party files still block the exact path they occupy. Same amount of code, one rule for both kinds of Loopflow name.</p>
 </div>
-  <div data-choice="f2" data-label="2. Read Claude&#39;s skills directory the way Claude reads it">
+  <div data-choice="f2" data-label="2. Graph menu names yield to Loopflow skills only">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1034,32 +1100,13 @@ $ ls -la ~/.codex/skills/advance/SKILL.md
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Delete the 64-character name shortening instead of re-testing it</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. Say which native file a Loopflow name hides</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work. <code>export_name</code>'s length branch came in with #1591 only for <code>synced/&lt;uuid&gt;_&lt;uuid&gt;/…</code> paths. The plan keeps it and writes a new test for a 65-character <code>.lf/skills</code> name, a case nobody has. Collision handling in <code>project_names</code> (<code>team/check</code> beside <code>team-check</code>) is separate and stays.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/skills/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/skills/mod.rs:310-326</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>fn export_name(name: &amp;str) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>    let slug = |value: &amp;str| {</td></tr>
-<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>        value</td></tr>
-<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>            .split(|ch: char| !ch.is_ascii_alphanumeric())</td></tr>
-<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>            .filter(|part| !part.is_empty())</td></tr>
-<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>            .map(str::to_ascii_lowercase)</td></tr>
-<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>            .collect::&lt;Vec&lt;_&gt;&gt;()</td></tr>
-<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>            .join(&quot;-&quot;)</td></tr>
-<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>    let portable = slug(name);</td></tr>
-<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>    if !portable.is_empty() &amp;&amp; portable.len() &lt;= 64 {</td></tr>
-<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>        return portable;</td></tr>
-<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>    let leaf = slug(name.rsplit(&#39;/&#39;).next().unwrap_or(name));</td></tr>
-<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td>    let hash = format!(&quot;{:x}&quot;, Sha256::digest(name.as_bytes()));</td></tr>
-<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>    suffixed_name(if leaf.is_empty() { &quot;skill&quot; } else { &amp;leaf }, &amp;hash[..8])</td></tr>
-<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>}</td></tr>
-</tbody></table></div></div>
+  <p>Separate outcome, already in the plan's deferred list. Before this branch <code>lf list skill</code> printed <code>(…/.codex/skills/advance/SKILL.md, replaces builtin)</code>; now it prints <code>(builtin)</code> and the file is invisible. A repository that ships <code>.claude/skills/qa/SKILL.md</code> and ran it as <code>lf qa</code> gets the builtin after upgrading with nothing saying so. It would take the catalog keeping the sources that lost and one more phrase in the listing. On this Machine the only such file is the stale <code>advance</code>, where the new answer is the wanted one, so it does not hold this change.</p>
 </div>
-  <div data-choice="f3" data-label="3. Delete the 64-character name shortening instead of re-testing it">
+  <div data-choice="f3" data-label="3. Say which native file a Loopflow name hides">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1069,29 +1116,13 @@ $ ls -la ~/.codex/skills/advance/SKILL.md
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Say the docs rule once, and make it the code&#39;s rule</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>This work. With finding 1, <code>docs/config.md</code> keeps its first sentence and the second becomes: native skills in <code>.claude/skills</code>, <code>.claude/commands</code>, <code>.agents/skills</code>, <code>.codex/skills</code> and <code>.codex/prompts</code> run by name when Loopflow has no skill of that name. Without finding 1, the first sentence needs correcting, since home native skills outrank builtins.</p>
-</div>
-  <div data-choice="f4" data-label="4. Say the docs rule once, and make it the code&#39;s rule">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. The command says sync; the action is export</span>
+    <span class="lf-decision-title">4. Rename sync-skills to export-skills</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>Separate outcome. <code>lf self export-skills</code> (and <code>lf install --export-skills</code>, summary "exported skills (…)") would name the one-way action and stop sharing a word with Claude Desktop's <code>synced/</code>. It touches the Clap command, <code>install/published.rs</code>, <code>rental.rs</code>, docs and the type names. Small, and unrelated to stopping the leak.</p>
+  <p>Separate outcome, carried from the last review; the plan deferred it without filing. Touches the Clap command, <code>install/published.rs</code>, <code>rental.rs</code>, the summary line and docs. Question 3.</p>
 </div>
-  <div data-choice="f5" data-label="5. The command says sync; the action is export">
+  <div data-choice="f4" data-label="4. Rename sync-skills to export-skills">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1101,25 +1132,25 @@ $ ls -la ~/.codex/skills/advance/SKILL.md
 
 <h3>Notes, not fixes</h3>
 <ul>
-  <li><code>lf skill .system/imagegen</code> stops resolving once hidden entries are skipped. Codex still loads those itself; nobody is known to run them through <code>lf</code>.</li>
-  <li><code>SkillDialect::Codex</code> also covers <code>.agents/skills</code>, which four harnesses read. After this work the enum's useful question is "Loopflow's or not"; the Claude/Codex split matters only to <code>invocation.rs</code> porting. Leave it.</li>
-  <li>The plan keeps reserving Graph export names against every catalog skill. It is an existing behavior with a test and costs one set; no change.</li>
-  <li>The plan's acceptance check expects "5 pruned" in a throwaway home. Worth also recording the real count from this Machine's next <code>lf install</code>, since that is the cleanup people will see.</li>
+  <li>The <code>synced</code> rule has an exception for a <code>synced/SKILL.md</code> of the person's own, with half a test behind it. Nobody is known to have a skill named <code>synced</code>. Harmless; dropping the clause would be equally fine.</li>
+  <li><code>export_name</code> still shortens names past 64 characters, now with a test using a 64-character <code>.lf/skills</code> namespace. The last review asked to delete it; it stayed because Pi validates the flattened name. No real skill is that long. Ten lines, left alone.</li>
+  <li><code>lf skill .system/imagegen</code> no longer resolves. Codex loads those itself.</li>
+  <li>Claude Code ranks a personal skill above a project one, so in a repository shipping <code>.claude/skills/qa</code> the menu's <code>/qa</code> is Loopflow's export and <code>lf qa</code> is the builtin: the same text.</li>
+  <li><code>SkillDialect::Codex</code> also covers <code>.agents/skills</code>. The split that matters now is Loopflow or not; Claude or Codex matters only to porting in <code>invocation.rs</code>. Leave it.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Same name as a Loopflow skill">
-  <p>1. Another tool installs a Claude or Codex skill whose name Loopflow already uses (<code>advance</code>, <code>qa</code>, <code>research</code>). When you type <code>lf qa</code>, or a Graph reaches its <code>qa</code> step, which runs?</p>
-  <button type="button" data-value="1a">1a. Loopflow's, always. To replace it you put a file in <code>.lf/skills</code>. (recommended)</button>
-  <button type="button" data-value="1b">1b. Loopflow's when the other file is in your home directory; the repository's own Claude/Codex file when the repository ships one.</button>
-  <button type="button" data-value="1c">1c. The other tool's file, as today. Menus show Loopflow's and <code>lf</code> runs theirs.</button>
+<div data-choice="q1" data-label="1. Graph name taken by a third-party skill">
+  <p>1. A skill pack puts a skill named <code>plan</code> in Claude Code's directory only. Loopflow has a Graph named <code>plan</code>. What should <code>/plan</code> be in Codex, where the pack installed nothing?</p>
+  <button type="button" data-value="1a">1a. Loopflow's Graph. Claude Code keeps the pack's skill. (recommended)</button>
+  <button type="button" data-value="1b">1b. Nothing, as built: once any tool uses the name anywhere, Loopflow's Graph leaves every menu.</button>
 </div>
 
 <div data-choice="q2" data-label="2. Stale advance file">
-  <p>2. <code>~/.codex/skills/advance/SKILL.md</code> on this Machine is an old hand-placed copy that currently runs as <code>lf advance</code>. Loopflow never deletes files it did not write, so under any option it stays until removed by hand.</p>
-  <button type="button" data-value="2a">2a. Leave it; with 1a it only shows in Codex's own menu.</button>
-  <button type="button" data-value="2b">2b. Delete it by hand now.</button>
+  <p>2. <code>~/.codex/skills/advance/SKILL.md</code> is a September hand-placed copy. After this change it no longer runs as <code>lf advance</code>; it still shows as <code>advance</code> in Codex's own menu, beside Loopflow's export in <code>~/.agents/skills</code>. Loopflow never deletes files it did not write.</p>
+  <button type="button" data-value="2a">2a. Leave it.</button>
+  <button type="button" data-value="2b">2b. Delete it by hand.</button>
 </div>
 
 <div data-choice="q3" data-label="3. Rename sync-skills">
@@ -1127,8 +1158,15 @@ $ ls -la ~/.codex/skills/advance/SKILL.md
   <button type="button" data-value="3a">3a. Yes, file it.</button>
   <button type="button" data-value="3b">3b. No, keep the name.</button>
 </div>
+
+<div data-choice="q4" data-label="4. Hidden native file in lf list skill">
+  <p>4. When a Claude or Codex file shares a name with a Loopflow skill, should <code>lf list skill</code> name the file it is not using?</p>
+  <button type="button" data-value="4a">4a. Yes, in a follow-up Task. (recommended)</button>
+  <button type="button" data-value="4b">4b. Yes, before this ships.</button>
+  <button type="button" data-value="4c">4c. No.</button>
+</div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1218"},"directory":"/Users/jack/src/loopflow.loo-1218-stop-sync-skills","base":"85124e7b6c8eb25db304f13fb622d42ae64a100a","head":"c27e46617b","path":"scratch/concept-review.html","build_id":"e0a6c6bcfc46af4a","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1218"},"directory":"/Users/jack/src/loopflow.loo-1218-stop-sync-skills","base":"7b65de7353","head":"8c9149135e","path":"scratch/concept-review.html","build_id":"e151bcf70b578ac0","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

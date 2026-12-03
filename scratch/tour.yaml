@@ -1,9 +1,11 @@
-at: 40b70eb357f92da7df813324a47f0c85b99d12df
+at: 19d4b1b76353968ff3cc6344a058e83b60c5afdd
 first:
   - path: release/README.md
     why: Cut, promote, redeploy, and retry a release.
+  - path: .lf/skills/release-run.md
+    why: Dispatch, watch, and report the exact release.
   - path: .github/workflows/release.yml
-    why: Candidate inputs, publication order, and promotion deployment.
+    why: Versioned run titles, publication order, and promotion deployment.
   - path: scripts/ci_release.py
     why: Plan the tag, resume drafts, verify public assets.
   - path: python/tests/test_ci_release.py
@@ -29,11 +31,11 @@ first:
   - path: release/install.sh
     why: Preview selection during a fresh install.
   - path: python/tests/test_release_automation.py
-    why: Stable promotion, shared packaging, and website tag selection.
+    why: Release titles, shared packaging, and website tag selection.
   - path: scripts/check_actions_secrets.py
     why: Audit secret reads in the receiving workflow jobs.
   - path: scratch/security-review.md
-    why: Credential trace and production settings still pending.
+    why: Credential trace and findings from the initial settings review.
   - path: scratch/plan.md
     why: Release demo and website cutover steps.
 hide:

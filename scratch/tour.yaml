@@ -1,4 +1,4 @@
-at: 8bf8bbb5d46e147e6bd5e152866568bc30939c5e
+at: 09ed60ad5122dd90d7cfd0f30fb8bffb1ec6bd4e
 first:
   - path: rust/loopflow/src/server/README.md
     why: Typed Swift requests and forwarded page actions
@@ -20,6 +20,10 @@ first:
     why: Fixture coverage for the retained Swift payloads
   - path: swift/LoopflowTests/DesktopPerformanceTests.swift
     why: Session card reader shared by both Desktop fixtures
+  - path: swift/LoopflowTests/DesktopNativeSessionFixture.swift
+    why: Second caller of the shared session card reader
+  - path: .lf/qa/desktop.md
+    why: How to probe the library request path without a window
 hide:
   - path: scratch/concept-review.html
     why: Rendered copy of the planning review

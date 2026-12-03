@@ -15,88 +15,53 @@ Read-only audit of this Machine's home directories shows the concrete fallout:
 - `~/.codex/skills/.system/` has **6 Codex system skills** (`create-statusline`, `imagegen`, `openai-docs`, `review-agent`, `skill-creator`, `skill-installer`) exported as `system-*` into both directories (12 generated files), causing Codex to load them twice and injecting Codex-only skills into Claude and Antigravity.
 - Third-party skills installed per-harness were double-loaded by re-export: `workos` and `workos-widgets` (already in both `~/.claude/skills/` and `~/.codex/skills/`) were copied into `~/.agents/skills/`; `~/.claude/commands/{gmail-triage,rams}.md` were copied into `~/.claude/skills/` and `~/.agents/skills/` (duplicating them in Claude and, for `rams`, Codex); a stale `~/.codex/skills/advance/SKILL.md` overrode Loopflow's builtin `advance` in both export targets.
 
-## Design choice (made for review)
+## Design choices (made for review)
 
-**Chosen:** Stop `sync_skills` from re-exporting any third-party skill (`SkillDialect::Claude` / `SkillDialect::Codex`) across harnesses, in addition to excluding `~/.claude/skills/synced/` and hidden directories from `SkillCatalog::load`.
+**1. Export only Loopflow's skills.** `sync_skills` exports the catalog's `SkillDialect::Loopflow` entries (`.lf/skills`, `~/.lf/skills`, builtins) plus Graphs, and never copies a third-party Claude/Codex skill between harnesses. Passed over: keeping cross-harness copies of third-party skills and filtering only `synced/` and `.system/`, because installers already target each harness they support (copies double-load `workos`, `rams`, `gmail-triage`), the copies skip `SkillInvocation::ported_text` and leak Claude-only frontmatter into other harnesses, and every future vendor cache would leak the same way. `lf <name>` still runs any discovered third-party skill on any harness.
 
-**Passed over:** Keeping cross-harness re-export of user-installed third-party skills while only filtering `synced/` and `.system/`. Passed over because:
-1. Third-party installers already target each harness they support; re-exporting into `~/.agents/skills` and `~/.claude/skills` double-loads skills in Codex (`workos`, `workos-widgets`, `rams`) and Claude (`gmail-triage`, `rams`) and lets a stale file in `~/.codex/skills/` hijack a Loopflow builtin (`advance`).
-2. `sync_skills` copies raw native markdown without `SkillInvocation::ported_text` tool/argument translation, leaking Claude-specific frontmatter (`allowed-tools`, `context: fork`) into Codex/Pi/Antigravity.
-3. Any future provider-managed subdirectory under `~/.claude/skills/` or `~/.codex/skills/` would immediately re-leak into every harness.
-4. `docs/config.md` already describes `lf self sync-skills` as exporting Loopflow's skills and Graphs; `~/.lf/skills/` is the personal cross-harness skill directory, and `lf skill <name>` still runs any discovered third-party skill on any harness via `SkillCatalog` + `SkillInvocation`.
+**2. A name Loopflow has always means Loopflow's skill (concept review, question 1 → 1a; reverses the kickoff's "do not change `SkillCatalog` precedence").** Collection order becomes repository `.lf/skills` > `~/.lf/skills` > builtins > repository native roots > home native roots. Native skills add names; they never replace one. Replacing a builtin stays `lf skill customize` / a file in `.lf/skills`. This makes `/advance` in a harness menu and `lf advance` / Graph steps the same text, removes the planned second collector `loopflow_sources`, and makes `docs/config.md`'s "repository > personal > builtins" true as written. On this Machine a September `~/.codex/skills/advance/SKILL.md` (old "Flow Session" text) currently runs as `lf advance`; after this it stays on disk (Loopflow deletes only files it wrote) and shows only in Codex's own menu.
+   - Alternatives for ship-review: **1b** builtins beat home native but a repository's own `.claude/skills/<name>` still beats builtins (fixes `advance`, but the rule carries an exception); **1c** today's order (menu and launcher disagree on a name). Counterexample kept: a repository shipping `.claude/skills/qa/SKILL.md` and relying on `lf qa` running it now gets the builtin. The kickoff's fence was an agent choice, not recorded direction, so the headless run took the review's recommendation; it is reversible by reordering `walk`.
 
-## Source of truth
+**3. A Claude `skills` root is read one level deep (concept review finding 2), if the check confirms Claude Code does the same.** `<claude>/skills/<name>/SKILL.md` is a skill; deeper paths are not. `synced/<org>_<user>/*` drops out with no vendor folder named in code. Hidden children (`.system`, `.git`, `.DS_Store`, `.workos-skill-version`) are skipped in every root. Evidence so far: this Machine's Claude Code menu lists flat exports and plugin skills but nothing from `~/.claude/skills/synced/<acct>/<skill>`, and `~/.claude/skills` has no other nested skill. That does not rule out Claude Code skipping `synced` by name, so the build step checks first: a throwaway project with `.claude/skills/team/audit/SKILL.md` and `.claude/skills/flat/SKILL.md`, then ask `claude -p` which skills it has. If nested skills load, fall back to the kickoff rule (skip a child named `synced` without its own `SKILL.md`). Either way, `namespaces_and_symlink_cycles_terminate_without_exposing_assets` and the `team/ship` fixture move nested Claude skills to `.lf/skills` or a Codex root if the one-level rule lands; namespaces under `.lf/skills` and Claude `commands` stay.
 
-1. **Discovery (`SkillCatalog::load` in `rust/loopflow-execution/src/skills/catalog.rs`):**
-   - Continues walking the six roots per scope (`.lf/skills`, `<claude>/skills`, `<claude>/commands`, `.agents/skills`, `<codex>/skills`, `<codex>/prompts`) with unchanged precedence (repo > home > builtins) so `lf skill <name>`, `lf help <name>`, `lf list skill`, `extends: <native>`, and Graph steps keep resolving user-installed third-party skills.
-   - In `SkillCatalog::collect`:
-     - Skip any child entry whose filename starts with `.` (covers `~/.codex/skills/.system/`, `.git/`, `.DS_Store`, `.workos-skill-version`, `.bucket-*`, and hidden `.md` files across all roots; `root` itself is never checked, only its children).
-     - When walking a Claude `skills` root (`dialect == SkillDialect::Claude && !files && dir == root`), skip a child directory named `synced` when it does not directly contain `SKILL.md` (`!crate::observe::is_file(&path.join("SKILL.md"))`). This excludes `~/.claude/skills/synced/<org>_<user>/*` and `$CLAUDE_CONFIG_DIR/skills/synced/*` (and `<repo>/.claude/skills/synced/*`) without breaking a hypothetical user skill bundle at `synced/SKILL.md`.
+**4. `export_name`'s 64-character branch goes (concept review finding 3).** #1591 added it only for `synced/<uuid>_<uuid>/…` names, which no longer reach export. No planned test for a 65-character `.lf/skills` name. Collision handling in `project_names` (`team/check` beside `team-check`) stays. Alternative: keep the guard for Pi's 64-character limit at ~5 lines; passed over because no Loopflow skill name comes close.
 
-2. **Export set (`sync_skills` in `rust/loopflow-execution/src/skills/mod.rs`):**
-   - Add `SkillCatalog::loopflow_sources(repo: Option<&Path>, home: Option<&Path>) -> Result<BTreeMap<String, SkillSource>, LoadError>` reusing `SkillCatalog::collect`:
-     - When `repo` is `Some(repo)`: collects only `repo/.lf/skills` (`SkillDialect::Loopflow`, `files = true`).
-     - When `repo` is `None`: collects `home/.lf/skills` (`SkillDialect::Loopflow`, `files = true`) and inserts `builtins::builtin_skill_names()` with `or_insert_with`.
-   - `sync_skills` projects and exports only `loopflow_sources` (plus repo or builtin Graphs). Because `loopflow_sources` does not consult third-party roots, a third-party skill sharing a builtin name (e.g. `~/.claude/skills/research/SKILL.md` or stale `~/.codex/skills/advance/SKILL.md`) cannot suppress exporting Loopflow's builtin to other targets, while `writable_target` still skips and preserves the third-party file in the directory it occupies.
-   - `sync_skills` still loads the full `SkillCatalog::load(...)` to:
-     - resolve `extends:` chains in `render_skill` (e.g., `.lf/skills/my-audit.md` with `extends: audit` where `audit` lives in `.claude/skills/audit/SKILL.md`),
-     - compile Graphs referencing any catalog skill, and
-     - compute the reserved skill export names so a Graph export still yields when any skill in `catalog` (Loopflow or third-party, in any scope) owns that projected name (`portable_graph_export_yields_to_third_party_skills_in_any_scope`).
-   - `prune_targets` continues scanning `target_root` via `generated_skill_files` (`is_generated`, i.e. `loopflow: true` YAML frontmatter). Previously generated flat (`artifact-emulator-8a32770f`, `system-openai-docs`, `workos`, `gmail-triage`) and legacy nested (`synced/<acct>/pdf`, `.system/openai-docs`) copies are no longer in `exports` or `blocked_sources`, so `prune: true` deletes them and prunes empty parent directories while leaving non-`loopflow: true` files untouched.
+## The change
 
-## Affected surfaces and consumers
+`rust/loopflow-execution/src/skills/catalog.rs`
+- `walk`: collect Loopflow roots (repo, then home), then builtins, then native roots (repo, then home, each in today's order: `.claude/skills`, `.claude/commands`, `.agents/skills`, `.codex/skills`, `.codex/prompts`). `CLAUDE_CONFIG_DIR` / `CODEX_HOME` overrides apply to home native roots as today.
+- `collect`: skip children whose name starts with `.`; Claude `skills` roots read one level deep (or the `synced` fallback, per choice 3).
+- `precedence_bundles_and_generated_exports_share_one_selection` changes to assert the new order: repo `.lf` > home `.lf` > builtin > repo native > home native.
 
-- **`rust/loopflow-execution/src/skills/catalog.rs`**: `SkillCatalog::collect` exclusions + `SkillCatalog::loopflow_sources`. All callers benefit automatically:
-  - `lf list skill` (`skills/listing.rs`) — drops `synced/*` and `.system/*` noise; wire DTO `Entry` is unchanged.
-  - `lf help <skill>`, `lf skill <name>`, Graph compilation (`definition/mod.rs`, `graph/mod.rs`, `read_stream.rs`, `run.rs`) — unchanged for user-authored skills; no longer resolves provider-managed internal dirs.
-  - `Derived::SkillCatalog` (`observe.rs`) — unchanged cache key; stops watching `~/.claude/skills/synced/` and `~/.codex/skills/.system/` so Claude Desktop `manifest.json` updates stop invalidating the catalog cache.
-- **`rust/loopflow-execution/src/skills/mod.rs`**: `sync_skills` and `render_skill`.
-  - `lf self sync-skills` (`rust/loopflow/src/lf/commands/ops/mod.rs`) and `lf install --sync-skills` (`install.rs`, `install/published.rs`, `rental.rs`) — unchanged CLI flags and summary format (`synced skills (W written, P pruned, S skipped)`).
-- **All five harnesses (`HarnessKind::ALL`)**:
-  - Claude Code (`~/.claude/skills`, `.claude/skills`): receives Loopflow skills + Graphs; third-party bundles and `synced/` preserved untouched; stale `loopflow: true` copies pruned.
-  - Codex, OpenCode, Pi, Antigravity (`~/.agents/skills`, `.agents/skills`, plus `~/.gemini/config/skills.json` for Antigravity): receive Loopflow skills + Graphs; third-party bundles preserved untouched; stale `loopflow: true` copies pruned. `every_harness_reads_a_synced_skill` conformance test covers all five.
-- **`docs/config.md`**: clarify under *Skill and Graph discovery* that discovery ignores hidden directories (such as `~/.codex/skills/.system`) and Claude's `synced/` cache, and that `lf self sync-skills` exports only Loopflow skills (`.lf/skills` and builtins) and Graphs without copying third-party skills between harnesses.
+`rust/loopflow-execution/src/skills/mod.rs`
+- `sync_skills` exports `catalog.entries().filter(|s| s.dialect == SkillDialect::Loopflow)` for the active scope (repo `.lf/skills` with `--repo`; home `.lf/skills` + builtins otherwise) plus Graphs. It keeps the full catalog for `extends:` chains onto native skills, Graph compilation, and Graph export-name reservation against every skill (`portable_graph_export_yields_to_third_party_skills_in_any_scope`).
+- Delete: the non-Loopflow frontmatter-forwarding branch in `render_skill` and its `declarations`; the repo path post-filter in `sync_skills`; `export_name`'s length branch; `portable_exports_shorten_synced_names_and_preserve_resources`.
+- Pruning is unchanged: stale `loopflow: true` copies (flat `pdf-0ba5634c`, `system-openai-docs`, `workos`, `gmail-triage`, and nested `synced/<acct>/…`, `.system/…`) are no longer in `exports`, so `prune` removes them and empty parents; non-generated files are never touched.
+- Tests: `chat_recipes_preserve_native_user_only_controls` and `sync_skills_preserves_third_party_collisions_and_original_bundles` assert third-party skills are left in place and not copied; one LOO-1218 regression test covers `synced/<acct>/<skill>` and `.codex/skills/.system/<skill>` (not discovered, not exported, stale copies pruned) and a third-party `advance` not displacing the builtin.
 
-## Absent and error states
+`docs/config.md` (*Skill and Graph discovery*): keep "repository > personal (`~/.lf/skills`) > builtins"; say native skills in `.claude/skills`, `.claude/commands`, `.agents/skills`, `.codex/skills` and `.codex/prompts` run by name when Loopflow has no skill of that name; hidden directories and nested Claude cache folders are ignored; `lf self sync-skills` exports only Loopflow's skills and Graphs and prunes copies it wrote earlier of anything else.
 
-- Missing `~/.claude/skills`, `~/.codex/skills`, `~/.lf/skills`, or `synced/` / `.system/`: treated as empty (`is_dir` returns false), no error.
-- `CLAUDE_CONFIG_DIR` / `CODEX_HOME` overrides: `collect_scope` already passes overridden roots as `claude` / `codex`, so `synced/` and `.system/` exclusions apply under overridden provider homes too.
-- Genuine user bundle at `~/.claude/skills/synced/SKILL.md`: `is_file(synced/SKILL.md)` is true, so it is still discovered by `SkillCatalog` (and still not re-exported by `sync_skills`).
-- `lf self sync-skills --no-prune`: keeps existing `loopflow: true` exports (including stale ones), does not write new exports for excluded/third-party skills.
-- Symlinked provider directories or skill files: existing `writable_target` / `prune_targets` / `collect_skill_files` symlink guards stay intact; pruning never follows symlinks and never enters third-party bundles.
+Unchanged surfaces: CLI flags and summary format of `lf self sync-skills` / `lf install --sync-skills`; the `lf list skill` wire DTO; `Derived::SkillCatalog` key (it stops watching provider caches, so Claude Desktop manifest updates stop invalidating it). `every_harness_reads_a_synced_skill` covers all five harnesses. No auth, telemetry or outbound change; symlink and `loopflow: true` ownership checks stay.
 
-## Operational boundary
+## Review targets
 
-- `observe` stops recording directory/file dependencies under `~/.claude/skills/synced/` and `~/.codex/skills/.system/`, reducing catalog walk work and eliminating spurious cache invalidations when Claude Desktop or Codex updates its managed caches.
-- `sync_skills` reads only Loopflow sources plus `target_root` `SKILL.md` files for pruning; idempotent repeat runs write 0 and prune 0 files.
+- `lf advance`, a Graph step `advance`, and the exported `/advance` resolve to the builtin when `~/.codex/skills/advance/SKILL.md` exists; `lf workos` still runs the native skill.
+- `lf list skill` in a home with `~/.claude/skills/synced/<acct>/pdf` and `~/.codex/skills/.system/openai-docs` lists neither.
+- `lf self sync-skills --yes` writes only Loopflow skills and Graphs, prunes the five stale copies in the acceptance home below, and a repeat run prints `0 written, 0 pruned, 0 skipped`.
+- The catalog has one collector (no `loopflow_sources`), and `render_skill` has no native-dialect branch.
+- `docs/config.md` states the order the code follows.
 
-## Security and privacy
+## Deferred findings
 
-No change to auth, credentials, telemetry, outbound data, or release publication. Symlink-escape and `loopflow: true` ownership checks in `writable_target`, `prune_targets`, and `collect_skill_files` remain intact, and the change shrinks the cross-directory write surface by no longer copying untrusted cloud-synced or third-party skill files across harnesses. `lf security-review` is not needed.
-
-## Exclusions
-
-- Do not delete non-`loopflow: true` files owned by other tools (for example, a user's stale `~/.codex/skills/advance/SKILL.md` stays untouched).
-- Do not change `SkillCatalog` precedence or LOO-420's `lf <third-party-skill>` native/ported execution path (`skills/invocation.rs`).
-- Do not touch Antigravity's `~/.gemini/antigravity-cli/builtin/skills` (never walked by Loopflow).
-
-## What goes
-
-- `rust/loopflow-execution/src/skills/mod.rs:532-555`: the `if skill.dialect != SkillDialect::Loopflow { ... }` frontmatter-forwarding branch in `render_skill` (dead once `sync_skills` exports only Loopflow skills) and the `declarations` variable it populated.
-- `rust/loopflow-execution/src/skills/mod.rs:132-139`: the post-filter `if repo.as_ref().is_some_and(|repo| !skill.path...)` (replaced by `SkillCatalog::loopflow_sources` collecting only the active scope).
-- `rust/loopflow-execution/src/skills/mod.rs:1131-1196`: `portable_exports_shorten_synced_names_and_preserve_resources` (which explicitly asserted exporting `.codex/skills/synced/<uuid>/pdf`), replaced by:
-  1. a test verifying long/colliding/non-portable `.lf/skills/` names still shorten cleanly with stable hashes and preserve resource paths, and
-  2. the LOO-1218 regression test verifying `~/.claude/skills/synced/<acct>/<skill>/SKILL.md` and `~/.codex/skills/.system/<skill>/SKILL.md` are never exported and their stale `loopflow: true` copies (flat and nested) are pruned.
-- Cross-harness re-export assertions in `chat_recipes_preserve_native_user_only_controls` (`mod.rs:1023-1034`) and `sync_skills_preserves_third_party_collisions_and_original_bundles` (`mod.rs:1199-1232`), updated to assert third-party skills are preserved untouched and not re-exported (with stale `loopflow: true` copies pruned), while `.lf/skills/` skills extending a third-party skill still export cleanly.
+- `lf list skill` does not name a native file that lost to a Loopflow skill of the same name; the catalog keeps only the winner. Would take keeping shadowed sources in `SkillCatalog` and a listing line. Matters for the kept counterexample (repo `.claude/skills/qa`).
+- Rename `lf self sync-skills` to `lf self export-skills` (and `lf install --export-skills`, summary "exported skills (…)"): names the one-way action, stops sharing a word with Claude Desktop's `synced/`. Separate Task; touches Clap, `install/published.rs`, `rental.rs`, docs.
+- `lf skill .system/imagegen` stops resolving. Codex loads those itself; nobody is known to run them through `lf`.
+- `SkillDialect::Codex` also covers `.agents/skills`; after this the useful split is Loopflow vs not, and Claude/Codex matters only to `invocation.rs` porting. Leave it.
+- Record the real prune count from this Machine's next `lf install` beside the throwaway-home "5 pruned".
 
 ## Pass
 
-Single end-to-end pass:
-1. Update `SkillCatalog::collect` to skip hidden entries and Claude's `synced/` container directory, and add `SkillCatalog::loopflow_sources` (`rust/loopflow-execution/src/skills/catalog.rs`).
-2. Update `sync_skills` and `render_skill` to export only Loopflow-owned skills + Graphs while keeping full `SkillCatalog` for `extends:` resolution, Graph compilation, and Graph-vs-skill name reservation (`rust/loopflow-execution/src/skills/mod.rs`).
-3. Update and add unit tests in `rust/loopflow-execution/src/skills/catalog.rs` and `rust/loopflow-execution/src/skills/mod.rs`.
-4. Update `docs/config.md` skill discovery/sync notes.
-5. Verify with focused tests and the throwaway-HOME acceptance check below.
+One end-to-end pass: choice-3 check, catalog order and collection rules, export filter and deletions, tests, docs, then the acceptance check below. It teaches whether the one-level Claude rule holds and how many fixtures lean on native-over-builtin precedence.
 
 ## Demo and acceptance check
 
@@ -145,10 +110,12 @@ Expected result:
 - No `pdf-*`, `system-openai-docs`, or `$tmp/.agents/skills/workos` exists.
 - Originals under `$tmp/.claude/skills/synced/`, `$tmp/.codex/skills/.system/`, and `$tmp/.claude/skills/workos/SKILL.md` are intact.
 - `lf list skill` lists `mine` and `workos`, and does NOT list `synced/...` or `.system/...`.
+- Adding `$tmp/.codex/skills/advance/SKILL.md` leaves `lf list skill` showing `advance` as builtin.
 
 ## Done when
 
 - `SkillCatalog::load` ignores `~/.claude/skills/synced/` (and `$CLAUDE_CONFIG_DIR/skills/synced/`) and hidden entries like `~/.codex/skills/.system/`, so `lf list skill` no longer surfaces provider-managed internal skills.
 - `lf self sync-skills` exports only Loopflow skills (`.lf/skills` and builtins) and Graphs, never re-exporting provider-managed or third-party skills across harnesses.
+- A skill name Loopflow has (repository `.lf/skills`, `~/.lf/skills`, builtin) resolves to Loopflow's skill for `lf <name>`, Graph steps and the export alike; native skills only add names.
 - `lf self sync-skills` with pruning enabled removes previously generated `loopflow: true` copies of excluded and third-party skills while leaving all non-generated files untouched.
 - Unit and integration tests cover `synced/`, `.system/`, third-party non-re-export, `extends:` on native skills, builtin-vs-third-party collisions, and stale export pruning.

@@ -103,8 +103,8 @@ struct TaskActionsTests {
         #expect(try chip.background().shape(0).fillShapeStyle(Color.self)
             == (held ? palette.surfaceMuted : palette.accentInk.opacity(0.12)))
         _ = try chip.find(ViewType.Image.self) { try $0.actualImage().name() == "person.fill" }
-        #expect(throws: (any Error).self) { try chip.menu() }
-        #expect(throws: (any Error).self) { try chip.button() }
+        #expect(throws: (any Error).self) { try chip.find(ViewType.Menu.self) }
+        #expect(throws: (any Error).self) { try chip.find(ViewType.Button.self) }
         if index == 1 { _ = try chip.find(text: name) }
     }
 
@@ -151,6 +151,7 @@ struct TaskActionsTests {
         let view = try bar.inspect()
         _ = try view.find(text: "Waiting: land")
         #expect(try view.find(viewWithAccessibilityIdentifier: "task-workflow-primary").isDisabled())
+        #expect(try !view.find(viewWithAccessibilityIdentifier: "task-workflow-step-0").isDisabled())
         #expect(try !view.find(viewWithAccessibilityIdentifier: "task-auto").isDisabled())
     }
 

@@ -453,7 +453,8 @@ struct DesktopHeadlessTests {
         _ = try stopped.inspect().find(text: "Run: implement")
 
         // A continued review is scoped to the visit the bar displayed.
-        let waiting = try view(position: ["kind": "breakpoint", "step": "demo", "arrival": process, "blocker": NSNull()])
+        let review = try work(position: ["kind": "breakpoint", "step": "demo", "arrival": process, "blocker": NSNull()])
+        let waiting = TaskWorkflowBar(model: model, task: task, work: .available(review))
         let next = try waiting.inspect().find(viewWithAccessibilityIdentifier: "task-workflow-primary").button()
         #expect(throws: (any Error).self) { try waiting.inspect().find(text: "demo") }
         try next.tap()
@@ -483,8 +484,7 @@ struct DesktopHeadlessTests {
         for _ in 0..<200 where model.pendingChanges.controlRequest(for: task.task.identifier) != nil { try await Task.sleep(for: .milliseconds(5)) }
 
         // The Task menu lists `start` and each top-level runnable work step.
-        let menu = try TaskActionItems(model: model, task: task, wave: nil,
-            work: work(position: ["kind": "breakpoint", "step": "demo", "arrival": process, "blocker": NSNull()])).inspect()
+        let menu = try TaskActionItems(model: model, task: task, wave: nil, work: review).inspect()
         for step in ["start", "plan", "review-design", "build"] {
             _ = try menu.find(viewWithAccessibilityIdentifier: "task-workflow-move-\(step)")
         }

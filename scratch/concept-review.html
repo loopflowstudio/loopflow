@@ -850,18 +850,19 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <h1>LOO-1228 concept review: Telemetry and the two measurement commands, as built</h1>
 
 <p><strong>Area taken:</strong> what a person can ask Loopflow to measure — Desktop's
-<strong>Go → Telemetry</strong> window and the Session usage records behind it,
-<code>lf repo tokens</code>, <code>lf wt timing</code> — plus the worktree listing the timing recorder
-was threaded through. <strong>Use it serves:</strong> one person with a laptop and one always-on
-Machine, a handful of repositories, hundreds of Task checkouts a month, opening Telemetry to see
-where tokens went. <strong>Reviewed:</strong> the whole branch at <code>c4534ad688</code> against its
-base <code>d32d488985</code>, and this laptop's real Session history. All three passes are built and
-committed; no pull request is open.</p>
+<strong>Go → Telemetry</strong> window and the usage records behind it, <code>lf repo tokens</code>,
+<code>lf wt timing</code> — plus the worktree listing the timing recorder was threaded through.
+<strong>Use it serves:</strong> one person with a laptop and one always-on Machine, a handful of
+repositories, hundreds of Task checkouts a month, opening Telemetry to see where tokens went.
+<strong>Reviewed:</strong> the whole branch at <code>0093a5ef1a</code> against its base
+<code>d32d488985</code>, and this laptop's usage history read with the installed
+<code>lf session usage --json</code>. All four passes are built and committed; no pull request is
+open.</p>
 
-<p><strong>Reading in one line:</strong> the removals are complete and clean. The Repo picker that
-Pass 3 turned into a repository filter does not list repositories. It lists checkouts: 722 of them
-on this laptop for four repositories. The last review recommended keeping it without looking at the
-data; that recommendation was wrong.</p>
+<p><strong>Reading in one line:</strong> the branch does what it set out to do and the review
+targets hold. One small thing is left in the window it reshaped: the header says "Sessions" and
+counts usage rows, and a sentence this branch added to the docs repeats it. On this laptop that
+reads 33,945 where there are 22,656 Sessions.</p>
 
 <h2>Review targets from the plan</h2>
 
@@ -870,27 +871,21 @@ data; that recommendation was wrong.</p>
   <tbody>
     <tr>
       <td>1</td>
-      <td>Telemetry opens on "All repositories"; picking one narrows the card and the header counts; <code>shown(in:)</code> loses its one-repository case; the test drops "nothing to choose between"</td>
-      <td><strong>as written, yes; what it was for, no</strong></td>
-      <td>The code does each thing the target lists. The picker's entries are not repositories (biggest mismatch, below), so "picking one repository" is not something the window offers. The header count follows the filter but not the card: on this laptop it would read 33,914 Sessions above a list of 30.</td>
+      <td>Telemetry has no Repo picker; it opens on Session usage from every repository with ledger health and Retention; header counts cover everything loaded; the picker-name grep over <code>swift</code> and <code>docs</code> is empty; docs describe no repository filter</td>
+      <td>yes</td>
+      <td>The grep for <code>selectedRepo</code>, <code>localRepositories</code>, <code>shown(in:)</code> and <code>TelemetryRepositoryFilterTests</code> returns nothing. The view holds three things (ledger health, usage card, Retention) and passes every loaded row to the card and the header. <code>docs/telemetry.md</code> and <code>swift/README.md</code> say "across repositories" and name no filter.</td>
     </tr>
     <tr>
       <td>2</td>
-      <td><code>git grep -e 'perf/wt-list' -e 'timing_samples'</code> outside <code>scratch</code> returns nothing; no test only checks a removed thing stays removed</td>
+      <td>Earlier targets still hold: removed-name grep, no Telemetry "codebase", probe test on <code>waves</code>, no <code>perf/wt-list</code> or <code>timing_samples</code></td>
       <td>yes</td>
-      <td>The grep returns nothing. <code>wt_list_leaves_existing_timing_samples_untouched</code> is gone.</td>
+      <td>The removed-name grep returns seven lines: the Leaving rows in <code>reference.md</code> and <code>SCHEMA.md</code>, the new migration, the <code>revisions.rs</code> entry, three historical SQL fixtures. No "codebase" in <code>swift</code> or <code>docs/telemetry.md</code>. The exclusive-transaction test inserts and reads <code>waves</code>. The timing grep is empty.</td>
     </tr>
     <tr>
       <td>3</td>
-      <td>Earlier targets still hold: removed-name grep, no Telemetry "codebase", probe test on <code>waves</code></td>
-      <td>yes</td>
-      <td>The removed-name grep returns the same seven lines as before (two Leaving rows, the new migration, the <code>revisions.rs</code> entry, three historical SQL fixtures). No "codebase" in <code>swift</code> or <code>docs/telemetry.md</code>. Nothing since the last review touched the probe test.</td>
-    </tr>
-    <tr>
-      <td>4</td>
-      <td>PR body leads with "Telemetry drops its two codebase cards", names <code>rm -r ~/.lf/perf</code>, carries the last timing reading</td>
+      <td>At submit, the PR body leads with "Telemetry drops its two codebase cards", says the picker goes with them, names <code>rm -r ~/.lf/perf</code>, and carries the last <code>lf wt timing</code> reading</td>
       <td><strong>drafted, not submitted</strong></td>
-      <td><code>gh pr view</code>: no pull request. The plan's <code>## PR body</code> section has all three. Its second sentence describes the repository filter and changes with question 1.</td>
+      <td><code>gh pr view</code>: no pull request for the branch. The plan's <code>## PR body</code> section has all four. It can only be met at submit.</td>
     </tr>
   </tbody>
 </table>
@@ -904,18 +899,18 @@ data; that recommendation was wrong.</p>
   <tbody>
     <tr>
       <td><strong>Telemetry</strong>: what conversations cost, what providers still keep, whether the records are sound</td>
-      <td><code>TelemetryDashboardView</code>: ledger health, Session usage, Retention</td>
+      <td><code>TelemetryDashboardView</code>: ledger health, one usage card, Retention; nothing to choose before reading it</td>
       <td>yes</td>
     </tr>
     <tr>
-      <td><strong>A repository</strong> (loopflow, manabot, etude)</td>
-      <td><code>SessionHistory.repo</code>: the directory the Session was launched in. For a Task that is its checkout, and it equals <code>worktree</code> on 22,727 of 22,740 local rows.</td>
-      <td><strong>no</strong>: one name for two ideas. The picker says "All repositories" and lists checkouts; <code>lf session usage</code> has a <code>REPO</code> column that prints <code>loopflow.loo-1228-remove-lf-repo</code>.</td>
+      <td><strong>A Session</strong>: one conversation</td>
+      <td><code>SessionHistory</code>: "history beneath one conversation's immutable captured input". One row per captured input; a Session that was continued or steered has several. The card's own column heading for a row is <code>RUN</code>.</td>
+      <td><strong>no</strong>: one name for two ideas. The header prints <code>usage.count</code> as "Sessions". Same count as on <code>main</code>; the docs sentence saying so is new on this branch.</td>
     </tr>
     <tr>
-      <td><strong>"Show me one repository's Sessions"</strong></td>
-      <td><code>selectedRepo</code>, <code>localRepositories</code>, <code>shown(in:)</code>, <code>TelemetryRepositoryFilterTests</code></td>
-      <td><strong>no</strong>: the action a person wants has no owner in the code. What exists filters to one checkout, which <code>lf session usage --task</code> already does by Task.</td>
+      <td><strong>A repository</strong></td>
+      <td>Not in Telemetry any more. <code>SessionHistory.repo</code> still holds the launch directory and <code>lf session usage</code> still prints it under <code>REPO</code>.</td>
+      <td>yes in Desktop; <strong>no</strong> in the CLI column. Separate outcome (finding 2), unchanged by this branch.</td>
     </tr>
     <tr>
       <td><strong>Codebase size</strong></td>
@@ -924,12 +919,12 @@ data; that recommendation was wrong.</p>
     </tr>
     <tr>
       <td><strong>"Is <code>lf wt list</code> fast?"</strong></td>
-      <td><code>scripts/benchmarks/wt-list/profile.py</code> only</td>
+      <td><code>scripts/benchmarks/wt-list/profile.py</code> only; <code>lf wt list</code> writes nothing</td>
       <td>yes</td>
     </tr>
     <tr>
       <td><strong>Listing worktrees</strong></td>
-      <td><code>worktree_listing</code> → <code>Listing { default_branch, worktrees }</code>; <code>list_worktrees</code> → the vector</td>
+      <td><code>worktree_listing</code> → <code>Listing { default_branch, worktrees }</code>; <code>list_worktrees</code> returns the vector</td>
       <td>yes</td>
     </tr>
     <tr>
@@ -940,67 +935,70 @@ data; that recommendation was wrong.</p>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: the Repo picker lists checkouts</h2>
+<h2>Biggest mismatch left: the header counts rows and calls them Sessions</h2>
 
-<p>The picker's entries come from the <code>repo</code> field of each Session usage row:</p>
+<p>It is small. It is on the page because this branch made the header the only number in the
+window and wrote a sentence about it.</p>
 
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TelemetryDashboardView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TelemetryDashboardView.swift:177-181</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>extension [SessionHistory] {</td></tr>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>    /// The picker lists repositories with runs from this Machine.</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>    var localRepositories: Set&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>        Set(filter { $0.origin == nil }.compactMap(\.repo))</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TelemetryDashboardView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TelemetryDashboardView.swift:59-68</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>            if !repos.isEmpty {</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>                Picker(&quot;Repo&quot;, selection: $selectedRepo) {</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>                    Text(&quot;All repositories&quot;).tag(String?.none)</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>                    ForEach(repos, id: \.self) { repo in</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>                        Text(shortRepoName(repo)).tag(Optional(repo))</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>                .labelsHidden()</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>                .frame(maxWidth: 220)</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>            }</td></tr>
-</tbody></table></div></div>
-
-<p>That field is filled from where the Session ran, not from the repository it belongs to:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/session_record.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/session_record.rs:1033-1038</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1033"><td class="lf-ln lf-ln-single">1033</td><td>        repo: manifest</td></tr>
-<tr class="lf-code-row" data-line="1034"><td class="lf-ln lf-ln-single">1034</td><td>            .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="1035"><td class="lf-ln lf-ln-single">1035</td><td>            .and_then(|m| m.repo.as_ref().map(|p| p.to_string_lossy().into_owned()))</td></tr>
-<tr class="lf-code-row" data-line="1036"><td class="lf-ln lf-ln-single">1036</td><td>            .or_else(|| native_turn.and_then(|turn| turn.repository.clone()))</td></tr>
-<tr class="lf-code-row" data-line="1037"><td class="lf-ln lf-ln-single">1037</td><td>            .or_else(|| current.then(|| session.repo.clone()).flatten()),</td></tr>
-<tr class="lf-code-row" data-line="1038"><td class="lf-ln lf-ln-single">1038</td><td>        worktree: manifest</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TelemetryDashboardView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TelemetryDashboardView.swift:44-58</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    private var header: some View {</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        let gaps = usage.reduce(0) { $0 + $1.evidenceGaps }</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        return HStack(spacing: Spacing.lg) {</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>            VStack(alignment: .leading, spacing: Spacing.xxs) {</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>                Text(&quot;Telemetry&quot;)</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>                    .serif(.title)</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>                    .foregroundStyle(palette.text)</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>                Text(&quot;Where the tokens went, and whether the ledger heard it.&quot;)</td></tr>
+<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>                    .font(Typography.meta)</td></tr>
+<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>                    .foregroundStyle(palette.textSecondary)</td></tr>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>            Spacer()</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>            Text(&quot;\(usage.count) Sessions · \(gaps) evidence gaps&quot;)</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>                .font(Typography.mono)</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>                .foregroundStyle(palette.textSecondary)</td></tr>
 </tbody></table></div></div>
 
-<p>Read from this laptop with the installed <code>lf session usage --json</code> (the same read Desktop
-makes, default 30 days):</p>
+<p>The array holds one entry per captured input, not per Session:</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/session_record.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/session_record.rs:174-181</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>/// History beneath one conversation&#39;s immutable captured input. This is not a</td></tr>
+<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>/// resumable object. Provider records retain separate outcomes and driving Processes;</td></tr>
+<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>/// recorder completion is historical evidence, never native success or process exit.</td></tr>
+<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]</td></tr>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>pub struct SessionHistory {</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>    pub origin: Option&lt;SessionOrigin&gt;,</td></tr>
+<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>    pub session_id: loopflow_model::id::LfSessionId,</td></tr>
+</tbody></table></div></div>
+
+<p>Read from this laptop (default 30 days, the same read Desktop makes):</p>
 
 <table>
   <thead><tr><th>Measured</th><th>Value</th></tr></thead>
   <tbody>
-    <tr><td>Rows</td><td>33,914 (33,795 local, 119 collected)</td></tr>
-    <tr><td>Distinct local <code>repo</code> values, which is the picker's length</td><td><strong>722</strong></td></tr>
-    <tr><td>Of those, a repository's main checkout</td><td>3 (<code>loopflow</code>, <code>manabot</code>, <code>etude</code>)</td></tr>
-    <tr><td>Of those, directories that still exist</td><td>223</td></tr>
-    <tr><td>First entries after "All repositories"</td><td><code>cadenza.notation-selection-gesture</code>, <code>cadenza.record-yumeji-phrase-practice-in</code>, <code>e166ff-qa.299983-second-seed-start</code></td></tr>
-    <tr><td>Local rows with no <code>repo</code> at all (surface <code>unknown</code>)</td><td>11,056</td></tr>
-    <tr><td>Rows the card lists</td><td>the first 30</td></tr>
+    <tr><td>Rows, which is what the header prints as "Sessions"</td><td><strong>33,945</strong></td></tr>
+    <tr><td>Distinct <code>session_id</code> among them</td><td><strong>22,656</strong></td></tr>
+    <tr><td>Evidence gaps summed over rows</td><td>22,072</td></tr>
+    <tr><td>Rows the card lists</td><td>the first 30, each a row, so two can be the same Session</td></tr>
+    <tr><td>Of those 30, rows with no provider usage at all (all dashes)</td><td>5</td></tr>
   </tbody>
 </table>
 
-<p>What a person meets: a pop-up menu of 722 directory names, two thirds of them checkouts that were
-pruned weeks ago, with no entry that means "loopflow". Picking one shows that one Task's Sessions.
-<code>docs/telemetry.md</code> now tells them it filters "by a local repository".</p>
+<p>The sentence this branch added:</p>
 
-<p>On <code>main</code> the same list answered "which directory do the two codebase cards measure?",
-and a checkout path was a fair answer to that. This branch removed the cards, renamed the list
-"repositories" and made it the window's filter. The last review recommended that and passed over
-removing the picker because "the quieter repositories would never appear" in a 30-row card. With
-checkouts in the list that reason does not hold: the picker cannot select a repository, quiet or
-busy.</p>
+<div class="lf-codeblock" data-path="docs/telemetry.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/telemetry.md:6-12</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -6,6 +6,10 @@ Telemetry shows what each conversation cost, what each command did, what is runn</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="6" data-line="6"><td class="lf-ln lf-ln-old">6</td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign"> </td><td>whether Loopflow&#39;s own records are sound. Desktop&#39;s Telemetry view shows the</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="7" data-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign"> </td><td>same records; it keeps no copy of its own.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="8" data-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="9"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign">+</td><td>In **Go → Telemetry**, the header counts Sessions and evidence gaps across all</td></tr>
+<tr class="lf-add lf-code-row" data-line="10"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign">+</td><td>repositories for the last 30 days. The usage card shows up to 30 of the latest</td></tr>
+<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td>Sessions in that window.</td></tr>
+<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="13"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>Missing evidence stays missing. Usage a provider never reported reads as `-`,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="14"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td>never as zero, and a process with no exit record is unknown, not still running.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="15"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign"> </td><td></td></tr>
+</tbody></table></div></div>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
@@ -1008,12 +1006,10 @@ busy.</p>
     
     <p><strong>Built now</strong></p>
     <ul>
-      <li>Picker: "All repositories" plus one entry per checkout that had a Session in 30 days.</li>
-      <li><code>shown(in:)</code> keeps the picked checkout's runs, plus every collected run whose
-      path matches no local checkout. Local runs with no path are hidden under any selection;
-      collected ones are shown under every selection.</li>
-      <li>Refresh clears a selection whose checkout vanished from the window.</li>
-      <li>Docs and the PR body draft describe a repository filter.</li>
+      <li>Header: "33,945 Sessions · 22,072 evidence gaps".</li>
+      <li>Docs: "the header counts Sessions … The usage card shows up to 30 of the latest
+      Sessions".</li>
+      <li>The PR body draft: "Session usage lists the latest Sessions from every repository".</li>
     </ul>
   
   </div>
@@ -1022,99 +1018,41 @@ busy.</p>
     
     <p><strong>Proposed (not built)</strong></p>
     <ul>
-      <li>No picker. The card lists the latest Sessions on this Machine; each row already names its
-      Task or Wave in the WORK column.</li>
-      <li><code>selectedRepo</code>, <code>localRepositories</code>, <code>shown(in:)</code>,
-      <code>shortRepoName</code>, the refresh step and
-      <code>TelemetryRepositoryFilterTests.swift</code> go.</li>
-      <li><code>docs/telemetry.md</code> loses the paragraph below; <code>swift/README.md</code>
-      loses "(filtered by repository)"; the PR body's second sentence goes.</li>
-      <li>Narrowing stays where it works: <code>lf session usage --task</code>, <code>--wave</code>,
-      <code>--project</code>.</li>
+      <li>Header counts what it names: distinct <code>sessionId</code> in the loaded rows, so
+      "22,656 Sessions · 22,072 evidence gaps". One expression in <code>header</code>.</li>
+      <li>Docs: the header counts Sessions; the card shows the latest 30 rows, one per input a
+      Session was given. The paragraphs below it in <code>docs/telemetry.md</code> already use
+      "input" for a row.</li>
+      <li>The PR body says "latest usage rows" in place of "latest Sessions".</li>
     </ul>
   
   </div>
 </div>
 
 
-<div class="lf-codeblock" data-path="docs/telemetry.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/telemetry.md</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -6,6 +6,9 @@ Telemetry shows what each conversation cost, what each command did, what is runn</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="6" data-line="6"><td class="lf-ln lf-ln-old">6</td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign"> </td><td>whether Loopflow&#39;s own records are sound. Desktop&#39;s Telemetry view shows the</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="7" data-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign"> </td><td>same records; it keeps no copy of its own.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="8" data-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="9"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign">+</td><td>**Go → Telemetry** opens on **All repositories**. Use the Repo picker to filter</td></tr>
-<tr class="lf-add lf-code-row" data-line="10"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign">+</td><td>Session usage and its Session and evidence-gap totals by a local repository.</td></tr>
-<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="12"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign"> </td><td>Missing evidence stays missing. Usage a provider never reported reads as `-`,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="13"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>never as zero, and a process with no exit record is unknown, not still running.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="14"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -30,7 +33,7 @@ selected Work, so a Task filter leaves out turns from before the Session joined</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="30" data-line="33"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign"> </td><td>the Task. The usage table and Desktop Task History show the Machine as</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="31" data-line="34"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign"> </td><td>`from modal-1`, for example. An input recorded on this Machine too is counted</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="32" data-line="35"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign"> </td><td>once, as this Machine&#39;s. A collected run of a Task or Wave kept here names this</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="33"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>Machine&#39;s checkout, so Desktop Telemetry groups it with that codebase; `--context`</td></tr>
-<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>Machine&#39;s checkout, so Desktop Telemetry groups it with that repository; `--context`</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="37"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign"> </td><td>reads its copied capture and turns.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="38"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="36" data-line="39"><td class="lf-ln lf-ln-old">36</td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign"> </td><td>`lf session usage --session &lt;id&gt; --json` totals the Session’s native turns</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -97,14 +100,12 @@ current native login) without touching the original record:</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="97" data-line="100"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign"> </td><td>lf replay &lt;run-id&gt;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="98" data-line="101"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign"> </td><td>```</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="99" data-line="102"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-del lf-code-row" data-old-line="100"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>## Live runs, codebase size, and health</td></tr>
-<tr class="lf-add lf-code-row" data-line="103"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign">+</td><td>## Live runs and health</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="101" data-line="104"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="102" data-line="105"><td class="lf-ln lf-ln-old">102</td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign"> </td><td>```bash</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="103" data-line="106"><td class="lf-ln lf-ln-old">103</td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign"> </td><td>lf session list                           # live Sessions on this Machine (OS-confirmed PIDs)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="104" data-line="107"><td class="lf-ln lf-ln-old">104</td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign"> </td><td>lf graph list --runs --state current      # live Graph runs</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="105" data-line="108"><td class="lf-ln lf-ln-old">105</td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign"> </td><td>lf graph show &lt;RUN_ID&gt;                    # step-by-step results for any Graph run</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="106"><td class="lf-ln lf-ln-old">106</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>lf repo tokens                            # lines and tokens per directory (tracked files, same tokenizer as budgets)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="107"><td class="lf-ln lf-ln-old">107</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>lf repo tokens --days 90                  # codebase token growth over time</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="108" data-line="109"><td class="lf-ln lf-ln-old">108</td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign"> </td><td>lf machine doctor                         # installation, store, lock contention, PTYs, and stray processes</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="109" data-line="110"><td class="lf-ln lf-ln-old">109</td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign"> </td><td>lf machine doctor --plan                  # read-only check of repository planning</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="110" data-line="111"><td class="lf-ln lf-ln-old">110</td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign"> </td><td>```</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -125,7 +126,6 @@ can inspect and stop them by PID.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="125" data-line="126"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign"> </td><td>| `lf session history search TEXT` / `lf session retention` | Search conversations / check provider retention |</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="127"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign"> </td><td>| `lf replay ID` | Re-run a captured request as new work |</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="128"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign"> </td><td>| `lf session list`, `lf graph list` | Live Sessions and Graph runs |</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="128"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>| `lf repo tokens [--days N]` | Codebase size in lines and tokens |</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="129" data-line="129"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign"> </td><td>| `lf machine doctor [--plan]`, `lf machine prune` | Health audit / prune expired history and compact DBs |</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="130" data-line="130"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="131" data-line="131"><td class="lf-ln lf-ln-old">131</td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign"> </td><td>`lf usage`, `lf history`, and `lf doctor` resolve to the same commands. Full</td></tr>
-</tbody></table></div></div>
-
-<p><strong>Tested against use.</strong> Normal path: open Telemetry, see the latest 30 Sessions
-across every repository with their Task labels, ledger health and retention. Nothing to choose
-first. Likely failure: a rental's history arrives from another Machine; it appears in the same list
-marked <code>from modal-1</code>, with no rule about which filter shows it. What is lost: narrowing
-the Desktop card to one checkout. Counterexample that would break this: someone who uses the picker
-today to follow one Task's spend in Desktop. Desktop's Task History already shows that per Task.</p>
-
-<p><strong>Passed over: make the picker true.</strong> A real repository filter needs the repository
-recorded on each Session when it is captured. It cannot be worked out afterwards: 499 of the 722
-directories are gone, and 2,811 rows with a path have no Task to ask. That is a new field on a
-wire type, its fixtures, and a capture change. It is worth doing as its own outcome (finding 2), and
-it should not hold this removal. <strong>Also passed over:</strong> stripping the
-<code>.suffix</code> from directory names in Swift to guess the repository. It depends on how
-<code>lf wt create</code> names siblings and breaks on the scratch and <code>/private/tmp</code>
-paths already in the data. <strong>Also passed over:</strong> keeping the picker and relabelling it
-"Checkout". Honest, but a 722-entry menu is still not a control anyone uses. Every option is
-reversible from Git; none touches a wire format or the store.</p>
+<p><strong>Tested against use.</strong> Normal path: open Telemetry, read a Session count that
+agrees with <code>lf session list</code>-sized numbers a person already has in their head, then 30
+recent rows. Likely failure: a rental's history arrives and the same Session appears from two
+Machines; it still counts once. What is lost: nothing. Counterexample: someone who wants the row
+count; nobody is known to. <strong>Passed over:</strong> renaming the header to "runs" or
+"inputs" (true with no code, but the window's subject is Sessions and the card title says so);
+leaving the header as on <code>main</code> and fixing only the docs sentence (the docs would then
+have to explain a number labelled Sessions that is not one). Every option is one line and
+reversible from Git; none touches a wire type.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Remove Telemetry&#39;s Repo picker</span>
+    <span class="lf-decision-title">Telemetry&#39;s header counts rows as Sessions</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work; makes it smaller.</strong> This branch renamed the picker to "repository",
-  made it the window's only filter and documented it as one. It lists checkouts. Remove it, its
-  filter rule and test, and the sentences that describe it, as laid out above. The header keeps
-  its Session and evidence-gap counts over everything loaded. Question 1.</p>
+  <p><strong>This work; makes it truer, same size.</strong> Count distinct Sessions in the header
+  and correct the one docs sentence and the PR body phrase, as laid out above. The count itself
+  predates the branch; the sentence describing it does not. Question 1.</p>
 </div>
-  <div data-choice="f1" data-label="Remove Telemetry&#39;s Repo picker">
+  <div data-choice="f1" data-label="Telemetry&#39;s header counts rows as Sessions">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1128,15 +1066,15 @@ reversible from Git; none touches a wire format or the store.</p>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Separate outcome.</strong> <code>SessionHistory.repo</code> holds a launch directory
-  under a repository's name, in Desktop and in the CLI's <code>REPO</code> column. "What did
-  loopflow cost this month?" has no answer on any surface. It would take: recording the repository
-  with the Session input at capture, carrying it on <code>SessionHistory</code> (Rust, Swift and
-  the DTO fixture), printing it in the <code>REPO</code> column, and a
-  <code>lf session usage --repo</code> filter beside <code>--task</code> and <code>--wave</code>.
-  Rows recorded before the change stay without one. A wire field is hard to rename once shipped,
-  so the name is the design decision: <code>repo</code> for the repository and
-  <code>worktree</code> for the directory is what the type already implies. Question 2.</p>
+  <p><strong>Separate outcome; carried from the last review, still undecided.</strong>
+  <code>SessionHistory.repo</code> holds a launch directory, and the CLI's <code>REPO</code> column
+  prints checkout names. "What did loopflow cost this month?" has no answer on any surface. It
+  would take: recording the repository at capture, carrying it on <code>SessionHistory</code>
+  (Rust, Swift, DTO fixture), printing it under <code>REPO</code>, and
+  <code>lf session usage --repo</code>. Rows recorded before the change stay without one. The wire
+  field's name is the choice that is hard to change once shipped: <code>repo</code> for the
+  repository and <code>worktree</code> for the directory is what the type already implies.
+  Question 2.</p>
   <div class="lf-codeblock" data-path="rust/loopflow-storage/src/session_record.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/session_record.rs:186-187</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>    pub repo: Option&lt;String&gt;,</td></tr>
 <tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>    pub worktree: Option&lt;String&gt;,</td></tr>
@@ -1172,39 +1110,43 @@ reversible from Git; none touches a wire format or the store.</p>
 
 <h3>Notes (no action asked)</h3>
 <ul>
-  <li><strong>The header count and the card disagree by design.</strong> The header counts every
-  Session in 30 days; the card shows the first 30 and does not say so. Same on <code>main</code>.
-  Desktop also decodes every row (33,914 here) to show 30. Both belong with finding 2 if that Task
-  is filed, since a per-repository total is what would make the count useful.</li>
-  <li><strong>A third of local rows have no directory, harness or surface</strong> (11,056,
-  all <code>surface: unknown</code>). Not looked into; none is in the first 30.</li>
+  <li><strong>"30 days" and "30 rows" sit in one card.</strong> The card is titled
+  "Session usage · 30 days" and shows the first 30 rows without saying it is a cut. Desktop decodes
+  every row (33,945 here) to show 30 and a count. Same on <code>main</code>; belongs with finding 2,
+  where a per-repository total would give the window a number worth loading for.</li>
+  <li><strong>The header's line reads "Where the tokens went"</strong> and the window shows no
+  total. Same on <code>main</code>. Not looked into further.</li>
+  <li><strong>A third of rows have surface <code>unknown</code></strong> (11,061) and 2,021 rows
+  carry no provider stream at all. Not looked into; they are why 5 of the first 30 rows are
+  dashes.</li>
+  <li><strong>The Task's description still lists "hide <code>lf task retire</code>"</strong> as
+  scope. It was already hidden on <code>main</code>; the plan and the PR body draft do not claim
+  it.</li>
   <li><strong>Three names around one listing</strong> (<code>Listing</code>,
-  <code>worktree_listing</code>, <code>list_worktrees</code>). Kept on purpose so listing text and
-  pruning use the branch the states were compared against. Reads fine.</li>
-  <li><strong>Branch name still says "hide-lf".</strong> The Task was retitled; the branch name
-  was made from the old title and cannot follow. The PR title comes from the Task.</li>
+  <code>worktree_listing</code>, <code>list_worktrees</code>). Kept so text output and pruning use
+  the branch the states were compared against. Reads fine.</li>
   <li><strong><code>blob_tokens</code> contract drop.</strong> Recomputable counts keyed by blob
   SHA; nothing to export. <code>due_removals.py</code> lists it when due.</li>
+  <li><strong>Step left outside the repository:</strong> <code>rm -r ~/.lf/perf</code> on the
+  laptop and the always-on Machine, named in the PR body draft.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Telemetry's Repo picker">
-  <p><strong>1.</strong> Go → Telemetry has a menu labelled "All repositories". On this laptop it
-  would hold 722 entries, one per Task checkout that ran a Session in the last 30 days, most of
-  them already deleted; none stands for a whole repository. Picking one shows that checkout's
-  Sessions. What should the window do?</p>
-  <button data-value="a">1a. Remove the menu; always list the latest Sessions from everywhere (recommended)</button>
-  <button data-value="b">1b. Keep it as built and call it what it is: "All checkouts"</button>
-  <button data-value="c">1c. Make it list real repositories in this Task, by recording the repository on every Session (larger; adds a field Desktop and the CLI both read)</button>
+<div data-choice="q1" data-label="1. Telemetry's Session count">
+  <p><strong>1.</strong> The top of Go → Telemetry reads "33,945 Sessions" on this laptop. That
+  number is rows in the usage list; a conversation that was continued or steered has several rows,
+  and there are 22,656 conversations. What should the number be?</p>
+  <button data-value="a">1a. Count conversations, so it reads "22,656 Sessions" (recommended)</button>
+  <button data-value="b">1b. Keep the row count and label it for what it is, e.g. "33,945 runs"</button>
+  <button data-value="c">1c. Leave it as it is on main; ship without touching it</button>
 </div>
 
 <div data-choice="q2" data-label="2. Usage by repository">
-  <p><strong>2.</strong> Today nothing can answer "what did loopflow cost this month" as opposed to
-  "what did this Task cost": usage records remember the directory a Session ran in, not its
-  repository. Should a Task be filed so new Sessions record their repository, and
-  <code>lf session usage</code> and Desktop can total and filter by it? Not part of LOO-1228 unless
-  1c is chosen.</p>
+  <p><strong>2.</strong> Nothing can answer "what did loopflow cost this month" as opposed to "what
+  did this Task cost": usage records remember the directory a Session ran in, not its repository.
+  Should a Task be filed so new Sessions record their repository, and
+  <code>lf session usage</code> and Desktop can total and filter by it? Not part of LOO-1228.</p>
   <button data-value="a">2a. File the Task</button>
   <button data-value="b">2b. Not wanted; per-Task and per-Wave totals are enough</button>
 </div>
@@ -1218,7 +1160,7 @@ reversible from Git; none touches a wire format or the store.</p>
   <button data-value="b">3b. Leave the per-minute job as it is</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1228"},"directory":"/Users/jack/src/loopflow.loo-1228-remove-lf-repo","base":"d32d4889853c2020b1eb776c6b2a06b6b9083439","head":"c4534ad688","path":"scratch/concept-review.html","build_id":"c59e984f97c089f5","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1228"},"directory":"/Users/jack/src/loopflow.loo-1228-remove-lf-repo","base":"d32d4889853c2020b1eb776c6b2a06b6b9083439","head":"0093a5ef1a","path":"scratch/concept-review.html","build_id":"54a3284b685dc1b0","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

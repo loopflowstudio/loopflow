@@ -1,4 +1,4 @@
-at: a4927bb9370a0a6d89576c7449cd33273c960e0f
+at: 78871ae8a8f035f1a85fc6e94a41513907956e4b
 first:
   - path: docs/dev/delivery.md
     why: Worktree commands and the delivery choices
@@ -9,11 +9,11 @@ first:
   - path: rust/loopflow/src/lf/mod.rs
     why: Worktree command ownership and the waiting default
   - path: rust/loopflow/src/lf/navigation.rs
-    why: Short command resolution and captured Graph upgrade checks
+    why: Root help, short commands, and captured Graph upgrade checks
   - path: rust/loopflow-definitions/src/builtins/ops/skill/review-and-publish.md
     why: Review and sync before publishing
   - path: rust/loopflow-storage/src/migrations/retire_github_people_and_update_land_steps.sql
-    why: Captured delivery steps and identity cache retirement
+    why: Captured delivery commands, prompts, and identity cache retirement
   - path: rust/loopflow-execution/src/ops/land.rs
     why: Hosted publication and exact-head merge intent
   - path: rust/loopflow-execution/src/ops/pr_landing.rs
@@ -26,6 +26,8 @@ first:
     why: Repair re-arms the head inside the watcher
   - path: rust/loopflow/tests/land_tests.rs
     why: Watched delivery, manual merge preparation, and scratch cleanup
+  - path: rust/loopflow/tests/cli_discovery.rs
+    why: Delivery help and retired command checks
   - path: rust/loopflow/tests/work/pr_tests.rs
     why: Publication retries and manual merge completion
 hide:

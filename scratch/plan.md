@@ -2,7 +2,7 @@
 
 Lock the boundary later multi-Machine and hosted-hub work builds on: one wire identity (`WorkRef`) for any piece of Work, one versioned hub carrier interface (`plan.apply` / `plan.changes`) owned exclusively by the Machine server, and a wire-types reference covering the three planes (plan records, run receipts, live execution).
 
-Base: LOO-1145 (#2069) has merged into this branch. The concept review informed the implementation. Ship review settled Work identity and replay below.
+Base: LOO-1145 (#2069) has merged into this branch. Ship review kept the tagged Work identity, chose replay receipts and automatic pairing, and folded LOO-1214 into this Task.
 
 ## User-visible outcome
 
@@ -12,12 +12,14 @@ Base: LOO-1145 (#2069) has merged into this branch. The concept review informed 
 - **Naming a hub on a Machine that already holds the plan:** the Machine reads first; for a record both hold, the hub's copy stands; the Machine sends only the records the hub lacks, then only what it changes.
 - **Explicit protocol mismatch:** If a spoke and hub speak different plan protocol versions, the exchange fails with an error naming which side to upgrade (`upgrade the hub` or `upgrade this Machine`).
 - **One Work identity:** `lf memory list --json` and `lf memory show --json` emit `WorkRef` (`{"kind": "repository"|"wave"|"project"|"task", "id": "..."}`) instead of `MemoryOwner` (`{"owner_kind": ..., "owner_id": ...}`).
-- **One carrier status:** `lf repo tracker` shows `Hub <machine>.` (with unsent count, errors, or not-taken reason) when a hub is named, or `Plan: this Machine.` without one. Tracker and memory JSON carry the delivery status as `hub`, null without a hub reading. Linear and Asana trackers keep working alongside a hub, which carries Waves and work memory.
+- **Every Machine has a hub:** The local Machine is its own hub by default. `lf machine hub mini` selects mini, and `lf machine hub --clear` returns to the local hub. Both cases show a hub line, with unsent work, errors, and refusals where relevant. Tracker and memory JSON carry the hub directly. Linear and Asana still carry their records alongside the hub.
 - **Repository pairing:** `lf machine hub mini` starts sharing repositories with an origin. When mini has no checkout for a repository ID, the laptop server prepares it over SSH. Mini clones if needed and binds the checkout without replacing an existing identity. A failed clone appears on the hub line. Repositories without a remote still bind by hand until LOO-1199.
+- **Hub-owned rentals:** A rental requested on the laptop is created through mini. Mini owns its route and exchanges the rental's plan even while the laptop sleeps. The hub takes rental writes only inside the Wave the rental was placed for. Other writes return not taken.
+- **Held connections:** An awake spoke dials its hub. The hub dials each live rental. A rental has no route or address for the hub, and the exchange needs no public listener. A held connection carries a changed nudge. Its recipient runs the same cursor exchange as it does at connect and reconnect. Slow polling catches a missed nudge.
 
 ## Demo and acceptance check
 
-Start two Machine servers (`mini` as hub, `laptop` naming `mini` as hub via `lf machine hub mini`), each holding a clone bound to the same `RepositoryId` (`lf config repo --bind <id>`) with an `origin` bare remote:
+Start two Machine servers. The laptop holds a repository with an origin. Mini starts without a checkout. Run `lf machine hub mini` on the laptop:
 
 ```bash
 # 1. Create a Wave, Task, and memory note on laptop; verify on hub without any Git plan refs
@@ -43,6 +45,8 @@ git --git-dir=<origin.git> for-each-ref refs/loopflow/plan   # empty
 ```
 
 Automated headless acceptance test: `cargo test -p loopflow --test integration machine_commands::the_later_change_shows_on_both_machines_through_the_hub` (exercising two real `lf server run` processes over `ssh ... lf server connect`, plus unit tests for protocol version mismatch, skewed-clock hub ordering, disjoint-field edits, a retried `plan.apply` page converging, and the first exchange after naming a hub keeping the hub's copy).
+
+Rental acceptance adds a third Machine. Request a rental from the laptop with mini selected as hub. Confirm mini holds the rental route, have an agent on the rental file a Task in its Wave, and observe it from the laptop within seconds. Have it try to write outside the Wave and check the refusal. Stop the laptop, write again, and read the edit on mini. Drop a held connection, write on the disconnected side, and check that reconnection delivers the edit once.
 
 ## Source of truth
 
@@ -80,7 +84,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 
 | Condition | Behavior |
 |---|---|
-| No hub configured (`hub: null` or Machine is its own hub) | Server sync loop stays idle (zero network work). `lf repo tracker` prints `Plan: this Machine.` (or `Tracker: <t>.`). `lf task sync` (trackerless) succeeds as a local no-op. |
+| Machine is its own hub | It orders its local writes and serves its hub line. A repository sync needs no SSH to itself. Its Machine server still exchanges with any live rentals. |
 | Hub unreachable or stopped | Local writes, reads, launches, and Graph steps never talk to the hub and succeed immediately. Server sync loop records `error` and `failing_since` on `plan_carriers`, backs off (2s -> 60s), and sends every field in `plan_unsent` automatically when the hub returns. |
 | Hub newly named on a Machine already holding the plan | First exchange reads the hub's changes first; records both hold take the hub's copy; only records the hub lacks are sent. |
 | Hub lacks checkout for `repository` | The spoke prepares the checkout through the Machine connection, then retries the exchange. Clone failures and identity conflicts show on the hub line and only that repository backs off. Without an origin, the hub line gives the manual bind step. |
@@ -94,7 +98,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 ## Operational boundary
 
 - **Local write & launch latency:** 0 ms hub I/O on CLI writes, reads, hooks, and agent launches.
-- **Sync wake latency:** Server's `StoreChanges` watcher wakes within ~50 ms of any local `planning` commit; periodic pull runs every 15 s when a hub is configured and healthy, one hub connection per tick covering bound repositories. Bound checkouts also pull while empty so they can receive their first Work. A planning wake checks each selected binding for unsent fields through the outbox primary key.
+- **Sync wake latency:** The server's `StoreChanges` watcher wakes on local planning commits. The held spoke-to-hub and hub-to-rental connections deliver changed nudges. Reads use the saved cursors after a nudge, a connect or reconnect, or a slow fallback poll. Bound checkouts can receive their first Work while empty.
 - **Backoff:** Exponential per-hub (on transport failure) and per-repository (on repository-level error): 2 s -> 4 s -> 8 s -> 16 s -> 32 s -> 60 s cap; cleared immediately on explicit `plan.sync` or successful exchange.
 - **Message budget:** `BUDGET = MAX_MESSAGE / 2` (512 KiB) per `plan.apply` / `plan.changes` page, staying inside control-connection limits without upload tickets.
 - **Scale:** Designed for 10,000+ recorded Tasks and hundreds of concurrent agents sharing one SQLite WAL lock. `plan_unsent` has at most 1 row per `(record, field)`, keyed by `(repo, owner_table, owner_id, field)`. All new queries are verified in `query_plans.rs` (`EXPLAIN QUERY PLAN`).
@@ -112,7 +116,6 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 
 - Collapsing SQLite `waves`, `projects`, and `tasks` tables into one `work` table.
 - Representing tracker links as standalone records.
-- Rentals dialed from the hub over SSH with Wave-scoped write enforcement (follow-up Task).
 - Hosted hub service, accounts, sign-in, or per-Work access control.
 - Desktop UI/UX changes (LOO-1206), beyond minimal Swift DTO decoder updates required by shared fixtures.
 - `RunReceipt` Rust types and rows (defined on the wire page here; LOO-1198 writes and reads them).
@@ -139,7 +142,7 @@ Automated headless acceptance test: `cargo test -p loopflow --test integration m
 
 **Left outside the repository (name in release notes):**
 - `refs/loopflow/plan/*` on each remote and `refs/loopflow/plan-seen/*` in each clone stay behind; release notes say how to delete them.
-- A Machine that synced by Git refs and names no hub reads `Plan: this Machine.`; release notes say sync now needs `lf machine hub` or a tracker.
+- A Machine that keeps itself as hub holds its plan locally. Cross-Machine sharing needs both Machines to reach the same hub or tracker.
 
 **Behavior and data that must survive:**
 - Existing `waves`, `projects`, `tasks`, `task_comments`, `work_memories`, and `repository_plans` rows across upgrade.
@@ -180,25 +183,40 @@ The rollout from Git refs is in `release/unreleased/DECISIONS.md`.
 
 ### Pass 5 complete (`4c79104625`). Tracker and memory carry one nullable `hub` field.
 
-### Pass 6 (next): Pair repositories on first exchange.
+### Pass 6 complete (`bf52173d22`): A fresh hub clones and binds on first exchange. The CLI Wave demo, clone failure, identity conflict, no-origin recovery, Task move, outage, and lost-reply checks passed.
 
-Use the existing remote checkout preparation in
-`ops/human_session/moves.rs::checkout_of` as the shared clone-and-bind path.
-Have `server/plan_sync.rs` recognize a typed refusal for the missing repository,
-prepare it on the hub over SSH, and retry the exchange. Keep the preparation
-outside versioned plan records and local writes. An existing checkout with
-an identity stays bound to it. Preserve repository-specific backoff and
-surface clone failures in `lf repo tracker`.
+### Pass 7: Resolve the local Machine as the default hub end to end.
 
-Extend `rust/loopflow/tests/machine_commands.rs` with a hub that starts with
-no checkout. Name it on the laptop and create a Wave there. The fixture reads
-the Wave from the hub's store after automatic exchange, with no setup command
-on the hub. Check that a failed clone reports on the hub line and an identity
-conflict leaves the existing binding intact. Keep the outage and lost-reply
-demo. Update `docs/work.md` and the migration guidance in
-`release/unreleased/DECISIONS.md` for automatic pairing and the no-remote case.
+Start in `rust/loopflow-execution/src/ops/plan_hub.rs`, `server/plan_sync.rs`,
+`lf/commands/{machine,tracker,memory}.rs`, and `docs/work.md`. Every Machine
+resolves one hub, whether its preference names a peer or uses itself. Carry
+that one identity through CLI status, tracker and memory DTOs and their Swift
+decoders. Clear selects the local hub again. Self-hub commits use local plan
+order without dialing a socket. Prove the default, change to mini, and clear
+from the CLI and verify the reported hub and the resulting exchange.
 
-### Ship-review changes complete
+### Pass 8: Create and exchange rentals through the hub.
+
+Follow `lf/commands/rental.rs` through provider creation, Machine registration,
+Task placement and rental recovery. Route the request from the spoke's server
+to the hub's server. Keep the rental route and provider ownership on the hub.
+The hub initiates plan exchange with the rental, including reads of the
+rental's unsent writes. Validate the placed Wave on the hub when applying
+rental records and return out-of-Wave records as not taken. Reuse the existing
+dispatch and cursor exchange, with no reverse dialing from a rental. Drive
+provider creation, Task delivery, scope refusal, and laptop outage through
+the three-Machine fixture.
+
+### Pass 9: Exchange when a held connection announces changes.
+
+Extend the Machine SSH connection and `server/plan_sync.rs` so each awake spoke
+keeps one connection to its hub and the hub keeps one to each live rental.
+Deliver changed nudges on those connections. Both reconnect and a nudge
+request an ordinary cursor exchange. Keep slow polling as a fallback. Run the
+three-Machine demo with a dropped connection and verify delivery within seconds
+while connected and convergence after reconnect.
+
+### Replay verification
 
 The two-Machine test dropped the reply after the hub committed the laptop's
 memory edit, saved a second edit on the hub, and observed the second edit on
@@ -210,7 +228,7 @@ and averaged about 2 µs with 10,000 rows in each table.
 
 The ship-review-and-QA review (`scratch/concept-review.html`, at `852dde5ad3`) found the five earlier targets still met and raised one finding for this work (its finding 2, question 2 a, recommended). Pass 5 makes true:
 
-1. **`lf repo tracker --json` and the memory reading carry `hub` directly**, null without a hub; `PlanCarriers` is gone from Rust (`lf/commands/tracker.rs`, `lf/commands/memory.rs`) and Swift (`RepositoryPlan.swift`, `WorkMemory.swift`, `WorkMemoryView.swift`), with the DTO fixtures and each language's fixture test updated. Checkable: the JSON has no `plan` wrapper and a reader meets one null (`"hub": null`) for "no hub", beside the existing null for "no store". *Passed over:* leaving the wrapper for LOO-1206. The wrapper is the two-carrier design's remainder, and nothing released reads it, so moving it now costs one small diff instead of a compatibility round later. **Surface at ship-review** as a wire-shape choice.
+1. **`lf repo tracker --json` and the memory reading carry `hub` directly.** Pass 5 removed `PlanCarriers` from Rust, Swift, and the fixtures. Pass 7 replaces its absent-hub value with the local Machine's hub status.
 
 `scratch/security-review.md` names the self-reported `sender_machine` that ship review added (note N).
 
@@ -225,7 +243,6 @@ The ship-review-and-QA review (`scratch/concept-review.html`, at `852dde5ad3`) f
 - **Hub standing is per repository** (note I): a hub outage shows once per repository under `lf repo tracker`. A Machine-wide answer from `lf machine hub` belongs with LOO-1206.
 - **Launching on the hub needs the laptop's server** (note K, `lf/commands/ssh.rs:517`); it fails with the server-not-running message. Says how to fix it.
 - **Scope stored and derived** (note L): `plan_carriers.scope` beside each checkout's tracker config; a difference resets to a first read. Nothing lost.
-- **Held hub connection with push**: live instead of 15 s polling. Later choice.
 - **Unsent count before the first read is the whole plan** (post-Pass-2 note A): `lf repo tracker` can read thousands unsent for one exchange, then send nothing. Cosmetic; lasts one exchange.
 - **Two version checks** (note B): `SshPlanCarrier::open` refuses a hub with server revision < 12 beside `protocol_version`. Deletable when `MIN_REVISION` passes 12; a hosted hub never needs it.
 - **`scope_defaults.rs:52-61` walks Wave parents itself** (note C): folds into `WorkAncestry` with LOO-1199's one parent relation. `DefaultScope` stays, being narrower in a true way.
@@ -236,3 +253,5 @@ The ship-review-and-QA review (`scratch/concept-review.html`, at `852dde5ad3`) f
 ## Done when
 
 On a laptop and a second Machine named as hub, a Wave, a Task, and a memory note made on one appear on the other through the hub alone, with the Git-ref exchange deleted and never running; two edits to the same note made on both Machines end in the hub's order on both (independent of wall clocks); stopping the hub leaves local work and launches unaffected, with unsent records draining automatically once the hub returns; a plan protocol version mismatch fails with an error naming which side to upgrade; after a lost reply and an intervening edit, replay leaves the newer edit on both Machines; `MemoryOwner` is gone in favor of the tagged `WorkRef` and one public `WorkAncestry` walker; and `docs/dev/wire.md` specifies all three wire planes. When a hub starts without the repository, naming it and creating a Wave on the laptop brings the Wave to the hub without a setup command there.
+
+Every Machine resolves a hub, including a fresh Machine. With mini as hub, mini creates a rental requested from the laptop. An agent on the rental files a Task in its Wave, which appears on the laptop within seconds. An out-of-Wave write is not taken. Mini keeps taking rental edits while the laptop sleeps, and killing a held connection loses no writes.

@@ -22,3 +22,6 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 14. If the hub and a spoke check out different tracker settings during a cutover, pull the shared configuration and use the existing `lf task sync <id>` to queue and send the local Task to the tracker.
 
 15. **Carrier status shape.** Taken (Pass 5): `hub` directly on `lf repo tracker --json` and the memory reading; `PlanCarriers` deleted in Rust and Swift. Alternative: keep `plan.hub` until LOO-1206.
+
+16. **Checkout reuse.** Reuse a checkout at the hub's destination with the same origin if it has no identity. Leave an existing different identity in place and show the bind command for the spoke. A matching origin alone cannot replace the hub's existing plan.
+17. **Order for the added rental work.** Resolve the default hub before routing rentals through it. Verify hub-owned, scoped exchange with ordinary cursor reads before adding held connections and nudges.

@@ -747,6 +747,13 @@ mod landing_tests {
         let (graph, step) = saved("task_landing_args");
         assert_eq!(step, "land --title Ship --body Body");
         let graph: CapturedGraph = serde_json::from_str(&graph).unwrap();
+        let loopflow_execution::graph::ConcreteStep::Command(steer) = &graph.steps[0] else {
+            panic!("expected the captured steer command");
+        };
+        assert_eq!(
+            steer.item.argv(),
+            ["lf", "steer", "LAND-1", "--", "--wait-and-fix"]
+        );
         for step in [step.as_str(), "land -a claude"] {
             assert!(graph.landing_step(step, command_merges).is_some(), "{step}");
         }

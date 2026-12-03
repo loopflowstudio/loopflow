@@ -16,8 +16,8 @@ Reversible, taken without asking:
 
 - Keep the retired `pr` group from resolving as a prefix of commands such as
   `prune`. Other command abbreviations keep the same lookup.
-- Match the serialized command step in the migration. The two captured skill
-  texts that mention the old flag stay as captured.
+- Rewrite only captured `land` arguments and their saved positions, including
+  inside XOR paths. Other commands can use `--wait-and-fix` as literal text.
 
 - Rename the unmerged migration to cover the identity cache and captured
   landing steps. The Machine store applies only merged migrations.

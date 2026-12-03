@@ -1002,6 +1002,29 @@ fn wt_list_leaves_canonical_main_byte_for_byte_unchanged() {
 }
 
 #[test]
+fn wt_list_leaves_existing_timing_samples_untouched() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let samples = home.path().join("perf/wt-list.jsonl");
+    fs::create_dir(home.path().join("perf")).unwrap();
+    let prior = b"{}\n";
+    fs::write(&samples, prior).unwrap();
+
+    let output = lf_command(home.path())
+        .current_dir(repo.path())
+        .args(["wt", "list", "--json"])
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&samples).unwrap(), prior);
+}
+
+#[test]
 fn wt_list_sync_flag_owns_the_fast_forward() {
     let repo = TestRepo::new();
     let _sibling = repo.create_named_worktree("feature");

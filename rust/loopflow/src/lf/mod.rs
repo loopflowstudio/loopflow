@@ -1351,7 +1351,7 @@ impl ReleaseCommand {
 impl WtCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Switch { .. } | Self::List { .. } | Self::Timing { .. } => false,
+            Self::Switch { .. } | Self::List { .. } => false,
             Self::Prune { dry_run, .. } => !dry_run,
             Self::Create { .. } | Self::Delete { .. } => true,
         }
@@ -3405,11 +3405,6 @@ pub enum WtCommand {
         /// canonical checkout). Off by default so a list never touches it.
         #[arg(long)]
         sync: bool,
-    },
-    /// Report how long `lf wt list` has taken on this machine
-    Timing {
-        #[arg(long)]
-        json: bool,
     },
     /// Prune worktrees, completed build output, or finished branches
     #[command(

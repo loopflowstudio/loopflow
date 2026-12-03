@@ -711,29 +711,6 @@ impl RemoteFailure {
     }
 }
 
-/// How remote enrichment ended for one listing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum RemoteOutcome {
-    /// No branch needed remote facts.
-    NotAsked,
-    Answered,
-    Unavailable,
-    TimedOut,
-}
-
-impl From<&RemoteFailure> for RemoteOutcome {
-    fn from(failure: &RemoteFailure) -> Self {
-        match failure {
-            RemoteFailure::TimedOut => Self::TimedOut,
-            RemoteFailure::Auth { .. }
-            | RemoteFailure::RateLimited { .. }
-            | RemoteFailure::Unavailable { .. } => Self::Unavailable,
-        }
-    }
-}
-
 /// Run a remote command to completion or stop it at the limit.
 fn remote_stdout(command: &mut Command, limit: Duration) -> Result<String, RemoteFailure> {
     let mut child = command
@@ -1338,7 +1315,6 @@ struct RemoteFacts {
     pull_requests: HashMap<String, PullRequestState>,
     /// Empty when the remote could not be read.
     branches: HashSet<String>,
-    outcome: RemoteOutcome,
 }
 
 /// Ask the remote which branches exist and what PR state their heads have.
@@ -1362,17 +1338,12 @@ fn remote_facts(
         return RemoteFacts {
             pull_requests: HashMap::new(),
             branches: HashSet::new(),
-            outcome: RemoteOutcome::NotAsked,
         };
     }
     let Some(nwo) = github_repo_nwo(repo) else {
-        let listed = list_remote_branches(repo);
         return RemoteFacts {
             pull_requests: HashMap::new(),
-            outcome: listed
-                .as_ref()
-                .map_or_else(RemoteOutcome::from, |_| RemoteOutcome::Answered),
-            branches: listed.unwrap_or_default(),
+            branches: list_remote_branches(repo).unwrap_or_default(),
         };
     };
     let names: Vec<String> = branch_heads
@@ -1394,7 +1365,6 @@ fn remote_facts(
             RemoteFacts {
                 pull_requests,
                 branches: github.existing,
-                outcome: RemoteOutcome::Answered,
             }
         }
         // PR state stays unknown whatever the fallback learns about branches.
@@ -1405,7 +1375,6 @@ fn remote_facts(
                 RemoteFailure::TimedOut => HashSet::new(),
                 _ => list_remote_branches(repo).unwrap_or_default(),
             },
-            outcome: (&failure).into(),
         },
     }
 }
@@ -1442,13 +1411,11 @@ fn apply_network_enrichment(
     }
 }
 
-/// Local listing plus remote enrichment, read at the same time, with its
-/// phase timings.
+/// List local worktrees and read their remote branch and PR state in parallel.
 ///
 /// A remote that fails or does not answer leaves `remote_gone` false and
 /// `pull_request` unknown; it never fails or stalls the local listing.
-pub fn list_worktrees_timed(repo: &Path) -> Result<Listing, GitError> {
-    let started = Instant::now();
+pub fn worktree_listing(repo: &Path) -> Result<Listing, GitError> {
     // The remote cannot be asked before all three are read, so they are read
     // together.
     let (default_branch, branches, items) = thread::scope(|scope| {
@@ -1462,21 +1429,10 @@ pub fn list_worktrees_timed(repo: &Path) -> Result<Listing, GitError> {
         )
     });
     let (default_branch, items) = (default_branch?, items?);
-    let ((remote, remote_time), mut worktrees, local_git) = thread::scope(|scope| {
-        let remote = scope.spawn(|| {
-            let asked = Instant::now();
-            (
-                remote_facts(repo, &default_branch, &items, &branches),
-                asked.elapsed(),
-            )
-        });
+    let (remote, mut worktrees) = thread::scope(|scope| {
+        let remote = scope.spawn(|| remote_facts(repo, &default_branch, &items, &branches));
         let worktrees = local_states(repo, &default_branch, items.clone(), &branches);
-        let local_git = started.elapsed();
-        (
-            remote.join().expect("listing worker panicked"),
-            worktrees,
-            local_git,
-        )
+        (remote.join().expect("listing worker panicked"), worktrees)
     });
     apply_network_enrichment(
         &mut worktrees,
@@ -1487,28 +1443,20 @@ pub fn list_worktrees_timed(repo: &Path) -> Result<Listing, GitError> {
     Ok(Listing {
         default_branch,
         worktrees,
-        local_git,
-        remote: remote_time,
-        remote_outcome: remote.outcome,
     })
 }
 
-/// Every worktree's state, and what reading it cost.
+/// Worktree states and the default branch used to classify them.
 #[derive(Debug)]
 pub struct Listing {
     /// The branch every worktree was compared against.
     pub default_branch: String,
     pub worktrees: Vec<WorktreeState>,
-    /// Wall time of the local Git reads, which run beside the remote.
-    pub local_git: Duration,
-    /// Wall time until the remote answered, failed, or was stopped.
-    pub remote: Duration,
-    pub remote_outcome: RemoteOutcome,
 }
 
 /// Full worktree listing with all checks (local + network).
 pub fn list_worktrees(repo: &Path) -> Result<Vec<WorktreeState>, GitError> {
-    list_worktrees_timed(repo).map(|listing| listing.worktrees)
+    worktree_listing(repo).map(|listing| listing.worktrees)
 }
 
 fn prune_stale_worktree_metadata(repo: &Path) -> Result<(), GitError> {
@@ -1751,8 +1699,7 @@ pub fn prune_worktrees(
     let Listing {
         default_branch,
         worktrees: states,
-        ..
-    } = list_worktrees_timed(repo)?;
+    } = worktree_listing(repo)?;
     let verdicts = concurrently(&states, |state| {
         classify(state, current_path, &default_branch, ownership, all)
     });

@@ -4,9 +4,9 @@ use loopflow_execution::engine::Diagnostics;
 use loopflow_execution::git::current_branch;
 use loopflow_execution::git::worktree_name::WorktreeName;
 use loopflow_execution::git::worktrees::{
-    diff_shortstats, list_worktrees, list_worktrees_timed, main_repo_root, prune_worktrees,
-    sibling_worktree_name, sibling_worktree_name_with_main, PullRequestState, WorktreeOwnership,
-    WorktreePruneReport,
+    diff_shortstats, list_worktrees, main_repo_root, prune_worktrees, sibling_worktree_name,
+    sibling_worktree_name_with_main, worktree_listing, Listing, PullRequestState,
+    WorktreeOwnership, WorktreePruneReport,
 };
 use loopflow_execution::naming::git_user;
 use loopflow_execution::ops::branch_prune::{
@@ -852,7 +852,6 @@ pub fn run_wt(cmd: &WtCommand) -> Result<()> {
         }
         WtCommand::Switch { name } => wt_switch(name),
         WtCommand::List { json, sync } => wt_list(*json, *sync),
-        WtCommand::Timing { json } => wt_timing(*json),
         WtCommand::Delete { name, force } => wt_delete(name, *force),
         WtCommand::Prune {
             all,
@@ -981,64 +980,9 @@ fn cd_directive(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn wt_timing(json: bool) -> Result<()> {
-    let report =
-        loopflow_execution::ops::wt_timing::report(&loopflow_execution::store::lf_home_dir())?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&report)?);
-        return Ok(());
-    }
-    if report.groups.is_empty() {
-        println!("No `lf wt list` invocations recorded in {}", report.path);
-        return Ok(());
-    }
-    let seconds = |ms: u64| format!("{:.2}s", ms as f64 / 1000.0);
-    let phase = |spread: Option<loopflow_execution::ops::wt_timing::Spread>| {
-        spread.map_or_else(
-            || "-".to_string(),
-            |spread| format!("{} / {}", seconds(spread.median), seconds(spread.p95)),
-        )
-    };
-    for group in &report.groups {
-        let mode = match (group.json, group.sync) {
-            (false, false) => "text",
-            (true, false) => "json",
-            (false, true) => "text --sync",
-            (true, true) => "json --sync",
-        };
-        println!("{}  lf {}  {mode}", group.repo, group.version);
-        println!(
-            "  samples {}   median {}   p95 {}   max {}",
-            group.samples,
-            seconds(group.total_ms.median),
-            seconds(group.total_ms.p95),
-            seconds(group.total_ms.max)
-        );
-        println!(
-            "  median / p95:  startup {}   local git {}   remote {}",
-            phase(Some(group.startup_ms)),
-            phase(group.local_git_ms),
-            phase(group.remote_ms)
-        );
-        println!(
-            "  failed {}   interrupted {}   remote timed out {}   remote unavailable {}",
-            group.failed, group.interrupted, group.remote_timed_out, group.remote_unavailable
-        );
-    }
-    println!(
-        "{} samples in {} (at most {} kept)",
-        report.samples, report.path, report.retained_limit
-    );
-    if report.unreadable > 0 {
-        println!("{} lines unreadable by this lf", report.unreadable);
-    }
-    Ok(())
-}
-
 fn wt_list(json: bool, sync: bool) -> Result<()> {
     let repo_root = find_repo_root()?;
     let main_repo = main_repo_root(&repo_root)?;
-    loopflow_execution::ops::wt_timing::begin(&main_repo, json, sync);
     // `wt list` is an inspection surface and stays side-effect free by default:
     // merge/fresh flags reflect the last-synced main. `--sync` is the explicit,
     // self-owned mutation that fetches origin and integrates main first — a
@@ -1050,9 +994,10 @@ fn wt_list(json: bool, sync: bool) -> Result<()> {
             &loopflow_execution::ops::NullProgress,
         )?;
     }
-    let listing = list_worktrees_timed(&main_repo)?;
-    loopflow_execution::ops::wt_timing::listed(&listing);
-    let (default_branch, worktrees) = (listing.default_branch, listing.worktrees);
+    let Listing {
+        default_branch,
+        worktrees,
+    } = worktree_listing(&main_repo)?;
 
     if json {
         let json = serde_json::to_string_pretty(&worktrees)?;

@@ -1,0 +1,127 @@
+<h1>LOO-1223 concept review: releasing Loopflow from GitHub Actions</h1>
+
+<p><strong>Area taken:</strong> how a Loopflow version is cut and reaches an install: the version, a candidate, promoting it, the three streams (<code>dev</code>, <code>preview</code>, <code>stable</code>), the notes, and the website. Nothing is built yet; this reviews the whole of <code>scratch/plan.md</code> and whether its first pass is the right one.</p>
+<p><strong>Use it serves:</strong> one maintainer cutting a release from a laptop a few times a month, a small number of installs following <code>preview</code> or <code>stable</code>, and the maintainer's own Machines on <code>dev</code>. Every case below is judged against that.</p>
+<p><strong>Review targets:</strong> the plan has no <code>## Review targets</code> section; this is the first review.</p>
+
+<h2>What holds</h2>
+<p>The centre of the plan is right and smaller than what it replaces. A release becomes a workflow run; the job graph does the ordering that <code>ops/release.rs</code> does with locks, leases and resume; stream membership is read from GitHub's own flags (<code>prerelease</code>, <code>Latest</code>) instead of a soak timer and a <code>regressed-in:</code> state machine. Rebuilding the candidate's commit for the real version (decision 1) is what Rust, Zed and Codex do and is the right call: the version is inside signed bytes. Five places where the plan and the person's concepts come apart follow.</p>
+
+<h2>Do the concepts line up?</h2>
+<table>
+<thead><tr><th>What a person knows</th><th>What the plan's code has</th><th>Match</th><th>What is wrong</th></tr></thead>
+<tbody>
+<tr><td><strong>Version</strong> — "this is 0.17.0"</td><td>The Git tag, stamped at build time. Also <code>Cargo.toml</code> and <code>pyproject.toml</code> at <code>0.16.0</code>, never bumped again, still read by 9 call sites the plan does not list.</td><td>no</td><td>Two representations; one goes stale the day the first CI release ships (finding 3).</td></tr>
+<tr><td><strong>Candidate</strong> — "a build proposed as the next version"</td><td><code>vX.Y.Z-rc.N</code> tag, GitHub prerelease, <code>appcast-preview.xml</code>. Also cut by a daily timer.</td><td>no</td><td>One name for two ideas: a proposal someone made, and "today's main" (finding 2).</td></tr>
+<tr><td><strong>Promote</strong> — "ship that candidate"</td><td>Two free inputs, <code>version</code> and <code>from</code>; <code>from</code> is optional.</td><td>no</td><td>The inputs can disagree, and leaving <code>from</code> out ships a version nobody ran (finding 1).</td></tr>
+<tr><td><strong>Stream</strong> — "I follow preview"</td><td><code>Stream</code> enum, <code>stream:</code> in config, <code>appcast-&lt;stream&gt;.xml</code>; preview = newest non-draft release, stable = GitHub <code>Latest</code>.</td><td>yes</td><td>Derived, no stored pointer. (<code>install.sh</code> calls it <code>--channel</code>; pre-existing, public, left alone.)</td></tr>
+<tr><td><strong>The old way to release</strong> — <code>lf release run</code> on the host</td><td>"Must keep working untouched" until a follow-up Task.</td><td>no</td><td>It stops working at merge: it dispatches the workflow file this plan replaces (finding 4, the biggest).</td></tr>
+<tr><td><strong>Release notes</strong> — "what changed"</td><td>GitHub's generated notes plus <code>release/unreleased/DECISIONS.md</code> "if present".</td><td>no</td><td>Nothing ever archives that file once there is no release PR (finding 5).</td></tr>
+<tr><td><em>(never seen)</em> app build number</td><td><code>bundle_version()</code> in Python, mirrored in Rust with shared test vectors.</td><td>no</td><td>A concept only Sparkle needs, implemented twice (finding 6).</td></tr>
+<tr><td><strong>"It's out"</strong> — the moment installs get it</td><td>Appcast written in <code>publish</code>; tag and GitHub Release created in the next job.</td><td>no</td><td>Two moments in two stores (finding 7).</td></tr>
+<tr><td><strong>Website</strong> — shows the latest real version</td><td><code>website-deploy.yml</code> after each Release run; deploys whatever <code>Latest</code> is unless <code>/healthz</code> already says so.</td><td>yes</td><td>Derived from <code>Latest</code>. Guard on the upstream run having succeeded.</td></tr>
+<tr><td><strong>Who may publish</strong></td><td>Three <code>main</code>-only environments: <code>signing</code>, <code>release</code>, <code>website</code>.</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: the plan keeps a release path that its own first commit breaks</h2>
+<p>The plan lists <code>scripts/publish_release.py</code> and <code>ops/release.rs</code> under "must keep working untouched", writes a second, self-contained publisher (<code>scripts/ci_release.py</code>, five subcommands) beside the first, and schedules the host's crontab line for removal "after the first real release ships". But the host path starts every release by dispatching this exact workflow with a <code>tag</code> input:</p>
+<lf-file path="rust/loopflow-execution/src/ops/release.rs" lines="2848-2862"></lf-file>
+<lf-file path=".lf/config.yaml" lines="7-22"></lf-file>
+<p>Pass 3 replaces <code>release.yml</code> and its inputs. From that merge, the next 10:00 run on the host lands a release PR that bumps <code>Cargo.toml</code> to <code>0.16.1</code>, then fails at dispatch: the <code>tag</code> input is gone, and it dispatches from the release branch, which the <code>main</code>-only environments refuse. The version bump is merged and nothing is published. There is no fallback to keep. What the fence actually buys is 838 lines of publisher and a duplicate of its R2, appcast and verify logic in a new file, both in the tree, one of them dead.</p>
+
+<lf-component name="before-after">
+<slot name="before">
+<p><strong>Plan</strong></p>
+<ul>
+<li><code>ci_release.py</code> written fresh: plan, stage, publish-r2, notes, verify.</li>
+<li><code>publish_release.py</code>, <code>bootstrap-cron-host.sh</code> release schedule, <code>release:</code> block in <code>.lf/config.yaml</code> all kept.</li>
+<li>Host crontab line removed after the first CI release.</li>
+<li><code>lf release run</code> described as still working.</li>
+</ul>
+</slot>
+<slot name="after">
+<p><strong>Proposed</strong></p>
+<ul>
+<li>The publisher is <em>moved</em>: its R2 upload, appcast signing, checksum and public-verify functions become the workflow's script; the host-only parts (receipts, repair stages, host check, <code>promote</code>, soak) are deleted with it.</li>
+<li><code>release-run</code> leaves the host schedule and <code>bootstrap-cron-host.sh</code> in this change; the crontab line is removed <em>before</em> merge.</li>
+<li>The docs say plainly that <code>lf release run</code> no longer publishes. Deleting the 5,800 lines of <code>ops/release.rs</code> stays the follow-up Task.</li>
+</ul>
+</slot>
+</lf-component>
+<p>This revisits a line of the Task ("Not in this Task: deleting <code>lf release</code>"). The command and its Rust stay; what moves is the publisher script and the cron entry, which the Task's fence did not name but the plan extended it to. Flagged as question 1.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Promotion is one input, not two" recommendation="Fix here">
+<p>Shape A says a real version is a promoted candidate. With <code>-f version=0.17.0 -f from=v0.17.0-rc.1</code> that is true only when the person types it right: <code>version=0.18.0 from=v0.17.0-rc.1</code> is spellable, and <code>version=0.17.0</code> alone publishes <code>main</code>'s head as stable with no candidate. The plan answers with validation in <code>plan</code>. Make the wrong thing unspellable instead:</p>
+<pre>gh workflow run release.yml -f candidate=0.17.0        # main's head as the next v0.17.0-rc.N
+gh workflow run release.yml -f promote=v0.17.0-rc.2    # that commit, rebuilt as v0.17.0</pre>
+<p>Exactly one of the two. <code>N</code> is counted from the tags, so there is no duplicate-tag error to handle; the final version is the candidate's tag with <code>-rc.N</code> removed, so there is nothing to cross-check. <strong>Changes on purpose:</strong> an urgent fix is two runs (candidate, then promote), about 50 minutes instead of 25. Whether a direct final should exist is question 2; it cannot be undone cheaply once people script against the inputs.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. No daily timer cutting candidates" recommendation="Fix here">
+<p>The plan keeps <code>schedule: '0 17 * * *'</code> to cut <code>-rc.N</code> from green <code>main</code>. That is a numbered build on a timer, the thing the release-shape direction of 2026-12-03 reversed ("nightlies are separate dated builds, not numbered releases"; <code>dev</code>, every green main, "needs no release process"). It also breaks on its first real use: the day after <code>v0.17.0</code> ships, the timer must choose between <code>0.17.1-rc.1</code> and <code>0.18.0-rc.1</code>, a decision only a person has. And with finding 1 it would be the only caller needing version derivation.</p>
+<p>Drop the <code>schedule:</code> block and the cron branch of <code>plan</code>. <strong>Changes on purpose:</strong> <code>preview</code> installs stop moving every day; they move when someone cuts a candidate. Daily builds stay what they already are, <code>lf install --dev</code>, which needs a GitHub login. A public nightly is a separate outcome: dated builds on their own feed, not this Task.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. The version has one home: the tag" recommendation="Fix here">
+<p>With no release PR, the workspace version stays at its last hand-bumped value for good:</p>
+<lf-file path="Cargo.toml" lines="14-16"></lf-file>
+<p>A local build after <code>v0.17.0</code> would print <code data-no-check>lf 0.16.0+1a2b3c4d5 (build 1a2b3c4d5 on v0.17.0)</code>. The plan redirects three reads of <code>CARGO_PKG_VERSION</code> to <code>BUILD_VERSION</code> and leaves the rest (<code>loopflow-execution/src/lib.rs:86</code>, the Codex <code>clientInfo</code> in four places, <code>store/migrations.rs:55</code>, <code>install.rs:62</code>), so a released <code>0.17.0</code> would tell Codex it is <code>0.16.0</code>.</p>
+<p>Set the workspace and <code>pyproject.toml</code> version to <code>0.0.0</code> and never read it as the product's version. <code>build.rs</code> already runs <code>git describe</code> for the label; an untagged build takes its version from that tag (<code data-no-check>0.17.0+1a2b3c4d5</code>). Every product read goes through the build identity that <code>build_info::initialize</code> already hands to execution. <code>scripts/bundle_version.py</code>'s Cargo fallback goes the same way.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Move the publisher; don't write a second one" recommendation="Fix here">
+<p>The section above. This work: move <code>publish_release.py</code>'s functions into the workflow's script and delete the rest, remove <code>release-run</code> from <code>bootstrap-cron-host.sh</code> and the <code>release:</code> publisher lines from <code>.lf/config.yaml</code>, retire the host tests in <code>test_release_automation.py</code> that describe it. Outside the repository, before merge: remove the host's <code>release-run</code> crontab line or LaunchAgent. After the first CI release: the host-local <code>loopflow-release-publisher</code> and Doppler's <code>CARGO_REGISTRY_TOKEN</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Notes live on the GitHub Release" recommendation="Fix here">
+<p><code>release/unreleased/DECISIONS.md</code> was archived into <code>release/vX.Y.Z/</code> by the release PR. Without one, a file left there is prepended to <code>rc.1</code>, <code>rc.2</code>, the final, and every version after. The directory does not exist today and has been written twice since October.</p>
+<p>The <code>notes</code> subcommand becomes one call to GitHub's generated notes: a candidate since the previous tag, a real version since the previous real version. Anything narrative is an edit to the Release on GitHub. The in-repo archive ends at <code>release/v0.16.0/</code> and stays as shipped. Question 3.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. One build-number formula" recommendation="Fix here">
+<p>The integer for <code>CFBundleVersion</code> is needed (Sparkle stops comparing at <code>-</code>). The Rust copy exists only so this check can keep comparing it:</p>
+<lf-file path="rust/loopflow/src/lf/commands/install/published.rs" lines="571-579"></lf-file>
+<p>That comparison adds nothing: the same function already requires the bundled helper to be the resolved <code>lf</code>, and <code>is_current</code> requires <code>lf --version</code> to match. Compare <code>CFBundleShortVersionString</code> alone; the formula lives once, in <code>scripts/bundle_version.py</code>, with no mirrored vectors.</p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="7. Pointers move last" recommendation="Fix here">
+<p>In the plan, <code>publish</code> writes <code>appcast-preview.xml</code> and the next job creates the tag and Release. On every run there are minutes, and on a failed <code>github-release</code> job there are hours, when Desktop on <code>preview</code> updates to a build whose release does not exist: <code>lf install</code> disagrees with the app and its rental download returns 404.</p>
+<p>Order by what people follow: upload <code>Loopflow-&lt;version&gt;.dmg</code> (nobody reads it yet), publish the GitHub Release, then write the appcasts and <code>Loopflow-latest.dmg</code>. A failure at any step leaves installs where they were, and a rerun finishes. This bends the Task's wording ("create the tag and GitHub Release last"); the intent, nothing public before everything is ready, is kept more strictly.</p>
+</lf-component>
+
+<h3>Notes, not fixes</h3>
+<ul>
+<li><strong>Separate outcome:</strong> the front door is <code>gh workflow run release.yml …</code> plus <code>gh run watch</code>. The recorded direction keeps a thin <code>lf</code> command over the standard tool, as <code>lf land</code> is over <code>gh</code>. That belongs with the follow-up that deletes <code>ops/release.rs</code>: two verbs, candidate and promote, each a dispatch and a wait.</li>
+<li><strong>Known and accepted:</strong> an installed <code>0.16.0</code> on <code>preview</code> skips prereleases in <code>lf install</code>, so its CLI path sees no candidate until <code>0.17.0</code>; its Desktop app does, through Sparkle, and brings the new <code>lf</code> with it.</li>
+<li><strong>Speculative:</strong> promoting an older candidate when a newer one exists, <code>rc</code> numbers above 998, and artifact retention across an Apple outage need no design beyond what the plan has.</li>
+<li><strong>First slice:</strong> pass 1 (stamp a version the tag names, numeric build number, preview sees prereleases) is still the right first pass. With findings 3 and 6 it gets smaller on the Rust side and takes on the <code>0.0.0</code> change.</li>
+</ul>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. The host publisher">
+<p><strong>1.</strong> Once this merges, <code>lf release run</code> on the release host cannot publish, whatever is kept. Should this change remove the host's publisher script and its daily schedule (and say so in the docs), or leave them in the tree, broken, for the follow-up that deletes <code>lf release</code>?</p>
+<button data-value="a">a. Remove them here (recommended)</button>
+<button data-value="b">b. Leave them for the follow-up</button>
+</div>
+
+<div data-choice="q2" data-label="2. A real version without a candidate">
+<p><strong>2.</strong> Should it be possible to publish <code>0.17.1</code> straight to everyone on <code>stable</code> in one 25-minute run, with no candidate first? Without it, an urgent fix is a candidate run and then a promote run, about 50 minutes, and every stable version was installable as a candidate first.</p>
+<button data-value="a">a. No: always candidate, then promote (recommended)</button>
+<button data-value="b">b. Yes: keep a direct path for urgent fixes</button>
+</div>
+
+<div data-choice="q3" data-label="3. Where release notes are written">
+<p><strong>3.</strong> Release notes would be GitHub's generated list of merged PRs, edited by hand on the Release page when a version deserves a story. The repository stops gaining a <code>release/vX.Y.Z/NOTES.md</code> per version. Is that enough, or should a real version wait for written notes?</p>
+<button data-value="a">a. Generated, edit on GitHub (recommended)</button>
+<button data-value="b">b. A real version takes a notes file as input</button>
+</div>
+
+<div data-choice="q4" data-label="4. Daily preview builds">
+<p><strong>4.</strong> Today people on <code>preview</code> get a new build most days. Without the timer they get one when a candidate is cut. Anyone wanting daily builds uses <code>lf install --dev</code>, which needs a GitHub login. Acceptable until a public nightly exists?</p>
+<button data-value="a">a. Yes: no timer (recommended)</button>
+<button data-value="b">b. No: keep a daily candidate</button>
+</div>

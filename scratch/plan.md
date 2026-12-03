@@ -122,15 +122,18 @@ swift test --package-path swift --filter 'ServerProtocolTests|TelemetryRepositor
 
 ### Pass 1 — Built in `4c83f4a285`: Telemetry drops both codebase cards, the CLI and server token reads are gone, and `blob_tokens` is marked as leaving.
 
-### Pass 2 — Remove `lf wt timing`
+### Pass 2 — Built in `f52207659f`: `lf wt timing` and its recorder are gone, and listing and pruning use the same default-branch read.
 
-1. Delete `rust/loopflow-execution/src/ops/wt_timing.rs` and `pub mod wt_timing` in `rust/loopflow-execution/src/ops/mod.rs`.
-2. Remove `wt_timing::finish`, `PROCESS_START`, and `process_elapsed()` from `rust/loopflow-execution/src/journal/mod.rs`.
-3. Simplify `Listing` to `{ default_branch, worktrees }`, rename `list_worktrees_timed` to `worktree_listing`, and delete `RemoteOutcome` / `RemoteFacts.outcome` / timing `Instant::now()` calls in `rust/loopflow-execution/src/git/worktrees.rs`.
-4. Remove `WtCommand::Timing` from `rust/loopflow/src/lf/mod.rs` and `wt_timing()` + `wt_timing::{begin, listed}` hooks from `rust/loopflow/src/lf/commands/ops/mod.rs` (switching `wt_list` to `worktree_listing`).
-5. (`scripts/benchmarks/wt-list/README.md` is already updated.)
-   Use the default branch already read inside the listing. Both text output and pruning use the same branch as the worktree classification, with one Git read. Keep the vector-returning `list_worktrees` for callers that only need states.
-6. Run `cargo fmt`, `git::worktrees::`, `lf::tests::`, `documented_commands::`, and the headless CLI checks above.
+All 74 focused Rust tests passed, covering CLI parsing, docs, worktree listing,
+`--sync`, and pruning with fixture ownership. The Pass 1 binary appended to the
+timing log fixture; the Pass 2 test verifies its bytes stay intact. A live CLI
+check on a private Machine listed a `trunk` repository in text and JSON
+without creating a timing directory, rejected both removed commands, omitted
+`repo.tokens` from the server schema, and ran the hidden Task retirement command
+after initializing the private registry.
+
+Desktop visual review goes to QA. The full `lf wt prune` CLI fixtures go to
+CI because they also read the installed Machine registry.
 
 ## Done when
 

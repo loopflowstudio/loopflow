@@ -1,13 +1,15 @@
-at: 8cdcbb52451987e82b06e84d3165d1bfd3e07600
+at: c3d1e657701111a2030020a467188dc461cd2002
 first:
+  - path: docs/work.md
+    why: Pause and continue from a saved position.
   - path: docs/orchestration.md
     why: Follow a Task or standalone Graph through review.
   - path: rust/loopflow-definitions/src/builtins/task/graph/feature.yaml
     why: See where the feature Graph stops for review.
-  - path: docs/work.md
-    why: Pause and continue from a saved position.
   - path: swift/README.md
-    why: Read the workflow controls for review and Idle.
+    why: Find the highlighted position and Task menu.
+  - path: swift/LoopflowiOS/README.md
+    why: Find workflow actions in the iPhone Task menu.
   - path: rust/loopflow-storage/src/graph.rs
     why: Locate steps and breakpoints on the same compiled Graph.
   - path: rust/loopflow-storage/src/migrations/task_graph_breakpoint.sql
@@ -51,9 +53,11 @@ first:
   - path: rust/loopflow/src/lf/commands/waves.rs
     why: Show arrivals and holds on Roadmap.
   - path: swift/Loopflow/Design/TaskWorkflowControls.swift
-    why: Draw workflow controls for Mac and iPhone.
+    why: Highlight the breakpoint and continue with play.
   - path: swift/LoopflowMac/Views/TaskWorkView.swift
-    why: Show breakpoint history and its successor.
+    why: Keep workflow actions in the Task context menu.
+  - path: swift/LoopflowiOS/TaskWorkspaceView.swift
+    why: Put workflow actions in the existing iPhone menu.
   - path: rust/loopflow/tests/work/graph_tests.rs
     why: Exercise review and continuation through the CLI.
   - path: rust/loopflow/tests/work/task_graph_launch_tests.rs

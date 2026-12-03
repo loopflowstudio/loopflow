@@ -21,3 +21,4 @@
 - Compression keeps the saved node key and loop counts in the same JSON shape for worker steps and breakpoint history. Older parked records without a position still display the latest recorded step.
 - Task summaries count loop returns by comparing consecutive worker steps within one Graph run. A return chosen at a breakpoint can start a new run. Should the ended Task’s loop totals include those returns?
 - Pass 12 uses “continued” in the expanded Desktop history only when the run links to a successor. A completed run without a link can come from settling the final review or replacing the Task’s Graph. Both show the name of the breakpoint.
+- Pass 13 puts iPhone workflow and lifecycle actions in the existing Task overflow menu. Mac keeps them in the Task context menu. The workflow track highlights the saved position and ▶ continues it.

@@ -310,6 +310,31 @@ display diagnostics skipped. Formatting and Swift platform checks passed.
 - `lf task status` reads `Planning: unstarted` while the first run sits at its breakpoint. Planning status is the tracker's, and predates this work.
 - LOO-1100 removes the released `interactive:` readers.
 
+## Pass 13 · Demo and ship-review polish
+
+The current position is a highlighted chip. A paused breakpoint still shows
+the person marker, and ▶ continues the displayed arrival. Pause receipts and
+status both say “paused” while the Task remains Idle in Working. Workflow
+and lifecycle actions live in the Mac Task context menu and the existing
+iPhone overflow. See `33c77a0b6e` and [the December 3 demo](direction.md#exact-words--ship-review--demo-jack-heart-2026-12-03).
+
+Synced with main through `b884ebc370` in `cbbc0fbc8e`. The sync keeps main’s
+removal of unused Swift server models and retains the `TaskGraph` reading and
+`task.run` fields the workspaces use to continue a specific review.
+
+The 90 focused headless Mac checks passed across two runs. They cover the
+highlight and Continue action at standalone and composed breakpoints, the
+Task menu, and the Swift DTOs and server protocol. iPhone source parsing and
+the Swift platform boundary check passed. The iPhone Simulator suite remains
+with gate.
+
+`lf task status` on a temporary copy of the demo's store read the saved
+`after-explore` arrival as Idle, with a Continue action and “Paused at
+after-explore.” The built CLI’s server schema matched the fixture.
+The 18 focused Rust checks passed across two runs, including continuation at
+a breakpoint reached during pause, waiting at a landing cursor with Auto off,
+DTOs, schema, and documented commands.
+
 ## Remaining
 
-Ship-review and delivery of PR #2042.
+Publish for ship review and deliver PR #2042.

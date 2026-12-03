@@ -18,3 +18,7 @@ Later answers, verbatim: "2 sure 3 yeah my mini should be the hub i think? but i
 - Q2: keep `scripts/rekey_linear_tasks.py` until both Machines are cut over, then delete it.
 - Q3: mini becomes the hub, cut over with this branch's build before landing, so live Linear is checked.
 - Naming mini as hub must not move where work runs: Sessions, Task runs and launches stay on the laptop by default. Placement (`machine.tasks`) and the hub stay separate settings.
+
+Then, verbatim: "ok. lets land this, and then you handle the migration"
+
+- Q3 reversed: land after Pass 11 without another stop; the laptop/mini cutover (rekey both stores, mini as hub) runs after merge, done by the Task conversation.

@@ -49,7 +49,8 @@ The main checkout's `.lf/config.yaml` defines the release commands and
 candidate workflow under `release.targets`. The hooks run in worktrees for
 the selected branch. The publisher runs its host `check` in the main checkout
 and `prepare` and `publish` in worktrees at the release commit. All of those
-commands receive `LF_RELEASE_BRANCH`.
+commands receive `LF_RELEASE_BRANCH`; a publisher that moves its own "latest"
+(npm dist-tag, Docker tag, download link) leaves it alone off the default branch.
 Credential-free builds and smoke tests go in the workflow; signing,
 publication, deployment and secrets go in the publisher.
 

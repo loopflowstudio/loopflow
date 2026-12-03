@@ -520,7 +520,9 @@ release:
 
 `verify` and `prepare` accept `{target}`, `{version}`, and `{previous_tag}`.
 During `lf repo release run`, both hooks and the publisher receive
-`LF_RELEASE_BRANCH` with the selected branch name. Loopflow runs `verify`,
+`LF_RELEASE_BRANCH` with the selected branch name. A publisher that moves a
+pointer of its own (an npm dist-tag, a Docker `latest`, a download link) checks
+it and leaves that pointer alone off the default branch. Loopflow runs `verify`,
 `prepare`, and manifest auto-detection in worktrees for that branch. The publisher
 runs its host `check` in the repository's main checkout and runs `prepare`
 and `publish` in worktrees at the release commit. Stable promotion runs in

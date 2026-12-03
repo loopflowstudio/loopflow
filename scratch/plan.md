@@ -106,18 +106,14 @@ This shallow checkout ran the focused Rust tests with `LOOPFLOW_MIGRATION_ORDER=
 
 ## Review targets
 
-Every pass-1/2 target was met at `9d67556fce` (concept review 3). The next review passes when:
-
-- One function loads release config for every `lf repo release` command, from the main checkout; no `discover_repo_root` config read remains in `ops/release.rs`. Docs and the skill say "main checkout".
-- A release PR head off the default branch ends in eight hex characters of the branch's SHA-256; default-branch heads are unchanged; a unit test shows `release/v0.5` and `release-v0.5` give different heads.
-- `docs/ops.md` `### Maintenance branches` shows creating the branch from the last tag and merging a fix into it before `check`, and says `lf land` cannot land a PR on a non-default branch.
-- `maintenance_branch` and the focused release tests still pass.
+Concept review 4 (`scratch/concept-review.html`, against `df16da51f7`) met every pass-3 target and changed no release code. Its F1 (say what `LF_RELEASE_BRANCH` is for) is fixed in `docs/config.md` and the `release-run` skill: a publisher that moves its own "latest" (npm dist-tag, Docker tag, download link) leaves it alone off the default branch. No targets remain for this Task; next is ship review.
 
 ## Review decisions (headless; recommended options taken, reversible)
 
 - Review 1 (plan): flag only, no config `branch:` key; `stable` unchanged (version ordering already protects `Latest`); one tag-discovery definition; `LF_RELEASE_BRANCH` env var only; one ancestry invariant; no wire/Swift field.
 - Review 2 (pre-implementation): branch in the release PR head off the default branch (1a), exact-version floor (2a), `Last release: <tag> on <branch>` everywhere (3a).
 - Review 3 (built code): config from the main checkout (1a over 1b, invoking checkout); digest in the head (2a over 2b, readable-only). Both mark for `ship-review`.
+- Review 4: F1 fixed in docs; F2 (Tasks landing on a non-default branch) recommended as a Task filed now (1a) rather than "if a maintenance line sees use" (1b), because it is step two of every use. Left for `ship-review` to file.
 
 ## Deferred findings
 
@@ -125,5 +121,7 @@ Every pass-1/2 target was met at `9d67556fce` (concept review 3). The next revie
 - **Q5 — first adopter unknown.** Loopflow has no `release/*` branch; whichever repository cuts the first line settles whether Q3's drift and N1 bite.
 - **N2 — both branches at the same last tag.** Cutting `release/v0.5` before `main` releases again means `patch` on each names the same version; F1 keeps the PRs apart and the first tag wins, ancestry refuses the other. Nobody patches both at one version.
 - **N3** — `tag` / `bump` / `publish` take no `--branch` and need none (they act on a checkout or an existing tag).
-- **Tasks whose PR targets a non-default branch** (review 3, F2 separate outcome). `lf land` lands on and retargets to the default branch, so a fix for `release/v0.5` is merged on GitHub. Would take the Task recording its base and `git::integration_base` reading it so sync, restart and land follow; `LandOptions.base_branch` would then come from that base. Separate Task if a maintenance line sees use.
+- **Receipt wording** (review 4 N2): receipt prints `Released v0.5.3 (default)` plus a `Branch:` line, while status prints `Last release: … on …`. Cosmetic.
+- **No ceiling on exact versions** (review 4 N3): `run 0.6.1 --branch release/v0.5` is accepted; a ceiling would refuse `release/v1` shipping `1.4.0` while main is on 2.x. Left alone.
+- **Tasks whose PR targets a non-default branch** (review 3 F2, review 4 F2: file now). Docs and the skill warn against `lf land` for the fix PR until then. `lf land` lands on and retargets to the default branch, so a fix for `release/v0.5` is merged on GitHub. Would take the Task recording its base and `git::integration_base` reading it so sync, restart and land follow; `LandOptions.base_branch` would then come from that base. Separate Task if a maintenance line sees use.
 - **`restart_landed_branch` gated on mode, not base** (review 3, N1). `ops/land.rs:69-72` now skips it for every already-integrated land, `lf pr` recovery included, though the reason is the base. Harmless as read; goes away with the item above. Mention in the PR.

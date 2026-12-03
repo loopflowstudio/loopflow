@@ -9,7 +9,8 @@ main. Deepen with `git fetch --shallow-since=<months ago> origin main`, write
 file (import with `sys.path` on `scripts/`) and build with
 `LOOPFLOW_MIGRATION_ORDER=<file>`. When an earlier build of the same base is in
 `target/`, its `target/debug/build/loopflow-storage-*/out/migrations.rs` already
-holds the order: `grep -o 'version: "[^"]*"'` it into the file.
+holds the order: `grep -o 'version: "[^"]*"'` it into the file. Drop the
+branch's own unmerged slug (the last line) from that file.
 
 For live server QA, build `cargo build -p loopflow --bin lf`, then use a fresh
 Git repository with a local Git identity and a private `LF_HOME`. Put Desktop

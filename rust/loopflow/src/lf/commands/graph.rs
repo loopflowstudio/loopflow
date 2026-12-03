@@ -1229,7 +1229,9 @@ impl RunningGraph<'_> {
     fn breakpoint_review(&self, name: &str, cursor: &ExecutionCursor) -> Result<String> {
         let mut lines = vec![format!("Breakpoint {name}")];
         let body = if let Some(verdict) = &cursor.leaf().progress.verdict {
-            Some(verdict.summary.clone())
+            // A blocked verdict's summary is its reason, which the `Blocked:`
+            // line below states.
+            (verdict.decision != GraphDecision::Blocked).then(|| verdict.summary.clone())
         } else if let Some(process) = &cursor.producer {
             let result = match self.captured(Some(process))? {
                 Some((_, input)) => {
@@ -1253,6 +1255,7 @@ impl RunningGraph<'_> {
             lines.push(body);
             lines.extend(artifacts);
         }
+        let mut blocked_links = Vec::new();
         lines.push(match cursor.clone().after_step(self.steps) {
             Ok(next) if next.index == self.steps.len() => "Continuing finishes the Graph.".into(),
             Ok(next) => {
@@ -1267,8 +1270,13 @@ impl RunningGraph<'_> {
                     ),
                 }
             }
-            Err(error) => format!("Blocked: {error}"),
+            Err(error) => {
+                let reason = format!("Blocked: {error}");
+                blocked_links = resolve_artifact_links(self.cwd, &reason);
+                reason
+            }
         });
+        lines.extend(blocked_links);
         Ok(lines.join("\n"))
     }
 
@@ -2217,6 +2225,20 @@ mod tests {
 
         assert!(!review.contains("scratch/.draft"));
         assert!(!review.contains("scratch/again"));
+
+        // A blocked verdict states its reason once, with its artifacts.
+        with_verdict.progress.verdict = Some(GraphVerdict {
+            decision: GraphDecision::Blocked,
+            summary: "Two migrations disagree; see scratch/notes.md".into(),
+        });
+        let review = running.breakpoint_review("last", &with_verdict).unwrap();
+        assert_eq!(
+            review,
+            format!(
+                "Breakpoint last\nBlocked: Two migrations disagree; see scratch/notes.md\nArtifacts:\n- scratch/notes.md ({})",
+                resolved_notes.display()
+            )
+        );
 
         // 4. Missing provider transcript falls back to retained answer, and absent retained
         //    answer reports cleanly instead of failing the review.

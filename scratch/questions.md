@@ -10,4 +10,5 @@ Public command names — hard to reverse once docs and other repositories' Graph
 
 Reversible, taken without asking:
 
-- Delete the Graph runner's non-waiting-land handoff (`graph.rs:1472-1498`, `pending_landing_at`) instead of keeping a `Waiting` outcome nothing resumes.
+- Delete the Graph runner's non-waiting-land handoff (`graph.rs`, `pending_landing_at`) instead of keeping a `Waiting` outcome nothing resumes.
+- Refresh GitHub on completion after publication has started. An unpublished working row stays local, and a recorded publishing intent without a GitHub number uses the existing branch lookup.

@@ -1,0 +1,21 @@
+at: 7a174c7d5189523828c5533f0d780c6a66c9b67a
+first:
+  - path: docs/work.md
+    why: Completing a Task after a manual merge
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: Fresh GitHub read and completion refusal
+  - path: rust/loopflow-execution/src/ops/pr_landing.rs
+    why: Waiting landings and releases own CI repair
+  - path: rust/loopflow/src/lf/commands/graph.rs
+    why: An arm-only command completes its Graph step
+  - path: rust/loopflow/src/lf/commands/write.rs
+    why: The reconcile operation leaves the server API
+  - path: rust/loopflow/tests/work/local_planning.rs
+    why: CLI proof of publication and manual merge completion
+  - path: rust/loopflow/tests/land_tests.rs
+    why: Arm-only Graph exit and watcher recovery
+hide:
+  - path: scratch/concept-review.html
+    why: Compiled copy of the concept review
+  - path: tests/fixtures/dto/server_schema.json
+    why: Generated from registered operations and Rust types

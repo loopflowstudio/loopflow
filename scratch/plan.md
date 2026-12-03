@@ -45,9 +45,8 @@ Cost of B: any repository Graph spelling `land --wait-and-fix` fails until hand-
 
 ## Findings that shape the build
 
-- **Graph handoff on a non-waiting land** (`rust/loopflow/src/lf/commands/graph.rs:1472-1498`): when a Graph's land step is non-waiting, the runner reads `pending_landing_at` and returns `SkillOutcome::Waiting` ("Landing … is still being watched; the Graph stops here"). The watcher it waited on was `lf pr reconcile`. With reconcile gone that Graph never resumes. Taken: delete the handoff branch and `SqliteStore::pending_landing_at`; a Graph step `land --no-wait` completes when armed. (Concept review said the bare-land row had no reader; this was the one it missed.) Passed over: keep Waiting — it waits forever.
-- **`pending_pr_landings`** (`loopflow-storage/src/sqlite/pr_landings.rs`, wrapper in `loopflow-execution/src/store/pr_landings.rs`): only `reconcile_repository_async` calls it. Delete. Check `pending_task_landing`'s callers before touching it (the board's "merge head … on GitHub" reads landings).
-- **Strings that name deleted verbs:** `engine/pr.rs:341-344` ("handed off; lf pr reconcile checks delivery") becomes "PR #N armed for auto-merge at <sha>; nothing is watching. Run `lf land` to watch and repair CI."; `ops/pr_landing.rs:424, 954, 1809` ("run lf arm to resume landing") → `lf land`; comment at `:105` naming `lf pr reconcile`.
+- **Arm-only output:** Once bare `lf land` watches, add “Run `lf land` to watch and repair CI.” to the exact-head receipt in `engine/pr.rs`.
+- **Local build order:** This checkout is shallow. The packaged `rust/loopflow-storage/migration-order.txt` covers the storage extraction at `cc78015581`. Append later first-parent additions through the base and pass the resulting file as `LOOPFLOW_MIGRATION_ORDER`. The first pass verified 29 packaged and 20 later slugs at its base.
 - **`ci-fix.md:46-58`** says `lf arm` and forbids `lf land`. Becomes `lf land --no-wait` and "don't run a waiting `lf land`; the landing that launched you watches."
 - **`navigation::command_merges`** matches `("pr", land|arm)`; becomes root `land`. `ops/release.rs::release_land_options` keeps `wait_and_fix: false` (it is the `--no-wait` form internally).
 - **Desktop:** `swift/Loopflow/Services/RegistryQuery.swift` builds argv `["pr", "land", …]` / `prArgv`; argv must drop the `pr` prefix and send `--no-wait` when `waitAndFix` is false. `BacklogViewTests.swift:288-289` fixtures spell `land --wait-and-fix`.
@@ -56,13 +55,13 @@ Cost of B: any repository Graph spelling `land --wait-and-fix` fails until hand-
 
 Cut: `git::{run_gh, gh_stdout, pr_exists, pr_create_draft}` (no callers); `ops::land::current_pr_url` (extra `gh pr view` per submit/land; `prepare_pr` already holds `pr.url`); `ops::mark_ready` re-export (private); `ops::pr::{_markdown_code, pr_exists_for_current_branch, auto_merge_enabled}` (inline); `engine::pr::{gh, gh_failed, exit_of}` once their callers go. Kept because they own state or multi-step invariants: `ops/{pr,land,pr_landing}.rs` landing state machine, `ops/abandon.rs` (`lf task abandon`), `ops/{wt,checkout}.rs` + `git/worktrees.rs`, `ops/release.rs`, `ops/ci.rs`, `provider_auth`, `machine/credentials.rs`, `install/published.rs`, `observe::github`, `ops/read_retry.rs`.
 
-## What goes
+## Remaining cuts
 
-- **Files:** `lf/commands/ops/review.rs`, `lf/commands/people.rs`, `ops/people.rs`, `ops/present.rs`, storage `people.rs` + `sqlite/github_people.rs`, `tests/pr_review_tests.rs`, `tests/wt_ci_logs_tests.rs`, `tests/fixtures/dto/repo_people.json`, server fixtures `{pr_request_review,pr_review_requested,pr_reviews,pr_reviews_report,pr_checks,pr_checks_report,pr_abandon,pr_abandoned,pr_reconcile,pr_delivery_check,pr_open,pr_arm}.json`.
-- **CLI:** `Commands::Pr` and `PrCommand` (Publish/Submit/Land move to `Commands`), `RepoCommand::People`, `pr_changes_work`; CLI `ops/mod.rs` `pr_status`, `pr_checks`, `RunRef`, `parse_run_ref`, `is_numeric`, `print_failed_check_logs`, `print_single_check_logs`. Publish loses `--draft`/open; Land loses `--wait-and-fix`, gains `--no-wait`.
-- **Wire:** `Read::{RepoPeople, PrChecks, PrReviews}`, `Write::{PrOpen, PrArm, PrAbandon, PrReconcile, PrRequestReview}`, Swift `ServedRead::{prChecks, prReviews}`, `ServedWrite::{prOpen, prArm, prAbandon, prReconcile, prRequestReview}`.
-- **Engine/ops:** `engine::pr::{Abandoned, ChecksState, Checks, ReviewRequested, Reviews, ReviewRequest, Review, ReviewAuthor, ReviewCommit, open, arm, abandon, reconcile, checks, reviews, request_review, gh, gh_failed, exit_of}`; `ops::abandon::{AbandonOptions, abandon_branch}`; `ops::pr_landing::{DeliveryCheck, reconcile_repository, reconcile_repository_async, repository_tasks, cleanup_landed_pr, checkout_execution_blockers}`; `ops::task::reconcile_delivered_task`; `pending_pr_landings` (both layers); `pending_landing_at` + the Graph handoff branch.
-- **Must survive:** publish/submit/land, `lf task abandon`, `lf task complete`, `lf repo ci`, `lf repo release`, stacked retargeting, exact-head CI repair, ci-fix re-arming without a second watcher; `task_github_cache_tests.rs` and `work/pr_tests.rs` retargeted from `reconcile_repository` to `reconcile_checkout_pr`; `notice_retained_task` coverage in `task_planning_tests.rs` retargeted to `wt::delete_worktree`.
+- **Files:** `lf/commands/ops/review.rs`, `lf/commands/people.rs`, `ops/people.rs`, `ops/present.rs`, storage `people.rs` and `sqlite/github_people.rs`, `tests/pr_review_tests.rs`, `tests/wt_ci_logs_tests.rs`, `tests/fixtures/dto/repo_people.json`, server fixtures `{pr_request_review,pr_review_requested,pr_reviews,pr_reviews_report,pr_checks,pr_checks_report,pr_abandon,pr_abandoned,pr_open,pr_arm}.json`.
+- **CLI:** Move `PrCommand::{Publish,Submit,Land}` to `Commands`. Delete `Commands::Pr`, `PrCommand`, `RepoCommand::People`, `pr_changes_work`, `pr_status`, `pr_checks`, `RunRef`, `parse_run_ref`, `is_numeric`, `print_failed_check_logs`, and `print_single_check_logs`. Publish loses draft/open. Land gains `--no-wait` and loses `--wait-and-fix`.
+- **Wire:** Remove `Read::{RepoPeople,PrChecks,PrReviews}`, `Write::{PrOpen,PrArm,PrAbandon,PrRequestReview}`, and their Swift counterparts. Keep revision 12.
+- **Engine/ops:** Delete `engine::pr::{Abandoned,ChecksState,Checks,ReviewRequested,Reviews,ReviewRequest,Review,ReviewAuthor,ReviewCommit,open,arm,abandon,checks,reviews,request_review,gh,gh_failed,exit_of}` and `ops::abandon::{AbandonOptions,abandon_branch}`. Retarget `notice_retained_task` coverage to `wt::delete_worktree`. Remove unused `gh` helpers from the audit above.
+- **Must survive:** publish/submit/land, Task abandon and completion, repo CI and release, stack retargeting, exact-head CI repair, and ci-fix re-arming without a second watcher.
 
 ## Absent and error states
 
@@ -74,13 +73,13 @@ Cut: `git::{run_gh, gh_stdout, pr_exists, pr_create_draft}` (no callers); `ops::
 
 ## Passes
 
-### Pass 1 — Engine, ops, storage (nothing built yet)
-Storage leaving mark (`uv run python scripts/new_migration.py remove_github_people`), the ops/engine/git deletions above, `pending_pr_landings`, `lf task complete` fresh read, landing strings. Teaches whether anything besides reconcile reads bare-landing rows.
-Verify: `check_migrations.py`, `cargo test -p loopflow-storage --lib`, `cargo test -p loopflow-execution --lib ops::pr ops::task engine::pr`.
+Pass 1 — `7a174c7d51` reads GitHub fresh on Task completion, removes repository reconciliation and the arm-only Graph hold, and starts wire revision 12. The 21 focused Rust checks passed, including CLI completion, arm-only Graph exit, interrupted landing recovery, and schema equality.
 
-### Pass 2 — Top-level verbs, inverted `land`, Graph runner, wire, Swift
-`Commands::{Publish, Submit, Land}`, delete `Commands::Pr`; `--no-wait`; `command_merges`; delete the Graph handoff branch + `pending_landing_at`; builtin `deliver.yaml`/`quick.yaml` → `cmd: land`; server ops, `REVISION = 12`, fixtures, `server_schema.json`; Swift argv and tests; integration tests (`served_reads`, `dto_fixtures`, `cli_discovery`, `land_tests`, `task_pr_*`, `task_github_cache_tests`, `work::pr_tests`, `work::local_planning`, the `navigation` landing tests).
-Verify: focused `cargo test -p loopflow` for those suites; `swift test --package-path swift --filter ServerProtocolTests`.
+### Pass 2 — Top-level delivery verbs and remaining wrapper cuts
+
+Move `Commands::{Publish,Submit,Land}` to the root, invert waiting with `--no-wait`, and delete the thin wrappers across layers. Stage `github_people` with `uv run python scripts/new_migration.py remove_github_people`. Update `command_merges`, builtin `deliver.yaml` and `quick.yaml`, Swift argv, and the remaining wire fixtures/schema. Migrate tests for the surviving delivery and Task behavior. The arm-only Graph test now lives in `land_tests::nonwaiting_land_returns_and_lets_its_graph_finish`. The CLI completion proof is `local_planning::stored_task_publishes_and_completes_after_verified_merge`.
+
+Verify the migration, CLI parsing and discovery, exact-head repair, and server schema using focused checks. Run `ServerProtocolTests` with the remaining wire and argv changes. Swift sources parsed in pass 1.
 
 ### Pass 3 — Skills, dev docs, website, runbooks
 User docs already written in place (see `## Docs written` below); verify no drift once Passes 1–2 settle. Builtin skills (`pr-publish`, `pr-submit`, `pr-land`, `ci-fix`, `repo_operate`, `repo_session`, `ship-decomposed`, `ship-review`) use `lf publish`/`lf submit`/`lf land` and `gh` for PR reads; add retired spellings (`lf pr `, `lf arm`, `--wait-and-fix`) to `builtin_skills_do_not_name_retired_child_controls`. Dev docs & website: `docs/dev/{delivery,reference,reference-runtime,reference-processes,reference-code}.md` (delivery.md:248-252 on bare landings), `rust/loopflow/src/server/README.md`, `website/home.html`, `website/main.py` (`llms.txt`), `website/tests/e2e/test_homepage.py`; also update `navigation.rs:545` shortcut example (`lf land → lf pr land` → `lf resume → lf session resume`) and `ops/task/pause.rs:344` (`Waiting at land --wait-and-fix` → `Waiting at land`). Repo files: `.lf/skills/hotfix.md`, `.lf/qa/{stacked-tasks,task-children,account-routing,auto}.md` (`lf pr open` → `lf publish`, `lf pr reconcile` → `lf task complete`). Regenerate `SCHEMA.md`.
@@ -122,5 +121,5 @@ The next concept review passes when:
 ## Done when
 
 - `lf --help` shows `publish`, `submit`, `land`; `lf pr` is unknown; `lf publish` makes a ready PR without a browser; `lf land` delivers (watch, repair, merge); `lf land --no-wait` arms and says nothing watches; `lf task complete <ID>` settles a hand-merged PR with no reconcile step.
-- The 8 removed operations, the files and symbols under "What goes", and every `lf pr …` spelling are gone across Rust, Swift, fixtures, Graphs, Skills and docs.
+- The 8 removed operations, the files and symbols under "Remaining cuts", and every `lf pr …` spelling are gone across Rust, Swift, fixtures, Graphs, Skills and docs.
 - `check_migrations.py`, `schema_page.py --check`, `check_architecture.py`, focused Rust suites and `ServerProtocolTests` pass.

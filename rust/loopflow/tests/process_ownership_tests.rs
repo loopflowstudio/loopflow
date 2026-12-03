@@ -162,10 +162,7 @@ fn empty_release_check_returns_through_process_completion() {
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("No commits in the target area since the last tag."),
-        "{output:?}"
-    );
+    assert!(stderr.contains("No commits on main since "), "{output:?}");
     assert!(!stderr.contains("Error:"), "{output:?}");
 }
 

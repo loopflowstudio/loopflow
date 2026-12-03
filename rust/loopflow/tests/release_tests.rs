@@ -1215,7 +1215,21 @@ printf '# v0.5.3\n\nFix retry backoff.\n' > "$LF_RELEASE_NOTES_OUTPUT"
     let output = cli(&["run", "0.5.3"]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr)
-        .contains("0.5.3 is older than v0.6.0, the last release on main"));
+        .contains("0.5.3 is older than v0.6.0, the last release on main; to patch an older branch pass --branch"));
+    let output = cli(&["run", "0.5.1", "--branch", branch]);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        error.contains("0.5.1 is older than v0.5.2, the last release on release/v0.5")
+            && !error.contains("pass --branch"),
+        "{error}"
+    );
+    let output = cli(&["check", "--branch", "release/v0.9"]);
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("could not fetch branch release/v0.9 from origin"),
+        "{output:?}"
+    );
     assert_eq!(
         git_output(&repo, &["worktree", "list", "--porcelain"]),
         worktrees

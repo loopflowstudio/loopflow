@@ -263,7 +263,13 @@ impl ReleaseLine {
             &format!("+{tags}:{tags}"),
         ]);
         inherit(&mut cmd);
-        command_stdout(&mut cmd)?;
+        run_command(&mut cmd).map_err(|err| {
+            OpsError::Message(format!(
+                "could not fetch branch {} from origin: {}",
+                self.branch,
+                err.stderr.trim()
+            ))
+        })?;
         Ok(())
     }
 
@@ -3201,8 +3207,13 @@ fn resolve_version(line: &ReleaseLine, prev_tag: Option<&str>, input: &str) -> O
                 if requested < last
                     && remote_tag_sha(repo, &target_tag(target, &version))?.is_none()
                 {
+                    let hint = if line.is_default {
+                        "; to patch an older branch pass --branch"
+                    } else {
+                        ""
+                    };
                     return Err(OpsError::Message(format!(
-                        "{version} is older than {tag}, the last release on {}; to patch an older branch pass --branch",
+                        "{version} is older than {tag}, the last release on {}{hint}",
                         line.branch
                     )));
                 }

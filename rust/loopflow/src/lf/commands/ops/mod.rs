@@ -580,7 +580,10 @@ fn release_check_cmd(line: &ReleaseLineArgs) -> Result<()> {
     let changes = release_check(&repo_root, line.target.as_deref(), line.branch.as_deref())?;
 
     if changes.commits.is_empty() {
-        eprintln!("No commits in the target area since the last tag.");
+        match &changes.previous_tag {
+            Some(tag) => eprintln!("No commits on {} since {tag}.", changes.branch),
+            None => eprintln!("No commits on {}.", changes.branch),
+        }
         return Err(loopflow_execution::process::CommandExit(1).into());
     }
 

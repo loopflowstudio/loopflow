@@ -1,0 +1,44 @@
+<h1>QA: patch releases from a maintenance branch (LOO-1220)</h1>
+
+<p>The branch-built <code>lf</code> (debug) drove <code>lf repo release</code> by hand against a fresh repository: <code>v0.5.2</code>, a <code>release/v0.5</code> branch holding one fix, and <code>main</code> at <code>v0.6.0</code> plus one commit (GitHub Latest). Origin was a local bare repository and GitHub was a stand-in <code>gh</code> keeping PRs, workflow runs and releases as files, so no real repository was touched. The setup is in <code>.lf/qa/releases.md</code>.</p>
+
+<h2>What works</h2>
+
+<table>
+<thead><tr><th>Scenario</th><th>What was seen</th></tr></thead>
+<tbody>
+<tr><td><code>check --branch release/v0.5</code>; also <code>origin/main</code>, <code>main</code>, bare <code>check</code></td><td>Only the fix since <code>v0.5.2</code>, with PR #142. On <code>main</code>, only <code>main</code>'s commit since <code>v0.6.0</code>.</td></tr>
+<tr><td><code>status</code> on both branches</td><td><code>Last release: v0.5.2 on release/v0.5</code> / <code>Last release: v0.6.0 on main</code>; <code>Stable: v0.6.0</code> on both.</td></tr>
+<tr><td><code>notes 0.5.3 --branch release/v0.5 --preview</code></td><td><code>v0.5.2..&lt;fix&gt;</code>, 1 commit, 1 PR. The notes context sent to the writer had <code>branch: release/v0.5</code>, <code>prev_tag: v0.5.2</code>. Nothing was written to the checkout.</td></tr>
+<tr><td>Refusals: <code>run minor|major --branch release/v0.5</code>, <code>run 0.5.3</code> on main, <code>run 0.5.1 --branch release/v0.5</code>, an invalid name, <code>;rm -rf x</code>, a missing branch</td><td>Each refused before any worktree, ref, PR or GitHub write (worktree list, origin refs and stand-in state hashed the same before and after).</td></tr>
+<tr><td><code>run patch --branch release/v0.5</code> (human output)</td><td>16 s. PR head <code data-no-check>jack/release-default-v0-5-3-on-release-v0-5-6ec2b261</code>, <code>--base release/v0.5</code>. Hooks all saw <code>LF_RELEASE_BRANCH=release/v0.5</code>, and verify saw <code>fix.txt</code>. The candidate and tag are on the merge commit on <code>release/v0.5</code>, and the release was published with <code>gh release edit v0.5.3 --draft=false --latest=false</code>. Latest stayed <code>v0.6.0</code> and <code>main</code> did not move.</td></tr>
+<tr><td>Run again</td><td><code>No release (default): no changes on release/v0.5 since v0.5.3</code>; <code>--json</code> gives <code>no_changes</code> with <code>latest_tag: v0.5.3</code>.</td></tr>
+<tr><td>Interrupted: open PR #53 for <code>0.5.3</code> on <code>main</code>, and <code>gh pr merge</code> fails once</td><td>The first run stops at auto-merge. The rerun prints <code>Resuming release PR #153… Re-arming…</code> and releases. PR #53 was never named in a <code>gh</code> call, and <code>main</code> and its head stayed put.</td></tr>
+<tr><td>Candidate build fails</td><td><code>release workflow failed for v0.5.3: failure</code>, with no tag and no GitHub release. After the build was fixed, the rerun tagged and published.</td></tr>
+<tr><td>Launched from a linked checkout whose <code>.lf/config.yaml</code> has <code>verify: ['exit 1']</code></td><td>Released; the main checkout's config ran.</td></tr>
+<tr><td><code>run patch</code> on main after the backport</td><td><code>v0.6.1</code> from <code>v0.6.0</code>; <code>v0.5.3</code> played no part.</td></tr>
+</tbody>
+</table>
+
+<h2>Fixed during QA</h2>
+
+<p><strong>1. The exact-version floor told people who had passed <code>--branch</code> to pass <code>--branch</code>.</strong> Before: <code>0.5.1 is older than v0.5.2, the last release on release/v0.5; to patch an older branch pass --branch</code>. The hint now appears only on the default branch.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/release.rs" lines="3205-3222"></lf-diff>
+
+<p><strong>2. A missing branch dumped the raw git command.</strong> Before: <code>Error: command failed: git fetch --quiet origin +refs/heads/release/v0.9:… +refs/tags/v*:refs/tags/v*</code>. Now: <code>could not fetch branch release/v0.9 from origin: fatal: couldn't find remote ref refs/heads/release/v0.9</code>.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/release.rs" lines="253-274"></lf-diff>
+
+<p><strong>3. An empty <code>check</code> named neither the branch nor the tag.</strong> Before: <code>No commits in the target area since the last tag.</code> Now: <code>No commits on release/v0.5 since v0.5.3.</code></p>
+<lf-diff path="rust/loopflow/src/lf/commands/ops/mod.rs"></lf-diff>
+
+<p>The <code>maintenance_branch</code> fixture now pins 1 and 2, and <code>empty_release_check_returns_through_process_completion</code> pins 3.</p>
+
+<h2>Still rough, worst first</h2>
+<ol>
+<li><code>run 0.6.0 --branch release/v0.5</code> (the tag exists on <code>main</code>) runs the publisher check and the <code>verify</code> hooks on the branch head before the ancestry refusal. It moves nothing, but a slow test suite runs for a run that was always going to be refused. Moving the reachability check ahead of <code>verify_source</code> on the exact-tag resume path would fix it.</li>
+<li>The receipt prints <code>Released v0.5.3 (default)</code> plus <code>Branch: release/v0.5</code>, while <code>status</code> says <code>… on release/v0.5</code> (already deferred in the plan).</li>
+<li><code>status</code> reports <code>Release notes: missing / gate unsafe</code> for releases cut outside <code>lf</code> (here <code>v0.5.2</code>/<code>v0.6.0</code>). This predates the branch.</li>
+</ol>
+
+<h2>Not reached</h2>
+<p>Real GitHub: the actual merge, auto-merge, workflow dispatch and the <code>Latest</code> badge. The stand-in checks the argument <code>lf</code> sends (<code>--latest=false</code>), not what GitHub does with it. A real disposable repository with a release workflow would settle that; creating one is outward-facing and was left alone.</p>

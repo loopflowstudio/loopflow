@@ -179,6 +179,11 @@ def test_telemetry_bootstrap_has_no_release_credentials():
         assert old_path not in bootstrap
 
 
+def test_only_the_release_workflow_can_promote_stable():
+    config = yaml.safe_load((ROOT / ".lf/config.yaml").read_text())
+    assert config["release"]["targets"]["default"]["completion"] == "workflow"
+
+
 LOCAL_MACHINE = "home_local"
 HOST_TOOLS = ("claude",)
 

@@ -45,4 +45,4 @@ Open outside this pass:
 From the concept review at `aecb5e880d` (for ship-review):
 
 7. **Should running Tasks follow the installed lf's builtin prompts?** Today a Task keeps last week's copy of every builtin skill; that is why 48 open Tasks hold `lf pr publish`. This pass rewrites the prose by migration (1b). Alternative 1a: capture builtins by name and keep copies only of repository or customized skills — revisits the fixed-Graph constraint; filed as a separate Task if chosen.
-8. **Keep `lf submit`?** No stored Graph has run it. Alternative: fold its sync into `lf publish` in a separate Task.
+8. **Keep `lf submit`?** No stored Graph has run it, but it is the only way to record that a person merges (the board's "your move"); the review recommends keeping it. Alternative: fold it into `lf publish` in a separate Task.

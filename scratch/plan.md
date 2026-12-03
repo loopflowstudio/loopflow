@@ -128,14 +128,9 @@ memory. The standard check runs after syncing to the updated stack parent.
 
 ## Review targets
 
-Concept review at `aecb5e880d` (`scratch/concept-review.html`): the seven earlier targets hold in the repository (retired spellings exit 2, bare `lf land` watches, hand-merged completion, `cmd: land` migrated, no `Waiting` outcome, schema removals only). It found the instruction inside captured skills was not migrated. Pass 6 must make these true:
+Concept review at `ee56da92ed` (`scratch/concept-review.html`) found all four pass-6 targets met by running the branch build and the migration on a copy of the Machine's 892 stored Graphs (620 rewritten, 9.8 s wall; `lf pr` 605 → 0, `lf arm` 141 → 0, `pr-publish` 598 → 0). Earlier targets still hold: retired spellings exit 2, `lf wt --help` lists the five verbs first, `--no-wait` says nothing watches, no tree file outside tests and records names a retired spelling. No target remains for another pass.
 
-1. **Captured prompts name live commands.** The released-schema test reads the updated prompt and router through `CapturedGraph` and checks that literal command arguments survive. The Machine store copy had 892 Graph rows, including 605 with the original five retired spellings. The migration also covers `lf pr submit` and `lf arm` from captured gate prompts. One publishing prompt used `lf pr open` to open the review page, which now uses `gh pr view --web`.
-2. **Root help names the delivery verbs.** `lf --help` shows Deliver and `lf land → lf wt land`. `lf list wt` lists the canonical commands through the command tree.
-3. **`-w, --worktree` on `submit` and `land`** describes how to select a checkout by name or path.
-4. **The PR body names the post-merge step.** Once this lf installs, edit `- pr-publish` → `- review-and-publish` in `manabot/.lf/graphs/{academy,coverage,engine-performance,experiment,experiment-performance,ml-research}.yaml` and the same six in `fantasia/.lf/graphs/` plus `fantasia/.lf/flows/build.yaml`.
-
-Earlier targets a later review re-checks: retired spellings exit 2 and `lf wt --help` lists the five verbs; `lf land --no-wait` says nothing watches; `server_schema.json` differs only by the eleven removals and `REVISION`.
+Before landing: PR #2084 reports `CONFLICTING` against `main` (2026-12-03); the sync step resolves it.
 
 ## Deferred findings
 
@@ -150,6 +145,15 @@ Left alone:
 - **Fold `lf submit` into `lf publish`** (review question 2): 0 of 892 stored Graphs run it as a step. Separate Task if wanted; what the board shows for a submitted PR is untraced.
 - **`lf wt pr` resolves to `prune`** by abbreviation: prune saves to `refs/lf/pruned/`, a surprise rather than a loss. Speculative.
 - `engine::pr`, the `pr.land` Process label and `lf-pr-landing.lock` keep the PR noun; accurate, nobody types them.
+
+From the review at `ee56da92ed` (below the bar; ship-review decides):
+
+- **PR body's after-install list is short.** Add `manabot/.lf/flows/build.yaml` (`- pr-publish`), `{manabot,fantasia}/scripts/check_loopflow_workflows.py` (asserts the `pr-publish` and `land --wait-and-fix` step labels; fails after install, now `review-and-publish` and `land`), and `{manabot,fantasia}/{AGENTS,CLAUDE}.md:150` (`lf pr publish`). PR body edit only; no code. Keeping `pr-publish` as an alias was passed over: compatibility layer, and it wouldn't fix the landing label.
+- **120 captured `ship-review` prompts keep `` `land --wait-and-fix` `` without the `lf` prefix** ("handles routine failures"). Descriptive, never run. One more row in the migration's phrase list closes it; harmless to leave.
+- `-m`, `--title`, `--body`, `--json` on `submit`/`land` have no help text; `-m` names the commit `land` makes of uncommitted work, which help never says.
+- `-w, --worktree` on `submit`/`land` duplicates root `--wt`; dropping it touches `LandOptions` and three `resolve_repos` calls. Unchecked whether `--wt` takes a path.
+- The prompt rewrite is 44 lines of JSON-path SQL where `replace()` would do; it runs once and is tested.
+- Question 2 traced: `lf submit` is the only way to record "a person merges this" (board shows "your move"); recommendation is keep it.
 
 ## Done when
 

@@ -167,7 +167,8 @@ Markdown at its `.md` URL.
 ## Developing Loopflow
 
 `AGENTS.md` is the style guide, `scripts/README.md` covers the test runner, and
-`RELEASE_NOTES.md` carries the release history.
+[GitHub Releases](https://github.com/loopflowstudio/loopflow/releases) carries
+the release history.
 
 ```bash
 uv run python scripts/install.py local       # build under local-bin/

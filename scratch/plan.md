@@ -67,7 +67,16 @@ Move `publish_release.py`'s R2/appcast/checksum/verify functions into `ci_releas
 - **Shows**: candidate cut (rc.N counted), promotion (same commit, notes since previous real tag, stable DMG + both appcasts), rerun after each failure point leaves installs unmoved and then finishes.
 
 ### Pass 3 — Workflows, host retirement, docs
-Replace `release.yml`; add `website-deploy.yml`; `run_acceptance` input on `package-build.yml`; remove `release-run` from `bootstrap-cron-host.sh` and the `publisher` lines from `.lf/config.yaml` (decision A); update `test_release_automation.py` (drop host-publisher tests) and `test_workflow_secrets.py`; update `release/README.md`, `.github/CI.md`, `release/SCHEDULE.md`, `release/CRON_HOST.md` (say `lf release run` no longer publishes); run `lf security-review` and the acceptance check.
+Replace `release.yml`; add `website-deploy.yml`; `run_acceptance` input on `package-build.yml`; remove `release-run` from `bootstrap-cron-host.sh` and the `publisher` lines from `.lf/config.yaml` (decision A); update `test_release_automation.py` (drop host-publisher tests) and `test_workflow_secrets.py`; update `website/main.py` `llms.txt` release-notes link from `RELEASE_NOTES.md` to GitHub Releases; reconcile the docs written up front against the shipped implementation; run `lf security-review` and the acceptance check.
+
+## Docs written up front
+
+- `release/README.md`
+- `.github/CI.md`
+- `release/SCHEDULE.md`
+- `release/CRON_HOST.md`
+- `docs/getting-started.md`
+- `README.md`
 
 ## Acceptance check
 

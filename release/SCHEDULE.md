@@ -1,41 +1,55 @@
 # Release schedule contract
 
-Loopflow separates hosted compilation from credentialed publishing. GitHub
-proves target-specific binaries; the maintained Loopflow host decides and ships
-releases.
+Loopflow builds, signs, and publishes releases from GitHub Actions. Releases
+are cut and promoted by hand on `main`; there is no daily release timer and no
+release host. `lf release run` no longer publishes Loopflow.
 
-| Cadence | Time | Required gate | Publishes? | Repo-specific knobs |
-|---------|------|---------------|------------|---------------------|
-| Nightly package verification | `0 9 * * *` UTC | Build official packages, extract them, run smoke commands | No | package targets, build commands, smoke commands |
-| Daily patch release | `0 0 10 * * *` host-local | Host preflight, merged changes, successful tag build, exact-tag website health | Yes | manifests, release-note source, publisher command |
-| Local dev refresh | ad hoc / high frequency | Build from default branch and atomically replace local binaries/apps | Local only | install dir, artifact names |
+| Cadence | Trigger / workflow | What it proves or ships | Publishes? |
+|---------|--------------------|-------------------------|------------|
+| Green `main` | `Packages (main)` (`.github/workflows/main-packages.yml`) | Builds all four native `lf` tarballs, smoke-tests each, and signs/notarizes `Loopflow.dmg` for `lf install --dev` | Dev artifacts (14-day retention) |
+| Manual (`main`) | `Release` (`.github/workflows/release.yml`) | `candidate=X.Y.Z` cuts `vX.Y.Z-rc.N` to `preview`; `promote=vX.Y.Z-rc.N` rebuilds that commit as `vX.Y.Z` to `stable` | Yes |
+| After `Release` (or manual `main`) | `Website deploy` (`.github/workflows/website-deploy.yml`) | Deploys `loopflow.studio` to Fly from `releases/latest`, proves `/healthz`, rolls back on failure | Yes, on real versions |
+| Daily (13:17 UTC) | `Notarization check` (`.github/workflows/notarization-check.yml`) | Checks Apple notarization credentials via `xcrun notarytool history` | No |
+| Local | `scripts/install.py local` | Builds this worktree's `lf` and `Loopflow.app` into `local-bin/` | Local only |
 
 ## Repository contract
 
-Loopflow carries these release boundaries:
-
 ```text
 .github/workflows/main-packages.yml      # per-green-main packages; signs the dev app
-.github/workflows/release.yml            # tag-triggered, credential-free native matrix
-release-run                              # built-in daily entry point: lf release run patch
-scripts/publish_release.py               # credentialed publisher and completion receipt
-scripts/deploy_website.py                # exact-tag deploy, proof, and rollback
+.github/workflows/release.yml            # manual main-only release workflow (candidate= / promote=)
+.github/workflows/website-deploy.yml     # Fly deploy after Release succeeds, with /healthz proof and rollback
+.github/workflows/notarization-check.yml # daily Apple notarization credential check
+scripts/ci_release.py                    # release planner, R2/appcast publisher, checksum and public smoke checks
+scripts/deploy_website.py                # exact-tag Fly deploy, /healthz proof, and rollback
+scripts/bundle_version.py                # numeric CFBundleVersion / Sparkle build number and plist stamping
 scripts/install.py                       # local lf + desktop app build entry
 ```
 
-The desktop app is a first-class release artifact. The host publisher ships the
-signed app (`Loopflow.dmg`) next to the `lf` tarballs, and stamps the app bundle
-from the release tag so it cannot drift from the CLI. The local build entry
-produces the CLI and app together into a per-worktree `local-bin/`.
+The desktop app is a first-class release artifact. `release.yml` signs and
+notarizes `Loopflow.dmg` bundling the ARM64 `lf`, and stamps `Info.plist` from
+the release tag so the app cannot drift from the CLI.
 
 ## Shared invariants
 
-- Nightly jobs prove release artifacts without deploying them.
-- GitHub workflows use no Doppler, registry, R2, or deployment credentials. Signing is the exception: `Packages (main)` and the notarization check read the Developer ID certificate and notary key from the `signing` environment, which only `main` can use.
-- Daily publishing uses the canonical `lf release run patch` path, including the `release-notes` step and `release/unreleased/DECISIONS.md` narrative context. Do not duplicate release-note generation in workflow YAML.
-- A release is complete only after the tagged website is healthy and the GitHub Release is non-draft.
-- Failed website proof restores the previous image. The next daily run resumes an incomplete successful tag build.
-- Release-note generation reads the full release context, groups repetition, preserves decisions and unique facts, and never substitutes first-N commits or lines for summarization.
-- Secrets come from Doppler on the maintained host and never enter committed config. The daily release checks that no GitHub Actions secret can be read from a branch ([Signing secrets](../.github/CI.md#signing-secrets)).
-- Local updater scripts refuse to pull a non-default branch unless explicitly told not to pull.
-- Automation spend uses the company card feed as source of truth and stops for approval above $100/month.
+- No daily release timer and no release PR: every release is a manual `main`
+  run of `release.yml`, and the Git tag is the single version source.
+- Every CI credential sits in a `main`-only GitHub Actions environment
+  (`signing`, `release`, or `website`), never a repository secret; every
+  third-party action is pinned to a 40-char commit SHA
+  ([Signing secrets](../.github/CI.md#signing-secrets)).
+- Every real version is a promoted candidate: `promote=vX.Y.Z-rc.N` rebuilds
+  the candidate tag's exact commit (checked as an ancestor of `origin/main`)
+  with the final version.
+- Public pointers move last: `Loopflow-<version>.dmg` → draft GitHub Release
+  and verified assets → published Release (creating the tag) →
+  `appcast-preview.xml` (and on promotion, `appcast-stable.xml` and
+  `Loopflow-latest.dmg`). Every step is idempotent so re-running failed jobs
+  finishes a partial run.
+- Release notes are generated by GitHub (since the previous tag for a
+  candidate; since the previous real version for a final) and edited on GitHub.
+- Website deployment runs in `website-deploy.yml` after `Release` succeeds;
+  failed `/healthz` proof restores the previous Fly image.
+- Local updater scripts refuse to pull a non-default branch unless explicitly
+  told not to pull.
+- Automation spend uses the company card feed as source of truth and stops for
+  approval above $100/month.

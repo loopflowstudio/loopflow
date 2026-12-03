@@ -1,4 +1,4 @@
-at: 3f3726f2a691010ec861c710f9f2a75f6426701a
+at: 99b1996f03d792c348d3877bc48bf3922b3fa703
 first:
   - path: scratch/plan.md
     why: Claude row facts and the expected Graph outcome
@@ -8,8 +8,10 @@ first:
     why: Claude fields that resume, end, or wake turns
   - path: rust/loopflow-execution/src/transcript/answer.rs
     why: Shared final answer selection across continuation turns
+  - path: rust/loopflow-storage/src/sqlite/turns.rs
+    why: Later turn ends can replace saved readings
   - path: rust/loopflow-execution/src/transcript/facts.rs
-    why: History keeps the answer and each turn's usage
+    why: Stop-hook and exit replay checks answer and usage
   - path: rust/loopflow-harness/src/transcript/testdata/claude_structured_output.jsonl
     why: Replay of a background result and a later steer
   - path: rust/loopflow-execution/src/ops/human_session/provider_conversation.rs

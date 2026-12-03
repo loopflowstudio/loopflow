@@ -16,11 +16,11 @@ The brief's second bullet also names "non-error `StructuredOutput` tool results"
 
 ## Review targets
 
-Passes 1 and 2 are met (concept review of `f170102610`, `scratch/concept-review.html`): one answer function, notifications known by `turnOrigin` only, focused suites green. Routing reads a nudged step whole. History does not: Loopflow's Stop hook (`lf __context-block --moment stop`) fires right after a nudged step's prose, before its `StructuredOutput`, writes that partial reading, and the store keeps the first. In `2cfdbe8a` the hook fired twice inside one step. Pass 3 makes a later reading of a turn win (choice H):
+Passes 1 and 2 share one answer function and recognize notifications from `turnOrigin`. The concept review of `f170102610` found that `2cfdbe8a` fired the Stop hook twice inside one step, leaving the prose and early usage in history.
 
-1. **A later end replaces the kept reading.** In `rust/loopflow-storage/src/sqlite/turns.rs`, `write_usage_in` and `write_completion_in` replace a kept reading when the new one ends later than the kept `ended_at`; the same reading twice still writes nothing; two different readings with the same end stay a conflict (a misread). `record_turn_final_message` drops the `final_message IS NULL` guard so each read's answer replaces the kept one.
-2. **The probe is a test.** In `rust/loopflow-execution/src/transcript/facts.rs`: the replay fixture cut after its enforce row, read through `record_ended` (the hook), then the whole file through `record` (the exit), leaves `u1` with `{"summary":"Build passed"}` and 30 output tokens, `n1` and `u2` unchanged, and no conflict error. It fails today ("The build is running.", 10 tokens).
-3. **Nothing else moves.** A tail read starting mid-turn still writes nothing for that turn; re-reading an unchanged transcript writes nothing; the existing `turns.rs` conflict tests still hold or are rewritten to the same-end case. `cargo test -p loopflow-storage --lib sqlite::turns::` and `cargo test -p loopflow-execution --lib transcript::` pass.
+Pass 3 replays that sequence through `record_ended` and `record`. The final read replaces `u1`'s prose and 10 output tokens with `{"summary":"Build passed"}` and 30 output tokens. `n1` and `u2` retain their own completed rows. Replaying the full file again leaves the export position unchanged. The store tests cover ignored older readings and conflicts at the same saved timestamp.
+
+The storage `sqlite::turns::` and `query_plans::tests::` suites, execution `transcript::` suite and recovered completion test passed. A history fixture with 100,000 turns confirmed the updated lookups and writes each use the turn's integer primary key.
 
 ## Row facts (scans of `~/.claude/projects/`, 2026-12-02/03)
 
@@ -90,7 +90,7 @@ D. **Skip synthetic rows on `isApiErrorMessage != true`, not on the text.**
 
 E. **Ignore `Lifecycle::Failed` `StructuredOutput` in answers.** `Running` (fixtures without a result row) still counts.
 
-F. **A turn's kept answer follows its continuation turns** (review question 1 → 1a, taken headless; recommended). `lf history show --final` on a chat request returns what the agent said after a background job finished, the same rule a Graph step routes on. For a `claude -p` step the decoder holds the completion until the background turn ends, so the span is whole at the first write. In an interactive Session the first turn's message is written at its own end, before the notification, and keeps that first answer; target 1 doesn't change that. Passed over: 1b, following background jobs only for Graph steps, which keeps two answer rules. Reversible; no schema change.
+F. **A turn's kept answer follows its continuation turns** (review question 1 → 1a, taken headless; recommended). `lf history show --final` on a chat request returns what the agent said after a background job finished, the same rule a Graph step routes on. The Stop hook may see a shorter span before a notification. Pass 3 lets the later read update the kept answer (choice H). Passed over: 1b, following background jobs only for Graph steps, which keeps two answer rules. Reversible; no schema change.
 
 G. **Drop the text test for notifications** (review finding 2). Passed over: field first, `starts_with` fallback when absent — two rules kept for transcripts older than a month (4 of 12,456 files lack `turnOrigin`) whose steps were already routed.
 
@@ -108,7 +108,7 @@ Out of scope: `ClaudeDecoder`, `history.turns` schema (pass 3 changes write rule
 
 1. **Built** (d2a28bb2a8): reader rule, `continuation`, answer walk, replay fixture `rust/loopflow-harness/src/transcript/testdata/claude_structured_output.jsonl`, tests. The `turnOrigin` rule held on the old fixtures except the three notification rows that predate the field.
 2. **Built** (3f3726f2a6): transcript reads and saved history use the same continuation-aware answer; the notification origin also drives human-input recency; a steer quoting the notification tag has its own answer.
-3. **Next:** a later reading of a turn replaces the kept usage, end and answer (review targets above). Teaches whether any other reader (live state, `record_ended` tails, Codex readings) relied on first-write-wins; run the storage `turns::` suite to find out.
+3. **Built** (99b1996f03): later ends can replace usage and completion, changed final messages replace saved answers, and the Stop hook and exit replay keeps the structured result.
 
 ## Demo
 

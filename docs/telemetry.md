@@ -30,7 +30,7 @@ selected Work, so a Task filter leaves out turns from before the Session joined
 the Task. The usage table and Desktop Task History show the Machine as
 `from modal-1`, for example. An input recorded on this Machine too is counted
 once, as this Machine's. A collected run of a Task or Wave kept here names this
-Machine's checkout, so Desktop Telemetry groups it with that codebase; `--context`
+Machine's checkout, so Desktop Telemetry groups it with that repository; `--context`
 reads its copied capture and turns.
 
 `lf session usage --session <id> --json` totals the Session’s native turns
@@ -97,14 +97,12 @@ current native login) without touching the original record:
 lf replay <run-id>
 ```
 
-## Live runs, codebase size, and health
+## Live runs and health
 
 ```bash
 lf session list                           # live Sessions on this Machine (OS-confirmed PIDs)
 lf graph list --runs --state current      # live Graph runs
 lf graph show <RUN_ID>                    # step-by-step results for any Graph run
-lf repo tokens                            # lines and tokens per directory (tracked files, same tokenizer as budgets)
-lf repo tokens --days 90                  # codebase token growth over time
 lf machine doctor                         # installation, store, lock contention, PTYs, and stray processes
 lf machine doctor --plan                  # read-only check of repository planning
 ```
@@ -125,7 +123,6 @@ can inspect and stop them by PID.
 | `lf session history search TEXT` / `lf session retention` | Search conversations / check provider retention |
 | `lf replay ID` | Re-run a captured request as new work |
 | `lf session list`, `lf graph list` | Live Sessions and Graph runs |
-| `lf repo tokens [--days N]` | Codebase size in lines and tokens |
 | `lf machine doctor [--plan]`, `lf machine prune` | Health audit / prune expired history and compact DBs |
 
 `lf usage`, `lf history`, and `lf doctor` resolve to the same commands. Full

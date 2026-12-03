@@ -45,7 +45,9 @@ Taken from `scratch/concept-review.html` recommendations; each is reversible fro
 - **Rust execution (`loopflow-execution`):** `ops/mod.rs`, `journal/mod.rs`, `git/worktrees.rs`.
 - **Rust storage (`loopflow-storage`):** `sqlite.rs`, `sqlite/revisions.rs`, `migration_runner.rs`, new migration `rust/loopflow-storage/src/migrations/remove_blob_tokens.sql`, `SCHEMA.md`.
 - **Swift (`Loopflow`, `LoopflowMac`, `LoopflowTests`):** `RegistryQuery.swift`, `TelemetryDashboardView.swift`, `ServerProtocolTests.swift`, `TelemetryCodebaseTests.swift` (renamed `TelemetryRepositoryFilterTests.swift`).
-- **Docs:** `docs/telemetry.md`, `docs/dev/reference.md`, `docs/dev/reference-code.md`, `rust/loopflow/src/server/README.md`, `swift/README.md`, `scripts/benchmarks/wt-list/README.md`.
+- **Docs:**
+  - Updated in `write-docs`: `docs/telemetry.md`, `swift/README.md`, `scripts/benchmarks/wt-list/README.md`, `rust/loopflow/src/server/README.md`.
+  - Remaining for Pass 1 (coupled to `remove_blob_tokens.sql` and `schema_page.py`): `docs/dev/reference.md`, `docs/dev/reference-code.md`, `rust/loopflow-storage/SCHEMA.md`.
 
 ## Absent and error states
 
@@ -123,7 +125,7 @@ swift test --package-path swift --filter 'ServerProtocolTests|TelemetryRepositor
 2. Delete `SqliteStore::blob_tokens` and `put_blob_tokens` in `rust/loopflow-storage/src/sqlite.rs`; move `"blob_tokens"` under a `// Leaving (LOO-1228)` comment in `rust/loopflow-storage/src/sqlite/revisions.rs`; switch the scratch probe table in `rust/loopflow-storage/src/migration_runner.rs:6984-7049` from `blob_tokens` to `waves`.
 3. Delete `rust/loopflow/src/lf/commands/tokens.rs`; remove `pub mod tokens`, `RepoCommand::Tokens` (and its doc/dispatch/`changes_work`), `Read::RepoTokens` (and its arms + `tests/served_reads.rs` cases).
 4. Regenerate `tests/fixtures/dto/server_schema.json` (`cargo run -p loopflow --bin lf -- server describe --json > tests/fixtures/dto/server_schema.json`).
-5. Update `docs/dev/reference.md` (move `blob_tokens` to **Leaving the store**, drop **Code-size measurement**), run `uv run python scripts/schema_page.py`, and update `docs/dev/reference-code.md`, `rust/loopflow/src/server/README.md`, `swift/README.md:1062` (→ "token spend, provider retention and registry health"), and `docs/telemetry.md` (drop `lf repo tokens` at :107, retitle the section at :100 "Live runs and health", and change "groups it with that codebase" at :33 to "repository").
+5. Update `docs/dev/reference.md` (move `blob_tokens` to **Leaving the store**, drop **Code-size measurement**), run `uv run python scripts/schema_page.py`, and update `docs/dev/reference-code.md`. (`docs/telemetry.md`, `swift/README.md`, and `rust/loopflow/src/server/README.md` are already updated.)
 6. Remove `ServedRead.repoTokens`, `codebase(repoPath:)`, `codebaseHistory(repoPath:days:)`, `CodeNode`, `CodeSnapshot`, and `CodeSlice` from `swift/Loopflow/Services/RegistryQuery.swift`, and remove the two codebase cards (`CodebaseGrowthChart`, `CodeFlame`, `IcicleNode`, `import Charts`, codebase state) from `swift/LoopflowMac/Views/TelemetryDashboardView.swift` while keeping the repo picker for `DirectSessionUsageList`. Rename `localCodebases` → `localRepositories` and `TelemetryCodebaseTests` → `TelemetryRepositoryFilterTests`, fixing their doc comments.
 7. Verify `check_migrations.py`, `schema_page.py --check`, `check_architecture.py`, storage tests, `server::schema::`, and Swift `ServerProtocolTests` + `TelemetryRepositoryFilterTests`.
 
@@ -133,7 +135,7 @@ swift test --package-path swift --filter 'ServerProtocolTests|TelemetryRepositor
 2. Remove `wt_timing::finish`, `PROCESS_START`, and `process_elapsed()` from `rust/loopflow-execution/src/journal/mod.rs`.
 3. Simplify `Listing` to `{ default_branch, worktrees }`, rename `list_worktrees_timed` to `worktree_listing`, and delete `RemoteOutcome` / `RemoteFacts.outcome` / timing `Instant::now()` calls in `rust/loopflow-execution/src/git/worktrees.rs`.
 4. Remove `WtCommand::Timing` from `rust/loopflow/src/lf/mod.rs` and `wt_timing()` + `wt_timing::{begin, listed}` hooks from `rust/loopflow/src/lf/commands/ops/mod.rs` (switching `wt_list` to `worktree_listing`).
-5. Remove `lf wt timing` from `scripts/benchmarks/wt-list/README.md`.
+5. (`scripts/benchmarks/wt-list/README.md` is already updated.)
    First spend five minutes on the smaller shape: if `wt_list` and `prune_worktrees` can take `default_branch` from the existing default-branch read, delete `Listing` and the second function and keep only `list_worktrees`.
 6. Run `cargo fmt`, `git::worktrees::`, `lf::tests::`, `documented_commands::`, and the headless CLI checks above.
 

@@ -306,9 +306,32 @@ the full suites remain for CI and ship review.
 
 - The later edit to reach the ordering Machine stands everywhere, with one notice line naming the overwritten value. The same rule applies to spokes, rentals, a self-hub, Linear and Asana. Start with the split at `tracker_actions::reconcile_in`, `planning/rules.rs`, and `planning_order.rs`. Check both arrival orders.
 - Delete lost lines and their answer path: `lf repo tracker answer`, `lf task sync --keep-theirs/--use-mine`, Desktop's Keep / Use mine and their protocol cases, the lost-line storage reads and docs. Use the staged removal rules for existing storage. Keep exact Task sync by shared Task ID.
-- **Naming a hub never moves execution.** With mini as hub and no `machine.tasks` placement, `lf task run`, chats and Graph steps on the laptop launch on the laptop; only rentals are created by the hub. Add a check that naming a hub leaves placement and local launches unchanged, and say it in `docs/work.md` where the hub is introduced.
+- **Naming a hub leaves execution on its selected Machine.** The two-Machine test ran a Task, a Graph step and a chat on the laptop both before and after naming mini. Mini held the Task's plan during the second run. The hub introduction in `docs/work.md` states the behavior.
 - **Live cutover before land (Q3):** after Pass 11, Jack Heart cuts over laptop and mini with this branch's build (rekey both stopped stores, `lf machine hub mini` on the laptop), then checks live Linear delivery from mini. `scripts/rekey_linear_tasks.py` stays until then and is deleted afterwards (Q2).
-- Before delivery: `lf security-review` on the branch (credentials on the hub, Doppler lookup, rental routes and host keys, ProxyJump, tracker commands on the hub postdate `scratch/security-review.md`).
+- [Security review](security-review.md) traced hub credentials, rental routes, ProxyJump and tracker routing. Ship review has two findings to assess before delivery.
+
+**Counterexample for ship review.** The concept review promises that no edit is
+dropped without a notice and that Linear never receives an older value than it
+already shows. Start with title A on both sides. The hub takes a local edit to B
+and reads A from Linear. A coworker saves C in Linear before B's mutation lands.
+The mutation sets B unconditionally and returns B, so the hub may never see C
+or be able to name it in a notice. A fresh read before every send still leaves
+this window. The same trace applies to Asana's title PUT. Neither documented
+update surface provides an expected revision for these requests.
+[Linear GraphQL updates](https://linear.app/developers/graphql#creating--editing-issues)
+[Asana task updates](https://developers.asana.com/reference/updatetask)
+
+There is also an ambiguity after a lost reply. With B sent and a newer local C
+queued, a title snapshot of B could acknowledge our earlier send or come from a
+coworker's later edit to B. The queued actions and provider snapshot supplied to
+`tracker_actions::reconcile_in` are identical. Applying the spoke rule to every
+queued action would let the earlier send undo C even when the snapshot is an
+acknowledgement. Keep the answer path until ship review settles whether the
+guarantee applies only to distinct tracker field changes the hub can observe,
+with matching reads acknowledging sent values, or needs conditional writes and
+attributed field history from the trackers. For the narrower rule, test each
+arrival order, a matching lost reply while a newer edit is queued, and a
+tracker write between the read and send. Live cutover stays at ship review.
 
 ## Deferred findings
 

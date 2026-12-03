@@ -3159,6 +3159,85 @@ fn hub_checkout_failures_appear_in_tracker_and_keep_existing_bindings() {
     assert!(status.contains("lf config repo --bind"), "{status}");
 }
 
+#[test]
+fn naming_a_hub_leaves_task_runs_chats_and_graph_steps_on_this_machine() {
+    use loopflow_execution::store::{ownership, placement};
+    use loopflow_test_support::MachineServer;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let repo = &plan._repos[0];
+    repo.create_file(".lf/graphs/local-launch.yaml", "- cmd: machine id\n");
+    repo.stage_all();
+    repo.commit("Add a Graph that reports where it runs");
+    repo.push();
+
+    let root = fixture.root.path();
+    let local_home = root.join("local");
+    let local_id = plan.local.saved_local_machine().unwrap().id;
+    executable(
+        &root.join("bin/claude"),
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+if [ "$1 $2" = "auth status" ]; then echo '{"loggedIn":true}'; exit; fi
+pwd -P > "$HOME/chat-cwd"
+cat >/dev/null
+"#,
+    );
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let _mini = MachineServer::start(lf, &root.join("remote/store"));
+    let _laptop = MachineServer::start_with_path(
+        lf,
+        &local_home,
+        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
+    );
+    let run = |args: &[&str]| {
+        let result = fixture
+            .command(args)
+            .current_dir(&plan.local_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_success(&result);
+        String::from_utf8(result.stdout).unwrap()
+    };
+    for hub in [None, Some("mini")] {
+        if let Some(hub) = hub {
+            assert_eq!(run(&["machine", "hub", hub]).trim(), "Hub mini.");
+        }
+        let task = plan.local_task();
+        if hub.is_some() {
+            run(&["task", "sync"]);
+            assert!(plan.remote.task(&task).unwrap().is_some());
+        }
+        assert_eq!(placement::task_capacity(&plan.local, &task).unwrap(), None);
+        assert!(ownership::task_ownership(&plan.local, &task)
+            .unwrap()
+            .owner
+            .is_none());
+        let stdout = run(&["-b", "task", "run", task.as_str(), "local-launch"]);
+        assert!(
+            stdout.lines().any(|line| line == local_id.as_str()),
+            "{stdout}"
+        );
+        let view: Value =
+            serde_json::from_str(&run(&["desktop", "task", task.as_str(), "--json"])).unwrap();
+        assert_eq!(
+            view["execution"]["work"]["graph"]["position"]["step"],
+            "end"
+        );
+
+        run(&["-i", "-a", "claude", ":", "Report the checkout"]);
+        assert_eq!(
+            fs::read_to_string(local_home.join("chat-cwd"))
+                .unwrap()
+                .trim(),
+            plan.local_path.to_str().unwrap()
+        );
+        fs::remove_file(local_home.join("chat-cwd")).unwrap();
+    }
+}
+
 /// The hub carries Work over the Machine server connection, including edits
 /// made during an outage and requests whose answers get lost.
 #[test]

@@ -406,6 +406,8 @@ laptop$ lf machine add mini        # once, if mini isn't saved yet
 laptop$ lf machine hub mini        # this Machine exchanges its plan with mini
 ```
 
+Task runs, chats, and Graph steps still start where they did before. The hub creates rentals.
+
 On the first exchange, mini prepares a checkout from the repository's
 `origin` under its `repo_root` (`~/src` by default) and binds it to the shared
 repository ID. Mini uses its own Git credentials. Check `lf repo tracker` on

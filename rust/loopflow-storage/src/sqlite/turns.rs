@@ -1,7 +1,6 @@
-//! Provider turns in `history.turns`: one row from dispatch to end. A turn's
-//! start, origin, usage and completion each fill their own columns of that
-//! row; the first reading of each is kept, and a different second one is a
-//! recording gap.
+//! Provider turns in `history.turns`: one row from dispatch to end. A turn
+//! keeps its first completion. Usage and the final answer can advance as the
+//! provider resumes the same turn.
 
 use std::collections::HashMap;
 
@@ -165,8 +164,8 @@ fn conflict(what: &str, session: &str, turn: &str) -> StoreError {
     ))
 }
 
-/// Write `usage` onto the turn `id`; a turn keeps the reading it has, and a
-/// different one is a conflict. Returns whether it wrote.
+/// Write changed usage from a later turn end, even if the turn's completion
+/// has not been recorded yet. Returns whether it wrote.
 fn write_usage_in(
     tx: &Transaction<'_>,
     id: i64,
@@ -179,13 +178,16 @@ fn write_usage_in(
         read_turn,
     )??;
     if let Some(kept) = &turn.usage {
-        if kept.usage == usage.usage
-            && kept.partial == usage.partial
-            && kept.final_reading == usage.final_reading
+        if usage.observed_at < kept.observed_at
+            || (kept.usage == usage.usage
+                && kept.partial == usage.partial
+                && kept.final_reading == usage.final_reading)
         {
             return Ok(false);
         }
-        return Err(conflict("usage reading", &turn.session_id, &turn.turn));
+        if usage.observed_at == kept.observed_at {
+            return Err(conflict("usage reading", &turn.session_id, &turn.turn));
+        }
     }
     let count = |count: Option<u64>| count.map(|count| count as i64);
     let reading = &usage.usage;
@@ -193,7 +195,7 @@ fn write_usage_in(
         "UPDATE turns SET usage_at=?2,usage_final=?3,usage_partial=?4,input_tokens=?5,
             cached_input_tokens=?6,cache_write_tokens=?7,output_tokens=?8,reasoning_tokens=?9,
             total_input_tokens=?10,peak_input_tokens=?11,context_window_tokens=?12,cost_usd=?13,
-            model=COALESCE(?14,model),provider=COALESCE(?15,provider)
+            model=?14,provider=COALESCE(?15,provider)
          WHERE id=?1",
         params![
             id,
@@ -341,8 +343,7 @@ impl SqliteStore {
     }
 
     /// Record `turn`'s usage as its provider read it, dated `at`, resolved to
-    /// the turn's own counts. A turn keeps the reading it has; returns
-    /// whether one was written.
+    /// the turn's own counts. Returns whether the reading advanced.
     pub fn record_turn_usage(
         &self,
         session: &str,
@@ -379,7 +380,7 @@ impl SqliteStore {
     }
 
     /// Keep what the agent said last in `turn`, for people reading it after
-    /// the provider's transcript is gone. A turn keeps the first it is given.
+    /// the provider's transcript is gone. Re-reading a turn can revise its answer.
     pub fn record_turn_final_message(
         &self,
         session: &str,
@@ -390,7 +391,7 @@ impl SqliteStore {
         self.write_history("turn final message", |tx| {
             let id = ensure_turn(tx, session, thread, turn)?;
             tx.execute(
-                "UPDATE turns SET final_message=?2 WHERE id=?1 AND final_message IS NULL",
+                "UPDATE turns SET final_message=?2 WHERE id=?1 AND final_message IS NOT ?2",
                 params![id, message],
             )?;
             Ok(())
@@ -838,22 +839,27 @@ mod tests {
     }
 
     #[test]
-    fn a_second_different_reading_is_a_gap_that_keeps_the_first() {
+    fn usage_advances_to_a_later_end_and_conflicts_at_the_same_end() {
         let (_home, store) = store();
         let thread = "thread".into();
         let reading = |tokens: u64| json!({"final":true,"usage":{"output_tokens":tokens}});
-        let write =
-            |tokens| store.record_turn_usage("conversation", &thread, "turn", 1, &reading(tokens));
-        assert!(write(5));
-        assert!(!write(5));
+        let write = |at, tokens| {
+            store.record_turn_usage("conversation", &thread, "turn", at, &reading(tokens))
+        };
+        assert!(write(1, 5));
+        assert!(write(2, 9));
+        assert!(!write(1, 5));
+        assert!(!write(2, 9));
+        assert!(!write(3, 9));
         assert_eq!(store.history.gap(), None);
-        assert!(!write(9));
+        assert!(!write(2, 5));
         assert!(store.history.gap().is_some());
         let kept = store.session_turns("conversation").unwrap()[0]
             .usage
             .clone()
             .unwrap();
-        assert_eq!(kept.usage.output_tokens, Some(5));
+        assert_eq!(kept.observed_at, 2);
+        assert_eq!(kept.usage.output_tokens, Some(9));
     }
 
     #[test]

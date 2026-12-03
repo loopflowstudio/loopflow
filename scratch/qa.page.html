@@ -1,0 +1,58 @@
+<h1>QA: releases from GitHub Actions (LOO-1223)</h1>
+
+<p><code>release.yml</code>, <code>package-build.yml</code> and <code>website-deploy.yml</code> run only from <code>main</code> with the <code>signing</code>, <code>release</code> and <code>website</code> environments, so the hosted run waits for merge. This run used each piece a release depends on, against live GitHub and a private probe repository.</p>
+
+<h2>What I broke on this Machine</h2>
+<p>To check the preview stream, I ran <code>release/install.sh --channel preview --cli-only</code> twice, with <code>HOME</code>, <code>LF_HOME</code> and <code>LF_INSTALL_DIR</code> pointed at temporary directories. The first run (14:39) replaced the real <code>/Applications/Loopflow.app</code> with v0.16.0. Every lf session on this Machine stayed broken for several minutes. The second run (14:47) was killed before it replaced the app. The installer treats any <code>/Applications/Loopflow.app</code> as part of the installation, even with <code>--cli-only</code> and a CLI that doesn't link to it (<code>install.sh</code> line 284; <code>installed_app</code> in <code>install.rs</code> falls back to <code>/Applications</code>). This is tracked as LOO-1237. A patch I started here was reverted because that Task owns the fix. <code>.lf/qa/release.md</code> now says never to run the installer on the live Machine.</p>
+
+<h2>1. Planner against the live repository</h2>
+<pre>
+CANDIDATE=0.17.0                        tag=v0.17.0-rc.1 commit=03907e4313… previous_tag=v0.16.0
+CANDIDATE=0.17.0 RELEASE_REF=origin/main^   tag=v0.17.0-rc.1 commit=03907e4313…
+CANDIDATE=0.17.0 RELEASE_REF=v0.15.1    tag=v0.17.0-rc.1 commit=a101621e46… previous_tag=v0.15.1
+CANDIDATE=0.17.0 RELEASE_REF=HEAD       2657ada9c9… is not an ancestor of origin/main
+CANDIDATE=0.17.0 RELEASE_REF=nope       ref 'nope' does not resolve to a commit
+PROMOTE=v0.17.0-rc.1                    candidate v0.17.0-rc.1 does not exist
+PROMOTE=v0.17.0-rc.1 RELEASE_REF=main   ref can only be used with candidate
+PROMOTE=v0.16.0                         expected candidate=X.Y.Z or promote=vX.Y.Z-rc.N (1–998)
+CANDIDATE=0.16.0                        v0.16.0 already exists
+(none)                                  pass exactly one of candidate=X.Y.Z or promote=vX.Y.Z-rc.N
+</pre>
+<p>Every refusal names what to fix. <code>ref=v0.15.1</code> cuts <code>0.17.0-rc.1</code> from a five-week-old commit without complaint. The person named it, so it stands, but nothing warns that a "0.17" candidate would contain 0.15.1's code.</p>
+
+<h2>2. Staging and the flip, on real GitHub (probe repository)</h2>
+<pre>
+stage fresh                       → draft, prerelease, target_commitish=8c3d5e3903…, 7 assets
+stage again                       → exit 0, nothing re-uploaded
+delete Loopflow.dmg, stage        → same release id, back to 7 assets
+new DMG bytes, stage              → "Replacing stale draft for v0.0.1-rc.1", new id, 7 assets
+PATCH draft=false                 → tag v0.0.1-rc.1 created at 8c3d5e3903…
+stage on the public release       → exit 0 (digests match)
+stage, public, different bytes    → "GitHub release assets differ from the assembled release"
+stage --commit 000…               → "v0.0.1-rc.1 points to 8c3d5e3903…, expected 000…"
+plan promote                      → tag=v0.0.1, same commit; stage + PATCH make_latest → Latest=v0.0.1
+_streams                          → final: preview, stable; superseded rc: none
+</pre>
+<p>GitHub keeps a SHA in a draft's <code>target_commitish</code> and reports <code>state</code> and <code>sha256:</code> <code>digest</code> on every asset. On live <code>v0.16.0</code> as well. The code depends on both. Generated notes for a first final read "Full Changelog: …/commits/v0.0.1". The probe's releases and tags were deleted afterwards.</p>
+
+<h2>3. Preview selection on live data</h2>
+<p>The awk program from <code>install.sh</code>, fed the live <code>releases?per_page=20</code>, picks <code>v0.16.0</code>. That matches <code>appcast-preview.xml</code> (0.16.0) and <code>/healthz</code>. Stable stays at Latest <code>v0.15.1</code> (decision F).</p>
+
+<h2>4. Tag-stamped build</h2>
+<p>In a shallow checkout the stamped build first stopped in <code>loopflow-storage/build.rs</code> (the known migration-order trap). After deepening the history and setting <code>LOOPFLOW_MIGRATION_ORDER</code>, <code>LOOPFLOW_BUILD_PROVENANCE=release LOOPFLOW_RELEASE_TAG=v0.17.0-rc.1 cargo build -p loopflow --bin lf</code> printed:</p>
+<pre>$ lf --version
+lf 0.17.0-rc.1
+bundle_version("0.17.0-rc.1") = 17000001    bundle_version("0.17.0") = 17000999</pre>
+<p>The release workflow's checkout has full history, so the trap doesn't apply there.</p>
+
+<h2>Not reached</h2>
+<ul>
+<li>The hosted runs: notarization of <code>0.17.0-rc.1</code> with an eight-digit build number, R2 and Sparkle publication, the container install smoke, the Fly deploy, and environment secrets forwarded to the called workflows. The first <code>candidate=</code> and <code>promote=</code> runs after merge cover these. The environments and the cutover steps in the plan come first.</li>
+<li>A full install of a candidate, which needs a rented Machine or a running Docker. Docker Desktop isn't running here.</li>
+</ul>
+
+<h2>Still wrong, worst first</h2>
+<ol>
+<li>LOO-1237: the installer and <code>lf install</code> promote <code>/Applications/Loopflow.app</code> for a CLI-only install that doesn't own it.</li>
+<li><code>ref=</code> accepts any commit on main, however old, under any new version number.</li>
+</ol>

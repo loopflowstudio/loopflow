@@ -190,13 +190,15 @@ gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 && gh run watch
 
 ## Outside the repository
 
-Before merge:
-1. Remove the host's `release-run` LaunchAgent (`loopflow.cron.infrastructure.release-run`) or crontab line; keep `telemetry-daily`.
-2. Create `release` (`main`-only) with `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `SPARKLE_ED_PRIVATE_KEY` piped from Doppler `loopflow`/`prd`.
-3. Create `website` (`main`-only) with `FLY_API_TOKEN` from `fly tokens create deploy -a loopflow-website`.
-4. Delete repository secret `DEPENDABOT_MERGE_TOKEN`; `uv run python scripts/check_actions_secrets.py` exits 0.
+Before merge, all done 2026-12-03: the host's `release-run` crontab line is gone (telemetry kept); `release` and `website` exist, `main`-only, with `R2_*`, `SPARKLE_ED_PRIVATE_KEY` and an app-scoped Fly deploy token; repository secret `DEPENDABOT_MERGE_TOKEN` is deleted (value kept in Doppler); `scripts/check_actions_secrets.py` exits 0 (rechecked in QA).
 
-After the first CI release: remove the host-local `loopflow-release-publisher`; delete Doppler's `CARGO_REGISTRY_TOKEN` and revoke it on crates.io.
+After merge:
+- Remove the mini-heart crontab line running `studio/hosts/release-weekly.sh` (`lf op release run patch`); it has failed since `op` was removed.
+- After the first CI release: remove the host-local `loopflow-release-publisher`; delete Doppler's `CARGO_REGISTRY_TOKEN` and revoke it on crates.io.
+
+## QA (2026-12-03)
+
+Planner, staging and the flip, preview selection and a stamped build were checked against live GitHub and the probe repository ([qa page](qa.html), `.lf/qa/release.md`). Nothing in the branch needed fixing. Running `release/install.sh` here replaced `/Applications/Loopflow.app` despite `--cli-only` and isolated homes; that bug is LOO-1237.
 
 ## Not in this Task
 

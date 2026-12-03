@@ -1,6 +1,6 @@
 <h1>LOO-1223 concept review: releasing Loopflow from GitHub Actions</h1>
 
-<p><strong>Area taken:</strong> how a Loopflow version is cut and reaches an install: the version, a candidate, promoting it, the three streams (<code>dev</code>, <code>preview</code>, <code>stable</code>), where the files live, the website, and what a failed run leaves behind. Reviewed as built at <code>26892725ab</code> against base <code>d32d488985</code>; all four passes are committed.</p>
+<p><strong>Area taken:</strong> how a Loopflow version is cut and reaches an install: the version, a candidate, promoting it, the three streams (<code>dev</code>, <code>preview</code>, <code>stable</code>), building and signing the app, where the files live, the website, and what a failed run leaves behind. Reviewed as built at <code>a6256411a0</code> against base <code>d32d488985</code>; all five passes are committed.</p>
 <p><strong>Use it serves:</strong> one maintainer cutting a release from a laptop a few times a month, on a <code>main</code> that agents merge into around ten times a day; the maintainer's own Machines on <code>dev</code>; a small number of Macs on <code>preview</code> or <code>stable</code>.</p>
 <p><strong>Read, not run:</strong> nothing was dispatched. Live state was read with <code>gh</code> and <code>curl</code> on 2026-12-03.</p>
 
@@ -8,113 +8,155 @@
 <table>
 <thead><tr><th>#</th><th>Target</th><th>Met?</th><th>What was seen</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>Only the public tag holds a version</td><td>yes</td><td><code>stage_release</code> deletes a draft whose commit, prerelease flag or any asset differs and starts a new one. <code>_upload_versioned_dmg</code> is called from <code>publish_release</code> after the flip. The <code>stage</code> step in <code>release.yml</code> has only <code>GH_TOKEN</code>. <code>test_fresh_dispatch_replaces_a_failed_draft</code> runs both a candidate and a promotion through fail, new commit, new bytes, publish as the same tag. README and the security review give the new order.</td></tr>
-<tr><td>2</td><td>No hand-started website deploy sends production backward</td><td>yes</td><td><code>release/SCHEDULE.md</code> has the manual row and an "Outside the repository" warning; the plan lists it before merge. Still true today: <code>loopflow.studio/healthz</code> reports <code>v0.16.0</code>, GitHub <code>Latest</code> is <code>v0.15.1</code>.</td></tr>
-<tr><td>3</td><td>"Promote" means only the release</td><td>yes</td><td>No "promot" left in <code>release/CRON_HOST.md</code> or <code>scripts/bootstrap-cron-host.sh</code>.</td></tr>
-<tr><td>4</td><td>No host-publisher leftovers</td><td>yes</td><td>Root <code>RELEASE_NOTES.md</code> is gone; <code>.lf/directions/release-evidence.md</code> is four sentences, none about the host.</td></tr>
+<tr><td>1</td><td>A candidate is the newest dev build</td><td>yes</td><td><code>_newest_dev_commit</code> asks for <code>main-packages.yml</code> runs with <code>branch=main&amp;status=success&amp;per_page=1</code>, the same filter as <code>main_run</code> in <code>published.rs</code>. <code>plan</code> has <code>actions: read</code> and prints the commit. <code>test_dispatch_cuts_the_newest_dev_build</code> moves <code>origin/main</code> past the dev build and checks the commit and notes base. Checked live: the last 30 <code>Packages (main)</code> runs each report the commit CI passed on, not <code>main</code>'s head when the run started, so the API field is the right one. Promotion reads the candidate tag.</td></tr>
+<tr><td>2</td><td>The dev build carries the test results</td><td>yes</td><td><code>release.yml</code> is <code>plan → build → sign → publish</code>; no <code>test</code> job, no <code>origin/main</code> rewrite. <code>run_acceptance</code> is gone; the acceptance job is skipped by <code>if: inputs.release_tag == ''</code>. The migration check is in <code>ci.yml</code>; the inventory check runs through <code>python/tests/test_third_party.py</code>.</td></tr>
+<tr><td>3</td><td>Docs describe the newest dev build; the README owns cadence and flow</td><td>yes</td><td>README, <code>.github/CI.md</code> and the <code>candidate</code> input all say "newest dev build". <code>release/SCHEDULE.md</code> is deleted. <code>CI.md</code>'s release section is the two commands and a link.</td></tr>
 </tbody>
 </table>
+
+<h2>Direction received during this review: point a candidate at a commit</h2>
+<p><strong>Not built.</strong> A steer arrived while this page was being written:</p>
+<blockquote>Add an optional <code>ref</code> input to release.yml for candidate=: when set, cut that commit (validated as an origin/main ancestor), as etude and manabot build the commit they are pointed at; when empty, default to the newest successful Packages (main) run (Q14a). promote= is unchanged. Test both paths in python/tests/test_ci_release.py and note it in release/README.md.</blockquote>
+<p>This step writes only this page, so the change waits for the next build pass. It reverses a line of the last review ("passed over: a <code>commit=</code> input, nobody has asked"). Read against the area as built:</p>
+<ul>
+<li><strong>It fits the planner as it is.</strong> <code>plan_release</code> already checks whatever commit it chose against <code>origin/main</code>; the input replaces one line.</li>
+</ul>
+<lf-file path="scripts/ci_release.py" lines="123-129"></lf-file>
+<ul>
+<li><strong>It changes what pass 5 settled.</strong> "A candidate is the newest dev build" becomes "the newest dev build, unless you name a commit". A named commit may have no dev build: CI failed on it, or its package run has not finished. Releases skip the acceptance job and the release <code>test</code> job was deleted on the grounds that the dev build carries the results, so a named commit ships with whatever checking it happened to get. Recommended: cut it anyway. The person named it, and a refusal is the kind people route around. Question 4.</li>
+<li><strong>Two <code>ref</code>s in one command.</strong> <code>gh workflow run release.yml --ref main -f candidate=0.17.0 -f ref=dc202b50b7</code>: the first is the branch the workflow file runs from and must be <code>main</code>; the second is the commit to ship. The steer asks for <code>ref</code> to match the other repositories, so the name stays; the README example should show both in one line so the difference is seen once.</li>
+<li><strong><code>promote=</code> with <code>ref</code></strong> should fail in the planner with the other input errors, since a promotion's commit is the candidate tag's.</li>
+<li><strong>Finding 2 below gets easier:</strong> a pointed-at commit is one more reason "a build" should be a single job that takes a revision.</li>
+</ul>
 
 <h2>Do the concepts line up?</h2>
 <table>
 <thead><tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr></thead>
 <tbody>
 <tr><td><strong>Version</strong>: "this is 0.17.0"</td><td>The Git tag, created when the GitHub Release goes public; stamped into <code>lf</code> and <code>Loopflow.app</code> at build time.</td><td>yes</td><td></td></tr>
-<tr><td><strong>Streams as a ladder</strong>: dev, then preview, then stable</td><td><code>stable</code> is a promoted <code>preview</code> build (same commit, rebuilt). <code>preview</code> is cut from <code>main</code>'s head at the second of dispatch, which is not a <code>dev</code> build.</td><td>no</td><td>The first rung skips <code>dev</code>. The biggest mismatch, below.</td></tr>
-<tr><td><strong>"It was tested before it shipped"</strong></td><td>A <code>test</code> job in <code>release.yml</code>: the migration check, the third-party inventory, one acceptance test. Nothing asks whether <code>main</code>'s CI passed on the commit.</td><td>no</td><td>A second, thinner definition of "tested" beside the one <code>dev</code> already has. Same finding.</td></tr>
+<tr><td><strong>Streams as a ladder</strong>: dev, then preview, then stable</td><td>A candidate is the newest dev build's commit rebuilt as <code>-rc.N</code>; a real version is a candidate's commit rebuilt as final.</td><td>yes</td><td>Fixed in pass 5. The <code>ref</code> input above adds a deliberate way off the ladder.</td></tr>
 <tr><td><strong>Cut a candidate, promote it</strong></td><td><code>candidate=X.Y.Z</code>, <code>promote=vX.Y.Z-rc.N</code>; one <code>ReleasePlan(tag, commit, previous_tag)</code>.</td><td>yes</td><td></td></tr>
-<tr><td><strong>"That run failed. Fix it and cut again."</strong></td><td>Before anything is public, a new dispatch reuses the number and replaces the draft. After, "Re-run failed jobs" finishes from the kept artifacts.</td><td>yes</td><td>Fixed in pass 4.</td></tr>
+<tr><td><strong>"I promoted it. Is it out?"</strong> One action, one thing to watch.</td><td>Two workflow runs. <code>Release</code> ends green when the files are public. <code>Website deploy</code> starts afterwards, as its own run, when it sees a finished run titled <code>Promote release</code>.</td><td>no</td><td>An action with no single owner. The biggest mismatch, below.</td></tr>
+<tr><td><strong>A build</strong>: <code>lf</code> for four platforms and the Mac app, "peers" in the README's words</td><td><code>package-build.yml</code> builds the four tarballs. The app is built by a job each caller carries: <code>desktop-app</code> in <code>main-packages.yml</code>, <code>sign</code> in <code>release.yml</code>.</td><td>no</td><td>One job under two names, 60 lines copied. Finding 2.</td></tr>
+<tr><td><strong>"That run failed. Fix it and cut again."</strong></td><td>Before anything is public a new dispatch reuses the number and replaces the draft. After, "Re-run failed jobs" finishes from the kept artifacts.</td><td>yes</td><td></td></tr>
 <tr><td><strong>Stream I follow</strong></td><td><code>preview</code> = last published GitHub Release; <code>stable</code> = GitHub <code>Latest</code>. <code>lf install</code>, <code>install.sh</code> and <code>_streams()</code> read the same two facts.</td><td>yes</td><td></td></tr>
-<tr><td><strong>The Mac app download</strong></td><td><code>Loopflow.dmg</code> on the GitHub Release, <code>Loopflow-&lt;version&gt;.dmg</code> on R2, <code>Loopflow-latest.dmg</code> on R2.</td><td>no</td><td>The same bytes three times. Still open (question 2).</td></tr>
-<tr><td><strong>The website shows the current stable version</strong></td><td><code>website-deploy.yml</code> deploys GitHub <code>Latest</code> after a run titled <code>Promote release</code>, or by hand.</td><td>no, until the first promotion</td><td>Site and <code>Latest</code> disagree today; the title match and the doc warning exist only for that gap and go after <code>v0.17.0</code> (already deferred in the plan).</td></tr>
-<tr><td><strong>Where I read how releases work</strong></td><td><code>release/README.md</code>, <code>release/SCHEDULE.md</code>, and a section of <code>.github/CI.md</code>, each with the cadence table or the publish order.</td><td>no</td><td>One idea in three places; one of them is a schedule contract for a system with no schedule (finding 2).</td></tr>
+<tr><td><strong>The Mac app download</strong></td><td><code>Loopflow.dmg</code> on the GitHub Release, <code>Loopflow-&lt;version&gt;.dmg</code> on R2, <code>Loopflow-latest.dmg</code> on R2.</td><td>no</td><td>The same bytes three times. Open since the first review (question 3).</td></tr>
+<tr><td><strong>Where I read how releases work</strong></td><td><code>release/README.md</code>.</td><td>yes</td><td>Fixed in pass 5.</td></tr>
+<tr><td><strong><code>lf release run</code></strong>: a command in <code>lf help</code></td><td>Still there, with its <code>release:</code> block in <code>.lf/config.yaml</code>. It opens a version PR and then fails at dispatch.</td><td>no</td><td>Fenced out by the brief. No Task for the removal turned up in <code>lf task list</code> (note below).</td></tr>
 <tr><td><em>(never seen)</em> app build number</td><td><code>bundle_version()</code>, one function.</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: a candidate is not a dev build</h2>
-<p>The streams read as a ladder. <code>dev</code> is every <code>main</code> commit that passed CI, the acceptance test, four native builds and a notarized app; the maintainer's Machines run it. <code>stable</code> is a <code>preview</code> build someone chose to promote. The middle rung breaks the pattern: a candidate is whatever <code>main</code>'s head is when the dispatch lands.</p>
+<h2>Biggest mismatch: a promotion is two runs joined by a title</h2>
+<p>The README's command for a promotion is <code>gh workflow run release.yml … -f promote=v0.17.0-rc.1 &amp;&amp; gh run watch</code>. The watch ends green when the GitHub Release, the DMGs and the feeds are public. The plan's "Done when" also counts the website: <code>loopflow.studio/healthz</code> reports the new version, with rollback. That part happens in a second run the watcher never sees, and it finds its trigger by matching a string:</p>
 
-<lf-file path="scripts/ci_release.py" lines="113-119"></lf-file>
+<lf-file path=".github/workflows/release.yml" lines="1-4"></lf-file>
+<lf-diff path=".github/workflows/website-deploy.yml" lines="3-24"></lf-diff>
 
-<p>Read today: of the last 20 pushes to <code>main</code>, one failed CI (2026-12-03 10:59 UTC), and the newest had passed CI seven minutes earlier with its <code>Packages (main)</code> run still queued. A candidate cut at either moment ships to <code>preview</code> a commit nobody has run. The workflow's own answer is a <code>test</code> job that repeats a sliver of what <code>main</code> already proved, with a rewritten <code>origin/main</code> to make the pre-merge migration checker accept a merged commit:</p>
-
-<lf-file path=".github/workflows/release.yml" lines="46-81"></lf-file>
-
-<p>And to keep the acceptance test from running twice, this branch added an input to the shared package workflow to switch it off there:</p>
-
-<lf-diff path=".github/workflows/package-build.yml"></lf-diff>
-
-<p><code>lf install --dev</code> already knows which commit is the newest good one:</p>
-
-<lf-file path="rust/loopflow/src/lf/commands/install/published.rs" lines="268-289"></lf-file>
+<p>The deploy then asks GitHub which release is <code>Latest</code> instead of being told which tag was just promoted. The plan already carries a deferred finding to delete the title match after the first promotion; once it goes, every candidate run starts a website run that finds nothing to do.</p>
 
 <lf-component name="before-after">
 <slot name="before">
 <p><strong>As built</strong></p>
 <ul>
-<li><code>candidate=0.17.0</code> cuts <code>main</code>'s head, green or not, finished or not.</li>
-<li><code>test</code> job (25-minute budget): migration check against a rewritten <code>origin/main</code>, third-party inventory, one cargo test.</li>
-<li><code>package-build.yml</code> grows <code>run_acceptance</code> so the release can turn its copy off.</li>
-<li>Two ideas of "tested": what <code>dev</code> means, and what the release checks.</li>
+<li><code>Release</code> run: <code>plan → build → sign → publish</code>. Green means "files are public".</li>
+<li><code>Website deploy</code> run: started by <code>workflow_run</code> when a <code>Release</code> run succeeds and its title is exactly <code>Promote release</code>.</li>
+<li>The deploy looks up GitHub <code>Latest</code>.</li>
+<li>A site that fails to deploy is a red run in another list. Nothing on the promotion says so.</li>
+<li><code>run-name</code> is load-bearing: rename it and deploys stop silently.</li>
 </ul>
 </slot>
 <slot name="after">
 <p><strong>Proposed</strong></p>
 <ul>
-<li><code>candidate=0.17.0</code> cuts the newest <code>dev</code> build's commit: the newest <code>main</code> commit with a successful <code>Packages (main)</code> run, the one <code>lf install --dev</code> would install. The planner asks GitHub once and prints the commit.</li>
-<li>No <code>test</code> job, no <code>origin/main</code> rewrite, no <code>run_acceptance</code> input. <code>plan → build → sign → publish</code>.</li>
-<li>Each rung is the one below it, rebuilt with the next label: dev → <code>-rc.N</code> → final.</li>
+<li><code>Release</code> run on <code>promote=</code>: <code>plan → build → sign → publish → website</code>. Green means the site reports the version.</li>
+<li><code>website-deploy.yml</code> is called by that last job with the promoted tag. It keeps <code>workflow_dispatch</code> for a hand-started redeploy, which still looks up <code>Latest</code>.</li>
+<li>No <code>workflow_run</code>, no title match, no <code>run-name</code> comment, and the deferred finding about deleting them disappears.</li>
+<li>A failed site deploy fails the promotion's run; <code>gh run rerun &lt;id&gt; --failed</code> redoes only that job.</li>
 </ul>
 </slot>
 </lf-component>
 
-<p><strong>What survives:</strong> the two inputs, the tag grammar, promotion rebuilding the candidate's commit, everything in <code>publish</code>. <strong>What changes on purpose:</strong> a fix merged two minutes ago is not in the candidate until its <code>dev</code> build finishes (about half an hour); the run log says which commit was taken. <strong>Counterexamples kept:</strong> (a) a fix for a failed release run that must be in the candidate: it lands on <code>main</code> and becomes a <code>dev</code> build like anything else, and the publishing script already runs from the dispatch commit, not the candidate's; (b) the third-party inventory check runs in no other workflow found by <code>grep</code>, so it moves into CI or stays as one line in <code>plan</code>; (c) an Apple outage that stalls <code>Packages (main)</code> also stalls the release's own <code>sign</code> job, so nothing is lost by waiting for it.</p>
-<p><strong>Passed over:</strong> keeping head and refusing when its CI is not green. It adds a refusal the maintainer works around by waiting and retrying; taking the newest good commit needs no refusal. Also passed over: a <code>commit=</code> input to pick any dev build. Nobody has asked to cut an older one.</p>
+<p>Proposed, not built:</p>
+<pre><code># release.yml
+  website:
+    needs: [plan, publish]
+    if: inputs.promote != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/website-deploy.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+
+# website-deploy.yml
+on:
+  workflow_call:
+    inputs:
+      tag: { type: string, required: true }
+  workflow_dispatch:
+# "Resolve the latest stable release" runs only when inputs.tag is empty.</code></pre>
+
+<p><strong>What survives:</strong> the <code>website</code> environment and its <code>main</code>-only rule (the job inside the called workflow names it), the on-<code>main</code> check, the checksum-verified CLI, <code>deploy_website.py</code> with its <code>/healthz</code> proof and rollback, the manual deploy. <strong>What changes on purpose:</strong> a promotion whose site deploy fails shows red even though the release is public. That is the same shape as today's failure after publication, with the same fix (rerun failed jobs). <strong>Counterexamples kept:</strong> (a) the cutover gap is still real for a hand-started deploy: the site is at <code>v0.16.0</code>, <code>Latest</code> is <code>v0.15.1</code> (both read today), so the "not by hand before <code>v0.17.0</code>" warning stays for the PR body; the automatic path can no longer hit it, because it deploys the tag it was given. (b) A job in a called workflow reading its own environment's secrets is GitHub's documented behavior but unexercised in this repository; the first promotion shows it, after the release is already public and with the manual deploy as the way through.</p>
+<p><strong>Passed over:</strong> inlining the deploy steps as a plain job in <code>release.yml</code> and dropping the second file. It loses the hand-started redeploy, which is the only way to put the site back after a Fly problem without cutting a version.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. Cut candidates from the newest dev build" recommendation="Fix here">
-<p>The section above. This work: in <code>plan_release</code>, the candidate commit comes from the newest successful <code>Packages (main)</code> run instead of <code>HEAD</code> (the <code>plan</code> job gains <code>actions: read</code>); delete the <code>test</code> job and the <code>run_acceptance</code> input; move <code>third_party.py check</code> to CI or keep it as one step in <code>plan</code>. One planner fixture: head is newer than the newest dev build, and the plan names the dev build's commit. README, <code>CI.md</code> and the workflow input description say "newest dev build" where they say "main's head". It changes what <code>candidate=</code> means, so it is question 1.</p>
+<lf-component name="decision" id="f1" title="1. The promotion run deploys the website" recommendation="Fix here">
+<p>The section above. This work: one job added to <code>release.yml</code>; <code>website-deploy.yml</code> swaps <code>workflow_run</code> for <code>workflow_call</code> with a <code>tag</code> input; <code>run-name</code> loses its comment; README's "triggers <code>website-deploy.yml</code>" becomes "ends by deploying"; the plan's deferred title-match finding is deleted rather than done later. The workflow-shape assertions in <code>python/tests/test_release_automation.py</code> follow.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. One page says how releases work" recommendation="Fix here">
-<p><code>release/SCHEDULE.md</code> is a "Release schedule contract" whose first paragraph says there is no schedule. Its cadence table is <code>release/README.md</code>'s "Automation rhythm" table with other wording; its invariants restate the README; only the README links to it. Two bullets are about something else (local updater scripts, automation spend).</p>
-<lf-file path="release/SCHEDULE.md" lines="1-13"></lf-file>
-<p>This work: delete <code>release/SCHEDULE.md</code>; keep the eight-line file map in the README if it earns its place; the "wait for the first promotion" warning is already in the plan's before-merge list and belongs in the PR body, not a lasting doc. In <code>.github/CI.md</code>, "Releases and website deploy" shrinks to the two commands and a link, leaving the credentials table, which is CI's own subject. The publish order then has one home: README, "Failure and retry".</p>
+<lf-component name="decision" id="f2" title="2. One job builds the app" recommendation="Fix here">
+<p>This branch added <code>sign</code> to <code>release.yml</code> by copying <code>desktop-app</code> from <code>main-packages.yml</code>. The two differ in four lines: the commit to check out, the release tag in the environment, <code>persist-credentials: false</code> and <code>uv run --locked</code>. The last two are improvements the dev copy did not get.</p>
+<lf-file path=".github/workflows/release.yml" lines="56-75"></lf-file>
+<lf-file path=".github/workflows/main-packages.yml" lines="22-39"></lf-file>
+<p>Recommended: the job moves into <code>package-build.yml</code>, after <code>native-packages</code>, reading <code>inputs.revision</code> and <code>inputs.release_tag</code> like the jobs beside it. "A build" then means the same thing in both streams: four tarballs and the DMG. <code>main-packages.yml</code> becomes one call; <code>release.yml</code> becomes <code>plan → build → publish</code>. Both callers run only as <code>main</code>, so the <code>signing</code> environment admits both, and the comment about <code>event == 'push'</code> stays with the dev caller. It changes the dev workflow, which <code>scratch/questions.md</code> 10 chose to leave alone in a headless run; that is the constraint this revisits. A mistake shows up as a failed <code>Packages (main)</code> run on the merge itself, and a candidate cannot be cut until one succeeds, so it is found before any release.</p>
+<p>Passed over: a third file, <code>desktop-app.yml</code>, called by both. It removes the copy but keeps "a build" split in two.</p>
 </lf-component>
 
 <h3>Notes, not fixes</h3>
 <ul>
-<li><strong>"Re-run all jobs" on a published candidate run</strong> plans again, sees its own tag, and cuts <code>rc.2</code>. "Re-run failed jobs" keeps the plan. The README names the right button; nothing more proposed.</li>
-<li><strong>Who can install <code>v0.17.0-rc.1</code>.</strong> <code>loopflow.studio/install.sh</code> redirects to GitHub <code>Latest</code>'s installer, and an installed 0.16.0 <code>lf</code> skips prereleases, so until <code>v0.17.0</code> is promoted the first candidates reach only Macs whose app already follows <code>preview</code> through Sparkle, or an install by exact version. The plan accepts the <code>lf</code> half; the installer half is the same gap and closes at the same promotion.</li>
-<li><strong>Promotion rebuilds</strong>, so the bytes on <code>stable</code> are never the bytes that sat on <code>preview</code>. Decided in kickoff because the version is inside the signed app. Listed below with the other choices nobody has ruled on.</li>
-<li><strong>Apple's reaction to <code>0.17.0-rc.1</code> and an eight-digit build number</strong> is still unknown; signing runs before anything is public, so the first candidate answers it.</li>
-<li><strong>Before merge</strong>, read today: environments are <code>github-pages</code>, <code>pypi</code>, <code>signing</code>; <code>release</code> and <code>website</code> do not exist; <code>DEPENDABOT_MERGE_TOKEN</code> is still a repository secret. The plan lists all of it.</li>
-<li><strong>Separate outcomes, unchanged:</strong> deleting <code>lf release</code> and its <code>.lf/config.yaml</code> block; renaming the install code's "candidate" vocabulary; removing the <code>Promote release</code> title match after the first promotion.</li>
+<li><strong>"Newest" is newest started, not newest commit.</strong> If CI on an older merge finishes after CI on a newer one, the older commit's package run is created later and is the one a candidate takes. <code>lf install --dev</code> behaves the same way and the planner prints the commit. Seen zero times in the last 30 runs.</li>
+<li><strong>"Re-run all jobs" on a published candidate run</strong> plans again and cuts the next <code>-rc.N</code>. The README names <code>--failed</code>.</li>
+<li><strong>Who can install <code>v0.17.0-rc.1</code>:</strong> until <code>v0.17.0</code> is promoted, only Macs whose app already follows <code>preview</code>, or an install by exact version. Accepted in the plan.</li>
+<li><strong>Apple's reaction to <code>0.17.0-rc.1</code> and an eight-digit build number</strong> is unknown until the first candidate signs, before anything is public.</li>
+<li><strong>Before merge</strong>, read today: environments are <code>github-pages</code>, <code>pypi</code>, <code>signing</code>. <code>release</code> and <code>website</code> do not exist. The plan lists the steps.</li>
+<li><strong>Separate outcome: delete <code>lf release</code>.</strong> The plan names a follow-up that removes the command, <code>ops/release.rs</code>, the <code>release:</code> block in <code>.lf/config.yaml</code> and the release skills, and decides whether two thin verbs replace it. No Task with that outcome appeared in <code>lf task list</code>. <button data-lf='{"kind":"task.create","title":"Delete lf release and its config now that GitHub Actions publishes Loopflow"}'>File it</button></li>
+<li><strong>Separate outcome, unchanged:</strong> renaming the install code's "candidate"/"promotion" vocabulary to "downloaded build"/"switch".</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. What a candidate is cut from">
-<p><strong>1.</strong> You run <code>candidate=0.17.0</code>. Which commit becomes <code>v0.17.0-rc.1</code>?</p>
-<button data-value="a">a. The newest dev build: the same commit <code>lf install --dev</code> would give you right now, already through CI and notarization. A merge from the last half hour waits for its build (recommended, finding 1)</button>
-<button data-value="b">b. Whatever is on top of <code>main</code> at that second, as built. You check that CI is green before you cut</button>
+<div data-choice="q1" data-label="1. What a green promotion means">
+<p><strong>1.</strong> You promote a candidate and watch the run. When it turns green:</p>
+<button data-value="a">a. The website already shows the new version; a failed site deploy turns this same run red (recommended, finding 1)</button>
+<button data-value="b">b. The downloads are public; the website follows in a separate run a minute later, as built</button>
 </div>
 
-<div data-choice="q2" data-label="2. Where the Mac app is downloaded from">
-<p><strong>2.</strong> Every release's app is uploaded to GitHub and twice more to <code>downloads.loopflow.studio</code>. Should the website's "Download for Mac" button and the app's updater download from the GitHub Release instead? A release becomes one upload; people see a <code>github.com</code> download; the old <code>Loopflow-latest.dmg</code> link needs one redirect rule in Cloudflare. The update feeds stay where they are. Open since the first review.</p>
+<div data-choice="q2" data-label="2. One app-building job for dev and releases">
+<p><strong>2.</strong> Dev builds and releases each carry their own copy of the steps that build, sign and notarize the Mac app. Merging them touches the workflow behind <code>lf install --dev</code>; if the merge is wrong, the next dev build fails and no release can be cut until it is fixed.</p>
+<button data-value="a">a. One copy, used by both (recommended, finding 2)</button>
+<button data-value="b">b. Leave the dev workflow alone; keep two copies</button>
+</div>
+
+<div data-choice="q3" data-label="3. Where the Mac app is downloaded from">
+<p><strong>3.</strong> Every release's app is uploaded to GitHub and twice more to <code>downloads.loopflow.studio</code>. Should the website's "Download for Mac" button and the app's updater download from the GitHub Release instead? A release becomes one upload; people see a <code>github.com</code> download; the old <code>Loopflow-latest.dmg</code> link needs one redirect rule in Cloudflare. The update feeds stay where they are. Open since the first review.</p>
 <button data-value="a">a. GitHub only (recommended)</button>
 <button data-value="b">b. Keep the copies on downloads.loopflow.studio</button>
 </div>
 
+<div data-choice="q4" data-label="4. A candidate pointed at a commit with no dev build">
+<p><strong>4.</strong> You cut a candidate and name a commit on <code>main</code> whose dev build failed or has not finished.</p>
+<button data-value="a">a. It is cut. You named it (recommended)</button>
+<button data-value="b">b. It is refused until that commit has a successful dev build</button>
+</div>
+
 <h3>Built as recommended, nobody has ruled</h3>
 <p>From <code>scratch/questions.md</code>. The first is the one that is hard to change once scripts use the input names.</p>
-<ol start="3">
+<ol start="5">
 <li><strong>No direct real version:</strong> every stable version is a promoted candidate, so an urgent fix is two runs, about 50 minutes.</li>
 <li><strong>Promotion rebuilds the candidate's commit</strong> as the final version instead of re-labelling the candidate's files.</li>
 <li><strong>A failed candidate keeps its number:</strong> <code>rc.1</code> is the first one anyone could install.</li>
-<li><strong>Stable stays at 0.15.1 until 0.17.0 is promoted;</strong> 0.16.0 is never marked stable, and nobody starts the website deploy by hand before then.</li>
+<li><strong>Stable stays at 0.15.1 until 0.17.0 is promoted;</strong> 0.16.0 is never marked stable.</li>
 <li><strong>Release notes are GitHub's generated list</strong>, edited on the Release page.</li>
 <li><strong>No daily candidate:</strong> <code>preview</code> moves when someone cuts one.</li>
 <li><strong>The host publisher and its schedule are gone in this change;</strong> the host's <code>release-run</code> agent is removed before merge.</li>

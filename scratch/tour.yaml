@@ -1,9 +1,11 @@
-at: 38f8cb9077ee14e2986f4fbe71ae14fc183b7ad3
+at: 1ac1ae669a69583f50a2ab2e5d62e3d362c469bf
 first:
   - path: scratch/plan.md
-    why: Records the manual cutover and remaining tracker work.
+    why: Records the manual cutover and remaining command routing.
   - path: docs/work.md
-    why: Shows published PRs and shared Wave IDs.
+    why: Shows the shared plan and tracker authority.
+  - path: docs/dev/planning.md
+    why: Explains the carrier and tracker queue.
   - path: docs/ops.md
     why: Shows renting and provider credentials through the hub.
   - path: docs/dev/wire.md
@@ -15,7 +17,7 @@ first:
   - path: rust/loopflow-model/src/durable.rs
     why: Defines Work references shared by memory and status.
   - path: scratch/rekey_linear_tasks.py
-    why: Rewrites Task references across both stopped SQLite files.
+    why: Rekeys Tasks and resets stopped-store hub cursors.
   - path: rust/loopflow-model/src/plan.rs
     why: Defines sequenced uploads and the published PR field.
   - path: rust/loopflow-execution/src/machine/wire.rs
@@ -35,13 +37,19 @@ first:
   - path: rust/loopflow-storage/src/sqlite/wave_definitions.rs
     why: Moves Work and retires the former Wave.
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Adopts hub Wave IDs and queues moved records.
+    why: Accepts uploads and replay receipts in one transaction.
+  - path: rust/loopflow-storage/src/sqlite/planning_write.rs
+    why: Derives tracker actions from accepted Work.
+  - path: rust/loopflow-storage/src/sqlite/tracker_actions.rs
+    why: Queues creation and publication and reconciles tracker edits.
+  - path: rust/loopflow-storage/src/sqlite/planning_order.rs
+    why: Turns uploaded ranks into tracker order.
   - path: rust/loopflow-execution/src/work/wave/bootstrap.rs
     why: Registers a shared ID from the checkout.
   - path: rust/loopflow-execution/src/ops/plan_hub.rs
-    why: Resolves the hub identity and skips exchange when local.
+    why: Selects the hub and enrolls its checkouts.
   - path: rust/loopflow/src/server/plan_sync.rs
-    why: Holds connections and triggers cursor exchanges.
+    why: Drives cursor exchanges and the tracker pass.
   - path: rust/loopflow/src/server/service.rs
     why: Admits watches on same-user Machine connections.
   - path: rust/loopflow/src/lf/commands/machine.rs

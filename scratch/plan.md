@@ -139,13 +139,18 @@ Tracker acceptance uses mini as hub for a Linear repository. Edit a Task from th
 - `rust/loopflow/src/server/maintenance.rs` Git plan polling (`plan_git::exchange_unowned`).
 - `GitCarrier` and `PlanCarriers.git` in `rust/loopflow/src/lf/commands/tracker.rs` and `swift/Loopflow/Models/RepositoryPlan.swift`.
 
-**Tables marked leaving (additive migration, dropped after staging window):**
+- `CarrierScope`, tracker-owned record refusals and the scope-change reset.
+- Tracker sign-in and Wave tracker connection during rental preparation.
+- The separate PR link queue call and its stale status line.
+
+**Tables and columns marked leaving (additive migration, dropped after staging window):**
 - `plan_stamps` (`-- leaving: plan_stamps LOO-1187`).
 - `plan_refs` (`-- leaving: plan_refs LOO-1187`).
+- `plan_carriers.scope` and `plan_carriers.sent_seq`.
 
 **Left outside the repository (name in release notes):**
 - `refs/loopflow/plan/*` on each remote and `refs/loopflow/plan-seen/*` in each clone stay behind; release notes say how to delete them.
-- A Machine that keeps itself as hub holds its plan locally. Cross-Machine sharing needs both Machines to reach the same hub or tracker.
+- A Machine that keeps itself as hub holds its plan locally. Cross-Machine sharing needs both Machines to use the same hub.
 
 **Behavior and data that must survive:**
 - Existing `waves`, `projects`, `tasks`, `task_comments`, `work_memories`, and `repository_plans` rows across upgrade.
@@ -217,48 +222,28 @@ in 2.1 µs per read. Full suites stay with CI.
 - The last published PR survives first exchange and a new draft (`ab66c04bb3`, Q37). Rental keys resolve on the Machine that owns the rental (`c0ae0f46e5`, `8b08af783a`, Q39).
 - Same-path Wave adoption (`872088b1ac`, Q40 a, for ship review). A replica reopened mid-read kept its running Graph attached to its Task and resolved it under the hub's Wave. The previously conflicting tracker Project link, Tasks, child Wave, and notes converged. The two-Machine CLI passed with independently registered Wave IDs. Moving and queuing 100 of 10,000 Tasks took about 10 ms using indexed lookups.
 
-### Pass 10b: The hub takes tracker authority.
+### Pass 10b complete (`1ac1ae669a`). The hub carries the whole plan and sends tracker actions.
 
-Task identity complete (`38f8cb9077`). Peer reads, writes, source receipts and
-Session links use the same Task ID as the plan. The hub's Linear read between
-the Project and Task pages ends with one Task and no refusals. Focused
-storage, schema and peer reading checks passed. Two Machine-server fixtures
-passed for routed workspaces and Session writes.
+Task identity shipped in the preceding pass (`38f8cb9077`). Tracker receipts,
+peer routing and Session links use the same ID. The overlapping Linear read
+and spoke upload still end with one Task and no refusal. The new checks cover
+an offline creation on Linear and Asana, live and settled PRs, receipt replay,
+and a later Linear edit reaching the spoke. The independent Wave, outage and
+three-Machine rental fixtures passed. A private Machine queued an uploaded
+Task and its PR link for Asana with the tracker pass. At 10,000 synthetic
+Tasks the authority and rank point reads took about 2 µs each and the indexed
+100-Task Project order took 47 µs. Live tracker delivery and broad CI remain
+to be checked.
 
 **Manual cutover for the PR body.** Save `scratch/rekey_linear_tasks.py` from the
 PR before landing clears scratch. Stop the laptop and mini's Machine servers
 and agents. On each Machine run the script with its `loopflow.db`,
-`--apply` and a new `--backup-dir`. Run it again without `--apply` to verify zero
-pending rewrites. Start both Machines on the new build and name mini as hub.
-The script rewrites the store and history together and leaves the tracker
-comment text alone. It rewrote 533 Tasks on a laptop snapshot, including
-2,152 comment references and 5,871 history references. The live pair still
-needs the hand step.
-
-1. **Finish the carrier cutover.** Delete the scope reset and old hub cursor
-   translation. Put the first-read reset, Git carrier cleanup and existing PR
-   publication backfill in the hand cutover if the pair needs them. Keep the
-   one migration for the end-state schema. A missed plan nudge can still be
-   caught by polling; delete the fallback that selects polling for an older
-   server revision.
-2. **Hub takes tracker authority.** The hub derives actions from applied
-   records (ranks order; a Task new to the hub without a tracker id is a create)
-   and drains under one rate budget (`ops/tracker/drain.rs`); tracker events
-   return on the plan cursor (`ops/tracker_events.rs`, `server/plan_sync.rs`).
-   The PR link comes from `TaskPullRequest` in `sqlite/tracker_actions.rs`,
-   replacing `enqueue_pr_link` at `ops/task.rs:3513`. **A link is queued only
-   when a PR arrives open, or when it changes a PR the hub already holds**
-   (Q38 a). Kept counterexample: a PR opened and merged entirely while mini was
-   unreachable gets no link from lf.
-3. **Delete the split.** `CarrierScope`, `plan_carriers.scope`, the "tracker
-   owns that record" refusal, the rental's Linear sign-in and
-   `lf wave plan connect` in rental setup (`rental.rs:1187-1223`), and the docs
-   sentences in `docs/work.md` / `docs/dev/wire.md` that the hub carries only
-   Waves and memory beside a tracker; drop "without a tracker" from the PR line
-   sentence in `docs/work.md`. Add them to "What goes". `hub.is_local()` is at
-   twenty-two lines including tests; end well below that.
-4. Same-field conflicts between a spoke edit and a Linear edit end in hub order
-   (Q33). A Machine that is its own hub keeps today's lost-line answer.
+`--apply` and a new `--backup-dir`. Dry-run again and check both counts are zero.
+Start both Machines on the new build and name mini as hub. The script rewrites
+the store and history together and resets the old hub cursor for a first read.
+The prior pass rewrote 533 Tasks on a laptop snapshot, including 2,152 comment
+references and 5,871 history references. This pass reset a private Machine's
+cursor and verified the backup retained it. The live pair still needs this step.
 
 Demo: mini has registered `flow` itself (no committed id) and starts without
 its Linear Tasks. The laptop holds `flow` under another id with three unpublished
@@ -292,9 +277,7 @@ and averaged about 2 µs with 10,000 rows in each table.
 ## Review targets
 
 Met at `7eed5a6ed7` (concept review, as read): a Wave at the same path is the
-same Wave (the `.lf/qa/tracker.md` rename step was rewritten during realign;
-the sample `not_taken` rename reason at `tests/fixtures/dto/subscribe_frames.json:325`
-remains and goes with the next code pass). The next review checks:
+same Wave (the QA script and refusal fixture now use that rule). The next review checks:
 
 1. **One Linear issue is one Task on every Machine.** The overlap test ends
    with one row per issue on both Machines and nothing refused. Live routing
@@ -343,7 +326,6 @@ remains and goes with the next code pass). The next review checks:
 - **Hub standing is per repository** (note I): a hub outage shows once per repository under `lf repo tracker`. A Machine-wide answer from `lf machine hub` belongs with LOO-1206.
 - **Launching on the hub needs the laptop's server** (note K, `lf/commands/ssh.rs:517`); it fails with the server-not-running message. Says how to fix it.
 - **Unsent count before the first read is the whole plan** (post-Pass-2 note A): `lf repo tracker` can read thousands unsent for one exchange, then send nothing. Cosmetic; lasts one exchange.
-- **Two version checks** (note B): `PlanConnection::connect` refuses a hub with server revision < 12 beside `protocol_version`. Deletable when `MIN_REVISION` passes 12; a hosted hub never needs it.
 - **`scope_defaults.rs:52-61` walks Wave parents itself** (note C): folds into `WorkAncestry` with LOO-1199's one parent relation. `DefaultScope` stays, being narrower in a true way.
 - **Four parent field names on the wire** (note E): `wave_parent`, `project_wave`, `task_project`, `task_parent`; LOO-1199 makes them one with a protocol bump. LOO-1199 should land before LOO-1188.
 - **The hub must hold a clone of every repository it carries** (note F): plan rows are keyed by checkout path, so a hosted hub can't work this way. Storage collapse, outside this Task.

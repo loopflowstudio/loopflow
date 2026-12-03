@@ -64,3 +64,10 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
     hand-cutover rule applies to Git refs, tracker takeover and `CarrierScope`.
     The script temporarily uses rollback journals to commit both SQLite files
     together, then restores their journal modes.
+
+43. **Enroll repositories when naming a hub.** `lf machine hub` enrolls already
+    bound checkouts before it returns. The first replica request enrolls a
+    rental's checkout. Carrier enrollment stops local tracker actions.
+    Changing the config file while the server is stopped bypasses the command's
+    cleanup. In particular, clearing a hub that way can leave an enrollment
+    behind until `lf machine hub --clear`.

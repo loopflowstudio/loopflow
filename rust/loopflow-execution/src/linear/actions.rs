@@ -815,7 +815,7 @@ mod tests {
     use crate::ops::tracker::Sent;
     use crate::store::Store;
     use loopflow_model::durable::TaskId;
-    use loopflow_storage::sqlite::tracker_actions::Resolution;
+    use loopflow_storage::sqlite::tracker_actions::{ActionOwner, Resolution};
 
     const URL: &str = "https://github.com/acme/repo/pull/7";
 
@@ -882,12 +882,30 @@ mod tests {
         state: &str,
         responses: Vec<test_server::QueuedResponse>,
     ) -> (Sent, Vec<String>) {
-        let id = store
+        use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest, WorkValue};
+        let phase = match state {
+            "Open" => PublishedPrPhase::Open,
+            "Merged" => PublishedPrPhase::Merged,
+            "Abandoned" => PublishedPrPhase::Abandoned,
+            _ => panic!("unknown PR state {state}"),
+        };
+        loopflow_storage::test_fixture::edit(
+            &store.sqlite,
+            task.as_str(),
+            &[WorkValue::TaskPullRequest(PublishedPullRequest {
+                url: URL.into(),
+                number: 7,
+                phase,
+            })],
+        )
+        .unwrap();
+        let action = store
             .sqlite
-            .enqueue_pr_link(task, URL, 7, state, None)
+            .tracker_actions_for(&ActionOwner::Task(task.clone()))
             .unwrap()
+            .pop()
             .unwrap();
-        let action = store.sqlite.tracker_action(&id).unwrap().unwrap();
+        let id = action.id.clone();
         let (base, requests) = test_server::spawn(responses).await;
         let client = LinearClient::with_base_url("secret".into(), None, base);
         let sent = client

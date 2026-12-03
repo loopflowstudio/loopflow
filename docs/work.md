@@ -415,7 +415,7 @@ mini's checkout and run `lf config repo --bind <id>` in the laptop's checkout.
 For a repository without an origin, read the ID with `lf config repo` on the
 laptop and run `lf config repo --bind <id>` in the hub's checkout.
 
-Without a tracker, Waves, Projects, Tasks, their last published pull requests,
+Waves, Projects, Tasks, their last published pull requests,
 comments, ordering, and [work memory](#memory) created or edited on either
 Machine appear on the other through the hub. In a fresh clone, create the
 Wave before filing a Task in it:
@@ -448,10 +448,11 @@ credentials. Claims follow your Git `user.email`. No Git refs are pushed or
 fetched for the plan.
 
 Set the hub once per Machine, not per repository; it serves every repository
-whose clone is bound to the same repository ID on both Machines (the full plan
-without Linear or Asana, and Wave registrations plus [work memory](#memory)
-when Linear or Asana is connected). It is reached over SSH as you, and a
-teammate who can SSH to the same Machine can name it as their hub too.
+whose clone is bound to the same repository ID on both Machines. The hub's
+checkout selects Linear or Asana and the hub sends edits and reads tracker
+changes. Sign in to the tracker on the hub. The hub sends those changes back
+with the rest of the plan. It is reached over SSH as you, and a teammate who
+can SSH to the same Machine can name it as their hub too.
 `lf machine hub` shows the current hub, and `lf machine list` marks it.
 `lf machine hub --clear` makes this Machine its own hub again and keeps its
 local plan.
@@ -514,10 +515,6 @@ plan records.
   repository ID, `lf repo tracker` shows the error on the hub line with the
   `lf config repo --bind <id>` command to run in the hub's clone, and only that
   repository backs off.
-- **Tracker settings differ between clones:** after connecting Linear or Asana,
-  pull the shared `.lf/config.yaml` into each clone before creating Tasks there.
-  If the hub says the tracker owns a record, pull that configuration and run
-  `lf task sync <id>` to queue and send the local Task to the tracker.
 - **Protocol version mismatch:** if a Machine and its hub speak different plan
   protocol versions, the exchange fails with no partial writes and names which
   side to upgrade (`upgrade the hub` or `upgrade this Machine`).
@@ -841,12 +838,8 @@ Across Machines, memory travels through your configured
 [hub](#through-a-hub-machine)—on **both** trackerless and
 Linear/Asana-connected repositories—without touching Git refs, `main`, your
 working tree, or your tracker. A Machine that is its own hub keeps its memory
-locally and serves it to Machines that select it as their hub. On
-a Linear- or Asana-connected repository, the hub carries memory entries and
-Wave registrations while the tracker carries Projects, Tasks, and comments; a
-Task keeps the same ID on every Machine because the tracker issue carries it.
-The Machine that creates a Wave publishes its ID and address, and the follower
-uses that same ID. Renaming the Wave keeps its memory attached.
+locally and serves it to Machines that select it as their hub. Renaming a
+Wave keeps its memory attached.
 
 - **Immediate local saves, background sync:** `lf memory` commands save to and
   read from the local store directly without waiting on the hub. Your Machine
@@ -924,10 +917,10 @@ if setup fails, `lf resume --task <ID>` retries it). See
 
 **Tracker and hub sync notes.** `lf task sync` asks the local Machine server to
 exchange the repository's plan and [work memory](#memory) with a remote hub
-now. A Machine that is its own hub already holds its plan. On a Linear- or
-Asana-connected repository, `lf task sync LOO-12`
-also exchanges that Task with the tracker, and `lf wave sync billing` reads
-tracker changes and gives billing's Project priority among pending saves. A
+now. A Machine that is its own hub already holds its plan. On the hub of a
+Linear- or Asana-connected repository, `lf task sync LOO-12` also exchanges
+the Task with the tracker. `lf wave sync billing` reads tracker changes and
+gives billing's Project priority among pending saves there. A
 save that stays queued shows in status with its last error when available. A
 linked Linear Wave also reads its Project and issues. `lf task sync` shows what
 is still unsent. If Linear updates an issue or Project without bumping

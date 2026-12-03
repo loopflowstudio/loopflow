@@ -15,8 +15,6 @@ use serde::{Deserialize, Serialize};
 
 /// The newest revision this build speaks.
 pub const REVISION: u32 = 13;
-/// The first revision that can wake a held Machine connection for plan changes.
-pub const PLAN_WATCH_REVISION: u32 = 13;
 /// Revision 10 requires Task and Machine selectors on Session attach and continue.
 pub const MIN_REVISION: u32 = 10;
 /// The largest message a control connection carries, so a reading never waits

@@ -9,7 +9,7 @@ use anyhow::{anyhow, Context, Result};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, RequestError};
 use loopflow_execution::machine::wire::{
-    PlanReplicaAction, PlanReplicaAnswer, ServerMessage, ServerOperation, PLAN_WATCH_REVISION,
+    PlanReplicaAction, PlanReplicaAnswer, ServerMessage, ServerOperation,
 };
 use loopflow_execution::ops::plan_hub;
 use loopflow_execution::repository::location;
@@ -87,7 +87,41 @@ pub(super) fn start() -> Result<Handle> {
                 watch(path, changes, incoming, reload, sequence, wake)
             });
         })?;
+    tokio::spawn(watch_trackers(handle.sequence.clone()));
     Ok(handle)
+}
+
+/// The hub checks the trackers for its bound repositories even while its
+/// spokes sleep. Tracker I/O stays off the thread that exchanges their plan.
+async fn watch_trackers(sequence: watch::Receiver<Option<i64>>) {
+    while sequence.has_changed().is_ok() {
+        tokio::time::sleep(PULL_EVERY).await;
+        let checked = loopflow_execution::journal::request::spawn_blocking(|| {
+            loopflow_execution::runtime::block_on(async {
+                let Some(store) = store::open_existing_store().await? else {
+                    return Ok::<_, anyhow::Error>(());
+                };
+                for repo in store.sqlite.plan_sync_repositories()?.into_keys() {
+                    if loopflow_execution::ops::tracker::local_tracker(
+                        &store.sqlite,
+                        Path::new(&repo),
+                    )
+                    .is_some()
+                    {
+                        loopflow_execution::ops::tracker_events::sync_repository(&store, &repo)
+                            .await;
+                    }
+                }
+                Ok(())
+            })
+        })
+        .await;
+        match checked {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::debug!(%error, "hub tracker pass pending"),
+            Err(error) => tracing::debug!(%error, "hub tracker pass stopped"),
+        }
+    }
 }
 
 fn watch(
@@ -513,7 +547,6 @@ impl PlanConnection {
                 let watch = self
                     .wake
                     .as_ref()
-                    .filter(|_| connection.welcome().revision >= PLAN_WATCH_REVISION)
                     .map(|wake| ChangeWatch::start(&mut connection, wake))
                     .transpose()?;
                 Ok(ConnectedPlan { connection, watch })
@@ -526,13 +559,7 @@ impl PlanConnection {
 
 impl PlanCarrierClient for PlanConnection {
     fn connect(&mut self) -> Result<()> {
-        if self.open()?.welcome().server_revision < 12 {
-            return Err(Error::new(
-                ErrorCode::Incompatible,
-                "the hub predates the versioned plan protocol; upgrade the hub",
-            )
-            .into());
-        }
+        self.open()?;
         Ok(())
     }
 
@@ -636,7 +663,7 @@ fn exchange(
     let Some(repository) = store.repository_id(repo)? else {
         return Ok(());
     };
-    let held = store.select_scoped_carrier(repo, hub.id.as_str(), plan_hub::scope(repo))?;
+    let held = store.select_carrier(repo, hub.id.as_str())?;
     let result = (|| {
         // Leave local edits coalescible while the hub is unreachable.
         client.connect()?;
@@ -734,12 +761,11 @@ fn pull(
             break page.seq;
         }
     };
-    Ok(store.apply_scoped_plan_records(
+    Ok(store.apply_plan_records(
         repo,
         &records,
         Some(seq),
         &store::ownership::machine_names(store)?,
-        held.scope,
     )?)
 }
 
@@ -777,7 +803,7 @@ pub(super) fn apply_here(
         &repo,
         request,
         &store::ownership::machine_names(store)?,
-        plan_hub::scope(&repo),
+        loopflow_execution::ops::tracker::local_tracker(store, Path::new(&repo)),
     )?;
     Ok(PlanApplyResponse {
         protocol_version: PLAN_PROTOCOL_VERSION,
@@ -792,12 +818,7 @@ pub(super) fn changes_here(
 ) -> Result<PlanChangesResponse> {
     require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
     let repo = checkout(store, &request.repository)?;
-    let page = store.scoped_plan_records_since(
-        &repo,
-        request.since.unwrap_or(0),
-        BUDGET,
-        plan_hub::scope(&repo),
-    )?;
+    let page = store.plan_records_since(&repo, request.since.unwrap_or(0), BUDGET)?;
     Ok(PlanChangesResponse {
         protocol_version: PLAN_PROTOCOL_VERSION,
         records: page.records,
@@ -831,7 +852,7 @@ pub(super) fn replica_here(
     Ok(match action {
         Cursor { repository } => {
             let repo = checkout(store, &repository)?;
-            let held = store.select_scoped_carrier(&repo, hub.as_str(), plan_hub::scope(&repo))?;
+            let held = store.select_carrier(&repo, hub.as_str())?;
             PlanReplicaAnswer::Cursor {
                 since: held.seen_seq,
                 bootstrapped: held.bootstrapped,

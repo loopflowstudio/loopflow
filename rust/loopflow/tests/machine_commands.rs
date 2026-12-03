@@ -3122,7 +3122,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         let carrier = plan.local.plan_carrier(local_path).unwrap().unwrap();
         let unsent = plan
             .local
-            .plan_unsent(local_path, &carrier.peer, carrier.scope, 0)
+            .plan_unsent(local_path, &carrier.peer, 0)
             .unwrap()
             .count;
         if unsent == 0 && carrier.error.is_none() && carrier.not_taken.is_none() {

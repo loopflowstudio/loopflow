@@ -801,8 +801,10 @@ mod tests {
 
     #[test]
     fn linear_and_a_spoke_upload_admit_one_task() {
-        use crate::sqlite::plan_carriers::CarrierScope;
+        use crate::planning_sync::TrackerKind::Linear;
+        use crate::sqlite::tracker_actions::{ActionKind, ActionOwner};
         use loopflow_model::durable::TaskId;
+        use loopflow_model::plan::WorkValue;
         use loopflow_model::plan::{PlanApplyRequest, PlanRecordKind, PLAN_PROTOCOL_VERSION};
 
         let laptop_dir = tempfile::tempdir().unwrap();
@@ -819,6 +821,7 @@ mod tests {
         let issue = &mut inventory.items[0];
         issue.id = uuid::Uuid::new_v4().to_string();
         issue.project_id = Some(inventory.project.id.clone());
+        issue.revision = Some("2026-11-01T00:00:01Z".into());
         let task = TaskId::from_issue(&issue.id);
         super::accept_linear_inventory_in(&laptop, &project.wave_id, &inventory, 1).unwrap();
 
@@ -841,7 +844,7 @@ mod tests {
         };
         let receive = |request: &PlanApplyRequest| {
             assert!(hub
-                .receive_plan_upload(repo, request, &Default::default(), CarrierScope::Full)
+                .receive_plan_upload(repo, request, &Default::default(), Some(Linear))
                 .unwrap()
                 .is_empty());
         };
@@ -868,6 +871,54 @@ mod tests {
             .unwrap()
             .not_taken
             .is_none());
+
+        let update = |title: &str| {
+            crate::test_fixture::edit(
+                &laptop,
+                task.as_str(),
+                &[WorkValue::TaskTitle(Some(title.into()))],
+            )
+            .unwrap();
+            assert!(laptop.unconfirmed_tracker_actions(repo).unwrap().is_empty());
+            let held = laptop.plan_carrier(repo).unwrap().unwrap();
+            let (page, _) = laptop
+                .stage_plan_upload(repo, &request.repository, &held, None, usize::MAX)
+                .unwrap()
+                .unwrap();
+            receive(&page);
+            // Losing the receipt and retrying cannot queue another action.
+            receive(&page);
+            laptop.acknowledge_plan_upload(repo, &page, &[]).unwrap();
+        };
+        // The manual pages claimed sequence 1 and 2 for this sender.
+        {
+            let conn = laptop.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO plan_outgoing(repository_id,hub_id,seq) VALUES(?1,'hub',2)
+                 ON CONFLICT(repository_id) DO UPDATE SET seq=2,page=NULL",
+                [request.repository.as_str()],
+            )
+            .unwrap();
+        }
+        update("Spoke title");
+        let actions = hub
+            .tracker_actions_for(&ActionOwner::Task(task.clone()))
+            .unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].kind, ActionKind::Field);
+        assert_eq!(
+            actions[0].value,
+            serde_json::to_value(WorkValue::TaskTitle(Some("Spoke title".into()))).unwrap()
+        );
+        assert_eq!(hub.task(&task).unwrap().unwrap().title, "Spoke title");
+
+        let issue = &mut inventory.items[0];
+        issue.name = "Linear title".into();
+        issue.revision = Some("2026-11-01T00:00:02Z".into());
+        super::accept_linear_inventory_in(&hub, &project.wave_id, &inventory, 3).unwrap();
+        crate::test_fixture::exchange(&laptop, repo, &hub, repo);
+        assert_eq!(laptop.task(&task).unwrap().unwrap().title, "Linear title");
+        assert!(hub.repository_tracker_actions(repo).unwrap().is_empty());
     }
 
     #[test]

@@ -2,8 +2,7 @@
 //! merge requests and GitHub observation of the Task's current PR.
 
 use super::{
-    block_on_task, git_output, link_pr_to_planning, reconcile_task_completion, repository_for_task,
-    task_error,
+    block_on_task, git_output, reconcile_task_completion, repository_for_task, task_error,
 };
 use std::fs::{File, OpenOptions};
 use std::path::Path;
@@ -911,14 +910,12 @@ pub fn attach_task_github_pr(
                 .await
                 .map_err(task_error)?;
         }
-        // A state the tracker already shows queues nothing. A failed or
-        // interrupted writeback cannot erase the GitHub identity committed above.
-        link_pr_to_planning(&store, &task, &mut pr).await;
-        pr.updated_at = time::OffsetDateTime::now_utc();
-        store
-            .update_task_pr(&pr)
-            .await
-            .map_err(|error| task_error(format!("failed to record PR linkage: {error}")))?;
+        crate::ops::planning_sync::sync_after_save(
+            &store,
+            &repo.to_string_lossy(),
+            Some(&loopflow_storage::sqlite::tracker_actions::ActionOwner::Task(task.id.clone())),
+        )
+        .await;
         Ok(true)
     })
 }

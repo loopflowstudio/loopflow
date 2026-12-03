@@ -12,9 +12,9 @@ Development builds that shared a plan through Git refs move to an SSH hub.
    hub checkout by hand if it has no ID. The hub's copy of each existing record
    stands on the first exchange. New records on a spoke still travel to the hub.
 
-Each Machine keeps its own plan by default. Select the same hub on your other
-Machines to share trackerless plans and work memory. Linear and Asana still
-carry their own planning records.
+Each Machine is its own hub by default. Select the same hub on your other
+Machines to share the plan and work memory. The hub's checkout decides
+whether to use Linear or Asana. Sign in to the tracker on that Machine.
 
 After checking the shared plan, list obsolete remote refs with
 `git ls-remote origin 'refs/loopflow/plan/*'`. Delete each listed ref with

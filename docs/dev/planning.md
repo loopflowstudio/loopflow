@@ -182,8 +182,8 @@ never creates execution placement or tracker attempts.
 
 Repository configuration selects Linear, Asana or neither. Repository `tracker`
 overrides the personal setting as one value; the released `provider: git` reads
-as neither. Linear-connected Machines acquire and deliver independently through
-their own actions; an outage buffers changes locally.
+as neither. The hub checkout chooses the tracker. Local saves on a spoke
+enter the plan, and the hub sends them when it receives them.
 
 ### Shared plan through a hub
 
@@ -220,11 +220,12 @@ transaction that saves it: `create`, `field`, `order`, `state`, `comment`,
 `delete` or `link` (a follow-up relation `relation:<id>`, a pull request
 `pr:<url>`). Each row addresses one owner, a
 Wave, Project or Task, on the tracker named by `tracker`, set when it is queued
-from the owner's binding or queued creation. `value_json` is a `WorkValue` in
-store words; `linear/actions.rs` and `asana/actions.rs` turn it into a request
-and nothing else does. `WriteOrigin::Local` writes queue; applying tracker events or another Machine's records queues nothing, so incoming edits never echo. A newer queued value for the same owner and subject
-retires the older one; a sent one stays for its look. An owner with no
-binding and no queued `create` queues nothing.
+from the owner's binding or the hub checkout's selection. Field values use
+`WorkValue`; `linear/actions.rs` and `asana/actions.rs` turn them into requests.
+The hub queues actions for its local saves and for changed fields in accepted
+uploads. Applying tracker events and importing the hub's changes updates Work
+directly. A newer queued value for the same owner and subject retires the older
+one. A sent action remains available for readback.
 
 One bounded pass (`ops/tracker/drain.rs`) sends at most 20 requests or runs 5 s,
 four owners at a time, each request under its own 5 s deadline. Owners go in
@@ -238,7 +239,9 @@ once. Without a tracker it asks the Machine server to exchange the plan with its
 
 `planning::rules::decide` confirms each kind against what the tracker holds,
 for the drain and for inbound events alike, or marks it conflicted: a field
-adopts a newer tracker value and keeps the losing one in `conflict_json`; state uses Linear's history
+adopts a newer tracker value and keeps a losing local edit in `conflict_json`.
+For an uploaded edit, a later tracker change to the same field retires the
+action. State uses Linear's history
 when it has one; order moves only on complete-list evidence; deletion is confirmed by
 trash or a delete acknowledgement and retires when the object is active at a
 newer revision; a comment matches its id, or on Asana its visible text.
@@ -283,9 +286,8 @@ at the boundaries described below. A short save attempts tracker delivery
 after its answer. The Machine server runs the hub exchange.
 
 `--machine` sends portable pushed-code requirements and a Task selector, then the
-target resolves its own configured planning. Linear mappings resolve independently
-retained legacy IDs. Machines without a tracker share every planning ID. A source Task awaiting
-Linear creation is unavailable remotely until publication succeeds. Fetch precedes
+target resolves the Task by the ID shared in the plan. A Task can travel
+through its hub before it gets a tracker identifier. Fetch precedes
 code decisions, including branches without PRs. Repeated dispatch reuses the existing
 Task and checkout; unpushed source work and a target missing the requested commit
 produce actionable errors without committing, resetting or replacing local work.

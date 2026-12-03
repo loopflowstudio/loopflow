@@ -71,7 +71,7 @@ where
 }
 
 pub(crate) async fn sync_saved(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
-    if !super::tracker::connected(repo) {
+    if super::tracker::local_tracker(&store.sqlite, Path::new(repo)).is_none() {
         return;
     }
     if let Err(error) = super::tracker::drain::drain_repository(
@@ -97,6 +97,7 @@ pub fn answer_lost(repo: &Path, id: &str, answer: LostAnswer) -> OpsResult<Track
         let store = planning_store().await?;
         let main = crate::git::worktrees::main_repo_root(repo).map_err(message)?;
         let repo = main.to_string_lossy();
+        super::tracker::require_authority(&store, &main)?;
         if super::tracker::queued_tracker(&main).is_none() {
             return Err(message(format!("{repo} has no Linear or Asana tracker")));
         }
@@ -153,6 +154,9 @@ pub(crate) fn check_directory(directory: &Path) -> OpsResult<()> {
 /// Project except one a queued Task is sent into.
 pub async fn refresh_wave(wave: &crate::work::wave::Wave, tracker: TrackerKind) -> OpsResult<()> {
     let store = planning_store().await?;
+    if super::tracker::local_tracker(&store.sqlite, Path::new(wave.repo())).is_none() {
+        return Ok(());
+    }
     let project = store.sqlite.wave_project(wave.id()).map_err(message)?;
     super::tracker_events::refresh_repository(
         &store,

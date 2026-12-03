@@ -1,4 +1,5 @@
 //! The transactional planning writer for local edits, tracker facts and hub exchange.
+use crate::planning_sync::TrackerKind;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
 use loopflow_model::plan::{CommentContent, Disposition, WorkValue};
@@ -14,6 +15,8 @@ pub enum WriteOrigin {
     Tracker,
     /// A value arriving through the hub protocol.
     Hub,
+    /// An upload accepted here, with this repository’s tracker, if any.
+    Spoke(Option<TrackerKind>),
 }
 
 pub(crate) const WORK_TABLES: [&str; 5] = [
@@ -291,9 +294,26 @@ fn write_record(
         }
         super::plan_carriers::changed(conn, table, id, &changes, origin, !queue)?;
     }
-    if origin == WriteOrigin::Local && queue {
-        for change in changes {
-            super::tracker_actions::enqueue_local(conn, table, id, change)?;
+    for change in changes {
+        match (origin, change) {
+            (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), WorkValue::TaskPullRequest(pr))
+                if origin == WriteOrigin::Local
+                    || pr.phase == loopflow_model::plan::PublishedPrPhase::Open
+                    || before.iter().any(|field| matches!(field, WorkValue::TaskPullRequest(old) if old.url == pr.url)) =>
+            {
+                let tracker = match origin {
+                    WriteOrigin::Spoke(tracker) => tracker,
+                    _ => None,
+                };
+                super::tracker_actions::queue_pr_link(conn, id, pr, tracker)?;
+            }
+            (WriteOrigin::Local, _) if queue => {
+                super::tracker_actions::enqueue_local(conn, table, id, change)?;
+            }
+            (WriteOrigin::Spoke(Some(tracker)), _) if queue => {
+                super::tracker_actions::enqueue_spoke(conn, table, id, change, tracker)?;
+            }
+            _ => {}
         }
     }
     Ok(changed)
@@ -462,9 +482,19 @@ pub(crate) fn create(
                 created.insert((table, id));
                 // A new comment is a change to its Task, though the insert
                 // already holds it. A new Task or Project is a `create`.
-                if origin == WriteOrigin::Local && table == "task_comments" {
+                if table == "task_comments" {
                     for value in values {
-                        super::tracker_actions::enqueue_local(conn, table, id, value)?;
+                        match origin {
+                            WriteOrigin::Local => {
+                                super::tracker_actions::enqueue_local(conn, table, id, value)?
+                            }
+                            WriteOrigin::Spoke(Some(tracker)) => {
+                                super::tracker_actions::enqueue_spoke(
+                                    conn, table, id, value, tracker,
+                                )?;
+                            }
+                            _ => {}
+                        }
                     }
                 }
             }
@@ -479,6 +509,17 @@ pub(crate) fn create(
             origin,
             !created.contains(&(table, id)),
         )?;
+        if matches!(origin, WriteOrigin::Spoke(_))
+            && table == "tasks"
+            && created.contains(&(table, id))
+        {
+            conn.prepare_cached(
+                "INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
+                 SELECT id,project_id,COALESCE(issue_title,issue_identifier),COALESCE(issue_description,''),planning_due_date,repository_id,parent_task_id
+                 FROM tasks WHERE id=?1 AND external_issue_id IS NULL",
+            )?
+            .execute([id])?;
+        }
     }
     Ok(())
 }

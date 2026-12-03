@@ -1,9 +1,9 @@
-"""Rekey the stopped laptop and mini stores once, before starting the new lf.
+"""Rekey Tasks and reset hub cursors on the stopped laptop and mini stores.
 
 Run with uv. Pass the Machine's loopflow.db and a new backup directory:
     uv run python scratch/rekey_linear_tasks.py ~/.lf/loopflow.db --apply --backup-dir /path/to/backup
 
-With no --apply, report the number of Tasks to rewrite and check for collisions.
+With no --apply, report the number of Task IDs and hub cursors to change.
 Stop the Machine server and its agents before taking the backup or applying.
 """
 
@@ -176,6 +176,12 @@ def _backup(path: Path, directory: Path) -> None:
             source.backup(copy)
 
 
+def _hub_cursors(db: sqlite3.Connection) -> int:
+    if "plan_carriers" not in _columns(db, "main"):
+        return 0
+    return db.execute("SELECT count(*) FROM plan_carriers WHERE carrier='hub'").fetchone()[0]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("store", type=Path)
@@ -192,7 +198,9 @@ def main() -> None:
     with sqlite3.connect(store.as_uri() + f"?mode={mode}", uri=True, isolation_level=None) as db:
         ids = _mapping(db)
         print(f"{len(ids)} Linear Task IDs to rewrite", flush=True)
-        if not ids or not args.apply:
+        cursors = _hub_cursors(db)
+        print(f"{cursors} hub cursors to reset", flush=True)
+        if not args.apply or not (ids or cursors):
             return
         args.backup_dir.mkdir(mode=0o700)
         _backup(store, args.backup_dir)
@@ -210,9 +218,12 @@ def main() -> None:
             db.execute("PRAGMA foreign_keys=OFF")
             db.execute("BEGIN EXCLUSIVE")
             try:
-                if _mapping(db) != ids:
+                if _mapping(db) != ids or _hub_cursors(db) != cursors:
                     raise ValueError("store changed during backup")
-                _rewrite(db, ids, has_history)
+                if ids:
+                    _rewrite(db, ids, has_history)
+                if cursors:
+                    db.execute("DELETE FROM plan_carriers WHERE carrier='hub'")
                 db.execute("COMMIT")
             except BaseException:
                 db.execute("ROLLBACK")
@@ -220,7 +231,7 @@ def main() -> None:
         finally:
             for schema, journal_mode in journal_modes.items():
                 db.execute(f"PRAGMA {schema}.journal_mode={journal_mode}")
-    print("Task IDs rewritten and foreign keys checked")
+    print("Stopped-store cutover applied")
 
 
 if __name__ == "__main__":

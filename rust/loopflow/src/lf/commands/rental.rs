@@ -951,8 +951,7 @@ fn rent_for_task(
     let prepared = (|| {
         prepare(&machine, &logins, repo, &task.repository_id, batch)?;
         sqlite.track_rental_repository(&rental.id, &task.repository_id)?;
-        crate::server::plan_sync::drain_rental(sqlite, &machine)?;
-        connect_rental_tracker(&machine, repo, task, sqlite)
+        crate::server::plan_sync::drain_rental(sqlite, &machine)
     })();
     if let Err(error) = prepared {
         // Nothing ran on it yet, so nothing is lost by giving it back now.
@@ -1181,18 +1180,13 @@ fn prepare(
     batch: bool,
 ) -> anyhow::Result<()> {
     let (origin, script) = checkout_script(repo, repository)?;
-    let planning = loopflow_execution::config::load_config(Some(repo))?
-        .unwrap_or_default()
-        .planning_transport();
-    let linear = matches!(
-        planning,
-        Some(loopflow_execution::config::TrackerConfig::Linear { .. })
-    );
-    let required = [
-        loopflow_execution::git::worktrees::github_nwo(&origin).map(|_| LoginProvider::GitHub),
-        linear.then_some(LoginProvider::Linear),
-    ];
-    for provider in sign_in_order(logins.iter().copied().chain(required.into_iter().flatten())) {
+    let github =
+        loopflow_execution::git::worktrees::github_nwo(&origin).map(|_| LoginProvider::GitHub);
+    let providers = logins
+        .iter()
+        .copied()
+        .filter(|provider| !matches!(provider, LoginProvider::Linear | LoginProvider::Asana));
+    for provider in sign_in_order(providers.chain(github)) {
         loopflow_execution::runtime::block_on(login::login(machine, provider, None, false, batch))?;
     }
     let status = Command::new("ssh")
@@ -1207,45 +1201,6 @@ fn prepare(
     if !status.success() {
         return Err(anyhow!("could not prepare {origin} on {}", machine.name()));
     }
-    Ok(())
-}
-
-fn connect_rental_tracker(
-    machine: &Machine,
-    repo: &Path,
-    task: &loopflow_storage::work::task::Task,
-    sqlite: &SqliteStore,
-) -> anyhow::Result<()> {
-    let linear = matches!(
-        loopflow_execution::config::load_planning_transport(repo)?,
-        Some(loopflow_execution::config::TrackerConfig::Linear { .. })
-    );
-    let Some(wave_id) = task.wave_id.as_ref().filter(|_| linear) else {
-        return Ok(());
-    };
-    let Some(wave) = sqlite.get_wave(wave_id)? else {
-        return Ok(());
-    };
-    let Some(project) = sqlite
-        .project_of_wave(wave_id)?
-        .and_then(|project| project.tracker_id)
-    else {
-        return Ok(());
-    };
-    loopflow_execution::runtime::block_on(loopflow_execution::machine::ssh::request(
-        machine,
-        &[
-            "--repo-id".into(),
-            task.repository_id.to_string(),
-            "wave".into(),
-            "plan".into(),
-            "connect".into(),
-            wave.slug().into(),
-            project.as_str().to_owned(),
-            "--json".into(),
-        ],
-        None,
-    ))?;
     Ok(())
 }
 

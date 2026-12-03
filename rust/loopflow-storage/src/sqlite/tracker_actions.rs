@@ -361,6 +361,21 @@ pub(super) fn read_action(row: &Row<'_>) -> StoreResult<Result<TrackerAction, Ac
     }))
 }
 
+/// Open tracker lines leave a repository’s queue when it joins a hub.
+pub(super) fn retire_replica_actions(conn: &Connection, repo: &str) -> StoreResult<()> {
+    conn.execute(
+        &format!("UPDATE tracker_actions AS e SET phase='retired',error='the hub took over tracker delivery'
+                 WHERE phase IN ('queued','sent') AND {IN_REPO}"),
+        [repo],
+    )?;
+    conn.execute(
+        &format!("UPDATE tracker_actions AS e SET phase='retired',error='the hub took over tracker delivery'
+                 WHERE phase='conflicted' AND {IN_REPO}"),
+        [repo],
+    )?;
+    Ok(())
+}
+
 /// The tracker an owner's actions go to: its binding's, else, for a Task, its
 /// pending creation's. An owner with neither enqueues nothing; a Project's
 /// binding sends its order then (`planning_order::send_local_order_in`).
@@ -368,6 +383,16 @@ pub(crate) fn owner_tracker(
     conn: &Connection,
     owner: &ActionOwner,
 ) -> StoreResult<Option<TrackerKind>> {
+    let table = match owner {
+        ActionOwner::Task(_) => "tasks",
+        ActionOwner::Project(_) => "projects",
+        ActionOwner::Wave(_) => "waves",
+    };
+    if let Some(repo) = super::plan_carriers::owner_repo(conn, table, owner.id())? {
+        if super::plan_carriers::has_carrier(conn, &repo)? {
+            return Ok(None);
+        }
+    }
     let bound: Option<Option<String>> = match owner {
         ActionOwner::Task(id) => conn
             .query_row(
@@ -435,6 +460,26 @@ pub(crate) fn enqueue_local(
     id: &str,
     value: &WorkValue,
 ) -> StoreResult<()> {
+    queue_change(conn, table, id, value, None)
+}
+
+pub(crate) fn enqueue_spoke(
+    conn: &Connection,
+    table: &str,
+    id: &str,
+    value: &WorkValue,
+    tracker: TrackerKind,
+) -> StoreResult<()> {
+    queue_change(conn, table, id, value, Some(tracker))
+}
+
+fn queue_change(
+    conn: &Connection,
+    table: &str,
+    id: &str,
+    value: &WorkValue,
+    spoke_tracker: Option<TrackerKind>,
+) -> StoreResult<()> {
     let Some(kind) = ActionKind::of(value) else {
         return Ok(());
     };
@@ -468,13 +513,22 @@ pub(crate) fn enqueue_local(
         }),
         _ => None,
     };
-    enqueue(
+    let Some(tracker) = owner_tracker(conn, &owner)? else {
+        return Ok(());
+    };
+    let mut base = base.map(serde_json::to_value).transpose()?;
+    if spoke_tracker.is_some() {
+        let base = base.get_or_insert_with(|| serde_json::json!({}));
+        base["hub_ordered"] = Value::Bool(true);
+    }
+    insert(
         conn,
         &owner,
         kind,
         subject,
         &serde_json::to_value(value)?,
-        base.map(serde_json::to_value).transpose()?.as_ref(),
+        base.as_ref(),
+        spoke_tracker.unwrap_or(tracker),
     )?;
     Ok(())
 }
@@ -821,6 +875,37 @@ pub(crate) fn reconcile_in(
     retire_changed_again(conn, owner, seen, edits)?;
     let mut resolved = Vec::new();
     for action in &actions {
+        if action
+            .base
+            .as_ref()
+            .is_some_and(|base| base["hub_ordered"] == true)
+        {
+            let base = action
+                .base
+                .as_ref()
+                .expect("a hub-ordered action records its base");
+            let previous = base
+                .get("value")
+                .and_then(|value| serde_json::from_value::<WorkValue>(value.clone()).ok());
+            let desired = serde_json::from_value::<WorkValue>(action.value.clone()).ok();
+            let newer = seen > crate::planning::revision_nanos(base["revision"].as_str())?;
+            if newer
+                && edits.iter().any(|value| {
+                    desired
+                        .as_ref()
+                        .is_some_and(|desired| value.field() == desired.field() && value != desired)
+                        && previous.as_ref() != Some(value)
+                })
+            {
+                let resolution = Resolution::Retire {
+                    reason: "superseded by a later tracker edit".into(),
+                };
+                if resolve_in(conn, &action.id, &resolution)? {
+                    resolved.push((action.clone(), resolution));
+                }
+                continue;
+            }
+        }
         if action.phase != ActionPhase::Sent {
             continue;
         }
@@ -868,13 +953,20 @@ pub(crate) fn reconcile_in(
             // The unsent value now replaces what the tracker holds.
             conn.execute(
                 "UPDATE tracker_actions SET base_json=?2 WHERE id=?1",
-                params![
-                    action.id,
-                    serde_json::to_string(&PlanningBaseline {
+                params![action.id, {
+                    let mut baseline = serde_json::to_value(PlanningBaseline {
                         revision: revision.map(str::to_owned),
                         value: Some(edit.clone()),
-                    })?
-                ],
+                    })?;
+                    if action
+                        .base
+                        .as_ref()
+                        .is_some_and(|base| base["hub_ordered"] == true)
+                    {
+                        baseline["hub_ordered"] = Value::Bool(true);
+                    }
+                    baseline.to_string()
+                }],
             )?;
         }
         *edit = value;
@@ -996,12 +1088,55 @@ fn uncreated(conn: &Connection, repo: &str) -> StoreResult<Vec<TaskId>> {
     let mut query = conn.prepare_cached(&format!(
         "SELECT t.id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
          WHERE r.repo=?1 AND t.external_issue_id IS NULL AND t.planning_deleted_at IS NULL
+         AND NOT EXISTS(SELECT 1 FROM plan_carriers h WHERE h.repo=?1 AND h.carrier='hub')
          AND EXISTS(SELECT 1 FROM task_creation_intents c WHERE c.task_id=t.id)
          AND NOT ({STRANDED_TASK})
          AND NOT EXISTS(SELECT 1 FROM tracker_actions e WHERE e.task_id=t.id AND e.kind='create' AND e.phase!='retired')",
     ))?;
     let rows = query.query_map([repo], |row| Ok(TaskId::from_raw(row.get::<_, String>(0)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub(crate) fn queue_pr_link(
+    conn: &Connection,
+    task: &str,
+    pr: &loopflow_model::plan::PublishedPullRequest,
+    tracker: Option<TrackerKind>,
+) -> StoreResult<()> {
+    use loopflow_model::plan::PublishedPrPhase;
+    let owner = ActionOwner::Task(TaskId::from_raw(task));
+    let tracker = match tracker {
+        Some(tracker) => tracker,
+        None => match owner_tracker(conn, &owner)? {
+            Some(tracker) => tracker,
+            None => return Ok(()),
+        },
+    };
+    let subject = format!("{PR}{}", pr.url);
+    let state = match pr.phase {
+        PublishedPrPhase::Open => "Open",
+        PublishedPrPhase::Merged => "Merged",
+        PublishedPrPhase::Abandoned => "Abandoned",
+    };
+    let comment_id = conn
+        .prepare_cached(
+            "SELECT linear_comment_id FROM task_prs WHERE task_id=?1 AND github_url=?2
+             ORDER BY sequence DESC LIMIT 1",
+        )?
+        .query_row(params![task, pr.url], |row| row.get::<_, Option<String>>(0))
+        .optional()?
+        .flatten();
+    let value = serde_json::json!({"number": pr.number, "state": state, "comment_id": comment_id});
+    insert(
+        conn,
+        &owner,
+        ActionKind::Link,
+        Some(&subject),
+        &value,
+        None,
+        tracker,
+    )?;
+    Ok(())
 }
 
 impl SqliteStore {
@@ -1085,55 +1220,6 @@ impl SqliteStore {
         }
         tx.commit()?;
         Ok(tasks.len())
-    }
-
-    /// Show the Task's pull request in its tracker: `state` is what the PR
-    /// line says (Open, Merged, Abandoned). Returns the action id, or `None`
-    /// when no tracker carries the Task. A later state replaces an unsent one;
-    /// the same state again is the action that already carries it, sent or
-    /// not, so a push or refresh with nothing new to say queues nothing.
-    pub fn enqueue_pr_link(
-        &self,
-        task: &TaskId,
-        url: &str,
-        number: u32,
-        state: &str,
-        comment_id: Option<&str>,
-    ) -> StoreResult<Option<String>> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let subject = format!("{PR}{url}");
-        let latest: Option<(String, String)> = tx
-            .query_row(
-                "SELECT id, value_json FROM tracker_actions
-                 WHERE task_id=?1 AND subject=?2 AND kind='link'
-                   AND phase IN ('queued','sent','confirmed')
-                 ORDER BY seq DESC LIMIT 1",
-                params![task.as_str(), subject],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        if let Some((id, carried)) = latest {
-            let carried: Value = serde_json::from_str(&carried)?;
-            if carried["number"] == number && carried["state"] == state {
-                return Ok(Some(id));
-            }
-        }
-        let value = serde_json::json!({
-            "number": number,
-            "state": state,
-            "comment_id": comment_id,
-        });
-        let id = enqueue(
-            &tx,
-            &ActionOwner::Task(task.clone()),
-            ActionKind::Link,
-            Some(&subject),
-            &value,
-            None,
-        )?;
-        tx.commit()?;
-        Ok(id)
     }
 
     /// One action by id, resolved or not.
@@ -1684,16 +1770,29 @@ mod tests {
         const URL: &str = "https://github.com/acme/repo/pull/7";
         let (_dir, store) = store();
         let task = task(&store, true);
-        let link = |state: &str| {
+        use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest};
+        let link = |phase| {
+            crate::test_fixture::edit(
+                &store,
+                task.as_str(),
+                &[WorkValue::TaskPullRequest(PublishedPullRequest {
+                    url: URL.into(),
+                    number: 7,
+                    phase,
+                })],
+            )
+            .unwrap();
             store
-                .enqueue_pr_link(&task, URL, 7, state, None)
+                .tracker_actions_for(&ActionOwner::Task(task.clone()))
                 .unwrap()
+                .pop()
                 .unwrap()
+                .id
         };
 
         // Waiting to be sent, then shown: each refresh is the same action.
-        let open = link("Open");
-        assert_eq!(link("Open"), open);
+        let open = link(PublishedPrPhase::Open);
+        assert_eq!(link(PublishedPrPhase::Open), open);
         store
             .resolve_tracker_action(
                 &open,
@@ -1703,15 +1802,15 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(link("Open"), open);
+        assert_eq!(link(PublishedPrPhase::Open), open);
         assert!(store
             .unconfirmed_tracker_actions("/repo")
             .unwrap()
             .is_empty());
 
-        let merged = link("Merged");
+        let merged = link(PublishedPrPhase::Merged);
         assert_ne!(merged, open);
-        assert_eq!(link("Merged"), merged);
+        assert_eq!(link(PublishedPrPhase::Merged), merged);
         let actions = store.tracker_actions_for(&ActionOwner::Task(task)).unwrap();
         assert_eq!(actions.len(), 2);
     }

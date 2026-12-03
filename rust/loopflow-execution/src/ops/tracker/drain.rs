@@ -79,7 +79,7 @@ pub(crate) async fn drain_repository(
     scope: Scope<'_>,
     bound: Bound,
 ) -> OpsResult<Pass> {
-    let Some(tracker) = super::queued_tracker(Path::new(repo)) else {
+    let Some(tracker) = super::local_tracker(&store.sqlite, Path::new(repo)) else {
         return Ok(Pass::default());
     };
     let actions = queued(store, repo, tracker)?;
@@ -242,6 +242,15 @@ fn grouped(
         match owners.iter_mut().find(|(owner, _)| *owner == action.owner) {
             Some((_, queued)) => queued.push(action),
             None => owners.push((action.owner.clone(), vec![action])),
+        }
+    }
+    for (_, queue) in &mut owners {
+        // A spoke can publish before the hub's first tracker pass queues its creation.
+        if let Some(index) = queue
+            .iter()
+            .position(|action| action.kind == ActionKind::Create)
+        {
+            queue[..=index].rotate_right(1);
         }
     }
     match scope {

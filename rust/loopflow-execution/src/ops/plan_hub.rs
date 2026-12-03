@@ -4,18 +4,20 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use loopflow_model::durable::{Machine, MachineId};
-use loopflow_storage::sqlite::{plan_carriers::CarrierScope, SqliteStore};
+use loopflow_storage::sqlite::SqliteStore;
 
 use crate::machine::client::Connection;
 use crate::machine::wire::ServerOperation;
 
-/// Which plan records the hub carries alongside the repository's tracker.
-pub fn scope(repo: &str) -> CarrierScope {
-    match crate::config::load_planning_transport(Path::new(repo)) {
-        Ok(None) => CarrierScope::Full,
-        // An unreadable tracker setting must not transfer its records to the hub.
-        Ok(Some(_)) | Err(_) => CarrierScope::LoopflowOnly,
+/// Whether this checkout's Machine talks to the tracker. A rental learns its
+/// hub from its first replica request; a spoke can select one while offline.
+pub fn carries_tracker(store: &SqliteStore, repo: &str) -> Result<bool> {
+    if let Some(hub) = crate::config::placement::global_settings_at(&store.home_dir()?)?.hub {
+        if hub != store.saved_local_machine()?.id {
+            return Ok(false);
+        }
     }
+    Ok(!store.has_plan_hub(repo)?)
 }
 
 /// The Machine that orders this Machine's plan.
@@ -45,12 +47,18 @@ pub fn name(hub: &Machine) -> String {
 
 /// `lf machine hub <machine>` selects a peer; `--clear` selects this Machine.
 pub fn set_hub(store: &SqliteStore, hub: Option<&MachineId>) -> Result<()> {
+    let local = store.saved_local_machine()?.id;
+    let hub = hub.filter(|id| **id != local);
     crate::config::placement::write_global(
         &store.home_dir()?,
         &["hub"],
         hub.map(|id| id.as_str().into()),
     )?;
-    if hub.is_none() {
+    if let Some(hub) = hub {
+        for repo in store.plan_sync_repositories()?.into_keys() {
+            store.select_carrier(&repo, hub.as_str())?;
+        }
+    } else {
         store.forget_carrier()?;
     }
     Ok(())

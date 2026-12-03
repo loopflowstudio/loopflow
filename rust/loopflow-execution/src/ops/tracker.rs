@@ -97,6 +97,25 @@ pub fn connected(repo: &str) -> bool {
     queued_tracker(Path::new(repo)).is_some()
 }
 
+/// The checkout's tracker, when this Machine carries its plan.
+pub fn local_tracker(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    repo: &Path,
+) -> Option<TrackerKind> {
+    let tracker = queued_tracker(repo)?;
+    super::plan_hub::carries_tracker(store, &repo.to_string_lossy())
+        .ok()
+        .filter(|local| *local)
+        .map(|_| tracker)
+}
+
+pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {
+    if !super::plan_hub::carries_tracker(&store.sqlite, &repo.to_string_lossy()).map_err(message)? {
+        return Err(message("run this tracker operation on the plan hub"));
+    }
+    Ok(())
+}
+
 /// The command that makes `wave`'s Project in either tracker: adding the
 /// Wave again.
 pub fn make_project_command(wave: &str) -> String {
@@ -120,7 +139,7 @@ pub fn unbound_project(repo: &Path, wave: &str) -> Option<String> {
 /// Task into it. True when it created one; a tracker error fails the caller
 /// and leaves the Project unbound.
 pub async fn create_wave_project(store: &Store, repo: &Path, wave: &WaveId) -> OpsResult<bool> {
-    if queued_tracker(repo).is_none() {
+    if local_tracker(&store.sqlite, repo).is_none() {
         return Ok(false);
     }
     let Some(project) = store.project_of_wave(wave).await.map_err(message)? else {
@@ -193,7 +212,9 @@ impl Tracker {
         match transport(repo) {
             Some(TrackerConfig::Asana { team }) => asana(repo, &team).await,
             _ => Ok(Self::Linear(
-                super::linear::issue_client().await?.for_repository(repo),
+                super::linear::issue_client(repo)
+                    .await?
+                    .for_repository(repo),
             )),
         }
     }

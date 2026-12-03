@@ -65,8 +65,9 @@ rewrites the connection handshake. A fresh hub with no bound checkout shows
 the `lf config repo --bind` step on the hub line; run it in mini's clone.
 A third Machine written by the installed `lf` (it pushes
 `refs/loopflow/plan/*`) joins the same way after `lf machine add mini`.
-A spoke whose clone lacks the hub's committed tracker setting sends Tasks the
-hub refuses ("this repository’s tracker owns that record") until it pulls.
+A spoke without tracker configuration can create and edit Tasks in the
+shared plan. The hub's checkout chooses the tracker and the hub sends the
+changes.
 
 `lf repo tracker --subscribe --json` watches the local store. Stop a
 background subscription by its PID.

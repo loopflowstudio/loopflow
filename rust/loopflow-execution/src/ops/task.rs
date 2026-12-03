@@ -79,7 +79,7 @@ use crate::work::wave::Wave;
 use loopflow_model::durable::WorkStatus;
 use loopflow_storage::child::ChildRef;
 use loopflow_storage::planning_sync::LostAnswer;
-use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase, TrackerAction};
+use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase};
 use loopflow_storage::sqlite::{SqliteStore, TaskCheckout};
 use loopflow_storage::work::task::{
     GithubPr, Observation, PrMergeMode, PrPhase, PrPublication, Task, TaskEventKind, TaskPr,
@@ -2794,7 +2794,7 @@ pub fn task_status(
             }
         }
         let inspection = if task.is_none()
-            && crate::ops::tracker::queued_tracker(repo)
+            && crate::ops::tracker::local_tracker(&store.sqlite, repo)
                 == Some(loopflow_storage::planning_sync::TrackerKind::Linear)
         {
             let selector = issue.ok_or_else(|| task_error("this checkout has no Task"))?;
@@ -3301,7 +3301,7 @@ pub fn task_sync(repo: &Path, issue: &str, answer: Option<LostAnswer>) -> OpsRes
             None => crate::git::worktrees::main_repo_root(repo).map_err(task_error)?,
         };
         let repo = repository.to_string_lossy();
-        let tracker = super::tracker::queued_tracker(&repository);
+        let tracker = super::tracker::local_tracker(&store.sqlite, &repository);
         let pulled = saved.is_none() && tracker.is_none();
         if pulled {
             sync_hub_plan(&store, &repository)?;
@@ -3404,7 +3404,7 @@ fn carrier_status(store: &Store, repo: &str) -> OpsResult<String> {
     } else {
         store
             .sqlite
-            .plan_unsent(repo, hub.id.as_str(), super::plan_hub::scope(repo), 0)
+            .plan_unsent(repo, hub.id.as_str(), 0)
             .map_err(task_error)?
             .count
     };
@@ -3487,80 +3487,6 @@ async fn finish_completion(store: &SharedStore, task: &Task) -> OpsResult<()> {
     sync_completion(store, task).await?;
     // Cleanup retains live work and unpublished artifacts independently of status.
     retirement::schedule(store, task).await
-}
-
-/// Publication-state label carried by the PR's Linear linkage.
-fn pr_link_state_label(pr: &TaskPr) -> String {
-    match pr.phase() {
-        PrPhase::Merged => "Merged".to_string(),
-        PrPhase::Abandoned => "Abandoned".to_string(),
-        _ => "Open".to_string(),
-    }
-}
-
-/// Show the PR on the Task's tracker item: a queued `link`, drained now with
-/// the Task first. A link that has not resolved leaves its reason in
-/// `linear_link_error` and the GitHub result intact; the next pass retries it.
-/// Does nothing for a PR with no GitHub URL yet or a Task no tracker carries.
-pub(super) async fn link_pr_to_planning(store: &SharedStore, task: &Task, pr: &mut TaskPr) {
-    let Some(github) = pr.github().cloned() else {
-        return;
-    };
-    let error = async {
-        let repo = repository_for_task(store, task)?;
-        let Some(id) = store
-            .sqlite
-            .enqueue_pr_link(
-                &task.id,
-                &github.url,
-                github.number,
-                &pr_link_state_label(pr),
-                pr.linear_comment_id.as_deref(),
-            )
-            .map_err(task_error)?
-        else {
-            return Ok(None);
-        };
-        let shown = |action: &Option<TrackerAction>| {
-            action.as_ref().is_some_and(|action| {
-                matches!(
-                    action.phase,
-                    ActionPhase::Confirmed | ActionPhase::Conflicted
-                )
-            })
-        };
-        let mut action = store.sqlite.tracker_action(&id).map_err(task_error)?;
-        // The tracker already shows this state: nothing to send.
-        if !shown(&action) {
-            let owner = ActionOwner::Task(task.id.clone());
-            super::tracker::drain::drain_repository(
-                store,
-                &repo.to_string_lossy(),
-                super::tracker::drain::Scope::First(&owner),
-                super::tracker::drain::Bound::PASS,
-            )
-            .await?;
-            action = store.sqlite.tracker_action(&id).map_err(task_error)?;
-        }
-        Ok::<_, OpsError>(match action {
-            action if shown(&action) => None,
-            Some(action) => Some(action.error.unwrap_or_else(|| {
-                "PR link is waiting to be sent; `lf repo tracker` lists it".into()
-            })),
-            None => None,
-        })
-    }
-    .await
-    .unwrap_or_else(|error| Some(error.to_string()));
-    // Say so at publish time; the PR line in `lf task status` keeps the reading.
-    if let Some(error) = &error {
-        tracing::warn!(
-            issue = task.identifier,
-            pr = github.number,
-            "tracker link pending; the GitHub PR is published and the next pass retries: {error}"
-        );
-    }
-    pr.linear_link_error = error;
 }
 
 // ---------------------------------------------------------------------------

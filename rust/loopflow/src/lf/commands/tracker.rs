@@ -213,18 +213,17 @@ pub(crate) fn hub_status(store: &Store, repo: &str) -> Result<HubCarrier> {
         not_taken: None,
     };
     if !local {
-        let scope = plan_hub::scope(repo);
         let peer = status.machine_id.as_str();
         if let Some(held) = store
             .sqlite
             .plan_carrier(repo)?
-            .filter(|held| held.peer == peer && held.scope == scope)
+            .filter(|held| held.peer == peer)
         {
             status.error = held.failing_since.and(held.error);
             status.failing_since = held.failing_since;
             status.not_taken = held.not_taken;
         }
-        let unsent = store.sqlite.plan_unsent(repo, peer, scope, NAMED)?;
+        let unsent = store.sqlite.plan_unsent(repo, peer, NAMED)?;
         status.unsent = unsent.count;
         status.records = unsent
             .first

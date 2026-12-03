@@ -110,7 +110,7 @@ pub(crate) async fn assert_assignee(store: &SqliteStore, repository: &Path, task
             return;
         }
     }
-    let viewer = match super::linear::issue_client().await {
+    let viewer = match super::linear::issue_client(repository).await {
         Ok(client) => client.viewer_id().await.map_err(message),
         Err(error) => Err(error),
     };

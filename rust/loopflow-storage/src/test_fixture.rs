@@ -69,7 +69,7 @@ pub fn repository(store: &SqliteStore, path: &str) -> RepositoryId {
 
 /// One exchange over the same outbox and cursor the SSH carrier uses.
 pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_repo: &str) {
-    use crate::sqlite::plan_carriers::{CarrierScope, NotTaken};
+    use crate::sqlite::plan_carriers::NotTaken;
     let held = local.select_carrier(local_repo, "hub").unwrap();
     let pull = |since: Option<i64>| {
         let page = hub
@@ -94,7 +94,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
         .unwrap()
     {
         skipped = hub
-            .receive_plan_upload(hub_repo, &request, &Default::default(), CarrierScope::Full)
+            .receive_plan_upload(hub_repo, &request, &Default::default(), None)
             .unwrap();
         local
             .acknowledge_plan_upload(local_repo, &request, &skipped)
@@ -149,15 +149,23 @@ impl SqliteStore {
         project: &ProjectId,
         values: &[loopflow_model::plan::WorkValue],
     ) -> StoreResult<()> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        crate::sqlite::planning_write::local(
-            &tx,
-            &crate::work::edit::WorkEdit::for_target(project.as_str(), values),
-        )?;
-        tx.commit()?;
-        Ok(())
+        edit(self, project.as_str(), values)
     }
+}
+
+pub fn edit(
+    store: &SqliteStore,
+    target: &str,
+    values: &[loopflow_model::plan::WorkValue],
+) -> StoreResult<()> {
+    let mut conn = store.conn.lock().expect("store mutex poisoned");
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    crate::sqlite::planning_write::local(
+        &tx,
+        &crate::work::edit::WorkEdit::for_target(target, values),
+    )?;
+    tx.commit()?;
+    Ok(())
 }
 
 pub fn project(store: &SqliteStore, repo: &str, name: &str) -> Project {

@@ -322,7 +322,7 @@
           "failing_since": 1763474520,
           "not_taken": {
             "count": 3,
-            "reason": "wave design has the name of a Wave here; `lf wave rename design <new name>` on either Machine lets both arrive"
+            "reason": "Task task_11111111111111111111111111111111 could not be written: invalid data: Work belongs to another repository"
           }
         },
         "actions": []

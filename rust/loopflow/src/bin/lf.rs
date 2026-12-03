@@ -616,9 +616,7 @@ impl Drop for EnvGuard {
     }
 }
 
-/// One PR's line in `lf task status`. A degraded Linear linkage is named here
-/// because this reading is where an operator already looks for writeback health —
-/// the Task's `tracker writeback` line sits directly above. Silence means linked.
+/// One PR's line in `lf task status`.
 fn format_task_pr_line(
     pr: &loopflow_execution::work::task::TaskPr,
     stack_parent: Option<&loopflow_execution::ops::task::TaskStackParent>,
@@ -639,18 +637,12 @@ fn format_task_pr_line(
             )
         })
         .unwrap_or_default();
-    let linkage = pr
-        .linear_link_error
-        .as_ref()
-        .map(|error| format!("  Linear link degraded: {error}"))
-        .unwrap_or_default();
     format!(
-        "  Pull request: {}  {}  {}{}{}",
+        "  Pull request: {}  {}  {}{}",
         pr.phase().as_str(),
         provider,
         pr.branch,
         placement,
-        linkage,
     )
 }
 
@@ -3712,28 +3704,6 @@ mod tests {
             code.command,
             Some(Commands::External(parts)) if parts == ["code"]
         ));
-    }
-
-    /// A healthy linkage says nothing: silence on the happy path keeps the status
-    /// reading quiet enough that a degraded one stands out.
-    #[test]
-    fn task_pr_line_is_quiet_when_the_linear_link_is_healthy() {
-        let line = format_task_pr_line(&published_pr(), None);
-        assert!(line.contains("GitHub #931"), "{line}");
-        assert!(!line.contains("Linear"), "{line}");
-    }
-
-    /// A degraded Linear writeback is named in the same reading that already
-    /// carries `tracker writeback`, so an expired token cannot fail silently forever.
-    #[test]
-    fn task_pr_line_names_a_degraded_linear_link() {
-        let mut pr = published_pr();
-        pr.linear_link_error = Some("linear token expired".to_string());
-        let line = format_task_pr_line(&pr, None);
-        assert!(line.contains("Linear link degraded"), "{line}");
-        assert!(line.contains("linear token expired"), "{line}");
-        // The publication reading survives alongside the degraded linkage.
-        assert!(line.contains("GitHub #931"), "{line}");
     }
 
     #[test]

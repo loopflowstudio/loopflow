@@ -23,7 +23,7 @@ pub(super) fn reorder_in(conn: &Connection, task: &Task, rank: u32) -> StoreResu
         let moved = order.remove(from);
         order.insert(to, moved);
         if let Some(project) = &task.project_id {
-            enqueue_order(conn, project, &order)?;
+            enqueue_order(conn, project, &order, false)?;
         }
         apply_order(conn, &order, WriteOrigin::Local)?;
     }
@@ -33,6 +33,14 @@ pub(super) fn reorder_in(conn: &Connection, task: &Task, rank: u32) -> StoreResu
 /// Queue a newly bound Project's local order, which its Tasks may have taken
 /// while no tracker held it. One Task has no order to send.
 pub(super) fn send_local_order_in(conn: &Connection, project: &ProjectId) -> StoreResult<()> {
+    send_order_in(conn, project, false)
+}
+
+pub(super) fn send_spoke_order_in(conn: &Connection, project: &ProjectId) -> StoreResult<()> {
+    send_order_in(conn, project, true)
+}
+
+fn send_order_in(conn: &Connection, project: &ProjectId, hub_ordered: bool) -> StoreResult<()> {
     let order = conn
         .prepare_cached(
             "SELECT id FROM tasks WHERE project_id=?1 AND planning_deleted_at IS NULL
@@ -41,14 +49,24 @@ pub(super) fn send_local_order_in(conn: &Connection, project: &ProjectId) -> Sto
         .query_map([project.as_str()], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     if order.len() > 1 {
-        enqueue_order(conn, project, &order)?;
+        enqueue_order(conn, project, &order, hub_ordered)?;
     }
     Ok(())
 }
 
 /// Queue `order` as `project`'s desired order, against the tracker's.
-fn enqueue_order(conn: &Connection, project: &ProjectId, order: &[String]) -> StoreResult<()> {
-    let base = observed_order(conn, project)?.map(|value| json!({"value":value}));
+fn enqueue_order(
+    conn: &Connection,
+    project: &ProjectId,
+    order: &[String],
+    hub_ordered: bool,
+) -> StoreResult<()> {
+    let observed = observed_order(conn, project)?;
+    let base = if hub_ordered {
+        Some(json!({"value": observed, "hub_ordered": true}))
+    } else {
+        observed.map(|value| json!({"value": value}))
+    };
     tracker_actions::enqueue(
         conn,
         &ActionOwner::Project(project.clone()),
@@ -139,6 +157,21 @@ pub(crate) fn observe_in(
     for action in tracker_actions::unconfirmed_for_in(conn, &ActionOwner::Project(project.clone()))?
     {
         if action.kind != ActionKind::Order {
+            continue;
+        }
+        if action.base.as_ref().is_some_and(|base| {
+            base["hub_ordered"] == true
+                && base["value"].as_array().is_some()
+                && base["value"] != json!(observed)
+                && action.value != json!(observed)
+        }) {
+            tracker_actions::resolve_in(
+                conn,
+                &action.id,
+                &tracker_actions::Resolution::Retire {
+                    reason: "superseded by a later tracker order".into(),
+                },
+            )?;
             continue;
         }
         if action.phase == tracker_actions::ActionPhase::Sent {

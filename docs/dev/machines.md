@@ -450,24 +450,24 @@ instead: it runs nowhere.
 `--json` and `--subscribe` say so with `reading.kind: "owner"` and
 `task.runs_on` naming mini. One-shot status waits at most 15 seconds for mini.
 
-A rented sandbox has no route to its siblings. On `modal-2`, steering a Task
-`modal-3` runs goes through the tracker instead:
+A rented sandbox sends shared plan changes through its renting hub. On
+`modal-2`, a steer for a Task running on `modal-3` can travel that way:
 
 ```console
 $ lf steer MTG-419 "stop refactoring foo"
-Queued 0199a2f4 in Linear for modal-3; modal-3 is not registered here. modal-3 reads it when it next syncs
+Queued 0199a2f4 in the hub for modal-3; modal-3 is not registered here. modal-3 reads it when it next syncs
 $ lf task status MTG-419
 …
 MTG-419  Runs on modal-3 since Nov 23 09:05; modal-3 is not registered here, so its Graph and Sessions are not read here
 ```
 
-A Machine that owns open Tasks checks its tracker about every 30 seconds.
-The Machine server holds an SSH connection to its hub. It exchanges bound
-repositories when the hub reports changes and polls every 15 seconds as a fallback.
+The hub's server checks trackers for its bound repositories. A spoke's server
+holds an SSH connection to the hub, exchanges bound repositories when the hub
+reports changes, and polls every 15 seconds as a fallback.
 A managed Graph worker needs `lf server` to start. If the server exits during a step, the running Graph keeps checking and the worker reads
 incoming steers after its next tool call. With the server running, a steer
-also wakes an idle or stopped Task conversation. With no open Tasks owned
-here, background tracker reads stop. A low Linear budget stretches the interval.
+also wakes an idle or stopped Task conversation. A low Linear budget stretches
+the hub's tracker check interval.
 
 When mini is registered but offline, the steer goes through the shared plan.
 Its receipt names the connection failure. Status gives the same reason and

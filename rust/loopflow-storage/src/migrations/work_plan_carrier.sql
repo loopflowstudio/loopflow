@@ -25,10 +25,6 @@ BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; EN
 CREATE TRIGGER store_revision_work_memories_delete AFTER DELETE ON work_memories
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 
--- Legacy hub cursors used a different protocol. Reconcile their local plan
--- against the hub once before sending again.
-UPDATE plan_carriers SET seen_seq=NULL,not_taken=NULL,not_taken_reason=NULL
-WHERE carrier='hub';
 -- Keep the legacy column until contract. Give it a default so new hub
 -- rows no longer need a sent cursor.
 CREATE TABLE plan_carriers_with_bootstrap (
@@ -60,7 +56,7 @@ WHEN NEW.repo IS NOT OLD.repo OR NEW.carrier IS NOT OLD.carrier OR
     NEW.peer IS NOT OLD.peer OR NEW.sent_seq IS NOT OLD.sent_seq OR
     NEW.seen_seq IS NOT OLD.seen_seq OR NEW.error IS NOT OLD.error OR
     NEW.failing_since IS NOT OLD.failing_since OR NEW.not_taken IS NOT OLD.not_taken OR
-    NEW.not_taken_reason IS NOT OLD.not_taken_reason OR NEW.scope IS NOT OLD.scope OR
+    NEW.not_taken_reason IS NOT OLD.not_taken_reason OR
     NEW.bootstrapped IS NOT OLD.bootstrapped
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 
@@ -174,3 +170,6 @@ END;
 -- leaving: plan_stamps LOO-1187
 -- The carrier='git' rows leave with plan_refs at contract.
 -- leaving: plan_carriers.sent_seq LOO-1187
+-- leaving: plan_carriers.scope LOO-1187
+
+DROP INDEX plan_changes_scope;

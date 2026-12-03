@@ -39,7 +39,7 @@ live rental with a bound checkout. On those connections, `plan.watch` takes
 when the receiving Machine's plan sequence changes. The caller then runs the
 ordinary cursor exchange and watches again. Each connection and reconnect
 also exchanges from its saved repository cursors. A slow poll covers missed
-notifications and peers that speak server revision 12.
+notifications.
 
 The hub opens the SSH connection to a rental. On that connection,
 `plan.replica` reads the rental's cursor, delivers a `plan.changes` page,
@@ -69,8 +69,11 @@ its refusals in the same transaction. A replay at that sequence gets the saved
 refusals. Any page at or below that sequence leaves the plan untouched. The
 spoke reads hub changes from a separate hub-assigned cursor. If the same Wave
 path was registered on both Machines, the spoke adopts the hub's Wave ID and
-updates the membership of its local records. When Linear or Asana
-owns the repository's Tasks and Projects, the hub carries Waves and memory.
+updates the membership of its local records. The hub exchanges the whole plan
+and contacts Linear or Asana using the hub checkout's tracker configuration.
+Tracker changes enter the same hub cursor and uploads queue tracker actions
+in the transaction that records the receipt. A newly learned PR queues a link
+when it arrives open. Later changes to that PR update its link.
 Claims keep their first-wins ordering by the writing Machine's clock and the
 claim the writer had seen. A synchronized claim comment carries that ordering.
 

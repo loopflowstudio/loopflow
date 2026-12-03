@@ -33,7 +33,7 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
         return Ok(());
     };
     let repository = super::task::repository_for_task(store, &task)?;
-    let planning_connected = super::tracker::connected(&repository.to_string_lossy());
+    let planning_connected = super::tracker::local_tracker(&store.sqlite, &repository).is_some();
     if !planning_connected {
         return Ok(());
     }
@@ -120,7 +120,8 @@ pub(crate) async fn check_repository(store: &Store, repository: &str) -> OpsResu
 
 /// `check_repository` unless a check started within `fresh_for` seconds.
 async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResult<bool> {
-    let planning_connected = super::tracker::connected(repository);
+    let planning_connected =
+        super::tracker::local_tracker(&store.sqlite, Path::new(repository)).is_some();
     if !planning_connected {
         return Ok(false);
     }
@@ -146,9 +147,10 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
     };
     let mut scope_matches = HashMap::from([(repo.to_path_buf(), true)]);
     let mut same_scope = |repo: &Path| {
-        *scope_matches
-            .entry(repo.to_path_buf())
-            .or_insert_with(|| super::tracker::delta_scope(repo).is_ok_and(|other| other == scope))
+        *scope_matches.entry(repo.to_path_buf()).or_insert_with(|| {
+            super::tracker::local_tracker(&store.sqlite, repo).is_some()
+                && super::tracker::delta_scope(repo).is_ok_and(|other| other == scope)
+        })
     };
     let mut live = Vec::new();
     let mut finished = Vec::new();
@@ -318,7 +320,7 @@ pub(crate) async fn check_owned_work(
     let next_check = stream::iter(repositories)
         .map(|repo| async move {
             let window = fresh_for(&repo).max(OWNER_CHECK_INTERVAL.as_secs() as i64);
-            if !super::tracker::connected(&repo) {
+            if super::tracker::local_tracker(&store.sqlite, Path::new(&repo)).is_none() {
                 return next_inventory;
             }
             check_repository_bounded(store, &repo, window).await;
@@ -350,7 +352,7 @@ pub(crate) async fn check_owned_work(
 /// delta up to date (a no-op inside its window), then report whether local
 /// state is current enough to answer in place of a per-item read.
 pub(crate) async fn team_current(store: &Store, repository: &str) -> bool {
-    if crate::ops::tracker::queued_tracker(std::path::Path::new(repository))
+    if super::tracker::local_tracker(&store.sqlite, Path::new(repository))
         != Some(loopflow_storage::planning_sync::TrackerKind::Linear)
     {
         return false;

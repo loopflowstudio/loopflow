@@ -1,19 +1,25 @@
-at: debe726757526e26d32076637fdd51b7f58baf2a
+at: 123901663fce64e6693c38c093ad62dce41e90c7
 first:
-  - path: docs/sessions.md
-    why: Launch behavior and where opening a Session takes you
+  - path: docs/dev/environment.md
+    why: Terminal-host variables and the viewer's placement
   - path: rust/loopflow-execution/src/terminal_host.rs
-    why: Exact terminal-host variables and placement lookup
+    why: Shared environment scrub and viewer locations
   - path: rust/loopflow-execution/src/transport.rs
-    why: The relay records placement after native readiness
+    why: Readiness precedes the asynchronous placement write
   - path: rust/loopflow-execution/src/harness/native_session.rs
-    why: Native clients record their pane only on direct launches
-  - path: rust/loopflow-execution/src/harness/opencode.rs
-    why: OpenCode applies its settings without reapplying the environment
-  - path: rust/loopflow-execution/src/harness/launch_matrix.rs
-    why: Headless and direct launch checks across all harnesses
+    why: Direct native launches record their own placement
+  - path: rust/loopflow/src/lf/commands/open.rs
+    why: Agent commands resolve the recorded viewer
+  - path: rust/loopflow/src/lf/commands/desktop.rs
+    why: Bundle socket and retained pane selection
+  - path: rust/loopflow/src/lf/commands/page.rs
+    why: Review pages follow the Session's viewer
+  - path: swift/LoopflowMac/Services/Ghostty/ProgramStatusObservation.swift
+    why: Pane matching keeps the stored placement for status writes
   - path: rust/loopflow/tests/transport_tests.rs
-    why: The same held provider follows its new viewer
+    why: Dev socket, tmux reattach, and readiness under contention
+  - path: rust/loopflow-execution/src/harness/launch_matrix.rs
+    why: Environment checks across every harness and launch kind
 hide:
   - path: scratch/concept-review.page.html
     why: Compiled copy of the earlier concept review

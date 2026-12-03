@@ -87,8 +87,15 @@ Not met, taken by pass 2:
 ## Passes
 
 1. **Built end to end** in `debe726757`. Reviewed in review 2.
-2. **Viewer placement that every surface can read, off the byte path.** Fix the three review-2 findings above. Teaches whether the Desktop placement shape can change without breaking Swift's pane matching.
+2. **Built end to end** in `123901663f`. Desktop bundle and pane route through the stored placement. Readiness precedes each placement write.
 3. **Review and land.**
+
+## Pass 2 verification
+
+- The batch demo returned `clean` with all 17 host variables injected and an isolated Claude stand-in. The launch matrix and the detached, server, holder, and held-terminal checks passed.
+- The held-session CLI test focused the Dev pane and opened Files through its bundle socket. After tmux reattached to the same Session, the command opened the browser. The Desktop relay reported readiness while the Session fence was held.
+- The same relay restored placement on reconnect after the fixture overwrote the column with the held terminal ID. This exercises repeated native readiness and models the write made by a provider replacement.
+- Formatting, documented commands, Session capture and viewer tests passed. The focused Desktop run passed 13 tests, including pane association for both stored shapes.
 
 ## Review targets
 

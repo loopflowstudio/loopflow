@@ -1,0 +1,3 @@
+# Open choices made for review
+
+- **Stop re-exporting third-party skills across harnesses in `lf self sync-skills`**: Chose to export only Loopflow-owned skills (`.lf/skills` and builtins) and Graphs, rather than keeping cross-harness copying of user-installed third-party skills (`~/.claude/skills/*`, `~/.claude/commands/*`, `~/.codex/skills/*`, `~/.agents/skills/*`). On this Machine, cross-exporting duplicated `workos`, `workos-widgets`, `rams`, and `gmail-triage` across harnesses and let a stale `~/.codex/skills/advance/SKILL.md` override Loopflow's builtin `advance`. Reversible if cross-harness mirroring of third-party skills is ever wanted; `lf skill <name>` still runs any discovered third-party skill on any harness via `SkillCatalog` + `SkillInvocation`.

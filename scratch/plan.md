@@ -192,16 +192,42 @@ The rollout from Git refs is in `release/unreleased/DECISIONS.md`.
 
 ### Pass 8a complete (`7a2d1bbe38`). A three-Machine fixture with a stand-in provider proved hub-owned by-hand creation, cap and deadline delivery, and a receipt without the SSH route. Rental recovery, Rust protocol and 28 Swift protocol checks passed.
 
-### Pass 8b: Place a Task on a hub-owned rental and exchange its Wave.
+### Pass 8b: Resolve the rental's plan scope before placing a Task.
+
+The Pass 8a three-Machine fixture passed again. A CLI probe using the branch
+build filed a Task in `child-wave` with `--parent` pointing to a Task in
+`parent-wave`. The child kept both its own Wave and the parent. The storage
+test `a_cross_wave_follow_up_needs_its_parent_on_the_receiving_machine`
+reproduces the conflict in the exchange. With the parent's Task record
+omitted, the importer refuses the child with “parent Task is not known to
+this Machine” and leaves the cursor waiting, even when both Waves and
+Projects are present. The complete page imports the child under its parent.
+Filtering the cursor by Wave before building a page still includes the
+other Wave's Task, Project and Wave records because `push_record` adds
+required records recursively. Those whole records include the parent's
+title and description.
+
+Plain `lf task create` also filed a standalone Task with no Wave in the
+CLI probe. The existing `--rent` placement resolves Tasks without requiring
+a Wave. A saved Wave alone cannot describe every Task placement.
+
+Replan the read scope and the write scope separately. Decide whether the
+rental may read full dependency records outside its assigned Wave, or
+whether cross-Wave references need a narrower representation. Give
+standalone Tasks a placement scope, too. Keep the original three-Machine
+demo, add the cross-Wave and standalone cases, and check that the rental
+cannot change a parent outside its scope.
+
+#### Implementation after scope review
 
 Start in `lf/commands/rental.rs` at `place` and `server/plan_sync.rs`.
 Extend the hub's rental request to place a Task from the hub's copy of its
-repository, and record the placed Wave on the hub. The hub drives both
+repository, and record the placement scope on the hub. The hub drives both
 directions of exchange. Pull the rental's staged unsent pages and acknowledge
 their receipts. The rental's change cursor includes imports as well as local
-saves. Use the placed Wave to limit what the hub sends and to refuse
-out-of-Wave records as not taken when it applies a rental page. Reuse
-`WorkAncestry` and the existing replay transaction. Rent and exchange with
+saves. Apply the agreed read scope when building pages, and return writes
+outside the placement's write scope as not taken. Reuse `WorkAncestry`
+and the existing replay transaction. Rent and exchange with
 the laptop server stopped after placement. Use `rental/recovery.rs` for
 history collection and the final copy before give-back.
 

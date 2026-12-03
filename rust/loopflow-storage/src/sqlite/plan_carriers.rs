@@ -1158,6 +1158,51 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_cross_wave_follow_up_needs_its_parent_on_the_receiving_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let (hub, rental) = (machine(&dir, "hub"), machine(&dir, "rental"));
+        let (_, parent) = task(&hub, "parent in another Wave");
+        let project = crate::test_fixture::project(&hub, REPO, "delivery");
+        let child = TaskId::new();
+        hub.create_task(&NewTask {
+            parent_task_id: Some(parent.clone()),
+            repository_id: crate::test_fixture::repository(&hub, REPO),
+            id: child.clone(),
+            project_id: Some(project.id),
+            title: "follow-up in delivery".into(),
+            description: String::new(),
+            due_date: None,
+        })
+        .unwrap();
+
+        let hub_id = hub.saved_local_machine().unwrap().id;
+        rental.select_carrier(REPO, hub_id.as_str()).unwrap();
+        let page = hub.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        let without_parent = page
+            .records
+            .iter()
+            .filter(|record| record.id != parent.as_str())
+            .cloned()
+            .collect::<Vec<_>>();
+        let refused = rental
+            .apply_plan_records(REPO, &without_parent, Some(page.seq), &Default::default())
+            .unwrap();
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].id, child.as_str());
+        assert!(refused[0].reason.contains("parent Task is not known"));
+        assert!(rental.task(&child).unwrap().is_none());
+        assert_eq!(rental.plan_carrier(REPO).unwrap().unwrap().seen_seq, None);
+
+        let refused = rental
+            .apply_plan_records(REPO, &page.records, Some(page.seq), &Default::default())
+            .unwrap();
+        assert!(refused.is_empty());
+        let received = rental.task(&child).unwrap().unwrap();
+        assert_eq!(received.parent_task_id, Some(parent));
+        assert_eq!(received.wave_id, Some(project.wave_id));
+    }
+
     fn claim(store: &SqliteStore, task: &TaskId) -> loopflow_model::durable::MachineId {
         let facts = crate::test_fixture::ownership(store, store.task_scope(task).unwrap());
         store

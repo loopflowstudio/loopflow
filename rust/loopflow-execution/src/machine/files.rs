@@ -47,13 +47,16 @@ impl MovedFile {
     }
 
     pub(crate) fn write(&self, base: &Path) -> Result<()> {
-        let path = base.join(self.relative()?);
-        let parent = path.parent().context("moved file has no directory")?;
-        fs::create_dir_all(parent)?;
-        let mut file = tempfile::NamedTempFile::new_in(parent)?;
-        file.write_all(&self.bytes()?)?;
-        file.persist(&path)
-            .with_context(|| format!("write {}", path.display()))?;
-        Ok(())
+        write_file(&base.join(self.relative()?), &self.bytes()?)
     }
+}
+
+pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path.parent().context("moved file has no directory")?;
+    fs::create_dir_all(parent)?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all(bytes)?;
+    file.persist(path)
+        .with_context(|| format!("write {}", path.display()))?;
+    Ok(())
 }

@@ -482,11 +482,11 @@ fn rejected_push_does_not_rewrite_remote_history() {
 }
 
 #[test]
-fn scratch_notes_stay_out_of_raw_git_commits_after_lf_stages_work() {
+fn new_loopflow_worktrees_keep_scratch_out_of_raw_git_commits() {
     let _env = EnvGuard::new(&[]);
     let repo = TestRepo::new();
     repo.create_file(".gitignore", "/generated/\n");
-    repo.create_file("scratch/existing.md", "existing\n");
+    repo.create_file(".lf/scratch/existing.md", "existing\n");
     repo.stage_all();
     repo.commit("Track existing note");
     repo.push();
@@ -500,23 +500,27 @@ fn scratch_notes_stay_out_of_raw_git_commits_after_lf_stages_work() {
         std::fs::read_to_string(checkout.join(".gitignore")).unwrap(),
         "/generated/\n"
     );
-    loopflow_execution::git::stage_all(checkout, &|_| {}).unwrap();
     std::fs::create_dir_all(checkout.join("sub/scratch")).unwrap();
-    std::fs::write(checkout.join("scratch/design.md"), "working notes\n").unwrap();
-    std::fs::write(checkout.join("scratch/existing.md"), "edited\n").unwrap();
+    std::fs::create_dir_all(checkout.join("scratch")).unwrap();
+    std::fs::write(checkout.join("scratch/catalog.md"), "project catalog\n").unwrap();
+    std::fs::write(checkout.join(".lf/scratch/design.md"), "working notes\n").unwrap();
+    std::fs::write(checkout.join(".lf/scratch/existing.md"), "edited\n").unwrap();
     std::fs::write(checkout.join("sub/scratch/keep.md"), "project file\n").unwrap();
     git_output(checkout, &["add", "-A"]);
     git_output(checkout, &["commit", "-m", "Save changes"]);
     assert_eq!(
-        git_output(checkout, &["ls-files", "--", "scratch", "sub/scratch"]),
-        "scratch/existing.md\nsub/scratch/keep.md\n"
+        git_output(
+            checkout,
+            &["ls-files", "--", ".lf/scratch", "scratch", "sub/scratch"]
+        ),
+        ".lf/scratch/existing.md\nscratch/catalog.md\nsub/scratch/keep.md\n"
     );
     assert_eq!(
-        git_output(checkout, &["show", "HEAD:scratch/existing.md"]),
+        git_output(checkout, &["show", "HEAD:.lf/scratch/existing.md"]),
         "edited\n"
     );
     assert_eq!(
-        std::fs::read_to_string(checkout.join("scratch/design.md")).unwrap(),
+        std::fs::read_to_string(checkout.join(".lf/scratch/design.md")).unwrap(),
         "working notes\n"
     );
     assert_eq!(git_output(checkout, &["status", "--porcelain"]), "");

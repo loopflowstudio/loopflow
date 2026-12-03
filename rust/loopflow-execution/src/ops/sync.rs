@@ -872,8 +872,7 @@ mod tests {
         std::fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
         crate::ops::commit_selected(&persistent.path, &["memory.md".into()], Some("Memory"))
             .unwrap();
-        std::fs::create_dir_all(persistent.path.join("scratch")).unwrap();
-        std::fs::write(persistent.path.join("scratch/plan.md"), "private\n").unwrap();
+        std::fs::write(persistent.path.join(".lf/scratch/plan.md"), "private\n").unwrap();
 
         // Unmerged commits: the checkout is left alone.
         let before = git(&persistent.path, &["rev-parse", "HEAD"]);
@@ -894,7 +893,7 @@ mod tests {
             std::fs::read_to_string(persistent.path.join("memory.md")).unwrap(),
             "followup\n"
         );
-        assert!(persistent.path.join("scratch/plan.md").exists());
+        assert!(persistent.path.join(".lf/scratch/plan.md").exists());
     }
 
     #[test]
@@ -982,8 +981,7 @@ mod tests {
         repo.stage_all();
         repo.commit("Upstream document");
         repo.push();
-        std::fs::create_dir_all(persistent.path.join("scratch")).unwrap();
-        std::fs::write(persistent.path.join("scratch/plan.md"), "local plan\n").unwrap();
+        std::fs::write(persistent.path.join(".lf/scratch/plan.md"), "local plan\n").unwrap();
 
         assert!(restart_landed_branch(&persistent.path).unwrap());
         assert_eq!(
@@ -1006,7 +1004,7 @@ mod tests {
             "upstream.md\n"
         );
         assert_eq!(
-            std::fs::read_to_string(persistent.path.join("scratch/plan.md")).unwrap(),
+            std::fs::read_to_string(persistent.path.join(".lf/scratch/plan.md")).unwrap(),
             "local plan\n"
         );
     }

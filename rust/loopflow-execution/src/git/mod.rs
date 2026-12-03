@@ -666,7 +666,7 @@ pub(crate) fn has_staged_changes(
 
 /// Stage all changes.
 pub fn stage_all(repo: &Path, inherit: &impl Fn(&mut Command)) -> Result<(), GitError> {
-    ensure_scratch_excluded(repo)?;
+    scratch::ScratchDir::resolve(repo)?.ensure()?;
     git_stdout_inheriting(repo, &["add", "-A"], inherit)?;
     Ok(())
 }
@@ -722,7 +722,7 @@ pub fn commit(repo: &Path, message: &str, inherit: &impl Fn(&mut Command)) -> Re
 }
 
 /// Agent notes and Loopflow state; changes here are never a checkout's source work.
-pub(crate) const NON_SOURCE_PATHSPECS: [&str; 2] = [":(exclude)scratch", ":(exclude).lf"];
+pub(crate) const NON_SOURCE_PATHSPECS: [&str; 1] = [":(exclude).lf"];
 
 /// Commit a checkout's source changes, untracked included, onto HEAD without
 /// touching its index, worktree or branch. Returns the commit.
@@ -1132,6 +1132,7 @@ pub(crate) fn worktree_add_inheriting(
         });
     }
     mark_lf_created(path, inherit);
+    scratch::ScratchDir::resolve(path)?.ensure()?;
     Ok(())
 }
 

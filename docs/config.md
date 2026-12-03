@@ -212,6 +212,7 @@ high as `agents`.
 | Changed file paths | `--diff files` | `context: {diff_files: true}` |
 | Changed paths, line counts and patch when it fits | `--diff patch` | `context: {diff: true}` |
 | Exclude from LF context | — | `context: {exclude: ["*.test.ts", dist]}` |
+| Working notes directory | — | `scratch: work/notes` (repository-relative, defaults to `.lf/scratch`) |
 | Hide from a Task's Diff in Desktop | — | `diff_hidden: [vendor/]` (path substrings; adds across layers, `[]` clears) |
 | Headings of a Task's Diff in Desktop | — | `diff_groups` (replaces as a unit) |
 | Clipboard | `-c, --clipboard` | `context: {paste: true}` |
@@ -376,7 +377,7 @@ and bytes. Launches proceed at any size.
 
 What enters a launch:
 - Providers load `AGENTS.md` natively.
-- Loopflow adds `LOOPFLOW.md` (the operating contract), `scratch/` Markdown,
+- Loopflow adds `LOOPFLOW.md` (the operating contract), Markdown from the scratch directory,
   the active Wave's `GOAL.md` (plus ancestor Waves), and active
   [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
   Waves → repository` in a refreshed block that survives compaction.
@@ -394,15 +395,14 @@ What enters a launch:
   includes the reference file and the first-turn block.
 - On a branch with no commits beyond its base, `--diff patch` shows
   uncommitted changes and lists untracked files for the agent to read directly.
-- New files under top-level `scratch/` are excluded from Git via
-  `.git/info/exclude` (without touching `.gitignore`), so working notes stay
-  out of branch commits and PR diffs while remaining visible to agents,
-  `lf task files`/`find`/`grep`, and `lf page open`. Pre-existing tracked files
-  under `scratch/` and nested `foo/scratch/` stay tracked; untracked notes
-  travel with the Task's conversation across Machines (`lf task move --machine`,
-  `lf session send`/`receive`, and rented runs). On older branches that already
-  committed notes, `lf pr submit`, `lf pr arm`, `lf land`, and
-  `lf scratch clear` untrack branch-added files while leaving them on disk.
+- Each checkout keeps working notes in `.lf/scratch/` by default. Set `scratch:`
+  in `.lf/config.yaml` to choose another repository-relative directory dedicated
+  to working notes. Loopflow creates a `.gitignore` inside that directory with a
+  `*` rule. Git continues tracking files already in its index, and notes stay
+  visible to agents, `lf task files`, `lf task find`, `lf task grep`, and
+  `lf page open`. The context manifest gives the resolved directory in its
+  `scratch` field. The untracked notes travel with the checkout through
+  `lf task move`, `lf session send` and `lf session receive`, and rented runs.
 
 ## Skill and Graph discovery
 

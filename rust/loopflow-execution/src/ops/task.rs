@@ -1471,7 +1471,7 @@ fn prepare_task_with<T>(
         };
         if let Some(source) = &source {
             source.require_checkout(&task)?;
-            remote::install_launch_notes(task.worktree()?, already_placed)?;
+            remote::install_launch_scratch(task.worktree()?, already_placed)?;
         }
         Ok((task, admission))
     })
@@ -1631,6 +1631,7 @@ fn validate_checkout_restoration(task: &Task, repo: &Path) -> OpsResult<()> {
 }
 
 async fn finish_task_checkout(store: &SharedStore, task: &Task) -> OpsResult<()> {
+    crate::git::scratch::ScratchDir::resolve(task.worktree()?)?.ensure()?;
     if !store
         .sqlite
         .task_checkout_ready(&task.id)

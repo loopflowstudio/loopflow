@@ -9,7 +9,7 @@ struct SettingsWork: Equatable {
 
     func scope(for definition: ConfigurationDefinition) -> Self {
         var work = self
-        if definition.applicability == "repository" { work.wave = nil }
+        if ["repository", "repository_owned"].contains(definition.applicability) { work.wave = nil }
         if definition.applicability != "launch" { work.target = .general }
         return work
     }

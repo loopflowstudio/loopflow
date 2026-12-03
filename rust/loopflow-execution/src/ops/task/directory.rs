@@ -115,13 +115,16 @@ fn directory_snapshot(
         entries.push(TaskFileEntry { path, kind });
     }
     if !show_ignored && !entries.is_empty() {
+        let scratch = crate::git::scratch::ScratchDir::resolve(&root)?;
+        let marker = scratch.marker();
         let ignored =
             crate::git::ignored_paths(&root, entries.iter().map(|entry| entry.path.as_str()))
                 .map_err(task_error)?;
         entries.retain(|entry| {
-            entry.path == "scratch"
-                || entry.path.starts_with("scratch/")
-                || !ignored.contains(&entry.path)
+            let path = Path::new(&entry.path);
+            !ignored.contains(&entry.path)
+                || (path != marker.as_path() && scratch.contains(path))
+                || scratch.relative().starts_with(path)
         });
     }
     entries.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
@@ -156,11 +159,20 @@ mod tests {
     #[test]
     fn task_files_lists_scratch_notes_even_when_git_ignores_them() {
         let repo = loopflow_test_support::TestRepo::new();
-        crate::git::ensure_scratch_excluded(repo.path()).unwrap();
-        repo.create_file("scratch/nested/notes.md", "notes\n");
+        repo.create_file(".gitignore", "work/\n");
+        repo.create_file(".lf/config.yaml", "scratch: work/field notes\n");
+        crate::git::scratch::ScratchDir::resolve(repo.path())
+            .unwrap()
+            .ensure()
+            .unwrap();
+        repo.create_file("work/field notes/nested/notes.md", "notes\n");
         for (directory, path) in [
-            ("", "scratch"),
-            ("scratch/nested", "scratch/nested/notes.md"),
+            ("", "work"),
+            ("work", "work/field notes"),
+            (
+                "work/field notes/nested",
+                "work/field notes/nested/notes.md",
+            ),
         ] {
             let snapshot = directory_snapshot(repo.path(), directory, None, false).unwrap();
             assert!(snapshot.entries.iter().any(|entry| entry.path == path));

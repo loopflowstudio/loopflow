@@ -92,7 +92,7 @@ pub struct TranscriptTurn {
 
 /// Request checkout snapshots in addition to the Session history. Older
 /// exporters ignore the request and retain their original export format.
-pub const CHECKOUT_NOTES_ENV: &str = "LF_EXPORT_CHECKOUT_NOTES";
+pub const CHECKOUT_SCRATCH_ENV: &str = "LF_EXPORT_CHECKOUT_SCRATCH";
 
 /// One line of `lf history export`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -104,7 +104,7 @@ enum ExportLine {
         machine_id: MachineId,
     },
     Row(Record),
-    CheckoutNotes {
+    CheckoutScratch {
         checkout: MovedCheckout,
     },
     /// One file of a Session capture, base64.
@@ -127,7 +127,7 @@ pub fn export(
     lf_home: &Path,
     since: i64,
     after: Option<CopyCursor>,
-    include_checkout_notes: bool,
+    include_checkout_scratch: bool,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
     let origin = crate::store::machines::local_machine(sqlite)?.id;
@@ -158,9 +158,9 @@ pub fn export(
             .map(|cursor| cursor.started_at);
         write_transcript(out, sqlite, &session, unchanged_since)?;
     }
-    if include_checkout_notes {
-        for checkout in crate::rental::recovery::checkout_notes(sqlite)? {
-            write_line(out, ExportLine::CheckoutNotes { checkout })?;
+    if include_checkout_scratch {
+        for checkout in crate::rental::recovery::checkout_scratch(sqlite)? {
+            write_line(out, ExportLine::CheckoutScratch { checkout })?;
         }
     }
     write_line(
@@ -339,8 +339,8 @@ pub fn import(
                 file.write_all(&bytes)?;
                 file.persist(path)?;
             }
-            ExportLine::CheckoutNotes { checkout } => {
-                crate::rental::recovery::place_checkout_notes(sqlite, &checkout)?;
+            ExportLine::CheckoutScratch { checkout } => {
+                crate::rental::recovery::place_checkout_scratch(sqlite, &checkout)?;
             }
             ExportLine::Origin { .. } => bail!("the export names its origin twice"),
         }

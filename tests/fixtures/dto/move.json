@@ -13,8 +13,8 @@
     "origin": "git@github.com:jack-heart/loopflow.git",
     "branch": "jack/move-demo",
     "commit": "0123456789abcdef0123456789abcdef01234567",
-    "notes": [
-      { "path": "scratch/plan.md", "content": "IyBQbGFuCg==" }
+    "scratch": [
+      { "path": "plan.md", "content": "IyBQbGFuCg==" }
     ]
   },
   "history": {

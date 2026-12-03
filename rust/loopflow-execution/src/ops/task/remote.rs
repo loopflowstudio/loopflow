@@ -1,7 +1,7 @@
 //! Portable code requirements for one SSH invocation; no execution state travels.
 /// Pushed code requirements for one remote Task invocation.
 pub const TASK_SOURCE_ENV: &str = "LF_TASK_SOURCE";
-pub(crate) const TASK_NOTES_ENV: &str = "LF_TASK_NOTES";
+pub(crate) const TASK_SCRATCH_ENV: &str = "LF_TASK_SCRATCH";
 
 use std::path::{Path, PathBuf};
 
@@ -37,7 +37,8 @@ impl TaskSource {
         let Some(worktree) = task.worktree.as_deref() else {
             return Ok(None);
         };
-        if !crate::git::scratch::source_is_clean(worktree)? {
+        crate::git::scratch::ScratchDir::resolve(worktree)?.ensure()?;
+        if !crate::git::is_clean(worktree)? {
             return Err(task_error(format!("Task {} has uncommitted work on branch {}; commit and push it before running it on another machine", task.identifier, task.branch)));
         }
         let commit = rev_parse(worktree, "HEAD")?;
@@ -66,8 +67,8 @@ impl TaskSource {
     }
 }
 
-/// A remote launch needs the sender's notes only when its checkout has some.
-pub fn launch_notes(
+/// A remote launch needs the sender's scratch only when its checkout has some.
+pub fn launch_scratch(
     selector: &str,
     target: Option<&loopflow_model::durable::MachineId>,
 ) -> anyhow::Result<Vec<crate::machine::files::MovedFile>> {
@@ -85,7 +86,7 @@ pub fn launch_notes(
     task.worktree
         .as_deref()
         .filter(|path| path.join(".git").exists())
-        .map(crate::git::scratch::read_notes)
+        .map(crate::git::scratch::read_scratch)
         .transpose()
         .map(Option::unwrap_or_default)
 }
@@ -109,8 +110,8 @@ pub(crate) fn source_for_task(issue: &str) -> OpsResult<Option<TaskSource>> {
     .then_some(source))
 }
 
-pub(super) fn install_launch_notes(worktree: &Path, already_placed: bool) -> OpsResult<()> {
-    let Some(path) = std::env::var_os(TASK_NOTES_ENV) else {
+pub(super) fn install_launch_scratch(worktree: &Path, already_placed: bool) -> OpsResult<()> {
+    let Some(path) = std::env::var_os(TASK_SCRATCH_ENV) else {
         return Ok(());
     };
     let pending = crate::git::git_stdout(
@@ -119,7 +120,7 @@ pub(super) fn install_launch_notes(worktree: &Path, already_placed: bool) -> Ops
             "rev-parse",
             "--path-format=absolute",
             "--git-path",
-            "lf-launch-notes-pending",
+            "lf-launch-scratch-pending",
         ],
     )?;
     let pending = PathBuf::from(pending.trim_end_matches('\n'));
@@ -128,9 +129,9 @@ pub(super) fn install_launch_notes(worktree: &Path, already_placed: bool) -> Ops
         // A checkout can already exist on retry after note installation failed.
         std::fs::write(&pending, [])?;
         let file = std::fs::File::open(&path)?;
-        let notes: Vec<crate::machine::files::MovedFile> =
+        let scratch: Vec<crate::machine::files::MovedFile> =
             serde_json::from_reader(std::io::BufReader::new(file)).map_err(task_error)?;
-        crate::git::scratch::write_notes(worktree, &notes).map_err(task_error)?;
+        crate::git::scratch::write_scratch(worktree, &scratch).map_err(task_error)?;
         std::fs::remove_file(pending)?;
     }
     std::fs::remove_file(path)?;
@@ -141,7 +142,7 @@ fn require_pushed_code(repo: &Path, issue: &str, branch: &str, commit: &str) -> 
     fetch_task_refs(repo)?;
     let remote = format!("refs/remotes/origin/{}", branch);
     if !ref_exists(repo, &remote)? {
-        // A checkout with only notes may still sit on the published base.
+        // A checkout with only scratch may still sit on the published base.
         let base = format!(
             "refs/remotes/origin/{}",
             crate::git::get_default_branch(repo)?

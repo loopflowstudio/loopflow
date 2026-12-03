@@ -156,6 +156,7 @@
         "launch",
         "general",
         "repository",
+        "repository_owned",
         "personal",
         "personal_scoped"
       ],

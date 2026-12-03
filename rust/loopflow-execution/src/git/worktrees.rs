@@ -1564,7 +1564,8 @@ fn days_since_checkout_changed(path: &Path) -> Result<u64, GitError> {
                 })?
         }
     };
-    let note = crate::git::scratch::latest_note(path)?
+    let note = crate::git::scratch::ScratchDir::resolve(path)?
+        .latest_edit()?
         .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
         .map_or(0, |age| age.as_secs());
     let now = SystemTime::now()

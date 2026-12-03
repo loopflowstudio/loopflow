@@ -495,7 +495,11 @@ fn prune_removes_old_checkout_whose_only_changes_are_notes() {
     let path = repo.create_named_worktree("prune-notes");
     commit_worktree_at_age(&path, EIGHT_DAYS);
     git_stdout(&path, &["push", "-u", "origin", "prune-notes"]);
-    for dir in ["scratch", ".lf"] {
+    loopflow_execution::git::scratch::ScratchDir::resolve(&path)
+        .unwrap()
+        .ensure()
+        .unwrap();
+    for dir in [".lf/scratch", ".lf"] {
         fs::create_dir_all(path.join(dir)).expect("create notes dir");
         let note = path.join(dir).join("notes.md");
         fs::write(&note, "unsaved").expect("write notes");
@@ -518,15 +522,14 @@ fn prune_keeps_an_old_checkout_with_a_recent_note() {
     let path = repo.create_named_worktree("prune-recent-note");
     commit_worktree_at_age(&path, EIGHT_DAYS);
     loopflow_execution::git::stage_all(&path, &|_| {}).unwrap();
-    fs::create_dir_all(path.join("scratch")).unwrap();
-    fs::write(path.join("scratch/plan.md"), "new plan").unwrap();
+    fs::write(path.join(".lf/scratch/plan.md"), "new plan").unwrap();
     assert!(is_clean(&path).unwrap());
 
     let report = prune(&repo, &WorktreeOwnership::default(), false);
 
     assert_eq!(kept(&report, &path), WorktreeKeepReason::Recent { days: 0 });
     assert_eq!(
-        fs::read_to_string(path.join("scratch/plan.md")).unwrap(),
+        fs::read_to_string(path.join(".lf/scratch/plan.md")).unwrap(),
         "new plan"
     );
 }
@@ -607,7 +610,8 @@ fn prune_all_saves_source_changes_before_removing() {
     let repo = TestRepo::new();
     let path = repo.create_named_worktree("prune-all");
     commit_worktree_at_age(&path, Duration::ZERO);
-    fs::write(path.join("draft.rs"), "half done").expect("write source");
+    fs::create_dir_all(path.join("scratch")).unwrap();
+    fs::write(path.join("scratch/catalog.md"), "half done").expect("write source");
 
     let dry = prune_worktrees(
         repo.path(),
@@ -624,7 +628,10 @@ fn prune_all_saves_source_changes_before_removing() {
 
     let saved = removed(&report, &path).saved_ref.expect("saved ref");
     assert_eq!(
-        git_stdout(repo.path(), &["show", &format!("{saved}:draft.rs")]),
+        git_stdout(
+            repo.path(),
+            &["show", &format!("{saved}:scratch/catalog.md")]
+        ),
         "half done"
     );
 }

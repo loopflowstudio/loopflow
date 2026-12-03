@@ -22,7 +22,7 @@ pub(super) struct DesignHandoff {
 }
 
 pub(super) fn read_design(caller: &Path, path: &Path) -> OpsResult<DesignHandoff> {
-    // Capture before checkout creation clears inherited scratch or changes placement.
+    // Capture before checkout creation changes placement.
     let source_path = caller.join(path).canonicalize()?;
     let root = worktree_root(caller)?.canonicalize()?;
     if !source_path.starts_with(&root) {
@@ -72,19 +72,10 @@ pub(super) fn write_design(task: &Task, design: &DesignHandoff) -> OpsResult<()>
         return Ok(());
     }
 
-    let scratch = task.worktree()?.join("scratch");
-    match fs::create_dir(&scratch) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error.into()),
-    }
-    if !fs::symlink_metadata(&scratch)?.file_type().is_dir() {
-        return Err(task_error(format!(
-            "design handoff conflict: {} is not a directory; selected content retained in {}",
-            scratch.display(),
-            receipt.display()
-        )));
-    }
+    let scratch = crate::git::scratch::ScratchDir::resolve(task.worktree()?)?;
+    scratch.ensure()?;
+    let scratch = scratch.path();
+
     let destination = scratch.join(format!("{}.md", task.workspace_slug));
     match write_new(&destination, design.content.as_bytes()) {
         Ok(()) => {}

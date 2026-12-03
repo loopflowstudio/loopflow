@@ -52,7 +52,6 @@ pub use commit::{
 };
 pub use error::{OpsError, OpsResult};
 pub use land::{arm, submit, LandOptions};
-pub use land::{finish_arm_after_sync, finish_submit_after_sync};
 pub use pr::{create_or_update_pr, current_pr, PrInfo, PrOptions, PrResult};
 pub use progress::{NullProgress, Progress};
 pub use release::{

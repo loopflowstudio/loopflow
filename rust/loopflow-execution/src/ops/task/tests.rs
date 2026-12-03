@@ -2,7 +2,9 @@ use super::delivery::apply_merged_task_landing;
 use super::{lock_task_pr_mutation, resolve_task_create_input, task_event_process_refusal};
 use crate::durable::TaskState;
 use crate::linear::{LinearIssueId, LinearProjectId};
-use crate::ops::pr_landing::{reconcile_pr_landing, wait_with_io, LandingIo, LandingObservation};
+use crate::ops::pr_landing::{
+    reconcile_pr_landing, wait_for_landing, LandingIo, LandingObservation,
+};
 use crate::store::{SharedStore, StorageConfig};
 use crate::task_graph::tests::test_merges;
 use crate::test_linear_input::SeedLinear;
@@ -1747,7 +1749,7 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
         let id = landing.id.clone();
         let observe = observe.clone();
         let repair = repair.clone();
-        async move { wait_with_io(&store, &id, LandingIo::scripted(observe, repair)).await }
+        async move { wait_for_landing(&store, &id, LandingIo::scripted(observe, repair)).await }
     });
 
     assert_eq!(

@@ -273,9 +273,7 @@ impl Cli {
             ),
             Some(Commands::Commit { message, .. }) => message.is_none(),
             Some(Commands::Sync(args)) => !args.plan && !args.abort && !args.manual,
-            Some(Commands::Publish { .. } | Commands::Submit { .. } | Commands::Land { .. }) => {
-                true
-            }
+            Some(Commands::Publish { .. } | Commands::Submit(_) | Commands::Land { .. }) => true,
             Some(Commands::Repo {
                 cmd: Some(RepoCommand::Release { cmd }),
                 ..
@@ -562,41 +560,17 @@ pub enum Commands {
         json: bool,
     },
     /// Sync and publish the exact head for a person to merge
-    Submit {
-        #[arg(long)]
-        strict: bool,
-        #[arg(short = 'w', long = "worktree")]
-        worktree: Option<String>,
-        #[arg(short = 'm', long = "message")]
-        message: Option<String>,
-        #[arg(long = "title")]
-        title: Option<String>,
-        #[arg(long = "body")]
-        body: Option<String>,
-        #[arg(long)]
-        json: bool,
-    },
+    Submit(DeliveryArgs),
     /// Sync, arm exact-head auto-merge, and repair CI until merged
     Land {
         /// Return once auto-merge is armed, without watching or repairing CI
         #[arg(long)]
         no_wait: bool,
-        /// Refuse uncommitted changes
-        #[arg(long)]
-        strict: bool,
         /// Merge into the local default branch without pushing or creating a PR
         #[arg(long)]
         local: bool,
-        #[arg(short = 'w', long = "worktree")]
-        worktree: Option<String>,
-        #[arg(short = 'm', long = "message")]
-        message: Option<String>,
-        #[arg(long = "title")]
-        title: Option<String>,
-        #[arg(long = "body")]
-        body: Option<String>,
-        #[arg(long)]
-        json: bool,
+        #[command(flatten)]
+        delivery: DeliveryArgs,
     },
     /// Commit changes and push unless on the default branch
     Commit {
@@ -639,8 +613,7 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: MachineCommand,
     },
-    /// This repository: its identity and checkout, its tracker, releases, CI,
-    /// people and size
+    /// This repository: its identity and checkout, its tracker, releases, CI and size
     #[command(args_conflicts_with_subcommands = true)]
     Repo {
         /// Print the identity as JSON
@@ -721,8 +694,7 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
     loopflow_harness::HarnessKind::parse(name).ok_or_else(|| format!("unknown harness {name}"))
 }
 
-/// `repository.*`: one repository's planning exchange, releases, CI, people,
-/// size and checkout.
+/// One repository's planning exchange, releases, CI, size and checkout.
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
     /// Show how the repository's plan travels: its tracker and open and lost actions, or its Git remote and hub
@@ -1164,7 +1136,7 @@ impl Commands {
             Self::Skill { cmd } => cmd.changes_work(),
             Self::Desktop { cmd } => cmd.changes_work(),
             Self::Plan { cmd } => cmd.changes_work(),
-            Self::Publish { .. } | Self::Submit { .. } | Self::Land { .. } => true,
+            Self::Publish { .. } | Self::Submit(_) | Self::Land { .. } => true,
             Self::Wt { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
             Self::Server { .. } | Self::Holder { .. } => false,
@@ -2057,6 +2029,23 @@ pub enum WavePlanCommand {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Args, Debug)]
+pub struct DeliveryArgs {
+    /// Refuse uncommitted changes
+    #[arg(long)]
+    pub strict: bool,
+    #[arg(short = 'w', long)]
+    pub worktree: Option<String>,
+    #[arg(short = 'm', long)]
+    pub message: Option<String>,
+    #[arg(long)]
+    pub title: Option<String>,
+    #[arg(long)]
+    pub body: Option<String>,
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Args, Debug)]

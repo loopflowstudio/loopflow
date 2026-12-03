@@ -1,6 +1,6 @@
-use crate::lf::{Commands, ReleaseCommand, WtCommand};
+use crate::lf::{DeliveryArgs, ReleaseCommand, WtCommand};
 use anyhow::{anyhow, Result};
-use loopflow_execution::engine::Diagnostics;
+use loopflow_execution::engine::{pr, Diagnostics};
 use loopflow_execution::git::worktree_name::WorktreeName;
 use loopflow_execution::git::worktrees::{
     diff_shortstats, list_worktrees, list_worktrees_timed, main_repo_root, prune_worktrees,
@@ -13,7 +13,8 @@ use loopflow_execution::ops::branch_prune::{
 };
 use loopflow_execution::ops::{
     preview_release_notes, release_bump, release_check, release_issues, release_notes,
-    release_promote, release_publish, release_regress, release_status, release_tag, Progress,
+    release_promote, release_publish, release_regress, release_status, release_tag, LandOptions,
+    Progress,
 };
 use loopflow_execution::output::{column_width, Colors};
 use loopflow_execution::repo::find_repo_root;
@@ -28,78 +29,41 @@ use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub fn run_delivery(cmd: &Commands, cli_agent: Option<&str>) -> Result<()> {
-    use loopflow_execution::engine::pr as engine;
-    let progress = CliProgress;
-    let repo_root = find_repo_root()?;
-    let land_input = |strict: &bool,
-                      local: bool,
-                      no_wait: bool,
-                      worktree: &Option<String>,
-                      message: &Option<String>,
-                      title: &Option<String>,
-                      body: &Option<String>| engine::LandInput {
-        strict: *strict,
-        local,
-        no_wait,
-        worktree: worktree.clone(),
-        message: message.clone(),
-        title: title.clone(),
-        body: body.clone(),
-        agent: cli_agent.map(str::to_string),
-    };
-    match cmd {
-        Commands::Publish { title, body, json } => {
-            let published = engine::publish(
-                &repo_root,
-                title.as_deref(),
-                body.as_deref(),
-                cli_agent,
-                &progress,
-            )?;
-            print_published(&published, *json)
-        }
-        Commands::Submit {
-            strict,
-            worktree,
-            message,
-            title,
-            body,
-            json,
-        } => {
-            let prepared = engine::submit(
-                &repo_root,
-                &land_input(strict, false, false, worktree, message, title, body),
-                &progress,
-            )?;
-            if *json {
-                print_json(&prepared)?;
-            }
-            progress.status("Ready to land — click merge on the PR once checks pass.");
-            Ok(())
-        }
-        Commands::Land {
-            no_wait,
-            strict,
+impl DeliveryArgs {
+    fn options(&self, local: bool, agent: Option<&str>) -> LandOptions {
+        LandOptions {
+            strict: self.strict,
             local,
-            worktree,
-            message,
-            title,
-            body,
-            json,
-        } => {
-            let landed = engine::carry_land(
-                &repo_root,
-                &land_input(strict, *local, *no_wait, worktree, message, title, body),
-                &progress,
-            )?;
-            if *json {
-                print_json(&landed)?;
-            }
-            Ok(())
+            worktree: self.worktree.clone(),
+            commit_message: self.message.clone(),
+            pr_title: self.title.clone(),
+            pr_body: self.body.clone(),
+            agent: agent.map(str::to_owned),
         }
-        _ => unreachable!("only delivery commands reach this handler"),
     }
+}
+
+pub fn run_submit(repo: &Path, args: &DeliveryArgs, agent: Option<&str>) -> Result<()> {
+    let prepared = pr::submit(repo, &args.options(false, agent), &CliProgress)?;
+    if args.json {
+        print_json(&prepared)?;
+    }
+    CliProgress.status("Ready to merge — click merge on the PR once checks pass.");
+    Ok(())
+}
+
+pub fn run_land(
+    repo: &Path,
+    args: &DeliveryArgs,
+    local: bool,
+    no_wait: bool,
+    agent: Option<&str>,
+) -> Result<()> {
+    let landed = pr::carry_land(repo, &args.options(local, agent), no_wait, &CliProgress)?;
+    if args.json {
+        print_json(&landed)?;
+    }
+    Ok(())
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -107,13 +71,16 @@ fn print_json(value: &impl serde::Serialize) -> Result<()> {
     Ok(())
 }
 
-/// Print the PR's state and URL; the raw URL when GitHub state wasn't re-read.
-fn print_published(
-    published: &loopflow_execution::engine::pr::Published,
+pub fn run_publish(
+    repo: &Path,
+    title: Option<&str>,
+    body: Option<&str>,
+    agent: Option<&str>,
     json: bool,
 ) -> Result<()> {
+    let published = pr::publish(repo, title, body, agent, &CliProgress)?;
     if json {
-        return print_json(published);
+        return print_json(&published);
     }
     let verb = if published.created {
         "created"

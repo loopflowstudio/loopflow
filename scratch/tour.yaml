@@ -1,31 +1,35 @@
-at: aa0694b259307c91069f7a8649c80552e09f7eb8
+at: 2692a50e90e452b7d5a1fc697fa01a452b5ca314
 first:
   - path: docs/ops.md
-    why: Delivery commands, receipts, and GitHub CLI examples
+    why: Delivery commands, receipts and GitHub CLI examples
   - path: docs/work.md
     why: Completing a Task after a manual merge
   - path: rust/loopflow/src/lf/mod.rs
-    why: Root verbs and the waiting default
-  - path: rust/loopflow-storage/src/migrations/remove_github_people.sql
-    why: Upgrades captured landing steps and retires the cache
+    why: Three root commands, shared options, waiting default
+  - path: rust/loopflow-storage/src/migrations/retire_github_people_and_update_land_steps.sql
+    why: Upgrades captured land steps and retires the identity cache
   - path: rust/loopflow-execution/src/engine/pr.rs
-    why: Ready publication and exact-head landing
+    why: How each command delivers the checkout
+  - path: rust/loopflow-execution/src/ops/land.rs
+    why: Merge intent and the recorded landing ID
+  - path: rust/loopflow-execution/src/ops/pr_landing.rs
+    why: Watches the recorded landing and admits CI repairs
   - path: rust/loopflow-execution/src/ops/task.rs
-    why: Fresh GitHub reads before Task completion
+    why: Reads GitHub before completing published work
   - path: rust/loopflow/src/lf/commands/graph.rs
-    why: Arm-only delivery finishes its Graph step
+    why: An unwatched landing finishes its Graph step
   - path: rust/loopflow-definitions/src/builtins/task/skill/ci-fix.md
     why: Repair re-arms the head inside the watcher
   - path: rust/loopflow/src/lf/commands/write.rs
-    why: Server writes after removing delivery operations
+    why: Surviving server writes
   - path: swift/Loopflow/Services/RegistryQuery.swift
-    why: Swift requests and their CLI equivalents
-  - path: rust/loopflow/src/lf/navigation.rs
-    why: Released Graph upgrade keeps the landing step reachable
+    why: Surviving Desktop requests
   - path: rust/loopflow/tests/land_tests.rs
-    why: CLI proof of both landing modes and repair
-  - path: rust/loopflow/tests/work/local_planning.rs
-    why: CLI proof of manual-merge completion
+    why: Local merge, both landing modes and interrupted delivery
+  - path: rust/loopflow/tests/work/pr_tests.rs
+    why: Publication retries and manual merge completion
+  - path: rust/loopflow/src/lf/navigation.rs
+    why: Captured Graph upgrade reaches the landing command
 hide:
   - path: scratch/concept-review.html
     why: Compiled copy of the concept review

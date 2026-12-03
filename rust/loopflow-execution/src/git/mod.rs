@@ -32,19 +32,6 @@ pub struct BranchInfo {
     pub new_branch: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, clap::ValueEnum)]
-#[serde(rename_all = "snake_case")]
-pub enum LandStrategy {
-    SquashMerge,
-    LocalMerge,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct LandResult {
-    pub merged_commit: String,
-    pub branch_deleted: bool,
-}
-
 /// Exclusive use of a release or deletion worktree path while it is created
 /// or removed; ordinary Task checkouts never take one.
 #[derive(Debug)]
@@ -1455,45 +1442,25 @@ pub fn push(
     Ok(())
 }
 
-pub fn land(
+pub(crate) fn merge_local_branch(
     worktree: &Path,
-    strategy: LandStrategy,
+    feature_branch: &str,
     main_branch: &str,
-) -> Result<LandResult, GitError> {
-    let feature_branch = git_stdout(worktree, &["rev-parse", "--abbrev-ref", "HEAD"])?
-        .trim()
-        .to_string();
+) -> Result<(), GitError> {
     git_stdout(worktree, &["checkout", main_branch])?;
-    match strategy {
-        LandStrategy::SquashMerge => {
-            git_stdout(worktree, &["merge", "--squash", &feature_branch])?;
-            git_stdout(
-                worktree,
-                &["commit", "-m", &format!("Squash merge {}", feature_branch)],
-            )?;
-        }
-        LandStrategy::LocalMerge => {
-            git_stdout(
-                worktree,
-                &[
-                    "merge",
-                    "--no-ff",
-                    &feature_branch,
-                    "-m",
-                    &format!("Merge {}", feature_branch),
-                ],
-            )?;
-        }
-    }
-    let merged_commit = git_stdout(worktree, &["rev-parse", "HEAD"])?
-        .trim()
-        .to_string();
-    let delete_output = run_git(worktree, &["branch", "-d", &feature_branch])?;
-    let branch_deleted = delete_output.status.success();
-    Ok(LandResult {
-        merged_commit,
-        branch_deleted,
-    })
+    git_stdout(
+        worktree,
+        &[
+            "merge",
+            "--no-ff",
+            feature_branch,
+            "-m",
+            &format!("Merge {feature_branch}"),
+        ],
+    )?;
+    // Once merged, Git may still keep the branch (e.g. another worktree holds it).
+    run_git(worktree, &["branch", "-d", feature_branch])?;
+    Ok(())
 }
 
 /// List file paths changed between two commits.

@@ -5,20 +5,22 @@ landed, with failing CI repaired for you, then released. It also covers the
 environment that work runs in: checkouts, other Machines, native provider logins
 and service authentication.
 
-Loopflow owns delivery — `publish`, `submit`, `land`, CI repair, and releases —
-while [`gh`](https://cli.github.com) owns the pull request itself (viewing,
-checks, reviews, drafts, and closing). GitHub is the code host today; you need
-`gh` signed in.
-
 ## Pull requests
+
+Run these commands on a branch with `gh` signed in. In a Task checkout,
+publication includes the Task link and targets the stack parent when there is one.
+
+```bash
+lf publish          # push the current branch and create or update a ready PR
+lf submit           # sync and publish the exact head for a person to merge
+lf land             # arm exact-head auto-merge and repair CI until merged
+lf land --no-wait   # arm the exact head and return
+```
 
 ### Land and repair CI automatically
 
-```bash
-lf land                           # sync, arm exact-head auto-merge, repair CI until merged
-lf --task LOO-12 land             # same, from any directory
-lf task auto on LOO-12            # auto on, then remaining Graph steps: reflect → land
-```
+Run `lf --task LOO-12 land` from any directory to land that Task. To run
+its remaining Graph steps through delivery, use `lf task auto on LOO-12`.
 
 ```text
 $ lf land
@@ -30,62 +32,47 @@ https://github.com/acme/app/pull/1972
 Pull request merged; Task completion can proceed.
 ```
 
-`lf land` polls the PR every 15 seconds and launches a `ci-fix` agent whenever a
-required check fails or GitHub drops auto-merge. It stays until the PR merges,
-closes, hits a blocker `ci-fix` cannot clear, or you press `Ctrl+C` (which
-leaves auto-merge armed on GitHub so a later `lf land` picks up watching again).
-Pass `--no-wait` to arm exact-head auto-merge and return immediately with
-nothing watching:
+The watcher checks GitHub every 15 seconds until the PR merges or closes.
+It launches `ci-fix` for a failed required check or a merge request GitHub
+evicted. A blocked repair leaves the watcher running. Press `Ctrl+C` to
+stop watching and keep the merge request. Run `lf land` again to resume.
+
+With `--no-wait`, the last line identifies the armed head.
 
 ```text
-$ lf land --no-wait
-Updating PR...
-Enabling auto-merge...
-
-https://github.com/acme/app/pull/1972
-
 PR #1972 armed for auto-merge at a1b2c3d; nothing is watching. Run `lf land` to watch and repair CI.
 ```
 
-If a Task's run dies, auto on or not, the Machine server starts it again as
-`lf task run` within a minute, up to five times before it waits for you. Repeated failed repairs back off from 1 to 30 minutes; cap startup
-retries per repair with `automation: {retries: 1}` in `.lf/config.yaml`, or
-stop repair on one Task with `lf task unassign LOO-12`. Inspect past repairs
-with `lf repo ci --since 7d`.
+If a Task's run dies, the Machine server starts it again as `lf task run`
+within a minute, up to five times. Repeated failed repairs back off from 1
+to 30 minutes. Set `automation: {retries: 1}` in `.lf/config.yaml` to cap
+startup retries per repair. To stop repairs on one Task, use
+`lf task unassign LOO-12`. Inspect past repairs with `lf repo ci --since 7d`.
 
-Auto-merge uses the repository's allowed merge method (squash, then merge, then
-rebase); set `merge_method` in `.lf/config.yaml` to prefer one. Branch
-protection and merge queues remain GitHub's job.
+Auto-merge uses the repository's allowed merge method (squash, then merge,
+then rebase). Set `merge_method` in `.lf/config.yaml` to prefer one. GitHub
+enforces branch protection and merge queues.
 
 ### Publish, submit, or use `gh`
 
-Pick the delivery verb by who merges and whether the branch is synced (all three
-work on ordinary branches without a Task too):
-
-```bash
-lf publish                        # push, create or update a ready PR with Task copy, target the stack parent; no sync
-lf submit                         # sync with base, publish the exact head, mark ready for a person to merge
-lf land                           # sync, arm exact-head auto-merge, watch CI and run ci-fix until merged
-lf land --no-wait                 # arm exact-head auto-merge and return; nothing watches
-```
+`lf publish` leaves the branch on its current base and prints the PR URL.
+`lf submit` prepares it for a reviewer to merge and keeps its reviewers and
+assignees.
 
 ```text
 $ lf publish
-created #1972 OPEN https://github.com/acme/app/pull/1972
+created #1972 open https://github.com/acme/app/pull/1972
 
 $ lf submit
 Updating PR...
-PR prepared for manual merge. Reviewer requests and assignments are unchanged.
 
 https://github.com/acme/app/pull/1972
+
+Ready to merge — click merge on the PR once checks pass.
 ```
 
-`lf publish` always creates a ready PR and never opens a browser. For a draft
-PR, run `lf publish` and then `gh pr ready --undo`.
-
-Everything about the pull request as a GitHub object — viewing, checks, failing
-logs, reviewers, closing — is `gh` directly (to cancel a Task along with its PR,
-worktree, and branch, use `lf task abandon <ID>`):
+Use `gh` to work with the PR. To abandon the Task along with its PR,
+worktree and branch, use `lf task abandon <ID>`.
 
 ```bash
 gh pr view                                       # PR state, reviews, and URL
@@ -93,8 +80,8 @@ gh pr view --web                                 # open the PR in your browser
 gh pr checks --required                          # required checks for this branch
 gh run view --log-failed                         # failing CI logs
 gh pr edit --add-reviewer alice,acme/platform    # request or re-request review
-gh pr ready --undo                               # convert back to a draft PR
-gh pr close                                      # close the PR without abandoning the Task
+gh pr ready --undo                               # turn the published PR into a draft
+gh pr close                                      # close the PR and keep the Task
 ```
 
 ### Working notes (`scratch/`)

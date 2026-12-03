@@ -27,7 +27,7 @@ gh run view --log-failed                                          # failing chec
 - `lf pr reconcile` goes; `lf task complete <ID>` reads the PR fresh from GitHub (`PrReadFreshness::Fresh` when the cached phase isn't `Merged`).
 - No draft creation: `lf pr open` and its `--draft` bit go; a draft is `lf publish` then `gh pr ready --undo`.
 - Help and docs describe the verbs by who merges and whether the head is synced, not by what happens to `scratch/` (LOO-1229 removes that distinction).
-- Server protocol: removals only. Drop `pr.request_review`, `pr.reviews`, `pr.checks`, `pr.abandon`, `pr.reconcile`, `pr.open`, `pr.arm`, `repo.people`, and (pass 4) `pr.publish`, `pr.submit`, `pr.land`: nothing sends them — Desktop's `ServedWrite.prPublish/prSubmit/prLand` exist only in `ServerProtocolTests`, the CLI calls `engine::pr` in-process. `LandInput.wait_and_fix` takes the CLI's sense (`no_wait`). `REVISION` 11 → 12, `MIN_REVISION` stays 10. The `pr.land` Process label from `engine::pr::carry_land` / `launch::carry` is a Process name, not a wire kind, and stays.
+- Server protocol: removals only. Drop `pr.request_review`, `pr.reviews`, `pr.checks`, `pr.abandon`, `pr.reconcile`, `pr.open`, `pr.arm`, `repo.people`, and (pass 4) `pr.publish`, `pr.submit`, `pr.land`: nothing sends them — Desktop's `ServedWrite.prPublish/prSubmit/prLand` exist only in `ServerProtocolTests`, the CLI calls `engine::pr` in-process. `REVISION` 11 → 12, `MIN_REVISION` stays 10. The `pr.land` Process label from `engine::pr::carry_land` / `launch::carry` is a Process name, not a wire kind, and stays.
 - Stored Task Graphs migrate: a Task keeps the `CapturedGraph` it took up (`task_graphs.graph`), so this Task's migration rewrites `{"command":"land","args":["--wait-and-fix"]}` → `{"command":"land","args":[]}` and `step` `land --wait-and-fix` → `land`. `graph_process_steps` history keeps the old name.
 
 ## Choices made for review (headless; recommended direction taken)
@@ -100,13 +100,6 @@ Concept review at `1cdeda325d` (`scratch/concept-review.html`) found all eight m
 7. No skill, doc or runbook outside release notes names a retired spelling.
 
 ## Deferred findings
-
-Small leftovers (review finding 1; minutes each, no further review needed — `compress` or `ship-review` can take them):
-
-- `engine::pr::LandInput` duplicates `ops::LandOptions` now that `pr.submit`/`pr.land` are off the wire; the CLI could build `LandOptions` and pass `no_wait` beside it.
-- `Prepared.pr` doc says "null when `local` kept everything on this Machine", but `lf submit` has no `--local`.
-- `lf submit` ends with "Ready to land — click merge…"; "Ready to merge" names what the person does now that land is the other verb.
-- The migration `remove_github_people.sql` also rewrites stored landing steps; unmerged, so its name can still say both.
 
 Separate outcomes (`ship-review` decides whether to file):
 

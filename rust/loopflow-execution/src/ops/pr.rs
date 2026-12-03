@@ -33,8 +33,7 @@ pub struct PrResult {
     pub created: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PrInfo {
     pub url: String,
     pub number: u64,
@@ -101,7 +100,7 @@ pub fn create_or_update_pr(
     reject_control_plane_pr(repo)?;
     crate::ops::task::refresh_task_pr_for_publication(repo)?;
     crate::ops::sync::restart_landed_branch(repo)?;
-    if !gh_available() {
+    if !command_exists("gh") {
         return Err(OpsError::Message("gh CLI not found".to_string()));
     }
     crate::ops::task::task_pr_context(repo)?;
@@ -172,11 +171,10 @@ pub fn create_or_update_pr(
     let title = copy.title.trim();
     let body = copy.body.trim();
     crate::ops::task::request_task_pr_publication(repo, title, body)?;
-    if let Some(mut pr) = existing_pr {
+    if let Some(pr) = existing_pr {
         let info = pr_info(&branch, &pr);
         crate::ops::task::attach_task_github_pr(repo, Some(&info), &|_| {})?;
-        mark_pr_ready(repo, &mut pr)?;
-        crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(&branch, &pr)), &|_| {})?;
+        mark_pr_ready(repo, &pr)?;
         progress.status("Updating PR...");
         update_pr(repo, info.number, title, body)?;
         let record = PublicationRecord {
@@ -225,10 +223,9 @@ pub fn create_or_update_pr(
         if let Some(info) = acknowledged.as_ref() {
             crate::ops::task::attach_task_github_pr(repo, Some(info), &|_| {})?;
         }
-        if let Some(mut pr) = find_open_pr(repo)? {
+        if let Some(pr) = find_open_pr(repo)? {
             crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(&branch, &pr)), &|_| {})?;
-            mark_pr_ready(repo, &mut pr)?;
-            crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(&branch, &pr)), &|_| {})?;
+            mark_pr_ready(repo, &pr)?;
         } else if acknowledged.is_none() {
             crate::ops::task::attach_task_github_pr(repo, None, &|_| {})?;
         }
@@ -493,12 +490,8 @@ fn require_non_task_pr_range_nonempty(
     }
 }
 
-pub fn gh_available() -> bool {
-    command_exists("gh")
-}
-
 pub fn current_pr(repo: &Path) -> OpsResult<Option<PrInfo>> {
-    if !gh_available() {
+    if !command_exists("gh") {
         return Ok(None);
     }
     let branch =
@@ -507,7 +500,7 @@ pub fn current_pr(repo: &Path) -> OpsResult<Option<PrInfo>> {
 }
 
 pub(crate) fn branch_pr(repo: &Path, branch: &str) -> OpsResult<Option<PrInfo>> {
-    if !gh_available() {
+    if !command_exists("gh") {
         return Ok(None);
     }
     Ok(find_open_branch_pr(repo, branch)?.map(|pr| pr_info(branch, &pr)))
@@ -1116,7 +1109,7 @@ pub(crate) fn observe_pr_by_number(
     branch: &str,
     freshness: PrReadFreshness,
 ) -> PrObservation {
-    if !gh_available() {
+    if !command_exists("gh") {
         return PrObservation::Degraded {
             reason: "gh CLI not found".to_string(),
         };
@@ -1832,7 +1825,7 @@ fn find_open_pr(repo: &Path) -> OpsResult<Option<GhPr>> {
 }
 
 pub(crate) fn latest_merged_branch_head(repo: &Path, branch: &str) -> OpsResult<Option<String>> {
-    if !gh_available() || crate::git::worktrees::github_repo_nwo(repo).is_none() {
+    if !command_exists("gh") || crate::git::worktrees::github_repo_nwo(repo).is_none() {
         return Ok(None);
     }
     let output = Command::new("gh")
@@ -2041,7 +2034,7 @@ pub(crate) fn retarget_pr(
     Ok(())
 }
 
-fn mark_pr_ready(repo: &Path, pr: &mut GhPr) -> OpsResult<()> {
+fn mark_pr_ready(repo: &Path, pr: &GhPr) -> OpsResult<()> {
     if !pr.is_draft {
         return Ok(());
     }
@@ -2057,7 +2050,6 @@ fn mark_pr_ready(repo: &Path, pr: &mut GhPr) -> OpsResult<()> {
             stderr: stderr_from_output(&output),
         });
     }
-    pr.is_draft = false;
     Ok(())
 }
 

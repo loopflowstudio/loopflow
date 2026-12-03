@@ -1698,13 +1698,14 @@ fn prepare_release_in_worktree(
     progress.status("Enqueuing release PR for merge...");
     let pr_copy = release_pr_copy(wt_path, target, version)?;
     let options = release_land_options(Some(pr_copy));
-    let pr = finish_arm_after_sync(wt_path, &options, progress, &|command| {
+    let armed = finish_arm_after_sync(wt_path, &options, progress, &|command| {
         lock.inherit(command);
         lease.inherit(command);
     })?
     .ok_or_else(|| {
         OpsError::Message("release land completed without a pull request".to_string())
     })?;
+    let pr = armed.pr;
     let head_sha = pr.head_sha.ok_or_else(|| {
         OpsError::Message(format!(
             "release pull request #{} has no observable head commit",

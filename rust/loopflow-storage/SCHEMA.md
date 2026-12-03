@@ -121,7 +121,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Retired GitHub identity cache
 
-- `github_people` — **leaving → LOO-1225, remove_github_people**: email, login, name, avatar_url, checked_at
+- `github_people` — **leaving → LOO-1225, retire_github_people_and_update_land_steps**: email, login, name, avatar_url, checked_at
 
 ## Provider authentication
 

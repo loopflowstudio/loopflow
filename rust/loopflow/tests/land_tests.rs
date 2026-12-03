@@ -292,7 +292,7 @@ fn agent_script() -> String {
 }
 
 #[test]
-fn land_local_squash_merges_to_main() {
+fn land_local_merges_the_feature_branch_into_main() {
     let _env = EnvGuard::new(&[]);
     let repo = TestRepo::new();
     repo.create_branch("feature");
@@ -300,6 +300,7 @@ fn land_local_squash_merges_to_main() {
     repo.stage_all();
     repo.commit("feature work");
     push_branch(&repo, "feature");
+    let feature_head = repo.head_sha();
 
     land(
         repo.path(),
@@ -323,6 +324,10 @@ fn land_local_squash_merges_to_main() {
         .expect("git rev-parse");
     let branch = String::from_utf8_lossy(&output.stdout).trim().to_string();
     assert_eq!(branch, "main");
+    assert_eq!(
+        loopflow_execution::git::rev_parse(repo.path(), "HEAD^2").unwrap(),
+        feature_head
+    );
     assert!(!local_branch_exists(&repo, "feature"));
     assert!(repo.path().join("feature.txt").exists());
 }
@@ -613,12 +618,11 @@ fi
             agent: Some("codex".to_string()),
         };
         let _directory = support::InDirectory::enter(repo.path());
-        let result = if manual_merge {
-            submit(repo.path(), &options, &NullProgress)
+        if manual_merge {
+            submit(repo.path(), &options, &NullProgress).unwrap();
         } else {
-            land(repo.path(), &options, &NullProgress)
-        };
-        result.unwrap();
+            land(repo.path(), &options, &NullProgress).unwrap();
+        }
         assert_eq!(
             fs::read_to_string(title_path).unwrap(),
             if changed_head {
@@ -898,7 +902,7 @@ fn land_creates_missing_pr_without_an_extra_flag() {
         &NullProgress,
     );
 
-    assert_eq!(result.unwrap().unwrap().number, 1);
+    assert_eq!(result.unwrap().unwrap().pr.number, 1);
 }
 
 #[test]

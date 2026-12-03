@@ -3249,10 +3249,30 @@ fn execute_command(
         }
         Some(Commands::Server { cmd }) => loopflow::lf::commands::server::run(cmd),
         Some(Commands::Machine { cmd }) => loopflow::lf::commands::machine::run(cmd, cli.batch),
-        Some(
-            cmd @ (Commands::Publish { .. } | Commands::Submit { .. } | Commands::Land { .. }),
-        ) => in_repo_runtime(args, |_| {
-            loopflow::lf::commands::ops::run_delivery(cmd, cli.agent.as_deref())
+        Some(Commands::Publish { title, body, json }) => in_repo_runtime(args, |repo| {
+            loopflow::lf::commands::ops::run_publish(
+                repo,
+                title.as_deref(),
+                body.as_deref(),
+                cli.agent.as_deref(),
+                *json,
+            )
+        }),
+        Some(Commands::Submit(delivery)) => in_repo_runtime(args, |repo| {
+            loopflow::lf::commands::ops::run_submit(repo, delivery, cli.agent.as_deref())
+        }),
+        Some(Commands::Land {
+            delivery,
+            local,
+            no_wait,
+        }) => in_repo_runtime(args, |repo| {
+            loopflow::lf::commands::ops::run_land(
+                repo,
+                delivery,
+                *local,
+                *no_wait,
+                cli.agent.as_deref(),
+            )
         }),
         Some(Commands::Wt { cmd }) => {
             in_repo_runtime(args, |_| loopflow::lf::commands::ops::run_wt(cmd))

@@ -19,6 +19,9 @@ Reversible, taken without asking:
 - Match the serialized command step in the migration. The two captured skill
   texts that mention the old flag stay as captured.
 
+- Rename the unmerged migration to cover the identity cache and captured
+  landing steps. The Machine store applies only merged migrations.
+
 Open, from the review at `1cdeda325d` (not decided here):
 
 - Delivery skill names: `pr-publish`/`pr-submit`/`pr-land` keep the retired prefix. Recommended: decide names and whether `pr-land`/`pr-submit` survive in one Task after LOO-1229. Alternatives: rename now (another stored-Graph rewrite for `pr-publish`), or leave them.

@@ -20,10 +20,9 @@ auto-merge for the exact head. It writes the PR copy itself; pass a title or
 body only to override on purpose, then read the PR for claims the work doesn't
 back. Don't repeat its Git or GitHub steps or start a second watcher.
 
-`lf land` watches its PR and repairs failing CI until it merges, closes,
-hits a blocker or is interrupted. On interruption GitHub keeps auto-merge
-armed. Rerun `lf land` to retry a held blocker or resume watching. An
-already-merged PR succeeds at once.
+The watcher keeps checking through blocked repairs until the PR merges or
+closes. Interrupting it leaves the merge request in place. Run `lf land` to
+resume watching. An already-merged PR succeeds at once.
 
 If sync or CI fails, follow the recovery it names in this checkout and retry.
 Report a merge only from GitHub and Task completion only from

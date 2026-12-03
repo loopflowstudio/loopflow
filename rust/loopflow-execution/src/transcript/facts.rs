@@ -139,7 +139,7 @@ fn usage(
     position: usize,
     ended: i64,
 ) -> bool {
-    if let Some(message) = super::answer::final_answer(turns, position) {
+    if let Some(message) = super::answer::final_answer(&turns[position..]) {
         store.record_turn_final_message(session, thread, id, &message);
     }
     match &turns[position].receipt.usage {
@@ -349,21 +349,9 @@ mod tests {
             )
         };
         assert_eq!(record().unwrap(), 3);
-        let export_position = || -> i64 {
-            store
-                .conn
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT position FROM history.session_export_changes WHERE session_id=?1",
-                    ["conversation"],
-                    |row| row.get(0),
-                )
-                .unwrap()
-        };
-        let position = export_position();
+        let position = store.export_cursor().unwrap().history;
         assert_eq!(record().unwrap(), 0);
-        assert_eq!(export_position(), position);
+        assert_eq!(store.export_cursor().unwrap().history, position);
 
         let turns = finished(&store);
         assert_eq!(

@@ -6,3 +6,4 @@
 - Concept review after pass 2, Q1 (history for a step that ends on prose, gets nudged, then returns JSON): took 1a, a later reading of a turn replaces the kept one — revisits the pass-2 plan's "first write still wins". Plan choice H; for ship-review.
 - Pass 3 compares usage against its saved `usage_at`. The Stop hook can save usage before there is a completion. Identical usage stays a no-op when a resumed transcript only changes the inferred end of an interrupted turn.
 - Concept review after pass 4, Q1 (a background job's wake in `lf session history`: one turn or two): open for ship-review. Reviewer recommends 1a (fold into the request's turn, delete the `continuation` flag); not built because Done when holds and each review since pass 2 raised a new target. Revisits plan choice C.
+- Compression keeps notification IDs and separate usage rows through ship review.

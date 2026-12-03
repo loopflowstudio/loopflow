@@ -37,7 +37,7 @@ From 12,456 transcripts over 30 days (concept review) and 5,790 over 14 days (ki
 ### `rust/loopflow-harness/src/transcript/mod.rs`
 
 - `Turn` gains `#[serde(skip)] pub continuation: bool` (reader metadata like `receipt`; `lf history show --transcript --json` unchanged).
-- `Turns::woke` becomes a private `Wake { id, at, continuation }`. `wake` sets `continuation: false`; new `wake_continuation` sets `true`. `current` pushes with the wake's flag; `start` pushes `false`. A steer arriving after an unanswered notification overwrites the wake, so it is never a continuation.
+- `Turns::woke` becomes a private `Wake { id, at, continuation }`. `wake` takes the notification flag. `current` pushes with the wake's flag; `start` pushes `false`. A steer arriving after an unanswered notification overwrites the wake, so it is never a continuation.
 - `Turns::resolve` unchanged.
 
 ### `rust/loopflow-harness/src/transcript/claude.rs`
@@ -51,10 +51,8 @@ if is_interruption(row) {
     turns.end(TurnState::Ended, stamp());
 } else if answered {
     turns.current();
-} else if is_task_notification(row) {
-    turns.wake_continuation(request(), stamp());
 } else if row["isMeta"] != true || row["turnOrigin"].is_string() {
-    turns.wake(request(), stamp());
+    turns.wake(request(), stamp(), is_task_notification(row));
 }
 // a meta row with no turnOrigin is inside the turn it follows
 ```
@@ -66,7 +64,7 @@ Assistant rows: skip `model == "<synthetic>" && isApiErrorMessage != true` befor
 ### `rust/loopflow-execution/src/transcript/answer.rs`
 
 - One private `final_answer` scan over a span of turns prefers the latest non-`Failed` `StructuredOutput` input, else the final text.
-- Pass 2: one function takes the turns and a position, extends across following `continuation` turns, and returns that span's answer. `last_assistant_message` (after finding the turn; Pi fallback unchanged) and `facts::usage` both call it; `final_message` is gone. Built in pass 2.
+- `last_assistant_message` and `facts::usage` pass the slice starting at the requested turn. The scan stops at the next independent turn.
 
 ### Tests
 
@@ -115,13 +113,11 @@ The two focused suites, with the `2cfdbe8a` replay test showing every step's lat
 
 ## Deferred findings
 
-- **Read a background job's wake as the turn it follows** (concept review after pass 4, finding 1 and question 1; reviewer recommends fixing here, decision for ship-review). `ClaudeDecoder` treats the wake as the same turn; the reader opens `n1` flagged `continuation`, and `final_answer` walks across it. Usage and status are not joined: `n1` keeps its own tokens and prints `running` for good in `lf session history` (`rust/loopflow/src/lf/commands/session.rs:283-290`). On this Machine, 293 never-ended Claude turns in 14 days (1.1M output tokens) started on a notification; that split predates this branch (base test `a_turn_starts_at_what_woke_the_agent_and_holds_input_queued_before_it_ends` asserts it). Choice C's reason (first usage reading kept) stopped holding when pass 3 let usage advance. Proposal: notifications wake nothing, `Turns::current` re-opens the prior turn and takes `waiting`; delete `Turn.continuation`, `Wake.continuation`, `wake_continuation`, `wake_from`; `final_answer(turn)` scans one turn; `facts::usage` takes the turn. Cost: changes that base test; a chat's woken turn shows `running` with its original start for the seconds of the wake; the Stop hook may leave a long chat's woken turn to the exit read. 1a (one turn) vs 1b (two turns as built, fix `n1`'s status separately). One pass if taken.
+- **Read a background job's wake as the turn it follows** (concept review after pass 4, finding 1 and question 1; reviewer recommends fixing here, decision for ship-review). `ClaudeDecoder` treats the wake as the same turn; the reader opens `n1` flagged `continuation`, and `final_answer` walks across it. Usage and status are not joined: `n1` keeps its own tokens and prints `running` for good in `lf session history` (`rust/loopflow/src/lf/commands/session.rs:283-290`). On this Machine, 293 never-ended Claude turns in 14 days (1.1M output tokens) started on a notification; that split predates this branch (base test `a_turn_starts_at_what_woke_the_agent_and_holds_input_queued_before_it_ends` asserts it). Choice C's reason (first usage reading kept) stopped holding when pass 3 let usage advance. Proposal: notifications wake nothing, `Turns::current` re-opens the prior turn and takes `waiting`; delete `Turn.continuation` and `Wake.continuation`; `final_answer(turn)` scans one turn; `facts::usage` takes the turn. Cost: changes that base test; a chat's woken turn shows `running` with its original start for the seconds of the wake; the Stop hook may leave a long chat's woken turn to the exit read. 1a (one turn) vs 1b (two turns as built, fix `n1`'s status separately). One pass if taken.
 
 - **One reading, two store calls** (concept review after pass 3, finding 2): `facts::usage` writes usage (later end wins) and the answer (last arrival wins) in separate write transactions per ended turn per Stop hook. One `record_turn_reading(turn, ended, usage, answer)` would give both one rule and take the write lock once, and would close the speculative case of a slower, older read putting an older answer back. The two-call shape predates this branch; measure how often it writes nothing before reshaping. Separate Task.
 - **`write_usage_in` writes `model` from the reading** even when the reading has none, where the base kept the old model. Speculative: a later Claude reading without a model would blank it.
 - **With a live stream, `n1` has usage and no status** in real history (the Worker's one completion for `u1` covers it via `facts::covers`); the fixture shows `completed` only because it has no stream. Same as queued input today; no surface traced.
-
-- **`Turns` has three wake constructors** (`wake`, `wake_continuation`, `wake_from`) and `start` builds a `Wake` by hand; one `wake(Wake)` would read the same. Cosmetic.
 
 - **`is_user_input` vs `turnOrigin: "human"`** (concept review finding 4): two answers to "did a person type this". They disagree today (801 human rows start with `<`, slash commands among them); replacing the twelve-marker deny-list changes what `RequestSource::Person` means in logs and history. Would take a comparison over real rows and a decision on slash commands. Separate Task.
 - **A notification turn's usage is its own history row** (`n1`, 120 tokens in the fixture) that no step input names. A per-step cost reading only the input's turn leaves it out; a per-Session total includes it. Not traced to a surface showing per-step cost.

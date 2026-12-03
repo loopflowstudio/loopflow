@@ -50,10 +50,9 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
                     turns.end(TurnState::Ended, stamp());
                 } else if answered {
                     turns.current();
-                } else if is_task_notification(row) {
-                    turns.wake_continuation(request(), stamp());
                 } else if !meta || row["turnOrigin"].is_string() {
-                    turns.wake(request(), stamp());
+                    // Only a background notification continues the preceding answer.
+                    turns.wake(request(), stamp(), is_task_notification(row));
                 }
             }
             Some("assistant") => {
@@ -237,19 +236,19 @@ mod tests {
     use serde_json::{json, Value};
 
     fn user(uuid: &str, at: &str, content: Value) -> Value {
-        serde_json::json!({"type":"user","userType":"external","uuid":uuid,
+        json!({"type":"user","userType":"external","uuid":uuid,
             "timestamp":format!("2026-11-10T16:{at}Z"),"message":{"content":content}})
     }
 
     fn assistant(message: &str, at: &str, stop: &str, content: Value) -> Value {
-        serde_json::json!({"type":"assistant","uuid":message,
+        json!({"type":"assistant","uuid":message,
             "timestamp":format!("2026-11-10T16:{at}Z"),
             "message":{"id":message,"model":"claude-opus-5-5","stop_reason":stop,"content":content,
                 "usage":{"input_tokens":1,"output_tokens":10}}})
     }
 
     fn text(text: &str) -> Value {
-        serde_json::json!([{"type":"text","text":text}])
+        json!([{"type":"text","text":text}])
     }
 
     #[test]
@@ -257,7 +256,7 @@ mod tests {
         let mut result = user(
             "r1",
             "00:07",
-            serde_json::json!([{"type":"tool_result","tool_use_id":"t1","content":"Cargo.toml"}]),
+            json!([{"type":"tool_result","tool_use_id":"t1","content":"Cargo.toml"}]),
         );
         result["toolUseResult"] = "ok".into();
         let mut side = user("s1", "00:08", "subagent".into());
@@ -268,7 +267,7 @@ mod tests {
                 "a1",
                 "00:05",
                 "tool_use",
-                serde_json::json!([
+                json!([
                     {"type":"thinking","thinking":"plan"},
                     {"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]),
             ),
@@ -303,8 +302,7 @@ mod tests {
 
     #[test]
     fn a_question_the_agent_asked_reads_as_running_until_the_turn_ends() {
-        let question =
-            serde_json::json!([{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{}}]);
+        let question = json!([{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{}}]);
         let rows = [
             user("u1", "00:00", "Pick a color".into()),
             assistant("m1", "00:05", "tool_use", question),

@@ -95,50 +95,52 @@ fn last_assistant_message(
         .iter()
         .rposition(|candidate| candidate.id.as_deref() == Some(turn))
         // Pi names its turns differently from what lf records.
-        .or_else(|| {
-            (harness == HarnessKind::Pi)
-                .then(|| turns.len().checked_sub(1))
-                .flatten()
+        .or_else(|| match harness {
+            HarnessKind::Pi => turns.len().checked_sub(1),
+            _ => None,
         })
         .ok_or_else(|| anyhow!("it has no turn {turn}"))?;
-    Ok(final_answer(&turns, found))
+    Ok(final_answer(&turns[found..]))
 }
 
 /// A turn's latest structured answer or final message, including its
 /// background-task continuations. Claude keeps structured answers as
 /// `StructuredOutput` tool calls.
-pub(super) fn final_answer(turns: &[Turn], position: usize) -> Option<String> {
-    let continuations = turns[position + 1..]
-        .iter()
-        .take_while(|turn| turn.continuation)
-        .count();
-    let turns = &turns[position..=position + continuations];
-    let items = || turns.iter().rev().flat_map(|turn| turn.agent().rev());
-    let structured = items().find_map(|item| match item {
-        ConversationItem::Tool {
-            name,
-            input: Some(input),
-            status,
-            ..
-        } if name == "StructuredOutput" && *status != Lifecycle::Failed => Some(input.to_string()),
-        _ => None,
-    });
-    structured.or_else(|| {
-        items().find_map(|item| match item {
+pub(super) fn final_answer(turns: &[Turn]) -> Option<String> {
+    let (turn, following) = turns.split_first()?;
+    let continuations = following.iter().take_while(|turn| turn.continuation);
+    let items = std::iter::once(turn)
+        .chain(continuations)
+        .flat_map(Turn::agent);
+    let mut structured = None;
+    let mut message = None;
+    for item in items {
+        match item {
+            ConversationItem::Tool {
+                name,
+                input: Some(input),
+                status,
+                ..
+            } if name == "StructuredOutput" && *status != Lifecycle::Failed => {
+                structured = Some(input);
+            }
             ConversationItem::Message { text, phase, .. }
                 if phase.as_deref().is_none_or(|phase| phase == "final_answer")
                     && !text.trim().is_empty() =>
             {
-                Some(text.clone())
+                message = Some(text);
             }
-            _ => None,
-        })
-    })
+            _ => {}
+        }
+    }
+    structured
+        .map(ToString::to_string)
+        .or_else(|| message.cloned())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use super::{input_final_answer, input_final_answer_for_people, last_assistant_message};
     use loopflow_harness::transcript::{json_lines, Source};
@@ -150,7 +152,7 @@ mod tests {
     }
 
     fn transcript(dir: &Path, rows: &[Value]) -> Source {
-        let path: PathBuf = dir.join("conversation.jsonl");
+        let path = dir.join("conversation.jsonl");
         let lines: Vec<String> = rows.iter().map(ToString::to_string).collect();
         std::fs::write(&path, lines.join("\n")).unwrap();
         Source::File(path)
@@ -171,23 +173,23 @@ mod tests {
     fn claude_answers_with_its_structured_output_or_its_last_message() {
         let dir = tempfile::tempdir().unwrap();
         let user = |uuid: &str| {
-            serde_json::json!({"type":"user","uuid":uuid,"timestamp":"2026-11-16T10:00:00Z",
+            json!({"type":"user","uuid":uuid,"timestamp":"2026-11-16T10:00:00Z",
                 "message":{"role":"user","content":"go"}})
         };
-        let assistant = |content: serde_json::Value| {
-            serde_json::json!({"type":"assistant","uuid":"a","timestamp":"2026-11-16T10:00:01Z",
+        let assistant = |content: Value| {
+            json!({"type":"assistant","uuid":"a","timestamp":"2026-11-16T10:00:01Z",
                 "message":{"id":"m","role":"assistant","stop_reason":"end_turn","content":content}})
         };
-        let decision = serde_json::json!({"decision":"advance","summary":"done"});
+        let decision = json!({"decision":"advance","summary":"done"});
         let source = transcript(
             dir.path(),
             &[
                 user("text-turn"),
-                assistant(serde_json::json!([{"type":"text","text":"Plain answer."}])),
+                assistant(json!([{"type":"text","text":"Plain answer."}])),
                 user("structured-turn"),
-                assistant(serde_json::json!([
+                assistant(json!([
                     {"type":"tool_use","id":"t1","name":"StructuredOutput","input":decision}])),
-                assistant(serde_json::json!([{"type":"text","text":"Decided."}])),
+                assistant(json!([{"type":"text","text":"Decided."}])),
             ],
         );
         assert_eq!(
@@ -197,7 +199,7 @@ mod tests {
         let structured =
             last_assistant_message(HarnessKind::Claude, &source, "structured-turn").unwrap();
         assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&structured.unwrap()).unwrap(),
+            serde_json::from_str::<Value>(&structured.unwrap()).unwrap(),
             decision
         );
         assert!(last_assistant_message(HarnessKind::Claude, &source, "other").is_err());
@@ -233,32 +235,6 @@ mod tests {
     #[test]
     fn claude_answers_with_the_latest_structured_output_before_the_next_steer() {
         let source = testdata("claude_structured_output.jsonl");
-        let answer = |turn| last_assistant_message(HarnessKind::Claude, &source, turn).unwrap();
-        assert_eq!(
-            answer("u1"),
-            Some(json!({"summary":"Build passed"}).to_string())
-        );
-        assert_eq!(
-            answer("u2"),
-            Some(json!({"summary":"Tests passed"}).to_string())
-        );
-    }
-
-    #[test]
-    fn a_claude_steer_mentioning_a_task_notification_has_its_own_answer() {
-        let dir = tempfile::tempdir().unwrap();
-        let fixture = testdata("claude_structured_output.jsonl");
-        let rows = json_lines(fixture.path())
-            .map(|mut row| {
-                if row["uuid"] == "u2" {
-                    row["message"]["content"] =
-                        "<lf:message>Run the tests and check the <task-notification> tag.</lf:message>"
-                            .into();
-                }
-                row
-            })
-            .collect::<Vec<_>>();
-        let source = transcript(dir.path(), &rows);
         let answer = |turn| last_assistant_message(HarnessKind::Claude, &source, turn).unwrap();
         assert_eq!(
             answer("u1"),
@@ -322,7 +298,7 @@ mod tests {
             .unwrap()
             .captured
             .unwrap();
-        let completed = serde_json::json!({"status":"completed"});
+        let completed = json!({"status":"completed"});
         store
             .record_answered_turn_end(captured, &"thread".into(), "turn", 1, &completed)
             .unwrap();

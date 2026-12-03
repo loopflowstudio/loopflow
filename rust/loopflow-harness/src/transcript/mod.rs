@@ -95,7 +95,7 @@ impl Turn {
     }
 
     /// What the agent said and did.
-    pub fn agent(&self) -> impl DoubleEndedIterator<Item = &ConversationItem> {
+    pub fn agent(&self) -> impl Iterator<Item = &ConversationItem> {
         self.items.iter().filter_map(|item| match item {
             TurnItem::Agent(item) => Some(item),
             TurnItem::Request(_) => None,
@@ -658,25 +658,13 @@ impl Turns {
 
     /// A row that is no person's request arrived: with no turn open, it starts
     /// one once the agent answers it.
-    fn wake(&mut self, id: Option<String>, at: Option<String>) {
-        self.wake_from(Wake {
-            id,
-            at,
-            continuation: false,
-        });
-    }
-
-    fn wake_continuation(&mut self, id: Option<String>, at: Option<String>) {
-        self.wake_from(Wake {
-            id,
-            at,
-            continuation: true,
-        });
-    }
-
-    fn wake_from(&mut self, wake: Wake) {
+    fn wake(&mut self, id: Option<String>, at: Option<String>, continuation: bool) {
         if self.open().is_none() {
-            self.woke = Some(wake);
+            self.woke = Some(Wake {
+                id,
+                at,
+                continuation,
+            });
         }
     }
 
@@ -775,15 +763,10 @@ impl Turns {
     /// The turns read. What woke nothing stays with the turn before it.
     fn finish(mut self) -> Vec<Turn> {
         if !self.waiting.is_empty() {
-            if self.turns.is_empty() {
-                self.push(Wake::default(), live::TurnState::Ended);
+            if let Some(turn) = self.turns.last_mut() {
+                turn.items.append(&mut self.waiting);
             } else {
-                let waiting = std::mem::take(&mut self.waiting);
-                self.turns
-                    .last_mut()
-                    .expect("a turn was just found")
-                    .items
-                    .extend(waiting);
+                self.push(Wake::default(), live::TurnState::Ended);
             }
         }
         self.turns

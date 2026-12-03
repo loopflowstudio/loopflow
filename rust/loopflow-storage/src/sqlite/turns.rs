@@ -164,14 +164,6 @@ fn conflict(what: &str, session: &str, turn: &str) -> StoreError {
     ))
 }
 
-fn turn_in(tx: &Transaction<'_>, id: i64) -> StoreResult<Turn> {
-    tx.query_row(
-        &format!("SELECT {} FROM turns t WHERE t.id=?1", turn_columns("t")),
-        [id],
-        read_turn,
-    )?
-}
-
 /// Write changed usage from a later turn end, even if the turn's completion
 /// has not been recorded yet. Returns whether it wrote.
 fn write_usage_in(
@@ -180,7 +172,11 @@ fn write_usage_in(
     usage: &RecordedUsage,
     provider: Option<&str>,
 ) -> StoreResult<bool> {
-    let turn = turn_in(tx, id)?;
+    let turn = tx.query_row(
+        &format!("SELECT {} FROM turns t WHERE t.id=?1", turn_columns("t")),
+        [id],
+        read_turn,
+    )??;
     if let Some(kept) = &turn.usage {
         if usage.observed_at < kept.observed_at
             || (kept.usage == usage.usage

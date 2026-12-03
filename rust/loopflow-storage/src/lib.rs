@@ -21,7 +21,6 @@ pub mod migration_build;
 pub mod migration_catalog;
 pub mod migration_runner;
 pub mod migration_schema;
-pub mod people;
 pub mod planning;
 pub mod planning_sync;
 pub(crate) mod pool;

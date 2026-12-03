@@ -90,14 +90,8 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_sync.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configuration.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/graph_run.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_abandon.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_arm.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_checks.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_land.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_open.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_publish.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_request_review.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_reviews.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_submit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_ci.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_release.json"),
@@ -186,16 +180,6 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_started.json"),
     ),
     (
-        "pr_abandoned",
-        "pr.abandon",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_abandoned.json"),
-    ),
-    (
-        "pr_checks_report",
-        "pr.checks",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_checks_report.json"),
-    ),
-    (
         "pr_prepared",
         "pr.submit",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_prepared.json"),
@@ -204,20 +188,6 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "pr_published",
         "pr.publish",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_published.json"),
-    ),
-    (
-        "pr_review_requested",
-        "pr.request_review",
-        include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/pr_review_requested.json"
-        ),
-    ),
-    (
-        "pr_reviews_report",
-        "pr.reviews",
-        include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/pr_reviews_report.json"
-        ),
     ),
     (
         "repo_ci_report",

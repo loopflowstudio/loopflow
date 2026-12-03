@@ -751,7 +751,7 @@ writes! {
         ..
     } => loopflow_execution::engine::skill::run(directory, name, message.as_deref(), agent.as_deref())?,
 
-    /// `lf [--agent <agent>] pr publish [--title] [--body] --json`: push and
+    /// `lf [--agent <agent>] publish [--title] [--body] --json`: push and
     /// create or refresh the checkout's ready PR.
     #[serde(rename = "pr.publish")]
     PrPublish {
@@ -770,27 +770,7 @@ writes! {
         &loopflow_execution::engine::Diagnostics,
     )?,
 
-    /// `lf [--agent <agent>] pr open [--title] [--body] --json`: push and
-    /// create or refresh the checkout's draft PR; served, no review surface
-    /// opens.
-    #[serde(rename = "pr.open")]
-    PrOpen {
-        directory: PathBuf,
-        title: Option<String>,
-        body: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::engine::pr::Published;
-    {
-        title, body, agent, ..
-    } => loopflow_execution::engine::pr::open(
-        directory,
-        title.as_deref(),
-        body.as_deref(),
-        agent.as_deref(),
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// `lf [--agent <agent>] pr submit [--strict] [--worktree] [--message]
+    /// `lf [--agent <agent>] submit [--strict] [--worktree] [--message]
     /// [--title] [--body] --json`: prepare the PR for a teammate's merge.
     #[serde(rename = "pr.submit")]
     PrSubmit {
@@ -825,45 +805,7 @@ writes! {
         &loopflow_execution::engine::Diagnostics,
     )?,
 
-    /// `lf [--agent <agent>] pr arm [--strict] [--local] [--worktree]
-    /// [--message] [--title] [--body] --json`: arm exact-head auto-merge and
-    /// return.
-    #[serde(rename = "pr.arm")]
-    PrArm {
-        directory: PathBuf,
-        strict: bool,
-        local: bool,
-        worktree: Option<String>,
-        message: Option<String>,
-        title: Option<String>,
-        body: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::engine::pr::Landed;
-    {
-        strict,
-        local,
-        worktree,
-        message,
-        title,
-        body,
-        agent,
-        ..
-    } => loopflow_execution::engine::pr::arm(
-        directory,
-        &loopflow_execution::engine::pr::LandInput {
-            strict: *strict,
-            local: *local,
-            wait_and_fix: false,
-            worktree: worktree.clone(),
-            message: message.clone(),
-            title: title.clone(),
-            body: body.clone(),
-            agent: agent.clone(),
-        },
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// `lf [--agent <agent>] pr land [--wait-and-fix] [--strict] [--local]
+    /// `lf [--agent <agent>] land [--no-wait] [--strict] [--local]
     /// [--worktree] [--message] [--title] [--body] --json`, started
     /// detached: the Process carrying the landing.
     #[serde(rename = "pr.land")]
@@ -901,33 +843,6 @@ writes! {
             agent: agent.clone(),
         },
     )?,
-
-    /// `lf pr abandon [<branch>] [--force] --json`: close the PR and delete
-    /// its worktree and branches. Served, unpublished work is deleted only
-    /// with `force`.
-    #[serde(rename = "pr.abandon")]
-    PrAbandon {
-        directory: PathBuf,
-        branch: Option<String>,
-        force: bool,
-    } => loopflow_execution::engine::pr::Abandoned;
-    { branch, force, .. } => loopflow_execution::engine::pr::abandon(
-        directory,
-        branch.as_deref(),
-        *force,
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// `lf pr request-review [<pr>] -r <reviewer>… --json`.
-    #[serde(rename = "pr.request_review")]
-    PrRequestReview {
-        directory: PathBuf,
-        pr: Option<String>,
-        reviewers: Vec<String>,
-    } => loopflow_execution::engine::pr::ReviewRequested;
-    { pr, reviewers, .. } => {
-        loopflow_execution::engine::pr::request_review(directory, pr.as_deref(), reviewers)?
-    },
 
     /// `lf desktop portfolio <change> --json`, run from `/`: which
     /// repositories the app shows.
@@ -1208,12 +1123,8 @@ macro_rules! directory_of {
             | Write::GraphRun { directory, .. }
             | Write::SkillRun { directory, .. }
             | Write::PrPublish { directory, .. }
-            | Write::PrOpen { directory, .. }
             | Write::PrSubmit { directory, .. }
-            | Write::PrArm { directory, .. }
             | Write::PrLand { directory, .. }
-            | Write::PrAbandon { directory, .. }
-            | Write::PrRequestReview { directory, .. }
             | Write::DesktopDashboardQuery { directory, .. }
             | Write::DesktopDashboardPin { directory, .. }
             | Write::DesktopDashboardUnpin { directory, .. }
@@ -1810,12 +1721,8 @@ mod tests {
             r#"{"kind":"graph.run","directory":"/r","name":"code","message":null,"agent":null}"#,
             r#"{"kind":"skill.run","directory":"/r","name":"debug","message":"the failing test","agent":"claude"}"#,
             r#"{"kind":"pr.publish","directory":"/r","title":null,"body":null,"agent":null}"#,
-            r#"{"kind":"pr.open","directory":"/r","title":"Spike","body":null,"agent":"claude"}"#,
             r#"{"kind":"pr.submit","directory":"/r","strict":false,"worktree":null,"message":null,"title":null,"body":null,"agent":null}"#,
-            r#"{"kind":"pr.arm","directory":"/r","strict":true,"local":false,"worktree":null,"message":null,"title":null,"body":null,"agent":null}"#,
             r#"{"kind":"pr.land","directory":"/r","wait_and_fix":true,"strict":false,"local":false,"worktree":null,"message":null,"title":null,"body":null,"agent":null}"#,
-            r#"{"kind":"pr.abandon","directory":"/r","branch":"spike","force":true}"#,
-            r#"{"kind":"pr.request_review","directory":"/r","pr":null,"reviewers":["alice"]}"#,
         ] {
             let write: Write = serde_json::from_str(json).unwrap();
             assert_eq!(

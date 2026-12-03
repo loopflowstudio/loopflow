@@ -119,6 +119,10 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `agent_limit_recoveries`: lf_process_id, provider, reason, retry_at, agent, updated_at
 - `processes` — **leaving → LOO-965, process_rows_on_owners**: id, trace_id, parent_lf_process_id, via_agent, caller_session_id, caller_provider_generation, command, repo, cwd, started_at, completed_at, outcome, exit_code, error, signal, pid, kind, agent_session_id, os_started_at, endpoint, agent_provider, agent_interactive, caller_agent_process_id, attached_lf_process_id, attachment_token, attachment_exit_seq, spawn_state, terminal_id, receipt_locator, journal_trace_locator, ~~viewed~~ (leaving → LOO-954, unused_store_members), ~~native_input~~ (leaving → LOO-954, unused_store_members), ~~viewer_hold~~ (leaving → LOO-954, unused_store_members), ~~viewer_hold_at~~ (leaving → LOO-954, unused_store_members), inbox, held_terminal_id
 
+## Retired GitHub identity cache
+
+- `github_people` — **leaving → LOO-1225, remove_github_people**: email, login, name, avatar_url, checked_at
+
 ## Provider authentication
 
 - `access_profiles`: profile_id, chrome_directory, expected_login, created_at, updated_at
@@ -163,10 +167,6 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 ## Code-size measurement
 
 - `blob_tokens`: sha, lines, bytes, tokens
-
-## Task owner identity
-
-- `github_people`: email, login, name, avatar_url, checked_at
 
 ## Store change revision
 

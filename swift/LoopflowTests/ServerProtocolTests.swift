@@ -341,17 +341,11 @@ struct ServerProtocolTests {
             ("skill_run", "skill-1", .skillRun(directory: "/repo", name: "debug", message: nil, agent: nil)),
             ("pr_publish", "publish-1", .prPublish(directory: "/repo", title: "Serve the pr namespace", body: nil,
                                                    agent: nil)),
-            ("pr_open", "open-1", .prOpen(directory: "/repo", title: nil, body: nil, agent: "claude")),
             ("pr_submit", "submit-1", .prSubmit(directory: "/repo", strict: false, worktree: nil, message: nil,
                                                 title: nil, body: nil, agent: nil)),
-            ("pr_arm", "arm-1", .prArm(directory: "/repo", strict: true, local: false, worktree: nil, message: nil,
-                                       title: nil, body: nil, agent: nil)),
             ("pr_land", "land-1", .prLand(directory: "/repo", waitAndFix: true, strict: false, local: false,
                                           worktree: nil, message: nil, title: "Serve the pr namespace", body: nil,
                                           agent: nil)),
-            ("pr_abandon", "abandon-1", .prAbandon(directory: "/repo", branch: "spike", force: true)),
-            ("pr_request_review", "review-1", .prRequestReview(directory: "/repo", pr: "1813",
-                                                               reviewers: ["alice", "org/platform"])),
         ]
         for (name, id, write) in writes {
             do {
@@ -415,22 +409,16 @@ struct ServerProtocolTests {
         #expect(ServedRead.repoCi(since: "7d", wave: nil, repo: nil).argv == ["repo", "ci", "--since", "7d", "--json"])
         #expect(ServedWrite.prLand(directory: "/repo", waitAndFix: true, strict: false, local: false, worktree: nil,
                                    message: nil, title: "Serve the pr namespace", body: nil, agent: nil).argv
-            == ["pr", "land", "--wait-and-fix", "--title", "Serve the pr namespace", "--json"])
+            == ["land", "--title", "Serve the pr namespace", "--json"])
+        #expect(ServedWrite.prLand(directory: "/repo", waitAndFix: false, strict: false, local: false, worktree: nil,
+                                   message: nil, title: nil, body: nil, agent: nil).argv == ["land", "--no-wait", "--json"])
+        #expect(ServedWrite.prPublish(directory: "/repo", title: nil, body: nil, agent: nil).argv == ["publish", "--json"])
+        #expect(ServedWrite.prSubmit(directory: "/repo", strict: true, worktree: nil, message: nil, title: nil,
+                                     body: nil, agent: nil).argv == ["submit", "--strict", "--json"])
         guard case .response(_, _, .object(let published)) = try answer("pr_published") else {
             Issue.record("Missing pr.publish result"); return
         }
         #expect(published["created"] == .bool(false))
-        guard case .response(_, _, .object(let checks)) = try answer("pr_checks_report") else {
-            Issue.record("Missing pr.checks result"); return
-        }
-        #expect(checks["state"] == .string("pending"))
-        let checksRead = ServerClientMessage.request(id: "checks-1",
-                                                     operation: .read(.prChecks(directory: "/repo", required: true)), select: nil, requestID: nil)
-        #expect(try encoded(checksRead) == value("pr_checks"))
-        let reviewsRead = ServerClientMessage.request(id: "reviews-1",
-                                                      operation: .read(.prReviews(directory: "/repo", pr: nil)), select: nil, requestID: nil)
-        #expect(try encoded(reviewsRead) == value("pr_reviews"))
-        #expect(ServedRead.prReviews(directory: "/repo", pr: "1813").argv == ["pr", "reviews", "1813", "--json"])
         #expect(ServedWrite.graphRun(directory: "/repo", name: "code", message: nil, agent: nil).argv
             == ["--batch", "graph", "code"])
         let list = ServerClientMessage.request(id: "list-1", operation: .read(.skillList(directory: "/repo", path: [])), select: nil, requestID: nil)

@@ -1730,7 +1730,7 @@ fn command_item_parses_and_expands() {
         "ship-ish",
         r#"
 - implement
-- cmd: pr land
+- cmd: land
 "#,
     );
 
@@ -1741,8 +1741,8 @@ fn command_item_parses_and_expands() {
             target: loopflow_execution::definition::Target::Command(item),
             ..
         } => {
-            assert_eq!(item.command, "pr");
-            assert_eq!(item.args, vec!["land"]);
+            assert_eq!(item.command, "land");
+            assert!(item.args.is_empty());
         }
         other => panic!("expected command item, got {other:?}"),
     }

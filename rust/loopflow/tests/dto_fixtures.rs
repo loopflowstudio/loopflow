@@ -1306,20 +1306,6 @@ fn retention_summary_keeps_states_expiries_and_policies_exactly() {
 }
 
 #[test]
-fn repo_people_keep_unresolved_github_identity_explicit() {
-    use loopflow_execution::ops::people::RepoPerson;
-    let json = include_str!("../../../tests/fixtures/dto/repo_people.json");
-    let value: serde_json::Value = serde_json::from_str(json).unwrap();
-    let people: Vec<RepoPerson> = serde_json::from_value(value.clone()).unwrap();
-    assert_eq!(people[1].github.as_ref().unwrap().name, None);
-    assert_eq!(people[2].github, None);
-    assert_eq!(serde_json::to_value(&people).unwrap(), value);
-    let mut missing = value[2].clone();
-    missing.as_object_mut().unwrap().remove("email");
-    assert!(serde_json::from_value::<RepoPerson>(missing).is_err());
-}
-
-#[test]
 fn wave_removal_preview_round_trips() {
     use loopflow_execution::ops::wave_lifecycle::WaveRemoval;
     let json = include_str!("../../../tests/fixtures/dto/wave_removal.json");

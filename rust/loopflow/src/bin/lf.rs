@@ -825,7 +825,6 @@ fn dispatch_repository(cmd: &loopflow::lf::RepoCommand, args: &[String]) -> anyh
             repo,
             json,
         } => loopflow::lf::commands::ci::run(since, wave.as_deref(), repo.as_deref(), *json),
-        RepoCommand::People { json } => loopflow::lf::commands::people::run(*json),
         RepoCommand::Tokens { json, days } => loopflow::lf::commands::tokens::run(*json, *days),
     }
 }
@@ -2693,9 +2692,7 @@ fn dispatch_here(
             Some(Commands::Task {
                 cmd: TaskCommand::Run { .. } | TaskCommand::Unpause { run: true, .. }
             }) | Some(Commands::Sync(_))
-                | Some(Commands::Pr {
-                    cmd: Some(loopflow::lf::PrCommand::Land { .. })
-                })
+                | Some(Commands::Land { .. })
                 | Some(Commands::Repo {
                     cmd: Some(loopflow::lf::RepoCommand::Release {
                         cmd: loopflow::lf::ReleaseCommand::Run { .. }
@@ -3252,8 +3249,10 @@ fn execute_command(
         }
         Some(Commands::Server { cmd }) => loopflow::lf::commands::server::run(cmd),
         Some(Commands::Machine { cmd }) => loopflow::lf::commands::machine::run(cmd, cli.batch),
-        Some(Commands::Pr { cmd }) => in_repo_runtime(args, |_| {
-            loopflow::lf::commands::ops::run_pr(cmd.as_ref(), cli.agent.as_deref())
+        Some(
+            cmd @ (Commands::Publish { .. } | Commands::Submit { .. } | Commands::Land { .. }),
+        ) => in_repo_runtime(args, |_| {
+            loopflow::lf::commands::ops::run_delivery(cmd, cli.agent.as_deref())
         }),
         Some(Commands::Wt { cmd }) => {
             in_repo_runtime(args, |_| loopflow::lf::commands::ops::run_wt(cmd))
@@ -3523,7 +3522,7 @@ mod tests {
     use super::{format_task_pr_line, reorder_args, CwdGuard, EnvGuard};
 
     use clap::Parser;
-    use loopflow::lf::{Cli, Commands, PrCommand, TaskCommand};
+    use loopflow::lf::{Cli, Commands, TaskCommand};
     use loopflow_execution::work::task::{GithubPr, PrPublication, TaskId, TaskPr, TaskPrId};
 
     #[test]
@@ -3619,7 +3618,7 @@ mod tests {
         std::fs::create_dir_all(repo.path().join(".lf/skills")).unwrap();
         std::fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
         std::fs::write(repo.path().join(".lf/skills/land.md"), "Review landing.").unwrap();
-        std::fs::write(repo.path().join(".lf/graphs/land.yaml"), "- cmd: pr land\n").unwrap();
+        std::fs::write(repo.path().join(".lf/graphs/land.yaml"), "- cmd: land\n").unwrap();
         let _cwd = CwdGuard::enter(repo.path()).unwrap();
         let resolve = |args: &[&str]| {
             let args = loopflow::lf::navigation::normalize_args(
@@ -3754,8 +3753,7 @@ mod tests {
             vec!["--wt", "feature", "skill", "debug"],
             vec!["-b", "-c", "--setting", "chrome=false", "graph", "ship-api"],
             vec!["task", "run", "LOO-438", "pursue"],
-            vec!["pr", "publish"],
-            vec!["pr", "open"],
+            vec!["publish"],
             vec!["audit"],
         ] {
             for flag in ["-a", "--agent"] {
@@ -3998,18 +3996,6 @@ mod tests {
             Cli::try_parse_from(reordered).unwrap().command,
             Some(Commands::Task {
                 cmd: TaskCommand::Create { .. }
-            })
-        ));
-
-        let args: Vec<String> = ["lf", "pr", "--strict", "submit"]
-            .map(String::from)
-            .to_vec();
-        let reordered = reorder_args(args);
-        assert_eq!(reordered, vec!["lf", "pr", "submit", "--strict"]);
-        assert!(matches!(
-            Cli::try_parse_from(reordered).unwrap().command,
-            Some(Commands::Pr {
-                cmd: Some(PrCommand::Submit { strict: true, .. })
             })
         ));
 

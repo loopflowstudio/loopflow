@@ -103,7 +103,6 @@ fn stored_task_publishes_and_completes_after_verified_merge() {
         worktree,
         home.path(),
         &[
-            "pr",
             "publish",
             "--title",
             "Deliver locally owned work",
@@ -113,7 +112,7 @@ fn stored_task_publishes_and_completes_after_verified_merge() {
     );
     let published = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
     assert_ne!(published["execution"]["status"], "done");
-    lf(worktree, home.path(), &["land"]);
+    lf(worktree, home.path(), &["land", "--no-wait"]);
     let armed = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
     assert_ne!(armed["execution"]["status"], "done");
     assert!(home.path().join("gh-armed").exists());

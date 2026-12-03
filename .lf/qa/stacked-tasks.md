@@ -1,4 +1,4 @@
-Read when the change touches stacked Tasks, `lf sync`, `lf pr publish` or a PR's base.
+Read when the change touches stacked Tasks, `lf sync`, `lf publish` or a PR's base.
 
 # Stacked Tasks against a fake GitHub
 
@@ -19,15 +19,15 @@ Run every command through a wrapper that unsets `LF_*`, sets `HOME`,
 `claude`/`codex` (so `lf task checkout` warms no conversation), and closes
 stdin. `HOME` needs a `.gitconfig` identity. `lf task create '<title>'` gives
 short hex identifiers; `lf task checkout <id>` places the worktree beside the
-repository. `lf pr open --title … --body …` publishes through the stand-in.
-`lf land --title … --body …` arms against it: `gh pr merge --auto` stores the
+repository. `lf publish --title … --body …` publishes through the stand-in.
+`lf land --no-wait --title … --body …` arms against it: `gh pr merge --auto` stores the
 matched head as `auto` on the PR and the `LoopflowPrMerge` query reports it, so
-land returns "handed off" without merging. Pass `--title`/`--body` or land asks
+land returns once it arms auto-merge. Pass `--title`/`--body` or land asks
 an agent for PR copy.
 
 For a stacked land, give `origin.git` an `update` hook that appends
 `$1 $2 $3` to a log: one line per pushed ref. A child whose parent squash-landed
-and whose parent branch was deleted lands with "Dropped branch-added scratch
+and whose parent branch was deleted arms with "Dropped branch-added scratch
 conflicts" and no "Launching sync agent". To see what `sync-conflicts` gets on a
 real code conflict, put a stand-in `claude` on `PATH` that answers `--version`
 and `auth status`, logs `ls scratch` and `git status --short`, and exits 1; run
@@ -47,7 +47,7 @@ Never pipe `lf sync` into `head`: SIGPIPE kills it after it records a stack
 and before it merges.
 
 A parent that closes and reopens: set the PR's `state: CLOSED` in the state
-file, commit in the parent's checkout and run `lf pr open` there again. lf
+file, commit in the parent's checkout and run `lf publish` there again. lf
 marks the old `task_prs` row `abandoned_at` and adds a new `sequence` row with
 the next number, while the child's `task_checkouts.parent_pr_id` still names
 the old row: the real-world shape. `lf task status <child> --json` shows the
@@ -65,11 +65,11 @@ Same world. From a Task's checkout, `lf wt create <name> --stack` branches
 from that checkout's branch and records `branch.<new>.loopflow-base` in the
 repository's Git config (`--persistent` beside it adds `loopflow-persistent`).
 `lf sync` there merges the local base branch, not `origin/<base>`, so it works
-before the parent is pushed. `lf pr open` there pushes a base origin lacks
+before the parent is pushed. `lf publish` there pushes a base origin lacks
 (`git ls-remote <origin.git>` shows it) and targets it; the stand-in's state
 file shows `base`. To land the parent with its checkout still on disk, squash
 it into `main`, delete the remote branch and mark the PR `MERGED`: `lf sync`
-in the child then merges main, and `lf pr open` retargets its PR to main.
+in the child then merges main, and `lf publish` retargets its PR to main.
 `lf task status` in the stacked checkout says "this checkout has no Task".
 
 `lf sync main` (or `origin/main`) there unsets `loopflow-base` once the sync

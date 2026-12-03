@@ -107,7 +107,7 @@ fn preserve_untracked_collisions(repo: &Path, stash: &str) -> OpsResult<()> {
     Ok(())
 }
 
-/// What a checkout builds on. `lf sync` merges it and `lf pr open` targets it.
+/// What a checkout builds on. `lf sync` merges it and `lf publish` targets it.
 #[derive(Debug)]
 pub enum CheckoutBase {
     /// This checkout's Task is stacked on another Task.

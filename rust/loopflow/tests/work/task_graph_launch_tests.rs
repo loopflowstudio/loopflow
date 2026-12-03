@@ -2408,7 +2408,7 @@ fn pause_during_land_finishes_the_merge_and_stops_before_the_next_step() {
     task.repo.push_new_branch("main");
     task.repo.create_file(
         ".lf/graphs/landing.yaml",
-        "- cmd: pr land --local\n- cmd: task sync --plan\n",
+        "- cmd: land --local\n- cmd: task sync --plan\n",
     );
     task.repo.create_file("feature.txt", "land this change");
     task.repo.stage_all();
@@ -2426,9 +2426,9 @@ assert 'pausing' in paused.stdout and 'finishing' in paused.stdout, paused.stdou
 status = task('status', '--json')
 assert status.returncode == 0, status.stderr
 graph = json.loads(status.stdout)['graph']
-assert graph['control'] == {'action': 'pausing', 'label': 'Pausing: pr land --local'}, graph
+assert graph['control'] == {'action': 'pausing', 'label': 'Pausing: land --local'}, graph
 sentence = graph['sentence']
-assert 'pr land --local is finishing' in sentence, sentence
+assert 'land --local is finishing' in sentence, sentence
 unpause = task('unpause', '--run')
 assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"#,
     );
@@ -2454,7 +2454,7 @@ assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"
     let status = task.run(&["task", "status", "INF-123"]);
     let status = String::from_utf8_lossy(&status.stdout);
     assert!(
-        status.contains("pr land --local finished; the Task is paused before its next step"),
+        status.contains("land --local finished; the Task is paused before its next step"),
         "{status}"
     );
     task.task_run_ok(&["task", "unpause", "INF-123", "--run"]);
@@ -2464,7 +2464,7 @@ assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"
     assert_eq!(
         graphs[1].1.len(),
         1,
-        "unpause --run must run only task sync --plan, not rerun pr land --local"
+        "unpause --run must run only task sync --plan, not rerun land --local"
     );
 }
 
@@ -2474,7 +2474,7 @@ fn draining_command_before_interactive_step_arrives_under_pause_hold() {
     task.repo.push_new_branch("main");
     task.repo.create_file(
         ".lf/graphs/landing-demo.yaml",
-        "- cmd: pr land --local\n- interactive: demo\n",
+        "- cmd: land --local\n- interactive: demo\n",
     );
     task.repo.create_file("feature.txt", "land before demo");
     task.repo.stage_all();
@@ -2513,7 +2513,7 @@ assert paused.returncode == 0, paused.stderr"#,
         "Paused at demo. `lf task unpause` lifts the hold."
     );
 
-    // Plain unpause lands directly in Active waiting at demo without rerunning pr land.
+    // Plain unpause lands directly in Active waiting at demo without rerunning land.
     task.ok(&["task", "unpause", "INF-123"]);
     assert_eq!(task.state(), "active");
     let unpaused = task.graph();
@@ -2535,7 +2535,7 @@ fn draining_final_command_arrives_at_paused_end_without_completing() {
     let task = GraphTask::new();
     task.repo.push_new_branch("main");
     task.repo
-        .create_file(".lf/graphs/landing-only.yaml", "- cmd: pr land --local\n");
+        .create_file(".lf/graphs/landing-only.yaml", "- cmd: land --local\n");
     task.repo.create_file("feature.txt", "land final step");
     task.repo.stage_all();
     task.repo.commit("Land final step");
@@ -2593,7 +2593,7 @@ fn auto_off_while_paused_at_interactive_or_landing_cursor_settles_on_unpause() {
     let task = GraphTask::new();
     task.repo.create_file(
         ".lf/graphs/stops.yaml",
-        "- interactive: ship-review\n- cmd: pr land\n",
+        "- interactive: ship-review\n- cmd: land\n",
     );
     let captured = CapturedGraph::load("stops", task.repo.path())
         .unwrap()
@@ -2668,53 +2668,53 @@ fn auto_off_while_paused_at_interactive_or_landing_cursor_settles_on_unpause() {
     assert_eq!(task.state(), "active");
     assert_eq!(
         task.graph()["control"],
-        serde_json::json!({"action": "run", "label": "ship-review · next: pr land"})
+        serde_json::json!({"action": "run", "label": "ship-review · next: land"})
     );
 
-    // 2. Paused with auto: on on pr land -> turn auto off -> unpause --run settles to At without spawning a Graph.
-    seed_paused_cursor("pr land");
+    // 2. Paused with auto: on on land -> turn auto off -> unpause --run settles to At without spawning a Graph.
+    seed_paused_cursor("land");
     let before_off = task.graph();
     assert_eq!(
         before_off["control"],
-        serde_json::json!({"action": "resume", "label": "Paused: pr land"})
+        serde_json::json!({"action": "resume", "label": "Paused: land"})
     );
     assert_eq!(
         before_off["sentence"],
-        "Paused at pr land. `lf task unpause --run` resumes it."
+        "Paused at land. `lf task unpause --run` resumes it."
     );
     task.ok(&["--task", "INF-123", "task", "auto", "off"]);
     let after_off = task.graph();
     assert_eq!(
         after_off["control"],
-        serde_json::json!({"action": "unpause", "label": "Paused: pr land"})
+        serde_json::json!({"action": "unpause", "label": "Paused: land"})
     );
     assert_eq!(
         after_off["sentence"],
-        "Paused at pr land. `lf task unpause` lifts the hold."
+        "Paused at land. `lf task unpause` lifts the hold."
     );
-    assert_unpause_stays_at(&task, "pr land");
+    assert_unpause_stays_at(&task, "land");
     assert_eq!(
         task.graph()["control"],
-        serde_json::json!({"action": "wait", "label": "Waiting: pr land"})
+        serde_json::json!({"action": "wait", "label": "Waiting: land"})
     );
     // Plain `lf task run` at a landing step with auto off also waits without spawning a throwaway GraphProcess.
     let graphs_before = support::recorded_graphs(task.home.path()).len();
     let waiting = task.task_run(&["task", "run", "INF-123"]);
     assert!(waiting.success(), "{}", waiting.text);
-    assert_eq!(task.graph()["position"], at("pr land"));
+    assert_eq!(task.graph()["position"], at("land"));
     assert_eq!(
         support::recorded_graphs(task.home.path()).len(),
         graphs_before
     );
 
     // 3. Plain `lf task unpause` also settles a dead stop cursor to At.
-    seed_paused_cursor("pr land");
+    seed_paused_cursor("land");
     task.ok(&["--task", "INF-123", "task", "auto", "off"]);
     task.ok(&["task", "unpause", "INF-123"]);
-    assert_eq!(task.graph()["position"], at("pr land"));
+    assert_eq!(task.graph()["position"], at("land"));
     assert_eq!(
         task.graph()["control"],
-        serde_json::json!({"action": "wait", "label": "Waiting: pr land"})
+        serde_json::json!({"action": "wait", "label": "Waiting: land"})
     );
 }
 
@@ -4171,7 +4171,7 @@ fn merges_warning_follows_reachable_landing_steps() {
     let task = stand_in_task();
     task.repo.create_file(
         ".lf/graphs/post-merge-stop.yaml",
-        "- graph: proof\n- interactive: {name: demo, id: review}\n- cmd: pr land\n- interactive: {name: research, id: check}\n",
+        "- graph: proof\n- interactive: {name: demo, id: review}\n- cmd: land\n- interactive: {name: research, id: check}\n",
     );
     task.repo.stage_all();
     task.repo.commit("Define post-merge-stop Graph");
@@ -4193,7 +4193,7 @@ fn merges_warning_follows_reachable_landing_steps() {
         before_review.text
     );
 
-    // Continuing past `review` crosses `pr land` before `check`, so it warns `merges:`.
+    // Continuing past `review` crosses `land` before `check`, so it warns `merges:`.
     let crossing_land = task.task_run(&["task", "run", "INF-123"]);
     assert!(
         crossing_land.text.contains("merges:"),
@@ -4223,11 +4223,11 @@ fn merges_warning_follows_reachable_landing_steps() {
     );
     assert!(text.contains("at review running as Graph run"), "{text}");
     assert!(text.contains("merges:"), "{text}");
-    // Turn auto off so the live run stops cleanly at `pr land`.
+    // Turn auto off so the live run stops cleanly at `land`.
     task.run(&["--task", "INF-123", "task", "auto", "off"]);
     fs::remove_file(task.home.path().join("hold")).unwrap();
     assert!(first.wait().unwrap().success());
-    assert_eq!(task.graph()["position"], at("pr land"));
+    assert_eq!(task.graph()["position"], at("land"));
 }
 
 #[test]
@@ -4275,10 +4275,8 @@ fn auto_off_kills_nothing_and_its_run_carries_on() {
 #[test]
 fn auto_off_sticks_through_a_headless_relaunch() {
     let task = stand_in_task();
-    task.repo.create_file(
-        ".lf/graphs/landing.yaml",
-        "- graph: proof\n- cmd: pr land\n",
-    );
+    task.repo
+        .create_file(".lf/graphs/landing.yaml", "- graph: proof\n- cmd: land\n");
     // A person turns auto off; it stands though auto was never on.
     task.task_run_ok(&["task", "run", "INF-123"]);
     let stopped = task.run(&["--task", "INF-123", "task", "auto", "off"]);
@@ -4288,12 +4286,12 @@ fn auto_off_sticks_through_a_headless_relaunch() {
     let ran = task.task_run(&["task", "run", "INF-123", "landing"]);
     assert!(ran.success(), "{}", ran.text);
     assert!(
-        ran.text.contains("Waiting at pr land: auto is off (")
+        ran.text.contains("Waiting at land: auto is off (")
             && ran.text.contains("`lf task auto on INF-123` lands it."),
         "{}",
         ran.text
     );
-    assert_eq!(task.graph()["position"], at("pr land"));
+    assert_eq!(task.graph()["position"], at("land"));
     // Relaunched headless from its first step, `-b` leaves the stop.
     let again = task.run(&["-b", "task", "run", "INF-123", "--from", "proof"]);
     assert!(
@@ -4301,7 +4299,7 @@ fn auto_off_sticks_through_a_headless_relaunch() {
         "{}",
         String::from_utf8_lossy(&again.stderr)
     );
-    assert_eq!(task.graph()["position"], at("pr land"));
+    assert_eq!(task.graph()["position"], at("land"));
     assert!(handoffs(&task).is_empty());
     let status = task.status();
     assert_eq!(status["auto"]["state"], "off", "{status}");
@@ -4309,29 +4307,29 @@ fn auto_off_sticks_through_a_headless_relaunch() {
     // Status says why it waits and what lands it, not "finished" and a run.
     let text = task.text_status();
     assert!(
-        text.contains("latest Graph: Waiting at pr land: auto is off (")
+        text.contains("latest Graph: Waiting at land: auto is off (")
             && text.contains("`lf task auto on INF-123` lands it."),
         "{text}"
     );
     assert!(text.contains("action: no_action"), "{text}");
     task.ok(&["task", "pause", "INF-123"]);
     let held = task.text_status();
-    assert!(held.contains("Paused at pr land."), "{held}");
+    assert!(held.contains("Paused at land."), "{held}");
     assert!(
-        held.contains("latest Graph: Waiting at pr land while the Task is paused"),
+        held.contains("latest Graph: Waiting at land while the Task is paused"),
         "{held}"
     );
     assert!(!held.contains("auto on INF-123` lands it"), "{held}");
     assert_eq!(task.graph()["control"]["action"], "unpause");
-    assert_unpause_stays_at(&task, "pr land");
+    assert_unpause_stays_at(&task, "land");
     assert_eq!(
         task.graph()["control"],
-        serde_json::json!({"action": "wait", "label": "Waiting: pr land"})
+        serde_json::json!({"action": "wait", "label": "Waiting: land"})
     );
     // Standing at the landing step, a plain relaunch waits there again.
     let waiting = task.task_run(&["task", "run", "INF-123"]);
     assert!(waiting.success(), "{}", waiting.text);
-    assert_eq!(task.graph()["position"], at("pr land"));
+    assert_eq!(task.graph()["position"], at("land"));
     assert!(
         task.text_status().contains("auto: off by "),
         "{}",

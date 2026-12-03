@@ -167,7 +167,6 @@ fn publish_refuses_when_registry_inaccessible_before_any_push() {
     let err = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("inaccessible".to_string()),
             body: Some("authority proof".to_string()),
             agent: None,
@@ -314,7 +313,6 @@ fn publish_refuses_when_registry_schema_incompatible_before_any_push() {
     let err = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("schema-incompatible".to_string()),
             body: Some("authority proof".to_string()),
             agent: None,
@@ -375,7 +373,6 @@ fn valid_authority_publishes_and_records_the_pr() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("valid authority".to_string()),
             body: Some("authority proof".to_string()),
             agent: None,
@@ -481,7 +478,6 @@ fn acknowledged_creation_survives_failed_read_and_retries_without_duplicate() {
         title: Some("acknowledged publication".to_string()),
         body: Some("publication preservation proof".to_string()),
         agent: None,
-        draft: false,
     };
 
     let error = create_or_update_pr(repo.path(), &options, &NullProgress).unwrap_err();
@@ -584,7 +580,6 @@ fn existing_pr_identity_survives_readiness_failure() {
             title: Some("known draft".to_string()),
             body: Some("readiness preservation proof".to_string()),
             agent: None,
-            draft: false,
         },
         &NullProgress,
     )
@@ -642,7 +637,6 @@ fn ordinary_pr_publishes_when_worktree_is_not_a_task_worktree() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("ordinary non-Task PR".to_string()),
             body: Some("not a task".to_string()),
             agent: None,
@@ -682,7 +676,6 @@ fn ordinary_pr_publishes_when_no_registry_exists() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("ordinary PR no registry".to_string()),
             body: Some("not a task".to_string()),
             agent: None,

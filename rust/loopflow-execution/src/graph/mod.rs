@@ -139,7 +139,7 @@ impl Command {
             && self
                 .args
                 .first()
-                .is_some_and(|name| matches!(name.as_str(), "pr" | "wt" | "sync" | "commit"))
+                .is_some_and(|name| matches!(name.as_str(), "wt" | "sync" | "commit"))
         {
             self.command = self.args.remove(0);
         }
@@ -2003,7 +2003,7 @@ Design the feature.
     #[test]
     fn parse_command_mapping_accepts_command_and_args() {
         let yaml = r#"
-- cmd: pr land
+- cmd: land --no-wait
 "#;
         let value: Value = serde_yaml_ng::from_str(yaml).unwrap();
         let items = parse_graph_items(&value).unwrap();
@@ -2014,8 +2014,8 @@ Design the feature.
                 target: Target::Command(item),
                 ..
             } => {
-                assert_eq!(item.command, "pr");
-                assert_eq!(item.args, vec!["land"]);
+                assert_eq!(item.command, "land");
+                assert_eq!(item.args, vec!["--no-wait"]);
             }
             other => panic!("expected command item, got {other:?}"),
         }
@@ -2206,7 +2206,7 @@ Design the feature.
         fs::write(tmp.path().join(".lf/skills/work.md"), "Captured work").unwrap();
         fs::write(
             tmp.path().join(".lf/graphs/inner.yaml"),
-            "- interactive:\n    name: work\n    id: review\n- cmd: pr land --local\n",
+            "- interactive:\n    name: work\n    id: review\n- cmd: land --local\n",
         )
         .unwrap();
         fs::write(tmp.path().join(".lf/graphs/outer.yaml"),
@@ -2237,7 +2237,7 @@ Design the feature.
         let ConcreteStep::Command(command) = &branch.paths["proceed"].steps[1] else {
             panic!("command")
         };
-        assert_eq!(command.item.argv(), ["lf", "pr", "land", "--local"]);
+        assert_eq!(command.item.argv(), ["lf", "land", "--local"]);
     }
 
     #[test]
@@ -2495,7 +2495,7 @@ Design the feature.
         let items = compile_graph(&graph, tmp.path()).unwrap();
         assert_eq!(items.len(), 2);
         assert!(
-            matches!(&items[1], ConcreteStep::Command(command) if command.item.display_name() == "land --wait-and-fix")
+            matches!(&items[1], ConcreteStep::Command(command) if command.item.display_name() == "land")
         );
         assert!(load_graph("deploy", tmp.path()).is_err());
         assert!(load_graph("ship", tmp.path()).is_err());

@@ -242,15 +242,15 @@ Task row ----> managed worktree ----> commits
 2. Independent `lf --task ...` conversations may work in that substrate directly.
    `lf task run` places the Task, defaults its Graph, then runs it through the
    same `lf graph` path as any other launch.
-3. `lf commit` snapshots the worktree. `lf pr publish` creates or refreshes the
+3. `lf commit` snapshots the worktree. `lf publish` creates or refreshes the
    current PR without opening a browser.
-4. `lf pr submit` leaves the exact-head merge click to a person. `lf pr arm`
-   and `lf land` request exact-head auto-merge, record the landing, and
-   return. All operate on Task delivery state when it exists and require
-   no Graph-driving claim or execution receipt.
+4. `lf submit` leaves the exact-head merge click to a person. `lf land`
+   records the exact-head auto-merge request and watches and repairs until
+   merge. `lf land --no-wait` returns once GitHub accepts the request. All
+   operate on Task delivery state when it exists.
 5. PR landing is fenced by landing generation. A check repairs an unchanged
-   incident once; a moved head requires fresh evidence. A blocked landing still
-   observes merge, and explicit arm or land resumes it.
+   incident once; a moved head requires fresh evidence. Run `lf land` again to
+   resume a blocked landing.
 6. Verified merge alone leaves an open Task available for optional new Task creation.
    No follow-up disposition is required. Reaching `end` requests completion. A stopped Graph leaves the operator
    to inspect live work and retry completion alone when the outcome is satisfied.

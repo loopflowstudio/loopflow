@@ -3,29 +3,28 @@
 ## Scratch, cancellation and macOS path filters
 
 Publish checkpoints with working notes in `scratch/`; hosted CI defers the full
-matrix until scratch is clear. `lf pr publish` keeps those notes in place while
+matrix until scratch is clear. `lf publish` keeps those notes in place while
 `ship-review` is open.
 
-`lf pr submit`, `lf pr arm`, and `lf land` (and `lf pr land`) sync first, clear
+`lf submit` and `lf land` sync first, clear
 branch-added `scratch/` files once against the integration target on the head
 they are about to push, and push that clean head once so the full test matrix
 starts immediately. Real code conflicts keep `scratch/` on disk for
 `sync-conflicts` and clear before pushing once resolved; pure stacked-scratch
 conflicts drop automatically. Scratch-free PRs run the full test matrix in
 parallel. Implement/compress only build changed code and run its focused test;
-CI runs the suites and `lf land --wait-and-fix` (`ci-fix`) repairs failures;
+CI runs the suites and `lf land` (`ci-fix`) repairs failures;
 see the verification cadence in [AGENTS.md](../AGENTS.md#when-to-run-what).
 Required checks run unattended; defer unavailable checks to capable CI and
 leave people's judgment to demo/review. Neither blocks earlier Graph steps.
 
 For checkpoint PRs, `scratch-clear` reports deferred tests and `tests-result`
-and the matrix jobs skip. That is not a passing test result, though
-`lf pr checks` exits 0 for it: read the lines. The required merge
+and the matrix jobs skip. `gh pr checks` can exit 0 when tests were deferred. Read the check results. The required merge
 queue always rejects scratch artifacts and runs the Linux suite before merging.
 Missing scratch, classifier failures, and unexpected skipped candidate jobs
 still fail the aggregate. Restoring scratch on a later PR head defers its tests.
 
-To trigger full CI on a manual `lf pr publish` without submitting or arming
+To trigger full CI on a manual `lf publish` without submitting or arming
 auto-merge, run `lf scratch clear` first. CI checks the tree with:
 
 ```bash

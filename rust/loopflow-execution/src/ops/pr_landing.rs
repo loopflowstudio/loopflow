@@ -420,7 +420,7 @@ fn ci_fix_message(
     );
     for (name, meaning) in [
         ("merge-queue", "GitHub removed the PR from its merge queue because checks failed on the integrated commit. Inspect that run with `gh run list --event merge_group`; rerun a flake by re-arming, or fix a real failure."),
-        ("auto-merge", "The PR head is published but not armed. Verify it, then `lf arm`."),
+        ("auto-merge", "The PR head is published but not armed. Verify it, then `lf land --no-wait`."),
     ] {
         if incident.failure_set.iter().any(|check| check == name) {
             message.push_str(&format!("\n{name}: {meaning}"));

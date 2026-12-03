@@ -87,7 +87,7 @@ fn prepare_pr(
                 if let Some(pr) = crate::ops::pr::current_pr(&repo_root)? {
                     if pr.number == u64::from(number)
                         && pr.head_sha.as_deref() == Some(head.as_str())
-                        && crate::ops::pr::auto_merge_enabled(&repo_root, pr.number)?
+                        && crate::ops::pr::observe_merge_request(&repo_root, pr.number)?.is_some()
                     {
                         progress.status("Pull request is already armed for this exact head");
                         return Ok(Some(pr));
@@ -97,7 +97,7 @@ fn prepare_pr(
                 let head = crate::git::rev_parse(&repo_root, "HEAD")?;
                 if let Some(pr) = crate::ops::pr::current_pr(&repo_root)? {
                     if pr.head_sha.as_deref() == Some(head.as_str())
-                        && crate::ops::pr::auto_merge_enabled(&repo_root, pr.number)?
+                        && crate::ops::pr::observe_merge_request(&repo_root, pr.number)?.is_some()
                         && crate::git::scratch::added(
                             &repo_root,
                             &crate::git::scratch::base(&repo_root)?,
@@ -156,7 +156,7 @@ fn prepare_pr(
     let pr_exists = if options.local {
         false
     } else {
-        crate::ops::pr::pr_exists_for_current_branch(&repo_root)?
+        crate::ops::pr::current_pr(&repo_root)?.is_some()
     };
     let copy_head = crate::git::rev_parse(&repo_root, "HEAD")?;
     let copy_state = read_worktree_state(&repo_root)?;
@@ -251,6 +251,9 @@ fn prepare_pr(
             )));
         }
         return Err(finalize_error);
+    }
+    if let Some(pr) = &pr {
+        progress.status(&format!("\n{}\n", pr.url));
     }
     Ok(pr)
 }
@@ -491,10 +494,6 @@ fn finalize_remote(
         }
     }
 
-    if let Some(url) = current_pr_url(repo_root)? {
-        progress.status(&format!("\n{url}\n"));
-    }
-
     Ok(())
 }
 
@@ -563,7 +562,7 @@ fn update_pr_message(
     Ok(())
 }
 
-pub fn mark_ready(repo: &Path, inherit_pr: &impl Fn(&mut Command)) -> OpsResult<()> {
+fn mark_ready(repo: &Path, inherit_pr: &impl Fn(&mut Command)) -> OpsResult<()> {
     let mut cmd = Command::new("gh");
     cmd.arg("pr").arg("ready").current_dir(repo);
     inherit_pr(&mut cmd);
@@ -574,25 +573,4 @@ pub fn mark_ready(repo: &Path, inherit_pr: &impl Fn(&mut Command)) -> OpsResult<
         });
     }
     Ok(())
-}
-
-fn current_pr_url(repo: &Path) -> OpsResult<Option<String>> {
-    let mut cmd = Command::new("gh");
-    cmd.arg("pr")
-        .arg("view")
-        .arg("--json")
-        .arg("url")
-        .arg("-q")
-        .arg(".url")
-        .current_dir(repo);
-    let output = match run_command(&mut cmd) {
-        Ok(output) => output,
-        Err(_) => return Ok(None),
-    };
-    let url = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if url.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(url))
-    }
 }

@@ -255,21 +255,6 @@ pub(crate) fn find_worktree_for_branch(
     Ok(None)
 }
 
-fn run_gh(repo: &Path, args: &[&str]) -> Result<Output, GitError> {
-    Ok(Command::new("gh").args(args).current_dir(repo).output()?)
-}
-
-fn gh_stdout(repo: &Path, args: &[&str]) -> Result<String, GitError> {
-    let output = run_gh(repo, args)?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: format!("gh {}", args.join(" ")),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        });
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
-}
-
 fn list_conflicts(repo: &Path) -> Result<Vec<PathBuf>, GitError> {
     let output = git_stdout(repo, &["diff", "--name-only", "--diff-filter=U"])?;
     let conflicts = output
@@ -756,19 +741,6 @@ pub(crate) fn snapshot_source_changes(path: &Path) -> Result<String, GitError> {
         git_stdout(path, &args)?
     };
     Ok(commit.trim().to_string())
-}
-
-pub fn pr_exists(repo: &Path) -> Result<bool, GitError> {
-    let output = run_gh(repo, &["pr", "view", "--json", "state", "-q", ".state"])?;
-    if !output.status.success() {
-        return Ok(false);
-    }
-    Ok(!String::from_utf8_lossy(&output.stdout).trim().is_empty())
-}
-
-pub fn pr_create_draft(repo: &Path) -> Result<String, GitError> {
-    let url = gh_stdout(repo, &["pr", "create", "--draft", "--fill"])?;
-    Ok(url.trim().to_string())
 }
 
 /// Fetch origin/main_branch and reset the local branch to that exact commit.

@@ -540,7 +540,7 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `plan.board` | `lf plan board` | read |
 | `repo.tracker` | `lf repo tracker` | read |
 | `repo.tracker.answer` | `lf repo tracker answer <id>` | write |
-| `repo.people`, `.tokens`, `.path` | `lf repo people`, `lf repo tokens`, `lf repo path` | read |
+| `repo.tokens`, `repo.path` | `lf repo tokens`, `lf repo path` | read |
 | `repo.release` | `lf repo release run [<version>] [-t <target>]`; the other `release` verbs are its steps, CLI only | write, detached; `engine::repo::release` |
 | `repo.ci` | `lf repo ci [--since <since>] [--wave <wave>] [--repo <repo>]` | read; `engine::repo::ci` |
 | `graph.list`, `graph.customize` | `lf graph list`, `lf graph customize` | read, write |
@@ -556,9 +556,8 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `config.preview`, `config.edit` | Desktop Settings | preview or apply a checked file edit |
 | `config.promote` | Desktop Settings | preview, confirm, resume, dismiss or undo a declaration move |
 | `config.theme` | none; the Machine's `theme:`, read by Desktop and the phone | `engine::config` |
-| `pr.publish`, `.open`, `.submit`, `.arm`, `.abandon`, `.request_review` | `lf pr publish`, `lf pr open`, `lf pr submit`, `lf pr arm`, `lf pr abandon`, `lf pr request-review` | write; `engine::pr::publish`, `open`, `submit`, `arm`, `abandon`, `request_review` |
-| `pr.land` | `lf pr land` (`lf land`) | write; `engine::pr::land` (detached; the Process carrying the landing) |
-| `pr.checks`, `.reviews` | `lf pr checks`, `lf pr reviews` | read; `engine::pr::checks` (no `--subscribe`), `reviews` |
+| `pr.publish`, `pr.submit` | `lf publish`, `lf submit` | write; `engine::pr::publish`, `submit` |
+| `pr.land` | `lf land` (`--no-wait` when `wait_and_fix` is false) | write; `engine::pr::land` (detached; the Process carrying the landing) |
 | `checkout.commit`, `.sync`, `.create` | `lf commit`, `lf sync`, `lf wt create` | write; `engine::checkout::commit`, `sync` (detached unless `--plan`, `--continue`, `--abort`), `create` |
 | `skill.run` | `lf skill <name>` (`lf -b`, detached) | write; `engine::skill::run` (the Process carrying the run) |
 | `skill.list` | `lf list [<path>…]` | read; `lf::commands::list::list_children` |

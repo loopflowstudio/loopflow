@@ -52,8 +52,8 @@ def test_pictures_and_sections_tell_the_page(homepage: Page) -> None:
     for command in (
         "lf wt create",
         "--machine mini",
-        "lf pr open",
-        "lf land --wait-and-fix",
+        "lf publish",
+        "lf land",
         "lf usage",
     ):
         assert command in card

@@ -1,6 +1,6 @@
 ---
 requires: a reviewable change
-produces: PR with auto-merge requested, or merged when waiting
+produces: merged PR, or exact-head auto-merge requested with --no-wait
 ---
 Land the current change with `lf land`.
 
@@ -11,8 +11,8 @@ tell a later reader: considered direction that shaped it, what a run showed, and
 checks that can only run after merge. Leave unrelated work out.
 
 ```bash
-lf land                 # prepare, request exact-head auto-merge, return
-lf land --wait-and-fix  # stay until it merges, repairing failing CI
+lf land            # watch until merged, repairing failing CI
+lf land --no-wait  # arm exact-head auto-merge and return
 ```
 
 `lf land` commits, clears added scratch files, syncs, publishes and requests
@@ -20,11 +20,10 @@ auto-merge for the exact head. It writes the PR copy itself; pass a title or
 body only to override on purpose, then read the PR for claims the work doesn't
 back. Don't repeat its Git or GitHub steps or start a second watcher.
 
-Bare `lf land` returns once the landing is recorded. `--wait-and-fix` watches
-its own PR and repairs it until it merges, closes, hits a concrete blocker or
-is interrupted. Interrupted, it returns stopped; on a blocker, held. Neither
-means merged. Rerunning `lf land` retries a held blocker, and on an
-already-merged PR it succeeds at once.
+`lf land` watches its PR and repairs failing CI until it merges, closes,
+hits a blocker or is interrupted. On interruption GitHub keeps auto-merge
+armed. Rerun `lf land` to retry a held blocker or resume watching. An
+already-merged PR succeeds at once.
 
 If sync or CI fails, follow the recovery it names in this checkout and retry.
 Report a merge only from GitHub and Task completion only from

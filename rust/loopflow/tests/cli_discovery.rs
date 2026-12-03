@@ -106,7 +106,7 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
         ],
         vec![vec!["help", "wt", "create"], vec!["wt", "create", "--help"]],
         vec![vec!["sync", "--help"], vec!["help", "sync"]],
-        vec![vec!["help", "pr", "land"], vec!["pr", "land", "--help"]],
+        vec![vec!["help", "land"], vec!["land", "--help"]],
         vec![vec!["self", "install", "--help"], vec!["install", "--help"]],
         vec![
             vec!["self", "sync-skills", "--help"],
@@ -454,7 +454,7 @@ fn command_targets_compose_and_captured_operations_remain_readable() {
     let repo = fixture();
     fs::write(
         repo.path().join(".lf/graphs/commands.yaml"),
-        "- cmd: pr land --local\n",
+        "- cmd: land --local\n",
     )
     .unwrap();
     let graph = load_graph("commands", repo.path()).unwrap();
@@ -462,12 +462,12 @@ fn command_targets_compose_and_captured_operations_remain_readable() {
     let ConcreteStep::Command(step) = &steps[0] else {
         panic!("expected command")
     };
-    assert_eq!(step.item.argv(), ["lf", "pr", "land", "--local"]);
+    assert_eq!(step.item.argv(), ["lf", "land", "--local"]);
     let adapted = Target::Command(step.item.clone()).into_graph();
     assert_eq!(adapted.items, graph.items);
 
     let saved = serde_json::json!({"Command": {
-        "item": {"command": "pr", "args": ["land", "--local"]},
+        "item": {"command": "land", "args": ["--local"]},
         "sources": ["commands"]
     }});
     let restored: ConcreteStep = serde_json::from_value(saved.clone()).unwrap();
@@ -475,21 +475,10 @@ fn command_targets_compose_and_captured_operations_remain_readable() {
         panic!("expected saved command");
     };
     let canonical = normalize_args(captured.item.argv()).unwrap();
-    assert_eq!(canonical, ["lf", "pr", "land", "--local"]);
+    assert_eq!(canonical, ["lf", "land", "--local"]);
     assert_eq!(serde_json::to_value(restored).unwrap(), saved);
 
-    let legacy = serde_json::json!({"Command": {
-        "item": {"command": "task", "args": ["pr", "land", "--local"]},
-        "sources": ["commands"]
-    }});
-    let restored: ConcreteStep = serde_json::from_value(legacy).unwrap();
-    assert_eq!(serde_json::to_value(restored).unwrap(), saved);
-
-    fs::write(
-        repo.path().join(".lf/graphs/commands.yaml"),
-        "- op: pr land\n",
-    )
-    .unwrap();
+    fs::write(repo.path().join(".lf/graphs/commands.yaml"), "- op: land\n").unwrap();
     assert!(load_graph("commands", repo.path())
         .unwrap_err()
         .to_string()
@@ -505,8 +494,8 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
         ["lf", "machine", "logout"]
     );
     assert_eq!(
-        normalized(&["lf", "land", "--wait-and-fix"]),
-        ["lf", "pr", "land", "--wait-and-fix"]
+        normalized(&["lf", "land", "--no-wait"]),
+        ["lf", "land", "--no-wait"]
     );
     assert_eq!(
         normalized(&["lf", "task", "frobnicate", "status"]),
@@ -544,7 +533,7 @@ fn help_preserves_location_without_promoting_query_filters() {
 }
 
 #[test]
-fn open_is_one_root_command_and_keeps_pr_open_explicit() {
+fn open_and_publish_have_separate_root_commands() {
     let composed = Cli::try_parse_from([
         "lf",
         "--task",
@@ -566,7 +555,7 @@ fn open_is_one_root_command_and_keeps_pr_open_explicit() {
     let saved: loopflow_execution::graph::Command =
         serde_json::from_value(serde_json::json!({"command": "open", "args": []})).unwrap();
     assert_eq!(saved.clone().current().argv(), ["lf", "open"]);
-    assert!(Cli::try_parse_from(["lf", "pr", "open", "--help"])
+    assert!(Cli::try_parse_from(["lf", "publish", "--help"])
         .is_err_and(|error| { error.kind() == clap::error::ErrorKind::DisplayHelp }));
 }
 
@@ -711,20 +700,23 @@ fn transitive_lookup_prefers_exact_names_and_derives_unique_prefixes() {
     let tree = clap::Command::new("lf")
         .subcommand(
             clap::Command::new("task")
-                .subcommand(clap::Command::new("pr").subcommand(clap::Command::new("land"))),
+                .subcommand(clap::Command::new("change").subcommand(clap::Command::new("land"))),
         )
-        .subcommand(clap::Command::new("repo").subcommand(clap::Command::new("pr")))
+        .subcommand(clap::Command::new("repo").subcommand(clap::Command::new("change")))
         .subcommand(clap::Command::new("monitor"))
         .subcommand(clap::Command::new("landing"))
         .subcommand(clap::Command::new("__internal").hide(true))
         .subcommand(clap::Command::new("machine").subcommand(clap::Command::new("id")));
     let resolve = |name| loopflow::lf::navigation::resolve_child(&tree, name, &[]);
-    assert_eq!(resolve("land").unwrap().unwrap(), ["task", "pr", "land"]);
-    assert!(resolve("pr").is_err());
+    assert_eq!(
+        resolve("land").unwrap().unwrap(),
+        ["task", "change", "land"]
+    );
+    assert!(resolve("change").is_err());
     assert_eq!(resolve("mon").unwrap().unwrap(), ["monitor"]);
     assert_eq!(resolve("__internal").unwrap().unwrap(), ["__internal"]);
     assert!(resolve("__int").unwrap().is_none());
-    assert!(resolve("p").is_err());
+    assert!(resolve("ch").is_err());
     let collision = tree.clone().subcommand(clap::Command::new("money"));
     assert!(loopflow::lf::navigation::resolve_child(&collision, "mon", &[]).is_err());
     assert_eq!(resolve("id").unwrap().unwrap(), ["machine", "id"]);
@@ -733,7 +725,7 @@ fn transitive_lookup_prefers_exact_names_and_derives_unique_prefixes() {
 #[test]
 fn git_commands_sit_at_the_root_not_under_task() {
     let tree = loopflow::lf::navigation::command_tree();
-    for name in ["pr", "wt", "sync", "commit"] {
+    for name in ["publish", "submit", "land", "wt", "sync", "commit"] {
         assert!(tree.find_subcommand(name).is_some());
         if name == "sync" {
             continue;
@@ -743,6 +735,28 @@ fn git_commands_sit_at_the_root_not_under_task() {
             .unwrap()
             .find_subcommand(name)
             .is_none());
+    }
+}
+
+#[test]
+fn delivery_verbs_appear_in_help_and_pr_wrappers_are_unknown() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    let help = String::from_utf8(success(run(repo.path(), home.path(), &["--help"]))).unwrap();
+    for verb in ["publish", "submit", "land"] {
+        assert!(help.split_whitespace().any(|word| word == verb), "{help}");
+    }
+    for args in [
+        vec!["pr"],
+        vec!["pr", "publish"],
+        vec!["arm"],
+        vec!["land", "--wait-and-fix"],
+        vec!["publish", "--draft"],
+        vec!["repo", "people"],
+    ] {
+        let output = run(repo.path(), home.path(), &args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
     }
 }
 
@@ -772,7 +786,6 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
     let home = tempfile::tempdir().unwrap();
     let tree = Cli::command();
     for (short, path) in [
-        (vec!["land"], vec!["pr", "land"]),
         (vec!["pool"], vec!["machine", "pool"]),
         (vec!["release", "run"], vec!["repo", "release", "run"]),
         (vec!["ci"], vec!["repo", "ci"]),
@@ -884,8 +897,7 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
             .status
             .success()
     );
-    // Work opening must not change the explicit PR operation.
-    success(run(repo.path(), home.path(), &["pr", "open", "--help"]));
+    success(run(repo.path(), home.path(), &["publish", "--help"]));
     assert!(!home.path().join(".lf").exists());
 }
 

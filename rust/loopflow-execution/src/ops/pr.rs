@@ -25,8 +25,6 @@ pub struct PrOptions {
     pub title: Option<String>,
     pub body: Option<String>,
     pub agent: Option<String>,
-    /// Create drafts and preserve existing readiness instead of marking ready.
-    pub draft: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -71,7 +69,6 @@ const TASK_PR_CONTEXT_END: &str = "<!-- loopflow:task-pr-context:end -->";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TaskPrCopyLifecycle {
-    Draft,
     Published,
     Completes,
 }
@@ -122,7 +119,7 @@ pub fn create_or_update_pr(
     // remain behind its base until an explicit integration boundary.
     let commit_options = CommitOptions {
         add: true,
-        message: Some("lf pr open: prepare branch"),
+        message: Some("lf publish: prepare branch"),
         agent: options.agent.as_deref(),
         ..CommitOptions::for_task("commit")
     };
@@ -163,14 +160,12 @@ pub fn create_or_update_pr(
     // lock, after pushing has revoked any request for a superseded head.
     let task_context = crate::ops::task::task_pr_context(repo)?;
     let existing_pr = find_open_pr(repo)?;
-    let draft = options.draft && existing_pr.as_ref().is_none_or(|pr| pr.is_draft);
     let lifecycle = match task_context
         .as_ref()
         .and_then(|context| context.merge_request.as_ref())
         .filter(|request| request.head_sha == published_head)
     {
         Some(_) => TaskPrCopyLifecycle::Completes,
-        None if draft => TaskPrCopyLifecycle::Draft,
         None => TaskPrCopyLifecycle::Published,
     };
     let copy = normalize_task_pr_copy(copy, task_context.as_ref(), &lifecycle)?;
@@ -180,10 +175,8 @@ pub fn create_or_update_pr(
     if let Some(mut pr) = existing_pr {
         let info = pr_info(&branch, &pr);
         crate::ops::task::attach_task_github_pr(repo, Some(&info), &|_| {})?;
-        if !draft {
-            mark_pr_ready(repo, &mut pr)?;
-            crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(&branch, &pr)), &|_| {})?;
-        }
+        mark_pr_ready(repo, &mut pr)?;
+        crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(&branch, &pr)), &|_| {})?;
         progress.status("Updating PR...");
         update_pr(repo, info.number, title, body)?;
         let record = PublicationRecord {
@@ -216,12 +209,12 @@ pub fn create_or_update_pr(
         })
     } else {
         progress.status("Creating PR...");
-        let url = create_pr(repo, title, body, &base_branch, draft, &|_| {})?;
+        let url = create_pr(repo, title, body, &base_branch, &|_| {})?;
         crate::ops::task::record_task_pr_presentation(repo, title, body)?;
         let acknowledged = pr_number_from_url(&url).map(|number| PrInfo {
             number,
             url: url.clone(),
-            state: if draft { "draft" } else { "open" }.to_string(),
+            state: "open".to_string(),
             branch: branch.clone(),
             merge_commit: None,
             merged_at: None,
@@ -234,14 +227,8 @@ pub fn create_or_update_pr(
         }
         if let Some(mut pr) = find_open_pr(repo)? {
             crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(&branch, &pr)), &|_| {})?;
-            if !draft {
-                mark_pr_ready(repo, &mut pr)?;
-                crate::ops::task::attach_task_github_pr(
-                    repo,
-                    Some(&pr_info(&branch, &pr)),
-                    &|_| {},
-                )?;
-            }
+            mark_pr_ready(repo, &mut pr)?;
+            crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(&branch, &pr)), &|_| {})?;
         } else if acknowledged.is_none() {
             crate::ops::task::attach_task_github_pr(repo, None, &|_| {})?;
         }
@@ -279,7 +266,6 @@ pub(crate) fn normalize_task_pr_copy(
 
     let task_link = context.task_link();
     let pr_lifecycle: String = match lifecycle {
-        TaskPrCopyLifecycle::Draft => "The pull request is a draft; no Task settlement is requested.".into(),
         TaskPrCopyLifecycle::Published => "The pull request is published for review; no Task settlement is requested.".into(),
         TaskPrCopyLifecycle::Completes => "Merge delivers the code. Record independent later work as Tasks and comments; complete the delivered outcome.".into(),
     };
@@ -311,10 +297,6 @@ pub(crate) fn normalize_task_pr_copy(
         }
     };
     Ok(PrCopy { title, body })
-}
-
-fn _markdown_code(value: &str) -> String {
-    format!("`{}`", value.replace('`', "\\`"))
 }
 
 fn _strip_managed_task_context(body: &str) -> String {
@@ -515,10 +497,6 @@ pub fn gh_available() -> bool {
     command_exists("gh")
 }
 
-pub fn pr_exists_for_current_branch(repo: &Path) -> OpsResult<bool> {
-    Ok(find_open_pr(repo)?.is_some())
-}
-
 pub fn current_pr(repo: &Path) -> OpsResult<Option<PrInfo>> {
     if !gh_available() {
         return Ok(None);
@@ -533,10 +511,6 @@ pub(crate) fn branch_pr(repo: &Path, branch: &str) -> OpsResult<Option<PrInfo>> 
         return Ok(None);
     }
     Ok(find_open_branch_pr(repo, branch)?.map(|pr| pr_info(branch, &pr)))
-}
-
-pub(crate) fn auto_merge_enabled(repo: &Path, number: u64) -> OpsResult<bool> {
-    Ok(observe_merge_request(repo, number)?.is_some())
 }
 
 #[derive(Debug)]
@@ -2092,7 +2066,6 @@ fn create_pr(
     title: &str,
     body: &str,
     base: &str,
-    draft: bool,
     inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<String> {
     let mut cmd = Command::new("gh");
@@ -2105,9 +2078,6 @@ fn create_pr(
         .arg("--base")
         .arg(base);
     inherit_pr(&mut cmd);
-    if draft {
-        cmd.arg("--draft");
-    }
     let output = cmd.current_dir(repo).output()?;
     if !output.status.success() {
         return Err(OpsError::CommandFailed {
@@ -2127,7 +2097,7 @@ pub(crate) fn create_pr_from_pushed_branch(
     base: &str,
     inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<PrInfo> {
-    let url = create_pr(repo, title, body, base, false, inherit_pr)?;
+    let url = create_pr(repo, title, body, base, inherit_pr)?;
     let number = pr_number_from_url(&url).ok_or_else(|| {
         OpsError::Message(format!("could not read PR number from created URL {url}"))
     })?;
@@ -3458,10 +3428,6 @@ jobs:
         };
         for (lifecycle, expected) in [
             (
-                TaskPrCopyLifecycle::Draft,
-                "is a draft; no Task settlement is requested.",
-            ),
-            (
                 TaskPrCopyLifecycle::Published,
                 "no Task settlement is requested.",
             ),
@@ -3679,12 +3645,12 @@ pm: add linear provider
     fn parse_generated_pr_copy_handles_unescaped_quotes_inside_body() {
         let raw = r###"{"title":"ops: harden pr copy parsing","body":"## Summary
 
-Use "lf pr open" after gating to open or update the PR."}"###;
+Use "lf publish" after gating to open or update the PR."}"###;
         assert_eq!(
             parse_generated_pr_copy(raw),
             Some(PrCopy {
                 title: "ops: harden pr copy parsing".to_string(),
-                body: "## Summary\n\nUse \"lf pr open\" after gating to open or update the PR."
+                body: "## Summary\n\nUse \"lf publish\" after gating to open or update the PR."
                     .to_string(),
             })
         );

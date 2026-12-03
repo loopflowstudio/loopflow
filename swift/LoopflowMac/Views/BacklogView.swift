@@ -126,7 +126,7 @@ struct StartFlow: Equatable, Identifiable {
         description = entry.description
         stops = workflow.interactiveSteps.count
         merges = all[..<firstStop].contains { node in
-            node.kind == .op && (node.label.hasPrefix("land") || node.label.hasPrefix("pr land"))
+            node.kind == .op && (node.label == "land" || node.label.hasPrefix("land "))
         }
         isPiece = !entry.includedBy.isEmpty
     }

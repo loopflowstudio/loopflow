@@ -12,8 +12,8 @@ state records enough evidence to continue delivery safely.
 lf checkout INF-123
 lf --task INF-123 implement
 lf commit -m "parser: accept nested groups"
-lf pr publish --title "Parser: accept nested groups"
-lf land --wait-and-fix
+lf publish --title "Parser: accept nested groups"
+lf land
 lf task complete INF-123
 ```
 
@@ -100,11 +100,10 @@ The child retains its Task, PR, branch and Session identity and its own design.
 
 ```bash
 lf commit --no-push -m "parser: accept nested groups" # local checkpoint
-lf pr open                             # prepare a draft and open its page
-lf pr publish                          # ready for review
-lf pr arm                              # request auto-merge and return
-lf land                                # arm and return
-lf land --wait-and-fix                 # land, repairing failed CI until merge
+lf publish                            # ready for review
+lf submit                             # prepare the exact head for a person to merge
+lf land                               # repair failing CI until merged
+lf land --no-wait                     # arm exact-head auto-merge and return
 ```
 
 `publish` creates or refreshes the current PR. After settlement, continued work
@@ -112,7 +111,7 @@ starts a new PR and retains the previous delivery. The publishing intent is
 durable before the remote call, so retries resolve the same PR. Already-delivered
 history is removed from the new range; unrelated upstream changes still need sync.
 
-`open` and `publish` resolve the comparison base from HEAD's current
+`publish` resolves the comparison base from HEAD's current
 merge-base with the selected upstream. A reset, rebase or rewritten main cannot
 make an old base veto publication. All branch commits remain intact, including
 inherited dependencies; the PR shows GitHub's actual range. Publication does not
@@ -121,15 +120,14 @@ still cannot form a PR. Root Tasks save the resolved base; stacked Tasks retain
 their integration fork until explicit sync so squash-parent comparison preserves
 child edits.
 
-`submit`, `arm` and `land` merge current main when needed, clear added scratch
-files once on the head they are about to push, verify once,
-and push the exact head. Branch commits and merge resolutions retain their identities.
-GitHub applies the repository’s allowed merge method or merge queue policy. `arm` and `land` request
-GitHub auto-merge and record the landing. The waiting landing
-(`--wait-and-fix`, `lf task auto on`) watches and repairs until merge. `submit` performs the
-same preparation but leaves the exact-head merge to a person. These delivery
-commands inspect Task delivery state when present; they do not require a running
-Task Graph or certify that a particular Graph ran.
+`submit` and `land` merge current main when needed, clear added scratch
+files once on the head they are about to push, verify once, and push the exact
+head. Branch commits and merge resolutions retain their identities. GitHub
+applies the repository’s allowed merge method or merge queue policy.
+`lf land` records the exact-head auto-merge request and watches and repairs
+until merge. `lf land --no-wait` returns once the request is armed.
+`lf submit` prepares the exact head for a person to merge. These commands
+inspect Task delivery state when present and run outside a Task Graph as well.
 
 Scratch cleanup selects landing candidates for this repository's
 [hosted CI](../../.github/CI.md); PR readiness alone does not select CI.
@@ -147,8 +145,7 @@ fields; omitted copy is preserved. Dirty source or a new local commit still
 prepares and publishes a replacement head. Task completion remains separate:
 verified merge is required.
 
-`lf pr open` is the presenting verb; it opens the review surface after
-publishing. Headless Task Graphs use publish or land.
+Open the PR in a browser with `gh pr view --web`.
 
 ## Serialize the exact Git races
 
@@ -243,7 +240,7 @@ read required checks on H1 once
                         release reserves one repair under G
 ```
 
-A waiting landing (`lf land --wait-and-fix`) or a release starts a repair
+A waiting landing (`lf land`) or a release starts a repair
 through this check. The landing lock, landing generation and incident reservation
 keep two processes from repeating a fix. An arm that returns leaves GitHub
 auto-merge active. For a Task merged separately, `lf task complete` reads GitHub
@@ -283,7 +280,7 @@ authoritative GitHub merge finishes the landing.
 
 When a PR loses its merge request, landing and release read its latest
 merge-request event. A person's dequeue or disabled auto-merge stops them,
-naming who and when; `lf pr arm` resumes. Every other removal (a queue eviction,
+naming who and when. Rerun `lf land` to resume. Every other removal (a queue eviction,
 a repair's own disarm, no event) is a CI incident, and the repair re-arms the PR.
 
 Landing and release read PR state, head, merge commit, auto-merge request, and

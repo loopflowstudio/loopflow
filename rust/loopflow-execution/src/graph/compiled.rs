@@ -615,12 +615,8 @@ mod tests {
                 ],
                 &[(5, 4), (7, 4)],
             ),
-            (
-                "quick",
-                &["sync", "implement", "qa", "land --wait-and-fix"],
-                &[(1, 0)],
-            ),
-            ("deliver", &["reflect", "land --wait-and-fix"], &[]),
+            ("quick", &["sync", "implement", "qa", "land"], &[(1, 0)]),
+            ("deliver", &["reflect", "land"], &[]),
             ("vsm-operate", &["s1", "s2", "s3", "s4", "s5"], &[]),
         ];
         for (name, labels, returns) in cases {

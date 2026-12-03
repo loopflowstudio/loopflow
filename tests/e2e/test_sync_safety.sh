@@ -214,15 +214,15 @@ export GH_LOG="$TMP_ROOT/publication.gh.log" GH_STATE="$TMP_ROOT/publication.gh.
 export OPEN_LOG="$TMP_ROOT/publication.open.log"
 export SENTINEL_MODE=noop SENTINEL_LOG="$TMP_ROOT/publication.provider.log"
 : >"$GH_LOG"; : >"$OPEN_LOG"; : >"$SENTINEL_LOG"
-(cd "$REPO" && "$LF_BIN" pr publish --title "behind branch" --body "proof" >/dev/null)
+(cd "$REPO" && "$LF_BIN" publish --title "behind branch" --body "proof" >/dev/null)
 published_head=$(git -C "$REPO" rev-parse HEAD)
 test "$(git -C "$REPO" rev-list --count "$pre_publish_head..$published_head")" = 1
 test "$(git --git-dir="$REMOTE" rev-parse refs/heads/feature)" = "$published_head"
 test ! -e "$(git -C "$REPO" rev-parse --absolute-git-dir)/loopflow/rebase-owner.json"
 test ! -s "$SENTINEL_LOG"
-(cd "$REPO" && "$LF_BIN" pr open --title "behind branch" --body "proof" >/dev/null)
+(cd "$REPO" && "$LF_BIN" publish --title "behind branch" --body "proof" >/dev/null)
 test "$(git -C "$REPO" rev-parse HEAD)" = "$published_head"
-test "$(wc -l <"$OPEN_LOG" | tr -d ' ')" = 1
+test ! -s "$OPEN_LOG"
 test ! -s "$SENTINEL_LOG"
 (cd "$REPO" && "$LF_BIN" sync >/dev/null)
 git -C "$REPO" merge-base --is-ancestor origin/main HEAD
@@ -338,7 +338,7 @@ PUSH_HOOK
 chmod +x "$REMOTE/hooks/update"
 export SENTINEL_MODE=resolve SENTINEL_LOG="$TMP_ROOT/land-recovery.provider.log"
 : >"$SENTINEL_LOG"; : >"$land_push_log"; rm -f "$GH_STATE"
-(cd "$REPO" && "$LF_BIN" pr arm --title "one merge" --body "proof" >/dev/null)
+(cd "$REPO" && "$LF_BIN" land --no-wait --title "one merge" --body "proof" >/dev/null)
 test "$(wc -l <"$SENTINEL_LOG" | tr -d ' ')" = 1
 test "$(grep -c '^refs/heads/feature$' "$land_push_log")" = 1
 git -C "$REPO" log --format=%s origin/main..HEAD | grep -q "checkpoint: first slice"

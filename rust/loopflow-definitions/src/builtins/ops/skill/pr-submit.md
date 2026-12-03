@@ -10,14 +10,13 @@ readiness gaps. Submitting clears the files this branch added under
 reader: considered direction that shaped it, what a run showed, and
 checks that can only run after merge. Leave unrelated work out.
 
-Run `lf pr submit`. It stages, syncs, clears added scratch files, creates or
+Run `lf submit`. It stages, syncs, clears added scratch files, creates or
 updates the PR and marks it ready, keeping reviewers and assignees. It writes
 the PR copy itself; pass a title or body only to override on purpose, then
 read the PR for claims the work doesn't back.
 
-When reviewers are named, run `lf pr request-review -r <login>` (or
-`-r <org/team>`); don't infer reviewers from assignees. `lf pr reviews` shows
-requests and submitted reviews.
+When reviewers are named, run `gh pr edit --add-reviewer <login-or-org/team>`.
+Read requests and submitted reviews with `gh pr view --json reviewRequests,reviews`.
 
 On a conflict, repair it here with `lf sync` and retry. Report real errors, and
 say so when unsure whether an external step happened.

@@ -275,9 +275,8 @@ pub fn delete_worktree(
 ) -> OpsResult<()> {
     let deletion = prepare_delete(repo, selector, force)?;
     super::task::notice_retained_task(&deletion.repo, &deletion.branch, progress)?;
-    progress.status(
-        "PR and Task outcomes are unchanged; use pr abandon or task abandon to close them.",
-    );
+    progress
+        .status("Use lf task abandon to abandon the Task, or gh pr close to close only its PR.");
     apply_delete(deletion, progress)
 }
 

@@ -273,10 +273,6 @@ pub enum Read {
     #[serde(rename = "desktop.layout")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_storage::work::selection::Dashboard>()))]
     DesktopLayout { directory: PathBuf, work: String },
-    /// `lf --cwd <directory> repo people`: who owns the repository's Tasks.
-    #[serde(rename = "repo.people")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::ops::people::RepoPerson>>()))]
-    RepoPeople { directory: PathBuf },
     /// `lf --cwd <directory> graph list`: every Graph a Task there can take up.
     #[serde(rename = "graph.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::graph::compiled::GraphCatalogEntry>>()))]
@@ -415,19 +411,6 @@ pub enum Read {
     SkillList {
         directory: PathBuf,
         path: Vec<String>,
-    },
-    /// `lf --cwd <directory> pr checks [--required] --json`: the branch's
-    /// check report as the provider prints it, with its state.
-    #[serde(rename = "pr.checks")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::engine::pr::Checks>()))]
-    PrChecks { directory: PathBuf, required: bool },
-    /// `lf --cwd <directory> pr reviews [<pr>] --json`: requested reviews
-    /// and review submissions, each with the commit it reviewed.
-    #[serde(rename = "pr.reviews")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::engine::pr::Reviews>()))]
-    PrReviews {
-        directory: PathBuf,
-        pr: Option<String>,
     },
     /// `lf task wait <issue> --until <until> --timeout 0s --json`: the Task now
     /// and whether it reached `until`. Wake, it reads on each change and
@@ -621,7 +604,6 @@ impl Read {
             }
             // `desktop layout` always prints JSON.
             Self::DesktopLayout { directory, work } => at(directory, &["desktop", "layout", work]),
-            Self::RepoPeople { directory } => at(directory, &["repo", "people", "--json"]),
             Self::GraphList { directory } => at(directory, &["graph", "list", "--json"]),
             Self::DesktopViewGet {
                 directory,
@@ -738,23 +720,6 @@ impl Read {
             Self::SkillList { directory, path } => {
                 let mut argv = at(directory, &["list"]);
                 argv.extend(path.iter().cloned());
-                argv.push("--json".into());
-                argv
-            }
-            Self::PrChecks {
-                directory,
-                required,
-            } => {
-                let mut argv = at(directory, &["pr", "checks"]);
-                if *required {
-                    argv.push("--required".into());
-                }
-                argv.push("--json".into());
-                argv
-            }
-            Self::PrReviews { directory, pr } => {
-                let mut argv = at(directory, &["pr", "reviews"]);
-                argv.extend(pr.clone());
                 argv.push("--json".into());
                 argv
             }
@@ -1070,7 +1035,6 @@ impl Read {
             Self::DesktopLayout { directory, work } => {
                 super::desktop::saved_layout(None, directory, work)
             }
-            Self::RepoPeople { directory } => value(&super::people::people(directory)?.0),
             Self::GraphList { directory } => {
                 value(&loopflow_execution::graph::compiled::graph_catalog(
                     &loopflow_execution::repo::working_directory_in(directory)?,
@@ -1208,16 +1172,6 @@ impl Read {
                     .map_err(|error| Error::refused(&error, ErrorCode::Unavailable))?;
                 value(&entries)
             }
-            Self::PrChecks {
-                directory,
-                required,
-            } => value(&loopflow_execution::engine::pr::checks(
-                directory, *required,
-            )?),
-            Self::PrReviews { directory, pr } => value(&loopflow_execution::engine::pr::reviews(
-                directory,
-                pr.as_deref(),
-            )?),
             Self::TaskWait { issue, until } => value(&loopflow_execution::engine::task::waited(
                 issue,
                 *until,
@@ -1238,7 +1192,6 @@ impl Read {
             | Self::TaskStatus { directory, .. }
             | Self::ConfigSettings { directory, .. }
             | Self::DesktopLayout { directory, .. }
-            | Self::RepoPeople { directory }
             | Self::GraphList { directory }
             | Self::DesktopViewGet { directory, .. }
             | Self::TaskRuns { directory, .. }
@@ -1250,9 +1203,7 @@ impl Read {
             | Self::WorkResolve { directory, .. }
             | Self::WaveGraph { directory, .. }
             | Self::RepoTokens { directory, .. }
-            | Self::SkillList { directory, .. }
-            | Self::PrChecks { directory, .. }
-            | Self::PrReviews { directory, .. } => Some(directory),
+            | Self::SkillList { directory, .. } => Some(directory),
             Self::ConfigScope { directory, .. } => directory.as_mut(),
             Self::SessionHistoryGet { .. }
             | Self::CreationGet { .. }

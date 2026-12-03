@@ -1241,7 +1241,6 @@ fn same_head_publication_preserves_the_armed_merge_request() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("refresh published PR".to_string()),
             body: Some("same head".to_string()),
             agent: None,
@@ -1542,7 +1541,7 @@ fn submit_does_not_rotate_worktree() {
 }
 
 #[test]
-fn pr_arm_publishes_without_create_flag_and_leaves_worktree_in_place() {
+fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
     let repo = TestRepo::new();
     let log_path = repo.bare_path().join("gh.log");
     let script = gh_land_script(log_path.to_string_lossy().as_ref());
@@ -1572,8 +1571,8 @@ fn pr_arm_publishes_without_create_flag_and_leaves_worktree_in_place() {
     let directive_path = repo.path().join("directive.txt");
     let status = Command::new(env!("CARGO_BIN_EXE_lf"))
         .args([
-            "pr",
-            "arm",
+            "land",
+            "--no-wait",
             "--strict",
             "--title",
             "test title",
@@ -1585,16 +1584,16 @@ fn pr_arm_publishes_without_create_flag_and_leaves_worktree_in_place() {
         .env_remove("LF_PROCESS_ID")
         .env("LOOPFLOW_DIRECTIVE_FILE", &directive_path)
         .status()
-        .expect("run lf pr arm");
-    assert!(status.success(), "lf pr arm should succeed");
+        .expect("run lf land --no-wait");
+    assert!(status.success(), "lf land --no-wait should succeed");
     assert!(
         remote_branch_exists(&repo, branch),
-        "lf pr arm should push its branch"
+        "lf land --no-wait should push its branch"
     );
     let gh_log = fs::read_to_string(&log_path).expect("read gh log");
     assert!(
         gh_log.lines().any(|line| line.starts_with("pr create ")),
-        "lf pr arm should create its missing PR, got: {gh_log}"
+        "lf land --no-wait should create its missing PR, got: {gh_log}"
     );
 
     // The wave home is permanent: arm never rotates the worktree or cds away.
@@ -1644,7 +1643,7 @@ fn nonwaiting_land_returns_and_lets_its_graph_finish() {
             fs::create_dir_all(worktree.join(".lf/graphs")).unwrap();
             fs::write(
                 worktree.join(".lf/graphs/repair-proof.yaml"),
-                "- cmd: pr land --strict --title watched-landing --body Observe-GitHub-before-returning.\n",
+                "- cmd: land --no-wait --strict --title watched-landing --body Observe-GitHub-before-returning.\n",
             )
             .unwrap();
         }
@@ -1677,8 +1676,8 @@ fn nonwaiting_land_returns_and_lets_its_graph_finish() {
         } else {
             command()
                 .args([
-                    "pr",
                     "land",
+                    "--no-wait",
                     "--strict",
                     "--title",
                     "finite landing",
@@ -1694,7 +1693,8 @@ fn nonwaiting_land_returns_and_lets_its_graph_finish() {
             String::from_utf8_lossy(&output.stderr)
         );
         if !graph {
-            assert!(String::from_utf8_lossy(&output.stdout).contains("nothing is watching"));
+            assert!(String::from_utf8_lossy(&output.stdout)
+                .contains("nothing is watching. Run `lf land` to watch and repair CI."));
         }
         let conn = rusqlite::Connection::open(&database).unwrap();
         if graph {
@@ -1815,7 +1815,7 @@ fn waited_task_landing(destination: &str, failed_startup: bool) {
     repo.create_branch("waited-repair");
     let worktree = repo.path().canonicalize().unwrap();
     // The graph lands, then reaches an interactive step or its end.
-    let mut graph = "- cmd: graph show deliver\n- cmd: pr land --wait-and-fix --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
+    let mut graph = "- cmd: graph show deliver\n- cmd: land --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
     if destination != "end" {
         graph.push_str("- interactive: {name: demo, id: review}\n");
     }
@@ -1858,7 +1858,7 @@ echo repair >> "$LF_TEST_REPAIR_LAUNCHES"
 sleep 12
 printf 'repaired feature\n' > feature.txt
 git add feature.txt && git commit -m 'Repair CI failure' >/dev/null || exit 1
-"$LF_TEST_BIN" arm --strict --title waited-repair --body Repair-without-Desktop >/dev/null 2>&1 || exit 1
+"$LF_TEST_BIN" land --no-wait --strict --title waited-repair --body Repair-without-Desktop >/dev/null 2>&1 || exit 1
 git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
 "#;
     let codex = codex_app_server_script(
@@ -2271,7 +2271,6 @@ esac
     };
     let wait_args = [
         "land",
-        "--wait-and-fix",
         "--strict",
         "--title",
         "Waited landing",
@@ -2460,7 +2459,7 @@ esac
             .unwrap(),
         loopflow_execution::durable::TaskState::Done
     );
-    for args in [&["land"][..], &["land", "--wait-and-fix"]] {
+    for args in [&["land"][..], &["land", "--no-wait"]] {
         let output = command().args(args).output().unwrap();
         assert!(
             output.status.success(),
@@ -2659,7 +2658,6 @@ for _ in sys.stdin:
 
         let args: &[&str] = if mode == "submit" {
             &[
-                "pr",
                 "submit",
                 "--strict",
                 "--title",
@@ -2670,6 +2668,7 @@ for _ in sys.stdin:
         } else {
             &[
                 "land",
+                "--no-wait",
                 "--strict",
                 "--title",
                 "Resolved conflict",

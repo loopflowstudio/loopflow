@@ -285,8 +285,8 @@ struct BacklogViewTests {
         }
         let catalog = [
             try entry("code", "Build and deliver. You try it.", [
-                node(0, "implement"), node(1, "demo", interactive: true), node(2, "land --wait-and-fix", kind: "op")]),
-            try entry("auto", "Request to merged PR.", [node(0, "implement"), node(1, "land --wait-and-fix", kind: "op")]),
+                node(0, "implement"), node(1, "demo", interactive: true), node(2, "land", kind: "op")]),
+            try entry("auto", "Request to merged PR.", [node(0, "implement"), node(1, "land", kind: "op")]),
             try entry("incident", "Unbreak it.", [node(0, "unbreak")]),
             try entry("build", "Build the plan in chunks.", [node(0, "implement")], includedBy: ["code", "auto"]),
             try entry("mine", nil, [node(0, "implement")]),

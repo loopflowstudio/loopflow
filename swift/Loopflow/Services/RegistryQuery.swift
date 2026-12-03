@@ -81,10 +81,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case repoCi(since: String, wave: String?, repo: String?)
     /// The commands, skills, graphs and Waves under `path`, as `lf list` shows them.
     case skillList(directory: String, path: [String])
-    /// The branch's check report as the provider prints it, with its state.
-    case prChecks(directory: String, required: Bool)
-    /// Requested reviews and review submissions, each with its commit.
-    case prReviews(directory: String, pr: String?)
     /// The Task now and whether it reached `until` (`submitted` or
     /// `terminal`); subscribed, it ends after the reading that reached it.
     case taskWait(issue: String, until: String)
@@ -197,10 +193,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["repo", "ci", "--since", since] + argument("--wave", wave) + argument("--repo", repo) + ["--json"]
         case .skillList(_, let path):
             return ["list"] + path + ["--json"]
-        case .prChecks(_, let required):
-            return ["pr", "checks"] + (required ? ["--required"] : []) + ["--json"]
-        case .prReviews(_, let pr):
-            return ["pr", "reviews"] + argument(nil, pr) + ["--json"]
         case .taskWait(let issue, let until):
             return ["task", "wait", issue, "--until", until, "--timeout", "0s", "--json"]
         case .taskFilesWatch(let issue):
@@ -295,9 +287,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .repoCi(let since, let wave, let repo):
             TaggedFields("repo.ci", ["since": since, "wave": wave, "repo": repo])
         case .skillList(let directory, let path): TaggedFields("skill.list", ["directory": directory, "path": path])
-        case .prChecks(let directory, let required):
-            TaggedFields("pr.checks", ["directory": directory, "required": required])
-        case .prReviews(let directory, let pr): TaggedFields("pr.reviews", ["directory": directory, "pr": pr])
         case .taskWait(let issue, let until): TaggedFields("task.wait", ["issue": issue, "until": until])
         case .taskFilesWatch(let issue): TaggedFields("task.files.watch", ["issue": issue])
         }
@@ -394,17 +383,11 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     /// Started detached and headless; the result is the Process carrying the run.
     case skillRun(directory: String, name: String, message: String?, agent: String?)
     case prPublish(directory: String, title: String?, body: String?, agent: String?)
-    /// Served, no review surface opens.
-    case prOpen(directory: String, title: String?, body: String?, agent: String?)
     case prSubmit(directory: String, strict: Bool, worktree: String?, message: String?, title: String?, body: String?,
                   agent: String?)
-    case prArm(directory: String, strict: Bool, local: Bool, worktree: String?, message: String?, title: String?,
-               body: String?, agent: String?)
     /// Started detached; the result is the Process carrying the landing.
     case prLand(directory: String, waitAndFix: Bool, strict: Bool, local: Bool, worktree: String?, message: String?,
                 title: String?, body: String?, agent: String?)
-    case prAbandon(directory: String, branch: String?, force: Bool)
-    case prRequestReview(directory: String, pr: String?, reviewers: [String])
     /// Run from `/`, as the app's `lf` ran it.
     case desktopPortfolioSet(change: [String])
     case desktopDashboardQuery(directory: String, id: String, expression: String, revision: Int64?)
@@ -427,7 +410,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             return ["memory", "promote", id, "--json"] + target.flags
         case .memoryRetire(_, let id):
             return ["memory", "retire", id, "--json"]
-        case .prPublish, .prOpen, .prSubmit, .prArm, .prLand, .prAbandon, .prRequestReview: return prArgv
+        case .prPublish, .prSubmit, .prLand: return deliveryArgv
         case .graphRun(_, let name, let message, let agent):
             return ["--batch"] + argument("--agent", agent) + ["graph", name] + argument(nil, message)
         case .skillRun(_, let name, let message, let agent):
@@ -551,30 +534,16 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         argument("--repo", repo) + argument("--agent", agent) + command + ["--prepare", "--json"]
     }
 
-    /// The `pr` namespace's spellings.
-    private var prArgv: [String] {
+    private var deliveryArgv: [String] {
         switch self {
         case .prPublish(_, let title, let body, let agent):
-            return Self.prArgv("publish", agent: agent, flags: [], worktree: nil, message: nil, title: title, body: body)
-        case .prOpen(_, let title, let body, let agent):
-            return Self.prArgv("open", agent: agent, flags: [], worktree: nil, message: nil, title: title, body: body)
+            return Self.deliveryArgv("publish", agent: agent, flags: [], worktree: nil, message: nil, title: title, body: body)
         case .prSubmit(_, let strict, let worktree, let message, let title, let body, let agent):
-            return Self.prArgv("submit", agent: agent, flags: [("--strict", strict)], worktree: worktree, message: message,
+            return Self.deliveryArgv("submit", agent: agent, flags: [("--strict", strict)], worktree: worktree, message: message,
                         title: title, body: body)
-        case .prArm(_, let strict, let local, let worktree, let message, let title, let body, let agent):
-            return Self.prArgv("arm", agent: agent, flags: [("--strict", strict), ("--local", local)], worktree: worktree,
-                        message: message, title: title, body: body)
         case .prLand(_, let waitAndFix, let strict, let local, let worktree, let message, let title, let body, let agent):
-            return Self.prArgv("land", agent: agent, flags: [("--wait-and-fix", waitAndFix), ("--strict", strict), ("--local", local)],
+            return Self.deliveryArgv("land", agent: agent, flags: [("--no-wait", !waitAndFix), ("--strict", strict), ("--local", local)],
                         worktree: worktree, message: message, title: title, body: body)
-        case .prAbandon(_, let branch, let force):
-            var argv = ["pr", "abandon"] + argument(nil, branch)
-            if force { argv.append("--force") }
-            return argv + ["--json"]
-        case .prRequestReview(_, let pr, let reviewers):
-            var argv = ["pr", "request-review"] + argument(nil, pr)
-            for reviewer in reviewers { argv += ["-r", reviewer] }
-            return argv + ["--json"]
         default: return []
         }
     }
@@ -584,10 +553,10 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         flags.filter(\.1).map(\.0)
     }
 
-    /// `lf [--agent] pr <verb> <flags> [--worktree] [--message] [--title] [--body] --json`.
-    private static func prArgv(_ verb: String, agent: String?, flags: [(String, Bool)], worktree: String?,
+    /// `lf [--agent] <verb> <flags> [--worktree] [--message] [--title] [--body] --json`.
+    private static func deliveryArgv(_ verb: String, agent: String?, flags: [(String, Bool)], worktree: String?,
                                message: String?, title: String?, body: String?) -> [String] {
-        var argv = argument("--agent", agent) + ["pr", verb] + Self.flags(flags)
+        var argv = argument("--agent", agent) + [verb] + Self.flags(flags)
         argv += argument("--worktree", worktree) + argument("--message", message)
         argv += argument("--title", title) + argument("--body", body)
         return argv + ["--json"]
@@ -709,23 +678,14 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("skill.run", ["directory": directory, "name": name, "message": message, "agent": agent])
         case .prPublish(let directory, let title, let body, let agent):
             TaggedFields("pr.publish", ["directory": directory, "title": title, "body": body, "agent": agent])
-        case .prOpen(let directory, let title, let body, let agent):
-            TaggedFields("pr.open", ["directory": directory, "title": title, "body": body, "agent": agent])
         case .prSubmit(let directory, let strict, let worktree, let message, let title, let body, let agent):
             TaggedFields("pr.submit", ["directory": directory, "strict": strict, "worktree": worktree,
                                        "message": message, "title": title, "body": body, "agent": agent])
-        case .prArm(let directory, let strict, let local, let worktree, let message, let title, let body, let agent):
-            TaggedFields("pr.arm", ["directory": directory, "strict": strict, "local": local, "worktree": worktree,
-                                    "message": message, "title": title, "body": body, "agent": agent])
         case .prLand(let directory, let waitAndFix, let strict, let local, let worktree, let message, let title,
                      let body, let agent):
             TaggedFields("pr.land", ["directory": directory, "wait_and_fix": waitAndFix, "strict": strict,
                                      "local": local, "worktree": worktree, "message": message, "title": title,
                                      "body": body, "agent": agent])
-        case .prAbandon(let directory, let branch, let force):
-            TaggedFields("pr.abandon", ["directory": directory, "branch": branch, "force": force])
-        case .prRequestReview(let directory, let pr, let reviewers):
-            TaggedFields("pr.request_review", ["directory": directory, "pr": pr, "reviewers": reviewers])
         case .desktopPortfolioSet(let change):
             TaggedFields("desktop.portfolio.set", ["change": Self.portfolioChange(change)])
         case .desktopDashboardQuery(let directory, let id, let expression, let revision):

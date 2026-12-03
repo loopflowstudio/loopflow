@@ -48,6 +48,10 @@ pub fn resolve_child(
     if let Some(child) = command.find_subcommand(name) {
         return Ok(Some(vec![child.get_name().to_string()]));
     }
+    // The retired PR group would otherwise abbreviate commands such as prune.
+    if prefix.is_empty() && name == "pr" {
+        return Ok(None);
+    }
     // An old spelling is not an abbreviation of its neighbor: `session steer`
     // moved to `lf steer`; it never meant `session steers`.
     let old: Vec<String> = prefix.iter().cloned().chain([name.to_string()]).collect();
@@ -542,7 +546,7 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             ));
         }
         output.push_str("\nSelect: --repo <name-or-path>, --machine <label-or-id>, --task <task>, --wt <name>, --wave <wave>, --cwd <path>\n--repo resolves names under repo_root (default ~/src) on the selected Machine.\n--machine otherwise uses its saved remote repository.\nWith --machine: --forward-agent\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
-        output.push_str("\nOmit owners when a command is unique: lf land → lf pr land.\nCommands take precedence; lf skill NAME and lf graph NAME select definitions.\n");
+        output.push_str("\nOmit owners when a command is unique: lf resume → lf session resume.\nCommands take precedence; lf skill NAME and lf graph NAME select definitions.\n");
         return Ok(output);
     }
     let definition = match path {
@@ -670,12 +674,7 @@ fn definition_help(
 pub fn command_merges(argv: &[String]) -> bool {
     normalize_args(argv.to_vec())
         .and_then(|args| COMMAND_TREE.clone().try_get_matches_from(args))
-        .is_ok_and(|matches| {
-            matches!(
-                matches.subcommand(),
-                Some(("pr", sub)) if matches!(sub.subcommand_name(), Some("land" | "arm"))
-            )
-        })
+        .is_ok_and(|matches| matches.subcommand_name() == Some("land"))
 }
 
 #[cfg(test)]
@@ -695,21 +694,19 @@ mod landing_tests {
         write(
             repo.path(),
             ".lf/graphs/landings.yaml",
-            "- cmd: pr publish\n- cmd: land --wait-and-fix\n- cmd: task pr land\n- cmd: pr arm\n",
+            "- cmd: publish\n- cmd: land\n- cmd: land --no-wait\n",
         );
         let graph = CapturedGraph::load("landings", repo.path())
             .unwrap()
             .unwrap();
-        assert!(graph.landing_step("pr publish", command_merges).is_none());
-        for step in ["land --wait-and-fix", "pr land", "pr arm"] {
+        assert!(graph.landing_step("publish", command_merges).is_none());
+        for step in ["land", "land --no-wait"] {
             assert!(graph.landing_step(step, command_merges).is_some(), "{step}");
         }
         let deliver = CapturedGraph::load("deliver", repo.path())
             .unwrap()
             .unwrap();
-        assert!(deliver
-            .landing_step("land --wait-and-fix", command_merges)
-            .is_some());
+        assert!(deliver.landing_step("land", command_merges).is_some());
     }
 
     #[test]
@@ -735,17 +732,13 @@ mod landing_tests {
         write(
             repo.path(),
             ".lf/graphs/post-land.yaml",
-            "- reflect\n- cmd: land --wait-and-fix\n- qa\n",
+            "- reflect\n- cmd: land\n- qa\n",
         );
         let graph = CapturedGraph::load("post-land", repo.path())
             .unwrap()
             .unwrap();
         let off = Some(AutoState::Off);
-        for (step, ships) in [
-            ("reflect", false),
-            ("land --wait-and-fix", false),
-            ("qa", true),
-        ] {
+        for (step, ships) in [("reflect", false), ("land", false), ("qa", true)] {
             let cursor = graph.find(step).unwrap().cursor();
             assert_eq!(
                 graph.ships_before_review("start", Some(&cursor), off, command_merges),
@@ -753,7 +746,7 @@ mod landing_tests {
                 "{step}"
             );
         }
-        assert!(!graph.ships_before_review("land --wait-and-fix", None, off, command_merges));
+        assert!(!graph.ships_before_review("land", None, off, command_merges));
         assert!(graph.ships_before_review("end", None, off, command_merges));
     }
 
@@ -773,7 +766,7 @@ mod landing_tests {
                 "{name}"
             );
             if expected {
-                for step in ["deliver", "land --wait-and-fix"] {
+                for step in ["deliver", "land"] {
                     let cursor = graph.find(step).unwrap().cursor();
                     assert!(
                         graph.ships_before_review("start", Some(&cursor), None, command_merges),
@@ -792,15 +785,14 @@ mod landing_tests {
     #[test]
     fn landing_semantics_keep_shortcuts_flags_and_explicit_definition_kinds() {
         for (words, merges) in [
-            ("lf land --wait-and-fix", true),
+            ("lf land --no-wait", true),
             ("lf task pr land", false),
-            ("lf pr arm", true),
-            ("lf pr lan", true),
-            ("lf --batch pr land", true),
-            ("lf pr land --batch", false),
+            ("lf pr arm", false),
+            ("lf --batch land", true),
+            ("lf land --batch", false),
             ("lf skill -- land", false),
             ("lf skill -- pr-land", false),
-            ("lf pr publish", false),
+            ("lf publish", false),
         ] {
             let argv = shlex::split(words).unwrap();
             assert_eq!(command_merges(&argv), merges, "{words}");

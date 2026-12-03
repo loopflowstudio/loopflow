@@ -42,7 +42,7 @@ publishing a document needs no Task:
 ```bash
 lf sync                                        # bring in upstream; --plan previews
 lf commit -m "Record direction" <document-path>   # leaves other edits alone
-lf pr publish
+lf publish
 ```
 
 After a merge, the next commit or publish restarts the branch from main and

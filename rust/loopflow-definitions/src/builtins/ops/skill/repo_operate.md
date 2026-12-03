@@ -30,7 +30,8 @@ it. Finish the clear cases and keep going past an uncertain one:
 
 - **Ship it:** run the delivery skill in the Task's checkout.
 - **Abandon it:** `lf task abandon <issue>` retires a Task and its PR;
-  `lf pr abandon <branch>` does the same for a branch with no Task.
+  for a branch with no Task, close its PR with `gh pr close <branch>` and
+  remove the checkout and branch with `lf wt delete <branch>`.
 - **Prune it:** `lf wt delete <branch>` removes the checkout and its local and
   origin branch, keeping PR and Task history. `lf wt prune` applies the whole
   preview; recheck it first.

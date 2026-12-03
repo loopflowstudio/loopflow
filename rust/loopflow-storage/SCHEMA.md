@@ -134,6 +134,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Leaving the store
 
+- `blob_tokens` — **leaving → LOO-1228, remove_blob_tokens**: sha, lines, bytes, tokens
 - `git_tracker_changes` — **leaving → LOO-938, plan_hub**: id, record_table, mutation, object_id, field, clock
 - `git_tracker_conflicts` — **leaving → LOO-938, plan_hub**: repo, kind, object_id, reason, active
 - `git_tracker_destinations` — **leaving → LOO-938, plan_hub**: repo, id, endpoint, reference, fetched_revision, fetch_error, publication_revision, publication_state, publication_digest, publication_error
@@ -163,10 +164,6 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `tool_responses` — **leaving → LOO-954, unused_store_members**: id, work_kind, work_id, request_id, choice, responded_at
 - `tracker_wave_projects` — **leaving → LOO-995, remove_chapters**: wave_id, project_id, position
 - `work_pane_layouts` — **leaving → LOO-954, unused_store_members**: repository_id, kind, work_id, layout_json
-
-## Code-size measurement
-
-- `blob_tokens`: sha, lines, bytes, tokens
 
 ## Task owner identity
 

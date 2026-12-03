@@ -813,7 +813,6 @@ fn dispatch_repository(cmd: &loopflow::lf::RepoCommand, args: &[String]) -> anyh
             json,
         } => loopflow::lf::commands::ci::run(since, wave.as_deref(), repo.as_deref(), *json),
         RepoCommand::People { json } => loopflow::lf::commands::people::run(*json),
-        RepoCommand::Tokens { json, days } => loopflow::lf::commands::tokens::run(*json, *days),
     }
 }
 

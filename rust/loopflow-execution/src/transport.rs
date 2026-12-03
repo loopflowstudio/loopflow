@@ -1327,7 +1327,7 @@ pub(crate) fn tty_name(fd: RawFd) -> Option<String> {
 ///
 /// The process that resolved the connection built it with a store, a command
 /// tree and often a runtime; none of that serves a relay. It carries its
-/// Process receipt into the relay, which opens no store until it returns.
+/// Process receipt into the relay.
 pub fn attach(id: &TerminalId, session: Option<&LfSessionId>, viewer: ViewerOptions) -> Result<()> {
     relay_with_preview(
         id,
@@ -1844,6 +1844,24 @@ fn bridged_session(session: Option<&LfSessionId>) -> Result<&LfSessionId> {
     session.context("A server-bridged terminal relay names its Session (`--session`)")
 }
 
+fn record_viewer_placement(terminal: &TerminalId) {
+    let record = || -> Result<()> {
+        let store = crate::journal::process_ledger()?;
+        let session = store
+            .terminal_session(terminal)?
+            .context("held terminal has no Session")?;
+        let attachment = store
+            .session_attachment(&session)?
+            .context("held Session has no attachment")?;
+        let placement = crate::terminal_host::current_placement();
+        store.record_session_terminal(&session, &attachment, placement.as_deref())?;
+        Ok(())
+    };
+    if let Err(error) = record() {
+        tracing::debug!(%error, %terminal, "cannot record viewer placement");
+    }
+}
+
 fn view(
     mut socket: stream::Stream,
     id: Option<&TerminalId>,
@@ -2180,6 +2198,15 @@ fn view(
                             // the terminal's saved screen. Desktop consumes it as readiness.
                             if attached && crate::session_record::current_terminal_id().is_some() {
                                 write_output(&mut terminal, 1, b"\x1b]2;loopflow:input-ready\x07")?;
+                            }
+                            // Every native start follows a Session bind. The holder
+                            // also replays readiness when a new viewer attaches.
+                            if let Some(id) = id.filter(|_| attached && acknowledged) {
+                                let terminal = id.clone();
+                                let _ = std::thread::Builder::new()
+                                    .name("viewer-placement".into())
+                                    .spawn(move || record_viewer_placement(&terminal))
+                                    .inspect_err(|error| tracing::debug!(%error, %id, "cannot start viewer placement recording"));
                             }
                         }
                         Event::Live => {

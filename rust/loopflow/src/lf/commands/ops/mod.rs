@@ -4,9 +4,9 @@ use loopflow_execution::engine::Diagnostics;
 use loopflow_execution::git::current_branch;
 use loopflow_execution::git::worktree_name::WorktreeName;
 use loopflow_execution::git::worktrees::{
-    diff_shortstats, list_worktrees, list_worktrees_timed, main_repo_root, prune_worktrees,
-    sibling_worktree_name, sibling_worktree_name_with_main, PullRequestState, WorktreeOwnership,
-    WorktreePruneReport,
+    diff_shortstats, list_worktrees, main_repo_root, prune_worktrees, sibling_worktree_name,
+    sibling_worktree_name_with_main, worktree_listing, Listing, PullRequestState,
+    WorktreeOwnership, WorktreePruneReport, WorktreeState,
 };
 use loopflow_execution::naming::git_user;
 use loopflow_execution::ops::branch_prune::{
@@ -850,7 +850,6 @@ pub fn run_wt(cmd: &WtCommand) -> Result<()> {
         }
         WtCommand::Switch { name } => wt_switch(name),
         WtCommand::List { json, sync } => wt_list(*json, *sync),
-        WtCommand::Timing { json } => wt_timing(*json),
         WtCommand::Delete { name, force } => wt_delete(name, *force),
         WtCommand::Prune {
             all,
@@ -979,64 +978,9 @@ fn cd_directive(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn wt_timing(json: bool) -> Result<()> {
-    let report =
-        loopflow_execution::ops::wt_timing::report(&loopflow_execution::store::lf_home_dir())?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&report)?);
-        return Ok(());
-    }
-    if report.groups.is_empty() {
-        println!("No `lf wt list` invocations recorded in {}", report.path);
-        return Ok(());
-    }
-    let seconds = |ms: u64| format!("{:.2}s", ms as f64 / 1000.0);
-    let phase = |spread: Option<loopflow_execution::ops::wt_timing::Spread>| {
-        spread.map_or_else(
-            || "-".to_string(),
-            |spread| format!("{} / {}", seconds(spread.median), seconds(spread.p95)),
-        )
-    };
-    for group in &report.groups {
-        let mode = match (group.json, group.sync) {
-            (false, false) => "text",
-            (true, false) => "json",
-            (false, true) => "text --sync",
-            (true, true) => "json --sync",
-        };
-        println!("{}  lf {}  {mode}", group.repo, group.version);
-        println!(
-            "  samples {}   median {}   p95 {}   max {}",
-            group.samples,
-            seconds(group.total_ms.median),
-            seconds(group.total_ms.p95),
-            seconds(group.total_ms.max)
-        );
-        println!(
-            "  median / p95:  startup {}   local git {}   remote {}",
-            phase(Some(group.startup_ms)),
-            phase(group.local_git_ms),
-            phase(group.remote_ms)
-        );
-        println!(
-            "  failed {}   interrupted {}   remote timed out {}   remote unavailable {}",
-            group.failed, group.interrupted, group.remote_timed_out, group.remote_unavailable
-        );
-    }
-    println!(
-        "{} samples in {} (at most {} kept)",
-        report.samples, report.path, report.retained_limit
-    );
-    if report.unreadable > 0 {
-        println!("{} lines unreadable by this lf", report.unreadable);
-    }
-    Ok(())
-}
-
 fn wt_list(json: bool, sync: bool) -> Result<()> {
     let repo_root = find_repo_root()?;
     let main_repo = main_repo_root(&repo_root)?;
-    loopflow_execution::ops::wt_timing::begin(&main_repo, json, sync);
     // `wt list` is an inspection surface and stays side-effect free by default:
     // merge/fresh flags reflect the last-synced main. `--sync` is the explicit,
     // self-owned mutation that fetches origin and integrates main first — a
@@ -1048,9 +992,10 @@ fn wt_list(json: bool, sync: bool) -> Result<()> {
             &loopflow_execution::ops::NullProgress,
         )?;
     }
-    let listing = list_worktrees_timed(&main_repo)?;
-    loopflow_execution::ops::wt_timing::listed(&listing);
-    let (default_branch, worktrees) = (listing.default_branch, listing.worktrees);
+    let Listing {
+        default_branch,
+        worktrees,
+    } = worktree_listing(&main_repo)?;
 
     if json {
         let json = serde_json::to_string_pretty(&worktrees)?;
@@ -1061,21 +1006,6 @@ fn wt_list(json: bool, sync: bool) -> Result<()> {
     let c = Colors::new();
     let user = git_user(&main_repo).unwrap_or_else(|_| "user".to_string());
 
-    // Collect one flat display row per worktree.
-    struct Row {
-        label: String,
-        sort_key: String,
-        is_current: bool,
-        is_main: bool,
-        merged: bool,
-        squash_merged: bool,
-        fresh: bool,
-        dirty: bool,
-        remote_gone: bool,
-        pull_request: Option<PullRequestState>,
-        diff_stat: String,
-    }
-
     let branches: Vec<&str> = worktrees
         .iter()
         .filter_map(|wt| wt.branch.as_deref())
@@ -1083,63 +1013,54 @@ fn wt_list(json: bool, sync: bool) -> Result<()> {
         .collect();
     let diff_stats = diff_shortstats(&main_repo, &default_branch, &branches);
 
-    let mut rows: Vec<Row> = worktrees
-        .iter()
-        .map(|wt| {
-            let is_main = wt.branch.as_deref() == Some(&default_branch);
-            let parsed = wt
-                .branch
-                .as_deref()
-                .and_then(|branch| WorktreeName::parse(branch, &user));
-            let (label, sort_key) = if is_main {
-                (default_branch.clone(), String::new())
-            } else if let Some(name) = &parsed {
-                (name.name().to_string(), name.name().to_string())
+    struct Row {
+        label: String,
+        is_main: bool,
+        state: WorktreeState,
+    }
+
+    let mut rows: Vec<_> = worktrees
+        .into_iter()
+        .map(|state| {
+            let branch = state.branch.as_deref();
+            let is_main = branch == Some(&default_branch);
+            let label = if is_main {
+                default_branch.clone()
+            } else if let Some(name) = branch.and_then(|b| WorktreeName::parse(b, &user)) {
+                name.name().to_owned()
             } else {
-                let name = sibling_worktree_name(&wt.path).unwrap_or_else(|| {
-                    wt.path
+                sibling_worktree_name(&state.path).unwrap_or_else(|| {
+                    state
+                        .path
                         .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "?".to_string())
-                });
-                (name.clone(), name)
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "?".to_owned())
+                })
             };
-            let is_current = wt.path == repo_root;
-            // "3 files changed, 10 insertions(+), 5 deletions(-)" → "+10 -5 (3 files)"
-            let diff_stat = wt
-                .branch
-                .as_deref()
-                .and_then(|branch| diff_stats.get(branch))
-                .map(|raw| parse_shortstat(raw))
-                .unwrap_or_default();
             Row {
                 label,
-                sort_key,
-                is_current,
                 is_main,
-                merged: wt.merged,
-                squash_merged: wt.squash_merged,
-                fresh: wt.fresh,
-                dirty: wt.dirty,
-                remote_gone: wt.remote_gone,
-                pull_request: wt.pull_request,
-                diff_stat,
+                state,
             }
         })
         .collect();
+    rows.sort_by(|a, b| {
+        b.is_main
+            .cmp(&a.is_main)
+            .then_with(|| a.label.cmp(&b.label))
+    });
+    let max_name = column_width("", rows.iter().map(|row| &row.label));
 
-    // Main first (empty key), then alphabetical flat names.
-    rows.sort_by(|a, b| a.sort_key.cmp(&b.sort_key));
-
-    let display_name = |row: &Row| row.label.clone();
-    let max_name = column_width("", rows.iter().map(display_name));
-
-    for row in &rows {
-        let marker = if row.is_current { "*" } else { " " };
-
-        let any_merged = row.merged || (row.squash_merged && !row.fresh);
-        let landed_dirty = any_merged && row.dirty;
-        let name_color = if row.is_main || any_merged || row.fresh {
+    for Row {
+        label,
+        is_main,
+        state,
+    } in rows
+    {
+        let marker = if state.path == repo_root { "*" } else { " " };
+        let any_merged = state.merged || (state.squash_merged && !state.fresh);
+        let landed_dirty = any_merged && state.dirty;
+        let name_color = if is_main || any_merged || state.fresh {
             c.dim
         } else {
             c.bold
@@ -1147,45 +1068,41 @@ fn wt_list(json: bool, sync: bool) -> Result<()> {
 
         let (status_label, status_color) = if landed_dirty {
             ("landed-dirty", c.red)
-        } else if row.merged {
+        } else if state.merged {
             ("merged", c.green)
-        } else if row.fresh {
+        } else if state.fresh {
             ("fresh", c.dim)
-        } else if row.squash_merged {
+        } else if state.squash_merged {
             ("squash-merged", c.green)
-        } else if row.remote_gone {
+        } else if state.remote_gone {
             ("remote-gone", c.yellow)
-        } else if row.pull_request == Some(PullRequestState::Closed) {
+        } else if state.pull_request == Some(PullRequestState::Closed) {
             ("closed-pr", c.yellow)
-        } else if row.pull_request == Some(PullRequestState::Open) {
+        } else if state.pull_request == Some(PullRequestState::Open) {
             ("open-pr", c.cyan)
         } else {
             ("active", c.cyan)
         };
         let status = format!("{status_color}{status_label}{}", c.reset);
 
-        let dirty_flag = if row.dirty && !landed_dirty {
+        let dirty_flag = if state.dirty && !landed_dirty {
             format!(" {}dirty{}", c.yellow, c.reset)
         } else {
             String::new()
         };
 
-        let diff = if row.diff_stat.is_empty() {
-            String::new()
-        } else {
-            format!("  {}{}{}", c.dim, row.diff_stat, c.reset)
-        };
+        let diff = state
+            .branch
+            .as_deref()
+            .and_then(|branch| diff_stats.get(branch))
+            .map(|raw| parse_shortstat(raw))
+            .filter(|stat| !stat.is_empty())
+            .map(|stat| format!("  {}{stat}{}", c.dim, c.reset))
+            .unwrap_or_default();
 
         println!(
-            "{marker} {name_color}{:<width$}{reset}  {status}{dirty_flag}{diff}",
-            display_name(row),
-            width = max_name,
-            marker = marker,
-            name_color = name_color,
+            "{marker} {name_color}{label:<max_name$}{reset}  {status}{dirty_flag}{diff}",
             reset = c.reset,
-            status = status,
-            dirty_flag = dirty_flag,
-            diff = diff,
         );
     }
     Ok(())

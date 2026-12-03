@@ -42,11 +42,18 @@ pub(crate) fn configure_vendor_std_env(command: &mut std::process::Command) -> R
     set_vendor_std_env(command, &context.lf_bin, &context.lf_home)
 }
 
-pub(crate) fn configure_agent_env(command: &mut tokio::process::Command, config: &AgentConfig) {
+pub(crate) fn configure_agent_env(
+    command: &mut tokio::process::Command,
+    config: &AgentConfig,
+    mode: Mode,
+) {
     crate::agent::remove_caller_session_env(command.as_std_mut());
     command
         .envs(&config.env)
         .env_remove("LOOPFLOW_DIRECTIVE_FILE");
+    if mode == Mode::Headless {
+        crate::terminal_host::remove_host_context(command.as_std_mut());
+    }
     if let Some(path) = &config.directive_relay {
         command.env("LOOPFLOW_DIRECTIVE_FILE", path);
     }
@@ -103,7 +110,7 @@ mod environment_tests {
     use std::ffi::OsString;
     use std::path::Path;
 
-    use super::{configure_agent_env, set_vendor_std_env};
+    use super::{configure_agent_env, set_vendor_std_env, Mode};
 
     #[test]
     fn conversation_tools_observe_sanitized_overrides_and_removals() {
@@ -115,7 +122,7 @@ mod environment_tests {
             .env
             .insert("LF_AGENT_CALLER".into(), "current-fixture".into());
         let mut provider = tokio::process::Command::new("vendor");
-        configure_agent_env(&mut provider, &config);
+        configure_agent_env(&mut provider, &config, Mode::Headless);
         set_vendor_std_env(
             provider.as_std_mut(),
             Path::new("/control/lf"),
@@ -144,7 +151,7 @@ mod environment_tests {
             cwd: Some(checkout.path().to_path_buf()),
             ..Default::default()
         };
-        configure_agent_env(&mut command, &config);
+        configure_agent_env(&mut command, &config, Mode::Headless);
         let output = command.output().await.unwrap();
         assert_eq!(
             String::from_utf8(output.stdout).unwrap().trim(),
@@ -161,7 +168,11 @@ mod environment_tests {
             .env("ANTIGRAVITY_CSRF_TOKEN", "fixture")
             .env("ANTIGRAVITY_CONVERSATION_ID", "parent")
             .args(["-c", r#"test -z "${ANTIGRAVITY_LS_ADDRESS+x}${ANTIGRAVITY_CSRF_TOKEN+x}${ANTIGRAVITY_CONVERSATION_ID+x}""#]);
-        configure_agent_env(&mut command, &crate::agent::AgentConfig::default());
+        configure_agent_env(
+            &mut command,
+            &crate::agent::AgentConfig::default(),
+            Mode::Headless,
+        );
         assert!(command.status().await.unwrap().success());
     }
 
@@ -177,7 +188,7 @@ mod environment_tests {
             "run_fresh".to_string(),
         );
 
-        configure_agent_env(&mut command, &config);
+        configure_agent_env(&mut command, &config, Mode::Headless);
 
         let environment = command
             .as_std()
@@ -196,16 +207,6 @@ mod environment_tests {
 pub enum HarnessError {
     #[error("turn already in progress")]
     TurnAlreadyInProgress,
-}
-
-/// How a harness answers vendor approval/permission requests.
-///
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ApprovalPolicy {
-    /// Approve every request the vendor asks about.
-    AutoApprove,
-    /// Bootstrap a conversation without answering for the native client.
-    NativeClient,
 }
 
 #[async_trait]
@@ -536,7 +537,6 @@ pub trait Launcher: Harness {
         &self,
         launch: &Launch<'_>,
         events: mpsc::UnboundedSender<ConversationEvent>,
-        approval: ApprovalPolicy,
     ) -> Box<dyn Driver>;
 
     /// The native name of the conversation lf assigned `assigned` to.

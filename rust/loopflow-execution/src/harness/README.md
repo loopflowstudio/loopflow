@@ -76,15 +76,16 @@ An interactive client may `exec` into a held terminal.
 | Claude | native TUI, prompt on stdin | lf (`--session-id`) |
 | Pi chat | native TUI | lf (`--session-id`) |
 | Pi work session | native TUI with the lf extension | provider |
-| Codex chat | `codex`, prompt in argv | provider (start hook) |
-| Codex work session | `codex --remote` after lf opens the app-server thread | provider |
+| Codex chat or work session | `codex --remote` after lf opens the app-server thread | provider |
 | OpenCode | `opencode --standalone`, prompt in `--prompt` | lf (`--session ses_…`) |
 | Antigravity | `agy`, prompt in `-i`; its command sandbox does not reach `~/.lf`, so under `yolo: false` the first `lf` command stops at "Run this command?" | provider (hook callbacks; follows `/new`, `/fork`, `/resume`) |
 
 `cargo test -p loopflow-execution --lib harness::launch_matrix -- --nocapture`
-runs every harness as a chat, work session, batch and worker against stand-in provider scripts, and prints each cell's argv, hook ownership, wait mechanism and recorded thread.
-Headless matrix runs wait here; held-terminal exec handoff is covered by the
-transport fixtures.
+runs every harness as a chat, work session, batch and worker against stand-in
+provider scripts. It checks that interactive providers keep the caller's
+[terminal-host context](../../../../docs/dev/environment.md#terminal-host-context)
+and that headless providers drop it. The transport fixtures cover held-terminal
+exec handoff and environment cleanup.
 
 A headless OpenCode turn is one `opencode run --standalone --format json --auto`
 process: the prompt on stdin, one JSON line per finished part, and an exit that

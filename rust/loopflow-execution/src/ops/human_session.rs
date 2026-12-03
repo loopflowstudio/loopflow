@@ -1301,17 +1301,6 @@ pub async fn open(
             // ends here; its caller joins that terminal instead of
             // leaving a view nested inside a held terminal nobody sees.
             if crate::transport::current().is_none() {
-                // The newest view shows where the conversation runs,
-                // not where it was launched.
-                if let Some(attachment) = store.sqlite.session_attachment(&session.id)? {
-                    store.sqlite.record_session_terminal(
-                        &session.id,
-                        &attachment,
-                        crate::session_record::current_terminal_id()
-                            .or_else(crate::terminal_host::host_placement)
-                            .as_deref(),
-                    )?;
-                }
                 crate::transport::attach(&terminal, Some(&session.id), viewer)?;
             }
             return surface(store, &session).await.map(Opening::Done);

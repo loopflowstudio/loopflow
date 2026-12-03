@@ -384,13 +384,6 @@ pub enum Read {
         directory: PathBuf,
         wave: Option<String>,
     },
-    /// `lf --cwd <directory> repo tokens [--days <days>]`: the codebase's size.
-    #[serde(rename = "repo.tokens")]
-    #[schemars(extend("x-result" = (crate::server::schema::either::<crate::lf::commands::tokens::CodeNode, Vec<crate::lf::commands::tokens::CodeSnapshot>>(generator))))]
-    RepoTokens {
-        directory: PathBuf,
-        days: Option<u32>,
-    },
     /// `lf session retention`: how much Session history providers keep.
     #[serde(rename = "session.retention")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::transcript::summary::RetentionSummary>()))]
@@ -715,11 +708,6 @@ impl Read {
                 let mut argv = at(directory, &["wave", "graph", "show"]);
                 argv.push(wave.clone().unwrap_or_else(|| "--no-wave".into()));
                 argv.push("--json".into());
-                argv
-            }
-            Self::RepoTokens { directory, days } => {
-                let mut argv = at(directory, &["repo", "tokens", "--json"]);
-                argv.extend(optional("--days", *days));
                 argv
             }
             Self::SessionRetention => words(&["session", "retention", "--json"]),
@@ -1177,7 +1165,6 @@ impl Read {
                     wave.is_some(),
                 ))??)
             }
-            Self::RepoTokens { directory, days } => super::tokens::codebase(directory, *days),
             Self::SessionRetention => value(
                 &super::history_transcript::retention_summary()?.ok_or_else(|| {
                     not_found(
@@ -1241,7 +1228,6 @@ impl Read {
             | Self::MemoryList { directory, .. }
             | Self::WorkResolve { directory, .. }
             | Self::WaveGraph { directory, .. }
-            | Self::RepoTokens { directory, .. }
             | Self::SkillList { directory, .. }
             | Self::PrChecks { directory, .. }
             | Self::PrReviews { directory, .. } => Some(directory),

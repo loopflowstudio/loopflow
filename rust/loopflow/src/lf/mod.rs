@@ -687,8 +687,7 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
     loopflow_harness::HarnessKind::parse(name).ok_or_else(|| format!("unknown harness {name}"))
 }
 
-/// `repository.*`: one repository's planning exchange, releases, CI, people,
-/// size and checkout.
+/// `repository.*`: one repository's planning exchange, releases, CI, people, and checkout.
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
     /// Show the repository's hub, tracker, and pending changes
@@ -727,15 +726,6 @@ pub enum RepoCommand {
     People {
         #[arg(long)]
         json: bool,
-    },
-    /// Measure this codebase: lines and tokens per directory (tracked files only)
-    Tokens {
-        /// Emit as JSON
-        #[arg(long)]
-        json: bool,
-        /// Walk git history instead: the codebase's size on each day it changed
-        #[arg(long, value_name = "DAYS")]
-        days: Option<u32>,
     },
 }
 
@@ -1313,11 +1303,7 @@ impl RepoCommand {
     pub fn changes_work(&self) -> bool {
         match self {
             Self::Release { cmd } => cmd.changes_work(),
-            Self::Tracker { .. }
-            | Self::Path
-            | Self::Ci { .. }
-            | Self::People { .. }
-            | Self::Tokens { .. } => false,
+            Self::Tracker { .. } | Self::Path | Self::Ci { .. } | Self::People { .. } => false,
         }
     }
 }
@@ -1358,7 +1344,7 @@ impl ReleaseCommand {
 impl WtCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Switch { .. } | Self::List { .. } | Self::Timing { .. } => false,
+            Self::Switch { .. } | Self::List { .. } => false,
             Self::Prune { dry_run, .. } => !dry_run,
             Self::Create { .. } | Self::Delete { .. } => true,
         }
@@ -3381,11 +3367,6 @@ pub enum WtCommand {
         /// canonical checkout). Off by default so a list never touches it.
         #[arg(long)]
         sync: bool,
-    },
-    /// Report how long `lf wt list` has taken on this machine
-    Timing {
-        #[arg(long)]
-        json: bool,
     },
     /// Prune worktrees, completed build output, or finished branches
     #[command(

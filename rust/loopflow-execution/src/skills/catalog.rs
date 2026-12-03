@@ -1251,62 +1251,48 @@ mod tests {
     fn precedence_bundles_and_generated_exports_share_one_selection() {
         let repo = TempDir::new().unwrap();
         let home = TempDir::new().unwrap();
-        let sources = [
-            ".lf/skills/audit.md",
+        let repo = repo.path();
+        let home = home.path();
+        let native = [
             ".claude/skills/audit/SKILL.md",
             ".claude/commands/audit.md",
             ".agents/skills/audit/SKILL.md",
             ".codex/skills/audit/SKILL.md",
             ".codex/prompts/audit.md",
         ];
-        for root in [repo.path(), home.path()] {
-            for path in sources {
-                write(root, path, path);
-            }
+        let precedence = [(repo, ".lf/skills/audit.md"), (home, ".lf/skills/audit.md")]
+            .into_iter()
+            .chain(native.map(|path| (repo, path)))
+            .chain(native.map(|path| (home, path)));
+        for (root, path) in precedence.clone() {
+            write(root, path, path);
         }
         write(
-            repo.path(),
+            repo,
             ".claude/skills/audit/references/guide.md",
-            "not a skill",
+            "Bundle asset",
         );
         write(
-            repo.path(),
-            ".agents/skills/implement/SKILL.md",
+            repo,
+            ".agents/skills/stale-copy/SKILL.md",
             "---\nloopflow: true\n---\nStale",
         );
-        for root in [repo.path(), home.path()] {
-            write(root, ".claude/skills/advance/SKILL.md", "Native advance");
-            write(root, ".lf/skills/advance.md", "Loopflow advance");
-        }
-        for root in [Some(repo.path()), Some(home.path()), None] {
-            let catalog = SkillCatalog::load(Some(repo.path()), Some(home.path()), false).unwrap();
-            let advance = catalog.resolve("advance").unwrap().unwrap();
-            assert_eq!(advance.dialect, SkillDialect::Loopflow);
-            assert_eq!(
-                advance.path,
-                root.map(|root| root.join(".lf/skills/advance.md"))
-            );
-            if let Some(path) = &advance.path {
-                fs::remove_file(path).unwrap();
-            }
-        }
-        fs::remove_file(home.path().join(sources[0])).unwrap();
-        for (root, path) in sources
-            .into_iter()
-            .map(|path| (repo.path(), path))
-            .chain(sources[1..].iter().map(|path| (home.path(), *path)))
-        {
-            let catalog = SkillCatalog::load(Some(repo.path()), Some(home.path()), false).unwrap();
+        write(repo, ".claude/skills/advance/SKILL.md", "Native advance");
+        let load = || SkillCatalog::load(Some(repo), Some(home), false).unwrap();
+        let catalog = load();
+        assert!(!catalog.entries().any(|entry| entry.name.contains("guide")));
+        assert!(catalog.exact("stale-copy").is_none());
+        assert!(catalog.exact("advance").unwrap().path.is_none());
+        write(home, ".lf/skills/advance.md", "Personal advance");
+        assert_eq!(
+            load().load_skill("advance").unwrap().content.as_deref(),
+            Some("Personal advance")
+        );
+        for (root, path) in precedence {
+            let catalog = load();
             let selected = catalog.resolve("audit").unwrap().unwrap();
             assert_eq!(selected.path, Some(root.join(path)));
             assert_eq!(catalog.read_source(selected).unwrap(), path);
-            assert!(!catalog.entries().any(|entry| entry.name.contains("guide")));
-            assert!(catalog
-                .resolve("implement")
-                .unwrap()
-                .unwrap()
-                .path
-                .is_none());
             fs::remove_file(root.join(path)).unwrap();
         }
     }

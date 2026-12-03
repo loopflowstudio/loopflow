@@ -1,13 +1,13 @@
-at: a8f132222a39b1c3a2fb518e4f98f3767b279c38
+at: 9a129a486f1b115ebfbcf8d40e9499c564d4d9ee
 first:
   - path: docs/config.md
-    why: Skill precedence, export destinations, prune and skip behavior
+    why: Which skills resolve and reach harness menus
   - path: rust/loopflow-execution/src/skills/catalog.rs
-    why: Loopflow precedence and provider cache exclusions
+    why: Source precedence and provider cache exclusions
   - path: rust/loopflow-execution/src/skills/mod.rs
-    why: Graph menu precedence, destination conflicts, and pruning
+    why: Menu names, Graph compilation, per-directory writes and pruning
   - path: rust/loopflow/tests/global_commands.rs
-    why: Disposable home acceptance through sync and list
+    why: Sync and discovery through the CLI
 hide:
   - path: scratch/concept-review.html
     why: Compiled copy of the concept review source

@@ -422,32 +422,27 @@ in `.lf/skills`. Discovery skips hidden files and directories such as
 cache when that directory has no `SKILL.md` of its own.
 
 `lf install` and `lf self sync-skills` export only Loopflow's skills and Graphs
-into each harness's skill menu. Third-party and provider-managed skills stay
-where they were installed and are never copied across harnesses. Run
-`lf self sync-skills --yes` after adding a personal skill, or `--repo` to export
-this repository's `.lf/skills` and `.lf/graphs`:
+to harness menus. Run `lf self sync-skills --yes` after adding a personal
+skill. Add `--repo` to export this repository's definitions.
 
 | Harness | Personal (`~/.lf/skills`), builtins, and builtin Graphs | `--repo`: repository `.lf/skills` and `.lf/graphs` |
 |---|---|---|
 | Claude Code | `~/.claude/skills` | `.claude/skills` |
 | Codex, OpenCode, Pi, Antigravity | `~/.agents/skills` | `.agents/skills` |
 
-Antigravity doesn't scan `~/.agents/skills` on its own, so sync adds that
-directory to `~/.gemini/config/skills.json`, keeping the file's other entries;
-it then also lists skills other tools installed there. Both home directories
-are written whichever harnesses are installed. A session that was already open
-picks up the change with `/skills reload` in Antigravity or `/reload` in Pi. Pi
-loads a repository's `.agents/skills` only in a project you trust: answer its
-prompt or run `/trust`; `pi -p` needs `--approve`.
+Global sync writes both directories and adds `~/.agents/skills` to
+`~/.gemini/config/skills.json`, keeping existing entries. Antigravity then
+lists the skills installed there by any tool. In an open session, run
+`/skills reload` in Antigravity or `/reload` in Pi. Pi loads repository
+skills in trusted projects. Answer its prompt or run `/trust`. For `pi -p`,
+use `--approve`.
 
-Generated files carry `loopflow: true` in their frontmatter. Sync replaces and
-prunes only those (`--no-prune` keeps stale ones), including copies earlier
-versions wrote of third-party or provider-managed skills. Original third-party
-files stay in place. When a Loopflow skill and Graph share a menu name, the
-skill takes priority. Sync counts an export as skipped when its destination
-cannot be written safely, such as when a third-party file occupies that path.
-Graph exports carry `disable-model-invocation: true`, so a harness that honors the
-key (Claude Code, Pi) runs a Graph only when you name it.
+Sync updates files marked `loopflow: true` and prunes stale ones, including
+copies of provider-managed and third-party skills. Use `--no-prune` to keep
+those copies. An original file at an export's destination stays in place and counts
+as skipped for that directory. When a Loopflow skill and Graph share a menu
+name, the skill wins. Graph exports carry `disable-model-invocation: true`, so
+Claude Code and Pi run a Graph only when you name it.
 
 ## Concurrent build jobs
 

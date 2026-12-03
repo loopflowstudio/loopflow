@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::LoadError;
 use crate::graph::instructions::render_graph_instructions;
-use crate::graph::{compile_graph_with_catalog, DefinitionLoader};
+use crate::graph::{compile_graph_with_catalog, ConcreteStep, DefinitionLoader};
 use crate::harness::launcher;
 use crate::skills::catalog::{is_generated, SkillCatalog, SkillDialect, SkillSource};
 use loopflow_definitions::name::portable_name;
@@ -17,7 +17,6 @@ use loopflow_definitions::text::{skill_description, split_frontmatter};
 use loopflow_harness::HarnessKind;
 
 const SKILL_FILE_NAME: &str = "SKILL.md";
-const LOOPFLOW_MARKER: &str = "loopflow: true";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillSyncOptions {
@@ -43,10 +42,18 @@ pub struct SkillSyncReport {
     pub skipped: Vec<PathBuf>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct Export {
+    source: String,
     content: String,
     inputs: BTreeMap<String, String>,
+}
+
+#[derive(Debug)]
+struct ExportDirectory {
+    root: PathBuf,
+    exports: BTreeMap<String, Export>,
+    blocked_sources: BTreeSet<String>,
 }
 
 /// Give the repository its own file for a builtin skill when it has none: an
@@ -118,109 +125,74 @@ pub fn sync_skills(options: &SkillSyncOptions) -> Result<SkillSyncReport, LoadEr
             .map(str::to_string)
             .collect(),
     };
-    let repo_skills = options
-        .repo
-        .as_ref()
-        .map(|repo| std::path::absolute(repo.join(".lf/skills")))
-        .transpose()?;
-    let mut compiled_graphs = BTreeMap::new();
-    let mut targets = Vec::new();
-    let mut report = SkillSyncReport::default();
-    // Resolve and validate the entire export set before touching any directory.
-    // A skill renders the same everywhere; a Graph recipe names its input files
-    // under the directory it lands in, so Graphs render per directory.
     let loopflow_skills = || {
         catalog
             .entries()
             .filter(|skill| skill.dialect == SkillDialect::Loopflow)
     };
-    let skills = project_names(
-        loopflow_skills()
-            .filter(|skill| {
-                repo_skills.as_ref().is_none_or(|root| {
+    let all_names = project_names(loopflow_skills().map(|skill| skill.name.as_str()));
+    let mut graphs = project_names(graphs.iter().map(String::as_str));
+    let skills = if let Some(repo) = &options.repo {
+        graphs.retain(|name, _| !all_names.contains_key(name));
+        let root = std::path::absolute(repo.join(".lf/skills"))?;
+        project_names(
+            loopflow_skills()
+                .filter(|skill| {
                     skill
                         .path
                         .as_ref()
-                        .is_some_and(|path| path.starts_with(root))
+                        .is_some_and(|path| path.starts_with(&root))
                 })
-            })
-            .map(|skill| skill.name.as_str()),
-    );
-    // A repository-only export can flatten a name differently from the full catalog.
-    let reserved = project_names(loopflow_skills().map(|skill| skill.name.as_str()))
-        .into_keys()
-        .chain(skills.keys().cloned())
-        .collect::<BTreeSet<_>>();
+                .map(|skill| skill.name.as_str()),
+        )
+    } else {
+        all_names
+    };
     let mut skill_exports = BTreeMap::new();
-    for (name, source) in &skills {
-        let skill = catalog.exact(source).expect("projected source exists");
+    for (name, source) in skills {
+        // A scoped export can claim a different menu name from the full catalog.
+        graphs.remove(&name);
+        let skill = catalog.exact(&source).expect("projected source exists");
+        let content = render_skill(skill, &name, &catalog)?;
         skill_exports.insert(
-            name.clone(),
+            name,
             Export {
-                content: render_skill(skill, name, &catalog)?,
-                ..Export::default()
+                source,
+                content,
+                inputs: BTreeMap::new(),
             },
         );
     }
-    for folder in installed_skill_directories(options.repo.is_some()) {
-        let root = base.join(folder);
-        let mut exports = skill_exports.clone();
-        let mut sources = skills.clone();
-        for (name, graph) in project_names(graphs.iter().map(String::as_str)) {
-            if reserved.contains(&name) {
-                continue;
-            }
-            let steps = match compiled_graphs.entry(graph.clone()) {
-                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    let definition = DefinitionLoader::new(options.repo.as_deref(), &catalog)
-                        .load_graph(&graph)?;
-                    let steps = compile_graph_with_catalog(&definition, &catalog)?;
-                    entry.insert(steps)
-                }
-            };
-            let mut inputs = BTreeMap::new();
-            let directory = std::path::absolute(root.join(&name))?;
-            let recipe = render_graph_instructions(&graph, steps, &mut |skill| {
-                let invocation = invocation::SkillInvocation {
-                    skill: crate::graph::Skill {
-                        occurrence: skill.occurrence.clone(),
-                        ..crate::graph::Skill::named(&skill.name)
-                    },
-                    arguments: String::new(),
-                };
-                let content = serde_json::to_string(&invocation)
-                    .map_err(|error| LoadError::InvalidGraph(error.to_string()))?;
-                let filename = input_filename(&content);
-                inputs.insert(filename.clone(), content);
-                Ok(directory.join(filename))
-            })?;
-            sources.insert(name.clone(), graph.clone());
-            exports.insert(
-                name.clone(),
-                Export {
-                    content: render_graph_skill(&graph, &name, &recipe, &inputs),
-                    inputs,
-                },
-            );
+    let mut targets: Vec<_> = installed_skill_directories(options.repo.is_some())
+        .into_iter()
+        .map(|folder| ExportDirectory {
+            root: base.join(folder),
+            exports: skill_exports.clone(),
+            blocked_sources: BTreeSet::new(),
+        })
+        .collect();
+    let mut loader = DefinitionLoader::new(options.repo.as_deref(), &catalog);
+    for (name, graph) in graphs {
+        let steps = compile_graph_with_catalog(&loader.load_graph(&graph)?, &catalog)?;
+        for target in &mut targets {
+            let directory = std::path::absolute(target.root.join(&name))?;
+            let export = render_graph_export(&graph, &name, &steps, &directory)?;
+            target.exports.insert(name.clone(), export);
         }
-        let blocked = exports
-            .iter()
-            .filter(|(name, export)| !writable_target(base, &root, name, &export.inputs))
-            .map(|(name, _)| name.clone())
-            .collect::<BTreeSet<_>>();
-        let blocked_sources = blocked.iter().map(|name| sources[name].clone()).collect();
-        targets.push((root, exports, blocked, blocked_sources));
     }
-    for (root, exports, blocked, _) in &targets {
-        write_targets(exports, blocked, root, &mut report)
-            .map_err(|error| in_directory(root, error))?;
+
+    // Render everything before writing. Prune only after every directory was written.
+    let mut report = SkillSyncReport::default();
+    for target in &mut targets {
+        target
+            .write(base, &mut report)
+            .map_err(|error| in_directory(&target.root, error))?;
     }
-    // A failed replacement in any directory must not erase working old exports.
     if options.prune {
-        for (root, exports, _, blocked_sources) in &targets {
-            prune_targets(exports, blocked_sources, base, root, &mut report)
-                .map_err(|error| in_directory(root, error))?;
+        for target in &targets {
+            target
+                .prune(base, &mut report)
+                .map_err(|error| in_directory(&target.root, error))?;
         }
     }
     if options.repo.is_none() {
@@ -345,13 +317,7 @@ fn suffixed_name(name: &str, suffix: &str) -> String {
     format!("{}-{suffix}", prefix.trim_end_matches('-'))
 }
 
-fn writable_target(
-    base: &Path,
-    root: &Path,
-    name: &str,
-    inputs: &BTreeMap<String, String>,
-) -> bool {
-    let directory = root.join(name);
+fn writable_target(base: &Path, directory: &Path, inputs: &BTreeMap<String, String>) -> bool {
     let path = directory.join(SKILL_FILE_NAME);
     // The selected home/repository may use filesystem aliases (e.g. macOS /var).
     // Protect provider destinations beneath it, not the path used to reach it.
@@ -359,12 +325,6 @@ fn writable_target(
         .ancestors()
         .take_while(|dir| *dir != base)
         .any(|dir| dir.is_symlink() || (dir.exists() && !dir.is_dir()))
-        || directory
-            .parent()
-            .into_iter()
-            .flat_map(Path::ancestors)
-            .take_while(|ancestor| *ancestor != root)
-            .any(|ancestor| ancestor.join(SKILL_FILE_NAME).exists())
         || path.is_symlink()
     {
         return false;
@@ -382,7 +342,7 @@ fn writable_target(
     // A new bundle must not claim foreign assets. An interrupted export may
     // have published only its content-addressed captures; finish that write.
     !directory.is_dir()
-        || fs::read_dir(&directory).is_ok_and(|mut entries| {
+        || fs::read_dir(directory).is_ok_and(|mut entries| {
             entries.all(|entry| {
                 entry.is_ok_and(|entry| {
                     inputs.contains_key(entry.file_name().to_string_lossy().as_ref())
@@ -391,91 +351,109 @@ fn writable_target(
         })
 }
 
-fn render_graph_skill(
+fn render_graph_export(
     graph: &str,
     name: &str,
-    recipe: &str,
-    inputs: &BTreeMap<String, String>,
-) -> String {
-    format!("---\nname: {name}\ndescription: Follow the {name} Graph in this conversation.\nloopflow: true\nloopflow-kind: graph\nloopflow-graph: {}\nloopflow-inputs: {}\ndisable-model-invocation: true\n---\n{recipe}", yaml_string(graph), serde_json::to_string(&inputs.keys().collect::<Vec<_>>()).expect("input names serialize"))
+    steps: &[ConcreteStep],
+    directory: &Path,
+) -> Result<Export, LoadError> {
+    let mut inputs = BTreeMap::new();
+    let recipe = render_graph_instructions(graph, steps, &mut |skill| {
+        let invocation = invocation::SkillInvocation {
+            skill: crate::graph::Skill {
+                occurrence: skill.occurrence.clone(),
+                ..crate::graph::Skill::named(&skill.name)
+            },
+            arguments: String::new(),
+        };
+        let content = serde_json::to_string(&invocation)
+            .map_err(|error| LoadError::InvalidGraph(error.to_string()))?;
+        let filename = input_filename(&content);
+        inputs.insert(filename.clone(), content);
+        Ok(directory.join(filename))
+    })?;
+    let input_names =
+        serde_json::to_string(&inputs.keys().collect::<Vec<_>>()).expect("input names serialize");
+    let content = format!("---\nname: {name}\ndescription: Follow the {name} Graph in this conversation.\nloopflow: true\nloopflow-kind: graph\nloopflow-graph: {}\nloopflow-inputs: {input_names}\ndisable-model-invocation: true\n---\n{recipe}", yaml_string(graph));
+    Ok(Export {
+        source: graph.to_owned(),
+        content,
+        inputs,
+    })
 }
 
-fn write_targets(
-    exports: &BTreeMap<String, Export>,
-    blocked: &BTreeSet<String>,
-    target_root: &Path,
-    report: &mut SkillSyncReport,
-) -> Result<(), LoadError> {
-    for (name, export) in exports {
-        let content = &export.content;
-        let path = target_root.join(name).join(SKILL_FILE_NAME);
-        if blocked.contains(name) {
-            tracing::debug!(path = %path.display(), "skill export destination is occupied");
-            report.skipped.push(path);
-            continue;
-        }
-        let previous = owned_inputs(&path);
-        let directory = path.parent().expect("skill destination has a parent");
-        fs::create_dir_all(directory)?;
-        // Publish captures first: a recipe must never reference an absent input.
-        for (name, input) in &export.inputs {
-            let target = directory.join(name);
-            if !target.exists() {
-                write_export(&target, input, target_root)?;
+impl ExportDirectory {
+    fn write(&mut self, base: &Path, report: &mut SkillSyncReport) -> Result<(), LoadError> {
+        for (name, export) in &self.exports {
+            let content = &export.content;
+            let directory = self.root.join(name);
+            let path = directory.join(SKILL_FILE_NAME);
+            if !writable_target(base, &directory, &export.inputs) {
+                self.blocked_sources.insert(portable_name(&export.source));
+                tracing::debug!(path = %path.display(), "skill export destination is occupied");
+                report.skipped.push(path);
+                continue;
+            }
+            let previous = owned_inputs(&path);
+            fs::create_dir_all(&directory)?;
+            // Publish captures first: a recipe must never reference an absent input.
+            for (name, input) in &export.inputs {
+                let target = directory.join(name);
+                if !target.exists() {
+                    write_export(&target, input, &self.root)?;
+                }
+            }
+            if fs::read_to_string(&path).ok().as_deref() != Some(content.as_str()) {
+                write_export(&path, content, &self.root)?;
+                report.written.push(path.clone());
+            }
+            for old in previous {
+                if !export.inputs.contains_key(&old) {
+                    remove_owned_input(&directory, &old)?;
+                }
             }
         }
-        if fs::read_to_string(&path).ok().as_deref() != Some(content.as_str()) {
-            write_export(&path, content, target_root)?;
-            report.written.push(path.clone());
-        }
-        for old in previous {
-            if !export.inputs.contains_key(&old) {
-                remove_owned_input(directory, &old)?;
-            }
-        }
+        Ok(())
     }
-    Ok(())
+
+    fn prune(&self, base: &Path, report: &mut SkillSyncReport) -> Result<(), LoadError> {
+        let target_root = &self.root;
+        if target_root
+            .ancestors()
+            .take_while(|dir| *dir != base)
+            .any(Path::is_symlink)
+        {
+            return Ok(());
+        }
+        for path in generated_skill_files(target_root)? {
+            let directory = path.parent().expect("skill has a directory");
+            let relative = directory
+                .strip_prefix(target_root)
+                .expect("collected beneath export root");
+            let name = relative
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            // A blocked replacement keeps its legacy nested export usable.
+            if self.exports.contains_key(&name)
+                || self.blocked_sources.contains(&portable_name(&name))
+            {
+                continue;
+            }
+            for input in owned_inputs(&path) {
+                remove_owned_input(directory, &input)?;
+            }
+            fs::remove_file(&path)?;
+            prune_empty_skill_dir(directory, target_root)?;
+            report.pruned.push(path);
+        }
+        Ok(())
+    }
 }
 
 fn write_export(path: &Path, content: &str, root: &Path) -> Result<(), LoadError> {
     let temporary = tempfile::NamedTempFile::new_in(root)?;
     fs::write(temporary.path(), content)?;
     temporary.persist(path).map_err(|error| error.error)?;
-    Ok(())
-}
-
-fn prune_targets(
-    exports: &BTreeMap<String, Export>,
-    blocked_sources: &BTreeSet<String>,
-    base: &Path,
-    target_root: &Path,
-    report: &mut SkillSyncReport,
-) -> Result<(), LoadError> {
-    if target_root
-        .ancestors()
-        .take_while(|dir| *dir != base)
-        .any(Path::is_symlink)
-    {
-        return Ok(());
-    }
-    for path in generated_skill_files(target_root)? {
-        let Some(name) = synced_skill_name_from_path(target_root, &path) else {
-            continue;
-        };
-        if exports.contains_key(&name)
-            || blocked_sources
-                .iter()
-                .any(|source| portable_name(source) == portable_name(&name))
-        {
-            continue;
-        }
-        for input in owned_inputs(&path) {
-            remove_owned_input(path.parent().expect("skill has a directory"), &input)?;
-        }
-        fs::remove_file(&path)?;
-        report.pruned.push(path.clone());
-        prune_empty_skill_dir(&path, target_root)?;
-    }
     Ok(())
 }
 
@@ -537,7 +515,7 @@ fn render_skill(
         )
     });
     Ok(format!(
-        "---\nname: {}\ndescription: {}\n{LOOPFLOW_MARKER}\nloopflow-kind: skill\nloopflow-skill: {}\n---\n{source}{body}",
+        "---\nname: {}\ndescription: {}\nloopflow: true\nloopflow-kind: skill\nloopflow-skill: {}\n---\n{source}{body}",
         yaml_string(name),
         yaml_string(&description),
         yaml_string(&skill.name),
@@ -559,58 +537,43 @@ fn generated_skill_files(root: &Path) -> Result<Vec<PathBuf>, LoadError> {
     }
 
     let mut files = Vec::new();
-    collect_skill_files(root, &mut files)?;
-    files.retain(|path| is_generated(path));
+    collect_generated_skills(root, &mut files)?;
     Ok(files)
 }
 
-fn collect_skill_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), LoadError> {
+fn collect_generated_skills(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), LoadError> {
     let skill = dir.join(SKILL_FILE_NAME);
     if skill.is_symlink() {
         return Ok(());
     }
     if skill.is_file() {
         // A bundle owns everything below it, including example skills.
-        files.push(skill);
+        if is_generated(&skill) {
+            files.push(skill);
+        }
     } else {
         for entry in fs::read_dir(dir)? {
             let path = entry?.path();
             if path.is_dir() && !path.is_symlink() {
-                collect_skill_files(&path, files)?;
+                collect_generated_skills(&path, files)?;
             }
         }
     }
     Ok(())
 }
 
-fn synced_skill_name_from_path(root: &Path, skill_file: &Path) -> Option<String> {
-    let dir = skill_file.parent()?;
-    Some(
-        dir.strip_prefix(root)
-            .ok()?
-            .components()
-            .map(|component| component.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/"),
-    )
-}
-
-fn prune_empty_skill_dir(skill_file: &Path, target_root: &Path) -> Result<(), LoadError> {
-    let mut current = match skill_file.parent() {
-        Some(parent) => parent.to_path_buf(),
-        None => return Ok(()),
-    };
-
-    while current != target_root {
-        match fs::remove_dir(&current) {
-            Ok(()) => {
-                let Some(parent) = current.parent() else {
-                    break;
-                };
-                current = parent.to_path_buf();
+fn prune_empty_skill_dir(directory: &Path, target_root: &Path) -> Result<(), LoadError> {
+    for dir in directory.ancestors().take_while(|dir| *dir != target_root) {
+        match fs::remove_dir(dir) {
+            Ok(()) => {}
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty
+                ) =>
+            {
+                break
             }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
-            Err(err) if err.kind() == std::io::ErrorKind::DirectoryNotEmpty => break,
             Err(err) => return Err(err.into()),
         }
     }
@@ -1185,34 +1148,9 @@ mod tests {
     }
 
     #[test]
-    fn portable_exports_keep_long_loopflow_skill_names_within_harness_limits() {
-        let home = TempDir::new().unwrap();
-        let skills = home.path().join(".lf/skills");
-        let namespace = "a".repeat(64);
-        fs::create_dir_all(skills.join(&namespace)).unwrap();
-        fs::write(skills.join(&namespace).join("check.md"), "Local check.").unwrap();
-
-        let report = sync_skills(&options_for(&home)).unwrap();
-
-        let exports = report
-            .written
-            .iter()
-            .filter(|path| {
-                path.ends_with(SKILL_FILE_NAME)
-                    && fs::read_to_string(path).unwrap().contains("Local check.")
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(exports.len(), 2);
-        for path in exports {
-            let name = path
-                .parent()
-                .unwrap()
-                .file_name()
-                .unwrap()
-                .to_str()
-                .unwrap();
-            assert!(name.starts_with("check-") && name.len() <= 64, "{name}");
-        }
+    fn portable_names_shorten_long_namespaces_for_pi() {
+        let name = super::export_name(&format!("{}/check", "a".repeat(64)));
+        assert!(name.starts_with("check-") && name.len() <= 64, "{name}");
     }
 
     #[test]

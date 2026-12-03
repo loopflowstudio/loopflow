@@ -1,0 +1,15 @@
+at: fcf8cb05651ac127dc4f53f9d499e9322e8227e4
+first:
+  - path: docs/ops.md
+    why: Maintenance release commands and expected outcome
+  - path: rust/loopflow-execution/src/ops/release.rs
+    why: Branch selection, release history, and candidate ancestry
+  - path: rust/loopflow/src/lf/mod.rs
+    why: Branch input on the four release commands
+  - path: rust/loopflow/src/lf/commands/ops/mod.rs
+    why: CLI status and release receipts
+  - path: rust/loopflow-execution/src/ops/land.rs
+    why: Selected base branch for the release PR
+  - path: rust/loopflow/tests/release_tests.rs
+    why: CLI proof with divergent branches and an interrupted PR
+hide: []

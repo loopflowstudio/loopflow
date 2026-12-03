@@ -98,8 +98,12 @@ cargo test -p loopflow-definitions
 
 ## Passes
 
-1. **Branch-scoped release end to end** — `ReleaseLine`, line-aware PR head (F1), exact-version floor (F2), `last_tag` status wording (F4), `LandOptions.base_branch`, manifest move, keyword refusal, ancestry invariant, `LF_RELEASE_BRANCH`, `--branch` on the four commands, fixture moves, the `maintenance_branch` test with the re-entry and forgotten-flag cases. Delivers the demo; teaches whether line-scoped tag discovery breaks other release fixtures.
+1. **Branch-scoped release end to end** — built in `fcf8cb0565`. The maintenance CLI fixture and 14 focused release regressions passed.
 2. **Docs, skill, security review** — rewrite drafted docs to the built behavior: one word, "branch" ("Maintenance branch" only as heading), dropping "release line", "maintenance line", "non-default branch" (F3: `docs/ops.md:169,198,203`, `docs/config.md:524-525`, `docs/dev/environment.md:99`, `release-run.md:15,50,68`); re-entry wording per F1; `Last release:` per F4; exact-version refusal per F2. Then `lf security-review` over branch input reaching Git, `gh`, head names and hook env.
+
+For Pass 2, distinguish the publisher's host `check` in the control checkout from `prepare` and `publish` in the release commit's checkout. All three receive `LF_RELEASE_BRANCH` during a release. The standalone stable promotion still runs in the control checkout. Notes preview reads the selected revision. Writing notes updates the invoking checkout.
+
+This shallow checkout ran the focused Rust tests with `LOOPFLOW_MIGRATION_ORDER=$PWD/target/loo-1220-migration-order.txt`, generated from first-parent history and checked against the packaged order and all 49 slugs. Use it for local command and definition checks while the checkout remains shallow.
 
 ## Review targets
 

@@ -109,7 +109,8 @@ All four held at the `8713282490` concept review (whole branch against base): ev
 
 ## PR notes
 
-- The PR title and body name what was removed (27 served cases, 4 `ServerOperation` cases, 19 answer types), not the Task title alone.
+- Describe the removal of eight `ServedRead` cases, 19 `ServedWrite` cases, four `ServerOperation` cases, and 19 unused top-level Swift types. `WorkLink`, `JSONValue`, `AgentSessionId`, and `AgentProcessId` already existed. Their declarations moved with their wire contracts intact.
+- The fixture sweep requires the client fixtures Swift encodes and still decodes every server envelope. The Rust operation catalog, schema, and shared fixtures are unchanged.
 - The Swift diff adds 207 lines and removes 1,193 across 12 files. The server README and Desktop QA guide are documentation.
 - The publish check on `6932e2aa61` built `LoopflowMac` and `LoopflowMobile` and passed all 87 tests across the three headless suites. The iOS simulator suite and mounted Desktop flows were left to later checks. The branch server probe exercised `wave.create` through the Swift library. Desktop tour generation uses `skill.run`, which was covered by the wire fixture and did not launch an agent in QA.
 - The argv follow-up is deferred to ship-review. No follow-up Task has been filed at publication.

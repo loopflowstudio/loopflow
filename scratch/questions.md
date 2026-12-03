@@ -9,3 +9,9 @@ Choices taken headless from the concept review's recommendations; each is in `sc
 5. **R2 DMG copies kept** (concept review Q1, recommended dropping them). Downloads stay on `downloads.loopflow.studio` because the brief lists "R2 uploads". Alternative: appcast and website download from the GitHub Release, one upload and one moment; needs a Cloudflare redirect for `Loopflow-latest.dmg`. Decide at ship-review; dropping later is a small deletion.
 6. **Failed run: `lf install` first, app catches up on rerun** (review Q2, recommended). Alternative: feeds first, which offers the app a version whose Release doesn't exist yet.
 7. **Release keeps "candidate"/"promote"; install docs say "downloaded build"/"switch"** (review Q3, recommended). Code rename deferred to its own Task.
+
+8. **Website deploy is gated on a successful promotion.** On 2026-12-03 production reported `v0.16.0` and GitHub Latest reported `v0.15.1`. Triggering the deploy job after a candidate would have sent production backward at the first cut. Manual deploy still selects GitHub Latest.
+9. **One publishing job.** Staging, exposing the GitHub Release, updating R2 pointers, and post-publication verification run in order on one Ubuntu runner. R2 and Sparkle credentials go only to the steps that use them. Failed-job reruns reuse the completed build and sign artifacts.
+10. **Signing stays independent of dev packages.** The release workflow uses the existing Developer ID and notarization steps with release-tag inputs. The dev workflow remains as-is.
+
+11. **Migration checks use the release commit’s main frontier.** The pre-merge checker requires every migration at `origin/main` to appear in the checkout. A promotion can follow another migration landing on main. The planner checks ancestry, then the test job points its private `origin/main` at the selected commit for the check. The native builds still read current main for merge order.

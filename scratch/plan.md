@@ -6,7 +6,7 @@ The host path (`lf release run` on the cron host + `scripts/publish_release.py`)
 
 ## Review targets
 
-What the next concept review must find true. Targets 1 and 6 held in the 2026-12-03 build review (`scratch/concept-review.html`) and are dropped; they are pass 1's, and the acceptance-check greps keep them.
+Check these on the implemented branch before shipping.
 
 1. **Promotion is unspellable wrong.** `release.yml` takes exactly one of `candidate=X.Y.Z` (main's head as the next `vX.Y.Z-rc.N`, N counted from tags) or `promote=vX.Y.Z-rc.N` (that commit rebuilt as `vX.Y.Z`). No free `version` + `from` pair; no direct final. Both inputs accept an optional leading `v`.
 2. **No timer.** No `schedule:` in `release.yml`; `release-run` is gone from `scripts/bootstrap-cron-host.sh`; no cron branch or version derivation in the planner.
@@ -68,12 +68,18 @@ Built in `67cd70fdce`. Both preview installers choose by GitHub's `published_at`
 - **Apple version formats:** `0.17.0-rc.1` short version and an eight-digit `CFBundleVersion` are outside Apple's documented shapes; notarization's reaction is unverified. Signing runs before anything is public, so the first candidate run answers it with nothing published. Deferred to that run.
 - Checked fine: `git describe` with both lightweight tags on one commit picks `v0.17.0` in either creation order.
 
-### Pass 2 — `scripts/ci_release.py` from the moved publisher
-Move `publish_release.py`'s R2/appcast/checksum/verify functions into `ci_release.py` (`plan`, `stage`, `publish`, `verify`); delete `publish_release.py`, its host-only stages and tests; `plan` implements the `candidate`/`promote` inputs with optional `v` (target 1) and owns the tag grammar, so `build.rs`'s `release_version` check and `bundle_version.py`'s `RELEASE_TAG` fallback go (target 5); notes are one `generate-notes` call (target 4); ordering per target 6. Tests mock only `gh`, R2 and Docker.
-- **Shows**: candidate cut (rc.N counted), promotion (same commit, notes since previous real tag, stable DMG + both appcasts), rerun after each failure point leaves installs unmoved and then finishes.
+### Passes 2 and 3 — Publisher and workflow
 
-### Pass 3 — Workflows, host retirement, docs
-Replace `release.yml` (targets 1, 2); add `website-deploy.yml`; `run_acceptance` input on `package-build.yml`; remove `release-run` from `bootstrap-cron-host.sh` and the `publisher` lines from `.lf/config.yaml` (decision A); update `test_release_automation.py` (drop host-publisher tests) and `test_workflow_secrets.py`; update `website/main.py` `llms.txt` release-notes link from `RELEASE_NOTES.md` to GitHub Releases; reconcile the docs written up front against the shipped implementation; run `lf security-review` and the acceptance check.
+Built together in `e082e64afb`. `scripts/ci_release.py` plans, stages, publishes,
+and verifies releases. The Actions workflow replaces the host publisher,
+and a separate workflow deploys the website after promotion. The tests cover
+interrupted publication, a late retry after preview moves, and promotion
+after another migration merges.
+
+The settings check still reports the missing `release` and `website`
+environments and the repository-level `DEPENDABOT_MERGE_TOKEN`. The first
+hosted candidate and promotion exercise notarization and public installs.
+See [security review](security-review.md) and [decisions](questions.md).
 
 ## Docs written up front
 

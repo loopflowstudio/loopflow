@@ -1,23 +1,33 @@
-at: 67cd70fdcec18cb90a795d269aa10731c2b7b735
+at: e082e64afb957f82cbe7853ddcd52f6d0224bd1f
 first:
   - path: release/README.md
-    why: Candidate and promotion commands, update streams, and retry contract.
-  - path: scratch/plan.md
-    why: Publication failure found while implementing preview selection.
+    why: Candidate and promotion commands, streams, and retries.
+  - path: .github/workflows/release.yml
+    why: Plan, test, package, sign, and publish on main.
+  - path: scripts/ci_release.py
+    why: Exact commits, draft verification, appcasts, and retries.
+  - path: .github/workflows/website-deploy.yml
+    why: Promotion triggers the verified stable website deploy.
+  - path: scripts/deploy_website.py
+    why: Fly deployment, production health check, and rollback.
+  - path: scripts/bootstrap-cron-host.sh
+    why: The host schedules daily telemetry.
   - path: rust/loopflow/build.rs
-    why: Stamps builds from release tags and Git history.
+    why: Cargo stamps builds from release tags and Git.
   - path: scripts/bundle_version.py
-    why: Stamps Desktop's display version and Sparkle build number.
+    why: Desktop and Sparkle share the numeric build version.
   - path: rust/loopflow/src/lf/commands/install/published.rs
-    why: Selects preview candidates and downloads matching rental CLIs.
+    why: Preview selection and matching rental CLI downloads.
   - path: release/install.sh
-    why: Selects preview candidates during a fresh install.
-  - path: python/tests/test_build_provenance.py
-    why: Builds a candidate and promotion from one checkout.
+    why: Preview selection during a fresh install.
+  - path: python/tests/test_ci_release.py
+    why: Candidate, promotion, and recovery across external failures.
+  - path: scratch/security-review.md
+    why: Credential trace and production settings still pending.
 hide:
   - path: Cargo.lock
     why: Workspace package versions follow Cargo.toml.
   - path: uv.lock
     why: The local package version follows pyproject.toml.
   - path: swift/LoopflowMac/ThirdPartyNotices/inventory.json
-    why: Generated fingerprint follows the Cargo.lock edit.
+    why: Generated fingerprint follows the lockfile edit.

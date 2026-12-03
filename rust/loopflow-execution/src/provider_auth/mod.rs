@@ -3212,7 +3212,10 @@ mod tests {
     #[test]
     fn callback_rejects_missing_or_mismatched_state() {
         let mismatched = "GET /oauth/callback?code=abc&state=wrong HTTP/1.1\r\n\r\n";
-        assert_eq!(extract_oauth_code_from_request(mismatched, "expected"), None);
+        assert_eq!(
+            extract_oauth_code_from_request(mismatched, "expected"),
+            None
+        );
 
         let missing = "GET /oauth/callback?code=abc HTTP/1.1\r\n\r\n";
         assert_eq!(extract_oauth_code_from_request(missing, "expected"), None);

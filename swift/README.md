@@ -1059,7 +1059,7 @@ Rows show the shared condition and reason from `lf plan list` as their status
 word and line; an unknown condition adds no word, because
 the required evidence could not be read.
 
-Open **Go → Telemetry** for token spend (filtered by repository), provider
+Open **Go → Telemetry** for Session usage across repositories, provider
 retention, and registry health.
 
 ## Product ownership

@@ -9,14 +9,12 @@ struct TelemetryDashboardView: View {
     @State private var doctor: DoctorReport?
     @State private var retention: RetentionSummary?
     @State private var retentionError: String?
-    @State private var selectedRepo: String?
     @State private var errorMessage: String?
     @State private var isLoading = true
 
     var body: some View {
-        let history = usage.shown(in: selectedRepo)
         VStack(spacing: 0) {
-            header(history: history)
+            header
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.xl) {
@@ -26,7 +24,7 @@ struct TelemetryDashboardView: View {
                         "Session usage · 30 days",
                         subtitle: "Provider-authored cumulative counters. Dashes are unknown; final receipts and evidence gaps remain explicit."
                     ) {
-                        DirectSessionUsageList(history: history)
+                        DirectSessionUsageList(history: usage)
                     }
 
                     card(
@@ -43,9 +41,8 @@ struct TelemetryDashboardView: View {
         .task { await refresh() }
     }
 
-    private func header(history: [SessionHistory]) -> some View {
-        let repos = usage.localRepositories.sorted()
-        let gaps = history.reduce(0) { $0 + $1.evidenceGaps }
+    private var header: some View {
+        let gaps = usage.reduce(0) { $0 + $1.evidenceGaps }
         return HStack(spacing: Spacing.lg) {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Telemetry")
@@ -56,17 +53,7 @@ struct TelemetryDashboardView: View {
                     .foregroundStyle(palette.textSecondary)
             }
             Spacer()
-            if !repos.isEmpty {
-                Picker("Repo", selection: $selectedRepo) {
-                    Text("All repositories").tag(String?.none)
-                    ForEach(repos, id: \.self) { repo in
-                        Text(shortRepoName(repo)).tag(Optional(repo))
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: 220)
-            }
-            Text("\(history.count) Sessions · \(gaps) evidence gaps")
+            Text("\(usage.count) Sessions · \(gaps) evidence gaps")
                 .font(Typography.mono)
                 .foregroundStyle(palette.textSecondary)
             Button {
@@ -80,10 +67,6 @@ struct TelemetryDashboardView: View {
         }
         .padding(.horizontal, Spacing.xxl)
         .padding(.vertical, Spacing.lg)
-    }
-
-    private func shortRepoName(_ repo: String) -> String {
-        repo.split(separator: "/").last.map(String.init) ?? repo
     }
 
     @ViewBuilder
@@ -141,11 +124,7 @@ struct TelemetryDashboardView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            let latestUsage = try await RegistryQueryLocal.shared.usage()
-            if let selectedRepo, !latestUsage.localRepositories.contains(selectedRepo) {
-                self.selectedRepo = nil
-            }
-            usage = latestUsage
+            usage = try await RegistryQueryLocal.shared.usage()
             errorMessage = nil
             do {
                 doctor = try await RegistryQueryLocal.shared.doctor()
@@ -170,23 +149,6 @@ struct TelemetryDashboardView: View {
         case "ok": palette.success
         case "warn": palette.warning
         default: palette.failure
-        }
-    }
-}
-
-extension [SessionHistory] {
-    /// The picker lists repositories with runs from this Machine.
-    var localRepositories: Set<String> {
-        Set(filter { $0.origin == nil }.compactMap(\.repo))
-    }
-
-    /// Keep runs in the selected repository and collected runs without a
-    /// matching local repository.
-    func shown(in repo: String?) -> [SessionHistory] {
-        guard let repo else { return self }
-        let repositories = localRepositories
-        return filter { run in
-            run.repo == repo || (run.origin != nil && run.repo.map(repositories.contains) != true)
         }
     }
 }

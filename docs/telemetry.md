@@ -6,8 +6,9 @@ Telemetry shows what each conversation cost, what each command did, what is runn
 whether Loopflow's own records are sound. Desktop's Telemetry view shows the
 same records; it keeps no copy of its own.
 
-**Go → Telemetry** opens on **All repositories**. Use the Repo picker to filter
-Session usage and its Session and evidence-gap totals by a local repository.
+In **Go → Telemetry**, the header counts Sessions and evidence gaps across all
+repositories for the last 30 days. The usage card shows up to 30 of the latest
+Sessions in that window.
 
 Missing evidence stays missing. Usage a provider never reported reads as `-`,
 never as zero, and a process with no exit record is unknown, not still running.
@@ -32,9 +33,8 @@ their original Work and date. An input counts the turns recorded for the
 selected Work, so a Task filter leaves out turns from before the Session joined
 the Task. The usage table and Desktop Task History show the Machine as
 `from modal-1`, for example. An input recorded on this Machine too is counted
-once, as this Machine's. A collected run of a Task or Wave kept here names this
-Machine's checkout, so Desktop Telemetry groups it with that repository; `--context`
-reads its copied capture and turns.
+once, as this Machine's. `--context` reads the collected Session's copied capture
+and turns.
 
 `lf session usage --session <id> --json` totals the Session’s native turns
 across Machines. A turn observed again after a continuation counts once.

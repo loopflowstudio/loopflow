@@ -1,30 +1,19 @@
 <h1>LOO-1223 concept review: releasing Loopflow from GitHub Actions</h1>
 
-<p><strong>Area taken:</strong> how a Loopflow version is cut and reaches an install: the version, a candidate, promoting it, the streams (<code>dev</code>, <code>preview</code>, <code>stable</code>), where the files live, and what a half-finished run leaves behind. Reviewed as the branch stands against its base <code>d32d488985</code>, with the two passes still to build read from <code>scratch/plan.md</code>.</p>
-<p><strong>Use it serves:</strong> one maintainer cutting a release from a laptop a few times a month; a small number of Macs following <code>preview</code> or <code>stable</code> through the app's updater or <code>lf install</code>; the maintainer's own Machines on <code>dev</code>.</p>
-
-<h2>Where the branch stands</h2>
-<table>
-<thead><tr><th>Piece</th><th>State</th></tr></thead>
-<tbody>
-<tr><td>Pass 1: the tag is the version (<code>build.rs</code>, <code>bundle_version.py</code>, preview selection in <code>published.rs</code> and <code>install.sh</code>)</td><td>Built and committed (<code>67cd70fdce</code>). Read here, not run.</td></tr>
-<tr><td>Docs (<code>release/README.md</code>, <code>SCHEDULE.md</code>, <code>CRON_HOST.md</code>, <code>.github/CI.md</code>)</td><td>Written for the finished design. They describe <code>candidate=</code> / <code>promote=</code>, <code>scripts/ci_release.py</code> and a retired host, none of which exist yet.</td></tr>
-<tr><td>Pass 2: the publisher script</td><td>Not built. <code>scripts/publish_release.py</code> (838 lines) is unchanged.</td></tr>
-<tr><td>Pass 3: <code>release.yml</code>, <code>website-deploy.yml</code>, host retirement</td><td>Not built. <code>release.yml</code> still takes <code>tag</code>; <code>bootstrap-cron-host.sh</code> still schedules <code>release-run</code>.</td></tr>
-</tbody>
-</table>
+<p><strong>Area taken:</strong> how a Loopflow version is cut and reaches an install: the version, a candidate, promoting it, the streams (<code>dev</code>, <code>preview</code>, <code>stable</code>), where the files live, the website, and what a failed run leaves behind. Reviewed as built at <code>d6d137205b</code> against base <code>d32d488985</code>: all three passes are committed, so this is a read of the finished branch, not of the plan.</p>
+<p><strong>Use it serves:</strong> one maintainer cutting a release from a laptop a few times a month; a small number of Macs following <code>preview</code> or <code>stable</code> through the app's updater or <code>lf install</code>; the maintainer's own Machines on <code>dev</code>. The first hosted candidate will be the first time the publisher meets the real GitHub, R2 and Apple.</p>
+<p><strong>Read, not run:</strong> nothing here was executed against GitHub or R2. Live state was read with <code>gh</code> on 2026-12-03.</p>
 
 <h2>Review targets from the plan</h2>
 <table>
 <thead><tr><th>#</th><th>Target</th><th>Held?</th><th>What was seen</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>One version home</td><td>yes</td><td><code>grep -rn CARGO_PKG_VERSION rust --include='*.rs' | grep -v /tests/</code> prints nothing. <code>Cargo.toml</code> and <code>pyproject.toml</code> say <code>0.0.0</code>. <code>build.rs</code> takes the version from <code>LOOPFLOW_RELEASE_TAG</code> or <code>git describe</code>; this checkout describes as <code>v0.16.0</code>. The package workflows check out with <code>fetch-depth: 0</code>, so <code>dev</code> builds find the tag.</td></tr>
-<tr><td>2</td><td>Promotion is unspellable wrong</td><td>not built</td><td><code>release.yml</code> has one input, <code>tag</code>.</td></tr>
-<tr><td>3</td><td>No timer</td><td>not built</td><td>The timer is the host's: <code>scripts/bootstrap-cron-host.sh</code> lines 139 and 169 still install <code>release-run</code> at 10:00.</td></tr>
-<tr><td>4</td><td>One publisher</td><td>not built</td><td><code>publish_release.py</code>, the <code>publisher:</code> lines in <code>.lf/config.yaml</code> and <code>release-run</code> are all present; the docs already say they are gone.</td></tr>
-<tr><td>5</td><td>Notes from GitHub only</td><td>not built</td><td>Nothing in the tree generates notes yet.</td></tr>
-<tr><td>6</td><td>One build-number formula</td><td>yes</td><td><code>bundle_version()</code> exists only in <code>scripts/bundle_version.py</code>; <code>has_release_app</code> (<code>published.rs:575</code>) compares <code>CFBundleShortVersionString</code> alone.</td></tr>
-<tr><td>7</td><td>Pointers move last</td><td>not built, and its promise is wrong</td><td>The plan's "Review before Pass 2" found it: no order of writes across GitHub and R2 leaves "every install where it was". Finding 2 restates the target.</td></tr>
+<tr><td>1</td><td>Promotion is unspellable wrong</td><td>yes</td><td><code>release.yml</code> has two inputs, <code>candidate</code> and <code>promote</code>. <code>plan_release</code> refuses both or neither, strips an optional <code>v</code> from each, counts <code>N</code> from tags, and refuses a version whose final tag exists. No <code>version</code>/<code>from</code> pair, no direct final.</td></tr>
+<tr><td>2</td><td>No timer</td><td>yes</td><td>No <code>schedule:</code> in <code>release.yml</code>. <code>scripts/bootstrap-cron-host.sh</code> names "release" once, in a comment. <code>.lf/graphs/release-run.yaml</code> is deleted. The planner derives no version.</td></tr>
+<tr><td>3</td><td>One publisher</td><td>yes</td><td><code>scripts/publish_release.py</code> and its test are deleted; <code>scripts/ci_release.py</code> (471 lines) holds plan, stage, publish and verify. <code>.lf/config.yaml</code> lost its <code>publisher</code> lines and kept <code>workflow</code>/<code>verify</code>/<code>prepare</code>.</td></tr>
+<tr><td>4</td><td>Notes from GitHub only</td><td>yes</td><td>One <code>generate-notes</code> call in <code>stage_release</code>; <code>previous_tag</code> is the previous tag for a candidate and the previous final for a promotion. <code>release/unreleased/</code> does not exist. One leftover: the root <code>RELEASE_NOTES.md</code> (finding 4).</td></tr>
+<tr><td>5</td><td>One tag grammar</td><td>yes</td><td><code>VERSION</code> in <code>ci_release.py</code> is the only pattern. <code>build.rs</code> strips <code>refs/tags/</code> and <code>v</code> and trusts the rest; <code>bundle_version.py</code> reads <code>LOOPFLOW_RELEASE_TAG</code> alone.</td></tr>
+<tr><td>6</td><td>Pointers move last, and the docs promise what the order keeps</td><td>yes, with one write too early</td><td>Order as built: <code>Loopflow-&lt;version&gt;.dmg</code> to R2, draft, 7 assets, digest check, public, appcast(s), <code>Loopflow-latest.dmg</code>. <code>release/README.md</code> states the promise the order keeps and calls the read-back a check. The first write happens before the version exists (biggest mismatch, below).</td></tr>
 </tbody>
 </table>
 
@@ -32,117 +21,121 @@
 <table>
 <thead><tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr></thead>
 <tbody>
-<tr><td><strong>Version</strong>: "this is 0.17.0"</td><td>The Git tag, stamped at build time; <code>git describe</code> for everything else.</td><td>yes</td><td>Built. One home.</td></tr>
-<tr><td><strong>Candidate</strong> and <strong>promote</strong>: "try this one", "ship that one"</td><td><code>candidate=X.Y.Z</code> / <code>promote=vX.Y.Z-rc.N</code> (planned). Also <code>CandidateIdentity</code> and "promotion" in <code>lf install</code>: the downloaded build and switching a Machine to it.</td><td>no</td><td>One pair of names for two ideas, both on <code>release/README.md</code> (finding 3).</td></tr>
-<tr><td><strong>Stream</strong>: "I follow preview"</td><td><code>preview</code> = last published GitHub Release including prereleases; <code>stable</code> = GitHub <code>Latest</code>. Selection built in Rust and shell.</td><td>yes</td><td>Derived from GitHub, no stored pointer for <code>lf install</code>.</td></tr>
-<tr><td><strong>"It's out"</strong>: the moment a stream has the new version</td><td>For <code>lf install</code>: the GitHub Release going public. For the app's updater: <code>appcast-&lt;stream&gt;.xml</code> on R2. For the website button: <code>Loopflow-latest.dmg</code> on R2.</td><td>no</td><td>One moment, three stores written in sequence (the biggest mismatch, below).</td></tr>
-<tr><td><strong>The Mac app download</strong></td><td><code>Loopflow.dmg</code> on the GitHub Release, <code>Loopflow-&lt;version&gt;.dmg</code> on R2, <code>Loopflow-latest.dmg</code> on R2.</td><td>no</td><td>The same bytes three times; the third is a stored copy of what GitHub <code>Latest</code> already says (finding 1).</td></tr>
-<tr><td><strong>A failed release run</strong>: "rerun it"</td><td><code>gh run rerun --failed</code> over idempotent steps.</td><td>yes</td><td>The action is right. The promise written beside it is not (finding 2).</td></tr>
-<tr><td><em>(never seen)</em> app build number</td><td><code>bundle_version()</code>, Python only.</td><td>yes</td><td>Built.</td></tr>
-<tr><td><em>(never seen)</em> what a valid tag looks like</td><td><code>release_version</code> in <code>build.rs</code>, <code>VERSION</code> in <code>bundle_version.py</code>, and the planner to come.</td><td>no</td><td>Three checks of one grammar with different bounds (finding 5).</td></tr>
-<tr><td><strong>The old way to release</strong></td><td>Still in the tree; retired in the docs.</td><td>pending</td><td>Passes 2 and 3, as planned.</td></tr>
+<tr><td><strong>Version</strong>: "this is 0.17.0"</td><td>The Git tag, created when the GitHub Release goes public; stamped into binaries at build time.</td><td>yes</td><td></td></tr>
+<tr><td><strong>Cut a candidate, promote it</strong></td><td><code>candidate=X.Y.Z</code>, <code>promote=vX.Y.Z-rc.N</code>; <code>ReleasePlan(tag, commit, previous_tag)</code>.</td><td>yes</td><td>Two inputs, one plan record, everything else derived from the tag.</td></tr>
+<tr><td><strong>"That run failed. Fix it and cut again."</strong></td><td><code>gh run rerun --failed</code> only. A second dispatch meets the first attempt's R2 file and draft and stops.</td><td>no</td><td>An attempt that published nothing holds the version number. The biggest mismatch.</td></tr>
+<tr><td><strong>Stream</strong>: "I follow preview"</td><td><code>preview</code> = last published GitHub Release; <code>stable</code> = GitHub <code>Latest</code>. <code>_streams()</code> reads the same two facts on a retry.</td><td>yes</td><td>No stored pointer for <code>lf install</code>.</td></tr>
+<tr><td><strong>The Mac app download</strong></td><td><code>Loopflow.dmg</code> on the GitHub Release, <code>Loopflow-&lt;version&gt;.dmg</code> on R2, <code>Loopflow-latest.dmg</code> on R2.</td><td>no</td><td>The same bytes three times, kept for ship-review to decide (question 1). The first copy is the write that causes the mismatch above.</td></tr>
+<tr><td><strong>The website shows the current stable version</strong></td><td><code>website-deploy.yml</code> deploys GitHub <code>Latest</code>, after a Release run whose title is <code>Promote release</code>, or by hand.</td><td>no, today</td><td>Production shows <code>v0.16.0</code>; GitHub <code>Latest</code> is <code>v0.15.1</code>. A hand-started deploy puts the site back to 0.15.1 (finding 2).</td></tr>
+<tr><td><strong>Candidate / promote</strong> as words</td><td>The release inputs. Also still "promote" for switching a Machine's installed <code>lf</code> in <code>release/CRON_HOST.md</code> and <code>CandidateIdentity</code> in the install code.</td><td>partly</td><td><code>release/README.md</code> is fixed. Two lines remain in a doc this branch rewrote (finding 3). The code rename is its own Task, as planned.</td></tr>
+<tr><td><strong>The old way to release</strong></td><td>Publisher, schedule and Graph deleted. <code>lf release</code> and its <code>.lf/config.yaml</code> block remain for the follow-up.</td><td>yes, with leftovers</td><td>Three files still describe the host publisher's world (finding 4).</td></tr>
+<tr><td><em>(never seen)</em> app build number</td><td><code>bundle_version()</code>, one function.</td><td>yes</td><td></td></tr>
+<tr><td><em>(never seen)</em> which Release runs deploy the site</td><td>A run title in <code>release.yml</code> matched as a string in <code>website-deploy.yml</code>.</td><td>no</td><td>A signal passed through display text; needed only because of finding 2's state.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: "it's out" is one moment to a person and three writes in the code</h2>
-<p>A person on <code>preview</code> has one idea: the new version reached my stream. The plan makes that true in three places, one after another: the GitHub Release flips public, then R2 gets the appcast, then (for a real version) R2 gets <code>Loopflow-latest.dmg</code>. Before any of that, a versioned copy of the DMG is uploaded to R2 so the appcast has something to point at.</p>
-<p>The R2 copies exist because the host publisher wrote the appcast's download link that way:</p>
-<lf-file path="scripts/publish_release.py" lines="272-283"></lf-file>
-<p>Nothing else reads them. <code>lf install</code> on a Mac already takes <code>Loopflow.dmg</code> from the GitHub Release, the repository is public, and GitHub serves <code data-no-check>releases/latest/download/Loopflow.dmg</code> for whatever is <code>Latest</code>. So the versioned R2 copy duplicates a release asset, and <code>Loopflow-latest.dmg</code> is a stored pointer of exactly the kind the plan says streams don't have.</p>
+<h2>Biggest mismatch: a failed attempt holds the version number</h2>
+<p>To a person, <code>v0.17.0-rc.1</code> exists once it is published. Until then a failed run is nothing: fix what broke, cut again. In the code the tag is created at the flip to public, and the planner counts <code>N</code> from tags, so a second <code>candidate=0.17.0</code> after a failure is again <code>rc.1</code>. But two things written <em>before</em> the flip are treated as binding:</p>
+
+<lf-file path="scripts/ci_release.py" lines="220-244"></lf-file>
+<lf-file path="scripts/ci_release.py" lines="181-193"></lf-file>
+
+<p><strong>The likely failure.</strong> The first hosted candidate fails in <code>publish</code>, after the R2 upload, on something the fixtures could not show (an R2 permission, a GitHub API shape, the installer smoke). The <code>publish</code> job runs <code>ci_release.py</code> from the dispatch commit, so "Re-run failed jobs" runs the same broken script. The fix lands on <code>main</code>; the maintainer dispatches <code>candidate=0.17.0</code> again. The planner says <code>rc.1</code> at the new head. Then:</p>
+<ul>
+<li>if a draft was created, <code>_check_identity</code> stops with "the draft for v0.17.0-rc.1 targets a different commit";</li>
+<li>if not, <code>_upload_versioned_dmg</code> stops with "immutable DMG Loopflow-0.17.0-rc.1.dmg already has different bytes".</li>
+</ul>
+<p>The same happens to a second <code>promote=</code> dispatch: same commit, but a fresh build signs fresh bytes. Recovery is deleting an R2 object and a GitHub draft by hand, with credentials the design moved off the laptop. The fixtures retry with the same directory of bytes, so no test meets this.</p>
 
 <lf-component name="before-after">
 <slot name="before">
-<p><strong>Plan</strong></p>
+<p><strong>As built</strong></p>
 <ol>
-<li>Upload <code>Loopflow-&lt;version&gt;.dmg</code> to R2.</li>
-<li>Draft GitHub Release, 7 assets, verify, publish.</li>
-<li>Write <code>appcast-preview.xml</code>.</li>
-<li>On promotion: write <code>appcast-stable.xml</code>, upload <code>Loopflow-latest.dmg</code>, read it back as the right tag.</li>
+<li>Upload <code>Loopflow-&lt;version&gt;.dmg</code> to R2, immutable. Different bytes already there: stop.</li>
+<li>Draft at another commit: stop. Otherwise create or reuse the draft, upload 7 assets, check digests.</li>
+<li>Flip public. The tag now exists.</li>
+<li>Appcast(s); on promotion <code>Loopflow-latest.dmg</code>.</li>
 </ol>
-<p>Docs promise: "A failure at any step leaves existing installs untouched."</p>
+<p>A version is held by whichever of the R2 file, the draft, or the tag was written first.</p>
 </slot>
 <slot name="after">
 <p><strong>Proposed</strong></p>
 <ol>
-<li>Draft GitHub Release, 7 assets, verify, publish. From this moment <code>lf install</code>, the website button and remote Machines all have the version.</li>
-<li>Write the one or two appcast files, whose download link is the release's own <code>Loopflow.dmg</code>. From this moment the app's updater has it.</li>
+<li>A draft for this tag whose commit or assets differ is a leftover: delete it and start a new one. Upload 7 assets, check digests.</li>
+<li>Flip public. The tag now exists, and it alone holds the version.</li>
+<li>Upload <code>Loopflow-&lt;version&gt;.dmg</code> to R2 (still refusing different bytes: now that means a real conflict with a published version).</li>
+<li>Appcast(s); on promotion <code>Loopflow-latest.dmg</code>.</li>
 </ol>
-<p>Docs promise: every stream always names a complete, verified release; until a failed run is rerun, <code>lf install</code> can be one version ahead of the app's updater.</p>
+<p>"Rerun the failed jobs" and "cut it again" both work until the moment something is public.</p>
 </slot>
 </lf-component>
 
-<p>R2 keeps two small signed files, the feeds, because installed apps have those URLs compiled in (<code>swift/LoopflowMac/AppUpdater.swift</code>, left alone). The publisher loses the large uploads and the read-back check; the workflow's order has one seam instead of three.</p>
-<p><strong>Tested on the normal path:</strong> candidate run publishes the prerelease, writes <code>appcast-preview.xml</code>; an app on <code>preview</code> downloads from GitHub and Sparkle checks the EdDSA signature over the same bytes. <strong>On the likely failure</strong> (R2 write fails after the Release is public): <code>lf install --preview</code> installs the candidate, app and CLI together, from the Release. The app's feed still lists the previous build, whose number is lower, so Sparkle offers nothing. Nobody is moved backwards and nothing points at a file that isn't there. A rerun writes the feed.</p>
-<p><strong>What changes on purpose:</strong> the app's updater and the website button download from <code>github.com</code>. Links to <code>downloads.loopflow.studio/Loopflow-latest.dmg</code> already in the world would keep serving 0.16.0 (which then updates itself) unless Cloudflare redirects that one path to GitHub; that is a rule set once, outside the repository. <strong>This revisits a line of the Task brief</strong> ("It does what the host publisher does today: … R2 uploads"), so it is question 1.</p>
+<p><strong>What survives:</strong> pointers still move last; every stream still names a complete, verified release; a rerun after the flip still finishes from the retained artifacts and still refuses changed bytes. <strong>What changes on purpose:</strong> one refusal goes away (the draft-commit check) and one write moves two steps later. A run that dies between the flip and the R2 upload leaves the app's updater on the previous version, which the README already promises. <strong>Counterexample kept:</strong> two dispatches of the same candidate racing each other; <code>concurrency: release</code> already queues them.</p>
+<p>If question 1 is answered "GitHub only", step 3 disappears and only the draft rule is left.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. The app download lives once, on the GitHub Release" recommendation="Fix here">
-<p>The section above. This work, in pass 2: the appcast's <code>enclosure</code> URL becomes <code data-no-check>https://github.com/loopflowstudio/loopflow/releases/download/&lt;tag&gt;/Loopflow.dmg</code>; <code>_upload_dmg</code> is not moved into the new script; <code>website/content.yaml</code>, <code>website/docs/getting-started.md</code> and the homepage test point "Download for Mac" at GitHub's latest-download URL. Outside the repository: the Cloudflare redirect for the old path.</p>
-<p><strong>Passed over:</strong> keeping the R2 copies (the plan). It keeps downloads on Loopflow's own domain, at the cost of two more 49 MB uploads per release, a second pointer that can disagree with <code>Latest</code>, and a longer window between "out for <code>lf install</code>" and "out for the app".</p>
+<lf-component name="decision" id="f1" title="1. Only the tag holds a version" recommendation="Fix here">
+<p>The section above. This work: in <code>stage_release</code>, replace a draft that targets another commit instead of refusing; move <code>_upload_versioned_dmg</code> from <code>stage_release</code> to <code>publish_release</code>, after the flip and before the appcast; the <code>stage</code> step in <code>release.yml</code> then needs no R2 secrets. One fixture: a failed candidate, then a new dispatch at a new commit with new bytes, publishes.</p>
+<p><strong>Passed over:</strong> counting <code>N</code> from drafts and R2 objects as well as tags, so the second dispatch becomes <code>rc.2</code>. It leaves an orphan draft and a public R2 file for a version that never shipped, and makes the first published candidate <code>rc.2</code>.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Release first, feeds second, and the docs say what a failure leaves" recommendation="Fix here">
-<p>This settles the plan's "Review before Pass 2". The order in the plan is the right one. The sentence about it is not:</p>
-<lf-file path="release/README.md" lines="65-81"></lf-file>
-<p>After step 2 an install following <code>preview</code> through <code>lf install</code> does move. That is fine: it moves to a complete release. The promise that can be kept, and that review target 7 should read: <em>each stream always names a complete, verified release; a failed run can leave the app's updater one version behind <code>lf install</code> until it is rerun.</em></p>
-<p><strong>Passed over:</strong> feeds first (the app updates to a version whose release does not exist, and its Linux rental download returns 404); one shared pointer both installers read (new machinery, and <code>install.sh</code> would parse it in shell); serving the stable feed as a release asset so GitHub flips it with <code>Latest</code> (no equivalent for <code>preview</code>, and installed apps have the R2 URLs compiled in).</p>
-<p>The public read-back and the container <code>install.sh</code> smoke run after everything is public. They can turn the run red but cannot take a release back; the docs should call them a check, not a gate.</p>
+<lf-component name="decision" id="f2" title="2. The website and GitHub Latest disagree today" recommendation="Fix here">
+<p>Read on 2026-12-03: <code>gh release list</code> shows <code>v0.15.1</code> as <code>Latest</code>, with <code>v0.15.2</code>, <code>v0.15.3</code> and <code>v0.16.0</code> published after it; the plan records <code>loopflow.studio/healthz</code> at <code>v0.16.0</code>. The new rule is "the site is the latest stable release", and the automatic path is kept from acting on it by a string:</p>
+<lf-file path=".github/workflows/release.yml" lines="1-4"></lf-file>
+<lf-file path=".github/workflows/website-deploy.yml" lines="17-24"></lf-file>
+<p>The <code>workflow_dispatch</code> path has no such guard: starting <code>Website deploy</code> by hand before the first promotion deploys <code>v0.15.1</code> over <code>v0.16.0</code>, and <code>release/SCHEDULE.md</code> lists the manual run as an ordinary trigger.</p>
+<p>This work: say it where the manual run is documented, and add it to the plan's "Outside the repository" list (no hand-started website deploy until <code>v0.17.0</code> is promoted). After the first promotion the site and <code>Latest</code> agree, a deploy on a candidate run is a no-op (<code>deploy_website</code> returns <code>unchanged</code> when <code>/healthz</code> already reports the tag), and the run-title match can be deleted: a separate small outcome, one <code>if</code> and two lines of <code>release.yml</code>.</p>
+<p><strong>Passed over:</strong> marking <code>v0.16.0</code> as <code>Latest</code> now so the two agree before merge. It moves every default install to 0.16.0 and leaves <code>appcast-stable.xml</code> behind unless that is written by hand too; it is a release decision, so it is question 2.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. &quot;Candidate&quot; and &quot;promote&quot; mean two things on one page" recommendation="Fix here">
-<p><code>release/README.md</code> now uses both words for the release ("Promote a candidate once it has soaked on <code>preview</code>") and, a hundred lines later, for a Machine's install:</p>
-<lf-file path="release/README.md" lines="164-172"></lf-file>
-<p>There, a candidate is the build <code>lf install</code> just downloaded and promotion is switching the Machine to it. The workflow inputs are the public names and the hard ones to change, and "release candidate" is the word everyone already knows, so the release keeps them. This work: the install sections of the README say "the downloaded build" and "switch". Separate outcome: renaming <code>CandidateIdentity</code> and about 300 uses of the two words under <code>rust/loopflow/src/lf/commands/install/</code>; a mechanical rename, its own Task. Question 3.</p>
+<lf-component name="decision" id="f3" title="3. &quot;Promote&quot; still means installing lf in the cron host doc" recommendation="Fix here">
+<lf-file path="release/CRON_HOST.md" lines="30-35"></lf-file>
+<p>This branch rewrote this file to say releases left the host, and settled that "promote" belongs to the release. Here and in <code>scripts/bootstrap-cron-host.sh</code> line 6 it still means "install a release <code>lf</code>". Two lines: "Install a release <code>lf</code> (<code>lf install</code>) … an install replaces the binary behind it."</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. Both inputs take a version with or without the v" recommendation="Fix here">
-<p><code>candidate=0.17.0</code> is a bare version and <code>promote=v0.17.0-rc.1</code> is a tag. A person will type <code>candidate=v0.17.0</code> or <code>promote=0.17.0-rc.1</code> and get a refusal about a distinction that carries no information. The planner strips an optional <code>v</code> from both.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="5. One check of what a tag looks like" recommendation="Fix here">
-<p>Pass 1 wrote the tag grammar twice, and pass 2 will write it a third time in the planner:</p>
-<lf-diff path="rust/loopflow/build.rs" lines="180-204"></lf-diff>
-<lf-file path="scripts/bundle_version.py" lines="15-17"></lf-file>
-<p>They already disagree: <code>build.rs</code> accepts <code>v0.1000.0</code>, the Python refuses it. The planner is the only place a tag is chosen, and <code>bundle_version()</code> needs the bounds to compute its number. <code>build.rs</code> can strip the <code>v</code> and trust what it is handed; <code>git describe --match 'v[0-9]*'</code> already filters the nearest tag. In the same sweep, <code>bundle_version.py</code> reads the tag under two names; the only thing that sets <code>RELEASE_TAG</code> is <code>publish_release.py:412</code>, which pass 2 deletes, so the fallback goes with it.</p>
+<lf-component name="decision" id="f4" title="4. Three files still describe the host publisher" recommendation="Fix here">
+<ul>
+<li><code>RELEASE_NOTES.md</code> at the root is byte-identical to <code>release/v0.16.0/NOTES.md</code>. The README stopped pointing at it and nothing in the new path writes it. Delete it.</li>
+<li><code>.lf/directions/release-evidence.md</code> lost its first paragraph and kept three written for the deleted publisher: a "saved candidate and target for the next retry", "reconcile missing public stages … before settlement", "retain completed repairs". It also calls UI-host verification required, which <code>release/UI_HOST_GATE.md</code> says was retired. What still holds fits in three sentences: a green run and the public read-back are separate facts; a retry never moves a stream back past a newer release; the versioned DMG and <code>Loopflow-latest.dmg</code> are checked separately.</li>
+<li><code>.lf/config.yaml</code> keeps a <code>release:</code> block for a command that can no longer finish here. The plan explains why trimming beats deleting. What a stray <code>lf release run</code> does now: it bumps <code>Cargo.toml</code> off <code>0.0.0</code>, opens and merges that PR, then fails at dispatch. <code>build.rs</code> no longer reads the manifest version, so the damage is one noise PR to revert. Left as is; it goes with the follow-up that deletes <code>lf release</code>.</li>
+</ul>
 </lf-component>
 
 <h3>Notes, not fixes</h3>
 <ul>
-<li><strong>Apple's version formats (from "Review before Pass 2"):</strong> <code>CFBundleShortVersionString</code> of <code>0.17.0-rc.1</code> and a single eight-digit <code>CFBundleVersion</code> are outside Apple's documented shapes; whether notarization minds is unverified. No design needed: signing runs before anything is published, so the first candidate run answers it and a refusal leaves nothing public.</li>
-<li><strong>Docs ahead of code:</strong> the release docs describe the finished design. They are accurate only if passes 2 and 3 land in the same PR, which is the plan.</li>
-<li><strong>Small leftovers seen in pass 1:</strong> <code>CandidateIdentity.package_version</code> is now <code>build_version</code> with the suffix cut, read once as a fallback (<code>install.rs:76</code>); <code>rental_cli</code> asks "is this a published release" twice (<code>is_release()</code> and <code>contains('+')</code>). Both fit the rename Task in finding 3.</li>
-<li><strong>Checked and fine:</strong> a promotion puts <code>vX.Y.Z-rc.N</code> and <code>vX.Y.Z</code> on one commit; <code>git describe</code> with lightweight tags picked <code>v0.17.0</code> in both creation orders, so later <code>dev</code> builds report the real version.</li>
-<li><strong>Speculative, unchanged:</strong> promoting an older candidate past a newer one, <code>rc</code> numbers above 998, artifact retention across a long Apple outage.</li>
-<li><strong>Separate outcome, unchanged:</strong> a thin <code>lf</code> front door (two verbs, each a dispatch and a wait) belongs with the Task that deletes <code>ops/release.rs</code>.</li>
+<li><strong>Candidates are cut from <code>main</code>'s head whether or not its CI is green.</strong> The <code>test</code> job runs the migration check, the third-party inventory and one acceptance test, not the suites. A person cutting a candidate looks at <code>main</code> first; nothing more is proposed.</li>
+<li><strong>Promotion while a higher version's candidate is on <code>preview</code></strong> (0.18.0-rc.1 out, then 0.17.0 promoted): <code>lf install --preview</code> would follow publish time back to 0.17.0. Nobody cuts the next version's candidate before promoting the current one. Speculative, unchanged.</li>
+<li><strong>Apple's version formats</strong> (<code>0.17.0-rc.1</code>, an eight-digit <code>CFBundleVersion</code>): still unverified; signing runs before anything is public, so the first candidate answers it.</li>
+<li><strong>Settings before merge</strong>, read today: environments are <code>github-pages</code>, <code>pypi</code>, <code>signing</code>; <code>release</code> and <code>website</code> do not exist and <code>DEPENDABOT_MERGE_TOKEN</code> is still a repository secret. The plan lists all three.</li>
+<li><strong>Separate outcomes, unchanged:</strong> renaming <code>CandidateIdentity</code> and the install code's vocabulary; the thin <code>lf</code> front door with the Task that deletes <code>ops/release.rs</code>.</li>
 </ul>
 
 <h2>Questions</h2>
 
 <div data-choice="q1" data-label="1. Where the Mac app is downloaded from">
-<p><strong>1.</strong> Today every release's app is uploaded to GitHub and twice more to <code>downloads.loopflow.studio</code>. Should the website's "Download for Mac" button and the app's own updater download from the GitHub Release instead, so a release is one upload and one moment? People would see a <code>github.com</code> download; the old <code>Loopflow-latest.dmg</code> link needs one redirect rule in Cloudflare.</p>
+<p><strong>1.</strong> Every release's app is uploaded to GitHub and twice more to <code>downloads.loopflow.studio</code>. Should the website's "Download for Mac" button and the app's own updater download from the GitHub Release instead? A release becomes one upload; people see a <code>github.com</code> download; the old <code>Loopflow-latest.dmg</code> link needs one redirect rule in Cloudflare. Still open from the last review; finding 1 is one more cost of the copies.</p>
 <button data-value="a">a. GitHub only (recommended)</button>
 <button data-value="b">b. Keep the copies on downloads.loopflow.studio</button>
 </div>
 
-<div data-choice="q2" data-label="2. What a half-finished release run leaves">
-<p><strong>2.</strong> If a release run fails partway, one of two things is true until it is rerun. Either <code>lf install</code> can already get the new version while the app's updater still offers the old one, or the app's updater offers a version that <code>lf install</code> and remote Machines cannot fetch yet. Which?</p>
-<button data-value="a">a. <code>lf install</code> first; the app catches up on rerun (recommended)</button>
-<button data-value="b">b. The app's updater first</button>
+<div data-choice="q2" data-label="2. Is 0.16.0 stable?">
+<p><strong>2.</strong> People on the default stream have been offered 0.15.1 since 2026-10-30, while the website shows 0.16.0, published 2026-11-15. Under the new rule a version is stable when it is promoted, and 0.16.0 never was.</p>
+<button data-value="a">a. Leave it: 0.17.0's promotion moves stable and the site together; nobody starts the website deploy by hand before then (recommended)</button>
+<button data-value="b">b. Make 0.16.0 stable now, before merge: mark it Latest on GitHub and point the stable app feed at it</button>
 </div>
 
-<div data-choice="q3" data-label="3. The words candidate and promote">
-<p><strong>3.</strong> The release page uses "candidate" and "promote" for cutting a release and also for what <code>lf install</code> does on a Machine. Which side keeps the words?</p>
-<button data-value="a">a. The release keeps them; install text says "downloaded build" and "switch" (recommended)</button>
-<button data-value="b">b. Install keeps them; pick other names for the two workflow inputs</button>
-<button data-value="c">c. Leave both</button>
+<div data-choice="q3" data-label="3. A failed candidate's number">
+<p><strong>3.</strong> A candidate run fails before anything is public, the fix lands, and you cut again. What is the new candidate called?</p>
+<button data-value="a">a. The same number: <code>rc.1</code> is the first one anyone could install (recommended, finding 1)</button>
+<button data-value="b">b. The next number: every attempt gets its own, and <code>rc.1</code> may never have existed publicly</button>
 </div>
 
-<h3>Taken without an answer in the last run, still open</h3>
-<p>From <code>scratch/questions.md</code>; each is the earlier review's recommendation and nothing built so far depends on the other choice.</p>
+<h3>Taken without an answer, still open for ship-review</h3>
+<p>From <code>scratch/questions.md</code>, built as recommended:</p>
 <ol start="4">
-<li><strong>The host publisher and its daily schedule are removed in this change</strong>, not left broken for the follow-up. The host's crontab line or LaunchAgent has to be removed before merge.</li>
-<li><strong>No direct real version:</strong> every stable version is a promoted candidate, so an urgent fix is two runs (about 50 minutes) instead of one. Hard to change once the inputs are scripted against.</li>
-<li><strong>Release notes are GitHub's generated list</strong>, edited on the Release page; no notes file per version in the repository.</li>
-<li><strong>No daily candidate:</strong> <code>preview</code> moves when someone cuts one; daily builds stay <code>lf install --dev</code>.</li>
+<li><strong>No direct real version:</strong> every stable version is a promoted candidate, so an urgent fix is two runs. The input names are the part that is hard to change later.</li>
+<li><strong>Release notes are GitHub's generated list</strong>, edited on the Release page.</li>
+<li><strong>No daily candidate:</strong> <code>preview</code> moves when someone cuts one.</li>
+<li><strong>The host publisher and its schedule are gone in this change;</strong> the host's <code>release-run</code> agent must be removed before merge.</li>
 </ol>

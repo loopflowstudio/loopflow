@@ -1,9 +1,11 @@
-at: 7d1786371259cdbd8b7b15a53381341d813fe7cd
+at: dd5b3a9702eb6b22cb2063228395c9e4ca557254
 first:
   - path: release/README.md
     why: Cut, promote, redeploy, and retry a release.
   - path: .github/workflows/release.yml
     why: Candidate inputs, publication order, and promotion deployment.
+  - path: .lf/config.yaml
+    why: Stable promotion belongs to the workflow.
   - path: .github/workflows/website-deploy.yml
     why: Both triggers deploy the tag they receive.
   - path: scripts/deploy_website.py
@@ -27,7 +29,7 @@ first:
   - path: python/tests/test_ci_release.py
     why: Named and default commits, interrupted publication.
   - path: python/tests/test_release_automation.py
-    why: Shared app packaging and deployed tag selection.
+    why: Stable promotion, shared packaging, and website tag selection.
   - path: scripts/check_actions_secrets.py
     why: Audit secret reads in the receiving workflow jobs.
   - path: scratch/security-review.md

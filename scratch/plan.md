@@ -142,6 +142,15 @@ Ship-review also has the OpenCode signing and R2 credential question in
 
 Both pass-7 targets held. Biggest mismatch: stable has two writers. The branch deleted the host publisher lines, so `lf release promote` now goes straight to `gh release edit <tag> --latest` with no app files; read-only on 2026-12-03, `lf repo release promote --dry-run` said `Stable: v0.15.1 (would move to v0.16.0)`. That breaks decision F (stable stays `v0.15.1` until `v0.17.0` is promoted): pass 8. `docs/ops.md:170-173` still teaches `lf repo release promote` as "move stable now"; those docs serve other repositories and leave with LOO-1224. Why Latest has not already moved under the old 7-day rule was not determined. `--ref main` in documented `gh workflow run` commands is the default and could go (nicer shape, not taken).
 
+### Pass 8 — Stable moves through the workflow
+
+Built in `dd5b3a970`. The regression test failed on `github-release` and passed
+on `workflow` alongside the release workflow test. On 2026-12-03 the branch
+build's `lf repo release promote --dry-run` exited 1 with
+`release target default has no stable stream: it does not complete on a GitHub Release`.
+The check used a temporary Git repository with the branch config because
+`lf repo release` reads configuration from the main checkout.
+
 ## Docs written up front
 
 (`release/README.md` failure promise and install wording corrected in the build-review realign.)

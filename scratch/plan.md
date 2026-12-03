@@ -9,7 +9,7 @@ Base: LOO-1145 (#2069) has merged into this branch. Ship review kept the tagged 
 - **Two Machines with a hub (`lf machine hub <machine>`):** Waves, Projects, Tasks, comments, and memory notes created or edited on either Machine appear on the other through the hub alone. No `refs/loopflow/plan/*` Git refs are pushed or fetched.
 - **Hub-ordered edits:** When the same memory note (or any plan field) is edited on both Machines, both converge to the hub's arrival order—never wall-clock comparison or client-side merging. Disjoint fields edited offline on the same record (e.g., title on laptop, description on hub) both survive.
 - **Offline resilience:** Stopping the hub leaves local CLI commands, agent launches, and Graph runs unaffected with zero hub wait or failure. Unsent changes stay durably recorded in SQLite, show in `lf repo tracker`, and drain automatically from the Machine server once the hub returns.
-- **Naming a hub on a Machine that already holds the plan:** the Machine reads first; for a record both hold, the hub's copy stands; the Machine sends only the records the hub lacks, then only what it changes.
+- **Naming a hub on a Machine that already holds the plan:** the Machine reads first; for a record both hold, the hub's copy stands; the Machine sends records the hub lacks and a last published PR for Tasks where the hub has none. Then it sends only what it changes.
 - **Explicit protocol mismatch:** If a spoke and hub speak different plan protocol versions, the exchange fails with an error naming which side to upgrade (`upgrade the hub` or `upgrade this Machine`).
 - **One Work identity:** `lf memory list --json` and `lf memory show --json` emit `WorkRef` (`{"kind": "repository"|"wave"|"project"|"task", "id": "..."}`) instead of `MemoryOwner` (`{"owner_kind": ..., "owner_id": ...}`).
 - **Every Machine has a hub:** The local Machine is its own hub by default. `lf machine hub mini` selects mini, and `lf machine hub --clear` returns to the local hub. Both cases show a hub line, with unsent work, errors, and refusals where relevant. Tracker and memory JSON carry the hub directly.
@@ -89,7 +89,7 @@ Tracker acceptance uses mini as hub for a Linear repository. Edit a Task from th
 |---|---|
 | Machine is its own hub | It orders its local writes and serves its hub line. A repository sync needs no SSH to itself. Its Machine server still exchanges with any live rentals. |
 | Hub unreachable or stopped | Local writes, reads, launches, and Graph steps never talk to the hub and succeed immediately. Server sync loop records `error` and `failing_since` on `plan_carriers`, backs off (2s -> 60s), and sends every field in `plan_unsent` automatically when the hub returns. |
-| Hub newly named on a Machine already holding the plan | First exchange reads the hub's changes first; records both hold take the hub's copy; only records the hub lacks are sent. |
+| Hub newly named on a Machine already holding the plan | First exchange reads the hub's changes first. The spoke sends missing records and any PR publication the hub lacks. |
 | Hub lacks checkout for `repository` | The spoke prepares the checkout through the Machine connection, then retries the exchange. Clone failures and identity conflicts show on the hub line and only that repository backs off. Without an origin, the hub line gives the manual bind step. |
 | Plan protocol version mismatch | Hub rejects with `ErrorCode::Incompatible` (and client validates response version too): `hub speaks plan protocol vH, client speaks vC; upgrade the hub` (if `C > H`) or `upgrade this Machine` (if `C < H`). No partial writes. |
 | Wave name collision (`not_taken`) | Hub applies all non-conflicting records in the batch, skips the colliding Wave (and dependent Project/Tasks), and returns `not_taken` with an actionable rename hint. Their fields stay in `plan_unsent`; `lf repo tracker` shows `not_taken`. `lf wave create` no longer reads the hub first, so a name taken elsewhere in the last ~15 s collides the same way an offline create does today. |
@@ -212,41 +212,38 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 10a complete (`694ae05ef7`). The Task's current published PR is a protocol 1 field (Q32) and travels through the existing full-plan exchange. The two-Machine CLI test saw it open, then merged after reconnecting. The PR backfill retained all three phases and skipped historical and unpublished PRs. Rust schema, DTO, replay and index checks and the Swift roadmap decoder passed. At 10,000 Tasks, the 100-Task link read took 134 µs and the prior-publication lookup took 2 µs, both using primary keys.
 
-### Pass 10b: The PR line is never cleared, then the hub owns tracker exchange.
+### Pass 10b: Move tracker exchange after reconciling existing Project bindings.
 
-The first attempt (after `694ae05ef7`) built only the Linear reuse path
-(`9c73c9e1ba`: a first Merged send with no local link receipt reuses the
-attachment and updates the managed comment; six focused Linear tests passed)
-and stopped on a counterexample. A storage probe admitted one Linear issue on
-two Machines, published PR #7 on the laptop, then ran the first exchange:
-mini's `TaskPullRequest(None)` replaced the laptop's line and the first read
-cleared its unsent record. On a Linear repository both Machines hold every Task
-(`TaskId::from_issue`), so once the tracker split goes, naming mini blanks every
-PR line on the laptop on the first day.
+The last published PR has no null wire value, survives a new draft, and travels when the hub has none (`ab66c04bb3`, Q37). The migration backfills the latest published PR even if an unpublished draft is already active.
 
-The concept review at `db44ebca10` traced it to `null` meaning both "hub never
-knew" and "cleared on purpose" (`children.rs:723` abandon, `children.rs:1095`
-next PR). Taken for review (Q37 a, Q38 a):
+The storage regression and both two-Machine PR tests passed. The rental
+fixture passed with Daytona's key coming from mini's Doppler project and
+Modal's credentials coming from mini's environment. Schema, documented
+commands and the migration check passed. At 10,000 Tasks, the backfill took
+33 ms and the first-read PR lookup used the Task primary key at 9 µs per record.
 
-1. **The field is the last PR the Task published.** `TaskPullRequest` carries
-   `PublishedPullRequest` with no `Option`; a Task that never published has no
-   such field in its record. Delete both clear sites. The next publication
-   replaces it; `update_task_pr`'s `publication_changed` comparison stays so a
-   CI/head update cannot overwrite a newer phase from the hub. `docs/dev/wire.md:59`
-   ("A null value clears…") and "current pull requests" in `docs/work.md` change.
-   *Passed over:* keep the clear and have the first read rewrite each Task's PR
-   from local `task_prs` (smaller diff, but keeps a null a hosted hub must carry
-   and a fourth sync site).
-2. **First read sends what the hub lacks at field size too.** In
-   `apply_plan_page` (`plan_carriers.rs:796-810`), a Task whose arriving record
-   has no PR while this Machine holds one keeps `task_pull_request` unsent; the
-   next page sends it. Test: existing publication survives naming a hub and
-   reaches mini; a later publication replaces it on both.
-3. **Reset cursors when the split goes.** Deleting `plan_carriers.scope` deletes
+The cutover still assumes that the stable Task ID is enough to import the Task.
+A storage probe used `link_wave_project_in` to connect two independently
+named Waves (billing on the spoke, payments on the hub) to the same Linear
+Project, then admitted the same Linear issue on both. The Task IDs matched
+and the Project IDs differed. A first full read refused the hub's Wave and
+Project with `UNIQUE constraint failed: projects.external_project_id`.
+It then refused the Task with `Task Project must belong to its repository`.
+Different Wave names rule out the existing Wave-name collision. The refusal
+keeps the cursor from advancing. This is a supported setup using
+`lf wave plan connect <wave> <project>` on each Machine.
+
+Review how an existing tracker binding adopts the hub's Project identity
+without losing Wave references, local Task membership or unpublished work.
+Use that case in the cutover acceptance test before removing the old scope.
+The cursor reset, tracker authority, and rental Linear connect removal depend
+on that decision. Remaining steps after it:
+
+1. **Reset cursors when the split goes.** Deleting `plan_carriers.scope` deletes
    the reset at `plan_carriers.rs:330-340`; the migration resets
    `bootstrapped`/`seen_seq` on rows paired under the Waves-and-memory scope so
    their Tasks travel through a first read.
-4. **Hub takes tracker authority.** The hub derives actions from applied
+2. **Hub takes tracker authority.** The hub derives actions from applied
    records (ranks order; a Task new to the hub without a tracker id is a create)
    and drains under one rate budget (`ops/tracker/drain.rs`); tracker events
    return on the plan cursor (`ops/tracker_events.rs`, `server/plan_sync.rs`).
@@ -256,14 +253,14 @@ next PR). Taken for review (Q37 a, Q38 a):
    (Q38 a): settled PRs first learned at cutover are not re-sent (about six
    requests each through the reuse path). Kept counterexample: a PR opened and
    merged entirely while mini was unreachable gets no link from lf.
-5. **Delete the split.** `CarrierScope`, `plan_carriers.scope`, the "tracker
+3. **Delete the split.** `CarrierScope`, `plan_carriers.scope`, the "tracker
    owns that record" refusal (`plan_carriers.rs:761`), the rental's Linear
    sign-in and `lf wave plan connect` in rental setup (`rental.rs:933-952`), and
    the docs sentences in `docs/work.md` / `docs/dev/wire.md` that the hub carries
    only Waves and memory beside a tracker; drop "without a tracker" from the PR
    line sentence in `docs/work.md`. Add them to "What goes". `hub.is_local()` is
    at seventeen sites; end below fourteen.
-6. Same-field conflicts between a spoke edit and a Linear edit end in hub order
+4. Same-field conflicts between a spoke edit and a Linear edit end in hub order
    (Q33). A Machine that is its own hub keeps today's lost-line answer.
 
 Demo: name mini on a laptop holding published PRs for Linear Tasks; the lines
@@ -279,10 +276,7 @@ path.
   (review finding 2, question 3 a, taken; Q34). The hub line's first sentence
   says when the hub has no Linear or Asana sign-in for the repository, with the
   command that fixes it.
-- Rental hints and keys (target 4) are independent of the cutover and can land
-  in this pass or earlier: the rent receipt at `lf/commands/rental.rs:309-322`
-  prints plain `lf machine login` / `lf machine end`; a missing provider key on
-  mini (`loopflow-storage/src/rental.rs:196`) is looked up as `forward.env` does.
+- Rental hints and keys (target 5) landed independently in `c0ae0f46e5` (Q35).
 - Demo: show the laptop's name for a new Task before mini returns its LOO-
   number (review note E), then read and answer a tracker line from the laptop.
 
@@ -296,9 +290,9 @@ and averaged about 2 µs with 10,000 rows in each table.
 
 ## Review targets
 
-The concept review at `db44ebca10` found target 1 half met (the PR is a plan
-field and travels on trackerless repositories) and targets 2-4 untouched. The
-next review checks:
+The PR-field fix enables the first-read part of target 1 on repositories
+that already exchange the whole plan. The Project binding conflict still
+blocks the Linear cutover. Targets 2–4 remain. The next review checks:
 
 1. **A published PR survives naming a hub.** A laptop holding PR lines for
    Tasks mini learned from Linear keeps them after `lf machine hub mini`, and

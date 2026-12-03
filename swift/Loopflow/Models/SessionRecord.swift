@@ -1,5 +1,28 @@
 import Foundation
 
+/// Provider-issued opaque conversation identity; encoded as the provider's string.
+public struct AgentSessionId: RawRepresentable, Codable, Sendable, Hashable {
+    public let rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+}
+
+/// One provider OS process Loopflow launched; never an LfProcess identity.
+public struct AgentProcessId: RawRepresentable, Codable, Sendable, Hashable {
+    public let rawValue: String
+
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    public init(from decoder: Decoder) throws {
+        rawValue = StructuredIdentity.uuid(try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        try value.encode(rawValue)
+    }
+}
+
 public enum SessionState: String, Codable, Sendable, Hashable {
     /// Metadata has no trustworthy live/closed observation.
     case unknown

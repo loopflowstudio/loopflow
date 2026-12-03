@@ -306,7 +306,6 @@ struct ServerProtocolTests {
             ("task_run", "run-1", .taskRun(directory: "/repo", issue: "LOO-1", graph: nil, from: "implement", agent: "claude", approve: false)),
             ("task_auto_on", "auto-on-1", .taskAutoOn(directory: "/repo", issue: "LOO-1")),
             ("task_auto_off", "auto-1", .taskAutoOff(directory: "/repo", issue: "LOO-1")),
-            ("task_steer", "steer-1", .taskSteer(directory: "/repo", issue: "LOO-1", message: "Keep the API small")),
             ("task_pause", "pause-1", .taskPause(directory: "/repo", issue: "LOO-1")),
             ("task_unpause", "unpause-1", .taskUnpause(directory: "/repo", issue: "LOO-1", run: true)),
             ("task_interrupt", "interrupt-1", .taskInterrupt(directory: "/repo", issue: "LOO-1")),

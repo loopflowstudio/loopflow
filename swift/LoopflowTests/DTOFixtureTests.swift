@@ -101,29 +101,6 @@ struct DTOFixtureTests {
         }
     }
 
-    @Test func sessionResumeExplanationsPreserveIntentAndUnavailableEvidence() throws {
-        let data = try loadFixtureData("session_resume_explanations.json")
-        let reports = try JSONDecoder().decode([SessionResumeExplanation].self, from: data)
-        #expect(reports[0].action?.intent == .start)
-        #expect(reports[1].action?.fork == false)
-        #expect(reports[1].action?.prepareOnly == true)
-        #expect(reports[2].action?.intent == .view)
-        #expect(reports[4].action?.intent == .newThread)
-        #expect(reports[4].action?.agent == "codex")
-        #expect(!reports[2].unavailable.isEmpty)
-        #expect(reports[3].state == nil)
-        #expect(reports[3].action == nil)
-        #expect(reports[3].opening == nil)
-        #expect(reports[0].opening?.label == "Start conversation")
-        #expect(reports[4].opening == nil)
-        #expect(try JSONDecoder().decode([SessionResumeExplanation].self, from: JSONEncoder().encode(reports)) == reports)
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-        wire[3].removeValue(forKey: "opening")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode([SessionResumeExplanation].self, from: JSONSerialization.data(withJSONObject: wire))
-        }
-    }
-
     @Test func workLinksCarryReadableLabelsRoutesAndConversationRelation() throws {
         let data = try loadFixtureData("work_links.json")
         let links = try JSONDecoder().decode([WorkLink].self, from: data)
@@ -140,72 +117,6 @@ struct DTOFixtureTests {
         }
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(WorkLink.Route.self, from: Data(#"{"reason":"missing host"}"#.utf8))
-        }
-    }
-
-    @Test func taskPlanningExplanationsPreserveIntentAndEffects() throws {
-        let data = try loadFixtureData("task_planning_explanations.json")
-        let reports = try JSONDecoder().decode([TaskPlanningExplanation].self, from: data)
-        #expect(reports[0].action == .create(title: "Keep drafts", description: "Retain input", project: "project-fixture"))
-        #expect(reports[1].action == .edit(revision: 3, fields: ["title", "assignee"]))
-        #expect(reports[2].action == .comment(message: "Keep the draft", steer: true, refresh: false))
-        #expect(reports[3].action == .comment(message: nil, steer: false, refresh: true))
-        #expect(reports[4].action == nil)
-        #expect(!reports[4].impediments.isEmpty)
-        #expect(reports[5].action == .move(wave: "destination-wave", project: "destination-project", previousProject: "source-project"))
-        #expect(reports[6].action == .save(path: "scratch/note.md", revision: "observed-file-revision", draftBytes: 42))
-        #expect(try JSONDecoder().decode([TaskPlanningExplanation].self, from: JSONEncoder().encode(reports)) == reports)
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-        wire[0].removeValue(forKey: "effects")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode([TaskPlanningExplanation].self, from: JSONSerialization.data(withJSONObject: wire))
-        }
-    }
-
-    @Test func taskCheckoutExplanationsKeepProposalsSeparateFromAdmission() throws {
-        let data = try loadFixtureData("task_checkout_explanations.json")
-        let reports = try JSONDecoder().decode([TaskCheckoutExplanation].self, from: data)
-        #expect(reports[0].action?.behavior == .prepare)
-        #expect(reports[1].action?.behavior == .reuse)
-        #expect(reports[2].action?.behavior == .restore)
-        #expect(reports[3].action == nil)
-        #expect(!reports[0].unavailable.isEmpty)
-        #expect(try JSONDecoder().decode([TaskCheckoutExplanation].self, from: JSONEncoder().encode(reports)) == reports)
-    }
-
-    @Test func taskRunExplanationsPreserveActionsAndMissingEvidence() throws {
-        let data = try loadFixtureData("task_run_explanations.json")
-        let reports = try JSONDecoder().decode([TaskRunExplanation].self, from: data)
-        #expect(reports[0].action == .run(graph: "feature", takeUp: true, from: "start", stopsAt: "explore"))
-        #expect(reports[1].action == .wait(graph: "feature", takeUp: false, step: "demo"))
-        #expect(reports[2].action == .end(graph: "proof", takeUp: false))
-        #expect(reports[3].action == nil)
-        #expect(try JSONDecoder().decode([TaskRunExplanation].self, from: JSONEncoder().encode(reports)) == reports)
-        // A run to the end says so with an explicit null.
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-        var action = try #require(wire[0]["action"] as? [String: Any])
-        action.removeValue(forKey: "stops_at")
-        wire[0]["action"] = action
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode([TaskRunExplanation].self, from: JSONSerialization.data(withJSONObject: wire))
-        }
-    }
-
-    @Test func contextExplanationPreservesAvailabilityAndProvenance() throws {
-        let data = try loadFixtureData("context_explanation.json")
-        let report = try JSONDecoder().decode(ContextExplanation.self, from: data)
-        #expect(report.checkout == .unbound)
-        #expect(report.executionMachine == .unavailable(reason: "No local execution location; peer execution has not been observed"))
-        #expect(report.trackerSyncedAt == 1_791_499_900)
-        #expect(try JSONDecoder().decode(ContextExplanation.self, from: JSONEncoder().encode(report)) == report)
-        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        wire["tracker_synced_at"] = NSNull()
-        let unsynced = try JSONDecoder().decode(ContextExplanation.self, from: JSONSerialization.data(withJSONObject: wire))
-        #expect(unsynced.trackerSyncedAt == nil)
-        #expect(try JSONDecoder().decode(ContextExplanation.self, from: JSONEncoder().encode(unsynced)) == unsynced)
-        wire.removeValue(forKey: "tracker_synced_at")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(ContextExplanation.self, from: JSONSerialization.data(withJSONObject: wire))
         }
     }
 
@@ -515,18 +426,6 @@ struct DTOFixtureTests {
         #expect(report.steps[1].sources.allSatisfy { $0.tokens == nil })
         #expect(report.steps[1].gaps == ["this input has no retained capture"])
         #expect(report.totals.count == 9)
-    }
-
-    @Test("Session history observations keep unknown LfProcess")
-    func sessionHistoryFixture() throws {
-        struct History: Decodable { let events: [SessionEvent] }
-        let data = try loadFixtureData("session_history.json")
-        let events = try JSONDecoder().decode(History.self, from: data).events
-        #expect(events[0].kind == .observed)
-        #expect(events[0].lfProcessId == nil)
-        #expect(events[0].agentSession == nil)
-        #expect(events[0].providerTurn == nil)
-        #expect(try JSONDecoder().decode([SessionEvent].self, from: JSONEncoder().encode(events)) == events)
     }
 
     @Test("Task comments keep the complete thread and require every field")

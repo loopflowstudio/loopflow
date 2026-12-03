@@ -309,6 +309,7 @@ display diagnostics skipped. Formatting and Swift platform checks passed.
 - A conversation restarted by recovery under a hold takes the held review in its start context, so the steer reads delivered before anyone has typed. The review still reaches the person on their next message. The same is true of any review delivered at a start, held or not.
 - `lf task status` reads `Planning: unstarted` while the first run sits at its breakpoint. Planning status is the tracker's, and predates this work.
 - LOO-1100 removes the released `interactive:` readers.
+- The JSON flag for a paused Task is still `run_control.held`, beside `run_control.pausing`; sentences, receipts and docs say paused. Renaming it is mechanical (Rust, Swift, about 80 fixture lines) and changes no behavior. Left as built; question 1 in [concept-review.html](concept-review.html).
 
 ## Pass 13 · Demo and ship-review polish
 
@@ -338,6 +339,8 @@ DTOs, schema, and documented commands.
 ## Remaining
 
 One pass: publish for ship review and deliver PR #2042.
+
+The concept review at `82a8ddfa34` ([concept-review.html](concept-review.html)) found nothing to change: one function decides the workflow control for the CLI and both apps, and the chip is a highlight.
 
 - `scratch/demo.md` records the pre-Pass 13 demo build. Its private server
   (PID 63152) has exited; the Dev bundle and runtime root may remain. Rebuild

@@ -9,4 +9,4 @@
 7. **Desktop work Sessions and `lf page open`** (review 2 Q1). Headless run took 1a: the Desktop viewer records a placement naming Desktop and its bundle, and agent callers route by it. Passed over 1b (keep `LF_DESKTOP` in held children). Review 2 Q2 took 2a; server-held viewer placement is deferred to its own Task.
 8. **Desktop pane identity.** The relay and direct native clients use `desktop:{"bundle":…,"pane":…}` for validated Desktop markers. Desktop resolves the marker to a retained pane when focusing and keeps reading bare markers already in the store.
 9. **Title reads.** Placement now runs off the relay loop. The pre-existing tmux/cmux title observer still reads separately in that loop. Moving title observation is outside this pass.
-10. **Held agent and its viewer's host tools** (review 3 Q2). Took 2a: a held agent reaches its viewer only through `lf open`/`lf page`. 2b (lf hands the agent its viewer's host) is in Deferred findings.
+10. **Held agent and its viewer's host tools** (review 3 Q2, review 4 Q1). Took 2a: a held agent reaches its viewer only through `lf open`/`lf page`. 2b (lf hands the agent its viewer's host) is in Deferred findings.

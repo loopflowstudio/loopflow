@@ -73,25 +73,19 @@ Add `"REX_"` to `launcherTerminalPrefixes` in `swift/LoopflowMac/Services/Proces
 
 Updated: `docs/sessions.md`, `docs/surfaces.md`, `docs/dev/environment.md`, and the execution harness and transport READMEs. `environment.md` owns the variable table. The surfaces guide and both READMEs link to it. `sessions.md` keeps its one-line promise and example.
 
-## Review 3 (concept-review of `920c31b9e4`, `scratch/concept-review.html`)
+## Review 4 (concept-review of `ceaaa22b4d`, `scratch/concept-review.html`)
 
-Met: every review-2 target. Desktop viewer → `viewed_placement()` answers Desktop and routes pages to the viewing bundle, tmux reattach routes to the browser (`held_desktop_view_routes_commands_to_its_pane_and_bundle`); Swift associates both stored shapes (`SessionsStoreTests`); placement runs on a thread started after the readiness ack and input-ready marker; `placement_attempted` and the second Session read are gone. A provider replaced under a live viewer is modelled (fixture overwrites the column), not run; only Antigravity replaces providers. Read from code; review 3 ran no tests.
+Every review-3 target met; concepts line up; nothing found for this Task. Read from code, no tests run. Batch demo for Claude and Codex stands from pass 3.
 
-Finding fixed in pass 3:
-
-- **Direct Codex chat lost its pane** (finding 1). Pass 2 stripped terminal-host variables from Codex's app-server, which runs the conversation, hooks and tool shells. Pass 3 restricts the strip to headless mode and applies the same matrix expectation to every provider process.
-
-Answered, no change:
-
-- **Held agents can't reach their viewer's host tools** (finding 2, Q2 took 2a): a held agent reaches its viewer only through `lf open`/`lf page`. Before this branch it reached the pane it was first opened in, wrong after a reopen. Separate outcome in Deferred findings.
-- **Three parsers for `attached_terminal_id`** (finding 3): fold into the deferred server-held placement Task.
+- **Held work Session's pane is anonymous to its terminal** (review 4 Q1, same substance as review 3 Q2). Headless runs took 1a: a held agent reaches its viewer only through `lf open`/`lf page`; Rex's session hook and the agent's `rex`/`tmux` commands get no pane. Before this branch they reached the first pane it was opened in, wrong after a reopen. **For `ship-review`:** no person has chosen between 1a and 1b (file a Task where lf tells a held agent, or the host, who is viewing it now). See Deferred findings.
+- Notes, no change: `configure_agent_env`'s mode argument is live only for Codex (other harnesses reach it headless or inside a clean held terminal); `LF_TERMINAL_ID` stays out of `HOST_CONTEXT` because `current_terminal_id()` checks it against `LF_TERMINAL_TTY`.
 - Exact names over prefixes and keeping the last viewed place stand (`scratch/questions.md` 1, 2).
 
 ## Passes
 
 1. **Built end to end** in `debe726757`. Reviewed in review 2.
 2. **Built end to end** in `123901663f`. Desktop bundle and pane route through the stored placement; readiness precedes each placement write. Reviewed in review 3: targets met.
-3. **Built in `ceaaa22b4d`.** Direct chats keep pane context across every harness, including Codex's app-server.
+3. **Built in `ceaaa22b4d`.** Direct chats keep pane context across every harness, including Codex's app-server. Reviewed in review 4: targets met.
 4. **Review and land.**
 
 ## Pass 2 verification
@@ -109,10 +103,7 @@ Answered, no change:
 
 ## Review targets
 
-- In `launch_matrix`, every harness in `HarnessKind::ALL` keeps `HOST_CONTEXT` in every provider process of a direct interactive launch (Codex's app-server included) and has none on headless launches; the rule is `in_pane = mode == Mode::Interactive` with no harness named. The test fails if `configure_agent_env` strips unconditionally again.
-- Headless and detached paths are unchanged: the batch demo still prints `clean`, including `lf -b -a codex`.
-- `docs/dev/environment.md` (and any other doc naming Codex's TUI client) says direct chats keep the variables, without a Codex exception.
-- Still true from reviews 2–3: one `HOST_CONTEXT` list, five strip sites, Desktop placement routing, readiness before placement, placement on every ready event.
+All met as of review 4 (`ceaaa22b4d`). Next: `ship-review` files the server-held placement Task and puts review 4 Q1 to a person.
 
 ## Deferred findings
 

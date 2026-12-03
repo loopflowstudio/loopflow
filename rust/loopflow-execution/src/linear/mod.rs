@@ -1355,6 +1355,21 @@ impl LinearClient {
 
     /// Deliver the caller's UUID. An uncertain reply is resolved by exact identity.
     pub async fn sync_comment(&self, id: &str, issue: &str, body: &str) -> LinearResult<()> {
+        self.deliver_comment(id, issue, body, false).await
+    }
+
+    /// A PR's managed comment can carry its previous state on the first send here.
+    async fn sync_managed_comment(&self, id: &str, issue: &str, body: &str) -> LinearResult<()> {
+        self.deliver_comment(id, issue, body, true).await
+    }
+
+    async fn deliver_comment(
+        &self,
+        id: &str,
+        issue: &str,
+        body: &str,
+        managed: bool,
+    ) -> LinearResult<()> {
         let id = comment_delivery_id(id)?;
         let id = id.as_str();
         let response: LinearResult<CommentData> = self
@@ -1392,10 +1407,14 @@ impl LinearClient {
                 };
                 let comment = &read["comment"];
                 if comment["id"].as_str() == Some(id)
-                    && comment["body"].as_str() == Some(body)
                     && comment["issue"]["id"].as_str() == Some(issue)
                 {
-                    return Ok(());
+                    if comment["body"].as_str() == Some(body) {
+                        return Ok(());
+                    }
+                    if managed {
+                        return self.update_comment(id, body).await;
+                    }
                 }
                 Err(LinearError::Message(match result {
                     Err(error) => format!("Comment {id} is pending sync: {error}"),

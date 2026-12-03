@@ -435,7 +435,7 @@ impl LinearClient {
         let commented = if posted || recorded.is_some() {
             self.update_comment(&comment, &body).await
         } else {
-            self.sync_comment(&comment, issue, &body).await
+            self.sync_managed_comment(&comment, issue, &body).await
         };
         match commented {
             Ok(()) => Sent::Acknowledged {
@@ -1046,6 +1046,55 @@ mod tests {
                 "UpdateAttachment att-9",
                 "SyncComment"
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_first_merge_send_reuses_the_previous_pr_link() {
+        let home = tempfile::tempdir().unwrap();
+        let (store, task) = task_store(&home);
+        let issue = store
+            .sqlite
+            .task(&task)
+            .unwrap()
+            .unwrap()
+            .tracker_id
+            .unwrap();
+        let comment = pr_comment_id(&task, URL).unwrap();
+        let (sent, bodies) = send(
+            &store,
+            &task,
+            "Merged",
+            vec![
+                refusal(ALREADY),
+                attachments(json!([{"id": "att-9", "url": URL}])),
+                updated("att-9"),
+                refusal("Comment ID is already in use"),
+                reply(json!({"comment": {
+                    "id": comment,
+                    "issue": {"id": issue.as_str()},
+                    "body": format!("[GitHub PR #7]({URL}) — Open"),
+                }})),
+                reply(json!({"commentUpdate": {"comment": {"id": comment}}})),
+            ],
+        )
+        .await;
+        assert_eq!(sent, acknowledged("att-9"));
+        assert_eq!(
+            operations(&bodies),
+            [
+                "LinkAttachment",
+                "IssueAttachments",
+                "UpdateAttachment att-9",
+                "SyncComment",
+                "CommentDelivery",
+                "UpdateComment"
+            ]
+        );
+        let update: Value = serde_json::from_str(&bodies[5]).unwrap();
+        assert_eq!(
+            update["variables"],
+            json!({"id": comment, "body": format!("[GitHub PR #7]({URL}) — Merged")})
         );
     }
 

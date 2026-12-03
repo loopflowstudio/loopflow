@@ -9,18 +9,18 @@ Taken from `scratch/concept-review.html` recommendations; each is reversible fro
 - **Remove both Telemetry codebase cards (review Q1a).** Codebase size is a property of the repository, not a record of agent work (`docs/telemetry.md` opening). Passed over: keeping `repo.tokens` as a Desktop-only read, which keeps `tokens.rs` (625 lines), `blob_tokens` and the DTOs for two cards.
 - **Delete `lf wt timing` without a replacement (review Q2a).** The v0.13.9 one-second online p95 target for `lf wt list` can afterwards be checked only with `scripts/benchmarks/wt-list/profile.py`. Passed over: keep recording until the target is met — the instrument rarely gathered enough samples per build to trust a p95.
 - **No cleanup code for `~/.lf/perf/`.** The PR body names `rm -r ~/.lf/perf` as the step left on each Machine (this laptop and the always-on one).
-- **Rename the Telemetry repo filter from "codebase" to "repository".** After the cards go nothing in Telemetry measures a codebase.
+- **Remove the Telemetry Repo picker (review 2, Q1a; reverses the earlier "rename to repository" decision).** Its entries come from `SessionHistory.repo`, the directory a Session launched in: on this laptop 722 checkouts for four repositories, 499 of them deleted, none standing for a whole repository. On main it answered "which directory do the codebase cards measure?"; with the cards gone it has no job. Session usage lists the latest Sessions from everywhere; narrowing stays in `lf session usage --task/--wave/--project`. Passed over: relabel it "All checkouts" (honest, still a 722-entry menu, Q1b); record the repository on each Session so the picker is true (a new wire field, Q1c — separate outcome, deferred finding below).
 
 ## User-visible outcome
 
 - `lf repo tokens` and `lf wt timing` no longer exist in CLI help or command dispatch; invoking either exits non-zero as an unknown subcommand.
-- `lf server` no longer serves `repo.tokens`, and Loopflow Desktop's **Go → Telemetry** window drops its two codebase-size cards ("Codebase over time · 12 months" and "Codebase flame"), keeping ledger health, the local-repo filter picker, Session usage, and Retention.
+- `lf server` no longer serves `repo.tokens`, and Loopflow Desktop's **Go → Telemetry** window drops its two codebase-size cards ("Codebase over time · 12 months" and "Codebase flame"), keeping ledger health, Session usage (latest Sessions from every repository, no picker), and Retention.
 - `lf wt list` no longer writes `~/.lf/perf/wt-list.jsonl` on every run.
 - `lf task retire [issue]` stays hidden and working for `lf install`'s per-minute `com.loopflow.cleanup` job (`rust/loopflow/src/lf/commands/install/published.rs:814,827`); already true on main.
 
 ## Findings from codebase inspection
 
-1. **Desktop UI consumer of `repo.tokens`:** `swift/LoopflowMac/Views/TelemetryDashboardView.swift` renders `CodebaseGrowthChart` and `CodeFlame` using `RegistryQueryLocal.shared.codebase(repoPath:)` and `codebaseHistory(repoPath:days:)`. Removing `ServedRead.repoTokens` requires removing those two cards, their supporting views/state, `import Charts`, and the `CodeNode` / `CodeSnapshot` / `CodeSlice` DTOs from `RegistryQuery.swift`. The repository picker (`[SessionHistory].localCodebases` / `shown(in:)`) still filters `DirectSessionUsageList`, so it and its test stay, renamed to repository terms (see Decisions).
+1. **Desktop UI consumer of `repo.tokens`:** `swift/LoopflowMac/Views/TelemetryDashboardView.swift` renders `CodebaseGrowthChart` and `CodeFlame` using `RegistryQueryLocal.shared.codebase(repoPath:)` and `codebaseHistory(repoPath:days:)`. Removing `ServedRead.repoTokens` requires removing those two cards, their supporting views/state, `import Charts`, and the `CodeNode` / `CodeSnapshot` / `CodeSlice` DTOs from `RegistryQuery.swift`. The picker (`[SessionHistory].localCodebases` / `shown(in:)`) filtered `DirectSessionUsageList` by launch directory; it goes too (see Decisions).
 2. **`lf task retire` is already hidden:** `TaskCommand::Retire` at `rust/loopflow/src/lf/mod.rs:2352` carries `#[command(hide = true)]` on main. No code change and no new test (concept review: a test that removed variants stay removed fails only when someone re-adds them on purpose; `documented_commands` already catches docs naming missing commands).
 3. **`SCHEMA.md`, `docs/dev/reference.md`, and `revisions.rs` coupling:**
    - `scripts/schema_page.py` generates `rust/loopflow-storage/SCHEMA.md` from migrations and the ownership table in `docs/dev/reference.md`, and `scripts/check_architecture.py` validates that every live SQLite table is mapped and every link resolves. Removing the **Code-size measurement** row in `docs/dev/reference.md` must move `blob_tokens` (and the new migration filename) into the **Leaving the store** row before regenerating `SCHEMA.md`.
@@ -44,7 +44,7 @@ Taken from `scratch/concept-review.html` recommendations; each is reversible fro
 - **Rust server schema & tests (`loopflow`):** `tests/fixtures/dto/server_schema.json`, `rust/loopflow/tests/served_reads.rs`, `rust/loopflow/tests/documented_commands.rs`.
 - **Rust execution (`loopflow-execution`):** `ops/mod.rs`, `journal/mod.rs`, `git/worktrees.rs`.
 - **Rust storage (`loopflow-storage`):** `sqlite.rs`, `sqlite/revisions.rs`, `migration_runner.rs`, new migration `rust/loopflow-storage/src/migrations/remove_blob_tokens.sql`, `SCHEMA.md`.
-- **Swift (`Loopflow`, `LoopflowMac`, `LoopflowTests`):** `RegistryQuery.swift`, `TelemetryDashboardView.swift`, `ServerProtocolTests.swift`, `TelemetryCodebaseTests.swift` (renamed `TelemetryRepositoryFilterTests.swift`).
+- **Swift (`Loopflow`, `LoopflowMac`, `LoopflowTests`):** `RegistryQuery.swift`, `TelemetryDashboardView.swift`, `ServerProtocolTests.swift`, `TelemetryCodebaseTests.swift` (deleted with the picker in Pass 4).
 - **Docs:**
   - Updated in `write-docs`: `docs/telemetry.md`, `swift/README.md`, `scripts/benchmarks/wt-list/README.md`, `rust/loopflow/src/server/README.md`.
   - Remaining for Pass 1 (coupled to `remove_blob_tokens.sql` and `schema_page.py`): `docs/dev/reference.md`, `docs/dev/reference-code.md`, `rust/loopflow-storage/SCHEMA.md`.
@@ -86,7 +86,7 @@ No auth, secret, credential, outbound telemetry, or deployment changes. Removing
 - **Behavior and data preserved:**
   - `lf wt list [--json] [--sync]` and `lf wt prune` (using `worktree_listing` with `default_branch` + `worktrees`).
   - `lf task retire [issue]` execution and `lf install` cleanup schedule.
-  - `TelemetryDashboardView` ledger health, repo picker (renamed `localCodebases` → `localRepositories`; `shown(in:)`), `DirectSessionUsageList`, and `RetentionCard`.
+  - `TelemetryDashboardView` ledger health, `DirectSessionUsageList` (unfiltered), and `RetentionCard`.
   - `blob_tokens` table DDL until its staged contract drop.
 
 ## Acceptance check and demo
@@ -115,7 +115,7 @@ cargo test -p loopflow-execution --lib git::worktrees::
 cargo test -p loopflow --lib server::schema::
 cargo test -p loopflow --lib lf::tests::
 cargo test -p loopflow --test integration documented_commands::
-swift test --package-path swift --filter 'ServerProtocolTests|TelemetryRepositoryFilterTests'
+swift test --package-path swift --filter ServerProtocolTests
 ```
 
 ## Passes
@@ -142,6 +142,10 @@ Both `TelemetryRepositoryFilterTests`, all 27 `ServerProtocolTests`, all four
 passed. Desktop QA still needs to check the picker, totals, and refresh with
 live Session history.
 
+### Pass 4 — next: Telemetry loses the Repo picker.
+
+Delete `selectedRepo`, the picker, `shortRepoName`, the refresh step that clears a vanished selection, `localRepositories` and `shown(in:)` from `swift/LoopflowMac/Views/TelemetryDashboardView.swift`; delete `swift/LoopflowTests/TelemetryRepositoryFilterTests.swift`. The header counts every loaded Session. Drop the picker paragraph in `docs/telemetry.md:9-10` (and check line 36's "groups it with that repository" still says something true), "(filtered by repository)" in `swift/README.md`, and the PR body's second sentence. Check: `swift test --package-path swift --filter ServerProtocolTests` and a Swift build of LoopflowMac. Teaches whether anything else in Desktop reads `localRepositories`/`shown(in:)`.
+
 For any later storage rebuild, set `LOOPFLOW_MIGRATION_ORDER` to the merged
 migration slugs at the checkout's base. The shared shallow repository lacks
 the first-parent history that `loopflow-storage/build.rs` needs.
@@ -149,24 +153,23 @@ the first-parent history that `loopflow-storage/build.rs` needs.
 ## Done when
 
 - `lf repo tokens` and `lf wt timing` are absent from CLI help and rejected when invoked, with all dead Rust, Swift, schema, and doc code removed.
-- Go → Telemetry shows ledger health, Session usage (with the Repo filter) and Retention, and nothing in Telemetry or its docs still says "codebase".
+- Go → Telemetry shows ledger health, Session usage (no picker) and Retention, and nothing in Telemetry or its docs still says "codebase".
 - `lf task retire [issue]` still parses and runs (unchanged from main).
-- `blob_tokens` is marked `-- leaving: blob_tokens LOO-1228`, `SCHEMA.md` and `docs/dev/reference.md` match, and `check_migrations.py`, `schema_page.py --check`, `check_architecture.py`, `leaving_guard`, `server::schema`, `ServerProtocolTests`, and `TelemetryRepositoryFilterTests` pass.
+- `blob_tokens` is marked `-- leaving: blob_tokens LOO-1228`, `SCHEMA.md` and `docs/dev/reference.md` match, and `check_migrations.py`, `schema_page.py --check`, `check_architecture.py`, `leaving_guard`, `server::schema`, and `ServerProtocolTests` pass.
 
 ## Review targets
 
-Concept review at `a237e6070a` met targets 1, 2 and 5; target 3 only in letter; target 4 waits for the PR. The next concept review passes when:
+Concept review at `c4534ad688` met targets 2 and 3; target 1 only in letter (the picker lists checkouts); target 4 waits for the PR. The next concept review passes when:
 
-1. Go → Telemetry with two or more local repositories opens on an "All repositories" picker entry; picking one narrows the Session usage card, and the header's Session and evidence-gap counts match what the card shows. `shown(in:)` loses its one-repository special case and the load only clears a selection whose repository vanished; `TelemetryRepositoryFilterTests` drops its "nothing to choose between" assertion.
-2. `git grep -n -e 'perf/wt-list' -e 'timing_samples' -- ':!scratch'` returns nothing. The branch adds no test that only checks a removed command or recorder stays removed.
-3. Targets 1, 2 and 5 from the last review still hold (removed-name grep, no Telemetry "codebase", probe test on `waves`).
-4. At submit, the PR body leads with "Telemetry drops its two codebase cards", names `rm -r ~/.lf/perf` as the step left per Machine, and carries the last `lf wt timing` reading below. `lf scratch clear` deletes this plan at submit, so the body is written from it first.
+1. Go → Telemetry has no Repo picker: it opens on Session usage from every repository with ledger health and Retention, and the header's Session and evidence-gap counts cover everything loaded. `git grep -n -e selectedRepo -e localRepositories -e 'shown(in:' -e TelemetryRepositoryFilterTests -- swift docs` returns nothing, and `docs/telemetry.md` / `swift/README.md` describe no repository filter.
+2. Earlier targets still hold: removed-name grep (only Leaving rows, the migration, `revisions.rs`, historical SQL fixtures), no "codebase" in `swift/` or `docs/telemetry.md`, probe test on `waves`, `git grep -e 'perf/wt-list' -e timing_samples -- ':!scratch'` empty.
+3. At submit, the PR body leads with "Telemetry drops its two codebase cards", says the Repo picker goes with them, names `rm -r ~/.lf/perf` as the step left per Machine, and carries the last `lf wt timing` reading below. `lf scratch clear` deletes this plan at submit, so the body is written from it first.
 
 ## PR body
 
-Telemetry drops its two codebase cards. Go → Telemetry opens on **All
-repositories** and applies the same repository filter to Session usage and
-the header totals. This removes `lf repo tokens` and the `repo.tokens` server
+Telemetry drops its two codebase cards and the Repo picker that chose their
+directory; Session usage lists the latest Sessions from every repository
+(`lf session usage --task/--wave` still narrow). This removes `lf repo tokens` and the `repo.tokens` server
 read, and marks `blob_tokens` for staged removal.
 
 `lf wt timing` and the `lf wt list` timing recorder are removed. The benchmark
@@ -183,6 +186,9 @@ medians of 1.08–1.42s and p95s of 1.47–3.99s. The large repository missed
 the v0.13.9 one-second online p95 target at the last reading.
 
 ## Deferred findings
+
+- **Sessions don't record their repository (separate outcome, review 2 finding 2).** `SessionHistory.repo` holds the launch directory (equal to `worktree` on 22,727 of 22,740 local rows), so "what did loopflow cost this month?" has no answer on any surface, and the CLI's REPO column prints checkout names. Takes: record the repository at capture, carry it on `SessionHistory` (Rust, Swift, DTO fixture), print it in REPO, add `lf session usage --repo`. Old rows stay without one. The wire name is the irreversible choice (`repo` = repository, `worktree` = directory). Not filed; question 6 in `scratch/questions.md`.
+- **Header count vs card.** Header counts every Session in 30 days (33,914 here) above a card showing the first 30, and Desktop decodes every row to show 30. Same on main; belongs with the finding above.
 
 - **Move checkout retirement into the server (separate outcome).** `com.loopflow.cleanup` starts `lf task retire` every minute beside an `lf server` that already runs hourly history pruning. A server timer would delete the job, its plist/cron line, `workspace-retirement.log` and the hidden command. Takes: a server timer, an install step removing the retired job, and updating `.lf/qa/` notes that call `lf task retire <task>`. Unchecked: whether cleanup must run while the server is down. Not filed; question 3 in `scratch/questions.md`.
 - **Two spellings for machine-only commands.** Root uses a `__` prefix (enforced by `only_provider_side_commands_are_hidden_and_the_root_hides_no_flag`); nested ones (`task retire`, `desktop shell`, seven under `install`, `session restart`) use `hide = true`. Nobody trips on it today.

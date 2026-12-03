@@ -1,5 +1,7 @@
-at: 7a2d1bbe3854aed9b767b5b3c73d55ce2df8290e
+at: 1ee696a9a4f5b734d321e5508906b3ecc2f0b330
 first:
+  - path: scratch/plan.md
+    why: Identifies the rental scope cases for Pass 8b.
   - path: docs/work.md
     why: Shows the default hub, selection, clear and status.
   - path: docs/ops.md
@@ -19,7 +21,7 @@ first:
   - path: rust/loopflow-storage/src/migrations/work_plan_carrier.sql
     why: Stores pending fields, staged pages and hub receipts.
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Deduplicates uploads in the hub transaction.
+    why: Replays uploads and tests cross-Wave parent dependencies.
   - path: rust/loopflow-execution/src/ops/plan_hub.rs
     why: Resolves the hub identity and skips exchange when local.
   - path: rust/loopflow/src/server/plan_sync.rs

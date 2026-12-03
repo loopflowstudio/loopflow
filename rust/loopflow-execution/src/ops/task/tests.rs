@@ -3162,7 +3162,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     }
     std::fs::write(
         checkout.join(".lf/graphs/edges.yaml"),
-        "- step:\n    id: first_a\n    name: step-a\n- wait: after-a\n- step:\n    id: second_a\n    name: step-a\n- step-b\n- wait: finish\n",
+        "- step:\n    id: first_a\n    name: step-a\n- breakpoint: after-a\n- step:\n    id: second_a\n    name: step-a\n- step-b\n- breakpoint: finish\n",
     )
     .unwrap();
     let graph = crate::task_graph::CapturedGraph::load("edges", &checkout)

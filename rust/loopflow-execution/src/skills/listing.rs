@@ -94,7 +94,7 @@ fn format_target(target: &Target) -> String {
         Target::Skill(skill) => skill.name.clone(),
         Target::Breakpoint(name) => name
             .as_ref()
-            .map_or_else(|| "wait".into(), |name| format!("wait: {name}")),
+            .map_or_else(|| "breakpoint".into(), |name| format!("breakpoint: {name}")),
         Target::Command(command) => command.to_string(),
         Target::Graph(graph) => format_written_steps(&graph.items),
         Target::Xor(xor) => format_xor(xor.router.as_deref(), &xor.paths),

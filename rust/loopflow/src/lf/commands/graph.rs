@@ -869,7 +869,9 @@ fn render_pipeline_lines(items: &[ConcreteStep]) -> Vec<String> {
         let suffix = suffix.as_deref().unwrap_or("");
         match item {
             ConcreteStep::Skill(skill) => lines.push(format!("{}{suffix}", skill.skill.name)),
-            ConcreteStep::Breakpoint(stop) => lines.push(format!("wait: {}{suffix}", stop.name)),
+            ConcreteStep::Breakpoint(stop) => {
+                lines.push(format!("breakpoint: {}{suffix}", stop.name))
+            }
             ConcreteStep::Command(command) => lines.push(command.item.to_string()),
             ConcreteStep::Xor(branch) => lines.extend(render_branch_lines(branch)),
         }
@@ -2073,7 +2075,7 @@ mod tests {
         let items = loopflow_execution::graph::compile_graph(&graph, repo.path()).unwrap();
         assert!(render_pipeline_lines(&items)
             .iter()
-            .any(|line| line.contains("explore → wait: after-review_choice")));
+            .any(|line| line.contains("explore → breakpoint: after-review_choice")));
 
         let research = loopflow_execution::graph::load_graph("research", repo.path()).unwrap();
         let research_items =
@@ -2082,7 +2084,7 @@ mod tests {
             render_pipeline_lines(&research_items),
             vec![
                 "research".to_string(),
-                "wait: after-research (returns to research)".to_string(),
+                "breakpoint: after-research (returns to research)".to_string(),
             ]
         );
     }

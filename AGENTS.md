@@ -171,10 +171,10 @@ and, in a Wave, to its Project.
 
 A Task takes up one Graph on its first `lf task run` (its own, else the Wave's
 default, else repository `graph:`, else `code`) and stands at a step of it.
-Only `lf task run` and `lf task auto on` move that position. Both lift a settled hold. `- wait` markers
-are breakpoints where the Graph parks and wakes the Task conversation to review
+Only `lf task run` and `lf task auto on` move that position. Both lift a settled hold.
+At a `- breakpoint` the Graph parks and wakes the Task conversation to review
 what the preceding step produced. Task state (`unstarted · idle · active ·
-moving · paused · done · abandoned`) is derived, not stored; the auto setting (`lf task
+moving · done · abandoned`) is derived, not stored; the auto setting (`lf task
 auto on|off`) says whether runs continue through breakpoints and merge, and
 never changes state. `TaskSection` is the
 one board bucketing every surface reads: Backlog (unstarted or unassigned),

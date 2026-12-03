@@ -645,7 +645,7 @@ mod tests {
         let repo = fixture_repo().unwrap();
         let graphs = repo.path().join(".lf/graphs");
         std::fs::create_dir_all(&graphs).unwrap();
-        std::fs::write(graphs.join("choices.yaml"), "- xor:\n    paths:\n      selected:\n        description: Compare\n        steps:\n          - loop: [work, wait]\n      other:\n        description: Skip\n        steps: [work, wait]\n- wait: finished\n").unwrap();
+        std::fs::write(graphs.join("choices.yaml"), "- xor:\n    paths:\n      selected:\n        description: Compare\n        steps:\n          - loop: [work, breakpoint]\n      other:\n        description: Skip\n        steps: [work, breakpoint]\n- breakpoint: finished\n").unwrap();
         let graph = crate::task_graph::CapturedGraph::load("choices", repo.path())
             .unwrap()
             .unwrap();

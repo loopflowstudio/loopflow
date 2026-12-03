@@ -257,18 +257,18 @@ Ask why a layout was recommended and the Graph stays there. Reply “Use the
 compact layout and keep the keyboard shortcuts” and planning starts with
 that choice. To take the recommendation as written, run `lf task run <ID>`.
 
-Put `- wait` where you want to review what the preceding step produced.
+Put `- breakpoint` where you want to review what the preceding step produced.
 The builtin `feature` Graph has two such stops.
 
 ```yaml
 # feature (builtin)
 - step: explore
-- wait
+- breakpoint
 - graph: plan
 - loop:
     - graph: build
     - step: ship-review
-    - wait                # review the PR before delivery
+    - breakpoint          # review the PR before delivery
 - graph: deliver
 ```
 
@@ -292,7 +292,7 @@ lf task run LOO-12 --decision iterate --reason "Compare keyboard use"
 The Task conversation includes `--at-arrival` when it continues a review.
 A reply from an earlier visit leaves the current visit available.
 
-To give a breakpoint a name, write `- wait: layout-choice`.
+To give a breakpoint a name, write `- breakpoint: layout-choice`.
 `lf task run <ID> --from layout-choice` goes directly to that marker.
 `lf task run <ID> --from explore` runs the Skill again. A jump straight to
 a breakpoint shows where continuing will take you. In an existing Graph,
@@ -431,7 +431,7 @@ steps:
 - implement
 - audit
 - demo
-- wait
+- breakpoint
 - graph: deliver
 ```
 

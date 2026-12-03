@@ -28,12 +28,12 @@ use loopflow_storage::work::task::Task;
 
 const GRAPHS: [(&str, &str); 5] = [
     ("proof", "- cmd: task sync --plan\n"),
-    ("feature", "- graph: proof\n- step: {name: demo, id: review}\n- wait: after-review\n"),
-    ("findings", "- graph: proof\n- step: {name: research, id: findings}\n- wait: after-findings\n"),
-    ("captured", "- implement\n- step: {name: demo, id: review}\n- wait: after-review\n"),
+    ("feature", "- graph: proof\n- step: {name: demo, id: review}\n- breakpoint: after-review\n"),
+    ("findings", "- graph: proof\n- step: {name: research, id: findings}\n- breakpoint: after-findings\n"),
+    ("captured", "- implement\n- step: {name: demo, id: review}\n- breakpoint: after-review\n"),
     (
         "conditional",
-        "- xor:\n    paths:\n      review:\n        description: Review it\n        steps:\n          - demo\n          - wait: after-demo\n      skip:\n        description: Nothing to review\n",
+        "- xor:\n    paths:\n      review:\n        description: Review it\n        steps:\n          - demo\n          - breakpoint: after-demo\n      skip:\n        description: Nothing to review\n",
     ),
 ];
 

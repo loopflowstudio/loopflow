@@ -668,7 +668,7 @@ Agent-selection and Task launch-mode changes also require the container-only
 local, while explicit `-a` overrides child Tasks too. Ordinary Rust suites skip
 this installation-boundary proof.
 To assert on a parked Task, use bare `task run` and wait for the recorded Graph
-outcome. A command followed by `- wait` exercises parking without a provider.
+outcome. A command followed by `- breakpoint` exercises parking without a provider.
 Use `-b` to cross the breakpoint on the recommended path.
 Every ordinary installation run first upgrades populated released planning and
 Task/PR fixtures through every later migration. Those checks retain zero/one/multiple

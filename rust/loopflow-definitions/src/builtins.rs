@@ -189,7 +189,7 @@ mod tests {
         // Breakpoints belong to the Task graphs; the Graphs they compose run on their own.
         for graph in ["task-design", "pursue", "incident"] {
             let content = get_builtin_graph(graph).unwrap_or_else(|| panic!("{graph} is builtin"));
-            assert!(!content.contains("interactive:") && !content.contains("- wait"));
+            assert!(!content.contains("interactive:") && !content.contains("- breakpoint"));
         }
         assert!(get_builtin_graph("build")
             .expect("Task loop graph")

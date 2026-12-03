@@ -48,8 +48,8 @@ boundary executors remain domain-specific because their settlement rules differ.
 - **Skill runner:** execute one reusable instruction set through one provider
   harness and leave local evidence.
 - **Graph composition:** sequence Skill, mechanical Command, and Breakpoint
-  nodes, route Xor branches and follow backward edges. `- wait` (or named
-  `- wait: <name>`) marks a breakpoint where a Task run parks and wakes the
+  nodes, route Xor branches and follow backward edges. `- breakpoint` (or named
+  `- breakpoint: <name>`) marks a breakpoint where a Task run parks and wakes the
   Task conversation to review what the preceding step produced.
 - **Durable planning:** preserve Wave and Task intent across crashes;
   each Task Graph is a fresh Graph run and the steps it starts.

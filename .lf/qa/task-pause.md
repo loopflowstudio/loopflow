@@ -14,7 +14,7 @@ exec env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
 ```
 
 Make a repository with a bare origin, `planning: {provider: git, personal: true}`,
-`agent: claude` and `graph: qa` (`- compile`, `- step: demo`, then `- wait`). Don't
+`agent: claude` and `graph: qa` (`- compile`, `- step: demo`, then `- breakpoint`). Don't
 call the skill `build`: a builtin Graph has that name and the run fails with
 "graph cycle detected". Make the skill run
 `cargo build --manifest-path slow/Cargo.toml` in the foreground. Give the crate a
@@ -42,7 +42,7 @@ while the CLI waits and prints `paused`. Read `lf task status` a moment later.
 # Working groups and the open conversation
 
 Call the Graph `hold` so the builtin `build` Graph continues using its `qa`
-skill. Define `hold` as `- step: demo`, `- wait`, then `- compile`. A Task
+skill. Define `hold` as `- step: demo`, `- breakpoint`, then `- compile`. A Task
 parked at `after-demo` reads Active, a pause during `compile` reads Idle,
 and a Task running with auto on reads Shipping in `lf task list`.
 
@@ -91,7 +91,7 @@ The Mac and iPhone bar read `task.get`: `result.overview.graph.control`
 A Task with no Graph has `overview.graph: null` and the app uses the
 default Graph's Run control. Put the first step
 in a sub-Graph (`- inner`, with `inner.yaml` holding `- compile`,
-`- step: demo`, `- wait`) to see the grouped name: `graph.list` gives
+`- step: demo`, `- breakpoint`) to see the grouped name: `graph.list` gives
 `workflow.start` `Run: inner`. A refusal should come back `conflict`;
 `outcome_unknown` makes the apps add "It may have happened".
 
@@ -101,7 +101,7 @@ Make a new home rather than reusing it.
 
 # Run from a held position
 
-Pause a `runfirst` Graph (`- compile`, `- step: demo`, `- wait`) during
+Pause a `runfirst` Graph (`- compile`, `- step: demo`, `- breakpoint`) during
 compile. Check that `task.run` starts a new build in the same checkout.
 For a held breakpoint, send the saved arrival in `task.run`. Check that it
 consumes the arrival without another review wake. Repeat with Auto on and
@@ -116,7 +116,7 @@ A scalar `P="1 2"` is one word in zsh and `kill` answers "illegal pid".
 Use the hook route in [desktop](desktop.md) ("Driving the app with the screen
 locked") with a Graph of sub-Graphs whose single step is `cmd: help graph`.
 Have the `LF_BIN` wrapper hold that step until `<dir>/<checkout basename>` exists.
-`- graph: forge`, `- wait: review`, `- graph: finish`, `- graph: settle`
+`- graph: forge`, `- breakpoint: review`, `- graph: finish`, `- graph: settle`
 gives a chip reading `forge · help graph` and three step buttons. At 1500 pt the
 bar sits at y = 56 pt: ▶/⏸ at x = 268, Auto at 1440, ✓ at 1474. Step buttons and
 the chip move with the chip's text, so read their x from a fresh `snap` first.
@@ -145,7 +145,7 @@ snapshot, use a small Swift `CGImage.cropping(to:)` tool.
 # Natural stops from the CLI
 
 To reach every natural stop without an app, use three command-only Graphs
-behind the hold wrapper: `- cmd: help graph`, `- wait: review`,
+behind the hold wrapper: `- cmd: help graph`, `- breakpoint: review`,
 `- cmd: help task` for a breakpoint; `- cmd: help task`,
 `- cmd: help graph` for `end`; and `- cmd: help graph`, `- cmd: land`,
 `- cmd: help task` with `lf task auto off <id>` right after `create --run`

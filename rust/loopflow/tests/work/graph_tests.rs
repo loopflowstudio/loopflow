@@ -808,7 +808,7 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let repo = loopflow_test_support::TestRepo::new();
     let home = TempDir::new().unwrap();
     let elsewhere = TempDir::new().unwrap();
-    let capture = "- cmd: graph show research\n- wait: first\n- cmd: graph show repo-proof\n- wait: second\n- cmd: graph show code\n- wait: last\n";
+    let capture = "- cmd: graph show research\n- breakpoint: first\n- cmd: graph show repo-proof\n- breakpoint: second\n- cmd: graph show code\n- breakpoint: last\n";
     write_graph(repo.path(), "conversation", capture);
     write_graph(repo.path(), "repo-proof", "- cmd: help graph\n");
 

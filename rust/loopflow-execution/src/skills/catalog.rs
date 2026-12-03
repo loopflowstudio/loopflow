@@ -68,7 +68,7 @@ impl SkillSource {
             && !RETIRED_INTERACTIVE_WARNING.swap(true, Ordering::Relaxed)
         {
             eprintln!(
-                "warning: skill {:?} uses retired `interactive` frontmatter. Put `- wait` after the Graph step to review its result. Use -i or -b for the whole launch.",
+                "warning: skill {:?} uses retired `interactive` frontmatter. Put `- breakpoint` after the Graph step to review its result. Use -i or -b for the whole launch.",
                 self.name
             );
         }

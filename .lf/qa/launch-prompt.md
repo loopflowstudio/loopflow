@@ -24,7 +24,7 @@ nothing else differs between runs. The recorded word is `"surface": "tui"` or
 
 The Task rows need the private server from [server](server.md) and a
 `qa` Graph pushed to each bare origin. Put `- step: <skill>` first.
-Follow it with `- break` on the branch or `- interactive: demo` on
+Follow it with `- breakpoint` on the branch or `- interactive: demo` on
 a release that predates breakpoints. Afterwards stop `lf server run` and its
 child `lf holder run` by PID.
 

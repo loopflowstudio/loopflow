@@ -12,7 +12,7 @@ If the private Machine registers a launchd job, use the label in
 `$LF_HOME/server.plist` to boot it out at cleanup. End the holders and providers
 belonging to that private home as described in [resume](resume.md).
 
-Graph: `.lf/graphs/qaship.yaml` with `- implement`, `- ship-review`, `- break`,
+Graph: `.lf/graphs/qaship.yaml` with `- implement`, `- ship-review`, `- breakpoint`,
 `- cmd: land`; commit, push, then
 `git merge origin/main` in each Task checkout (the graph is read from the
 checkout). For a run with no breakpoint ahead, `- implement` then
@@ -63,7 +63,7 @@ Graph run, and `graph_processes` holds one row for the Task. Two bare
 `lf task run` at once leave one run and one "is running graph …" refusal.
 
 To check a blocked decision after a successful step, give the Graph a loop with
-`cmd: help commit`, a decision skill, and `- break`. Ask the skill to
+`cmd: help commit`, a decision skill, and `- breakpoint`. Ask the skill to
 check for an ignored artifact in the Task checkout and block with a reason if
 it is missing. With a real provider, `lf task run <id>` parks at the breakpoint
 with the blocked verdict. `lf -b task auto on <id>` then exits 3, and `lf task status <id>` shows the

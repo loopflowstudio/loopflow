@@ -678,7 +678,7 @@ fn name_breakpoints(items: &mut [ResolvedGraphItem]) -> Result<(), LoadError> {
 pub(crate) fn breakpoint_name(previous: Option<&str>, used: &mut HashSet<String>) -> String {
     // A command label ("land --wait-and-fix") becomes one shell word.
     let base = previous.map_or_else(
-        || "wait".into(),
+        || "breakpoint".into(),
         |name| {
             let words: Vec<&str> = name
                 .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
@@ -903,7 +903,7 @@ fn parse_graph_items(
 
 fn parse_graph_item(value: &Value, loader: &mut DefinitionLoader<'_>) -> Result<Step, LoadError> {
     match value {
-        Value::String(name) if name == "wait" => Ok(Step::new(Target::Breakpoint(None))),
+        Value::String(name) if name == "breakpoint" => Ok(Step::new(Target::Breakpoint(None))),
         Value::String(name) => Ok(Step::new(loader.resolve(name, None)?)),
         Value::Mapping(map) => parse_graph_mapping(map, loader),
         _ => Err(LoadError::InvalidGraph(
@@ -916,7 +916,7 @@ fn parse_graph_mapping(
     map: &serde_yaml_ng::Mapping,
     loader: &mut DefinitionLoader<'_>,
 ) -> Result<Step, LoadError> {
-    if map.contains_key(key("wait")) {
+    if map.contains_key(key("breakpoint")) {
         return parse_breakpoint(map);
     }
     if let Some(body) = map.get(key("loop")) {
@@ -942,7 +942,7 @@ fn parse_graph_mapping(
     }
     if map.contains_key(key("human")) {
         return Err(LoadError::InvalidGraph(
-            "`human:` is retired; put `- wait` after the step".to_string(),
+            "`human:` is retired; put `- breakpoint` after the step".to_string(),
         ));
     }
     if map.contains_key(key("id")) {
@@ -960,19 +960,22 @@ fn parse_graph_mapping(
         return parse_xor_value(xor_value, loader);
     }
     Err(LoadError::InvalidGraph(
-        "graph item mapping must include step, wait, loop, cmd, graph, xor, or interactive"
+        "graph item mapping must include step, breakpoint, loop, cmd, graph, xor, or interactive"
             .to_string(),
     ))
 }
 
 fn parse_breakpoint(map: &serde_yaml_ng::Mapping) -> Result<Step, LoadError> {
-    let name = map.get(key("wait")).and_then(Value::as_str).map(str::trim);
+    let name = map
+        .get(key("breakpoint"))
+        .and_then(Value::as_str)
+        .map(str::trim);
     match name {
         Some(name) if !name.is_empty() && map.len() == 1 => {
             Ok(Step::new(Target::Breakpoint(Some(name.into()))))
         }
         _ => Err(LoadError::InvalidGraph(
-            "write `wait` or `wait: <name>`".into(),
+            "write `breakpoint` or `breakpoint: <name>`".into(),
         )),
     }
 }
@@ -1032,12 +1035,12 @@ fn parse_skill_value(value: &Value, interactive: bool) -> Result<Step, LoadError
             }
             if map.contains_key(key("human")) {
                 return Err(LoadError::InvalidGraph(
-                    "`human:` is retired; put `- wait` after the step".to_string(),
+                    "`human:` is retired; put `- breakpoint` after the step".to_string(),
                 ));
             }
             if map.contains_key(key("interactive")) {
                 return Err(LoadError::InvalidGraph(
-                    "put `- wait` after the step to review its result".to_string(),
+                    "put `- breakpoint` after the step to review its result".to_string(),
                 ));
             }
             let mut step: SkillMapping =
@@ -1183,9 +1186,9 @@ fn parse_path_steps(value: &Value, path_name: &str) -> Result<Vec<Step>, LoadErr
     items
         .iter()
         .map(|item| match item {
-            Value::String(name) if name == "wait" => Ok(Step::new(Target::Breakpoint(None))),
+            Value::String(name) if name == "breakpoint" => Ok(Step::new(Target::Breakpoint(None))),
             Value::String(_) => parse_skill_value(item, false),
-            Value::Mapping(skill_map) if skill_map.contains_key(key("wait")) => {
+            Value::Mapping(skill_map) if skill_map.contains_key(key("breakpoint")) => {
                 parse_breakpoint(skill_map)
             }
             Value::Mapping(skill_map) => {
@@ -1626,7 +1629,7 @@ mod tests {
         assert!(error.to_string().contains("retired"), "{error}");
         fs::write(graphs.join("item.yaml"), "- human: explore\n").unwrap();
         let error = load_graph("item", tmp.path()).unwrap_err();
-        assert!(error.to_string().contains("- wait"), "{error}");
+        assert!(error.to_string().contains("- breakpoint"), "{error}");
     }
 
     #[test]
@@ -1752,7 +1755,7 @@ mod tests {
     }
 
     #[test]
-    fn unnamed_breaks_leave_later_authored_names_available() {
+    fn unnamed_breakpoints_leave_later_authored_names_available() {
         let tmp = TempDir::new().unwrap();
         let graphs = tmp.path().join(".lf/graphs");
         fs::create_dir_all(&graphs).unwrap();
@@ -1761,25 +1764,41 @@ mod tests {
             let graph = load_graph("review", tmp.path())?;
             compile_graph(&graph, tmp.path())
         };
-        let steps = compile("- explore\n- wait\n- wait: after-explore\n").unwrap();
+        let steps = compile("- breakpoint\n- explore\n").unwrap();
+        assert_eq!(
+            crate::task_graph::WorkflowOutline::of(&steps).breakpoints,
+            ["breakpoint"]
+        );
+        let steps = compile("- explore\n- breakpoint\n- breakpoint: after-explore\n").unwrap();
         assert_eq!(
             crate::task_graph::WorkflowOutline::of(&steps).breakpoints,
             ["after-explore#2", "after-explore"]
         );
         // `--from` takes the name as one shell word.
-        let steps = compile("- cmd: land --wait-and-fix\n- wait\n").unwrap();
+        let steps = compile("- cmd: land --wait-and-fix\n- breakpoint\n").unwrap();
         assert_eq!(
             crate::task_graph::WorkflowOutline::of(&steps).breakpoints,
             ["after-land-wait-and-fix"]
         );
         for body in [
-            "- wait: explore\n- explore\n",
-            "- wait: ready\n- wait: ready\n",
+            "- breakpoint: explore\n- explore\n",
+            "- breakpoint: ready\n- breakpoint: ready\n",
         ] {
             assert!(compile(body)
                 .unwrap_err()
                 .to_string()
                 .contains("ambiguous breakpoint name"));
+        }
+    }
+
+    #[test]
+    fn only_breakpoint_is_recognized_as_a_breakpoint_mapping() {
+        for source in ["- wait: review", "- break: review"] {
+            let value = serde_yaml_ng::from_str(source).unwrap();
+            assert!(matches!(
+                parse_graph_items(&value),
+                Err(LoadError::InvalidGraph(_))
+            ));
         }
     }
 
@@ -2117,7 +2136,7 @@ Design the feature.
         let value: Value = serde_yaml_ng::from_str(yaml).unwrap();
         let error = parse_graph_items(&value).expect_err("and steps are retired");
         assert!(error.to_string().contains(
-            "graph item mapping must include step, wait, loop, cmd, graph, xor, or interactive"
+            "graph item mapping must include step, breakpoint, loop, cmd, graph, xor, or interactive"
         ));
     }
 
@@ -2133,7 +2152,7 @@ Design the feature.
         let value: Value = serde_yaml_ng::from_str(yaml).unwrap();
         let error = parse_graph_items(&value).expect_err("or steps are not supported");
         assert!(error.to_string().contains(
-            "graph item mapping must include step, wait, loop, cmd, graph, xor, or interactive"
+            "graph item mapping must include step, breakpoint, loop, cmd, graph, xor, or interactive"
         ));
     }
 

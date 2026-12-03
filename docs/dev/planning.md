@@ -582,7 +582,7 @@ step processes, with no separate record or process.
 
 Every Graph started for a Task, by naming it or in its checkout, is equally that
 Task's work; none is selected or privileged. Taskless and Task execution share the
-Graph runner. `lf graph` runs workers headless and exits at `- wait` with a
+Graph runner. `lf graph` runs workers headless and exits at `- breakpoint` with a
 review and continuation command. The run's row holds the captured Graph and
 cursor. `lf graph continue` applies the review decision and registers a fresh
 run in the original directory, claiming the prior run in the same transaction.

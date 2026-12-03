@@ -92,7 +92,7 @@ again, after `/exit` or a crash, asks again. To render a raw PTY capture, run
 `uv run --with pyte` from the checkout; the `65535u` it shows is Claude's
 kitty-keyboard pop, not input.
 
-Breakpoint handoffs on real Claude: a Graph `- step: note`, `- break`,
+Breakpoint handoffs on real Claude: a Graph `- step: note`, `- breakpoint`,
 `- step: echo` with one-line skills on `claude:haiku` parks in about a minute.
 `lf task wait <task> --until breakpoint` returns at the park. The reply's
 `--reason` shows once in `lf task show <task> --json` under
@@ -179,7 +179,7 @@ each fresh start adds one input to the Session. The notice prints on the startin
 resume` shows it, a viewer attaching to the pass's terminal later does not.
 
 A Task run: add `.lf/graphs/qarun.yaml` (`- implement`, `- ship-review`,
-`- break`), commit it, and `lf task run <task> qarun`. Its headless step
+`- breakpoint`), commit it, and `lf task run <task> qarun`. Its headless step
 needs a stand-in `claude` first on both the server's and the CLI's
 private `PATH` that, for `-p`, reads one line, waits for a marker file, prints a
 stream-json `result` line, and otherwise reads and echoes terminal input. Kill

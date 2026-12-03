@@ -831,7 +831,7 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
     let home = tempfile::tempdir().unwrap();
     repo.create_file(
         ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- wait: demo\n- cmd: graph show proof\n",
+        "- cmd: graph show proof\n- breakpoint: demo\n- cmd: graph show proof\n",
     );
     let definition = repo.path().join(".lf/graphs/proof.yaml");
     repo.stage_all();
@@ -2780,7 +2780,7 @@ fn waveless_task_lifecycle() {
     std::fs::write(repo.path().join(".lf/config.yaml"), "graph: proof\n").unwrap();
     repo.create_file(
         ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- wait: review\n",
+        "- cmd: graph show proof\n- breakpoint: review\n",
     );
     repo.stage_all();
     repo.commit("Configure the repository graph");
@@ -2920,7 +2920,7 @@ fn graph_defaults_follow_task_wave_and_repository() {
     ] {
         repo.create_file(
             &format!(".lf/graphs/{name}.yaml"),
-            &format!("- graph: proof\n- wait: {step}\n"),
+            &format!("- graph: proof\n- breakpoint: {step}\n"),
         );
     }
     repo.stage_all();

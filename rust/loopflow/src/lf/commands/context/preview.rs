@@ -268,7 +268,7 @@ impl GraphContextPreview {
             for node in nodes {
                 text.push_str(&format!("\n{}: {}", node.key, node.label));
                 if node.kind == GraphNodeKind::Breakpoint {
-                    text.push_str(" [wait]");
+                    text.push_str(" [breakpoint]");
                 }
                 if let Some(target) = node.returns_to {
                     text.push_str(&format!(" (returns to {target})"));

@@ -618,7 +618,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
         .create_file(".lf/skills/inspect-parser.md", "Inspect the parser.");
     fixture.repo.create_file(
         ".lf/graphs/proof.yaml",
-        "- inspect-parser\n- wait: review\n",
+        "- inspect-parser\n- breakpoint: review\n",
     );
     fixture.repo.stage_all();
     fixture.repo.commit("Native lifecycle fixture");
@@ -1661,14 +1661,14 @@ fn declared_agent_can_start_another_tasks_graph() {
     std::fs::create_dir_all(y.join(".lf/graphs")).unwrap();
     std::fs::write(
         y.join(".lf/graphs/switch-proof.yaml"),
-        "- cmd: sync --plan\n- wait: demo\n",
+        "- cmd: sync --plan\n- breakpoint: demo\n",
     )
     .unwrap();
     // The Wave default reads the repository's committed graphs.
     std::fs::create_dir_all(fixture.repo.path().join(".lf/graphs")).unwrap();
     std::fs::write(
         fixture.repo.path().join(".lf/graphs/switch-proof.yaml"),
-        "- cmd: sync --plan\n- wait: demo\n",
+        "- cmd: sync --plan\n- breakpoint: demo\n",
     )
     .unwrap();
     let store =
@@ -2578,7 +2578,7 @@ fn promotion_explicit_sources_with_run_keep_the_selected_work() {
         let fixture = Fixture::new(true);
         fixture
             .repo
-            .create_file(".lf/graphs/pause.yaml", "- wait: demo\n");
+            .create_file(".lf/graphs/pause.yaml", "- breakpoint: demo\n");
         fixture.repo.stage_all();
         fixture
             .repo

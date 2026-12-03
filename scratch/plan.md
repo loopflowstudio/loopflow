@@ -1,8 +1,7 @@
 # LOO-1237: A sandboxed install stays in its sandbox; no build goes behind the store
 
-The shell pass is built (`afd75b201`). Pass 2 builds the Rust side: one
-private/main decision for the whole `lf install` group, a store check owned by
-the candidate, and a stream that never moves a Machine backward by version.
+Shell and Rust isolation are built. Pass 3 still needs the main-Machine
+`--cli-only` ruling before the installer docs can land.
 
 ## Root cause (confirmed 2026-12-03)
 
@@ -70,15 +69,14 @@ the candidate, and a stream that never moves a Machine backward by version.
   nothing in the group resolves `installation::root()`. A subcommand added
   later is private by default. (Concept review, mismatch 2: every old script
   calls `recover-switch` first, and today it reads the account's root.)
-  `published.rs:schedule()` drops its inline "disposable home" copy and asks
-  `custom_home_selected()`. `published::install` reads and writes the stream
-  under `lf_home_dir()`, not `account_home()/.lf`.
-- `install::promote` gets one early return for a private Home: place the CLI at
-  `--cli-target` atomically, ignore app arguments, touch no lock, receipt, bin
-  store, server, link receiver or skill sync. It refuses nothing.
-  `published::install` in a private Home downloads and verifies the CLI tarball
-  straight into `directory/lf` and never runs a release's `install.sh`.
-  `preflight` is unchanged.
+  Dispatch reaches `published.rs:schedule()` only for the main Machine.
+  `published::install` reads and writes the stream under `lf_home_dir()`.
+- Private dispatch places the CLI at `--cli-target` atomically and honors
+  `--preview`. It skips the app and its installation lifecycle. Private
+  `published::install` verifies the release CLI tarball and copies it into
+  `directory/lf`. A dev install copies the CLI artifact from the green
+  main run. `preflight` still observes the main store. Explicit
+  `install server` still supports private server bootstrap.
 
 ### One store rule
 
@@ -94,10 +92,11 @@ the candidate, and a stream that never moves a Machine backward by version.
   in POSIX `awk`; no semver, no JSON parser. An absent store reports
   `ahead_pending` and passes.
 - `lf install` on a release stream keeps the installed build when the tag is
-  **not newer** than it, before any download (`build.rs:129-134` stamps release
-  builds with the bare version and everything else `<version>+<rev>`, and the
-  commit that sets a version is the tagged one, so a `+rev` build at the same
-  version is past the release):
+  **not newer** than it, before any artifact download. The main Machine uses
+  its installed CLI, falling back to the target entry. Private installs use
+  their target entry, so an empty Home can install its first build.
+  `build.rs` stamps the tagged release with the bare version and development
+  builds with `<version>+<rev>`:
   - tag version below this build's: keep;
   - same version and this build carries `+rev`: keep;
   - same version, this build is the release: today's `is_current` repair path;
@@ -155,35 +154,11 @@ replayed the incident with a clean environment and real macOS account lookup.
 `test_shell_installer.py`: 35 passed (concept review). Docker release smoke
 goes to CI because the local daemon is unavailable.
 
-### Pass 2 — Rust front door, store rule, shell follow-ups
+Pass 2 — `ab0e642ed` isolated Rust installs, required the candidate to know the store frontier, kept newer installed builds, and finished the shell regressions.
 
-Delivers the Rust half of review targets 2-4; teaches whether the group-level
-private decision fits `install.rs`'s dispatch without a second predicate.
-
-- `unknown_applied_tail` (storage) + re-export in
-  `loopflow-execution/src/store/migrations.rs`; `classify_compatibility`
-  refuses a non-empty tail. Replace #1830's
-  `an_older_candidate_selects_a_store_a_newer_build_migrated` with a test that
-  promotion refuses a store ahead of the candidate;
-  `opening_frontier_tests.rs` and doctor tests keep passing.
-- Group-level private decision at `lf install` dispatch (`HOME` → `LF_HOME`,
-  then `custom_home_selected()`); `promote` places the CLI only;
-  `recover-switch`/`schedule`/`adopt`/`rollback` no-op; `published::install`
-  private path downloads and verifies the CLI tarball into `directory/lf`, no
-  `install.sh`; `schedule()` loses its inline "disposable home" copy; stream
-  config under `lf_home_dir()`.
-- "Not newer than" stream keep before download; `record_stream` after success.
-- Shell: `report_downgrade` prints `replacing A with B` when labels differ (no
-  semver awk); add the inherited-`LF_HOME` row to
-  `test_private_home_installs_without_running_the_candidate` (alternate `HOME`,
-  `LF_HOME=<account>/.lf`; asserts the real `config.yaml` is untouched —
-  agents in lf-launched shells hit exactly this, `install.sh:211-224`).
-- Tests: `install.rs` unit tests for the keep rule (below / same+rev / same
-  release / above); a real-binary test in
-  `rust/loopflow/tests/one_machine_tests.rs` running `lf install promote
-  --cli-target $tmp/bin/lf --app-target <fixture app>` and `lf install
-  recover-switch` with `HOME`/`LF_HOME` under the temp dir, asserting only
-  `$tmp/bin/lf` changed.
+The focused Rust run passed 13 checks with a migration order verified against
+all 50 merged slugs in the shallow checkout's base. The shell installer suite
+passed 37 rows, including the inherited main `LF_HOME` and replacement notices.
 
 ### Pass 3 — `--cli-only` (Q3) and security review
 
@@ -241,6 +216,9 @@ The next concept-review passes when:
   main, on a Machine whose stream is exactly v0.16.0 — the version rule lets
   v0.16.0 install behind the store. Narrow window until preview moves; would
   take a candidate check the review deliberately removed.
+- **Pre-fix candidates in legacy rollback or receipt recovery** still carry
+  their own preflight verdict. The shell gate covers its own downloaded
+  candidate. Inspect the retained-candidate paths at security review.
 - **Dev stream fetching a pre-fix main artifact** after a branch build
   advanced the store. Closes when this fix's main build goes green.
 - **v0.16.0's `recover-switch` finishing an interrupted switch after

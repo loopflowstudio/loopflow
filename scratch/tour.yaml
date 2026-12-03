@@ -1,13 +1,21 @@
-at: afd75b2015849c875a9bfe8ccd0af145158e909b
+at: ab0e642edb4fd8a40c1d3317db10cf348cc31638
 first:
   - path: docs/getting-started.md
-    why: Private installs and version switches
-  - path: release/install.sh
-    why: Home selection, artifact placement, and promotion preflight
-  - path: python/tests/test_shell_installer.py
-    why: Incident replays and main store frontier checks
+    why: Private installs and release stream behavior
   - path: scratch/plan.md
-    why: Same-version release handoff needs a new check
+    why: Remaining CLI-only decision and release checks
+  - path: rust/loopflow/src/lf/commands/install.rs
+    why: Install dispatch and candidate store compatibility
+  - path: rust/loopflow-storage/src/migration_runner.rs
+    why: Detect migrations applied beyond the catalogue
+  - path: rust/loopflow/src/lf/commands/install/published.rs
+    why: Stream comparison, verified downloads, and config recording
+  - path: release/install.sh
+    why: Private placement and preflight for older releases
+  - path: rust/loopflow/tests/one_machine_tests.rs
+    why: Real CLI promotion and private stream install
+  - path: python/tests/test_shell_installer.py
+    why: Incident replays and shell promotion checks
 hide:
   - path: scratch/concept-review.html
     why: Compiled copy of the concept review page

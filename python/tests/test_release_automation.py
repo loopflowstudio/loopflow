@@ -102,6 +102,10 @@ def test_release_workflow_builds_and_publishes_the_planned_commit():
     release = _workflow("release")
     assert set(release["on"]) == {"workflow_dispatch"}
     assert set(release["on"]["workflow_dispatch"]["inputs"]) == {"candidate", "ref", "promote"}
+    assert release["run-name"] == (
+        "${{ inputs.promote != '' && format('Promote {0}', inputs.promote) || "
+        "format('Cut {0} candidate', inputs.candidate) }}"
+    )
     assert release["permissions"] == {}
     assert release["concurrency"] == {"group": "release", "cancel-in-progress": "false"}
 

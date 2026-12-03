@@ -1,6 +1,6 @@
 name: Release
 
-run-name: ${{ inputs.promote != '' && 'Promote release' || 'Cut release candidate' }}
+run-name: ${{ inputs.promote != '' && format('Promote {0}', inputs.promote) || format('Cut {0} candidate', inputs.candidate) }}
 
 on:
   workflow_dispatch:

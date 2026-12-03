@@ -7,17 +7,7 @@ use serde::Serialize;
 
 use super::{launch, Error, Result};
 use crate::durable::TaskState;
-use crate::ops::{LandOptions, OpsError, PrInfo, Progress};
-
-/// What `lf publish` left on the provider.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Published {
-    pub url: String,
-    /// The PR was created now; false when an existing one was refreshed.
-    pub created: bool,
-    /// The PR as the provider reports it afterwards, when it does.
-    pub pr: Option<PrInfo>,
-}
+use crate::ops::{LandOptions, OpsError, PrInfo, Progress, Published};
 
 /// What `lf submit` prepared.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -43,7 +33,7 @@ pub fn publish(
     agent: Option<&str>,
     progress: &impl Progress,
 ) -> Result<Published> {
-    let result = crate::ops::create_or_update_pr(
+    crate::ops::create_or_update_pr(
         repo,
         &crate::ops::PrOptions {
             title: title.map(str::to_owned),
@@ -52,29 +42,12 @@ pub fn publish(
         },
         progress,
     )
-    .map_err(outcome_unknown)?;
-    Ok(Published {
-        url: result.url,
-        created: result.created,
-        pr: crate::ops::current_pr(repo).ok().flatten(),
-    })
+    .map_err(outcome_unknown)
 }
 
 /// Sync and mark the exact PR head ready for a teammate to merge.
 pub fn submit(repo: &Path, options: &LandOptions, progress: &impl Progress) -> Result<Prepared> {
-    let pr = crate::ops::sync_execution::with_sync_retry(
-        repo,
-        "submit",
-        progress,
-        |repo, integrated| {
-            if integrated {
-                crate::ops::land::finish_submit_after_sync(repo, options, progress)
-            } else {
-                crate::ops::submit(repo, options, progress)
-            }
-        },
-    )
-    .map_err(outcome_unknown)?;
+    let pr = crate::ops::submit(repo, options, progress).map_err(outcome_unknown)?;
     Ok(Prepared { pr })
 }
 
@@ -90,15 +63,13 @@ pub fn carry_land(
         "pr.land",
         format!(
             "land {}",
-            options
-                .worktree
-                .clone()
-                .or_else(|| crate::git::current_branch(repo).ok().flatten())
+            crate::git::current_branch(repo)
+                .ok()
+                .flatten()
                 .unwrap_or_else(|| "the checkout".into())
         ),
     )?;
-    let (checkout, _) = crate::ops::land::resolve_repos(repo, options.worktree.as_deref())?;
-    if let Some(status) = merged_task_status(&checkout)? {
+    if let Some(status) = merged_task_status(repo)? {
         progress.status(&status);
         return Ok(Landed {
             pr: None,
@@ -106,14 +77,7 @@ pub fn carry_land(
         });
     }
 
-    let armed =
-        crate::ops::sync_execution::with_sync_retry(repo, "land", progress, |repo, integrated| {
-            if integrated {
-                crate::ops::land::finish_arm_after_sync(repo, options, progress, &|_| {})
-            } else {
-                crate::ops::arm(repo, options, progress)
-            }
-        })?;
+    let armed = crate::ops::arm(repo, options, progress)?;
     if no_wait {
         let head = armed
             .pr

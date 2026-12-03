@@ -1,4 +1,4 @@
-at: 78871ae8a8f035f1a85fc6e94a41513907956e4b
+at: 128d6578885eb76ec4196180d44744c0998c597a
 first:
   - path: docs/dev/delivery.md
     why: Worktree commands and the delivery choices
@@ -14,8 +14,14 @@ first:
     why: Review and sync before publishing
   - path: rust/loopflow-storage/src/migrations/retire_github_people_and_update_land_steps.sql
     why: Captured delivery commands, prompts, and identity cache retirement
+  - path: rust/loopflow/src/lf/commands/ops/mod.rs
+    why: Selects the checkout for the entire delivery
+  - path: rust/loopflow-execution/src/engine/pr.rs
+    why: Watched and unwatched landing receipts
+  - path: rust/loopflow-execution/src/ops/pr.rs
+    why: Ready publication and its GitHub receipt
   - path: rust/loopflow-execution/src/ops/land.rs
-    why: Hosted publication and exact-head merge intent
+    why: Shared preparation and recovery for submit and land
   - path: rust/loopflow-execution/src/ops/pr_landing.rs
     why: Watches the landing and admits CI repairs
   - path: rust/loopflow-execution/src/ops/task.rs
@@ -25,7 +31,7 @@ first:
   - path: rust/loopflow-definitions/src/builtins/task/skill/ci-fix.md
     why: Repair re-arms the head inside the watcher
   - path: rust/loopflow/tests/land_tests.rs
-    why: Watched delivery, manual merge preparation, and scratch cleanup
+    why: Cross-checkout conflict recovery and exact-head landing
   - path: rust/loopflow/tests/cli_discovery.rs
     why: Delivery help and retired command checks
   - path: rust/loopflow/tests/work/pr_tests.rs

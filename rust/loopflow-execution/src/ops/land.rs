@@ -1,91 +1,84 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use loopflow_storage::pr_landing::PrLandingId;
 use loopflow_storage::work::task::PrMergeMode;
 
-use crate::command::run_command;
-use crate::git::worktrees::{main_repo_root, worktree_path};
 use crate::git::{get_default_branch, git_stdout, is_clean};
 use crate::ops::commit::{commit_workflow, CommitOptions};
 use crate::ops::error::{OpsError, OpsResult};
 use crate::ops::pr::{
-    generate_pr_copy, normalize_task_pr_copy, PrCopy, PrInfo, TaskPrCopyLifecycle,
+    generate_pr_copy, mark_ready, normalize_task_pr_copy, update_pr_copy, PrCopy, PrInfo,
+    TaskPrCopyLifecycle,
 };
 use crate::ops::progress::Progress;
+use crate::ops::sync_execution::{with_sync_retry, Integration};
 use crate::ops::util::command_exists;
 
 #[derive(Debug, Clone)]
 pub struct LandOptions {
     pub strict: bool,
-    pub worktree: Option<String>,
     pub commit_message: Option<String>,
     pub pr_title: Option<String>,
     pub pr_body: Option<String>,
     pub agent: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Integration {
-    Required,
-    Completed,
-}
-
 /// Prepare one PR: commit, merge main when GitHub needs it, clear branch-added
 /// scratch, mark ready, and record the merge mode. `arm` requests auto-merge;
 /// `submit` leaves the PR for manual merge. Neither rotates the worktree.
 fn prepare_pr(
-    repo: &Path,
+    repo_root: &Path,
     options: &LandOptions,
     mode: PrMergeMode,
     integration: Integration,
     progress: &impl Progress,
     inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<PrInfo> {
-    let (repo_root, main_repo) = resolve_repos(repo, options.worktree.as_deref())?;
-    crate::ops::task::refresh_task_pr_for_publication(&repo_root)?;
+    crate::ops::task::refresh_task_pr_for_publication(repo_root)?;
     // Establish the Task's commit range before delivery availability checks.
-    crate::ops::task::refresh_task_pr_base(&repo_root)?;
-    if !crate::git::has_origin(&repo_root)? {
+    crate::ops::task::refresh_task_pr_base(repo_root)?;
+    if !crate::git::has_origin(repo_root)? {
         return Err(OpsError::Message(
             "hosted delivery requires an origin remote".to_string(),
         ));
     }
-    crate::ops::pr::reject_control_plane_pr(&repo_root)?;
-    crate::ops::sync::restart_landed_branch(&repo_root)?;
+    crate::ops::pr::reject_control_plane_pr(repo_root)?;
+    crate::ops::sync::restart_landed_branch(repo_root)?;
     if !command_exists("gh") {
         return Err(OpsError::Message("gh CLI not found".to_string()));
     }
-    let task_context = crate::ops::task::task_pr_context(&repo_root)?;
+    let task_context = crate::ops::task::task_pr_context(repo_root)?;
     let resync = {
-        let _mutation = crate::ops::task::lock_task_pr_mutation(&repo_root)?;
+        let _mutation = crate::ops::task::lock_task_pr_mutation(repo_root)?;
         if mode == PrMergeMode::Auto && matches!(integration, Integration::Required) {
             if let Some((number, head)) =
-                crate::ops::task::matching_task_pr_merge_request(&repo_root, mode)?
+                crate::ops::task::matching_task_pr_merge_request(repo_root, mode)?
             {
-                if let Some(pr) = crate::ops::pr::current_pr(&repo_root)? {
+                if let Some(pr) = crate::ops::pr::current_pr(repo_root)? {
                     if pr.number == u64::from(number)
                         && pr.head_sha.as_deref() == Some(head.as_str())
-                        && crate::ops::pr::observe_merge_request(&repo_root, pr.number)?.is_some()
+                        && crate::ops::pr::observe_merge_request(repo_root, pr.number)?.is_some()
                     {
                         progress.status("Pull request is already armed for this exact head");
                         return Ok(pr);
                     }
                 }
-            } else if task_context.is_none() && is_clean(&repo_root)? {
-                let head = crate::git::rev_parse(&repo_root, "HEAD")?;
-                if let Some(pr) = crate::ops::pr::current_pr(&repo_root)? {
+            } else if task_context.is_none() && is_clean(repo_root)? {
+                let head = crate::git::rev_parse(repo_root, "HEAD")?;
+                if let Some(pr) = crate::ops::pr::current_pr(repo_root)? {
                     if pr.head_sha.as_deref() == Some(head.as_str())
-                        && crate::ops::pr::observe_merge_request(&repo_root, pr.number)?.is_some()
+                        && crate::ops::pr::observe_merge_request(repo_root, pr.number)?.is_some()
                         && crate::git::scratch::added(
-                            &repo_root,
-                            &crate::git::scratch::base(&repo_root)?,
+                            repo_root,
+                            &crate::git::scratch::base(repo_root)?,
                             "HEAD",
                         )?
                         .is_empty()
                     {
-                        update_pr_message(
-                            &repo_root,
+                        update_pr_copy(
+                            repo_root,
+                            pr.number,
                             options.pr_title.as_deref(),
                             options.pr_body.as_deref(),
                             &|_| {},
@@ -98,30 +91,30 @@ fn prepare_pr(
         }
         // Read GitHub's merge state before disarming: a dequeue replaces the
         // eviction that may be the only record of a conflict.
-        let resync = matches!(integration, Integration::Required) && needs_resync(&repo_root)?;
+        let resync = matches!(integration, Integration::Required) && needs_resync(repo_root)?;
         let cleared_task_request = crate::ops::task::clear_task_pr_merge_before_head_mutation(
-            &repo_root, true, inherit_pr,
+            repo_root, true, inherit_pr,
         )?;
         if !cleared_task_request {
             // Wave and other non-Task PRs have no durable Task request to
             // revoke, but GitHub may still have this branch in its merge queue.
             // Dequeue it before sync/push; otherwise GitHub rejects the head
             // update and the repair cannot publish.
-            if let Some(pr) = crate::ops::pr::current_pr(&repo_root)? {
+            if let Some(pr) = crate::ops::pr::current_pr(repo_root)? {
                 let number = u32::try_from(pr.number).map_err(|_| {
                     OpsError::Message(format!(
                         "pull request #{} exceeds supported range",
                         pr.number
                     ))
                 })?;
-                crate::ops::pr::disable_auto_merge(&repo_root, number, inherit_pr)?;
+                crate::ops::pr::disable_auto_merge(repo_root, number, inherit_pr)?;
             }
         }
         resync
     };
     match integration {
-        Integration::Required => prepare_land(&repo_root, options, progress)?,
-        Integration::Completed if !is_clean(&repo_root)? => {
+        Integration::Required => prepare_land(repo_root, options, progress)?,
+        Integration::Completed if !is_clean(repo_root)? => {
             return Err(OpsError::Message(
                 "recovered integration left uncommitted changes; refusing to mutate the verified head before PR finalization"
                     .to_string(),
@@ -130,18 +123,18 @@ fn prepare_pr(
         Integration::Completed => {}
     }
     // Refuse an already-empty Task before cleanup or any GitHub command observes it.
-    crate::ops::task::require_task_pr_range_nonempty(&repo_root)?;
-    let pr_exists = crate::ops::pr::current_pr(&repo_root)?.is_some();
-    let copy_head = crate::git::rev_parse(&repo_root, "HEAD")?;
-    let copy_state = git_stdout(&repo_root, &["status", "--porcelain=v1"])?;
+    crate::ops::task::require_task_pr_range_nonempty(repo_root)?;
+    let was_open = crate::ops::pr::current_pr(repo_root)?.is_some();
+    let copy_head = crate::git::rev_parse(repo_root, "HEAD")?;
+    let copy_state = git_stdout(repo_root, &["status", "--porcelain=v1"])?;
     let copy = normalize_task_pr_copy(
-        resolve_pr_copy(&repo_root, &copy_head, options, progress)?,
+        resolve_pr_copy(repo_root, &copy_head, options, progress)?,
         task_context.as_ref(),
         &TaskPrCopyLifecycle::Completes,
     )?;
-    let current_head = crate::git::rev_parse(&repo_root, "HEAD")?;
+    let current_head = crate::git::rev_parse(repo_root, "HEAD")?;
     if current_head != copy_head
-        || git_stdout(&repo_root, &["status", "--porcelain=v1"])? != copy_state
+        || git_stdout(repo_root, &["status", "--porcelain=v1"])? != copy_state
     {
         return Err(OpsError::Message(
             "PR copy generation changed the worktree; refusing to integrate or finalize unreviewed provider mutations"
@@ -150,45 +143,49 @@ fn prepare_pr(
     }
     match integration {
         Integration::Required if resync => {
-            sync_land(&repo_root, &main_repo, progress)?;
+            sync_land(repo_root, progress)?;
         }
         Integration::Required => {
-            let base = crate::git::scratch::base(&repo_root)?;
-            crate::ops::scratch::clear_for_delivery(&repo_root, &base)?;
-            crate::ops::task::require_task_pr_range_nonempty(&repo_root)?;
-            crate::ops::commit::push_with_upstream_if_needed(&repo_root, &|_| {})?;
+            let base = crate::git::scratch::base(repo_root)?;
+            crate::ops::scratch::clear_for_delivery(repo_root, &base)?;
+            crate::ops::task::require_task_pr_range_nonempty(repo_root)?;
+            crate::ops::commit::push_with_upstream_if_needed(repo_root, &|_| {})?;
         }
         Integration::Completed => {}
     }
-    let main_branch = get_default_branch(&main_repo)?;
+    let main_branch = get_default_branch(repo_root)?;
     // Sync may advance the fork point. Re-run the authoritative proof to heal
     // the recorded base and refuse an empty range before any `gh pr` side effect.
-    crate::ops::task::require_task_pr_range_nonempty(&repo_root)?;
-    if pr_exists {
-        crate::ops::pr::retarget_open_pr(&repo_root, &main_branch, inherit_pr)?;
-    }
+    crate::ops::task::require_task_pr_range_nonempty(repo_root)?;
     // Keep the publication read, exact-head request, remote finalization, and
     // any failure rollback atomic with respect to other Loopflow PR commands
     // and pushes in this worktree.
-    let _mutation = crate::ops::task::lock_task_pr_mutation(&repo_root)?;
-    crate::ops::task::request_task_pr_publication(&repo_root, &copy.title, &copy.body)?;
-    let pr = if pr_exists {
-        crate::ops::pr::current_pr(&repo_root)?.ok_or_else(|| {
-            OpsError::Message("GitHub did not report the current pull request".to_string())
-        })?
+    let _mutation = crate::ops::task::lock_task_pr_mutation(repo_root)?;
+    let existing = crate::ops::pr::current_pr(repo_root)?;
+    if let Some(pr) = &existing {
+        crate::ops::pr::retarget_pr(repo_root, pr.number, &main_branch, inherit_pr)?;
+    } else if was_open {
+        // A PR closed during preparation must not be recreated by this delivery.
+        return Err(OpsError::Message(
+            "GitHub did not report the current pull request".into(),
+        ));
+    }
+    crate::ops::task::request_task_pr_publication(repo_root, &copy.title, &copy.body)?;
+    let pr = if let Some(pr) = existing {
+        pr
     } else {
         crate::ops::pr::create_pr_from_pushed_branch(
-            &repo_root,
+            repo_root,
             &copy.title,
             &copy.body,
             &main_branch,
             inherit_pr,
         )?
     };
-    crate::ops::task::attach_task_github_pr(&repo_root, Some(&pr), inherit_pr)?;
-    crate::ops::task::record_task_pr_presentation(&repo_root, &copy.title, &copy.body)?;
-    crate::ops::task::request_task_pr_merge(&repo_root, mode, pr.head_sha.as_deref(), inherit_pr)?;
-    if let Err(finalize_error) = finalize_remote(&repo_root, &copy, mode, &pr, progress, inherit_pr)
+    crate::ops::task::attach_task_github_pr(repo_root, Some(&pr), inherit_pr)?;
+    crate::ops::task::record_task_pr_presentation(repo_root, &copy.title, &copy.body)?;
+    crate::ops::task::request_task_pr_merge(repo_root, mode, pr.head_sha.as_deref(), inherit_pr)?;
+    if let Err(finalize_error) = finalize_remote(repo_root, &copy, mode, &pr, progress, inherit_pr)
     {
         // The durable request is written before its remote executor. If any
         // later step fails, revoke a possibly-armed Auto request and clear the
@@ -196,7 +193,7 @@ fn prepare_pr(
         // command did not complete. A failed revocation leaves the durable
         // request intact and reports both failures rather than guessing.
         if let Err(clear_error) =
-            crate::ops::task::clear_task_pr_merge_before_head_mutation(&repo_root, true, inherit_pr)
+            crate::ops::task::clear_task_pr_merge_before_head_mutation(repo_root, true, inherit_pr)
         {
             return Err(OpsError::Message(format!(
                 "{finalize_error}; failed to reconcile the durable merge request: {clear_error}"
@@ -217,19 +214,12 @@ pub struct ArmedPr {
 }
 
 pub fn arm(repo: &Path, options: &LandOptions, progress: &impl Progress) -> OpsResult<ArmedPr> {
-    arm_pr(repo, options, Integration::Required, progress, &|_| {})
+    with_sync_retry(repo, "land", progress, |integration| {
+        arm_pr(repo, options, integration, progress, &|_| {})
+    })
 }
 
-pub(crate) fn finish_arm_after_sync(
-    repo: &Path,
-    options: &LandOptions,
-    progress: &impl Progress,
-    inherit_pr: &impl Fn(&mut Command),
-) -> OpsResult<ArmedPr> {
-    arm_pr(repo, options, Integration::Completed, progress, inherit_pr)
-}
-
-fn arm_pr(
+pub(super) fn arm_pr(
     repo: &Path,
     options: &LandOptions,
     integration: Integration,
@@ -244,41 +234,25 @@ fn arm_pr(
         progress,
         inherit_pr,
     )?;
-    let landing = crate::ops::pr_landing::record_armed_pr(repo, options, &pr)?;
+    let landing = crate::ops::pr_landing::record_armed_pr(repo, &pr)?;
     Ok(ArmedPr {
         pr,
         landing_id: landing.id,
     })
 }
 
-/// Prepare a PR to land without arming auto-merge: commit, sync onto main,
-/// clear branch-added scratch and mark ready. Reviewer requests and
-/// assignments remain unchanged. A teammate merges on GitHub.
-/// Like `arm`, this never rotates the worktree.
+/// Prepare the exact head for a person to merge.
 pub fn submit(repo: &Path, options: &LandOptions, progress: &impl Progress) -> OpsResult<PrInfo> {
-    prepare_pr(
-        repo,
-        options,
-        PrMergeMode::User,
-        Integration::Required,
-        progress,
-        &|_| {},
-    )
-}
-
-pub(crate) fn finish_submit_after_sync(
-    repo: &Path,
-    options: &LandOptions,
-    progress: &impl Progress,
-) -> OpsResult<PrInfo> {
-    prepare_pr(
-        repo,
-        options,
-        PrMergeMode::User,
-        Integration::Completed,
-        progress,
-        &|_| {},
-    )
+    with_sync_retry(repo, "submit", progress, |integration| {
+        prepare_pr(
+            repo,
+            options,
+            PrMergeMode::User,
+            integration,
+            progress,
+            &|_| {},
+        )
+    })
 }
 
 fn resolve_pr_copy(
@@ -351,8 +325,8 @@ fn needs_resync(repo_root: &Path) -> OpsResult<bool> {
     }
 }
 
-fn sync_land(repo_root: &Path, main_repo: &Path, progress: &impl Progress) -> OpsResult<()> {
-    let onto = crate::git::integration_base(main_repo)?;
+fn sync_land(repo_root: &Path, progress: &impl Progress) -> OpsResult<()> {
+    let onto = crate::git::integration_base(repo_root)?;
     // Use the recorded parent base when integrating a squash-landed stack.
     let stacked = crate::ops::task::stack_for_landing(repo_root)?;
     crate::ops::sync::sync_for_delivery(
@@ -376,8 +350,14 @@ fn finalize_remote(
     inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<()> {
     progress.status("Updating PR...");
-    update_pr_message(repo_root, Some(&copy.title), Some(&copy.body), inherit_pr)?;
-    mark_ready(repo_root, inherit_pr)?;
+    update_pr_copy(
+        repo_root,
+        pr.number,
+        Some(&copy.title),
+        Some(&copy.body),
+        inherit_pr,
+    )?;
+    mark_ready(repo_root, pr.number, inherit_pr)?;
 
     if mode == PrMergeMode::Auto {
         let head_sha = pr.head_sha.as_deref().ok_or_else(|| {
@@ -390,69 +370,5 @@ fn finalize_remote(
         crate::ops::pr::enable_auto_merge(repo_root, pr.number, Some(copy), head_sha, inherit_pr)?;
     }
 
-    Ok(())
-}
-
-pub fn resolve_repos(repo: &Path, worktree: Option<&str>) -> OpsResult<(PathBuf, PathBuf)> {
-    let main_repo = main_repo_root(repo).unwrap_or_else(|_| repo.to_path_buf());
-    let repo_root = if let Some(worktree) = worktree {
-        let candidate = Path::new(worktree);
-        if candidate.exists() {
-            candidate.to_path_buf()
-        } else {
-            let path = worktree_path(&main_repo, worktree);
-            if path.exists() {
-                path
-            } else {
-                return Err(OpsError::Message(format!(
-                    "worktree not found: {}",
-                    worktree
-                )));
-            }
-        }
-    } else {
-        repo.to_path_buf()
-    };
-
-    Ok((repo_root, main_repo))
-}
-
-fn update_pr_message(
-    repo: &Path,
-    title: Option<&str>,
-    body: Option<&str>,
-    inherit_pr: &impl Fn(&mut Command),
-) -> OpsResult<()> {
-    if title.is_none() && body.is_none() {
-        return Ok(());
-    }
-    let mut cmd = Command::new("gh");
-    cmd.args(["pr", "edit"]).current_dir(repo);
-    if let Some(title) = title {
-        cmd.args(["--title", title]);
-    }
-    if let Some(body) = body {
-        cmd.args(["--body", body]);
-    }
-    inherit_pr(&mut cmd);
-    if let Err(err) = run_command(&mut cmd) {
-        return Err(OpsError::CommandFailed {
-            command: err.command_line(),
-            stderr: err.stderr,
-        });
-    }
-    Ok(())
-}
-
-fn mark_ready(repo: &Path, inherit_pr: &impl Fn(&mut Command)) -> OpsResult<()> {
-    let mut cmd = Command::new("gh");
-    cmd.arg("pr").arg("ready").current_dir(repo);
-    inherit_pr(&mut cmd);
-    if let Err(err) = run_command(&mut cmd) {
-        return Err(OpsError::CommandFailed {
-            command: err.command_line(),
-            stderr: err.stderr,
-        });
-    }
     Ok(())
 }

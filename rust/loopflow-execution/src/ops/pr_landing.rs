@@ -20,7 +20,6 @@ use loopflow_storage::sqlite::ci_incidents::RepairAttempt;
 use loopflow_storage::work::task::{CiCheck, CiIncident};
 
 use super::error::{OpsError, OpsResult};
-use super::land::LandOptions;
 use super::pr::{
     merge_gate_state, merge_request_removal, observe_pr_merge, pr_requires_resync, ManualRemoval,
     MergeGateReading, MergeRequest, MergeRequestRemoval, PrInfo, PrMergeObservation, RepairWindow,
@@ -1080,17 +1079,11 @@ pub(crate) async fn landing_store() -> OpsResult<SharedStore> {
         .map_err(|error| OpsError::Message(format!("open landing store: {error}")))
 }
 
-async fn create_landing(
-    store: &SharedStore,
-    repo: &Path,
-    options: &LandOptions,
-    pr: &PrInfo,
-) -> OpsResult<PrLanding> {
-    let (worktree, _) = super::land::resolve_repos(repo, options.worktree.as_deref())?;
-    let worktree = std::fs::canonicalize(&worktree).map_err(|error| {
+async fn create_landing(store: &SharedStore, repo: &Path, pr: &PrInfo) -> OpsResult<PrLanding> {
+    let worktree = std::fs::canonicalize(repo).map_err(|error| {
         OpsError::Message(format!(
             "resolve landing worktree {}: {error}",
-            worktree.display()
+            repo.display()
         ))
     })?;
     let branch = current_branch(&worktree)
@@ -1146,14 +1139,10 @@ async fn create_landing(
     .map_err(|error| OpsError::Message(error.to_string()))
 }
 
-pub(crate) fn record_armed_pr(
-    repo: &Path,
-    options: &LandOptions,
-    pr: &PrInfo,
-) -> OpsResult<PrLanding> {
+pub(crate) fn record_armed_pr(repo: &Path, pr: &PrInfo) -> OpsResult<PrLanding> {
     crate::runtime::block_on(async {
         let store = landing_store().await?;
-        let landing = create_landing(&store, repo, options, pr).await?;
+        let landing = create_landing(&store, repo, pr).await?;
         store
             .start_or_join_pr_landing(&landing)
             .await
@@ -1163,12 +1152,11 @@ pub(crate) fn record_armed_pr(
 
 pub(crate) fn reconcile_armed_pr(
     repo: &Path,
-    options: &LandOptions,
     pr: &PrInfo,
     lock: &super::release_lock::ReleaseLock,
     lease: &crate::git::WorktreeLease,
 ) -> OpsResult<PrLanding> {
-    let landing = record_armed_pr(repo, options, pr)?;
+    let landing = record_armed_pr(repo, pr)?;
     let release = Some(Arc::new((lock.try_clone()?, lease.try_clone()?)));
     crate::runtime::block_on(async {
         reconcile_pr_landing(

@@ -310,7 +310,6 @@ fn land_cleans_added_scratch_and_retains_existing_edits() {
         repo.path(),
         &LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: Some("Feature".to_string()),
             pr_body: Some("Ship the feature and updated research".to_string()),
@@ -391,7 +390,6 @@ fn final_preparation_keeps_published_history_and_merges_main_only_on_conflict() 
         let _env = EnvGuard::with_lf_home(&[("gh", script.as_str())], home.path());
         let options = LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: Some("reviewed change".to_string()),
             pr_body: Some("ready".to_string()),
@@ -498,7 +496,6 @@ fi
         support::seed_store(&home.path().join(".lf"));
         let options = LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: None,
             pr_body: body_override.map(str::to_string),
@@ -571,7 +568,6 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
         repo.path(),
         &LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: Some("merged change".to_string()),
             pr_body: Some("proof".to_string()),
@@ -649,7 +645,6 @@ fn land_refuses_when_clearing_scratch_leaves_no_authored_change() {
         repo.path(),
         &LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: Some("notes only".to_string()),
             pr_body: Some("proof".to_string()),
@@ -720,7 +715,6 @@ fn land_does_not_push_when_target_already_contains_the_authored_patch() {
         repo.path(),
         &LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: Some("already upstream".to_string()),
             pr_body: Some("proof".to_string()),
@@ -776,7 +770,6 @@ fn land_creates_missing_pr_without_an_extra_flag() {
         repo.path(),
         &LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: Some("cached title".to_string()),
             pr_body: Some("cached body".to_string()),
@@ -813,7 +806,6 @@ fn submit_and_land_make_no_presentation_attempt() {
             submit_repo.path(),
             &LandOptions {
                 strict: true,
-                worktree: None,
                 commit_message: None,
                 pr_title: Some("test title".to_string()),
                 pr_body: Some("test body".to_string()),
@@ -848,7 +840,6 @@ fn submit_and_land_make_no_presentation_attempt() {
             land_repo.path(),
             &LandOptions {
                 strict: true,
-                worktree: None,
                 commit_message: None,
                 pr_title: Some("test title".to_string()),
                 pr_body: Some("test body".to_string()),
@@ -882,7 +873,6 @@ fn submit_preserves_assignments_and_skips_auto_merge() {
         repo.path(),
         &LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -945,7 +935,6 @@ fn auto_merge_follows_repository_methods_and_queue_policy() {
             repo.path(),
             &LandOptions {
                 strict: true,
-                worktree: None,
                 commit_message: None,
                 pr_title: Some("Feature".into()),
                 pr_body: Some("Useful work".into()),
@@ -993,7 +982,6 @@ fn submit_records_user_merge_for_a_managed_task() {
         repo.path(),
         &LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -1042,7 +1030,6 @@ fn land_clears_the_durable_request_when_auto_arm_fails() {
         repo.path(),
         &LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -1090,7 +1077,6 @@ fn same_head_publication_preserves_the_armed_merge_request() {
         repo.path(),
         &LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -1152,7 +1138,6 @@ fn repeated_identical_land_preserves_the_armed_task_request() {
     let task = register_task_with_pr(home.path(), repo.path(), branch, &base);
     let options = LandOptions {
         strict: true,
-        worktree: None,
         commit_message: None,
         pr_title: Some("test title".to_string()),
         pr_body: Some("test body".to_string()),
@@ -1239,7 +1224,6 @@ fi
 
     let mut options = LandOptions {
         strict: true,
-        worktree: None,
         commit_message: None,
         pr_title: Some("revised title".to_string()),
         pr_body: None,
@@ -1324,7 +1308,6 @@ fn assert_non_task_land_publishes_changed_source(committed: bool) {
         repo.path(),
         &LandOptions {
             strict: committed,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -1381,7 +1364,6 @@ fn submit_does_not_rotate_worktree() {
         &worktree.path,
         &LandOptions {
             strict: true,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -1596,7 +1578,6 @@ fn persistent_submit_keeps_scratch_and_post_commit_edits() {
         &persistent.path,
         &LandOptions {
             strict: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("Document memory".into()),
             pr_body: Some("Accepted decisions".into()),
@@ -2475,7 +2456,16 @@ fn delivery_clears_scratch_after_conflict_resolution_and_pushes_once() {
         repo.stage_all();
         repo.commit("main work");
         repo.push();
-        repo.checkout("feature");
+        let target_dir = tempfile::tempdir().unwrap();
+        let target = target_dir.path().join("feature");
+        assert!(Command::new("git")
+            .args(["worktree", "add"])
+            .arg(&target)
+            .arg("feature")
+            .current_dir(repo.path())
+            .status()
+            .unwrap()
+            .success());
 
         let push_log = repo.bare_path().join(format!("push-{mode}.log"));
         install_push_log_hook(repo.bare_path(), &push_log);
@@ -2509,27 +2499,18 @@ for _ in sys.stdin:
             home.path(),
         );
 
-        let args: &[&str] = if mode == "submit" {
-            &[
-                "submit",
-                "--strict",
-                "--title",
-                "Resolved conflict",
-                "--body",
-                "Cleared after conflict resolution",
-            ]
-        } else {
-            &[
-                "land",
-                "--no-wait",
-                "--strict",
-                "--title",
-                "Resolved conflict",
-                "--body",
-                "Cleared after conflict resolution",
-            ]
-        };
-        let output = run_lf_isolated(repo.path(), home.path(), args);
+        let mut args = vec![mode, "--worktree", target.to_str().unwrap()];
+        if mode == "land" {
+            args.push("--no-wait");
+        }
+        args.extend([
+            "--strict",
+            "--title",
+            "Resolved conflict",
+            "--body",
+            "Cleared after conflict resolution",
+        ]);
+        let output = run_lf_isolated(repo.path(), home.path(), &args);
         assert!(
             output.status.success(),
             "{mode} failed:\nstdout: {}\nstderr: {}",
@@ -2820,7 +2801,6 @@ fn noop_delivery_clears_committed_scratch_and_pushes_once() {
         &persistent.path,
         &LandOptions {
             strict: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("Persistent memory".into()),
             pr_body: Some("Noop delivery clears committed scratch".into()),

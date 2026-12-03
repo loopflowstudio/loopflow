@@ -2004,12 +2004,16 @@ pub struct DeliveryArgs {
     /// Deliver from a worktree name or path
     #[arg(short = 'w', long)]
     pub worktree: Option<String>,
+    /// Commit message for uncommitted changes
     #[arg(short = 'm', long)]
     pub message: Option<String>,
+    /// Pull request title
     #[arg(long)]
     pub title: Option<String>,
+    /// Pull request body
     #[arg(long)]
     pub body: Option<String>,
+    /// Print the delivery receipt as JSON
     #[arg(long)]
     pub json: bool,
 }

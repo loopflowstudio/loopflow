@@ -52,7 +52,7 @@ pub use commit::{
 };
 pub use error::{OpsError, OpsResult};
 pub use land::{arm, submit, LandOptions};
-pub use pr::{create_or_update_pr, current_pr, PrInfo, PrOptions, PrResult};
+pub use pr::{create_or_update_pr, current_pr, PrInfo, PrOptions, Published};
 pub use progress::{NullProgress, Progress};
 pub use release::{
     bump_version, generate_release, preview_release_notes, release_bump, release_check,

@@ -21,7 +21,6 @@ use time::OffsetDateTime;
 fn land_options(pr_title: &str) -> LandOptions {
     LandOptions {
         strict: true,
-        worktree: None,
         commit_message: None,
         pr_title: Some(pr_title.to_string()),
         pr_body: Some("proof body".to_string()),

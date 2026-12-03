@@ -8,7 +8,6 @@ gh pr ready --undo   # convert it to a draft to defer the full matrix
 lf submit            # sync, push the exact head, and mark ready
 ```
 
-Working notes under `scratch/` stay out of branch commits via `.git/info/exclude`.
 For draft PRs, `scratch-clear` reports deferred tests, and `tests-result` and
 the matrix jobs skip. The `ready_for_review` event starts the matrix when
 `lf submit`, `lf land`, or `gh pr ready` marks a draft ready.

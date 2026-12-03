@@ -27,10 +27,12 @@ pub struct PrOptions {
     pub agent: Option<String>,
 }
 
-#[derive(Debug, Clone)]
-pub struct PrResult {
+/// What publication left on GitHub, including the PR when it is visible.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Published {
     pub url: String,
     pub created: bool,
+    pub pr: Option<PrInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -96,7 +98,7 @@ pub fn create_or_update_pr(
     repo: &Path,
     options: &PrOptions,
     progress: &impl Progress,
-) -> OpsResult<PrResult> {
+) -> OpsResult<Published> {
     reject_control_plane_pr(repo)?;
     crate::ops::task::refresh_task_pr_for_publication(repo)?;
     crate::ops::sync::restart_landed_branch(repo)?;
@@ -143,7 +145,7 @@ pub fn create_or_update_pr(
     crate::ops::commit::verify_remote_branch_head(repo, &branch, &published_head)?;
     // Keep publication and its durable GitHub projection atomic with respect
     // to later Loopflow pushes and shipping requests in this worktree.
-    let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
+    let mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
     // Preparation may have selected a parent while copy generation was running.
     let (stack, base_branch) = publication_base(repo, &default_branch)?;
     require_non_task_pr_range_nonempty(repo, stack.is_some(), &base_branch)?;
@@ -158,7 +160,7 @@ pub fn create_or_update_pr(
     // A same-head refresh preserves an armed request. Read it under the mutation
     // lock, after pushing has revoked any request for a superseded head.
     let task_context = crate::ops::task::task_pr_context(repo)?;
-    let existing_pr = find_open_pr(repo)?;
+    let existing_pr = find_open_branch_pr(repo, &branch)?;
     let lifecycle = match task_context
         .as_ref()
         .and_then(|context| context.merge_request.as_ref())
@@ -171,12 +173,10 @@ pub fn create_or_update_pr(
     let title = copy.title.trim();
     let body = copy.body.trim();
     crate::ops::task::request_task_pr_publication(repo, title, body)?;
-    if let Some(pr) = existing_pr {
-        let info = pr_info(&branch, &pr);
-        crate::ops::task::attach_task_github_pr(repo, Some(&info), &|_| {})?;
-        mark_pr_ready(repo, &pr)?;
+    let (url, created) = if let Some(pr) = existing_pr {
+        attach_published_pr(repo, &branch, &pr)?;
         progress.status("Updating PR...");
-        update_pr(repo, info.number, title, body)?;
+        update_pr_copy(repo, pr.number, Some(title), Some(body), &|_| {})?;
         let record = PublicationRecord {
             identifier: task_context
                 .as_ref()
@@ -191,20 +191,17 @@ pub fn create_or_update_pr(
         };
         match pr_base_update(pr.base_ref_name.as_deref(), &record) {
             PrBaseUpdate::Keep => {}
-            PrBaseUpdate::Retarget => retarget_pr(repo, info.number, &base_branch, &|_| {})?,
+            PrBaseUpdate::Retarget => retarget_pr(repo, pr.number, &base_branch, &|_| {})?,
             PrBaseUpdate::Disagree(pr_base) => {
                 let owner = crate::ops::task::open_task_named(repo, pr_base)?;
                 eprintln!(
                     "{}",
-                    pr_base_disagreement(info.number, pr_base, owner.as_deref(), &record)
+                    pr_base_disagreement(pr.number, pr_base, owner.as_deref(), &record)
                 );
             }
         }
         crate::ops::task::record_task_pr_presentation(repo, title, body)?;
-        Ok(PrResult {
-            url: info.url,
-            created: false,
-        })
+        (pr.url, false)
     } else {
         progress.status("Creating PR...");
         let url = create_pr(repo, title, body, &base_branch, &|_| {})?;
@@ -223,14 +220,19 @@ pub fn create_or_update_pr(
         if let Some(info) = acknowledged.as_ref() {
             crate::ops::task::attach_task_github_pr(repo, Some(info), &|_| {})?;
         }
-        if let Some(pr) = find_open_pr(repo)? {
-            crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(&branch, &pr)), &|_| {})?;
-            mark_pr_ready(repo, &pr)?;
+        if let Some(pr) = find_open_branch_pr(repo, &branch)? {
+            attach_published_pr(repo, &branch, &pr)?;
         } else if acknowledged.is_none() {
             crate::ops::task::attach_task_github_pr(repo, None, &|_| {})?;
         }
-        Ok(PrResult { url, created: true })
-    }
+        (url, true)
+    };
+    drop(mutation);
+    Ok(Published {
+        url,
+        created,
+        pr: branch_pr(repo, &branch).ok().flatten(),
+    })
 }
 
 pub(crate) fn normalize_task_pr_copy(
@@ -1818,12 +1820,6 @@ impl GhCheck {
     }
 }
 
-fn find_open_pr(repo: &Path) -> OpsResult<Option<GhPr>> {
-    let branch =
-        current_branch(repo)?.ok_or_else(|| OpsError::Message("not on a branch".to_string()))?;
-    find_open_branch_pr(repo, &branch)
-}
-
 pub(crate) fn latest_merged_branch_head(repo: &Path, branch: &str) -> OpsResult<Option<String>> {
     if !command_exists("gh") || crate::git::worktrees::github_repo_nwo(repo).is_none() {
         return Ok(None);
@@ -1890,17 +1886,28 @@ fn find_open_branch_pr(repo: &Path, branch: &str) -> OpsResult<Option<GhPr>> {
     Ok(open)
 }
 
-fn update_pr(repo: &Path, number: u64, title: &str, body: &str) -> OpsResult<()> {
-    let output = Command::new("gh")
-        .arg("pr")
-        .arg("edit")
+pub(super) fn update_pr_copy(
+    repo: &Path,
+    number: u64,
+    title: Option<&str>,
+    body: Option<&str>,
+    inherit_pr: &impl Fn(&mut Command),
+) -> OpsResult<()> {
+    if title.is_none() && body.is_none() {
+        return Ok(());
+    }
+    let mut cmd = Command::new("gh");
+    cmd.args(["pr", "edit"])
         .arg(number.to_string())
-        .arg("--title")
-        .arg(title)
-        .arg("--body")
-        .arg(body)
-        .current_dir(repo)
-        .output()?;
+        .current_dir(repo);
+    if let Some(title) = title {
+        cmd.args(["--title", title]);
+    }
+    if let Some(body) = body {
+        cmd.args(["--body", body]);
+    }
+    inherit_pr(&mut cmd);
+    let output = cmd.output()?;
     if !output.status.success() {
         return Err(OpsError::CommandFailed {
             command: "gh pr edit".to_string(),
@@ -1999,17 +2006,6 @@ fn pr_base_disagreement(
     )
 }
 
-pub(crate) fn retarget_open_pr(
-    repo: &Path,
-    base: &str,
-    inherit_pr: &impl Fn(&mut Command),
-) -> OpsResult<()> {
-    let Some(pr) = find_open_pr(repo)? else {
-        return Ok(());
-    };
-    retarget_pr(repo, pr.number, base, inherit_pr)
-}
-
 pub(crate) fn retarget_pr(
     repo: &Path,
     number: u64,
@@ -2034,16 +2030,26 @@ pub(crate) fn retarget_pr(
     Ok(())
 }
 
-fn mark_pr_ready(repo: &Path, pr: &GhPr) -> OpsResult<()> {
-    if !pr.is_draft {
-        return Ok(());
+fn attach_published_pr(repo: &Path, branch: &str, pr: &GhPr) -> OpsResult<()> {
+    // A failed promotion can retry against the same recorded PR.
+    crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(branch, pr)), &|_| {})?;
+    if pr.is_draft {
+        mark_ready(repo, pr.number, &|_| {})?;
     }
-    let output = Command::new("gh")
-        .arg("pr")
-        .arg("ready")
-        .arg(pr.number.to_string())
-        .current_dir(repo)
-        .output()?;
+    Ok(())
+}
+
+pub(super) fn mark_ready(
+    repo: &Path,
+    number: u64,
+    inherit_pr: &impl Fn(&mut Command),
+) -> OpsResult<()> {
+    let mut cmd = Command::new("gh");
+    cmd.args(["pr", "ready"])
+        .arg(number.to_string())
+        .current_dir(repo);
+    inherit_pr(&mut cmd);
+    let output = cmd.output()?;
     if !output.status.success() {
         return Err(OpsError::CommandFailed {
             command: "gh pr ready".to_string(),

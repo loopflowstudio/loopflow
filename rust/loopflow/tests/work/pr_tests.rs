@@ -26,7 +26,7 @@ fn create_or_update_pr(
     repo: &std::path::Path,
     options: &PrOptions,
     progress: &impl loopflow_execution::ops::Progress,
-) -> Result<loopflow_execution::ops::PrResult, OpsError> {
+) -> Result<loopflow_execution::ops::Published, OpsError> {
     let home = std::env::var_os("LF_HOME").expect("fixture selects a disposable Machine");
     loopflow_execution::journal::with_test_ledger(
         std::path::PathBuf::from(home).join("loopflow.db"),

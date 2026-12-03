@@ -64,7 +64,7 @@ they do not edit product files in substitute worktrees.
 A dependent change that must begin before its parent merges uses another Task:
 
 ```bash
-lf checkout INF-124 --stack-on INF-123 --design scratch/child-design.md
+lf checkout INF-124 --stack-on INF-123 --design .lf/scratch/child-design.md
 lf task run INF-124
 ```
 
@@ -86,7 +86,7 @@ self-contained child-specific design and transfer it with
 `--design`; its receipt retains source Task, commit and content hash. Identical
 retries do not reset the child; changed content at an occupied destination is a
 handoff conflict, with both versions retained.
-Parent working notes stay untracked under `/scratch/`, so the child starts with only tracked files and any `--design` handoff; parent updates merge normally without scratch cleanup commits.
+The child starts with the parent’s tracked files and any `--design` handoff. Working notes stay in the parent checkout.
 After the parent merges, `lf sync` merges current main using the recorded fork
 as the comparison base. Child edits and original commit identities survive squash
 landing without replay.

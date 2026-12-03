@@ -30,10 +30,25 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 impl DeliveryArgs {
+    fn checkout(&self, repo: &Path) -> Result<PathBuf> {
+        let Some(name) = self.worktree.as_deref() else {
+            return Ok(repo.to_path_buf());
+        };
+        let path = Path::new(name);
+        if path.exists() {
+            return Ok(path.canonicalize()?);
+        }
+        let path = loopflow_execution::git::worktrees::worktree_path(&main_repo_root(repo)?, name);
+        if path.exists() {
+            Ok(path)
+        } else {
+            Err(anyhow!("worktree not found: {name}"))
+        }
+    }
+
     fn options(&self, agent: Option<&str>) -> LandOptions {
         LandOptions {
             strict: self.strict,
-            worktree: self.worktree.clone(),
             commit_message: self.message.clone(),
             pr_title: self.title.clone(),
             pr_body: self.body.clone(),
@@ -43,7 +58,7 @@ impl DeliveryArgs {
 }
 
 fn run_submit(repo: &Path, args: &DeliveryArgs, agent: Option<&str>) -> Result<()> {
-    let prepared = pr::submit(repo, &args.options(agent), &CliProgress)?;
+    let prepared = pr::submit(&args.checkout(repo)?, &args.options(agent), &CliProgress)?;
     if args.json {
         print_json(&prepared)?;
     }
@@ -52,7 +67,12 @@ fn run_submit(repo: &Path, args: &DeliveryArgs, agent: Option<&str>) -> Result<(
 }
 
 fn run_land(repo: &Path, args: &DeliveryArgs, no_wait: bool, agent: Option<&str>) -> Result<()> {
-    let landed = pr::carry_land(repo, &args.options(agent), no_wait, &CliProgress)?;
+    let landed = pr::carry_land(
+        &args.checkout(repo)?,
+        &args.options(agent),
+        no_wait,
+        &CliProgress,
+    )?;
     if args.json {
         print_json(&landed)?;
     }

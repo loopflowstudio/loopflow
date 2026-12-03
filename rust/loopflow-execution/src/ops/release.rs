@@ -24,9 +24,10 @@ use crate::git::{
 use crate::naming::{git_user, sanitize_for_branch};
 use crate::ops::commit::{commit_workflow, CommitOptions, CommitPush};
 use crate::ops::error::{OpsError, OpsResult};
-use crate::ops::land::{finish_arm_after_sync, LandOptions};
+use crate::ops::land::{arm_pr, LandOptions};
 use crate::ops::pr::{current_pr, merge_gate_state, PrCopy};
 use crate::ops::progress::Progress;
+use crate::ops::sync_execution::Integration;
 use crate::ops::util::command_exists;
 use crate::prompt::write_prompt_log;
 
@@ -1697,11 +1698,23 @@ fn prepare_release_in_worktree(
 
     progress.status("Enqueuing release PR for merge...");
     let pr_copy = release_pr_copy(wt_path, target, version)?;
-    let options = release_land_options(Some(pr_copy));
-    let armed = finish_arm_after_sync(wt_path, &options, progress, &|command| {
-        lock.inherit(command);
-        lease.inherit(command);
-    })?;
+    let options = LandOptions {
+        strict: true,
+        commit_message: None,
+        pr_title: Some(pr_copy.title),
+        pr_body: Some(pr_copy.body),
+        agent: None,
+    };
+    let armed = arm_pr(
+        wt_path,
+        &options,
+        Integration::Completed,
+        progress,
+        &|command| {
+            lock.inherit(command);
+            lease.inherit(command);
+        },
+    )?;
     let pr = armed.pr;
     let head_sha = pr.head_sha.ok_or_else(|| {
         OpsError::Message(format!(
@@ -1755,17 +1768,6 @@ fn arm_resumed_release(
     })
 }
 
-fn release_land_options(copy: Option<PrCopy>) -> LandOptions {
-    LandOptions {
-        strict: true,
-        worktree: None,
-        commit_message: None,
-        pr_title: copy.as_ref().map(|copy| copy.title.clone()),
-        pr_body: copy.map(|copy| copy.body),
-        agent: None,
-    }
-}
-
 fn finish_release_pr(
     main_repo: &Path,
     worktree_name: &str,
@@ -1792,13 +1794,7 @@ fn finish_release_pr(
                         Ok(lease) => {
                             let pr =
                                 crate::ops::pr::observe_pr_merge(&path, prepared.pr_number)?.pr;
-                            crate::ops::pr_landing::reconcile_armed_pr(
-                                &path,
-                                &release_land_options(None),
-                                &pr,
-                                lock,
-                                &lease,
-                            )?;
+                            crate::ops::pr_landing::reconcile_armed_pr(&path, &pr, lock, &lease)?;
                             cleanup_release_worktree(
                                 main_repo,
                                 &path,
@@ -1908,11 +1904,8 @@ fn finish_release_pr(
                 let pr = current_pr(&wt.path)?.ok_or_else(|| {
                     OpsError::Message(format!("release PR #{} is unavailable", prepared.pr_number))
                 })?;
-                let options = release_land_options(None);
                 let _context = ReleaseWorktreeContext::enter();
-                match crate::ops::pr_landing::reconcile_armed_pr(
-                    &wt.path, &options, &pr, lock, &lease,
-                ) {
+                match crate::ops::pr_landing::reconcile_armed_pr(&wt.path, &pr, lock, &lease) {
                     Ok(landing) => {
                         wait_for_release_repair(&landing)?;
                         if let Some(commit) = landing.merge_commit {

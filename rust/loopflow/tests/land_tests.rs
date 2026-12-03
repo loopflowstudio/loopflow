@@ -2876,6 +2876,7 @@ fi
         home.path(),
         &[
             "land",
+            "--no-wait",
             "--strict",
             "--title",
             "Stacked child",

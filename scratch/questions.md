@@ -25,3 +25,5 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 
 16. **Checkout reuse.** Reuse a checkout at the hub's destination with the same origin if it has no identity. Leave an existing different identity in place and show the bind command for the spoke. A matching origin alone cannot replace the hub's existing plan.
 17. **Order for the added rental work.** Resolve the default hub before routing rentals through it. Verify hub-owned, scoped exchange with ordinary cursor reads before adding held connections and nudges.
+18. **Hub identity in readings.** Keep the display name, add the Machine ID, and carry the CLI's formatted hub line to Desktop. A local hub line reads `Hub this Machine.` with zero unsent work.
+19. **Order for LOO-1215.** Build tracker delivery after hub-owned rentals and held connections. Use the ordinary plan cursor for tracker events.

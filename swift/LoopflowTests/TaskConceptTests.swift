@@ -47,39 +47,39 @@ struct TaskConceptTests {
         return try #require((phases[0]["tasks"] as? [[String: Any]])?.first { $0["lifecycle"] as? String == "active" })
     }
 
-    private func pausedTaskWire() throws -> [String: Any] {
+    private func heldTaskWire() throws -> [String: Any] {
         var wire = try activeTaskWire()
-        wire["lifecycle"] = "paused"
+        wire["lifecycle"] = "idle"
         wire["section"] = "working"
-        wire["working_group"] = "paused"
-        wire["selection_states"] = ["open", "paused", "working"]
-        wire["run_control"] = ["pausing": false, "unavailable": "Task is paused"]
+        wire["working_group"] = "active"
+        wire["selection_states"] = ["open", "idle", "working"]
+        wire["run_control"] = ["held": true, "pausing": false, "unavailable": NSNull()]
         return wire
     }
 
-    @Test func sidebarUnpausesBeforeOpeningTheTaskAndShowsThePendingWrite() async throws {
-        let row = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: pausedTaskWire()))
+    @Test func sidebarRunsAHeldTaskAndShowsThePendingWrite() async throws {
+        let row = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: heldTaskWire()))
         let machine = HeldMachine()
         let changes = PendingChanges { write, id in
-            #expect(write == .taskUnpause(directory: row.task.repo, issue: row.task.identifier, run: true))
+            #expect(write == .taskRun(directory: row.task.repo, issue: row.task.identifier, graph: nil, from: nil, agent: nil, approve: false, atArrival: nil, decision: nil, reason: nil))
             return try await machine.send(write, id)
         }
         let query = RegistryQuery { _, _ in throw RegistryQueryError("Task pane is unavailable") }
         let model = WorkModel(query: query, launchCandidates: [], cache: nil, paneLayouts: nil, pendingChanges: changes)
         let menu = TaskActionItems(model: model, task: row, wave: nil, work: nil)
-        try menu.inspect().find(button: "Unpause").tap()
-        try #require(changes.changes.first?.command == .unpause(task: row.task.identifier))
+        try menu.inspect().find(button: "Run").tap()
+        try #require(changes.changes.first?.command == .run(task: row.task.identifier))
         let preview = try #require(changes.apply(to: [row], readAt: nil).first)
         #expect(preview.lifecycle == .idle)
         let bar = try TaskWorkflowBar(model: model, task: preview, work: .loading).inspect()
-        _ = try bar.find(text: "Unpausing…")
+        _ = try bar.find(text: "Starting…")
         #expect(try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary").isDisabled())
         await machine.fail(ServerError(code: "conflict", message: "land is finishing", data: .null))
-        #expect(changes.apply(to: [row], readAt: nil).first?.lifecycle == .paused)
+        #expect(changes.apply(to: [row], readAt: nil).first?.runControl.held == true)
     }
 
-    @Test func pausedTaskKeepsItsConversationWarm() throws {
-        let wire = try pausedTaskWire()
+    @Test func heldTaskKeepsItsConversationWarm() throws {
+        let wire = try heldTaskWire()
         let row = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: wire))
         let model = WorkModel(query: RegistryQuery { _, _ in throw RegistryQueryError("Passive rendering") }, repoPath: "/repo")
         let snapshot = try JSONDecoder().decode(RoadmapSnapshot.self, from: JSONSerialization.data(withJSONObject: [
@@ -87,16 +87,12 @@ struct TaskConceptTests {
         ]))
         model.applyFixture(roadmap: .available(snapshot), waves: .available([]), workActivity: .loading, repos: [])
         let key = WorkWorkspaceKey(repository: row.task.repositoryId, kind: .task, id: row.id)
-        let member = WorkViewPlan.Content(work: key, title: row.task.name, states: [.open, .paused, .working],
-                                          identifier: row.task.identifier, workingGroup: .paused, graphStep: nil, primarySession: nil, location: nil, argv: nil, unavailable: [], openChildren: nil)
-        var backlog = member
-        backlog.states = [.backlog, .paused]
-        backlog.workingGroup = nil
-        #expect(backlog.status?.word == "Paused")
+        let member = WorkViewPlan.Content(work: key, title: row.task.name, states: [.open, .idle, .working],
+                                          identifier: row.task.identifier, workingGroup: .active, graphStep: nil, primarySession: nil, location: nil, argv: nil, unavailable: [], openChildren: nil)
         let plan = fixtureViewPlan(owner: .init(repository: key.repository, kind: .repository, id: key.repository), members: [member])
         model.applyTaskList(plan, wave: nil, reason: "")
         #expect(model.sidebarTaskIDs == [row.id])
-        #expect(model.sidebarRows.first?.workingGroup == .paused)
+        #expect(model.sidebarRows.first?.workingGroup == .active)
         let board = BacklogList(tasks: [row], truncated: false, wave: nil, waveNames: [:], state: BacklogState())
         #expect(board.all.isEmpty)
         #expect(model.startedTaskCount(.repository) == 1)
@@ -108,32 +104,32 @@ struct TaskConceptTests {
         let view = try TaskWorkflowBar(model: model, task: row, work: .available(
             TaskOverview(sessions: [], graphProcesses: [], graph: nil))).inspect()
         let menu = try TaskActionItems(model: model, task: row, wave: nil, work: nil).inspect()
-        #expect(try !menu.find(button: "Unpause").isDisabled())
+        #expect(try !menu.find(button: "Run").isDisabled())
         let action = try view.find(viewWithAccessibilityIdentifier: "task-workflow-primary").button()
-        _ = try view.find(text: "Paused: start")
+        _ = try view.find(text: "Run")
         #expect(!action.isDisabled())
         try action.tap()
-        #expect(model.pendingChanges.changes.last?.command == .unpause(task: row.task.identifier))
+        #expect(model.pendingChanges.changes.last?.command == .run(task: row.task.identifier))
         #expect(throws: (any Error).self) { try view.find(button: "Start") }
     }
 
     @Test func workingGroupsKeepOrderAndKeyboardSlotsWhenSortedByStatus() throws {
         let model = WorkModel(query: RegistryQuery { _, _ in throw RegistryQueryError("Passive rendering") }, repoPath: "/repo")
         #expect(model.startedTaskCount(.repository) == nil)
-        var plan = fixtureStartedPlan([("P", [.paused, .working]), ("S1", [.working, .busy]), ("A", [.working, .busy]), ("S2", [.working, .available])])
-        for (index, group) in [WorkingGroup.paused, .shipping, .active, .shipping].enumerated() {
+        var plan = fixtureStartedPlan([("P", [.idle, .working]), ("S1", [.working, .busy]), ("A", [.working, .busy]), ("S2", [.working, .available])])
+        for (index, group) in [WorkingGroup.active, .shipping, .active, .shipping].enumerated() {
             plan.contents[index].workingGroup = group
         }
         model.applyTaskList(plan, wave: nil, reason: "")
         let navigator = WorkNavigator(model: model, onOpenSession: { _ in })
-        for title in ["Active", "Shipping", "Paused"] {
+        for title in ["Active", "Shipping"] {
             _ = try navigator.inspect().find(text: title)
         }
-        #expect(model.sidebarTaskIDs == ["A", "S1", "S2", "P"])
+        #expect(model.sidebarTaskIDs == ["P", "A", "S1", "S2"])
         model.toggleSidebarSortByStatus()
-        #expect(model.sidebarTaskIDs == ["A", "S2", "S1", "P"])
+        #expect(model.sidebarTaskIDs == ["P", "A", "S2", "S1"])
         model.selectSidebarTask(slot: 1)
-        #expect(model.selection == .task(id: "S2"))
+        #expect(model.selection == .task(id: "A"))
     }
 
     @Test func lifecycleAndActionsFollowTheSameRustReading() throws {

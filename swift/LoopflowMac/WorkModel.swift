@@ -2741,8 +2741,8 @@ final class WorkModel {
         change(task, .interrupt(task: issue), .taskInterrupt(directory: directory(task), issue: issue), "interrupted")
     }
 
-    func setPause(_ action: TaskActions.Pause, task: RoadmapTask) {
-        pendingChanges.setPause(action, issue: task.task.identifier, directory: directory(task), notices: navigation.notices,
+    func pauseTask(_ task: RoadmapTask) {
+        pendingChanges.pause(issue: task.task.identifier, directory: directory(task), notices: navigation.notices,
                                 show: Notice.Action("Show") { [weak self] in self?.select(.task(id: task.id)) }) { [weak self] in
             try? await self?.confirmWorkUpdate()
         }

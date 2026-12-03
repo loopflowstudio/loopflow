@@ -198,23 +198,39 @@ The three workflow cards on the website match their builtin Graphs. The README a
 
 The December 2 merge from main (`219a9cf9b5`) brought #2072's Graph step lines; `ae573d7e17` moved them onto the recorded step API.
 
+## Pass 9 · Held Tasks are Idle
+
+Held Tasks show Idle in Working, including an unowned checkout. The
+`task_pauses` row holds execution and suppresses retries and review
+wakes. The read carries `run_control.held` for the workflow and Now, and
+`Pausing` while cleanup drains. Mac and iPhone use the regular Run and
+Continue actions.
+
+An explicit run claims its saved position and removes the hold together.
+Continue consumes the saved arrival, including when its decision leads
+straight to the end. Auto can lift the same hold. A retry already dispatched
+by the server still respects it. A validation failure leaves the hold and
+arrival available. The CLI, served write, and UI Unpause actions are gone.
+See [the decision](questions.md) and [the user docs](../docs/work.md#pause-a-task).
+
+On a private Machine, the built CLI parked a command Graph at its first
+review, listed the held Task as Idle in Working, and continued the exact
+arrival to a second review. Auto lifted the next hold and reached `end`.
+Eighty-one focused Rust checks passed, including refusal during a draining
+merge, restart of an interrupted worker, no automatic retry through a hold,
+and the served Machine read. The 10,000-Task fixture used indexed hold
+lookups and counted the Idle rows in 50 ms. The server schema matched the
+generated fixture. The seven headless Desktop suites passed 143 checks,
+including the shared DTOs, guarded Continue, and Now suppression. The iOS
+changes parsed and passed the shared platform boundary check.
+
 ## Remaining
-
-### Pass 9 · Collapse `Paused` into `Idle` (“so basically we want to collapse Paused and Idle”, direction.md)
-
-Not started: `TaskState::Paused`, `WorkingGroup::Paused` and `TaskSection` sending an unowned paused Task to Backlog still exist in [execution.rs](../rust/loopflow-storage/src/execution.rs).
-
-- Keep `task_pauses` (no destructive migration) as the execution hold that drains `stopping_sessions` and suppresses automatic restarts and breakpoint wakes.
-- Remove `TaskState::Paused` and `SelectionState::Paused`; a held Task is `Idle` in Working, never Backlog. Follow every reader: `task_state_sql`, `selection.rs`, `selections.rs`, `waves.rs`, `snapshot.rs`, Swift `WorkStatus`/`WorkSelection`/`TaskActions`, DTO fixtures, `server_schema.json`.
-- `lf task run`, `lf task auto on` and Desktop ▶ lift a settled hold and run; they still refuse while `stopping_sessions` drain (`Pausing` stays visible). `lf task pause` / ⏸ stays.
-- Open choice, decide in the pass and record in questions.md: delete `lf task unpause` and `TaskControlAction::Unpause`/`Resume` (▶ becomes Run/Continue), or keep `unpause` only to lift a hold at a parked breakpoint without continuing. Simpler is delete; then `republish_parked_breakpoint_in` moves to the hold-lift inside run, or goes if continuing makes it moot.
-- Teaches: whether one Idle state reads clearly in the sidebar and in `lf task status`, and whether any caller needed the separate unpause.
 
 ### Pass 10 · Workflow bar, sync, ship-review
 
 - [TaskWorkflowControls.swift](../swift/Loopflow/Design/TaskWorkflowControls.swift), [WorkflowLine.swift](../swift/Loopflow/Design/WorkflowLine.swift), `TaskActions.swift` (“i like vision 1 but i like the green running state on vision 2”):
   - Waiting at a breakpoint: accent-filled ▶ and accent `👤 ⌄` chip, the loudest state in the bar.
   - Running with Auto off: blue ⏸ and stage chip. With Auto on: green (already from main's `ink`), and upcoming `👤` markers muted/outlined.
-  - Idle, including after ⏸: the track recedes, quiet ▶; no amber fill (today `ink` paints `.resume`/`.unpause` with `palette.warning`).
+  - Idle, including after ⏸: the track recedes around the quiet ▶.
   - Blocked: unchanged from Pass 7.
 - Sync onto `origin/main`, regenerate DTO fixtures and `server_schema.json`, run the focused Rust, Swift and website suites named in Pass 8's checks, then `ship-review` and delivery of PR #2042. LOO-1100 stays separate.

@@ -327,22 +327,6 @@ writes! {
         None => loopflow_execution::ops::task::pause::pause(issue)?,
     },
 
-    /// Lift the hold. With run, resume automatic work. Return the run or null when the Task stays at its step.
-    #[serde(rename = "task.unpause")]
-    TaskUnpause { directory: PathBuf, issue: String, run: bool } => Option<task::TaskRun>;
-    { issue, run, .. } => match remote {
-        Some(remote) => remote.call()?,
-        None => task::unpause(
-            directory,
-            issue,
-            *run,
-            None,
-            false,
-            environment,
-            crate::lf::navigation::command_merges,
-        )?,
-    },
-
     /// `lf task interrupt <issue> --json`.
     #[serde(rename = "task.interrupt")]
     TaskInterrupt { directory: PathBuf, issue: String } => loopflow_execution::ops::task::TaskControlResult;
@@ -1171,7 +1155,6 @@ macro_rules! directory_of {
             | Write::TaskSteer { directory, .. }
             | Write::TaskReport { directory, .. }
             | Write::TaskPause { directory, .. }
-            | Write::TaskUnpause { directory, .. }
             | Write::TaskInterrupt { directory, .. }
             | Write::TaskMove { directory, .. }
             | Write::TaskSave { directory, .. }
@@ -1271,11 +1254,6 @@ impl Write {
             Self::TaskRun { issue, .. } | Self::TaskAutoOn { issue, .. } => {
                 (remote_task(issue, None)?, true)
             }
-            Self::TaskUnpause {
-                issue,
-                run,
-                directory,
-            } => (remote_task(issue, Some(directory))?, *run),
             Self::TaskPause { issue, directory } => (remote_pause(issue, Some(directory))?, false),
             Self::TaskSave {
                 issue, directory, ..
@@ -1306,7 +1284,6 @@ impl Write {
         } else if let Self::TaskRun { issue, .. }
         | Self::TaskAutoOn { issue, .. }
         | Self::TaskPause { issue, .. }
-        | Self::TaskUnpause { issue, .. }
         | Self::TaskAutoOff { issue, .. }
         | Self::TaskClaim { issue, .. }
         | Self::TaskUnassign { issue, .. } = &mut write

@@ -9194,7 +9194,6 @@
             "idle",
             "active",
             "moving",
-            "paused",
             "working",
             "done"
           ],
@@ -14580,7 +14579,7 @@
     "TaskGraphPosition": {
       "oneOf": [
         {
-          "description": "The Task stands at `start`, at `end`, at a landing wait (`auto: off`),\nor at an unconverted released wait (LOO-1100).",
+          "description": "The Task stands at `start`, at `end`, at a landing wait (`auto: off`),\nor at a step its run stopped before.",
           "properties": {
             "kind": {
               "const": "at",
@@ -15453,8 +15452,12 @@
     },
     "TaskRunControl": {
       "properties": {
+        "held": {
+          "description": "A hold suppresses automatic execution until the next explicit run.",
+          "type": "boolean"
+        },
         "pausing": {
-          "description": "A pause is still stopping work. Unpause must wait.",
+          "description": "A pause is still stopping work.",
           "type": "boolean"
         },
         "unavailable": {
@@ -15466,6 +15469,7 @@
       },
       "required": [
         "unavailable",
+        "held",
         "pausing"
       ],
       "type": "object"
@@ -15573,7 +15577,7 @@
         },
         {
           "const": "working",
-          "description": "Someone's idle, active, moving or paused Task, or a Task owned on another Machine.",
+          "description": "A held Task, someone's idle, active or moving Task, or a Task owned on another Machine.",
           "type": "string"
         }
       ]
@@ -15857,7 +15861,7 @@
         },
         {
           "const": "idle",
-          "description": "A checkout, no Graph running and not at a breakpoint: before its first run,\nor after a stopped one.",
+          "description": "Before the first run, after a stopped run, or while execution is held.",
           "type": "string"
         },
         {
@@ -15868,11 +15872,6 @@
         {
           "const": "moving",
           "description": "A Graph runs for it. Its auto setting says whether the run passes\nbreakpoints or stops there for a person.",
-          "type": "string"
-        },
-        {
-          "const": "paused",
-          "description": "Execution is held until explicitly unpaused.",
           "type": "string"
         },
         {
@@ -17423,8 +17422,6 @@
         "continue",
         "pause",
         "pausing",
-        "unpause",
-        "resume",
         "wait",
         "done"
       ],
@@ -17515,8 +17512,7 @@
       "description": "The groups inside Working, in sidebar order.",
       "enum": [
         "active",
-        "shipping",
-        "paused"
+        "shipping"
       ],
       "type": "string"
     },
@@ -18311,50 +18307,6 @@
           "type": "object",
           "x-result": {
             "type": "string"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "Lift the hold. With run, resume automatic work. Return the run or null when the Task stays at its step.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "issue": "LOO-1",
-              "kind": "task.unpause",
-              "run": true
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "issue": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "task.unpause",
-              "type": "string"
-            },
-            "run": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "issue",
-            "run"
-          ],
-          "type": "object",
-          "x-result": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/TaskRun"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         {

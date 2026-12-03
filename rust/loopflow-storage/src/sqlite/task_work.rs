@@ -420,11 +420,7 @@ fn arrive_in(
     Ok(ended)
 }
 
-pub(super) fn set_step_in(
-    tx: &rusqlite::Transaction<'_>,
-    task: &TaskId,
-    step: &str,
-) -> StoreResult<bool> {
+fn set_step_in(tx: &rusqlite::Transaction<'_>, task: &TaskId, step: &str) -> StoreResult<bool> {
     Ok(tx.execute(
         "UPDATE task_graphs SET breakpoint=NULL,step=?2,run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL,
              run_died_at=NULL,
@@ -844,6 +840,9 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
         let started = start_run_in(&tx, task, from, cursor, carrier)?;
+        if started {
+            super::task_pause::clear_in(&tx, task)?;
+        }
         if let Some(graph) = converted.filter(|_| started) {
             // A capture is immutable. Replace the claimed row in this transaction,
             // retaining its checkpoint, carrier identity and recovery history.
@@ -899,23 +898,33 @@ impl SqliteStore {
         Ok(ended)
     }
 
-    /// Put the Task at `end` with nothing left to run, requesting completion.
-    /// Returns whether it reached `end` now.
+    /// Finish from the saved stop after an explicit run finds no work left.
+    /// A held Task at `end` can settle its completion on this request.
     pub fn end_task_graph(
         &self,
         task: &TaskId,
+        stopped: Option<&LfProcessId>,
         arrival: Option<&LfProcessId>,
     ) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.transaction()?;
-        let ended = tx.execute(
-            "UPDATE task_graphs SET breakpoint=NULL,step=?2,updated_at=?3 WHERE task_id=?1 AND step!=?2 AND lf_process_id IS NULL AND json_extract(breakpoint,'$.id') IS ?4",
-            rusqlite::params![task.as_str(), END, crate::rows::now_unix(), arrival.map(LfProcessId::as_str)],
-        )? > 0;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let released = super::task_pause::clear_in(&tx, task)?;
+        let ended = if let Some(carrier) = stopped {
+            arrive_in(&tx, task, carrier, END, None)?
+        } else {
+            let ended = tx.execute(
+                "UPDATE task_graphs SET breakpoint=NULL,step=?2,updated_at=?3
+                 WHERE task_id=?1 AND (step!=?2 OR ?5) AND lf_process_id IS NULL AND json_extract(breakpoint,'$.id') IS ?4",
+                rusqlite::params![task.as_str(), END, crate::rows::now_unix(), arrival.map(LfProcessId::as_str), released],
+            )? > 0;
+            if ended {
+                super::children::request_completion_in(&tx, task, None)?;
+            }
+            ended
+        };
         if ended {
-            super::children::request_completion_in(&tx, task, None)?;
+            tx.commit()?;
         }
-        tx.commit()?;
         Ok(ended)
     }
 
@@ -925,6 +934,9 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
         let set = set_step_in(&tx, task, step)?;
+        if set {
+            super::task_pause::clear_in(&tx, task)?;
+        }
         tx.commit()?;
         Ok(set)
     }

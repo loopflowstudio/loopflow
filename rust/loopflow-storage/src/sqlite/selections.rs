@@ -140,11 +140,12 @@ struct SelectionTask {
     owned: bool,
     runs_elsewhere: bool,
     at_breakpoint: bool,
+    held: bool,
 }
 
 impl SelectionTask {
     fn section(&self) -> TaskSection {
-        TaskSection::of(self.lifecycle, self.owned, self.runs_elsewhere)
+        TaskSection::of(self.lifecycle, self.owned, self.runs_elsewhere, self.held)
     }
 
     fn working(&self) -> bool {
@@ -161,7 +162,8 @@ fn ordered_tasks_in(
 ) -> StoreResult<Vec<SelectionTask>> {
     let mut query = conn.prepare(&format!(
         "SELECT t.id,t.planning_rank,p.wave_id,t.planning_state,{},
-                EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id=t.id AND tg.run_start IS NULL AND tg.breakpoint IS NOT NULL)
+                EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id=t.id AND tg.run_start IS NULL AND tg.breakpoint IS NOT NULL),
+                EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id=t.id)
          FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
          WHERE t.repository_id=?1 AND {TASK_VISIBLE}",
         super::durable::task_state_sql("t")
@@ -180,6 +182,7 @@ fn ordered_tasks_in(
             owned: false,
             runs_elsewhere: false,
             at_breakpoint: row.get(5)?,
+            held: row.get(6)?,
         });
     }
     let ids: Vec<_> = rows.iter().map(|row| row.id.clone()).collect();
@@ -309,7 +312,6 @@ pub fn task_selection_states(
         TaskState::Idle => SelectionState::Idle,
         TaskState::Active => SelectionState::Active,
         TaskState::Moving => SelectionState::Moving,
-        TaskState::Paused => SelectionState::Paused,
         TaskState::Done | TaskState::Abandoned => SelectionState::Done,
     }));
     states.insert(match section {
@@ -564,7 +566,7 @@ fn fill_task_contents_in(
                     (WorkingGroup::Active, false)
                 } else {
                     WorkingGroup::before_graph(
-                        content.states.contains(&SelectionState::Paused),
+                        false,
                         content.states.contains(&SelectionState::Auto),
                         content.states.iter().any(|state| {
                             matches!(
@@ -593,14 +595,15 @@ fn fill_task_contents_in(
     let mut query = conn.prepare_cached(
         "SELECT t.id,t.issue_title,s.id,c.worktree,(SELECT id FROM machines WHERE is_local=1),
                 g.step,g.run_start,a.state,
-                CASE WHEN g.run_start IS NOT NULL OR t.id IN (SELECT value FROM json_each(?2))
-                     THEN g.graph END
+                CASE WHEN g.run_start IS NOT NULL OR (h.task_id IS NULL AND t.id IN (SELECT value FROM json_each(?2)))
+                     THEN g.graph END, h.task_id IS NOT NULL
          FROM tasks t
          LEFT JOIN task_primary_sessions p ON p.task_id=t.id
          LEFT JOIN agent_sessions s ON s.id=p.session_id AND s.completed_at IS NULL
          LEFT JOIN task_checkouts c ON c.task_id=t.id
          LEFT JOIN task_graphs g ON g.task_id=t.id
          LEFT JOIN task_auto a ON a.task_id=t.id
+         LEFT JOIN task_pauses h ON h.task_id=t.id
          WHERE t.id IN (SELECT value FROM json_each(?1))",
     )?;
     let ids = super::children::ids_json(tasks.keys().map(String::as_str));
@@ -638,13 +641,14 @@ fn fill_task_contents_in(
             .map(AutoState::parse)
             .transpose()?;
         let graph = row.get::<_, Option<String>>(8)?;
+        let held: bool = row.get(9)?;
         let tile = match (graph.as_deref(), step_name.as_deref()) {
             (Some(graph), Some(step)) => graph_tile(GraphTileInput {
                 graph,
                 step,
                 cursor: cursor.as_deref(),
                 auto,
-                need_ship: inspect.contains(&id),
+                need_ship: !held && inspect.contains(&id),
             })?,
             _ => GraphTile {
                 running_step: None,
@@ -659,7 +663,9 @@ fn fill_task_contents_in(
         {
             content.title.clone_from(&title);
             content.graph_step.clone_from(&step);
-            if tile.ships && content.working_group == Some(WorkingGroup::Active) {
+            if held && content.working_group.is_some() {
+                content.working_group = Some(WorkingGroup::Active);
+            } else if tile.ships && content.working_group == Some(WorkingGroup::Active) {
                 content.working_group = Some(WorkingGroup::Shipping);
             }
             content.primary_session.clone_from(&primary);
@@ -1129,7 +1135,7 @@ mod tests {
             (TaskState::Done, SelectionState::Done),
             (TaskState::Abandoned, SelectionState::Done),
         ] {
-            let section = TaskSection::of(state, true, true);
+            let section = TaskSection::of(state, true, true, false);
             let states = task_selection_states(
                 state.observed_here(true),
                 section,

@@ -48,6 +48,7 @@ impl BreakpointActionEvidence<'_> {
 #[derive(Debug)]
 pub struct TaskActionEvidence<'a> {
     pub status: TaskState,
+    pub held: bool,
     pub execution: Option<&'a TaskExecutionSnapshot>,
     pub latest_pr_phase: Option<PrPhase>,
     pub latest_pr_merge_request: Option<&'a PrMergeRequest>,
@@ -77,8 +78,8 @@ impl<'a> TaskActionEvidence<'a> {
 }
 
 pub fn derive_task_actions(evidence: &TaskActionEvidence) -> TaskActionModel {
-    if evidence.status == TaskState::Paused {
-        return action(TaskAction::NoAction, "Task is paused");
+    if evidence.held {
+        return action(TaskAction::NoAction, "Task is held");
     }
     if evidence.status.is_terminal() {
         return action(TaskAction::NoAction, "Task is terminal");
@@ -275,6 +276,7 @@ mod tests {
     fn evidence<'a>(phase: PrPhase, ci: Option<&'a CiObservation>) -> TaskActionEvidence<'a> {
         TaskActionEvidence {
             status: TaskState::Idle,
+            held: false,
             execution: None,
             latest_pr_phase: Some(phase),
             latest_pr_merge_request: None,

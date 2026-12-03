@@ -1,11 +1,7 @@
 /// The actions offered by the Task workspace on both Mac and iPhone.
 public struct TaskActions: Equatable {
-    public enum Pause: Equatable, Sendable {
-        case pause, unpause
-    }
-
     public let control: WorkflowControl?
-    public let pause: Pause?
+    public let canPause: Bool
     public let runRefusal: String?
     public let primaryRefusal: String?
     public let auto: Auto?
@@ -36,7 +32,7 @@ public struct TaskActions: Equatable {
     public init(work: TaskOverview?, row: RoadmapTask, execution: TaskExecution?, outline: WorkflowOutline? = nil,
                 autoPending: Bool? = nil) {
         let graph = work?.graph
-        let held = row.lifecycle == .paused
+        let held = row.runControl.held
         let on = autoPending ?? execution.map { $0.auto?.state == .on } ?? row.selectionStates.contains(.auto)
         auto = on ? .on : row.isCompleted ? nil : .off
         runRefusal = row.runControl.unavailable
@@ -45,27 +41,23 @@ public struct TaskActions: Equatable {
         if row.isCompleted {
             control = WorkflowControl(action: .done, label: row.lifecycle == .abandoned ? "Abandoned" : "Done")
         } else if let graph {
-            // A pending lifecycle edit can reach the row before its new Graph reading.
-            let graphHeld = graph.control.action == .pausing || graph.control.action == .unpause || graph.control.action == .resume
-            control = graphHeld == held ? graph.control : nil
+            control = graph.control
         } else if work == nil {
             control = nil
-        } else if held {
-            control = WorkflowControl(action: .resume, label: "Paused: \(outline?.steps.first?.name ?? "start")")
         } else if completeReady {
             control = WorkflowControl(action: .done, label: "Done")
         } else {
             control = outline?.start ?? WorkflowControl(action: .run, label: "Run")
         }
         primaryRefusal = (control?.action == .run || control?.action == .continue || row.runControl.pausing) ? runRefusal : nil
-        if !held, let graph, case .breakpoint(_, let arrival, let blocker) = graph.position {
+        if let graph, case .breakpoint(_, let arrival, let blocker) = graph.position {
             breakpointArrival = arrival
-            breakpointBlocker = blocker
+            breakpointBlocker = graph.control.action == .pausing ? nil : blocker
         } else {
             breakpointArrival = nil
             breakpointBlocker = nil
         }
-        pause = held ? .unpause : row.lifecycle.isWorking ? .pause : nil
+        canPause = !held && row.lifecycle.isWorking && control?.action != .pausing
 
         if let graph {
             track = graph.steps

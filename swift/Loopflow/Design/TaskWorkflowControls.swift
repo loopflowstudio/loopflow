@@ -8,7 +8,7 @@ public struct TaskWorkflowControls<Items: View>: View {
     let actions: TaskActions
     let pending: String?
     let run: (String?) -> Void
-    let pause: (TaskActions.Pause) -> Void
+    let pause: () -> Void
     let interrupt: () -> Void
     let toggleAuto: () -> Void
     let complete: () -> Void
@@ -16,7 +16,7 @@ public struct TaskWorkflowControls<Items: View>: View {
     @Environment(\.palette) private var palette
 
     public init(task: RoadmapTask, actions: TaskActions, pending: String?, run: @escaping (String?) -> Void,
-                pause: @escaping (TaskActions.Pause) -> Void, interrupt: @escaping () -> Void,
+                pause: @escaping () -> Void, interrupt: @escaping () -> Void,
                 toggleAuto: @escaping () -> Void, complete: @escaping () -> Void, @ViewBuilder items: @escaping () -> Items) {
         self.task = task
         self.actions = actions
@@ -115,15 +115,15 @@ public struct TaskWorkflowControls<Items: View>: View {
                 }
                 if actions.control?.action == .pause {
                     Button("Interrupt step") { interrupt() }.disabled(pending != nil)
-                } else if actions.pause == .pause {
-                    Button("Pause") { pause(.pause) }.disabled(pending != nil)
+                } else if actions.canPause {
+                    Button("Pause") { pause() }.disabled(pending != nil)
                 }
             }
             items()
         } label: {
             HStack(spacing: Spacing.xs) {
                 // Folded on a narrow pane, the chip truncates before Auto and ✓ move.
-                if pending == nil, actions.breakpointArrival != nil,
+                if pending == nil, !task.runControl.held, actions.breakpointArrival != nil,
                    actions.track.indices.contains(actions.chip),
                    actions.track[actions.chip].kind == .breakpoint {
                     WorkflowStepLabel(step: actions.track[actions.chip])
@@ -152,7 +152,7 @@ public struct TaskWorkflowControls<Items: View>: View {
     private var ink: Color {
         switch actions.control?.action {
         case .pause: actions.auto == .on ? palette.success : palette.working
-        case .pausing, .resume, .unpause: palette.warning
+        case .pausing: palette.warning
         case .done: palette.success
         default: palette.text
         }
@@ -160,7 +160,7 @@ public struct TaskWorkflowControls<Items: View>: View {
 
     private var filled: Bool {
         switch actions.control?.action {
-        case .pause, .pausing, .resume, .unpause, .done: true
+        case .pause, .pausing, .done: true
         default: false
         }
     }
@@ -178,12 +178,9 @@ public struct TaskWorkflowControls<Items: View>: View {
         let title: String = switch control?.action {
         case .pause: "Pause"
         case .pausing: "Pausing"
-        case .unpause: "Unpause"
-        case .resume: "Unpause and run"
         case .wait: "Turn on Auto to land"
         default: control?.label ?? "Reading workflow"
         }
-        // A pending pause already shows the held glyph; a pending unpause the running one.
         let glyph = switch (control?.action, pending) {
         case (.done, _): "checkmark"
         case (_, PendingChanges.pausing?), (.pause, nil), (.pausing, _): "pause.fill"
@@ -191,8 +188,7 @@ public struct TaskWorkflowControls<Items: View>: View {
         }
         let primaryAction: (() -> Void)? = switch control?.action {
         case .run, .continue: { run(nil) }
-        case .pause: { pause(.pause) }
-        case .unpause, .resume: { pause(.unpause) }
+        case .pause: { pause() }
         case .done, .wait, .pausing, nil: nil
         }
         return Button { primaryAction?() } label: {
@@ -221,7 +217,7 @@ public struct TaskWorkflowControls<Items: View>: View {
             #else
             .frame(width: 65)
             #endif
-            .opacity(task.lifecycle == .paused ? 0.65 : 1)
+            .opacity(task.runControl.held ? 0.65 : 1)
             .disabled(actions.auto == nil || (actions.auto != .on && pending != nil) || actions.autoRefusal != nil)
             .help(actions.autoRefusal ?? actions.auto?.help(issue: task.task.identifier) ?? "Auto")
             .accessibilityIdentifier("task-auto")

@@ -1204,7 +1204,6 @@ impl TaskCommand {
             | Self::Move { .. }
             | Self::Auto { .. }
             | Self::Pause { .. }
-            | Self::Unpause { .. }
             | Self::Interrupt { .. } => true,
         }
     }
@@ -2167,7 +2166,7 @@ pub enum TaskCommand {
         #[arg(long, conflicts_with = "closed")]
         project: Option<String>,
         /// Only Tasks in this state
-        #[arg(long, conflicts_with = "closed", value_parser = ["unstarted", "idle", "active", "moving", "paused"])]
+        #[arg(long, conflicts_with = "closed", value_parser = ["unstarted", "idle", "active", "moving"])]
         state: Option<String>,
         #[arg(long)]
         json: bool,
@@ -2575,15 +2574,6 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Lift the hold on a Task and optionally run its interrupted step
-    Unpause {
-        issue: String,
-        /// Resume automatic work. Keep review, an auto-off landing stop, and the end in place.
-        #[arg(long)]
-        run: bool,
-        #[arg(long)]
-        json: bool,
-    },
     /// Stop the Task's running Graph or Task run and its scheduled automation
     Interrupt {
         issue: String,
@@ -2642,7 +2632,6 @@ impl TaskCommand {
             | Self::Update { issue, .. }
             | Self::Report { issue, .. }
             | Self::Pause { issue, .. }
-            | Self::Unpause { issue, .. }
             | Self::Interrupt { issue, .. }
             | Self::Wait { issue, .. } => Some(issue),
         }
@@ -2680,7 +2669,6 @@ impl TaskCommand {
             | Self::Update { issue, .. }
             | Self::Report { issue, .. }
             | Self::Pause { issue, .. }
-            | Self::Unpause { issue, .. }
             | Self::Interrupt { issue, .. }
             | Self::Wait { issue, .. } => Some(issue),
         }

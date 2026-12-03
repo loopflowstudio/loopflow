@@ -458,20 +458,6 @@ pub fn carry_task_run(
     carry_placed_task(cli, task, start, json)
 }
 
-pub fn carry_unpaused_task(cli: &Cli, repo: &Path, issue: &str) -> Result<()> {
-    let placed = loopflow_execution::ops::task::unpause_task_run(
-        repo,
-        issue,
-        cli.task_run_mode(),
-        crate::lf::navigation::command_merges,
-    )?;
-    let Some((task, start)) = placed else {
-        loopflow_execution::engine::launch::report(Ok(&None::<TaskRun>));
-        return Ok(());
-    };
-    carry_placed_task(cli, task, start, true)
-}
-
 fn carry_placed_task(cli: &Cli, task: Task, start: TaskRunStart, json: bool) -> Result<()> {
     if !cli.interactive {
         loopflow_execution::ops::task::prepare_conversation_beside(&task);
@@ -588,6 +574,7 @@ fn spawn_task_child(
     let lf = loopflow_execution::os_process::resolve_lf_binary()?;
     let mut command = std::process::Command::new(&lf);
     command.args(args).current_dir(checkout);
+    command.env_remove(graph_process::TASK_RECOVERY_RUN_ENV);
     command.env(
         loopflow_execution::journal::LF_EXECUTION_ID_ENV,
         graph_run.as_str(),

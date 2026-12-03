@@ -57,7 +57,7 @@ lf steer LOO-12 "keep the retry budget at 3"   # delivered at the next step or t
 lf task status LOO-12 --json                   # thread: your steers, teammates' comments, agent reports
 lf task interrupt LOO-12                       # stop its running Graph; stay in Working
 lf task pause LOO-12                           # hold the Graph and keep the conversation open
-lf task unpause LOO-12 --run                   # lift pause and continue from the interrupted step
+lf task run LOO-12                           # continue from the saved step
 lf task unassign LOO-12                        # release ownership; stops CI repair
 ```
 
@@ -81,7 +81,7 @@ A running interactive step appears first, followed by the forecast for the
 next worker and the Task conversation.
 
 If the Graph has stopped or is waiting at an interactive step, run the Task
-to start the next step. A paused Task says `when LOO-12 is unpaused and runs`.
+to start the next step.
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
@@ -118,32 +118,28 @@ $ lf task pause LOO-12
 LOO-12 paused
 
 $ lf task status LOO-12
-LOO-12  paused
-  Graph code: Paused in build at implement. `lf task unpause --run` resumes it.
+LOO-12  idle
+  Graph code: Stopped in build at implement. `lf task run` starts it again.
 ```
 
 The worker and any subprocesses in its OS session stop. Other Tasks keep running.
 Codex tool shells can create their own OS sessions, and processes in those
 sessions can survive pause. A Graph command already in progress, such as `lf land`,
 finishes at its current step. The pause receipt names the finishing run.
-If cleanup was interrupted, repeat `lf task pause LOO-12` before unpausing.
+If cleanup was interrupted, repeat `lf task pause LOO-12` to finish it.
 
 The primary conversation stays open. You can talk to it, send steers, or
 attach with `lf resume --task LOO-12`. The Task keeps its branch, dirty files,
-PR, and auto setting. New Graph runs, Auto-Ship, and worker retries wait for
-unpause, including after a Machine restart. If the Graph parks at a breakpoint
-while held, the primary conversation receives the review when you unpause.
+PR, and auto setting. Worker retries stay quiet across Machine restarts.
+Held Tasks appear as **Idle** in **Working** and stay out of Now.
+`lf task list --json` reports the hold in `run_control.held`.
 
-An owned Task stays in **Working**, under **Paused** on Mac and iPhone.
-The Working rows in `lf task list --json` carry `working_group`.
-Find held Tasks with `lf task list --state paused`. Plain `lf task unpause LOO-12`
-lifts the hold. An interrupted step stays idle and ready for Run. If a step
-failed before pause, its failure stays in the execution history and shows
-in the Task’s condition again on unpause.
-Use `lf task unpause LOO-12 --run` to resume interrupted work or start a Graph that has yet to run.
-At a breakpoint, at a landing step with auto off, or at the end, the command lifts
-the hold and leaves the Task there. Unpause on Mac and iPhone follows the same
-rule. Turn on Auto to continue from the landing stop.
+Once cleanup settles, `lf task run LOO-12` or ▶ continues from the saved
+position. At a breakpoint it accepts the saved decision, or applies the
+decision and reason you supply. A step that failed before the hold keeps
+its history. `lf task auto on LOO-12` lifts the hold and turns on Auto.
+At a landing stop with Auto off, turn on Auto to land. At the end, use
+`lf task complete LOO-12`.
 
 Unassign clears the hold once cleanup settles. Complete, abandon, and reopen
 also clear it. A move carries the hold to the destination, including a pause

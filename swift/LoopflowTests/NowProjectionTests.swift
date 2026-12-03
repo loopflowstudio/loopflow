@@ -44,7 +44,8 @@ struct NowProjectionTests {
         var task = try #require(loadConditionFixture()["dirty"])
         #expect(nowSections(from: [task], waves: []).flatMap(\.rows).map(\.id) == [task.id])
 
-        task.lifecycle = .paused
+        task.lifecycle = .idle
+        task.runControl.held = true
         #expect(task.condition.localProgress.dirty == true)
         #expect(nowSections(from: [task], waves: []).isEmpty)
         #expect(taskConditionAccessibilityLabel(task) == "\(task.task.identifier), \(task.task.name).")

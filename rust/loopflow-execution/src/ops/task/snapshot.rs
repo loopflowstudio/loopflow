@@ -67,6 +67,7 @@ pub(super) async fn snapshot_here(
     let pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
     let active = pr.as_ref().filter(|pr| pr.is_active());
     let status = store.task_state(&task.id).await.map_err(task_error)?;
+    let held = store.sqlite.is_task_held(&task.id).map_err(task_error)?;
     let latest_graph = store
         .sqlite
         .latest_task_graph(&task.id)
@@ -74,7 +75,7 @@ pub(super) async fn snapshot_here(
     let mut execution = crate::ops::task_execution::task_execution(
         &store.sqlite,
         &task,
-        status,
+        held,
         latest_graph.as_ref(),
     )
     .map_err(task_error)?;
@@ -90,9 +91,7 @@ pub(super) async fn snapshot_here(
                     blocked,
                     sentence: graph.sentence.as_str(),
                 };
-                if status != crate::durable::TaskState::Paused
-                    && evidence.owns_execution(execution.state)
-                {
+                if !held && evidence.owns_execution(execution.state) {
                     // A run that parked ended its carrier; the Graph itself goes on.
                     execution.reason = if blocked {
                         graph.sentence.clone()
@@ -107,7 +106,7 @@ pub(super) async fn snapshot_here(
             }
             _ if execution.state == crate::ops::task_execution::TaskExecutionState::Idle => {
                 if let Some((step, off)) = graph.landing_stop(auto.as_ref()) {
-                    if status == crate::durable::TaskState::Paused {
+                    if held {
                         execution.reason = format!("Waiting at {step} while the Task is paused");
                     } else {
                         execution.state = crate::ops::task_execution::TaskExecutionState::Waiting;
@@ -158,6 +157,7 @@ pub(super) async fn snapshot_here(
         };
         let action_evidence = TaskActionEvidence {
             status,
+            held,
             execution: Some(&execution),
             latest_pr_phase: pr.as_ref().map(TaskPr::phase),
             latest_pr_merge_request: pr.as_ref().and_then(TaskPr::merge_request),

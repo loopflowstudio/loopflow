@@ -100,7 +100,6 @@ fn next_reader(task: Option<&SteerTask>, no_readers: bool) -> Option<String> {
     };
     let when = match task.state {
         TaskState::Moving => "when it starts".to_owned(),
-        TaskState::Paused => format!("when {issue} is unpaused and runs"),
         _ => format!("when {issue} runs"),
     };
     Some(format!(
@@ -572,9 +571,7 @@ mod tests {
                 "INSERT INTO task_pauses(task_id,paused_at,paused_by)
                  VALUES('task',1,'{\"kind\":\"person\",\"name\":\"Author\"}')"
             ),
-            format!(
-                "the code Graph's next step reads it when T-1 is unpaused and runs · {conversation}"
-            )
+            format!("the code Graph's next step reads it when T-1 runs · {conversation}")
         );
     }
 

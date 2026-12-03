@@ -171,14 +171,14 @@ and, in a Wave, to its Project.
 
 A Task takes up one Graph on its first `lf task run` (its own, else the Wave's
 default, else repository `graph:`, else `code`) and stands at a step of it.
-Only `lf task run` and `lf task auto on` move that position. `- wait` markers
+Only `lf task run` and `lf task auto on` move that position. Both lift a settled hold. `- wait` markers
 are breakpoints where the Graph parks and wakes the Task conversation to review
 what the preceding step produced. Task state (`unstarted · idle · active ·
 moving · paused · done · abandoned`) is derived, not stored; the auto setting (`lf task
 auto on|off`) says whether runs continue through breakpoints and merge, and
 never changes state. `TaskSection` is the
 one board bucketing every surface reads: Backlog (unstarted or unassigned),
-Working (owned idle, active, moving or paused), Done, Abandoned. A stopped Graph is history; nothing resumes it. Started Tasks keep their identity, worktree and PR
+Working (held Tasks and owned idle, active or moving Tasks), Done, Abandoned. A stopped Graph is history; nothing resumes it. Started Tasks keep their identity, worktree and PR
 across replanning, and unreviewed backlog stays until someone decides.
 
 The full model, including LfProcess, AgentProcess, LfSession and GraphProcess,

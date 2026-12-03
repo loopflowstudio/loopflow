@@ -276,8 +276,8 @@ impl TaskNames {
 fn next_command(task: &RoadmapTask) -> Option<String> {
     let id = &task.task.identifier;
     match task.lifecycle {
-        TaskState::Done | TaskState::Abandoned | TaskState::Paused | TaskState::Moving => None,
-        _ if task.runs_on.is_some() => None,
+        TaskState::Done | TaskState::Abandoned | TaskState::Moving => None,
+        _ if task.run_control.held || task.runs_on.is_some() => None,
         _ if task.finished.is_some() => task
             .conducting
             .is_none()

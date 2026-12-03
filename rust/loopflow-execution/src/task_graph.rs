@@ -21,14 +21,6 @@ pub struct CapturedGraph {
     pub steps: Vec<ConcreteStep>,
 }
 
-/// What lifting a pause hold does at the Task's saved position.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum UnpauseEffect {
-    Resume,
-    /// Stay parked; settle a dead run cursor to `At { step }` when `Some`.
-    Park(Option<String>),
-}
-
 /// A place in the captured steps: the top level, or inside XOR paths.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Place {
@@ -261,52 +253,6 @@ impl CapturedGraph {
         place.is_some_and(|place| !self.needs_review(&place, stop_at_landing, &mut merges))
     }
 
-    /// What lifting a pause hold does at `(step, cursor)` under `auto`:
-    /// `Resume` restarts the run; `Park(step)` leaves it parked, settling a
-    /// dead run cursor to `At { step }` when `Some`.
-    pub(crate) fn unpause_effect(
-        &self,
-        step: &str,
-        cursor: Option<&ExecutionCursor>,
-        at_breakpoint: bool,
-        auto: Option<AutoState>,
-        merges: impl FnMut(&[String]) -> bool,
-    ) -> UnpauseEffect {
-        match cursor {
-            Some(cursor) => match self.place_of(cursor) {
-                Some(place) => match (auto == Some(AutoState::Off))
-                    .then(|| self.landing_at(&place, merges))
-                    .flatten()
-                {
-                    Some(step) => UnpauseEffect::Park(Some(step)),
-                    None => UnpauseEffect::Resume,
-                },
-                None => UnpauseEffect::Park(None),
-            },
-            None if step == START => UnpauseEffect::Resume,
-            None if step != END && !at_breakpoint && auto != Some(AutoState::Off) => {
-                UnpauseEffect::Resume
-            }
-            None => UnpauseEffect::Park(None),
-        }
-    }
-
-    /// A run restarts at its saved cursor unless `auto` now parks at that step.
-    /// A Task already waiting for a person stays there.
-    pub(crate) fn resumes_on_unpause(
-        &self,
-        step: &str,
-        cursor: Option<&ExecutionCursor>,
-        at_breakpoint: bool,
-        auto: Option<AutoState>,
-        merges: impl FnMut(&[String]) -> bool,
-    ) -> bool {
-        matches!(
-            self.unpause_effect(step, cursor, at_breakpoint, auto, merges),
-            UnpauseEffect::Resume
-        )
-    }
-
     /// Whether a run can reach a merging step. With `through`, the run
     /// follows paths past their breakpoints.
     pub fn reaches_landing(
@@ -537,8 +483,6 @@ pub enum WorkflowAction {
     Continue,
     Pause,
     Pausing,
-    Unpause,
-    Resume,
     Wait,
     Done,
 }
@@ -555,18 +499,6 @@ impl WorkflowControl {
         Self {
             action: WorkflowAction::Run,
             label: format!("Run: {step}"),
-        }
-    }
-
-    fn paused(step: &str, resume: bool, stopping: bool) -> Self {
-        let (action, prefix) = match (stopping, resume) {
-            (true, _) => (WorkflowAction::Pausing, "Pausing"),
-            (false, true) => (WorkflowAction::Resume, "Paused"),
-            (false, false) => (WorkflowAction::Unpause, "Paused"),
-        };
-        Self {
-            action,
-            label: format!("{prefix}: {step}"),
         }
     }
 
@@ -706,28 +638,17 @@ impl TaskGraph {
             indices[index]
         };
         let top_name = |place: &Place| steps[top(place) as usize].name.as_str();
-        let resumes = pause.is_some()
-            && graph.resumes_on_unpause(
-                &step,
-                run.as_ref().map(|run| run.cursor),
-                breakpoint.is_some(),
-                auto,
-                merges,
-            );
         let pausing = pause == Some(PauseStage::Stopping)
             || (pause.is_some() && run.as_ref().is_some_and(|run| run.running));
-        let unpause = if resumes {
-            "`lf task unpause --run` resumes it."
-        } else {
-            "`lf task unpause` lifts the hold."
-        };
         let (position, current_step, sentence, control, chip) = match (breakpoint, run) {
             (Some(stop), None) => {
                 let place = graph.place_of(&stop.cursor);
                 let blocker = stop.blocked_reason();
                 let sentence = match pause {
                     Some(PauseStage::Stopping) => format!("Pausing at {step}."),
-                    Some(PauseStage::Held) => format!("Paused at {step}. {unpause}"),
+                    Some(PauseStage::Held) => {
+                        format!("Held at {step}. `lf task run` continues it.")
+                    }
                     None => breakpoint_sentence(&step, stop),
                 };
                 let chip = place.as_ref().map_or(step.as_str(), top_name).to_owned();
@@ -793,9 +714,8 @@ impl TaskGraph {
                 };
                 let sentence = match pause {
                     Some(PauseStage::Stopping) => format!("Pausing at {step}."),
-                    Some(PauseStage::Held) => {
-                        format!("Paused at {step}. {unpause}")
-                    }
+                    Some(PauseStage::Held) if step != END => format!("Held at {step}. {sentence}"),
+                    Some(PauseStage::Held) => "At its end. `lf task complete` finishes it.".into(),
                     None => sentence,
                 };
                 (
@@ -834,7 +754,15 @@ impl TaskGraph {
                         };
                         format!("Pausing at {label} ({at} is {verb}).")
                     } else {
-                        format!("Paused {}. {unpause}", location())
+                        if auto == Some(AutoState::Off)
+                            && place
+                                .as_ref()
+                                .is_some_and(|place| graph.landing_at(place, merges).is_some())
+                        {
+                            format!("Held {}. Auto is off.", location())
+                        } else {
+                            format!("Stopped {}. `lf task run` starts it again.", location())
+                        }
                     }
                 } else if !run.running {
                     format!("Stopped {}. `lf task run` starts it again.", location())
@@ -878,8 +806,11 @@ impl TaskGraph {
                 )
             }
         };
-        let control = if pause.is_some() {
-            WorkflowControl::paused(&chip, resumes, pausing)
+        let control = if pausing {
+            WorkflowControl {
+                action: WorkflowAction::Pausing,
+                label: format!("Pausing: {chip}"),
+            }
         } else {
             control
         };
@@ -1234,7 +1165,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_paused_workflow_names_the_stopping_step_until_cleanup_finishes() {
-        use super::WorkflowAction::{Pausing, Resume};
+        use super::WorkflowAction::{Pausing, Run};
         use loopflow_storage::sqlite::task_work::PauseStage;
         let repo = tempfile::tempdir().unwrap();
         let graph = CapturedGraph::load("code", repo.path()).unwrap().unwrap();
@@ -1259,9 +1190,9 @@ pub(crate) mod tests {
                 "implement",
                 PauseStage::Held,
                 false,
-                "Paused in build at implement. `lf task unpause --run` resumes it.",
-                Resume,
-                "Paused: build · implement",
+                "Stopped in build at implement. `lf task run` starts it again.",
+                Run,
+                "Run: build · implement",
             ),
             (
                 "land --wait-and-fix",
@@ -1308,13 +1239,13 @@ pub(crate) mod tests {
                 test_merges,
             )
             .sentence,
-            "Paused at after-ship-review. `lf task unpause` lifts the hold."
+            "Held at after-ship-review. `lf task run` continues it."
         );
     }
 
     #[test]
-    fn paused_stop_cursors_honour_auto_and_do_not_promise_resume() {
-        use super::WorkflowAction::{Resume, Unpause};
+    fn held_stop_cursors_use_run_and_reviews_use_continue() {
+        use super::WorkflowAction::{Continue, Run};
         use loopflow_storage::sqlite::task_work::PauseStage;
 
         let repo = tempfile::tempdir().unwrap();
@@ -1341,26 +1272,26 @@ pub(crate) mod tests {
             (
                 &land,
                 Some(AutoState::On),
-                Resume,
-                "Paused in deliver at land --wait-and-fix. `lf task unpause --run` resumes it.",
+                Run,
+                "Stopped in deliver at land --wait-and-fix. `lf task run` starts it again.",
             ),
             (
                 &land,
                 None,
-                Resume,
-                "Paused in deliver at land --wait-and-fix. `lf task unpause --run` resumes it.",
+                Run,
+                "Stopped in deliver at land --wait-and-fix. `lf task run` starts it again.",
             ),
             (
                 &land,
                 Some(AutoState::Off),
-                Unpause,
-                "Paused in deliver at land --wait-and-fix. `lf task unpause` lifts the hold.",
+                Run,
+                "Held in deliver at land --wait-and-fix. Auto is off.",
             ),
             (
                 &implement,
                 Some(AutoState::Off),
-                Resume,
-                "Paused in build at implement. `lf task unpause --run` resumes it.",
+                Run,
+                "Stopped in build at implement. `lf task run` starts it again.",
             ),
         ] {
             let reading = read(cursor, auto);
@@ -1368,7 +1299,7 @@ pub(crate) mod tests {
             assert_eq!(reading.sentence, sentence);
         }
 
-        // A parked review keeps the unpause action regardless of a prior worker cursor.
+        // A held review uses the same guarded Continue action.
         write(
             repo.path(),
             ".lf/graphs/demo.yaml",
@@ -1387,11 +1318,11 @@ pub(crate) mod tests {
             Some(PauseStage::Held),
             test_merges,
         );
-        assert_eq!(parked.control.action, Unpause);
-        assert_eq!(parked.control.label, "Paused: after-demo");
+        assert_eq!(parked.control.action, Continue);
+        assert_eq!(parked.control.label, "Continue");
         assert_eq!(
             parked.sentence,
-            "Paused at after-demo. `lf task unpause` lifts the hold."
+            "Held at after-demo. `lf task run` continues it."
         );
     }
 

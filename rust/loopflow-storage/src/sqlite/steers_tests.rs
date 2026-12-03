@@ -1114,43 +1114,19 @@ fn breakpoint_arrival_scoping_lifecycle_and_query_plans() {
     };
     pause();
     let second = park("after-explore", "Second visit: updated explore");
-    assert!(!store.has_undelivered_steers("primary").unwrap());
-    assert!(store.take_steers_to_start("primary").unwrap().is_empty());
-    assert!(woken(&store).is_empty());
-
-    // Lifting the hold wakes the primary even though the wake reader already
-    // passed the review while the Task was paused.
-    let mut wakes = Vec::new();
-    let traced = crate::query_plans::statements(&store, || {
-        store.release_task_pause(&task, None).unwrap();
-        wakes = store.read_steer_wakes().unwrap();
-        assert!(store.has_undelivered_steers("primary").unwrap());
-        assert!(store.has_undelivered_steers("sibling").unwrap());
-        assert!(!store
-            .session_steers("sibling", 0, 32)
-            .unwrap()
-            .items
-            .iter()
-            .any(|row| row.steer.source.starts_with("breakpoint:")));
+    let reads = crate::query_plans::statements(&store, || {
+        assert!(!store.has_undelivered_steers("primary").unwrap());
+        assert!(woken(&store).is_empty());
     });
-    assert_eq!(wakes.len(), 1);
-    assert_eq!(wakes[0].session, "primary");
     assert_eq!(
-        crate::query_plans::growing_scans(&store, &traced),
+        crate::query_plans::growing_scans(&store, &reads),
         Vec::<String>::new()
     );
-    let second_taken = store.take_steers_to_start("primary").unwrap();
-    assert_eq!(second_taken.len(), 1);
-    assert_eq!(second_taken[0].revision, second.as_str());
-    assert_eq!(second_taken[0].text, "Second visit: updated explore");
-    assert!(
-        woken(&store).is_empty(),
-        "the unpaused review wakes only once"
-    );
-
-    pause();
-    store.release_task_pause(&task, None).unwrap();
-    assert!(woken(&store).is_empty(), "the review was already delivered");
+    assert!(store.take_steers_to_start("primary").unwrap().is_empty());
+    // Continue claims and clears the hold and arrival together.
+    assert!(store.end_task_graph(&task, None, Some(&second)).unwrap());
+    assert!(!store.is_task_held(&task).unwrap());
+    assert!(woken(&store).is_empty());
     assert!(store.take_steers_to_start("primary").unwrap().is_empty());
 }
 

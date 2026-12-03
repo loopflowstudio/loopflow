@@ -307,6 +307,7 @@
           "outlook": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
           "unavailable": null
         },
@@ -568,6 +569,7 @@
           "outlook": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
           "unavailable": null
         },
@@ -676,6 +678,7 @@
           "outlook": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
           "unavailable": null
         },
@@ -780,6 +783,7 @@
           "outlook": null
         },
         "run_control": {
+          "held": false,
           "pausing": false,
           "unavailable": null
         },

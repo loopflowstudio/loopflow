@@ -91,7 +91,7 @@ struct TaskWorkspaceView: View {
                         .accessibilityIdentifier("task-machine")
                 }
                 controls(row, actions)
-                if let reason = actions.primaryRefusal ?? (row.lifecycle == .paused ? nil : actions.autoRefusal) {
+                if let reason = actions.primaryRefusal ?? actions.autoRefusal {
                     Text(reason).font(Typography.meta).foregroundStyle(theme.palette.warning)
                         .accessibilityIdentifier("task-actions-refusal")
                 }
@@ -202,8 +202,8 @@ struct TaskWorkspaceView: View {
             run: { step in
                 change(.run(task: issue), "started",
                        .taskRun(directory: directory, issue: issue, graph: nil, from: step, agent: nil, approve: false, atArrival: step == nil ? actions.breakpointArrival : nil, decision: nil, reason: nil))
-            }, pause: { action in
-                feed.pendingChanges.setPause(action, issue: issue, directory: directory, notices: feed.notices, show: nil) {
+            }, pause: {
+                feed.pendingChanges.pause(issue: issue, directory: directory, notices: feed.notices, show: nil) {
                     await feed.refresh()
                 }
             }, interrupt: { change(.interrupt(task: issue), "interrupted", .taskInterrupt(directory: directory, issue: issue)) },

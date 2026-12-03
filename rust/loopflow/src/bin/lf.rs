@@ -1439,41 +1439,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             }
             Ok(())
         }
-        TaskCommand::Unpause {
-            issue, run: true, ..
-        } if loopflow_execution::engine::launch::expected() => {
-            loopflow::lf::commands::graph::carry_unpaused_task(cli, repo, issue)
-        }
-        TaskCommand::Unpause { issue, run, json } => {
-            let receipt = loopflow_execution::engine::task::unpause(
-                repo,
-                issue,
-                *run,
-                cli.agent.as_deref(),
-                cli.batch,
-                &[],
-                loopflow::lf::navigation::command_merges,
-            )?;
-            if *json {
-                println!("{}", serde_json::to_string(&receipt)?);
-            } else {
-                println!("{issue} unpaused");
-                match receipt {
-                    Some(started) => {
-                        if let Some(text) = started.render() {
-                            println!("{text}");
-                        }
-                    }
-                    None if *run => {
-                        if let Some(text) = loopflow_execution::ops::task::pause::parked(issue)? {
-                            println!("{text}");
-                        }
-                    }
-                    None => {}
-                }
-            }
-            Ok(())
-        }
         TaskCommand::Interrupt { issue, json } => {
             let result = loopflow_execution::engine::task::interrupt(issue)?;
             print_task_control(&result, *json)
@@ -2695,7 +2660,7 @@ fn dispatch_here(
         || matches!(
             cli.command,
             Some(Commands::Task {
-                cmd: TaskCommand::Run { .. } | TaskCommand::Unpause { run: true, .. }
+                cmd: TaskCommand::Run { .. }
             }) | Some(Commands::Sync(_))
                 | Some(Commands::Pr {
                     cmd: Some(loopflow::lf::PrCommand::Land { .. })

@@ -42,3 +42,6 @@ pub fn in_graph() -> bool {
 /// The Task's latest interrupt when its Task run began. Each Graph attempt
 /// compares later interrupts against it; steps never inherit it.
 pub const TASK_INTERRUPT_CURSOR_ENV: &str = "LF_TASK_INTERRUPT_CURSOR";
+
+/// The Task ID of a server recovery launch, which cannot lift a pause.
+pub const TASK_RECOVERY_RUN_ENV: &str = "LF_TASK_RECOVERY_RUN";

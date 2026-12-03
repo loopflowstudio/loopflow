@@ -223,7 +223,7 @@ public enum TaskSection: String, Decodable, Sendable, Hashable {
 }
 
 public enum WorkingGroup: String, Codable, CaseIterable, Sendable {
-    case active, shipping, paused
+    case active, shipping
 
     public var title: String { rawValue.capitalized }
 }
@@ -246,7 +246,7 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
     public let graphSource: String?
     public let latestGraphProcess: GraphProcessDetail?
     public let execution: TaskExecutionSnapshot?
-    public let runControl: TaskRunControl
+    public internal(set) var runControl: TaskRunControl
     public let breakpointArrival: String?
     public let pr: PrSnapshot?
     public internal(set) var section: TaskSection
@@ -322,7 +322,7 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
     /// Whether the Task needs someone. A pause takes effect while the Machine
     /// is still returning the condition from before the hold.
     public var need: TaskConditionState? {
-        guard lifecycle != .paused else { return nil }
+        guard !runControl.held else { return nil }
         return switch condition.state {
         case .clear: nil
         case .waiting:
@@ -336,7 +336,7 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
     /// Where a Task that never ran its Graph stands, as the server reads it:
     /// starting that Graph, or why its setup stopped.
     public var setupPosition: String? {
-        guard lifecycle != .paused, let execution, [.starting, .blocked].contains(execution.state) else { return nil }
+        guard !runControl.held, let execution, [.starting, .blocked].contains(execution.state) else { return nil }
         return execution.reason
     }
 

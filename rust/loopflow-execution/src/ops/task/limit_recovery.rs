@@ -63,7 +63,8 @@ pub fn ended_step_recovery(
 /// Status promises an automatic restart only when this holds.
 pub(crate) fn restarts_by_itself(store: &SqliteStore, task: &TaskId) -> OpsResult<bool> {
     use loopflow_storage::execution::TaskState;
-    Ok(store.task_claimed_here(task).map_err(task_error)?
+    Ok(!store.is_task_held(task).map_err(task_error)?
+        && store.task_claimed_here(task).map_err(task_error)?
         && matches!(
             store.task_state(task).map_err(task_error)?,
             TaskState::Idle | TaskState::Active | TaskState::Moving
@@ -96,11 +97,7 @@ pub(crate) fn restart_waiting_runs() -> OpsResult<()> {
             let Some(worktree) = task.worktree.as_ref().filter(|path| path.is_dir()) else {
                 continue;
             };
-            super::run_recovery::restart_lf_in(
-                worktree,
-                wait.agent.as_deref(),
-                &["task", "run", &task.identifier],
-            )?;
+            super::run_recovery::restart_lf_in(worktree, wait.agent.as_deref(), &task)?;
             tracing::info!(
                 "restarted the run waiting on a limit for {}",
                 task.identifier

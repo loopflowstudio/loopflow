@@ -747,50 +747,17 @@ pub fn task_place(
     mode: TaskRunMode,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<(Task, TaskRunStart)> {
-    place_task_run(repo, issue, options, mode, merges, |store, task| {
-        pause::admit_launch(&store.sqlite, &task.id)
-    })
-}
-
-/// Lift the hold and claim the saved cursor under the same admission lock.
-pub fn unpause_task_run(
-    repo: &Path,
-    issue: &str,
-    mode: TaskRunMode,
-    merges: fn(&[String]) -> bool,
-) -> OpsResult<Option<(Task, TaskRunStart)>> {
-    let Some((id, admission)) = pause::release(issue, true, merges)? else {
-        return Ok(None);
-    };
-    place_task_run(
-        repo,
-        id.as_str(),
-        TaskProcessOptions::default(),
-        mode,
-        merges,
-        |_, _| Ok(admission),
-    )
-    .map(Some)
-    .map_err(|error| {
-        crate::engine::Error::new(
-            crate::engine::ErrorCode::OutcomeUnknown,
-            format!("{issue} unpaused; {error}"),
-        )
-        .into()
-    })
-}
-
-fn place_task_run(
-    repo: &Path,
-    issue: &str,
-    options: TaskProcessOptions,
-    mode: TaskRunMode,
-    merges: fn(&[String]) -> bool,
-    admit: impl FnOnce(&SharedStore, &Task) -> OpsResult<std::fs::File>,
-) -> OpsResult<(Task, TaskRunStart)> {
     let source = remote::source_for_task(issue)?;
     let (mut task, _admission) =
-        prepare_task_with(repo, issue, options.clone(), None, source, admit)?;
+        prepare_task_with(repo, issue, options.clone(), None, source, |store, task| {
+            if std::env::var_os(crate::ops::graph_process::TASK_RECOVERY_RUN_ENV).as_deref()
+                == Some(std::ffi::OsStr::new(task.id.as_str()))
+            {
+                pause::admit_launch(&store.sqlite, &task.id)
+            } else {
+                pause::admit_run(&store.sqlite, task)
+            }
+        })?;
     block_on_task(async {
         let store = task_store().await?;
         let reason = options
@@ -799,7 +766,7 @@ fn place_task_run(
             .filter(|reason| !reason.trim().is_empty());
         store
             .sqlite
-            .require_task_launch(&task.id)
+            .require_task_run(&task.id)
             .map_err(task_error)?;
         let (start, breakpoint_arrival) =
             start_task_run(&store, &mut task, &options, mode, merges).await?;
@@ -1181,6 +1148,14 @@ async fn try_start_task_run(
             }
         }
         Some((row, None)) if row.step == crate::task_graph::END && from.is_none() => {
+            if row.pause.is_some()
+                && store
+                    .sqlite
+                    .end_task_graph(&task.id, None, None)
+                    .map_err(task_error)?
+            {
+                settle_pending_completion(store, task).await?;
+            }
             return Ok(Some((TaskRunStart::Ended, None)));
         }
         _ => {}
@@ -1250,15 +1225,11 @@ async fn try_start_task_run(
         };
     let claimed_arrival = arrival.filter(|_| !auto_on).cloned();
     let Some(start) = start else {
-        let ended = match &row.run {
-            Some((_, carrier)) => {
-                store
-                    .sqlite
-                    .arrive_task_graph(&task.id, &carrier.id, crate::task_graph::END, None)
-            }
-            None => store.sqlite.end_task_graph(&task.id, arrival),
-        }
-        .map_err(task_error)?;
+        let stopped = row.run.as_ref().map(|(_, carrier)| &carrier.id);
+        let ended = store
+            .sqlite
+            .end_task_graph(&task.id, stopped, arrival)
+            .map_err(task_error)?;
         if !ended {
             return lost_claim();
         }
@@ -3986,7 +3957,7 @@ fn live_execution(store: &SqliteStore, task: &Task) -> OpsResult<Option<String>>
         let execution = crate::ops::task_execution::task_execution(
             store,
             task,
-            store.task_state(&task.id).map_err(task_error)?,
+            store.is_task_held(&task.id).map_err(task_error)?,
             Some(&graph),
         )
         .map_err(task_error)?;

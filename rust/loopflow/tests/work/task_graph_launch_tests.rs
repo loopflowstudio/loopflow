@@ -1865,8 +1865,6 @@ fn pause_cancels_a_scheduled_limit_retry() {
 
     task.ok(&["task", "pause", "INF-123"]);
     assert!(!scheduled());
-    task.ok(&["task", "unpause", "INF-123"]);
-    assert!(!scheduled());
 }
 
 /// An `lf` that records the restart the server would start, with the
@@ -2347,11 +2345,9 @@ fn interrupt_worker_build(pause: bool) {
     assert!(!live(&build), "build survived the worker");
     assert!(live(&daemon), "interrupt stopped a detached service");
     if pause {
-        assert_eq!(task.state(), "paused");
+        assert_eq!(task.state(), "idle");
         assert_eq!(store.task_graph_record(id).unwrap().unwrap(), cursor);
-        assert!(refusal(task.run(&["task", "run", "INF-123"])).contains("lf task unpause"));
-        task.ok(&["task", "unpause", "INF-123"]);
-        assert!(store.task_pause(id).unwrap().is_none());
+        assert!(store.task_pause(id).unwrap().is_some());
     }
 }
 
@@ -2365,8 +2361,9 @@ import json, os, subprocess, sys
 lf = {binary}
 env = {{k: v for k, v in os.environ.items() if not k.startswith(('LF_', 'GIT_'))}}
 env.update(LF_HOME={home}, LF_BIN=lf)
-def task(action, *args):
-    return subprocess.run([lf, 'task', action, 'INF-123', *args], cwd={repo}, env=env,
+repo = {repo}
+def task(*args):
+    return subprocess.run([lf, 'task', *args], cwd=repo, env=env,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
 {body}
@@ -2387,7 +2384,7 @@ fn pause_after_run_admission_stops_the_graph_before_its_first_step() {
         &task,
         &shim,
         r#"if sys.argv[-2:] == ['graph', 'run']:
-    task('pause').check_returncode()
+    task('pause', 'INF-123').check_returncode()
 os.execv(lf, [lf, *sys.argv[1:]])"#,
     );
 
@@ -2400,15 +2397,24 @@ os.execv(lf, [lf, *sys.argv[1:]])"#,
     .output()
     .unwrap();
     assert_eq!(ran.status.code(), Some(130), "{ran:?}");
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     assert!(
         support::recorded_graphs(task.home.path())
             .iter()
             .all(|(_, steps)| steps.is_empty()),
         "a step started after pause"
     );
-    assert!(refusal(task.run(&["task", "run", "INF-123"])).contains("lf task unpause"));
-    task.task_run_ok(&["task", "unpause", "INF-123", "--run"]);
+    let retry = command(
+        task.repo.path(),
+        task.home.path(),
+        &["task", "run", "INF-123"],
+    )
+    .env("LF_TASK_RECOVERY_RUN", task.registered.task.id.as_str())
+    .output()
+    .unwrap();
+    assert!(refusal(retry).contains("Task is held"));
+    assert_eq!(task.state(), "idle");
+    task.task_run_ok(&["task", "run", "INF-123"]);
     assert_eq!(task.graph()["position"], at("end"));
 }
 
@@ -2430,17 +2436,18 @@ fn pause_during_land_finishes_the_merge_and_stops_before_the_next_step() {
     pause_fixture(
         &task,
         &hook,
-        r#"paused = task('pause')
+        r#"paused = task('pause', 'INF-123')
 assert paused.returncode == 0, paused.stderr
 assert 'pausing' in paused.stdout and 'finishing' in paused.stdout, paused.stdout
-status = task('status', '--json')
+status = task('status', 'INF-123', '--json')
 assert status.returncode == 0, status.stderr
 graph = json.loads(status.stdout)['graph']
 assert graph['control'] == {'action': 'pausing', 'label': 'Pausing: pr land --local'}, graph
 sentence = graph['sentence']
 assert 'pr land --local is finishing' in sentence, sentence
-unpause = task('unpause', '--run')
-assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"#,
+for args in [('run', 'INF-123'), ('auto', 'on', 'INF-123')]:
+    result = task(*args)
+    assert result.returncode != 0 and 'still finishing' in result.stderr, result"#,
     );
 
     let ran = task.task_run(&["-b", "task", "run", "INF-123", "landing"]);
@@ -2454,12 +2461,12 @@ assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"
     let graphs = support::recorded_graphs(task.home.path());
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0].1.len(), 1, "the next command started");
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     let paused = task.graph();
     assert_eq!(paused["position"]["at"], "sync --plan");
     assert_eq!(
         paused["control"],
-        serde_json::json!({"action": "resume", "label": "Paused: sync --plan"})
+        serde_json::json!({"action": "run", "label": "Run: sync --plan"})
     );
     let status = task.run(&["task", "status", "INF-123"]);
     let status = String::from_utf8_lossy(&status.stdout);
@@ -2467,14 +2474,14 @@ assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"
         status.contains("pr land --local finished; the Task is paused before its next step"),
         "{status}"
     );
-    task.task_run_ok(&["task", "unpause", "INF-123", "--run"]);
+    task.task_run_ok(&["task", "run", "INF-123"]);
     assert_eq!(task.graph()["position"], at("end"));
     let graphs = support::recorded_graphs(task.home.path());
     assert_eq!(graphs.len(), 2);
     assert_eq!(
         graphs[1].1.len(),
         1,
-        "unpause --run must run only task sync --plan, not rerun pr land --local"
+        "task run must run only task sync --plan, not rerun pr land --local"
     );
 }
 
@@ -2496,7 +2503,7 @@ fn draining_command_before_breakpoint_arrives_under_pause_hold() {
     pause_fixture(
         &task,
         &hook,
-        r#"paused = task('pause')
+        r#"paused = task('pause', 'INF-123')
 assert paused.returncode == 0, paused.stderr"#,
     );
 
@@ -2511,33 +2518,35 @@ assert paused.returncode == 0, paused.stderr"#,
     let graphs = support::recorded_graphs(task.home.path());
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0].1.len(), 1);
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     let paused = task.graph();
     assert!(at_breakpoint(&paused["position"], "review"));
     assert_eq!(
         paused["control"],
-        serde_json::json!({"action": "unpause", "label": "Paused: review"})
+        serde_json::json!({"action": "continue", "label": "Continue"})
     );
     assert_eq!(
         paused["sentence"],
-        "Paused at review. `lf task unpause` lifts the hold."
+        "Held at review. `lf task run` continues it."
     );
 
-    // Unpause returns to the same review after pr land.
-    task.ok(&["task", "unpause", "INF-123"]);
-    assert_eq!(task.state(), "active");
-    let unpaused = task.graph();
-    assert_eq!(unpaused["position"], paused["position"]);
-    assert_eq!(
-        unpaused["control"],
-        serde_json::json!({"action": "continue", "label": "Continue"})
-    );
+    let arrival = paused["position"]["arrival"].as_str().unwrap();
+    let rejected = task.run(&[
+        "task",
+        "run",
+        "INF-123",
+        "--at-arrival",
+        arrival,
+        "--from",
+        "missing-step",
+    ]);
+    assert!(!rejected.status.success(), "{rejected:?}");
+    assert_eq!(task.graph()["position"], paused["position"]);
+    assert_eq!(task.state(), "idle");
+    task.publish(true);
+    task.task_run_ok(&["task", "run", "INF-123", "--at-arrival", arrival]);
+    assert_eq!(task.graph()["position"], at("end"));
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
-
-    // Pausing again and running smart unpause also keeps the review.
-    task.ok(&["task", "pause", "INF-123"]);
-    assert_unpause_stays_at(&task, "review");
-    assert_eq!(task.state(), "active");
 }
 
 #[test]
@@ -2556,7 +2565,7 @@ fn draining_final_command_arrives_at_paused_end_without_completing() {
     pause_fixture(
         &task,
         &hook,
-        r#"paused = task('pause')
+        r#"paused = task('pause', 'INF-123')
 assert paused.returncode == 0, paused.stderr"#,
     );
 
@@ -2568,16 +2577,16 @@ assert paused.returncode == 0, paused.stderr"#,
         .status()
         .unwrap()
         .success());
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     let paused = task.graph();
     assert_eq!(paused["position"], at("end"));
     assert_eq!(
         paused["control"],
-        serde_json::json!({"action": "unpause", "label": "Paused: end"})
+        serde_json::json!({"action": "done", "label": "Done"})
     );
     assert_eq!(
         paused["sentence"],
-        "Paused at end. `lf task unpause` lifts the hold."
+        "At its end. `lf task complete` finishes it."
     );
     let sqlite = &task.registered.store.sqlite;
     let id = &task.registered.task.id;
@@ -2585,15 +2594,14 @@ assert paused.returncode == 0, paused.stderr"#,
     assert!(sqlite.task_completion_pending(id).unwrap().is_none());
     assert!(task.status()["task"]["completion_error"].is_null());
 
-    assert_unpause_stays_at(&task, "end");
-    assert_eq!(
-        task.graph()["control"],
-        serde_json::json!({"action": "done", "label": "Done"})
-    );
+    task.publish(true);
+    task.ok(&["task", "complete", "INF-123"]);
+    assert!(sqlite.task_pause(id).unwrap().is_none());
+    assert_eq!(task.state(), "done");
 }
 
 #[test]
-fn auto_off_while_paused_at_a_landing_cursor_settles_on_unpause() {
+fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
     use loopflow_execution::task_graph::CapturedGraph;
     use loopflow_model::id::{LfProcessId, TraceId};
     use loopflow_storage::graph_process::ExecutionStart;
@@ -2655,23 +2663,21 @@ fn auto_off_while_paused_at_a_landing_cursor_settles_on_unpause() {
     let before_off = task.graph();
     assert_eq!(
         before_off["control"],
-        serde_json::json!({"action": "resume", "label": "Paused: pr land"})
+        serde_json::json!({"action": "run", "label": "Run: pr land"})
     );
     assert_eq!(
         before_off["sentence"],
-        "Paused at pr land. `lf task unpause --run` resumes it."
+        "Stopped at pr land. `lf task run` starts it again."
     );
     task.ok(&["--task", "INF-123", "task", "auto", "off"]);
     let after_off = task.graph();
     assert_eq!(
         after_off["control"],
-        serde_json::json!({"action": "unpause", "label": "Paused: pr land"})
+        serde_json::json!({"action": "run", "label": "Run: pr land"})
     );
-    assert_eq!(
-        after_off["sentence"],
-        "Paused at pr land. `lf task unpause` lifts the hold."
-    );
-    assert_unpause_stays_at(&task, "pr land");
+    assert_eq!(after_off["sentence"], "Held at pr land. Auto is off.");
+    task.ok(&["task", "run", "INF-123"]);
+    assert_eq!(task.graph()["position"], at("pr land"));
     assert_eq!(
         task.graph()["control"],
         serde_json::json!({"action": "wait", "label": "Waiting: pr land"})
@@ -2684,16 +2690,6 @@ fn auto_off_while_paused_at_a_landing_cursor_settles_on_unpause() {
     assert_eq!(
         support::recorded_graphs(task.home.path()).len(),
         graphs_before
-    );
-
-    // 3. Plain `lf task unpause` also settles a dead stop cursor to At.
-    seed_paused_cursor("pr land");
-    task.ok(&["--task", "INF-123", "task", "auto", "off"]);
-    task.ok(&["task", "unpause", "INF-123"]);
-    assert_eq!(task.graph()["position"], at("pr land"));
-    assert_eq!(
-        task.graph()["control"],
-        serde_json::json!({"action": "wait", "label": "Waiting: pr land"})
     );
 }
 
@@ -2764,7 +2760,7 @@ print(build.pid)",
 }
 
 #[test]
-fn pause_leaves_a_previously_quit_primary_quit_after_unpause() {
+fn pause_leaves_a_previously_quit_primary_quit() {
     let task = holding_task();
     fs::write(task.home.path().join("release"), "").unwrap();
     task.ok(&["task", "claim", "INF-123"]);
@@ -2788,7 +2784,6 @@ fn pause_leaves_a_previously_quit_primary_quit_after_unpause() {
     });
     let quit = summary();
     task.ok(&["task", "pause", "INF-123"]);
-    task.ok(&["task", "unpause", "INF-123"]);
     let after = summary();
     assert_eq!(after.agent_end, quit.agent_end);
     assert_eq!(after.agent_process_id, quit.agent_process_id);
@@ -2926,7 +2921,7 @@ if (home / 'hold-turn').exists():
         "build was signaled before its identity was saved"
     );
     assert!(living(&neighbor));
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     let status = task.run(&["task", "status", "INF-123"]);
     let status = String::from_utf8_lossy(&status.stdout);
     assert!(
@@ -2950,12 +2945,6 @@ if (home / 'hold-turn').exists():
     );
     let count = last_graph(home);
     task.ok(&["task", "pause", "INF-123"]);
-    for args in [
-        vec!["task", "run", "INF-123"],
-        vec!["task", "auto", "on", "INF-123"],
-    ] {
-        assert!(refusal(task.run(&args)).contains("unpause"));
-    }
     assert!(!sqlite.local_task_runs().unwrap().contains(id));
     assert!(sqlite
         .task_conversations_here()
@@ -2964,10 +2953,9 @@ if (home / 'hold-turn').exists():
         .any(|c| &c.task == id));
     assert_eq!(last_graph(home), count);
 
-    task.ok(&["task", "unpause", "INF-123"]);
     let status = task.status();
     assert_eq!(status["execution"]["state"], "idle", "{status}");
-    assert_eq!(status["actions"]["recommended"], "run", "{status}");
+    assert_eq!(status["actions"]["recommended"], "no_action", "{status}");
     assert_eq!(sqlite.task_graph_record(id).unwrap().unwrap(), graph);
     fs::remove_file(task.repo.path().join("build.pid")).unwrap();
     let restarted = task.run(&["task", "run", "INF-123", "-a", "claude"]);
@@ -2988,60 +2976,37 @@ if (home / 'hold-turn').exists():
         home,
         &std::env::var("PATH").unwrap(),
     );
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     assert!(!sqlite.local_task_runs().unwrap().contains(id));
     assert_eq!(
         task.graph()["control"],
-        serde_json::json!({"action": "resume", "label": "Paused: implement"})
+        serde_json::json!({"action": "run", "label": "Run: implement"})
     );
-    task.task_run_ok(&["task", "unpause", "INF-123", "--run", "-a", "claude"]);
+    task.task_run_ok(&["task", "run", "INF-123", "-a", "claude"]);
     assert!(at_breakpoint(&task.graph()["position"], "review"));
     task.ok(&["task", "pause", "INF-123"]);
     let review = task.graph();
     assert_eq!(
         review["control"],
-        serde_json::json!({"action": "unpause", "label": "Paused: review"})
+        serde_json::json!({"action": "continue", "label": "Continue"})
     );
-    task.ok(&["task", "unpause", "INF-123"]);
-    assert_eq!(task.graph()["position"], review["position"]);
-}
-
-fn assert_unpause_stays_at(task: &GraphTask, step: &str) {
-    let before = task.graph();
-    let expected = if at_breakpoint(&before["position"], step) {
-        before["position"].clone()
-    } else {
-        at(step)
-    };
-    let graphs = support::recorded_graphs(task.home.path()).len();
-    let unpaused = task.run(&["task", "unpause", "INF-123", "--run", "--json"]);
-    assert!(unpaused.status.success(), "{unpaused:?}");
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&unpaused.stdout).unwrap(),
-        serde_json::Value::Null
+    let completion = refusal(task.run(&["task", "run", "INF-123"]));
+    assert!(
+        completion.contains("pull request has not merged"),
+        "{completion}"
     );
-    assert_ne!(task.state(), "paused");
-    assert_eq!(task.graph()["position"], expected);
-    assert_eq!(support::recorded_graphs(task.home.path()).len(), graphs);
+    assert_eq!(task.graph()["position"], at("end"));
+    assert!(sqlite.task_pause(id).unwrap().is_none());
 }
 
 #[test]
-fn smart_unpause_starts_an_uncaptured_graph_and_preserves_review_and_end() {
+fn auto_starts_an_uncaptured_held_graph_and_crosses_the_review() {
     let task = GraphTask::new();
     task.ok(&["task", "pause", "INF-123"]);
-    task.task_run_ok(&["task", "unpause", "INF-123", "--run"]);
-    assert!(at_breakpoint(&task.graph()["position"], "review"));
-    task.ok(&["task", "pause", "INF-123"]);
-    assert_unpause_stays_at(&task, "review");
-    // An unmerged PR keeps the Task open after review advances to the end.
-    task.publish(false);
-    let completion = refusal(task.run(&["task", "run", "INF-123"]));
-    assert!(
-        completion.to_lowercase().contains("pull request"),
-        "{completion}"
-    );
-    task.ok(&["task", "pause", "INF-123"]);
-    assert_unpause_stays_at(&task, "end");
+    assert_eq!(task.state(), "idle");
+    task.task_run_ok(&["task", "auto", "on", "INF-123"]);
+    assert_eq!(task.graph()["position"], at("end"));
+    assert_eq!(task.status()["auto"]["state"], "on");
 }
 
 /// `lf task interrupt` ends a worker's turn while it runs: the turn is recorded
@@ -3260,10 +3225,8 @@ fn a_failed_command_step_is_started_again() {
     );
     let failure = task.status()["execution"].clone();
     assert_eq!(failure["state"], "blocked");
-    for command in ["pause", "unpause"] {
-        task.ok(&["task", command, "INF-123"]);
-        assert_eq!(task.status()["execution"], failure);
-    }
+    task.ok(&["task", "pause", "INF-123"]);
+    assert_eq!(task.status()["execution"], failure);
 }
 
 #[test]
@@ -4307,14 +4270,15 @@ fn auto_off_sticks_through_a_headless_relaunch() {
     assert!(text.contains("action: no_action"), "{text}");
     task.ok(&["task", "pause", "INF-123"]);
     let held = task.text_status();
-    assert!(held.contains("Paused at pr land."), "{held}");
+    assert!(held.contains("Held at pr land."), "{held}");
     assert!(
         held.contains("latest Graph: Waiting at pr land while the Task is paused"),
         "{held}"
     );
     assert!(!held.contains("auto on INF-123` lands it"), "{held}");
-    assert_eq!(task.graph()["control"]["action"], "unpause");
-    assert_unpause_stays_at(&task, "pr land");
+    assert_eq!(task.graph()["control"]["action"], "wait");
+    task.ok(&["task", "run", "INF-123"]);
+    assert_eq!(task.graph()["position"], at("pr land"));
     assert_eq!(
         task.graph()["control"],
         serde_json::json!({"action": "wait", "label": "Waiting: pr land"})

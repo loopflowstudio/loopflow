@@ -19,20 +19,20 @@ final class TaskActionsTests: XCTestCase {
     }
 
     /// The Task's reading, with the fixture's Sessions or with none yet.
-    private func reading(sessions: Bool, pausedAt: (action: WorkflowControl.Action, label: String)? = nil) throws -> Loaded<TaskWorkspaceView.Reading> {
+    private func reading(sessions: Bool, heldAt: (action: WorkflowControl.Action, label: String)? = nil) throws -> Loaded<TaskWorkspaceView.Reading> {
         var work = try fixture("task_work.json")
         if !sessions { work["sessions"] = [Any]() }
         let roadmap = try fixture("roadmap_snapshot.json")
         var row = try XCTUnwrap(((roadmap["tasks"] as? [String: Any])?["items"] as? [[String: Any]])?.first)
-        if let pausedAt {
+        if let heldAt {
             var graph = try XCTUnwrap(work["graph"] as? [String: Any])
-            graph["control"] = ["action": pausedAt.action.rawValue, "label": pausedAt.label]
+            graph["control"] = ["action": heldAt.action.rawValue, "label": heldAt.label]
             work["graph"] = graph
-            row["lifecycle"] = "paused"
+            row["lifecycle"] = "idle"
             row["section"] = "working"
-            row["working_group"] = "paused"
-            row["selection_states"] = ["open", "working", "paused"]
-            row["run_control"] = ["pausing": false, "unavailable": "Task is paused"]
+            row["working_group"] = "active"
+            row["selection_states"] = ["open", "working", "idle"]
+            row["run_control"] = ["held": true, "pausing": heldAt.action == .pausing, "unavailable": NSNull()]
         }
         return .value(TaskWorkspaceView.Reading(
             work: try JSONDecoder().decode(TaskOverview.self, from: JSONSerialization.data(withJSONObject: work)),
@@ -40,32 +40,32 @@ final class TaskActionsTests: XCTestCase {
             execution: nil, readAt: nil))
     }
 
-    func testPausedTaskOffersUnpauseInWorking() throws {
-        for control in [(action: WorkflowControl.Action.resume, label: "Paused: implement"),
-                        (action: .unpause, label: "Paused: ship-review")] {
-            guard case .value(let held) = try reading(sessions: true, pausedAt: control) else { return XCTFail("missing Task") }
+    func testHeldTaskOffersRunInWorking() throws {
+        for control in [(action: WorkflowControl.Action.run, label: "Run: implement"),
+                        (action: .continue, label: "Continue")] {
+            guard case .value(let held) = try reading(sessions: true, heldAt: control) else { return XCTFail("missing Task") }
             let row = try XCTUnwrap(held.row)
-            var requested: TaskActions.Pause?
+            var requested = false
             let bar = TaskWorkflowControls(task: row, actions: held.actions(for: row), pending: nil,
-                run: { _ in XCTFail("Play should lift the hold") }, pause: { requested = $0 },
+                run: { step in XCTAssertNil(step); requested = true }, pause: { XCTFail("Play should run the Task") },
                 interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }
             let view = try bar.inspect()
             XCTAssertEqual(try view.find(text: control.label).string(), control.label)
             try view.find(viewWithAccessibilityIdentifier: "task-workflow-primary").button().tap()
-            XCTAssertEqual(requested, .unpause)
+            XCTAssertTrue(requested)
         }
     }
 
     /// The track grows and folds between Auto and the transport button; the row keeps its width.
     func testPausingKeepsTheWorkflowControlsTheSameWidth() throws {
         func width(paused: Bool) throws -> CGFloat {
-            guard case .value(let reading) = try reading(sessions: true, pausedAt: paused ? (.resume, "Paused: implement") : nil) else {
+            guard case .value(let reading) = try reading(sessions: true, heldAt: paused ? (.run, "Run: implement") : nil) else {
                 XCTFail("Task fixture is unavailable")
                 return 0
             }
             let row = try XCTUnwrap(reading.row)
             let controls = TaskWorkflowControls(task: row, actions: reading.actions(for: row), pending: nil,
-                run: { _ in }, pause: { _ in }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }
+                run: { _ in }, pause: {}, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }
             return UIHostingController(rootView: controls).sizeThatFits(in: CGSize(width: 360, height: 80)).width
         }
         let running = try width(paused: false)
@@ -82,12 +82,12 @@ final class TaskActionsTests: XCTestCase {
     }
 
     func testPausingDrawsDisabledPauseGlyphAndPendingCompleteDisablesCheckmarkImmediately() async throws {
-        guard case .value(let pausing) = try reading(sessions: true, pausedAt: (.pausing, "Pausing: deliver · land")) else {
+        guard case .value(let pausing) = try reading(sessions: true, heldAt: (.pausing, "Pausing: deliver · land")) else {
             return XCTFail("missing Task")
         }
         let pausingRow = try XCTUnwrap(pausing.row)
         let pausingBar = try TaskWorkflowControls(task: pausingRow, actions: pausing.actions(for: pausingRow), pending: nil,
-            run: { _ in }, pause: { _ in }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
+            run: { _ in }, pause: {}, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
         let primary = try pausingBar.find(viewWithAccessibilityIdentifier: "task-workflow-primary")
         XCTAssertEqual(try primary.find(ViewType.Image.self).actualImage().name(), "pause.fill")
         XCTAssertTrue(try primary.isDisabled())
@@ -104,7 +104,7 @@ final class TaskActionsTests: XCTestCase {
                      notices: NoticeCenter(), show: nil)
         let patched = changes.apply(to: [rawRow], readAt: open.readAt).first ?? rawRow
         let bar = try TaskWorkflowControls(task: patched, actions: open.actions(for: patched), pending: nil,
-            run: { _ in }, pause: { _ in }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
+            run: { _ in }, pause: {}, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
         XCTAssertTrue(try bar.find(viewWithAccessibilityIdentifier: "task-complete").isDisabled())
         _ = try bar.find(text: "Done")
     }

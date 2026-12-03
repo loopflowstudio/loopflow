@@ -144,6 +144,7 @@
         }
       },
       "run_control": {
+        "held": false,
         "pausing": false,
         "unavailable": "Task is complete"
       },
@@ -779,6 +780,7 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
           "unavailable": "Task is complete"
         },
@@ -1145,6 +1147,7 @@
         }
       },
       "run_control": {
+        "held": false,
         "pausing": false,
         "unavailable": "Task is complete"
       },
@@ -1754,6 +1757,7 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
           "unavailable": "Task is complete"
         },
@@ -2120,6 +2124,7 @@
         }
       },
       "run_control": {
+        "held": false,
         "pausing": false,
         "unavailable": null
       },
@@ -2687,6 +2692,7 @@
           }
         },
         "run_control": {
+          "held": false,
           "pausing": false,
           "unavailable": null
         },

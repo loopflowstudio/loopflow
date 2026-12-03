@@ -3360,12 +3360,12 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     assert!(fx
         .store
         .sqlite
-        .end_task_graph(&fx.task.id, Some(&final_visit))
+        .end_task_graph(&fx.task.id, None, Some(&final_visit))
         .unwrap());
     assert!(!fx
         .store
         .sqlite
-        .end_task_graph(&fx.task.id, Some(&final_visit))
+        .end_task_graph(&fx.task.id, None, Some(&final_visit))
         .unwrap());
     let ended_row = fx
         .store

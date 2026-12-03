@@ -113,7 +113,7 @@ async fn read_task_run(
     }
     // The launch owner's read-only check includes planning validity, current
     // project, completion and cancellation, rather than a status approximation.
-    if let Err(error) = store.sqlite.require_task_launch(&task.id) {
+    if let Err(error) = store.sqlite.require_task_run(&task.id) {
         match error {
             crate::store::StoreError::InvalidAuthority(_) => {
                 report.impediments.push(error.to_string())

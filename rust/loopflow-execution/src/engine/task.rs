@@ -231,25 +231,6 @@ pub fn report(
     crate::ops::task::task_comment(&repo, issue, wave, Some(message), false).map_err(written)
 }
 
-/// Lift the hold on this Machine, optionally starting a fresh run at the saved cursor.
-pub fn unpause(
-    directory: &Path,
-    issue: &str,
-    start: bool,
-    agent: Option<&str>,
-    approve: bool,
-    environment: &[(String, String)],
-    merges: fn(&[String]) -> bool,
-) -> Result<Option<TaskRun>> {
-    if !start {
-        crate::ops::task::pause::unpause(issue, merges).map_err(written)?;
-        return Ok(None);
-    }
-    let mut args = run_flags(agent, approve);
-    args.extend(["task", "unpause", issue, "--run", "--json"].map(str::to_owned));
-    launch::start_with(directory, &args, environment)
-}
-
 /// `task.interrupt`: stop the Task's live Graph or Task run and its scheduled
 /// automation, as `lf task interrupt <issue>` does. The receipt says what the
 /// interrupt reached, or that nothing ran.

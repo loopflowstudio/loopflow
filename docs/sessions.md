@@ -119,7 +119,7 @@ lf task status LOO-12
   the Task at that breakpoint.
 - **Paused Tasks** (`lf task pause`) keep their primary conversation open.
   Conversation recovery and steers work as usual. Graph runs and worker
-  retries wait for [`lf task unpause`](work.md#pause-a-task).
+  retries stay quiet until an [explicit run](work.md#pause-a-task).
 - **Backoff.** After a reboot, the server brings Tasks back one at a time, most
   recently active first. Repeated deaths back off from 1 minute up to 30
   minutes and stop after 5 attempts without a finished turn or step, printing

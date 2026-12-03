@@ -8,12 +8,12 @@ import Testing
 @Suite("Task actions")
 struct TaskActionsTests {
     /// The shared fixture's first row: a moving Task with auto on that Rust would run.
-    private func row(lifecycle: String = "idle", auto: Bool = false, refusal: String? = nil, pausing: Bool = false) throws -> RoadmapTask {
+    private func row(lifecycle: String = "idle", auto: Bool = false, refusal: String? = nil, pausing: Bool = false, held: Bool = false) throws -> RoadmapTask {
         let root = try #require(JSONSerialization.jsonObject(with: loadFixtureData("roadmap_snapshot.json")) as? [String: Any])
         var row = try #require(((root["tasks"] as? [String: Any])?["items"] as? [[String: Any]])?.first)
         row["lifecycle"] = lifecycle
-        row["selection_states"] = (lifecycle == "paused" ? ["working", "paused"] : [lifecycle == "abandoned" ? "done" : lifecycle]) + (auto ? ["auto"] : [])
-        row["run_control"] = ["pausing": pausing, "unavailable": refusal.map { $0 as Any } ?? NSNull()]
+        row["selection_states"] = (held ? ["working", "idle"] : [lifecycle == "abandoned" ? "done" : lifecycle]) + (auto ? ["auto"] : [])
+        row["run_control"] = ["held": held, "pausing": pausing, "unavailable": refusal.map { $0 as Any } ?? NSNull()]
         return try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
     }
 
@@ -36,30 +36,23 @@ struct TaskActionsTests {
         return try JSONDecoder().decode(TaskOverview.self, from: JSONSerialization.data(withJSONObject: wire))
     }
 
-    @MainActor @Test func unpauseAlwaysLetsTheMachineChooseAndTheMenuOffersNoOverride() async throws {
-        for (action, label) in [(WorkflowControl.Action.resume, "Paused: implement"),
-                                (.unpause, "Paused: ship-review"),
-                                (.unpause, "Paused: land"),
-                                (.unpause, "Paused: end")] {
-            let control = WorkflowControl(action: action, label: label)
-            let row = try row(lifecycle: "paused", refusal: "Task is paused")
-            let actions = TaskActions(work: try work(control), row: row, execution: nil)
-            let machine = HeldMachine()
-            let changes = PendingChanges { write, id in
-                #expect(write == .taskUnpause(directory: "/repo", issue: "W2-144", run: true))
-                return try await machine.send(write, id)
-            }
-            var requested: TaskActions.Pause?
+    @MainActor @Test func playRunsOrContinuesTheHeldTask() throws {
+        for (action, label, index) in [(WorkflowControl.Action.run, "Run: implement", nil),
+                                       (.continue, "Continue", 3)] {
+            let row = try row(held: true)
+            let work = try work(.init(action: action, label: label), breakpoint: index.map { ($0, nil) })
+            let actions = TaskActions(work: work, row: row, execution: nil)
+            var arrivals: [String?] = []
             let bar = TaskWorkflowControls(task: row, actions: actions, pending: nil,
-                run: { _ in Issue.record("Unpause must lift the hold in the same write") },
-                pause: { requested = $0 },
+                run: { step in
+                    #expect(step == nil)
+                    arrivals.append(actions.breakpointArrival)
+                }, pause: { Issue.record("Play must use the run action") },
                 interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }
-            _ = try bar.inspect().find(text: label)
-            #expect(throws: (any Error).self) { try bar.inspect().find(button: "Unpause without running") }
-            try bar.inspect().find(viewWithAccessibilityIdentifier: "task-workflow-primary").button().tap()
-            #expect(requested == .unpause)
-            changes.setPause(try #require(requested), issue: row.task.identifier, directory: "/repo", notices: NoticeCenter(), show: nil) {}
-            await machine.answer(nil)
+            let primary = try bar.inspect().find(viewWithAccessibilityIdentifier: "task-workflow-primary")
+            #expect(!primary.isDisabled())
+            try primary.button().tap()
+            #expect(arrivals == [index.map { _ in "arr_1" }])
         }
     }
 
@@ -72,7 +65,7 @@ struct TaskActionsTests {
         #expect(actions.steps == ["start", "plan", "review-design", "build"])
         var jumped: [String?] = []
         let bar = try TaskWorkflowControls(task: row, actions: actions, pending: nil, run: { jumped.append($0) },
-            pause: { _ in }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
+            pause: { }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
         _ = try bar.find(text: "build · implement")
         #expect(throws: (any Error).self) { try bar.find(viewWithAccessibilityIdentifier: "task-workflow-step-2") }
         // A running step holds the other steps until it stops.
@@ -80,7 +73,7 @@ struct TaskActionsTests {
 
         let stopped = TaskActions(work: try self.work(.init(action: .run, label: "Run: implement")), row: try self.row(), execution: nil)
         let idle = try TaskWorkflowControls(task: row, actions: stopped, pending: nil, run: { jumped.append($0) },
-            pause: { _ in }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
+            pause: { }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
         let stage = try idle.find(viewWithAccessibilityIdentifier: "task-workflow-step-1")
         _ = try stage.find(text: "review-design")
         try stage.button().tap()
@@ -95,7 +88,7 @@ struct TaskActionsTests {
         let row = try row(lifecycle: "moving")
         let actions = TaskActions(work: try work(.init(action: .pause, label: "build · implement")), row: row, execution: nil)
         let bar = try TaskWorkflowControls(task: row, actions: actions, pending: PendingChanges.pausing, run: { _ in },
-            pause: { _ in }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
+            pause: { }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
         let primary = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary")
         #expect(try primary.find(ViewType.Image.self).actualImage().name() == "pause.fill")
         _ = try bar.find(text: PendingChanges.pausing)
@@ -113,7 +106,7 @@ struct TaskActionsTests {
         let work = try JSONDecoder().decode(TaskOverview.self, from: loadFixtureData("task_overview.json"))
         let row = try row()
         let bar = TaskWorkflowControls(task: row, actions: TaskActions(work: work, row: row, execution: nil), pending: nil,
-            run: { _ in }, pause: { _ in }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }
+            run: { _ in }, pause: { }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }
         let view = try bar.inspect()
         _ = try view.find(text: "Waiting: land")
         #expect(try view.find(viewWithAccessibilityIdentifier: "task-workflow-primary").isDisabled())
@@ -123,12 +116,12 @@ struct TaskActionsTests {
 
     @MainActor @Test func pausingDrawsADisabledPauseGlyphAndHidesStopMenuItems() throws {
         // Even before roadmap.runControl.pausing catches up, WorkflowAction.pausing disables primary directly.
-        let row = try row(lifecycle: "paused", refusal: nil, pausing: false)
+        let row = try row(held: true)
         let actions = TaskActions(work: try work(.init(action: .pausing, label: "Pausing: build · implement")),
                                   row: row, execution: nil)
         #expect(actions.control?.action == .pausing)
         let bar = try TaskWorkflowControls(task: row, actions: actions, pending: nil, run: { _ in },
-            pause: { _ in Issue.record("Pausing must not trigger pause or unpause") },
+            pause: { Issue.record("Pausing must not trigger pause") },
             interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
         let primary = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary")
         #expect(try primary.find(ViewType.Image.self).actualImage().name() == "pause.fill")
@@ -140,9 +133,9 @@ struct TaskActionsTests {
         #expect(throws: (any Error).self) { try menu.find(button: "Pause") }
     }
 
-    @Test func cleanupBlocksUnpauseAndAnArmedSwitchCanStillTurnOff() throws {
+    @Test func cleanupBlocksRunAndAnArmedSwitchCanStillTurnOff() throws {
         let actions = TaskActions(work: try work(.init(action: .pausing, label: "Pausing: deliver · land")),
-                                  row: try row(lifecycle: "paused", auto: true, refusal: "land is finishing", pausing: true), execution: nil)
+                                  row: try row(auto: true, refusal: "land is finishing", pausing: true, held: true), execution: nil)
         #expect(actions.primaryRefusal == "land is finishing")
         #expect(actions.auto == .on && actions.autoRefusal == nil)
     }
@@ -153,9 +146,9 @@ struct TaskActionsTests {
         let actions = TaskActions(work: try work(nil), row: unstarted, execution: nil, outline: catalog[0].workflow)
         #expect(actions.steps == ["start", "design", "pursue", "xor-route", "queue"])
         #expect(actions.control?.label == "Run: design")
-        #expect(actions.pause == nil)
-        let held = TaskActions(work: try work(nil), row: try row(lifecycle: "paused"), execution: nil, outline: catalog[0].workflow)
-        #expect(held.control == WorkflowControl(action: .resume, label: "Paused: design"))
+        #expect(!actions.canPause)
+        let held = TaskActions(work: try work(nil), row: try row(held: true), execution: nil, outline: catalog[0].workflow)
+        #expect(held.control == WorkflowControl(action: .run, label: "Run: design"))
         #expect(TaskActions(work: nil, row: unstarted, execution: nil).control == nil)
     }
 
@@ -180,7 +173,7 @@ struct TaskActionsTests {
         let work = try work(.init(action: .wait, label: "Blocked: review-design"), breakpoint: (1, blocker))
         let actions = TaskActions(work: work, row: row, execution: nil)
         let bar = try TaskWorkflowControls(task: row, actions: actions, pending: nil,
-            run: { _ in }, pause: { _ in }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
+            run: { _ in }, pause: { }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
         let track = try bar.find(viewWithAccessibilityIdentifier: "task-workflow-track")
         _ = try track.find(text: "Blocked: review-design")
         _ = try bar.find(text: blocker)
@@ -188,16 +181,14 @@ struct TaskActionsTests {
         #expect(throws: (any Error).self) { try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary") }
     }
 
-    @MainActor @Test func aHeldBreakpointShowsTheHoldInTheChip() throws {
-        let row = try row(lifecycle: "paused")
-        for (action, label) in [(WorkflowControl.Action.pausing, "Pausing: demo"), (.unpause, "Paused: demo")] {
-            let work = try work(.init(action: action, label: label), breakpoint: (3, "Choose a layout"))
-            let actions = TaskActions(work: work, row: row, execution: nil)
-            #expect(actions.breakpointArrival == nil && actions.breakpointBlocker == nil)
-            let bar = try TaskWorkflowControls(task: row, actions: actions, pending: nil,
-                run: { _ in }, pause: { _ in }, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
-            _ = try bar.find(text: label)
-            #expect(throws: (any Error).self) { try bar.find(text: "Choose a layout") }
-        }
+    @MainActor @Test func aHeldBlockedBreakpointStillShowsTheBlocker() throws {
+        let row = try row(held: true)
+        let work = try work(.init(action: .wait, label: "Blocked: demo"), breakpoint: (3, "Choose a layout"))
+        let actions = TaskActions(work: work, row: row, execution: nil)
+        #expect(actions.breakpointArrival == "arr_1")
+        let bar = try TaskWorkflowControls(task: row, actions: actions, pending: nil,
+            run: { _ in }, pause: {}, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
+        _ = try bar.find(text: "Choose a layout")
+        #expect(throws: (any Error).self) { try bar.find(viewWithAccessibilityIdentifier: "task-workflow-primary") }
     }
 }

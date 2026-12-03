@@ -1,4 +1,4 @@
-Read when the change touches `lf task pause`, `lf task unpause`, worker teardown or what a paused Task reads.
+Read when the change touches `lf task pause`, `lf task run`, worker teardown or what a paused Task reads.
 
 # Pausing a real build
 
@@ -14,7 +14,7 @@ exec env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
 ```
 
 Make a repository with a bare origin, `planning: {provider: git, personal: true}`,
-`agent: claude` and `graph: qa` (`- compile`, `- step: demo`, then `- break`). Don't
+`agent: claude` and `graph: qa` (`- compile`, `- step: demo`, then `- wait`). Don't
 call the skill `build`: a builtin Graph has that name and the run fails with
 "graph cycle detected". Make the skill run
 `cargo build --manifest-path slow/Cargo.toml` in the foreground. Give the crate a
@@ -33,7 +33,7 @@ check survivors by PID.
 After pause, `lf task status` shows the saved Graph step and the same primary
 Session. Send a steer to that conversation and check that it receives the turn
 while the Graph stays held. In `lf task list --json` the owned Task has
-`section: working` and `working_group: paused`. An auto Task beside it stays
+`section: working`, `run_control.held: true` and `working_group: active`. An auto Task beside it stays
 under Shipping. Both count toward Working on Mac and iPhone.
 
 The served answer to `task.pause` can read `pausing (Graph run … is finishing)`
@@ -42,8 +42,8 @@ while the CLI waits and prints `paused`. Read `lf task status` a moment later.
 # Working groups and the open conversation
 
 Call the Graph `hold` so the builtin `build` Graph continues using its `qa`
-skill. Define `hold` as `- step: demo`, `- break`, then `- compile`. A Task
-parked at `after-demo` reads Active, a pause during `compile` reads Paused,
+skill. Define `hold` as `- step: demo`, `- wait`, then `- compile`. A Task
+parked at `after-demo` reads Active, a pause during `compile` reads Idle,
 and a Task running with auto on reads Shipping in `lf task list`.
 
 Each primary `claude --name <id>` first stops on Claude's "Adding a new
@@ -69,8 +69,7 @@ with `lf task create '<words>' --run --graph landing` (`--graph` needs
 `--run`). With auto unset the running Task reads Shipping, which is correct
 because an unset auto merges. Only `lf task auto off` makes the landing a
 human stop, and the Task then reads Active. After compile, the Task waits at
-`land` and stays Active. A file written into the checkout shows the
-uncommitted-work condition after unpause.
+`land` and stays Active.
 
 # Stopping the private home
 
@@ -85,14 +84,14 @@ gui/$UID/com.loopflow.server.<hash>`. Then check each PID's `LF_HOME` with
 # Reading the workflow control
 
 The Mac and iPhone bar read `task.get`: `result.overview.graph.control`
-(`{action, label}`, e.g. `resume` / `Paused: compile`) and `.sentence`, beside
+(`{action, label}`, e.g. `run` / `Run: compile`) and `.sentence`, beside
 `result.row.lifecycle` and `.working_group`. Send it over the socket from
 `lf server status` with the full envelope (see
-[served launches](served-launches.md)); `task.unpause` takes `run`, and
-`task.run` needs `approve`. A Task with no Graph has `overview.graph: null`,
-and the apps show `Paused: start`, which sends `run: true`. Put the first step
+[served launches](served-launches.md)). `task.run` needs `approve`.
+A Task with no Graph has `overview.graph: null` and the app uses the
+default Graph's Run control. Put the first step
 in a sub-Graph (`- inner`, with `inner.yaml` holding `- compile`,
-`- step: demo`, `- break`) to see the grouped name: `graph.list` gives
+`- step: demo`, `- wait`) to see the grouped name: `graph.list` gives
 `workflow.start` `Run: inner`. A refusal should come back `conflict`;
 `outcome_unknown` makes the apps add "It may have happened".
 
@@ -100,18 +99,14 @@ A private home last migrated by an earlier branch build refuses a build whose
 merge from main added a migration ("migration history or schema differs").
 Make a new home rather than reusing it.
 
-# Smart unpause by position
+# Run from a held position
 
-A `runfirst` Graph (`- compile`, `- step: demo`, `- break`) started with
-`lf task create '<words>' --run --graph runfirst` shows a resumable pause:
-served `task.unpause {run:true}` answers a run receipt and a new
-`build-script-build` appears in the same checkout. A `hold` Task parks at
-`after-demo` after its first worker finishes. Pause it, then send
-`{run:true}` to unpause. It answers `null`, the control offers Continue, and
-the same breakpoint arrival is available. For a landing stop, run `lf task auto off <id>`
-right after `create --run --graph landing`. `lf task auto on` at the landing
-stop starts the run at once, and a pause then reads `resume · Paused: land`.
-Without a GitHub PR, `land` fails three times and the Task reads `Run: land`.
+Pause a `runfirst` Graph (`- compile`, `- step: demo`, `- wait`) during
+compile. Check that `task.run` starts a new build in the same checkout.
+For a held breakpoint, send the saved arrival in `task.run`. Check that it
+consumes the arrival without another review wake. Repeat with Auto on and
+check that it crosses subsequent breakpoints. At a landing stop with Auto
+off, turn on Auto to land.
 
 To stop the private home from zsh, put the PIDs in an array (`P=(…); kill -STOP $P`).
 A scalar `P="1 2"` is one word in zsh and `kill` answers "illegal pid".

@@ -725,8 +725,8 @@ Inspect live and unfinished processes before launching more work.
 Task status and `plan list` separate the Task's graph position from `execution`,
 which describes its latest Graph as `idle`, `starting`, `running`, `stalled`,
 `blocked` or `unknown`. `run_control.unavailable` explains a run refusal.
-While a pause is stopping work, `run_control.pausing` is true and the same
-reason explains why Unpause must wait. See
+`run_control.held` marks an execution hold on an Idle Task. While cleanup
+stops work, `run_control.pausing` is true and the reason explains why Run must wait. See
 [breakpoints and Task states](../orchestration.md#where-a-person-takes-part).
 
 Automatic provider retries within one Process retain earlier failure and usage and

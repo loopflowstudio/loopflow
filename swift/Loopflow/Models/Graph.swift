@@ -166,6 +166,7 @@ public struct GraphStepGroup: Identifiable, Sendable {
 }
 
 public struct TaskRunControl: Codable, Sendable, Hashable {
+    public internal(set) var held: Bool
     public let pausing: Bool
     public let unavailable: String?
 }

@@ -141,33 +141,26 @@ struct PendingChangesTests {
         let changes = changes()
         let row = try task("LOO-2")
         let started = try plan(["open", "working", "moving", "busy", "auto"])
-        changes.setPause(.pause, issue: row.task.identifier, directory: "/repo", notices: notices, show: nil) {}
+        changes.pause(issue: row.task.identifier, directory: "/repo", notices: notices, show: nil) {}
         #expect(changes.controlRequest(for: row.task.identifier) == "Pausing…")
         let held = try #require(changes.apply(to: [row], readAt: at(4)).first)
-        #expect(held.section == .working && held.workingGroup == .paused && held.lifecycle == .paused && held.runtime?.owner == row.runtime?.owner)
-        #expect(held.selectionStates.contains(.paused) && !held.selectionStates.contains(.moving))
+        #expect(held.section == .working && held.workingGroup == .active && held.lifecycle == .idle && held.runControl.held && held.runtime?.owner == row.runtime?.owner)
+        #expect(held.selectionStates.contains(.idle) && !held.selectionStates.contains(.moving))
         let contents = try #require(changes.apply(to: started)?.contents)
-        #expect(Set(contents[1].states) == [.open, .working, .paused, .busy, .auto]
-                && contents[1].workingGroup == .paused)
+        #expect(Set(contents[1].states) == [.open, .working, .idle, .busy, .auto]
+                && contents[1].workingGroup == .active)
         #expect(contents[1].status?.word == "Busy")
         #expect(contents[0].states.contains(.working))
         await machine.fail(ServerError(code: "conflict", message: "Task moved", data: .null))
         #expect(changes.apply(to: started)?.contents == started.value?.contents)
         #expect(changes.apply(to: [row], readAt: at(4)) == [row])
 
-        changes.setPause(.unpause, issue: held.task.identifier, directory: "/repo", notices: notices, show: nil) {}
-        let released = try #require(changes.apply(to: [held], readAt: at(4)).first)
-        #expect(released.section == .working && released.selectionStates.contains(.idle) && !released.selectionStates.contains(.paused))
-        let unpaused = changes.apply(to: contents, readAt: at(4))
-        #expect(Set(unpaused[1].states) == [.open, .working, .busy, .idle, .auto])
-        #expect(unpaused[1].workingGroup == .paused)
-        await machine.answer(nil)
     }
 
     @Test func anAnsweredPauseStaysPendingUntilAReadingShowsIt() async throws {
         let changes = changes()
         changes.read("plan", try plan(at: 4))
-        changes.setPause(.pause, issue: "LOO-2", directory: "/repo", notices: notices, show: nil) {}
+        changes.pause(issue: "LOO-2", directory: "/repo", notices: notices, show: nil) {}
         await machine.answer(at(5))
         // Between the answer and the reading that shows the hold, the control stays settling.
         #expect(changes.controlRequest(for: "LOO-2") == PendingChanges.pausing)

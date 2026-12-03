@@ -24,7 +24,7 @@
     "wave_id": "wave-1"
   },
   "section": "working",
-  "state": "paused",
+  "state": "idle",
   "pr": {
     "id": "pr-review",
     "sequence": 1,

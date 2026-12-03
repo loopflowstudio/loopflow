@@ -1,19 +1,19 @@
-at: 95b01c6371d516e538f64c6b4ca477d98283bcd9
+at: 7d1786371259cdbd8b7b15a53381341d813fe7cd
 first:
   - path: release/README.md
-    why: Candidate and promotion commands, cadence, and retries.
+    why: Cut, promote, redeploy, and retry a release.
   - path: .github/workflows/release.yml
     why: Candidate inputs, publication order, and promotion deployment.
+  - path: .github/workflows/website-deploy.yml
+    why: Both triggers deploy the tag they receive.
+  - path: scripts/deploy_website.py
+    why: Fly deployment, production health check, and rollback.
   - path: scripts/ci_release.py
     why: Candidate commit selection, public tags, and R2 publication.
   - path: .github/workflows/package-build.yml
     why: Native packages and shared signed Mac app.
   - path: .github/workflows/main-packages.yml
     why: Green main builds call the shared package workflow.
-  - path: .github/workflows/website-deploy.yml
-    why: Promoted tag deploys in-run, manual dispatch uses Latest.
-  - path: scripts/deploy_website.py
-    why: Fly deployment, production health check, and rollback.
   - path: scripts/bootstrap-cron-host.sh
     why: The host schedules daily telemetry.
   - path: rust/loopflow/build.rs

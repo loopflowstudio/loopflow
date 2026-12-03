@@ -129,6 +129,16 @@ promotion remain the checks for notarization, public installation, and Fly.
 
 All pass-6 targets held. Biggest mismatch: the website had two rules for which version to show (promotion: its tag; by hand: GitHub Latest). Live on 2026-12-03: `/healthz` `v0.16.0`, GitHub Latest `v0.15.1`, so a hand-started deploy before `v0.17.0` would go backward; the PR-body warning existed only because the manual path guessed. Pass 7 target 1. `package-build.yml` kept an optional `revision` and a `release-acceptance` name from before pass 6: target 2. Filing the `lf release` removal Task stays with ship-review (finding 3). Notes left: a wrong R2 key on the first candidate leaves `v0.17.0-rc.1` public on GitHub with no DMG until `--failed` rerun; environment secrets forwarded by name to called workflows are unexercised until the first `Packages (main)` after merge; `gh run watch` without an id needs a terminal.
 
+### Pass 7 — Every site deploy names a tag
+
+Built in `7d1786371`. Both website triggers use their required tag for checkout,
+CLI download, and deployment. Both callers of the shared package workflow
+supply its required revision. All 79 focused Python tests passed, along with
+actionlint, Ruff, and the action pin check. The first hosted candidate and
+promotion still cover notarization, public install, Fly, and environment secrets.
+Ship-review also has the OpenCode signing and R2 credential question in
+[questions.md](questions.md).
+
 ## Docs written up front
 
 (`release/README.md` failure promise and install wording corrected in the build-review realign.)

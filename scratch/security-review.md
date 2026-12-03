@@ -15,7 +15,7 @@ The source checks and credential paths in the proposed workflows:
   newest successful `Packages (main)` run. The shared app signing job and
   artifact builds consume the planned SHA.
 - The promotion run deploys its own tag after publication and verification.
-  Manual dispatch resolves GitHub Latest. The deploy checks the tag's commit
+  Manual dispatch requires a tag. The deploy checks the tag's commit
   against `origin/main` and verifies the exact Linux CLI archive before
   generating the command reference. The Fly token is passed only to Fly
   subprocesses within the deploy step.

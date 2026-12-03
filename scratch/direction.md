@@ -53,6 +53,59 @@ From `scratch/ship-review.html` (`⌘↩` reply):
 Earlier question (2026-11-26):
 > is this going to work with interactive steps tat are the initial steps?
 
+## Exact words — Non-Task Graphs, YAML naming, Workflow UI, and Paused+Idle collapse (Jack Heart, 2026-11-30 – 2026-12-02)
+
+> ok im realizing this creates a weird tension in the way graphs are run in and outside tasks. in particualr the new graph files just straight up dont really work for nontasks
+
+> alternatives to break? check-in? human?
+
+> is there any prior art for any of this?
+
+> /explore some different options to go forward
+
+> under what circumstances would you choose A B C or D
+
+> i am intrigued by C. i think there is someting to the the idea that interative steps in a graph could be a better expereince if they were on a single continuous thread
+
+> that said, review pages are an example of something Then I think it should be at the task level. A task is at the work tree, at the PR, and at the linear task level. All of them, all those, are sort of like: this is a concrete set of changes that we're going to evaluate together and decide what to do with
+>
+> A graph is not that. A graph is: do these agent operations in this sequence or run this flow of agent operations, which is a unit that could be combined in order to make APR
+
+> Okay I think one thing we could try is just completely dropping interactive steps inside graphs. I think they're not strictly necessary and it does give a kind of awkward user experience where you go into a session. You have to know that you're supposed to use Control-C or Control-Bracket in order to sort of move on to the next step and that's just kind of weird
+>
+> I think at that point we would say, "Okay graphs can have breakpoints in them and then they have to be resumable, which is kind of close to the CC setup." Then you're kind of free to do your own interactive session on top to discuss what to do for a graph. With tasks you kind of get this: you get the task session, which kind of automatically helps navigate you through the breakpoints
+
+> so what is the most natural word
+> stop?
+> what is a train stop
+> or pause?
+> we also have a notion of pause already, that we could maybe slightly adjust -- do we WIN by collapsing those ideas or LOSE by making one word represent two things?
+
+> /explore Lets think through what the Workflow/Graph UI should look like and how it it represents these two concepts differently and then consider waht that means for a word
+
+> i like vision 1 but i like the green running  state on vision 2
+
+> i do think Paused makes more sense as not running. Alternatively that could be "waiting?
+
+> some ADEs/terminals use waiting to just mean teh task session's turn is ended
+
+> im not sure whether it makes sense to stay away from that word or reclaim it to mean something in different and claim that as a differentiator
+
+> Then in terms of paused, it was introduced basically because i wanted to Have the ability to stop a run that was basically putting too much load on the machine But I think that, right now, it's occupying too much similar space to the unassigned tasks
+
+> In the ammo I'm starting to lean towards pause or wait
+
+> I don't think I want what's currently paused to be called paused and I sort of want it to, I think, be kind of equivalent to unstarted. Although unstarted is definitely wrong I think there are too many states between unassigned, unstarted, and paused. Can we collapse that somehow?
+
+> ok but what is the right thing to happen if youre hit the pause button on something that is actively running
+
+> i dont know that it should go back to backlog
+
+> so basically we want to collapse Paused and Idle
+
+> yes
+> lets do all of that here actually
+
 ## Reference history
 
 - Previous `interactive:`-handoff branch commits (Passes 1–5) are preserved at commit `13c443c955` (`origin/jack-heart/ba45eb-interactive-step-should`), including:

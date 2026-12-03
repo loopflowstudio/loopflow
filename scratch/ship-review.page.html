@@ -1,0 +1,104 @@
+<h1>LOO-1223 · Loopflow releases from GitHub Actions</h1>
+<p><a href="https://github.com/loopflowstudio/loopflow/pull/2086">PR #2086</a>. The pre-merge settings outside the repository are done: the <code>release-run</code> cron on this Mac is gone, <code>release</code> and <code>website</code> exist and only <code>main</code> can use them, and <code>check_actions_secrets.py</code> exits 0.</p>
+
+<h2>1. What was built</h2>
+<p>A release is now two button presses in GitHub Actions. No release PR, no host, no <code>lf release run</code>.</p>
+<pre><code>gh workflow run release.yml --ref main -f candidate=0.17.0     # → v0.17.0-rc.1, prerelease, feeds preview
+gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 # → v0.17.0 at the same commit, Latest, feeds stable, deploys the site</code></pre>
+<ul>
+<li><b>A candidate</b> is the newest dev build: the commit of the newest successful <code>Packages (main)</code> run. Add <code>-f ref=&lt;commit&gt;</code> to cut a named commit on <code>main</code> instead.</li>
+<li><b>Promotion</b> rebuilds the candidate's exact commit with the final version stamped in, so <code>lf --version</code>, <code>Info.plist</code> and Sparkle all say <code>0.17.0</code>.</li>
+<li><b>Streams</b> are read from GitHub: <code>lf install --preview</code> takes the newest published release, prereleases included. <code>--stable</code> and the default take GitHub <code>Latest</code>. The 7-day soak and the <code>regressed-in</code> gate are gone.</li>
+<li><b>A failed run</b> is finished with "Re-run failed jobs". A new dispatch after a failure before anything went public reuses the same <code>-rc.N</code>.</li>
+</ul>
+<p>What QA saw against live GitHub (the planner, read-only):</p>
+<pre><code>CANDIDATE=0.17.0                       tag=v0.17.0-rc.1 commit=03907e4313… previous_tag=v0.16.0
+CANDIDATE=0.17.0 RELEASE_REF=v0.15.1   tag=v0.17.0-rc.1 commit=a101621e46… previous_tag=v0.15.1
+PROMOTE=v0.16.0                        expected candidate=X.Y.Z or promote=vX.Y.Z-rc.N (1–998)
+$ lf --version          # LOOPFLOW_RELEASE_TAG=v0.17.0-rc.1
+lf 0.17.0-rc.1</code></pre>
+<p><b>How to try it:</b> after merge and one green <code>Packages (main)</code> run, <code>gh workflow run release.yml --ref main -f candidate=0.17.0</code>.</p>
+<p>Not yet seen anywhere: notarization of <code>0.17.0-rc.1</code> with an eight-digit build number, R2 and Sparkle publication, the container install smoke, Fly, and environment secrets reaching the called workflows. The first candidate run checks all of it, and signing fails before anything goes public.</p>
+
+<h2>2. How it works</h2>
+<p>Three inputs, one of <code>candidate</code> / <code>promote</code> required. The run title doesn't carry the version yet (finding f4).</p>
+<lf-diff path=".github/workflows/release.yml" lines="1-22"></lf-diff>
+<p>The planner turns the inputs into a tag and a commit. Every refusal names what to fix.</p>
+<lf-diff path="scripts/ci_release.py" lines="95-170">
+<lf-note line="134">Without <code>ref</code>, the commit is whatever the newest green dev build built (Q14a).</lf-note>
+<lf-note line="128">With <code>ref</code>, any commit on <code>main</code> passes, however old (finding f3).</lf-note>
+<lf-note line="151">Promotion reads the commit from the candidate's tag, so the bytes differ only by the stamped version.</lf-note>
+</lf-diff>
+<p>One publishing job does everything in order: verify the draft's seven assets, make the release public, then R2, then the appcasts. Nothing on R2 or Sparkle moves before GitHub shows the release.</p>
+<lf-diff path=".github/workflows/release.yml" lines="65-129">
+<lf-note line="120">Only a promotion deploys the site, with the tag it just published.</lf-note>
+</lf-diff>
+<lf-diff path="scripts/ci_release.py" lines="336-386">
+<lf-note line="337">A late retry never moves a stream back past a newer release.</lf-note>
+</lf-diff>
+
+<h2>3. Key data structures and APIs</h2>
+<ul>
+<li><b>Tags:</b> <code>vX.Y.Z-rc.N</code> (N in 1..=998, GitHub prerelease) and <code>vX.Y.Z</code> (GitHub Latest). The run creates the tag when it makes the release public. Nothing pushes tags.</li>
+<li><b>Build number</b> for <code>CFBundleVersion</code> and <code>&lt;sparkle:version&gt;</code>: <code>((major*1000+minor)*1000+patch)*1000+stage</code>, where stage is N for a candidate and 999 for a final. <code>0.17.0-rc.1</code> → <code>17000001</code>, <code>0.17.0</code> → <code>17000999</code>.</li>
+<li><b>Release assets (7):</b> four <code>lf</code> tarballs, <code>Loopflow.dmg</code>, <code>install.sh</code>, <code>SHA256SUMS</code>. On R2: <code>Loopflow-&lt;version&gt;.dmg</code> and <code>appcast-preview.xml</code>; finals also get <code>Loopflow-latest.dmg</code> and <code>appcast-stable.xml</code>.</li>
+<li><b>Environments, <code>main</code> only:</b> <code>signing</code> (Apple), <code>release</code> (R2, Sparkle), <code>website</code> (Fly, app-scoped token).</li>
+<li><b><code>.lf/config.yaml</code></b> release target completes on <code>workflow</code>, so <code>lf release promote</code> refuses here and only a <code>promote=</code> run moves stable.</li>
+</ul>
+
+<h2>4. Trade-offs and invariants</h2>
+<ul>
+<li><b>Every final is a promoted candidate.</b> No direct path to a final: an urgent fix takes two runs, about 50 minutes instead of 25. The input names are what people and skills will script against (Q1).</li>
+<li><b>No timer.</b> <code>preview</code> moves only when someone cuts a candidate. Daily builds stay <code>lf install --dev</code>.</li>
+<li><b>Notes are generated by GitHub</b> and edited there.</li>
+<li><b>DMGs stay on R2</b> as the brief asked. The concept review would rather serve them from the GitHub Release.</li>
+<li><b>Stable stays at <code>v0.15.1</code></b> until <code>v0.17.0</code> is promoted, while preview and the site show <code>v0.16.0</code>. A hand-started website deploy has to name its tag, so it can't send the site backward.</li>
+<li><b>The host publisher is gone</b> (<code>scripts/publish_release.py</code>, the cron entry, <code>RELEASE_NOTES.md</code>). <code>lf release</code> itself stays, per the brief, until LOO-1224.</li>
+<li><b>Security:</b> this diff moves release credentials into CI and adds a production deploy. <code>scratch/security-review.md</code> traces every secret. Every action is pinned to a SHA, workflow <code>permissions: {}</code>, and only <code>publish</code> can write. Run <code>lf security-review</code> once more before delivering if you want a fresh read of the final diff.</li>
+</ul>
+
+<h2>5. Findings</h2>
+<lf-component name="decision" id="f1" title="Repository release-run skill points agents at the dead path" recommendation="Fix here">
+<p>After merge, an agent asked to "cut 0.17.0" finds only the builtin <code>release-run</code>, which runs <code>lf repo release run</code>. That bumps manifests, lands a version PR on <code>main</code>, then fails at dispatch with nothing published. One file, <code>.lf/skills/release-run.md</code>: two <code>gh workflow run</code> dispatches, each followed by <code>gh run watch &lt;id&gt; --exit-status</code>. LOO-1224 replaces it later.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="Short-lived R2 credentials and build/publish isolation (OpenCode's design)" recommendation="File Task">
+<p>OpenCode keeps secrets off build jobs, runs signing and publishing from <code>.github/release/</code> only, and mints 30-minute R2 tokens over GitHub OIDC through an AWS role. Here, bucket-scoped R2 keys live in <code>release</code>, and <code>publish</code> runs Python from the dispatch commit. Moving to OIDC is a new piece of infrastructure (an AWS role and a token issuer), too big for this PR.</p>
+<button data-lf='{"kind":"task.create","title":"Release publishing uses short-lived R2 credentials and runs no repository code"}'>File this Task</button>
+</lf-component>
+<lf-component name="decision" id="f3" title="ref= accepts any commit on main, however old" recommendation="Drop">
+<p>QA cut a "0.17.0" candidate from <code>v0.15.1</code>'s commit without a warning. The person named that commit, and the release notes (counted from <code>previous_tag=v0.15.1</code>) show what it contains. A refusal would be a precondition people work around.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="Run title omits the version" recommendation="Fix here">
+<p><code>release.yml:3</code> titles every run "Cut release candidate" or "Promote release". One line, <code>format('Promote {0}', inputs.promote)</code> / <code>format('Cut {0} candidate', inputs.candidate)</code>, makes the Actions list readable.</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="LOO-1224's brief says deploys are never part of a release run" recommendation="Fix here">
+<p>LOO-1224's brief says deployments are "separate workflows triggered by <code>on: release</code> … never coupled to release building". This PR has the promotion run call <code>website-deploy.yml</code>, because a release created with <code>GITHUB_TOKEN</code> doesn't fire <code>on: release</code>, and a separate run made <code>gh run watch</code> end before the site was up. Update LOO-1224's brief to match. Also add what the reviews left for it: <code>docs/ops.md:155-173</code>, <code>README.md:126</code>, the rest of the <code>release:</code> block, and the release front door.</p>
+</lf-component>
+<lf-component name="decision" id="f6" title="Install code still says candidate/promotion for downloaded builds" recommendation="Drop">
+<p>About 300 uses under <code>rust/loopflow/src/lf/commands/install/</code> (<code>CandidateIdentity</code>) now read against the release's "candidate". The docs already say "downloaded build". It's a mechanical rename with no change people would see.</p>
+</lf-component>
+<lf-component name="decision" id="f7" title="Mini-heart still runs a weekly release job" recommendation="Fix here">
+<p>Mini-heart's crontab runs <code>studio/hosts/release-weekly.sh</code> (<code>lf op release run patch</code>) every Sunday at 05:00. It has failed since <code>op</code> went away, but it would start working again if <code>op</code> came back. Remove the line at merge. It's outside the repository, and I can do it.</p>
+</lf-component>
+
+<h2>6. Questions</h2>
+<div data-choice="q1" data-label="1. Urgent fixes">
+<p>1. Every final is a promoted candidate, so an urgent fix takes two runs (~50 min). Keep that?</p>
+<button data-value="a">a. Keep: always candidate, then promote</button>
+<button data-value="b">b. Add a direct <code>final=</code> input for urgent fixes</button>
+</div>
+<div data-choice="q2" data-label="2. DMG downloads">
+<p>2. Where do the app download and the Sparkle feed point?</p>
+<button data-value="a">a. Keep the R2 copies on <code>downloads.loopflow.studio</code> (as built)</button>
+<button data-value="b">b. Serve from the GitHub Release; add a Cloudflare redirect for <code>Loopflow-latest.dmg</code></button>
+</div>
+<div data-choice="q3" data-label="3. Stable before 0.17.0">
+<p>3. Until <code>v0.17.0</code> is promoted, <code>lf install</code> (stable) gives <code>v0.15.1</code> while the site shows <code>v0.16.0</code>.</p>
+<button data-value="a">a. Leave it; promote 0.17.0 soon after merge</button>
+<button data-value="b">b. Mark <code>v0.16.0</code> Latest and write <code>appcast-stable.xml</code> by hand before merge</button>
+</div>
+<div data-choice="q4" data-label="4. Findings">
+<p>4. Take the recommendations on f1–f7?</p>
+<button data-value="a">a. Yes: fix f1, f4, f5, f7 here; file f2; drop f3, f6</button>
+<button data-value="b">b. I'll mark them one by one on the cards</button>
+</div>

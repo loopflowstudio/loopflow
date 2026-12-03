@@ -61,12 +61,13 @@ These follow `scratch/concept-review.html` recommendations. Q1 and Q2 are also i
 
 ## Passes
 
-### Pass 1 — Exclusion, readers, delivery, CI
-- `git::exclude` rewrite + `ensure_scratch_excluded` at the three owners.
-- `directory.rs` exemption; `commit_selected_with` partition; delivery untracks.
-- CI: `scratch-clear` → draft-keyed matrix; `lf pr publish` leaves draft; submit/arm/land mark ready.
-- Tests: exclude idempotency on main repo + linked worktree and under concurrent writers; raw `git add -A` with tracked `scratch/` and nested `foo/scratch/`; `lf task files` visibility; `lf scratch clear` / `lf land --local` on an old branch (notes untracked, on disk). Update `commit_tests.rs` (`selected_commit_saves_untracked_scratch_without_unrelated_staged_work`, `persistent_workspace_checkpoints_added_scratch_until_explicit_cleanup`) and `land_tests.rs` (~2819, ~2966: seed old-branch notes with `git add -f`).
-- Teaches: whether the untrack commit survives the stacked-conflict path, and whether draft-on-publish reads well in ship-review.
+### Preservation findings for review
+
+- `with_preserved_edits` checks ordinary `git status` and stashes only untracked, non-ignored files. A temporary repo with `/scratch/` excluded, a clean status, and local `scratch/plan.md` reproduced data loss: `git merge --no-ff --no-commit main` replaced the note when `main` added a tracked file at that path. `rust/loopflow-execution/src/git/mod.rs::merge` uses those flags. Decide how checkout updates keep the local bytes when the target takes over the path.
+- `git/worktrees.rs::classify` and `remove_worktree_target` deliberately drop notes on stale, finished, and moved checkouts. `worktree_tests::prune_removes_old_checkout_whose_only_changes_are_notes` expects the bytes to disappear without a saved ref. The plan assumes prune already keeps notes. Decide when a checkout can be deleted and where its notes live afterward, including before a first Move and after landing.
+- Both findings affect the lifetime of notes before transport. Review and realign the preservation model before Pass 2. The verification target remains Acceptance 3.
+
+**Pass 1** — `1048613475` installs Git exclusion, keeps notes visible in Task files, untracks legacy notes through delivery (including stacked conflicts), and uses draft PRs to defer CI. Local CLI checks passed for publish and local land. The hosted matrix is deferred to CI.
 
 ### Pass 2 — Notes on the Move and through rentals
 - `Move.notes` read/write, DTO fixtures, receive replacement semantics.
@@ -90,7 +91,7 @@ The next concept-review passes when:
 - A `lf pr publish` of a branch with only notes changed in `scratch/` does not run the full CI matrix; `lf pr submit` / `lf land` do.
 - A rental whose only output is `scratch/` notes is not reported as holding nothing, and its notes arrive locally on give-back.
 - Landing an old branch leaves its notes on disk and out of `main`; the removal Task is filed and lists what goes.
-- `ensure_scratch_excluded` has exactly the three call sites in Decision 4.
+- Check the exclusion entry points in Decision 4 and the older-checkout paths in `scratch/questions.md`.
 
 ## Deferred findings
 

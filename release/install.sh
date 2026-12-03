@@ -2,7 +2,21 @@
 set -eu
 
 REPO="loopflowstudio/loopflow"
-DEFAULT_INSTALL_DIR="$HOME/.local/bin"
+
+account_home() {
+  name=$(id -un 2>/dev/null) || return 0
+  case "$name" in
+    ''|*[!a-zA-Z0-9._-]*) return 0 ;;
+  esac
+  eval "home=~$name"
+  case "$home" in
+    /*) printf '%s\n' "$home" ;;
+  esac
+}
+
+physical_dir() {
+  (CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P) || printf '%s\n' "$1"
+}
 
 resolve_install_dir() {
   if [ -n "${LF_INSTALL_DIR:-}" ]; then
@@ -10,18 +24,27 @@ resolve_install_dir() {
     return
   fi
 
+  if [ "$private" = "1" ]; then
+    if [ "$alternate_home" = "1" ]; then
+      printf '%s\n' "$home/.local/bin"
+    else
+      printf '%s\n' "$lf_home/bin"
+    fi
+    return
+  fi
+
   if command -v lf >/dev/null 2>&1; then
     lf_path="$(command -v lf)"
     lf_dir="$(dirname "$lf_path")"
     case "$lf_dir" in
-      "$HOME/.lf/bin"|"$HOME/.local/bin")
+      "$home/.lf/bin"|"$home/.local/bin")
         echo "$lf_dir"
         return
         ;;
     esac
   fi
 
-  echo "$DEFAULT_INSTALL_DIR"
+  printf '%s\n' "$home/.local/bin"
 }
 
 # Follow the public entry without requiring readlink -f (absent on older Macs).
@@ -64,31 +87,82 @@ detect_target() {
   esac
 }
 
-# The stream `lf install` follows, recorded in the Machine's ~/.lf/config.yaml.
-STREAM_CONFIG="$HOME/.lf/config.yaml"
-
 recorded_stream() {
-  if [ -f "$STREAM_CONFIG" ]; then
-    sed -n 's/^stream:[[:space:]]*\([a-z]*\).*/\1/p' "$STREAM_CONFIG" | head -n 1
+  if [ -f "$stream_config" ]; then
+    sed -n 's/^stream:[[:space:]]*\([a-z]*\).*/\1/p' "$stream_config" | head -n 1
   fi
 }
 
 record_stream() {
-  mkdir -p "$(dirname "$STREAM_CONFIG")"
-  if [ -f "$STREAM_CONFIG" ] && grep -q '^stream:' "$STREAM_CONFIG"; then
-    sed "s/^stream:.*/stream: $1/" "$STREAM_CONFIG" > "$STREAM_CONFIG.tmp"
-    mv "$STREAM_CONFIG.tmp" "$STREAM_CONFIG"
-  else
-    if [ -s "$STREAM_CONFIG" ] && [ -n "$(tail -c 1 "$STREAM_CONFIG")" ]; then
-      echo >> "$STREAM_CONFIG"
-    fi
-    echo "stream: $1" >> "$STREAM_CONFIG"
+  mkdir -p "$lf_home"
+  config_stage=$(mktemp -d "$lf_home/.install.XXXXXX")
+  config_source=/dev/null
+  if [ -f "$stream_config" ]; then
+    config_source="$stream_config"
   fi
+  (umask 077; awk -v stream="$1" '
+    /^stream:/ { print "stream: " stream; found = 1; next }
+    { print }
+    END { if (!found) print "stream: " stream }
+  ' "$config_source" > "$config_stage/config.yaml")
+  mv -f "$config_stage/config.yaml" "$lf_home/"
+}
+
+check_candidate() {
+  if ! preview=$("$src" install preflight --json); then
+    printf '%s\n' "$preview" >&2
+    echo "Promotion preflight refused for $tag" >&2
+    return 1
+  fi
+
+  # v0.16.0 reports a store ahead of its registry as current.
+  printf '%s\n' "$preview" | awk -v tag="$tag" '
+    function field(key, line) {
+      sub(".*\"" key "\"[[:space:]]*:[[:space:]]*\"", "", line)
+      sub(/\".*/, "", line)
+      return line
+    }
+    /"latest_known_migration"[[:space:]]*:/ { known = field("latest_known_migration", $0) }
+    /"compatibility"[[:space:]]*:[[:space:]]*\{[[:space:]]*"kind"[[:space:]]*:[[:space:]]*"current"/ {
+      sub(/^.*"compatibility"[[:space:]]*:[[:space:]]*\{/, "")
+      sub(/\}.*/, "")
+      frontier = field("frontier", $0)
+      if (known != frontier) {
+        printf "Cannot install %s: store is at %s, candidate knows through %s\n", tag, frontier, known
+        exit 1
+      }
+    }
+  ' >&2
+}
+
+report_downgrade() {
+  installed_entry="$home/.local/bin/lf"
+  if [ ! -x "$installed_entry" ]; then
+    installed_entry="$dst"
+  fi
+  [ -x "$installed_entry" ] || return 0
+  installed=$("$installed_entry" --version) || return 0
+  candidate=$("$src" --version) || return 0
+  printf '%s\n' "$installed" "$candidate" | awk '
+    /^lf [0-9]+\.[0-9]+\.[0-9]+([+ ]|$)/ {
+      split($2, version, ".")
+      if (NR == 1) {
+        for (i = 1; i <= 3; i++) installed[i] = version[i] + 0
+        label = substr($0, 4)
+      } else if (label != "") {
+        for (i = 1; i <= 3; i++) {
+          if (version[i] + 0 == installed[i]) continue
+          if (version[i] + 0 < installed[i]) printf "replacing %s with older %s\n", label, substr($0, 4)
+          next
+        }
+        if (label != substr($0, 4)) printf "replacing %s with %s\n", label, substr($0, 4)
+      }
+    }
+  '
 }
 
 main() {
   target=$(detect_target)
-  install_dir="$(resolve_install_dir)"
   version=""
   channel=""
   cli_only="${LF_INSTALL_CLI_ONLY:-0}"
@@ -129,6 +203,32 @@ main() {
       *) version="$1"; shift ;;
     esac
   done
+
+  account=$(account_home)
+  home=${HOME:-$account}
+  alternate_home=0
+  private=0
+  lf_home=${LF_HOME:-$home/.lf}
+  if [ -n "$account" ]; then
+    account=$(physical_dir "$account")
+    account_lf_home=$(physical_dir "$account/.lf")
+    if [ "$(physical_dir "$home")" != "$account" ]; then
+      alternate_home=1
+      private=1
+      if [ "$(physical_dir "$lf_home")" = "$account_lf_home" ]; then
+        lf_home="$home/.lf"
+      fi
+    elif [ "$(physical_dir "$lf_home")" != "$account_lf_home" ]; then
+      private=1
+    fi
+  elif [ -n "${LF_HOME:-}" ]; then
+    private=1
+  fi
+  if [ "$private" = "0" ]; then
+    : "${home:?Set HOME to the installation home}"
+  fi
+  stream_config="$lf_home/config.yaml"
+  install_dir="$(resolve_install_dir)"
 
   if [ -n "$version" ] && [ -n "$channel" ]; then
     echo "Pass --channel or --version, not both" >&2
@@ -197,13 +297,21 @@ main() {
   echo "Installing lf ($target)..."
   mkdir -p "$install_dir"
 
-  tmpdir="$(mktemp -d)"
+  if [ "$private" = "1" ]; then
+    tmpdir=$(mktemp -d "$install_dir/.install.XXXXXX")
+  else
+    tmpdir=$(mktemp -d)
+  fi
+  config_stage=""
   mounted="0"
   cleanup() {
     if [ "$mounted" = "1" ]; then
       hdiutil detach "$tmpdir/mount" >/dev/null 2>&1 || true
     fi
     rm -rf "$tmpdir"
+    if [ -n "$config_stage" ]; then
+      rm -rf "$config_stage"
+    fi
   }
   trap cleanup EXIT INT TERM
 
@@ -259,11 +367,47 @@ main() {
   src="$tmpdir/lf"
   dst="$install_dir/lf"
   chmod +x "$src"
+  if [ "$private" = "1" ]; then
+    # Replace the entry itself, including an existing link into an app bundle.
+    mv -f "$src" "$install_dir/"
+  else
+    check_candidate
+    promote_candidate
+  fi
+
+  follow="$channel"
+  if [ "$private" = "1" ]; then
+    follow="$stream"
+  fi
+  if [ -n "$follow" ]; then
+    record_stream "$follow"
+    echo "Following $follow (recorded in $stream_config)"
+  fi
+  if [ "$private" = "1" ]; then
+    echo "Installed to $dst"
+    echo "Run it with LF_HOME=$lf_home"
+    return
+  fi
+
+  # lf keeps itself current on the recorded stream (daily unless rescheduled).
+  if ! LF_INSTALL_DIR="$install_dir" "$dst" install schedule; then
+    echo "warning: automatic updates are not scheduled; run \`lf install schedule\`" >&2
+  fi
+  echo "Installed to $dst"
+
+  case ":$PATH:" in
+    *":$install_dir:"*) ;;
+    *) echo "Add to PATH: export PATH=\"$install_dir:\$PATH\"" ;;
+  esac
+}
+
+promote_candidate() {
   # Published older candidates require a receipt id and recover during promotion.
   # New candidates can finish that switch before destination discovery as well.
   if ! "$src" install recover-switch --help | grep -q '^Usage:.*--switch'; then
     "$src" install recover-switch
   fi
+  report_downgrade
   app_source=""
   existing_app=$(linked_app)
   applications_dir="${LF_APPLICATIONS_DIR:-${existing_app%/Loopflow.app}}"
@@ -303,21 +447,6 @@ main() {
       --cli-target "$dst" \
       --sync-skills
   fi
-
-  if [ -n "$channel" ]; then
-    record_stream "$channel"
-    echo "Following $channel (recorded in $STREAM_CONFIG)"
-  fi
-  # lf keeps itself current on the recorded stream (daily unless rescheduled).
-  if ! LF_INSTALL_DIR="$install_dir" "$dst" install schedule; then
-    echo "warning: automatic updates are not scheduled; run \`lf install schedule\`" >&2
-  fi
-  echo "Installed to $install_dir/lf"
-
-  case ":$PATH:" in
-    *":$install_dir:"*) ;;
-    *) echo "Add to PATH: export PATH=\"$install_dir:\$PATH\"" ;;
-  esac
 }
 
 main "$@"

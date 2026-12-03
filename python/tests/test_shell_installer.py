@@ -68,6 +68,17 @@ for a in "$@"; do [ "$prev" = "-C" ] && dir="$a"; prev="$a"; done
 if [ -n "$dir" ]; then
   cat > "$dir/lf" <<'LF'
 #!/bin/sh
+printf '%s\n' "$*" >> "$LFTEST_CANDIDATE_LOG"
+if [ "$*" = "install preflight --json" ]; then
+  uninitialized='{"candidate":{"latest_known_migration":"known"},
+    "compatibility":{"kind":"ahead_pending","applied_frontier":"(uninitialized)"}}'
+  printf '%s\n' "${LFTEST_PREFLIGHT_JSON:-$uninitialized}"
+  exit "${LFTEST_PREFLIGHT_RC:-0}"
+fi
+if [ "$*" = "--version" ]; then
+  printf 'lf %s\n' "${LFTEST_VERSION:-0.16.0}"
+  exit 0
+fi
 if [ "$*" = "install recover-switch --help" ]; then
   if [ "${LFTEST_OLDER_CANDIDATE:-0}" = "1" ]; then
     echo "Usage: lf install recover-switch --switch <SWITCH>"
@@ -84,7 +95,6 @@ if [ "$*" = "install recover-switch" ]; then
 fi
 printf '%s\n' "$*" >> "$LFTEST_PROMOTE_LOG"
 [ "$*" != "install schedule" ] || exit 0
-[ "${LFTEST_PREFLIGHT_RC:-0}" = "0" ] || exit "$LFTEST_PREFLIGHT_RC"
 prev=""; cli=""; app=""
 for arg in "$@"; do
   case "$prev" in
@@ -137,12 +147,11 @@ esac
 
 
 def _run(script: Path, args: list[str], env_extra: dict[str, str]) -> subprocess.CompletedProcess:
-    env = {**os.environ, **env_extra}
     return subprocess.run(
         ["sh", str(script), *args],
         capture_output=True,
         text=True,
-        env=env,
+        env=env_extra,
     )
 
 
@@ -152,18 +161,30 @@ def installer() -> Path:
 
 
 @pytest.fixture
-def env(tmp_path: Path) -> dict[str, str]:
+def private_env(tmp_path: Path) -> dict[str, str]:
     stub_dir = tmp_path / "stub"
     _write_stubs(stub_dir)
     return {
-        "PATH": f"{stub_dir}:{os.environ['PATH']}",
+        "PATH": f"{stub_dir}:/usr/bin:/bin:/usr/sbin:/sbin",
         "LF_INSTALL_DIR": str(tmp_path / "dest"),
         "LFTEST_LOG": str(tmp_path / "curl.log"),
         "LFTEST_PROMOTE_LOG": str(tmp_path / "promote.log"),
+        "LFTEST_CANDIDATE_LOG": str(tmp_path / "candidate.log"),
         "LF_INSTALL_CLI_ONLY": "1",
         "LF_APPLICATIONS_DIR": str(tmp_path / "Applications"),
         "HOME": str(tmp_path / "home"),
     }
+
+
+@pytest.fixture
+def env(private_env: dict[str, str], tmp_path: Path) -> dict[str, str]:
+    # Model an unmapped account so the main path uses only the fixture HOME.
+    no_passwd = tmp_path / "no-passwd"
+    no_passwd.mkdir()
+    fake_id = no_passwd / "id"
+    fake_id.write_text("#!/bin/sh\nprintf '%s\\n' __loopflow_installer_test_unmapped_uid__\n")
+    fake_id.chmod(0o755)
+    return {**private_env, "PATH": f"{no_passwd}:{private_env['PATH']}"}
 
 
 def test_installer_syntax_is_valid(installer: Path) -> None:
@@ -224,7 +245,7 @@ def test_terminal_shows_progress_for_both_mac_downloads(
     try:
         subprocess.run(
             ["sh", str(installer), "--version", "0.9.9"],
-            env={**os.environ, **env, "LF_INSTALL_CLI_ONLY": "0", "LFTEST_UNAME_SYSTEM": "Darwin"},
+            env={**env, "LF_INSTALL_CLI_ONLY": "0", "LFTEST_UNAME_SYSTEM": "Darwin"},
             stderr=slave,
             check=True,
         )
@@ -454,4 +475,131 @@ def test_bootstrap_can_still_install_an_older_published_candidate(
     result = _run(installer, [], {**env, "LFTEST_OLDER_CANDIDATE": "1"})
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "dest/lf").is_file()
+    commands = Path(env["LFTEST_CANDIDATE_LOG"]).read_text().splitlines()
+    assert commands[0] == "install preflight --json"
     assert (tmp_path / "promote.log").read_text().splitlines()[-1] == "install schedule"
+
+
+@pytest.mark.parametrize(
+    ("explicit_home", "cli_only"), [(False, True), (True, True), (False, False)]
+)
+def test_private_home_installs_without_running_the_candidate(
+    installer: Path,
+    private_env: dict[str, str],
+    tmp_path: Path,
+    explicit_home: bool,
+    cli_only: bool,
+) -> None:
+    app_helper = Path(private_env["LF_APPLICATIONS_DIR"]) / "Loopflow.app/Contents/MacOS/lf"
+    app_helper.parent.mkdir(parents=True)
+    app_helper.write_text("existing app helper")
+    entry = Path(private_env["LF_INSTALL_DIR"]) / "lf"
+    entry.parent.mkdir()
+    entry.symlink_to(app_helper)
+
+    lf_home = tmp_path / ("lf-home" if explicit_home else "home/.lf")
+    args = ["--channel", "preview"]
+    if cli_only:
+        args.append("--cli-only")
+    private_env.update(
+        {
+            "LF_INSTALL_CLI_ONLY": "0",
+            "LFTEST_UNAME_SYSTEM": "Darwin",
+            "LFTEST_UNAME_ARCH": "arm64",
+        }
+    )
+    if explicit_home:
+        private_env["LF_HOME"] = str(lf_home)
+
+    result = _run(installer, args, private_env)
+
+    assert result.returncode == 0, result.stderr
+    assert entry.is_file() and not entry.is_symlink()
+    assert os.access(entry, os.X_OK)
+    assert app_helper.read_text() == "existing app helper"
+    assert (lf_home / "config.yaml").read_text() == "stream: preview\n"
+    assert f"Run it with LF_HOME={lf_home}" in result.stdout
+    assert "Loopflow.dmg" not in Path(private_env["LFTEST_LOG"]).read_text()
+    assert not Path(private_env["LFTEST_CANDIDATE_LOG"]).exists()
+    if explicit_home:
+        assert not (tmp_path / "home").exists()
+
+
+def test_private_lf_home_defaults_to_its_own_bin(
+    installer: Path, env: dict[str, str], tmp_path: Path
+) -> None:
+    lf_home = tmp_path / "lf-home"
+    private_env = {
+        **env,
+        "LF_HOME": str(lf_home),
+        "LF_INSTALL_DIR": "",
+    }
+
+    result = _run(installer, [], private_env)
+
+    assert result.returncode == 0, result.stderr
+    assert (lf_home / "bin/lf").is_file()
+    assert (lf_home / "config.yaml").read_text() == "stream: stable\n"
+    assert not Path(private_env["LFTEST_CANDIDATE_LOG"]).exists()
+
+
+def test_candidate_behind_the_main_store_is_refused_before_recovery(
+    installer: Path, env: dict[str, str]
+) -> None:
+    result = _run(
+        installer,
+        ["--version", "0.16.0"],
+        {
+            **env,
+            "LF_INSTALL_CLI_ONLY": "0",
+            "LFTEST_UNAME_SYSTEM": "Darwin",
+            "LFTEST_UNAME_ARCH": "arm64",
+            "LFTEST_PREFLIGHT_JSON": (
+                '{"candidate":{"latest_known_migration":"account_capacity_revision"},'
+                '"compatibility":{"kind":"current","frontier":"work_memories"},'
+                '"verdict":{"kind":"promote"}}'
+            ),
+        },
+    )
+
+    assert result.returncode != 0
+    assert (
+        "store is at work_memories, candidate knows through account_capacity_revision"
+        in result.stderr
+    )
+    assert Path(env["LFTEST_CANDIDATE_LOG"]).read_text() == "install preflight --json\n"
+    assert "Loopflow.dmg" not in Path(env["LFTEST_LOG"]).read_text()
+    assert not (Path(env["LF_INSTALL_DIR"]) / "lf").exists()
+
+
+@pytest.mark.parametrize(
+    ("candidate", "notice"),
+    [("0.16.9", "with older 0.16.9"), ("0.16.10", "with 0.16.10")],
+)
+def test_replacement_at_the_same_frontier_names_both_builds(
+    installer: Path, env: dict[str, str], candidate: str, notice: str
+) -> None:
+    entry = Path(env["LF_INSTALL_DIR"]) / "lf"
+    entry.parent.mkdir()
+    entry.write_text("#!/bin/sh\nprintf '%s\\n' 'lf 0.16.10+abc (build abc on v0.16.0)'\n")
+    entry.chmod(0o755)
+
+    result = _run(
+        installer,
+        ["--version", candidate],
+        {
+            **env,
+            "LFTEST_UNAME_SYSTEM": "Linux",
+            "LFTEST_UNAME_ARCH": "aarch64",
+            "LFTEST_VERSION": candidate,
+            "LFTEST_PREFLIGHT_JSON": (
+                '{"candidate":{"latest_known_migration":"work_memories"},'
+                '"compatibility":{"kind":"current","frontier":"work_memories"},'
+                '"verdict":{"kind":"promote"}}'
+            ),
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"replacing 0.16.10+abc (build abc on v0.16.0) {notice}" in result.stdout
+    assert entry.read_text().startswith("#!/bin/sh\nprintf '%s\\n' \"$*\"")

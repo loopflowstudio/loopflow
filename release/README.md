@@ -55,9 +55,10 @@ at the target CLI path, record `stream:` in `${LF_HOME:-$HOME/.lf}/config.yaml`,
 print `Run it with LF_HOME=<private-home>`, and stop. No DMG is downloaded, no
 candidate runs `recover-switch`, `promote` or `schedule`, and
 `/Applications/Loopflow.app`, `~/.local/bin/lf`, `~/.lf`, `~/.lf-machine/install`,
-launchd/cron and the running server stay untouched. Setting `LF_INSTALL_DIR`
-alone in the account's home moves the entry on the main Machine rather than
-selecting a private Home.
+launchd/cron and the running server stay untouched. With no `LF_INSTALL_DIR`,
+the shell installer defaults to `$HOME/.local/bin` for an alternate `HOME`
+and `$LF_HOME/bin` for a private `LF_HOME` under the account's usual `HOME`.
+Setting `LF_INSTALL_DIR` alone moves the entry on the main Machine.
 
 On a Mac with Loopflow.app, `~/.local/bin/lf` links to the app's bundled
 `Contents/MacOS/lf`, so the terminal and Desktop always run one build; elsewhere

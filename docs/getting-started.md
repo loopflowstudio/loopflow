@@ -178,7 +178,8 @@ with `lf server status`, or see [Connect clients](server.md).
 - **Try a release in isolation.** Set `LF_HOME` (or an alternate `HOME`) with
   `LF_INSTALL_DIR` to place a standalone `lf` without touching
   `/Applications/Loopflow.app`, `~/.local/bin/lf`, `~/.lf`, schedules, or the
-  running server:
+  running server. With only a private `LF_HOME`, the shell installer places
+  `lf` under `$LF_HOME/bin`:
 
 ```console
 $ curl -fsSL https://loopflow.studio/install.sh | \

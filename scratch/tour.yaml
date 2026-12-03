@@ -1,13 +1,13 @@
-at: a95a749292141d4558c71c0afd92bc49da358983
+at: 164bfb9d36314730d64e5fc04bf066627b700c40
 first:
   - path: release/README.md
-    why: Candidate and promotion commands and retry behavior.
-  - path: release/SCHEDULE.md
-    why: Release cadence and the manual website cutover warning.
+    why: Candidate and promotion commands, cadence, and retries.
   - path: .github/workflows/release.yml
-    why: Plan, test, package, sign, and publish on main.
+    why: Plan, package, sign, and publish on main.
   - path: scripts/ci_release.py
-    why: Stale drafts, public tags, and R2 publication.
+    why: Dev build selection, public tags, and R2 publication.
+  - path: .github/workflows/package-build.yml
+    why: Dev acceptance and stamped native release packages.
   - path: .github/workflows/website-deploy.yml
     why: Promotion triggers the verified stable website deploy.
   - path: scripts/deploy_website.py
@@ -23,11 +23,13 @@ first:
   - path: release/install.sh
     why: Preview selection during a fresh install.
   - path: python/tests/test_ci_release.py
-    why: Fresh dispatches and interrupted publication.
+    why: Dev build selection and interrupted publication.
   - path: python/tests/test_release_automation.py
     why: Workflow inputs, staging credentials, and deployment conditions.
   - path: scratch/security-review.md
     why: Credential trace and production settings still pending.
+  - path: scratch/plan.md
+    why: Release demo and website cutover steps.
 hide:
   - path: Cargo.lock
     why: Workspace package versions follow Cargo.toml.

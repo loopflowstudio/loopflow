@@ -100,6 +100,19 @@ See [security review](security-review.md) and [decisions](questions.md).
 
 Built in `a95a749292`. Fresh dispatches replace stale drafts and retain the same version. The versioned DMG goes to R2 after GitHub publication. All 65 focused Python tests passed, along with actionlint and the architecture check. The first hosted candidate and promotion still need to verify Apple's version handling, notarization, the public install smoke, and Fly.
 
+### Pass 5 — Cut the newest dev build
+
+Built in `164bfb9d3`. All 107 focused Python tests passed, along with actionlint,
+the action pin check, and the architecture check. The live read-only planner
+selected `dc202b50b7` while `main` was at `03907e4313`, which was still packaging.
+The run's checkout log matched the planner's SHA. [Packages (main) run](https://github.com/loopflowstudio/loopflow/actions/runs/47172216250)
+
+Ship-review takes the remaining R2 download decision in `questions.md` and the
+cutover steps below. The live settings check still reports the missing `release`
+and `website` environments and repository-level `DEPENDABOT_MERGE_TOKEN`. The
+first hosted candidate and promotion cover native packaging, signing, public
+installation, and Fly deployment.
+
 ## Docs written up front
 
 (`release/README.md` failure promise and install wording corrected in the build-review realign.)

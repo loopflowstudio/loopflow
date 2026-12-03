@@ -312,6 +312,8 @@
         "tracker": null,
         "hub": {
           "machine": "mini",
+          "machine_id": "home_11111111111111111111111111111111",
+          "line": "Hub mini, failing since Nov 18 06:02, 1 unsent, 3 not taken.",
           "unsent": 1,
           "records": [
             "3e1c9a07"

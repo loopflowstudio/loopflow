@@ -365,6 +365,10 @@ pub struct Machine {
 }
 
 impl Machine {
+    pub fn is_local(&self) -> bool {
+        self.route == "local"
+    }
+
     /// Its label, else its id.
     pub fn name(&self) -> String {
         self.label.clone().unwrap_or_else(|| self.id.to_string())

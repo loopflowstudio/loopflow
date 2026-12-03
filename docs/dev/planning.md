@@ -22,7 +22,7 @@ other implementation and proof gaps.
 | Project | the group containing all of a Wave's Tasks, with a name, summary and status | |
 | tracker | where the plan is mirrored: Linear or Asana; `tracker:` in `.lf/config.yaml`, shown by `lf repo tracker` | bridge, planning provider; provider means the agent's provider |
 | carrier | the transport for versioned plan operations; the hub is the only one. Not the process carrying a Task elsewhere | |
-| hub | the Machine that assigns plan order, selected by `lf machine hub` | |
+| hub | the Machine that assigns plan order. Defaults to this Machine and can be selected with `lf machine hub` | |
 | unsent | local fields waiting for the hub, counted by record | |
 | action | one outgoing change for Linear or Asana in `tracker_actions`, never for a carrier: queued or sent (open), then confirmed, conflicted (lost, until answered) or retired. Prose near Desktop says "tracker action": Desktop's actions are buttons | effect, receipt, delivery, export |
 | event | one incoming change from a tracker | observation, acceptance, acquisition |
@@ -186,9 +186,10 @@ their own actions; an outage buffers changes locally.
 
 ### Shared plan through a hub
 
-The local SQLite store holds the plan. The hub orders fields as they arrive
-over SSH and exposes changes through a sequence. [Work on the wire](wire.md)
-defines the two requests and their version.
+The local SQLite store holds the plan. A Machine is its own hub by default
+and assigns plan order on each local write. It also assigns order to fields
+that arrive from spokes over SSH and exposes changes through a sequence.
+[Work on the wire](wire.md) defines the two requests and their version.
 
 - `plan_changes` gives each record its latest local sequence. Writing an
   identical value leaves the sequence in place.
@@ -202,7 +203,8 @@ defines the two requests and their version.
 
 A Wave name collision leaves its dependent Projects and Tasks pending.
 The exchange still takes unrelated records. `lf repo tracker` describes refusals
-and outages. `lf config repo --bind <id>` pairs clones for the hub exchange.
+and outages. The spoke prepares and pairs a hub checkout on the first exchange.
+`lf config repo --bind <id>` pairs clones by hand when there is no origin.
 
 Arriving comments carry ownership entries and can steer the Task. Claims use
 their own first-wins ordering by claim time and the claim the writer had seen.
@@ -268,11 +270,12 @@ lost action retires when it is answered: a later save of its subject
 newer revision ("changed again in Linear"), or `answer_lost` over action ids
 of any owner (`lf repo tracker answer <id> --keep-theirs | --use-mine`, served
 as `repo.tracker.answer` for Desktop's Keep / Use mine on every line; `lf task sync
---keep-theirs | --use-mine` answers a Task's whole slice). With a hub,
+--keep-theirs | --use-mine` answers a Task's whole slice).
 `lf repo tracker` shows its exchange status, for example
-`Hub mini, 2 unsent.` or `Hub mini, 3 not taken.` With neither a tracker nor
-a hub it prints `Plan: this Machine.` JSON carries `hub` as null or
-`{machine, unsent, records, error, failing_since, not_taken}`.
+`Hub mini, 2 unsent.` or `Hub mini, 3 not taken.` By default it prints
+`Hub this Machine.` JSON carries `hub` as
+`{machine, machine_id, line, unsent, records, error, failing_since, not_taken}`
+when there is a Machine registry.
 `unsent` counts records and `records` names the first twenty. Linear checks run
 at the boundaries described below. A short save attempts tracker delivery
 after its answer. The Machine server runs the hub exchange.

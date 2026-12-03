@@ -728,10 +728,10 @@ fn add_alias_rename_connect_and_remove_preserve_identity() {
         Some(42)
     );
     assert_success(&fixture.run(&["machine", "remove", "builder"]));
-    assert_eq!(
-        fixture.json(&["machine", "list", "--json"]),
-        serde_json::json!([])
-    );
+    let listed = fixture.json(&["machine", "list", "--json"]);
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["route"], "local");
+    assert_eq!(listed[0]["hub"], true);
     assert!(!fixture
         .run(&["--machine", "builder", "session", "list"])
         .status
@@ -851,7 +851,7 @@ fn failures_name_the_recovery_without_prompting_or_registering() {
             .as_array()
             .unwrap()
             .len(),
-        1
+        2
     );
 }
 
@@ -885,10 +885,9 @@ fn interactive_add_offers_install_defaults_yes_and_records_the_new_identity() {
         .status
         .success());
     assert!(!fixture.root.path().join("installed").exists());
-    assert_eq!(
-        fixture.json(&["machine", "list", "--json"]),
-        serde_json::json!([])
-    );
+    let listed = fixture.json(&["machine", "list", "--json"]);
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["route"], "local");
     assert_success(&fixture.terminal(&["machine", "add", "mini"], "\n"));
     assert!(fixture.root.path().join("installed").exists());
     let machines = fixture.json(&["machine", "list", "--json"]);
@@ -923,10 +922,9 @@ fn broken_existing_lf_and_failed_installer_do_not_register_a_machine() {
         .status
         .success());
     assert!(attempted.exists());
-    assert_eq!(
-        fixture.json(&["machine", "list", "--json"]),
-        serde_json::json!([])
-    );
+    let listed = fixture.json(&["machine", "list", "--json"]);
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["route"], "local");
 }
 
 #[test]
@@ -1021,14 +1019,14 @@ fn machine_add_on_the_remote_updates_only_its_registry() {
     assert_success(&output);
     let remote_machines: Value = serde_json::from_slice(&output.stdout).unwrap();
     let remote_machines = remote_machines.as_array().unwrap();
-    assert_eq!(remote_machines.len(), 2);
+    assert_eq!(remote_machines.len(), 3);
     for (label, id) in [("mini", &mini["id"]), ("third", &added["id"])] {
         assert!(remote_machines
             .iter()
             .any(|machine| machine["label"] == label && &machine["id"] == id));
     }
     let local = fixture.json(&["machine", "list", "--json"]);
-    assert_eq!(local.as_array().unwrap().len(), 1);
+    assert_eq!(local.as_array().unwrap().len(), 2);
     assert_eq!(local[0]["label"], "mini");
 }
 
@@ -1873,6 +1871,7 @@ fn the_owner_server_picks_up_a_steer_from_its_hub() {
 
 #[test]
 fn a_wave_reaches_a_fresh_hub_without_setup_there() {
+    use loopflow_execution::machine::{client::Connection, socket_path, wire::ServerOperation};
     use loopflow_execution::work::wave;
     use loopflow_test_support::{MachineServer, TestRepo};
     use std::time::{Duration, Instant};
@@ -1886,7 +1885,48 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
     let local_path = repo.path().canonicalize().unwrap();
     assert!(remote.repository_paths().unwrap().is_empty());
 
-    hub_ssh(&fixture, &root.join("ssh-flags"));
+    let flags = root.join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let laptop = |args: &[&str]| {
+        let output = fixture
+            .command(args)
+            .current_dir(&local_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let hub = |args: &[&str]| serde_json::from_str::<Value>(&laptop(args)).unwrap()["hub"].clone();
+    let local_id = local.saved_local_machine().unwrap().id;
+    let mini_id = remote.saved_local_machine().unwrap().id;
+    let assert_hub = |id: &str, name: &str| {
+        assert_eq!(laptop(&["machine", "hub"]).trim(), format!("Hub {name}."));
+        assert_eq!(laptop(&["repo", "tracker"]).trim(), format!("Hub {name}."));
+        let tracker = hub(&["repo", "tracker", "--json"]);
+        assert_eq!(tracker["machine"], name);
+        assert_eq!(tracker["machine_id"], id);
+        assert_eq!(tracker["unsent"], 0);
+        assert_eq!(
+            hub(&["memory", "list", "--wave", "local-first", "--json"]),
+            tracker
+        );
+        let listed = fixture.json(&["machine", "list", "--json"]);
+        let marked = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["hub"] == true)
+            .map(|row| row["id"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(marked, [id]);
+    };
+    // This Machine already holds its writes. Sync works with both servers off.
+    laptop(&["wave", "create", "local-first"]);
+    assert_hub(local_id.as_str(), "this Machine");
+    assert_eq!(laptop(&["task", "sync"]).trim(), "nothing unsent");
+    assert!(!flags.join("dialed").exists());
+
     let lf = env!("CARGO_BIN_EXE_lf");
     let _mini = MachineServer::start(lf, &mini_home);
     let _laptop = MachineServer::start_with_path(
@@ -1894,15 +1934,8 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
         &root.join("local"),
         &format!("{}:/usr/bin:/bin", root.join("bin").display()),
     );
-    assert_success(&fixture.run(&["machine", "hub", "mini"]));
-    let laptop = |args: &[&str]| {
-        fixture
-            .command(args)
-            .current_dir(&local_path)
-            .output()
-            .unwrap()
-    };
-    assert_success(&laptop(&["wave", "create", "billing"]));
+    assert_eq!(laptop(&["machine", "hub", "mini"]).trim(), "Hub mini.");
+    laptop(&["wave", "create", "billing"]);
     let repository = local
         .repository_id(local_path.to_str().unwrap())
         .unwrap()
@@ -1916,7 +1949,7 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
         assert!(
             Instant::now() < deadline,
             "Wave is absent on mini: {}",
-            String::from_utf8_lossy(&laptop(&["repo", "tracker"]).stdout)
+            laptop(&["repo", "tracker"])
         );
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -1930,6 +1963,35 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
         Some(&repository)
     );
     assert!(git(repo.bare_path(), &["for-each-ref", "refs/loopflow/plan"]).is_empty());
+    assert!(flags.join("dialed").exists());
+    laptop(&["task", "sync"]);
+    assert_hub(mini_id.as_str(), "mini");
+
+    assert_eq!(
+        laptop(&["machine", "hub", "--clear"]).trim(),
+        "Hub this Machine."
+    );
+    assert_hub(local_id.as_str(), "this Machine");
+    let sync_server = || {
+        Connection::open_at(&socket_path().unwrap())
+            .unwrap()
+            .request(ServerOperation::PlanSync {
+                directory: Some(local_path.clone()),
+            })
+            .unwrap();
+    };
+    // Let the worker finish any in-flight exchange and read the cleared setting.
+    sync_server();
+    fs::remove_file(flags.join("dialed")).unwrap();
+    laptop(&["wave", "create", "stays-here"]);
+    assert_eq!(laptop(&["task", "sync"]).trim(), "nothing unsent");
+    sync_server();
+    assert!(!flags.join("dialed").exists());
+    let local_only = local
+        .get_wave_at(&wave::discover(&local_path, "stays-here").unwrap())
+        .unwrap()
+        .unwrap();
+    assert!(remote.get_wave(local_only.id()).unwrap().is_none());
 }
 
 #[test]
@@ -2077,7 +2139,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     .unwrap();
     let memory = memory["id"].as_str().unwrap();
     assert!(title(&plan.remote).is_none());
-    assert_eq!(ok(&["repo", "tracker"]).trim(), "Plan: this Machine.");
+    assert_eq!(ok(&["repo", "tracker"]).trim(), "Hub this Machine.");
     assert!(git(bare, &["for-each-ref", "refs/loopflow/plan"]).is_empty());
 
     let mini_home = fixture.root.path().join("remote/store");
@@ -2222,16 +2284,12 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     let local_path = plan.local_path.to_str().unwrap();
     loop {
+        let carrier = plan.local.plan_carrier(local_path).unwrap().unwrap();
         let unsent = plan
             .local
-            .plan_unsent(
-                local_path,
-                loopflow_storage::sqlite::plan_carriers::CarrierScope::Full,
-                0,
-            )
+            .plan_unsent(local_path, &carrier.peer, carrier.scope, 0)
             .unwrap()
             .count;
-        let carrier = plan.local.plan_carrier(local_path).unwrap().unwrap();
         if unsent == 0 && carrier.error.is_none() && carrier.not_taken.is_none() {
             break;
         }
@@ -7744,12 +7802,15 @@ fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listin
     );
     assert_eq!(local.rental(&rental).unwrap().state, RentalState::Ended);
 
-    // The default listings leave its dead route out; its label still resolves.
-    assert_eq!(fixture.json(&["machine", "list", "--json"]), json!([]));
+    // The Machine list only shows the local hub; the ended rental's label still resolves.
+    let listed = fixture.json(&["machine", "list", "--json"]);
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["route"], "local");
+    assert_eq!(listed[0]["hub"], true);
     assert_eq!(fixture.json(&["machine", "status", "--json"]), json!([]));
     let listed = fixture.command(&["machine", "list"]).output().unwrap();
     assert_success(&listed);
-    assert_eq!(String::from_utf8_lossy(&listed.stdout), "No Machines.\n");
+    assert!(String::from_utf8_lossy(&listed.stdout).ends_with("  hub\n"));
     assert_eq!(
         fixture.json(&["machine", "list", "mini", "--json"])[0]["label"],
         "mini"

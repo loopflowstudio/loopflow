@@ -20,7 +20,8 @@ surviving ancestor.
 
 ## Plan records
 
-The hub protocol types are declared in
+Each Machine is its own hub by default. A spoke selects another Machine and
+its server exchanges plan records with that hub. The protocol types are declared in
 [`loopflow-model::plan`](../../rust/loopflow-model/src/plan.rs). Each operation
 carries a `protocol_version` in both directions. Different versions require an
 upgrade on the older Machine. The request names the repository in its payload

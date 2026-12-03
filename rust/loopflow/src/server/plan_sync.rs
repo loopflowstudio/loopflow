@@ -105,7 +105,7 @@ fn watch(
                 return Ok(None);
             };
             if refresh {
-                worker.set_hub(plan_hub::hub(store)?);
+                worker.set_hub(store, plan_hub::hub(store)?)?;
             }
             if reconfigure {
                 worker.reset();
@@ -146,12 +146,20 @@ struct Worker {
 }
 
 impl Worker {
-    fn set_hub(&mut self, hub: Option<Machine>) {
-        let route = |machine: &Machine| (machine.id.clone(), machine.route.clone());
-        if hub.as_ref().map(route) != self.hub.as_ref().map(route) {
+    fn set_hub(&mut self, store: &SqliteStore, hub: Machine) -> Result<()> {
+        if !self
+            .hub
+            .as_ref()
+            .is_some_and(|current| current.id == hub.id && current.route == hub.route)
+        {
+            // A previous exchange can finish after the CLI clears its hub.
+            if hub.is_local() {
+                store.forget_carrier()?;
+            }
             self.reset();
         }
-        self.hub = hub;
+        self.hub = Some(hub);
+        Ok(())
     }
 
     fn reset(&mut self) {
@@ -162,7 +170,9 @@ impl Worker {
     }
 
     fn sync(&mut self, store: &SqliteStore, directory: &Path) -> Result<()> {
-        let Some(hub) = &self.hub else { return Ok(()) };
+        let Some(hub) = self.hub.as_ref().filter(|hub| !hub.is_local()) else {
+            return Ok(());
+        };
         let repo = loopflow_execution::repository::discover(directory)?.to_string();
         let mut client = SshPlanCarrier::new(hub);
         self.hub_retry = Retry::default();
@@ -175,7 +185,7 @@ impl Worker {
     }
 
     fn tick(&mut self, store: &SqliteStore, refresh: bool) -> Result<Option<SystemTime>> {
-        let Some(hub) = &self.hub else {
+        let Some(hub) = self.hub.as_ref().filter(|hub| !hub.is_local()) else {
             return Ok(None);
         };
         let now = SystemTime::now();

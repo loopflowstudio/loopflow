@@ -679,6 +679,14 @@ fn subscribe_frames_carry_each_reads_json_result() {
                 assert_eq!(body["tracker"], serde_json::Value::Null);
                 assert!(body.get("plan").is_none());
                 assert_eq!(body["hub"]["machine"], "mini");
+                assert_eq!(
+                    body["hub"]["machine_id"],
+                    "home_11111111111111111111111111111111"
+                );
+                assert_eq!(
+                    body["hub"]["line"],
+                    "Hub mini, failing since Nov 18 06:02, 1 unsent, 3 not taken."
+                );
                 assert_eq!(body["hub"]["unsent"], 1);
                 assert_eq!(body["hub"]["not_taken"]["count"], 3);
                 assert!(body["hub"]["not_taken"]["reason"]

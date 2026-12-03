@@ -11,6 +11,7 @@ use loopflow_execution::store::planning_sync::{
 };
 use loopflow_execution::store::sqlite::tracker_actions::ActionPhase;
 use loopflow_execution::store::Store;
+use loopflow_model::durable::MachineId;
 
 /// `lf repo tracker [answer]`; bare, the planning status.
 pub fn run(cmd: Option<&RepoTrackerCommand>, json: bool, subscribe: bool) -> Result<()> {
@@ -111,7 +112,7 @@ pub(crate) fn subscribe_status(
 pub(crate) struct TrackerStatus {
     /// `linear` or `asana`; `null` when the plan is in Loopflow's store.
     tracker: Option<String>,
-    /// The repository's hub delivery status, or `null` without a hub reading.
+    /// The repository's hub delivery status, or `null` without a Machine registry.
     hub: Option<HubCarrier>,
     /// What the tracker has yet to confirm (open: `queued`, `sent`), in send
     /// order, and each value it kept over a local one (lost: `conflicted`)
@@ -124,6 +125,10 @@ pub(crate) struct TrackerStatus {
 pub(crate) struct HubCarrier {
     /// The hub's name.
     machine: String,
+    /// The hub Machine's identity.
+    machine_id: MachineId,
+    /// Delivery status as displayed by the CLI and Desktop.
+    line: String,
     /// Number of local records awaiting delivery to the hub.
     unsent: usize,
     /// The first pending records, by display name.
@@ -185,7 +190,7 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     };
     Ok(TrackerStatus {
         tracker: tracker.map(|tracker| tracker.as_str().to_owned()),
-        hub: hub_status(store, repo)?,
+        hub: Some(hub_status(store, repo)?),
         actions: if tracker.is_some() {
             store.sqlite.repository_tracker_actions(repo)?
         } else {
@@ -194,37 +199,41 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     })
 }
 
-pub(crate) fn hub_status(store: &Store, repo: &str) -> Result<Option<HubCarrier>> {
-    let Some(hub) = plan_hub::hub(&store.sqlite)? else {
-        return Ok(None);
+pub(crate) fn hub_status(store: &Store, repo: &str) -> Result<HubCarrier> {
+    let hub = plan_hub::hub(&store.sqlite)?;
+    let local = hub.is_local();
+    let mut status = HubCarrier {
+        machine: plan_hub::name(&hub),
+        machine_id: hub.id,
+        line: String::new(),
+        unsent: 0,
+        records: Vec::new(),
+        error: None,
+        failing_since: None,
+        not_taken: None,
     };
-    let scope = plan_hub::scope(repo);
-    let held = store
-        .sqlite
-        .plan_carrier(repo)?
-        .filter(|held| held.scope == scope);
-    let unsent = store.sqlite.plan_unsent(repo, scope, NAMED)?;
-    let (error, failing_since, not_taken) = held
-        .map(|held| {
-            (
-                held.failing_since.and(held.error),
-                held.failing_since,
-                held.not_taken,
-            )
-        })
-        .unwrap_or_default();
-    Ok(Some(HubCarrier {
-        machine: hub.name().to_owned(),
-        unsent: unsent.count,
-        records: unsent
+    if !local {
+        let scope = plan_hub::scope(repo);
+        let peer = status.machine_id.as_str();
+        if let Some(held) = store
+            .sqlite
+            .plan_carrier(repo)?
+            .filter(|held| held.peer == peer && held.scope == scope)
+        {
+            status.error = held.failing_since.and(held.error);
+            status.failing_since = held.failing_since;
+            status.not_taken = held.not_taken;
+        }
+        let unsent = store.sqlite.plan_unsent(repo, peer, scope, NAMED)?;
+        status.unsent = unsent.count;
+        status.records = unsent
             .first
             .iter()
             .map(|(table, id)| record_name(store, table, id))
-            .collect::<Result<_>>()?,
-        error,
-        failing_since,
-        not_taken,
-    }))
+            .collect::<Result<_>>()?;
+    }
+    status.line = hub_line(&status);
+    Ok(status)
 }
 
 async fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
@@ -252,15 +261,13 @@ async fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
             print_actions(store, &actions)?;
         }
     }
-    print_hub(status.hub.as_ref());
+    if let Some(hub) = &status.hub {
+        print_hub(hub);
+    }
     Ok(())
 }
 
-fn print_hub(hub: Option<&HubCarrier>) {
-    let Some(hub) = hub else {
-        println!("Plan: this Machine.");
-        return;
-    };
+fn hub_line(hub: &HubCarrier) -> String {
     let mut line = format!("Hub {}", hub.machine);
     if let Some(since) = hub.failing_since {
         line.push_str(&format!(
@@ -274,7 +281,12 @@ fn print_hub(hub: Option<&HubCarrier>) {
     if let Some(not_taken) = &hub.not_taken {
         line.push_str(&format!(", {} not taken", not_taken.count));
     }
-    println!("{line}.");
+    line.push('.');
+    line
+}
+
+fn print_hub(hub: &HubCarrier) {
+    println!("{}", hub.line);
     for record in &hub.records {
         println!("  {record}");
     }

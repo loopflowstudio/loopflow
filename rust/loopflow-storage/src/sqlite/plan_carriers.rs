@@ -352,13 +352,14 @@ impl SqliteStore {
     pub fn plan_unsent(
         &self,
         repo: &str,
+        peer: &str,
         scope: CarrierScope,
         limit: usize,
     ) -> StoreResult<Unsent> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let pending = if carrier_in(&snapshot, repo)?
-            .is_some_and(|held| held.scope == scope && held.bootstrapped)
+            .is_some_and(|held| held.peer == peer && held.scope == scope && held.bootstrapped)
         {
             "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo=?1
              AND owner_table IN (SELECT value FROM json_each(?2))"
@@ -1038,8 +1039,9 @@ mod tests {
     }
 
     fn unsent(store: &SqliteStore) -> usize {
+        let carrier = store.plan_carrier(REPO).unwrap().unwrap();
         store
-            .plan_unsent(REPO, super::CarrierScope::Full, 0)
+            .plan_unsent(REPO, &carrier.peer, carrier.scope, 0)
             .unwrap()
             .count
     }

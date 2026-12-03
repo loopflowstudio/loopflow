@@ -521,7 +521,8 @@ fn sync_for_hub_launch(
     let Some(store) = loopflow_execution::store::read_existing_registry()? else {
         return Ok(());
     };
-    if plan_hub::hub(&store.sqlite)?.is_some_and(|hub| hub.id == target.id) {
+    let hub = plan_hub::hub(&store.sqlite)?;
+    if !hub.is_local() && hub.id == target.id {
         if let Some(path) = store.sqlite.repository_path(repository)? {
             plan_hub::sync(&store.sqlite, std::path::Path::new(&path))?;
         }

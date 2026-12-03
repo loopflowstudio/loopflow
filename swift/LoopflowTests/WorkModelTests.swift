@@ -534,8 +534,8 @@ struct WorkModelStreamTests {
         defer { keeping.cancel() }
         try await feed.opened(1)
         let scope = try await feed.request(1)
-        let onHub = #"{"tracker":null,"hub":{"machine":"mini","unsent":1,"records":["3e1c9a07"],"error":null,"failing_since":null,"not_taken":null},"actions":[]}"#
-        let here = #"{"tracker":null,"hub":null,"actions":[]}"#
+        let onHub = #"{"tracker":null,"hub":{"machine":"mini","machine_id":"home_11111111111111111111111111111111","line":"Hub mini, 1 unsent.","unsent":1,"records":["3e1c9a07"],"error":null,"failing_since":null,"not_taken":null},"actions":[]}"#
+        let here = #"{"tracker":null,"hub":{"machine":"this Machine","machine_id":"home_22222222222222222222222222222222","line":"Hub this Machine.","unsent":0,"records":[],"error":null,"failing_since":null,"not_taken":null},"actions":[]}"#
         func planFrame(_ sequence: Int, _ answers: Int, repo: String, body: String) throws -> WorkFrame {
             try fixture.frame("plan_home", sequence: sequence, answers: answers,
                               scope: WorkScope(repo: repo, headless: false, task: nil, activity: nil, taskListWave: nil),
@@ -563,10 +563,10 @@ struct WorkModelStreamTests {
         try await Task.sleep(for: .milliseconds(50))
         #expect(model.repositoryPlan.value == nil)
         await feed.send(try planFrame(7, changed.id, repo: "/src/context", body: here))
-        try await eventually { model.repositoryPlan.value?.line == "Plan: this Machine." }
+        try await eventually { model.repositoryPlan.value?.line == "Hub this Machine." }
         await feed.fail(RegistryQueryError("reader exited"))
         try await eventually { model.repositoryPlan.failure == "reader exited" }
-        #expect(model.repositoryPlan.value?.line == "Plan: this Machine.")
+        #expect(model.repositoryPlan.value?.line == "Hub this Machine.")
         try await feed.opened(2, within: .seconds(5))
         let reopened = try await feed.request(3)
         await feed.send(try planFrame(1, reopened.id, repo: "/src/context", body: onHub))

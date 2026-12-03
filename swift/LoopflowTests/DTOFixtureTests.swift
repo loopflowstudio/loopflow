@@ -940,14 +940,15 @@ struct DTOFixtureTests {
         let plan = try JSONDecoder().decode(RepositoryPlan.self, from: JSONSerialization.data(withJSONObject: body))
         #expect(plan.tracker == nil)
         #expect(plan.hub?.machine == "mini")
+        #expect(plan.hub?.machineID == "home_11111111111111111111111111111111")
         #expect(plan.hub?.records == ["3e1c9a07"])
         #expect(plan.line.hasPrefix("Hub mini, failing since "))
         #expect(plan.line.hasSuffix(", 1 unsent, 3 not taken."))
         #expect(plan.hub?.notTaken?.reason.hasPrefix("wave design ") == true)
         let linear = #"{"tracker":"linear","hub":null,"actions":[]}"#
         #expect(try JSONDecoder().decode(RepositoryPlan.self, from: Data(linear.utf8)).line == "Tracker: linear.")
-        let here = #"{"tracker":null,"hub":null,"actions":[]}"#
-        #expect(try JSONDecoder().decode(RepositoryPlan.self, from: Data(here.utf8)).line == "Plan: this Machine.")
+        let here = #"{"tracker":null,"hub":{"machine":"this Machine","machine_id":"home_22222222222222222222222222222222","line":"Hub this Machine.","unsent":0,"records":[],"error":null,"failing_since":null,"not_taken":null},"actions":[]}"#
+        #expect(try JSONDecoder().decode(RepositoryPlan.self, from: Data(here.utf8)).line == "Hub this Machine.")
         for key in ["tracker", "hub"] {
             var object = body
             object.removeValue(forKey: key)

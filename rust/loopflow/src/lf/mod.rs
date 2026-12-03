@@ -691,7 +691,7 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
 /// size and checkout.
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
-    /// Show how the repository's plan travels: its tracker and open and lost actions, or its Git remote and hub
+    /// Show the repository's hub, tracker, and pending changes
     #[command(args_conflicts_with_subcommands = true)]
     Tracker {
         #[command(subcommand)]
@@ -3170,11 +3170,10 @@ pub enum MachineCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Exchange this Machine's plan with an added machine, live (with Linear
-    /// or Asana, its Waves and memory); bare, show which
+    /// Show this Machine's hub, or select an added Machine as its hub
     Hub {
         machine: Option<String>,
-        /// Stop exchanging with the hub; the plan stays on this Machine
+        /// Use this Machine as its own hub
         #[arg(long, conflicts_with = "machine")]
         clear: bool,
     },

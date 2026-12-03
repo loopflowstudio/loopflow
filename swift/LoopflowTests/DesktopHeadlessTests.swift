@@ -67,7 +67,7 @@ struct DesktopHeadlessTests {
         let roadmap = String(decoding: try Data(contentsOf: fixtures.appendingPathComponent("roadmap_snapshot.json")), as: UTF8.self)
         let model = WorkModel(query: RegistryQuery { args, cwd in
             if args == ["repo", "tracker", "--json"], cwd == "/src/loopflow" {
-                return #"{"tracker":"linear","hub":{"machine":"mini","unsent":1,"records":["memory mem_1234"],"error":null,"failing_since":null,"not_taken":null},"actions":[]}"#
+                return #"{"tracker":"linear","hub":{"machine":"mini","machine_id":"home_11111111111111111111111111111111","line":"Hub mini, 1 unsent.","unsent":1,"records":["memory mem_1234"],"error":null,"failing_since":null,"not_taken":null},"actions":[]}"#
             }
             if args.first == "roadmap" { return roadmap }
             if args.first == "wave" { return "[]" }

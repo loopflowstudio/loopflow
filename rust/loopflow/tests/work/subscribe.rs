@@ -595,29 +595,23 @@ fn an_offline_comment_reaches_the_open_task_status() {
 #[test]
 fn changing_the_tracker_keeps_hub_status_in_an_open_watch() {
     let home = Machine::new();
+    let config_dir = home.repo().join(".lf");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    let config = config_dir.join("config.yaml");
+    let released_config = "planning: {provider: git, shared: team}\n";
+    std::fs::write(&config, released_config).unwrap();
     let subscription = home.subscribe(&["planning", "status"]);
-    let repo = home.wave.repo();
     let read = |accept: &dyn Fn(&serde_json::Value) -> bool| {
         subscription.body(Duration::from_secs(10), |body| accept(body))
     };
     let here = read(&|body| body.get("hub").is_some());
     assert_eq!(here["tracker"], serde_json::Value::Null);
-    assert_eq!(here.get("hub"), Some(&serde_json::Value::Null));
-    let config_dir = Path::new(repo).join(".lf");
-    std::fs::create_dir_all(&config_dir).unwrap();
-    std::fs::write(
-        config_dir.join("config.yaml"),
-        "planning: {provider: linear}\n",
-    )
-    .unwrap();
+    assert_eq!(here["hub"]["line"], "Hub this Machine.");
+    std::fs::write(&config, "planning: {provider: linear}\n").unwrap();
     let linear = read(&|body| body["tracker"] == "linear");
     assert_eq!(linear.get("hub"), here.get("hub"));
     // The released `provider: git` reads as no tracker.
-    std::fs::write(
-        config_dir.join("config.yaml"),
-        "planning: {provider: git, shared: team}\n",
-    )
-    .unwrap();
+    std::fs::write(&config, released_config).unwrap();
     let released = read(&|body| body["tracker"].is_null());
     assert_eq!(released.get("hub"), here.get("hub"));
 }

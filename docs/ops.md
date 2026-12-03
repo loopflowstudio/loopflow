@@ -207,6 +207,7 @@ lf --machine mini task list                      # run any lf command on mini
 lf task move LOO-12 --machine mini               # move a Task and its Session to mini
 lf --wave product set machine mini               # default new Tasks in `product` to mini
 lf machine hub mini                              # exchange this Machine's plan with mini
+lf machine hub --clear                           # use this Machine as its own hub
 ```
 
 `--machine` runs the entire command on the target host in its saved repository.
@@ -217,7 +218,8 @@ A Task that runs on mini needs no `--machine` to inspect or edit:
 `lf task status`, `lf task files`, `file`, `changes`, `diff` and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
 shells and Sessions from mini through your local server. `lf machine remove mini` forgets the connection without stopping work running
-there. Name an always-on Machine as your hub (`lf machine hub mini`) to
+there. This Machine is its own hub by default. Name an always-on Machine as
+your hub (`lf machine hub mini`) to
 share plans and work memory across Machines. The hub automatically prepares
 checkouts for repositories with an origin. See
 [Share the plan](work.md#share-the-plan-with-your-team).

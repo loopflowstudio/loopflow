@@ -3398,15 +3398,15 @@ async fn synced(store: &Store, task: &loopflow_storage::work::task::TaskId) -> O
 
 /// What the hub has yet to take of the repository’s plan.
 fn carrier_status(store: &Store, repo: &str) -> OpsResult<String> {
-    let count = match store.sqlite.plan_carrier(repo).map_err(task_error)? {
-        Some(held) => {
-            store
-                .sqlite
-                .plan_unsent(repo, held.scope, 0)
-                .map_err(task_error)?
-                .count
-        }
-        None => 0,
+    let hub = super::plan_hub::hub(&store.sqlite).map_err(task_error)?;
+    let count = if hub.is_local() {
+        0
+    } else {
+        store
+            .sqlite
+            .plan_unsent(repo, hub.id.as_str(), super::plan_hub::scope(repo), 0)
+            .map_err(task_error)?
+            .count
     };
     Ok(if count == 0 {
         "nothing unsent".to_owned()

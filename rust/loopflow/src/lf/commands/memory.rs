@@ -103,7 +103,7 @@ pub(crate) struct MemoryReading {
     selected: Option<WorkRef>,
     /// Notes whose owning Work has not reached this Machine stay out until it does.
     pub(crate) entries: Vec<MemoryEntry>,
-    /// The repository's hub delivery status, or `null` without a hub reading.
+    /// The repository's hub delivery status, or `null` if unregistered or unreadable.
     hub: Option<super::tracker::HubCarrier>,
     /// Why the carrier status could not be read while the notes are available.
     plan_error: Option<String>,
@@ -144,7 +144,7 @@ async fn list(
         .sqlite
         .list_memory(repo, &owner, args.local, args.retired)?;
     let (hub, plan_error) = match super::tracker::hub_status(&store, repo) {
-        Ok(hub) => (hub, None),
+        Ok(hub) => (Some(hub), None),
         Err(error) => (None, Some(format!("{error:#}"))),
     };
     Ok(MemoryReading {

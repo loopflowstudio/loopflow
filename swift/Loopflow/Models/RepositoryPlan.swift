@@ -14,20 +14,22 @@ public struct RepositoryPlan: Decodable, Sendable, Equatable {
     }
 
     /// The line `lf repo tracker` starts with: `Tracker: linear.`,
-    /// `Hub mini.` or `Plan: this Machine.`
+    /// `Hub mini.` or `Hub this Machine.`
     public var line: String {
         if let tracker { return "Tracker: \(tracker.rawValue)." }
         return hubLine
     }
 
     public var hubLine: String {
-        hub?.line ?? "Plan: this Machine."
+        hub?.line ?? "Hub status unavailable."
     }
 }
 
 /// The hub's line: `Hub mini, failing since 14:02, 2 unsent.`
 public struct HubCarrier: Decodable, Sendable, Equatable {
     public let machine: String
+    public let machineID: String
+    public let line: String
     /// How many records changed here the carrier has not taken.
     public let unsent: Int
     /// The first pending records, by name.
@@ -47,7 +49,8 @@ public struct HubCarrier: Decodable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case machine, unsent, records, error
+        case machine, line, unsent, records, error
+        case machineID = "machine_id"
         case failingSince = "failing_since"
         case notTaken = "not_taken"
     }
@@ -55,20 +58,12 @@ public struct HubCarrier: Decodable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machine = try values.decode(String.self, forKey: .machine)
+        machineID = try values.decode(String.self, forKey: .machineID)
+        line = try values.decode(String.self, forKey: .line)
         unsent = try values.decode(Int.self, forKey: .unsent)
         records = try values.decode([String].self, forKey: .records)
         error = try values.decode(String?.self, forKey: .error)
         failingSince = try values.decode(Int?.self, forKey: .failingSince)
         notTaken = try values.decode(NotTaken?.self, forKey: .notTaken)
-    }
-
-    public var line: String {
-        var line = "Hub \(machine)"
-        if let failingSince {
-            line += ", failing since \(Date(timeIntervalSince1970: TimeInterval(failingSince)).formatted(date: .omitted, time: .shortened))"
-        }
-        if unsent > 0 { line += ", \(unsent) unsent" }
-        if let notTaken { line += ", \(notTaken.count) not taken" }
-        return line + "."
     }
 }

@@ -3685,8 +3685,16 @@
             "null"
           ]
         },
+        "line": {
+          "description": "Delivery status as displayed by the CLI and Desktop.",
+          "type": "string"
+        },
         "machine": {
           "description": "The hub's name.",
+          "type": "string"
+        },
+        "machine_id": {
+          "description": "The hub Machine's identity.",
           "type": "string"
         },
         "not_taken": {
@@ -3716,6 +3724,8 @@
       },
       "required": [
         "machine",
+        "machine_id",
+        "line",
         "unsent",
         "records",
         "error",
@@ -4299,7 +4309,7 @@
           "type": "array"
         },
         "hub": {
-          "description": "This Machine exchanges its plan with it (`lf machine hub`).",
+          "description": "This Machine's hub (`lf machine hub`).",
           "type": "boolean"
         },
         "id": {
@@ -4572,7 +4582,7 @@
               "type": "null"
             }
           ],
-          "description": "The repository's hub delivery status, or `null` without a hub reading."
+          "description": "The repository's hub delivery status, or `null` if unregistered or unreadable."
         },
         "plan_error": {
           "description": "Why the carrier status could not be read while the notes are available.",
@@ -7628,7 +7638,9 @@
             "hub": {
               "error": null,
               "failing_since": null,
+              "line": "Hub mini, 1 unsent.",
               "machine": "mini",
+              "machine_id": "home_11111111111111111111111111111111",
               "not_taken": null,
               "records": [
                 "memory mem_11111111111111111111111111111111"
@@ -16322,7 +16334,7 @@
               "type": "null"
             }
           ],
-          "description": "The repository's hub delivery status, or `null` without a hub reading."
+          "description": "The repository's hub delivery status, or `null` without a Machine registry."
         },
         "tracker": {
           "description": "`linear` or `asana`; `null` when the plan is in Loopflow's store.",

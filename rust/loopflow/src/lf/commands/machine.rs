@@ -12,6 +12,7 @@ use loopflow_execution::machine::connection::{
 };
 use loopflow_execution::machine::login;
 use loopflow_execution::machine::ssh::remote_path;
+use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store::Store;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
 
@@ -96,12 +97,11 @@ async fn listings(
     with_local: bool,
 ) -> anyhow::Result<Vec<MachineListing>> {
     let defaults = loopflow_execution::store::placement::machine_defaults(&store.sqlite)?;
-    // This Machine is listed only when one of your defaults names it.
+    let hub = plan_hub::hub(&store.sqlite)?;
     let local = store.local_machine().await?;
-    if with_local && defaults.iter().any(|d| d.machine_id == local.id) {
-        machines.insert(0, local);
+    if with_local && (hub.is_local() || defaults.iter().any(|d| d.machine_id == local.id)) {
+        machines.push(local);
     }
-    let hub = loopflow_execution::ops::plan_hub::hub(&store.sqlite)?.map(|hub| hub.id);
     let mut listed = Vec::new();
     for machine in machines {
         let mut tasks = Vec::new();
@@ -115,7 +115,7 @@ async fn listings(
             }
         }
         listed.push(MachineListing {
-            hub: hub.as_ref() == Some(&machine.id),
+            hub: hub.id == machine.id,
             defaults: defaults
                 .iter()
                 .filter(|d| d.machine_id == machine.id)
@@ -299,26 +299,16 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
             print_machine(&machine, *json)?;
         }
         MachineCommand::Hub { machine, clear } => {
-            let selected = match machine {
-                Some(machine) => Some(find_machine(&store, machine).await?),
-                None if *clear => None,
-                None => {
-                    match loopflow_execution::ops::plan_hub::hub(&store.sqlite)? {
-                        Some(hub) => println!("Hub {}.", hub.name()),
-                        None => println!("No hub."),
-                    }
-                    return Ok(());
-                }
-            };
-            loopflow_execution::ops::plan_hub::set_hub(
-                &store.sqlite,
-                selected.as_ref().map(|machine| &machine.id),
-            )?;
-            loopflow_execution::ops::plan_hub::wake();
-            match selected {
-                Some(hub) => println!("This Machine exchanges its plan with {}.", hub.name()),
-                None => println!("No hub."),
+            if let Some(machine) = machine {
+                let selected = find_machine(&store, machine).await?;
+                plan_hub::set_hub(&store.sqlite, Some(&selected.id))?;
+                plan_hub::wake();
+            } else if *clear {
+                plan_hub::set_hub(&store.sqlite, None)?;
+                plan_hub::wake();
             }
+            let hub = plan_hub::hub(&store.sqlite)?;
+            println!("Hub {}.", plan_hub::name(&hub));
         }
         MachineCommand::List { label, json } => {
             let machines = selected(&store, label.as_deref()).await?;
@@ -332,7 +322,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 for listing in &listings {
                     print_machine(&listing.machine, false)?;
                     if listing.hub {
-                        println!("  hub: this Machine exchanges its plan with it");
+                        println!("  hub");
                     }
                     for default in &listing.defaults {
                         let scope = match &default.scope {
@@ -486,7 +476,7 @@ pub struct MachineListing {
     #[serde(flatten)]
     machine: Machine,
     defaults: Vec<MachineDefault>,
-    /// This Machine exchanges its plan with it (`lf machine hub`).
+    /// This Machine's hub (`lf machine hub`).
     hub: bool,
     /// Unfinished Tasks it owns, as this Machine reads their ownership.
     tasks: Vec<HeldTask>,

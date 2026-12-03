@@ -386,9 +386,9 @@ hearing about any child that is still open.
 
 ## Share the plan with your team
 
-Without a tracker or hub, a repository's plan stays in this Machine's local
-store (`Plan: this Machine.`). Share it across Machines through an always-on
-hub Machine over SSH, or two-way with coworkers in Linear or Asana.
+This Machine is its own hub by default (`Hub this Machine.`). Share the
+repository's plan across Machines through an always-on hub over SSH, or
+two-way with coworkers in Linear or Asana.
 
 ```bash
 lf repo tracker                    # how this repository's plan travels, and what's unsent
@@ -435,7 +435,7 @@ mini$ lf task list --wave billing
 mini$ lf memory list --wave billing
 mem_4d8b10e7  local  billing  Round line items before summing taxes.
 mini$ lf repo tracker
-Plan: this Machine.
+Hub this Machine.
 ```
 
 Planning records and work memory travel through the hub. Each Machine keeps
@@ -448,8 +448,9 @@ whose clone is bound to the same repository ID on both Machines (the full plan
 without Linear or Asana, and Wave registrations plus [work memory](#memory)
 when Linear or Asana is connected). It is reached over SSH as you, and a
 teammate who can SSH to the same Machine can name it as their hub too.
-`lf machine hub --clear` stops syncing with it and keeps local state intact;
-`lf machine list` marks the hub.
+`lf machine hub` shows the current hub, and `lf machine list` marks it.
+`lf machine hub --clear` makes this Machine its own hub again and keeps its
+local plan.
 
 **Local work continues while the hub is offline.** Local plan reads, saves,
 hooks, and agent launches use this Machine's SQLite store. They can use the
@@ -457,11 +458,12 @@ plan while the hub is stopped. The Machine server wakes on local planning
 changes, pulls from the hub about every 15 seconds, and backs off up to 60
 seconds on errors.
 
-Run `lf task sync` to ask the local server to exchange now. On a repository
-without a tracker, `lf wave sync` also exchanges with the hub before showing
-the Wave's status. With neither a tracker nor a hub, there is nothing to
-exchange. If a hub is configured and the local server is stopped, check
-`lf server status` or run `lf install server`.
+Run `lf task sync` to ask the local server to exchange with a remote hub now.
+On a repository without a tracker, `lf wave sync` also exchanges with the hub
+before showing the Wave's status. A Machine that is its own hub already holds
+the plan, so these commands need no server for hub exchange. If using a
+remote hub and the local server is stopped, check `lf server status` or run
+`lf install server`.
 
 **Hub-ordered edits and first exchange.** The hub is the single sequencer for
 shared fields:
@@ -620,10 +622,9 @@ queue until `lf wave create <wave>` makes it. Linking another Linear Project
 replaces the one Loopflow made while none of the Wave's Tasks is in Linear yet.
 A Task in no Wave goes to Linear right away, as a team issue.
 
-When a [hub](#through-a-hub-machine) is configured, `lf repo tracker` also shows
-the hub line (`Hub mini.`) with any unsent entries or errors for Wave
-registrations and [work memory](#memory), which travel through the hub even when
-Linear or Asana carries Tasks and Projects.
+`lf repo tracker` also shows the [hub](#through-a-hub-machine) with any unsent
+entries or errors for Wave registrations and [work memory](#memory). These
+travel through the hub even when Linear or Asana carries Tasks and Projects.
 
 ## Waves
 
@@ -830,9 +831,9 @@ Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
 the same notes. Use `lf memory list --subscribe --json` to watch that list from
 a terminal or another client. The JSON reading identifies `selected` and each
 entry's `owner` with a `WorkRef` (`{"kind": "repository" | "wave" | "project" | "task", "id": "…"}`),
-and includes the repository's delivery status in `hub`. Without a hub reading,
-`hub` is null. An unregistered repository returns an empty list with
-`selected: null`. [Loopflow Desktop](surfaces.md#loopflow-desktop)
+and includes the repository's delivery status in `hub`, with its Machine ID
+in `machine_id`. An unregistered repository returns an empty list with
+`selected: null` and `hub: null`. [Loopflow Desktop](surfaces.md#loopflow-desktop)
 
 ### How memory travels
 
@@ -843,7 +844,8 @@ network.
 Across Machines, memory travels through your configured
 [hub](#through-a-hub-machine)—on **both** trackerless and
 Linear/Asana-connected repositories—without touching Git refs, `main`, your
-working tree, or your tracker. Without a hub, memory stays on this Machine. On
+working tree, or your tracker. A Machine that is its own hub keeps its memory
+locally and serves it to Machines that select it as their hub. On
 a Linear- or Asana-connected repository, the hub carries memory entries and
 Wave registrations while the tracker carries Projects, Tasks, and comments; a
 Task keeps the same ID on every Machine because the tracker issue carries it.
@@ -925,9 +927,9 @@ if setup fails, `lf resume --task <ID>` retries it). See
 [Recover a submitted creation](server.md#recover-a-submitted-creation).
 
 **Tracker and hub sync notes.** `lf task sync` asks the local Machine server to
-exchange the repository's plan and [work memory](#memory) with its configured
-hub now (succeeding as a local no-op when neither a tracker nor a hub is
-configured). On a Linear- or Asana-connected repository, `lf task sync LOO-12`
+exchange the repository's plan and [work memory](#memory) with a remote hub
+now. A Machine that is its own hub already holds its plan. On a Linear- or
+Asana-connected repository, `lf task sync LOO-12`
 also exchanges that Task with the tracker, and `lf wave sync billing` reads
 tracker changes and gives billing's Project priority among pending saves. A
 save that stays queued shows in status with its last error when available. A

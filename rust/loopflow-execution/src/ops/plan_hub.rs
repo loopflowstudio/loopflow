@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
-use loopflow_model::durable::Machine;
+use loopflow_model::durable::{Machine, MachineId};
 use loopflow_storage::sqlite::{plan_carriers::CarrierScope, SqliteStore};
 
 use crate::machine::client::Connection;
@@ -18,27 +18,33 @@ pub fn scope(repo: &str) -> CarrierScope {
     }
 }
 
-/// The Machine this one exchanges its plan with; `None` on a Machine with no
-/// hub or that is its own hub.
-pub fn hub(store: &SqliteStore) -> Result<Option<Machine>> {
+/// The Machine that orders this Machine's plan.
+pub fn hub(store: &SqliteStore) -> Result<Machine> {
+    use crate::store::machines::present;
+
     let config = crate::config::placement::global_settings_at(&store.home_dir()?)?;
-    let Some(id) = config.hub else {
-        return Ok(None);
+    let local = store.saved_local_machine()?;
+    let id = config.hub.clone().unwrap_or_else(|| local.id.clone());
+    let saved = if id == local.id {
+        Some(local)
+    } else {
+        store.saved_machine(&id)?
     };
-    if crate::store::machines::local_machine(store)?.id == id {
-        return Ok(None);
-    }
-    crate::store::machines::machine_by_id(store, &id)?
-        .map(Some)
+    present(saved, &id, &config)?
         .ok_or_else(|| anyhow!("hub {id} is not an added Machine; run `lf machine add` for it, or `lf machine hub --clear`"))
 }
 
-/// `lf machine hub <machine>` and `--clear` (`None`). The plan stays on this
-/// Machine either way.
-pub fn set_hub(
-    store: &SqliteStore,
-    hub: Option<&loopflow_model::durable::MachineId>,
-) -> Result<()> {
+/// The hub's name in a reading on this Machine.
+pub fn name(hub: &Machine) -> String {
+    if hub.is_local() {
+        "this Machine".to_owned()
+    } else {
+        hub.name()
+    }
+}
+
+/// `lf machine hub <machine>` selects a peer; `--clear` selects this Machine.
+pub fn set_hub(store: &SqliteStore, hub: Option<&MachineId>) -> Result<()> {
     crate::config::placement::write_global(
         &store.home_dir()?,
         &["hub"],
@@ -51,9 +57,9 @@ pub fn set_hub(
 }
 
 /// Ask the installed Machine server for one exchange. The local socket is the
-/// only connection opened here. Repositories without a hub have nothing to send.
+/// only connection opened here. The local hub already has this plan.
 pub fn sync(store: &SqliteStore, directory: &Path) -> Result<()> {
-    if hub(store)?.is_none() {
+    if hub(store)?.is_local() {
         return Ok(());
     }
     let socket = crate::machine::socket_path()?;

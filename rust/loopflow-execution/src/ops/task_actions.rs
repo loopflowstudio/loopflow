@@ -77,11 +77,11 @@ impl<'a> TaskActionEvidence<'a> {
     }
 }
 
-pub fn held_task_reason(identifier: &str, at_end: bool) -> String {
+pub fn paused_task_reason(identifier: &str, at_end: bool) -> String {
     if at_end {
         format!("Task is at the end. `lf task complete {identifier}` finishes it.")
     } else {
-        loopflow_storage::sqlite::task_pause::held_sentence(identifier)
+        loopflow_storage::sqlite::task_pause::paused_sentence(identifier)
     }
 }
 

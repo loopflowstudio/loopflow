@@ -398,7 +398,7 @@ Under the jump bar, the workflow track shows the Task’s steps. The step it sta
 grows into a chip that says what is happening there.
 
 ```text
-[⏸]  plan  build · implement ▾  ship-review  👤  deliver            Auto ◉  ✓
+[⏸]  plan  build · implement  ship-review  👤  deliver            Auto ◉  ✓
 ```
 
 Click ⏸ to pause the worker and keep talking in the Task conversation. The chip
@@ -408,12 +408,12 @@ The track recedes while the Task is idle. When a breakpoint is ready for your
 review, ▶ and the current chip pick up the accent color. Standalone breakpoints
 appear as person icons. A stage that contains a breakpoint shows its name beside
 the icon. Continue takes the worker's recommendation or you can reply in the
-Task conversation. If you paused while reviewing, ▶ lifts the hold and continues
+Task conversation. If you paused while reviewing, ▶ resumes the Task and continues
 from that review. When a worker is blocked, the track shows its reason and waits
 for a reply.
 
-Click a work stage to start from it. The chip menu can pick a starting point,
-interrupt a running step or pause at review. The Auto switch takes the
+Click a work stage to start from it. The Task context menu offers **Start from…**,
+**Interrupt step**, and **Pause**. The Auto switch takes the
 recommended path through each breakpoint. The running controls turn green and
 upcoming breakpoint icons become outlines. The checkmark completes the Task
 and lights up when its PR merges or its Graph reaches the end.
@@ -784,8 +784,10 @@ When the selected Task's lifecycle becomes completed or abandoned, it stays
 visible with a green **Done** or red **Abandoned** header. Navigating away restores the ordinary
 sidebar filters. **Back** (⌘[) returns to the retained workspace and its sidebar
 row, preserving conversations, files and drafts without starting execution.
-Open the step label to pick a stage or human step. Each pick runs
-`lf task run ISSUE --from STEP`. **Complete** changes Task status independently: the row leaves the list in the
+The track highlights the current position, including the person icon when
+paused at a breakpoint. Press **▶** to continue from that position. To jump
+to another stage, click it or choose **Start from…** in the Task menu. Each
+pick runs `lf task run ISSUE --from STEP`. **Complete** changes Task status independently: the row leaves the list in the
 click and the next Task opens. A refused completion brings the row back with a
 Notice saying why; completing again never replays the Graph.
 Linear completion leaves the displayed Workflow and live Processes intact.

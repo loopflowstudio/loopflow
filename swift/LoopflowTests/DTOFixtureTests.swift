@@ -15,7 +15,7 @@ struct DTOFixtureTests {
         #expect(graph.waitingStep == "after-research")
         #expect(graph.steps.map(\.kind) == [.stage, .breakpoint])
         #expect(graph.control.action == .continue)
-        #expect(graph.control.label == "Continue")
+        #expect(graph.control.label == "after-demo")
         #expect(try JSONDecoder().decode(TaskGraph.self, from: JSONEncoder().encode(graph)) == graph)
 
         var wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])

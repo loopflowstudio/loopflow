@@ -501,7 +501,7 @@ lf task auto off LOO-12             # LOO-12: auto off
 | Task state | Meaning |
 |---|---|
 | `unstarted` | No worktree yet |
-| `idle` | Checked out and ready to run, stopped, or held by [`lf task pause`](work.md#pause-a-task) |
+| `idle` | Checked out and ready to run, stopped, or paused by [`lf task pause`](work.md#pause-a-task) |
 | `active` | Needs attention, including a Task at a breakpoint |
 | `moving` | Graph running, whatever the auto setting |
 | `done` / `abandoned` | Completed / dropped |

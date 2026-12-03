@@ -6043,12 +6043,12 @@ fn served_pause_preserves_the_remote_cursor_and_lists_the_task_as_idle() {
     assert_success(&status);
     let status: Value = serde_json::from_slice(&status.stdout).unwrap();
     let issue = status["task"]["identifier"].as_str().unwrap();
-    let held = format!("Task is held. `lf task run {issue}` continues it.");
+    let held = format!("Task is paused. `lf task run {issue}` continues it.");
     assert_eq!(receipt, format!("{issue} paused"));
     assert_eq!(status["task"]["state"], "idle");
     assert_eq!(
         status["graph"]["sentence"],
-        "Stopped in build at implement. `lf task run` starts it again."
+        "Paused in build at implement. `lf task run` continues it."
     );
     assert_eq!(status["graph"]["position"]["at"], "implement");
 

@@ -128,11 +128,11 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
 
 - **Sidebar (⌘1–9):** your [Working Tasks](#working-tasks-in-the-sidebar) in
   shared order (dragging reorders them for Wave views and CLI lists too).
-- **Held Tasks:** opening an idle Task on Mac or iPhone opens its conversation.
+- **Paused Tasks:** opening an idle Task on Mac or iPhone opens its conversation.
   Tap ▶ to continue from the saved step or accept a breakpoint's decision.
   At **Waiting: land**, turn on Auto to land or choose a step from **Start from**.
   The chip beside ▶ shows **Pausing…** while the worker stops.
-  The Auto switch can be turned off during a hold.
+  The Auto switch can be turned off while paused.
 - **Task workspace:** three resizable panes: `session` (conversation), `shell`
   (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Graph
   log, local dev URLs). **Files** opens files read-only by default with one-key
@@ -253,7 +253,7 @@ if its Graph still has a landing ahead. It returns to Shipping after landing
 when only automatic steps remain.
 **Shipping** holds Tasks with auto on and Tasks on a landing Graph with no human
 step left before landing. Graphs such as `research` stay Active unless auto is on.
-Held Tasks stay in Active with an Idle row when their conversation has no
+Paused Tasks stay in Active with an Idle row when their conversation has no
 activity, and stay out of Portfolio Now. Each group keeps the shared Working order.
 
 In the default order, open the second Working Task and send a prompt. Its row

@@ -299,7 +299,7 @@ fn task_detail_says_each_fact_once() {
     );
     let graph = detail.graph.as_ref().unwrap();
     assert_eq!(graph.current_step, Some(4));
-    assert_eq!(graph.control.label, "Continue");
+    assert_eq!(graph.control.label, "after-demo");
     assert_eq!(
         graph.control.action,
         loopflow_execution::task_graph::WorkflowAction::Continue

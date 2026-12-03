@@ -206,7 +206,7 @@ use loopflow_execution::durable::GraphProcessDetail;
 pub use loopflow_execution::ops::task_actions::{
     ci_failure_reason, derive_task_actions, TaskAction, TaskActionEvidence, TaskActionModel,
 };
-use loopflow_execution::ops::task_actions::{held_task_reason, BreakpointActionEvidence};
+use loopflow_execution::ops::task_actions::{paused_task_reason, BreakpointActionEvidence};
 use loopflow_execution::ops::task_run::TaskRunControl;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -2418,7 +2418,7 @@ async fn snapshot_task_detail(
         run_control
             .unavailable
             .clone()
-            .unwrap_or_else(|| held_task_reason(&task.identifier, at_end))
+            .unwrap_or_else(|| paused_task_reason(&task.identifier, at_end))
     });
     let next_move = if let Some(runs_on) = elsewhere {
         NextMove {

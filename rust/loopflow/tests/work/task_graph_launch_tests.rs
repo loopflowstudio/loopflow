@@ -2414,7 +2414,7 @@ os.execv(lf, [lf, *sys.argv[1:]])"#,
     .env("LF_TASK_RECOVERY_RUN", task.registered.task.id.as_str())
     .output()
     .unwrap();
-    assert!(refusal(retry).contains("Task is held"));
+    assert!(refusal(retry).contains("Task is paused"));
     assert_eq!(task.state(), "idle");
     task.task_run_ok(&["task", "run", "INF-123"]);
     assert_eq!(task.graph()["position"], at("end"));
@@ -2525,16 +2525,16 @@ assert paused.returncode == 0, paused.stderr"#,
     assert!(at_breakpoint(&paused["position"], "review"));
     assert_eq!(
         paused["control"],
-        serde_json::json!({"action": "continue", "label": "Continue"})
+        serde_json::json!({"action": "continue", "label": "review"})
     );
     assert_eq!(
         paused["sentence"],
-        "Held at review. `lf task run` continues it."
+        "Paused at review. `lf task run` continues it."
     );
     let status = task.run(&["task", "status", "INF-123"]);
     let status = String::from_utf8_lossy(&status.stdout);
     assert!(
-        status.contains("latest Graph: Held at review. `lf task run` continues it."),
+        status.contains("latest Graph: Paused at review. `lf task run` continues it."),
         "{status}"
     );
 
@@ -2683,7 +2683,7 @@ fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
         after_off["control"],
         serde_json::json!({"action": "run", "label": "Run: pr land"})
     );
-    assert_eq!(after_off["sentence"], "Held at pr land. Auto is off.");
+    assert_eq!(after_off["sentence"], "Paused at pr land. Auto is off.");
     task.ok(&["task", "run", "INF-123"]);
     assert_eq!(task.graph()["position"], at("pr land"));
     assert_eq!(
@@ -2996,7 +2996,7 @@ if (home / 'hold-turn').exists():
     let review = task.graph();
     assert_eq!(
         review["control"],
-        serde_json::json!({"action": "continue", "label": "Continue"})
+        serde_json::json!({"action": "continue", "label": "review"})
     );
     let completion = refusal(task.run(&["task", "run", "INF-123"]));
     assert!(
@@ -4317,7 +4317,7 @@ fn auto_off_sticks_through_a_headless_relaunch() {
     assert!(text.contains("action: no_action"), "{text}");
     task.ok(&["task", "pause", "INF-123"]);
     let held = task.text_status();
-    assert!(held.contains("Held at pr land."), "{held}");
+    assert!(held.contains("Paused at pr land."), "{held}");
     assert!(
         held.contains("latest Graph: Waiting at pr land while the Task is paused"),
         "{held}"

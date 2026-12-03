@@ -2,6 +2,7 @@
 public struct TaskActions: Equatable {
     public let control: WorkflowControl?
     public let canPause: Bool
+    public let canStartFrom: Bool
     public let runRefusal: String?
     public let primaryRefusal: String?
     public let auto: Auto?
@@ -58,6 +59,7 @@ public struct TaskActions: Equatable {
             breakpointBlocker = nil
         }
         canPause = !held && row.lifecycle.isWorking && control?.action != .pausing
+        canStartFrom = !row.isCompleted && runRefusal == nil && control?.action != .pause && control?.action != .pausing
 
         if let graph {
             track = graph.steps

@@ -103,7 +103,7 @@
     "sentence": "At breakpoint after-demo.",
     "control": {
       "action": "continue",
-      "label": "Continue"
+      "label": "after-demo"
     }
   },
   "graph_processes": [

@@ -14,7 +14,7 @@ use std::process::Command;
 use crate::engine::{Error, ErrorCode};
 use crate::ops::error::OpsResult;
 use crate::ops::task_actions::{
-    derive_task_actions, held_task_reason, TaskActionEvidence, TaskActionModel,
+    derive_task_actions, paused_task_reason, TaskActionEvidence, TaskActionModel,
 };
 use crate::store::SharedStore;
 use base64::Engine as _;
@@ -165,7 +165,7 @@ pub(super) async fn snapshot_here(
                 crate::task_graph::TaskGraphPosition::At { step } if step == crate::task_graph::END
             )
         });
-        let hold_reason = held.then(|| held_task_reason(&task.identifier, at_end));
+        let hold_reason = held.then(|| paused_task_reason(&task.identifier, at_end));
         let action_evidence = TaskActionEvidence {
             status,
             hold_reason: hold_reason.as_deref(),

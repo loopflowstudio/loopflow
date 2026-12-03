@@ -638,7 +638,7 @@ impl TaskGraph {
                 let sentence = match pause {
                     Some(PauseStage::Stopping) => format!("Pausing at {step}."),
                     Some(PauseStage::Held) => {
-                        format!("Held at {step}. `lf task run` continues it.")
+                        format!("Paused at {step}. `lf task run` continues it.")
                     }
                     None => breakpoint_sentence(&step, stop),
                 };
@@ -651,7 +651,7 @@ impl TaskGraph {
                 } else {
                     WorkflowControl {
                         action: WorkflowAction::Continue,
-                        label: "Continue".into(),
+                        label: chip.clone(),
                     }
                 };
                 (
@@ -705,8 +705,15 @@ impl TaskGraph {
                 };
                 let sentence = match pause {
                     Some(PauseStage::Stopping) => format!("Pausing at {step}."),
-                    Some(PauseStage::Held) if step != END => format!("Held at {step}. {sentence}"),
-                    Some(PauseStage::Held) => "At its end. `lf task complete` finishes it.".into(),
+                    Some(PauseStage::Held) if step == END => {
+                        "At its end. `lf task complete` finishes it.".into()
+                    }
+                    Some(PauseStage::Held) if step != START && auto == Some(AutoState::Off) => {
+                        format!("Paused at {step}. Auto is off.")
+                    }
+                    Some(PauseStage::Held) => {
+                        format!("Paused at {step}. `lf task run` continues it.")
+                    }
                     None => sentence,
                 };
                 (
@@ -744,15 +751,16 @@ impl TaskGraph {
                     };
                     format!("Pausing at {label} ({at} is {verb}).")
                 } else if !run.running {
-                    if pause.is_some()
-                        && auto == Some(AutoState::Off)
+                    if pause.is_none() {
+                        format!("Stopped {}. `lf task run` starts it again.", location())
+                    } else if auto == Some(AutoState::Off)
                         && place
                             .as_ref()
                             .is_some_and(|place| graph.landing_at(place, merges).is_some())
                     {
-                        format!("Held {}. Auto is off.", location())
+                        format!("Paused {}. Auto is off.", location())
                     } else {
-                        format!("Stopped {}. `lf task run` starts it again.", location())
+                        format!("Paused {}. `lf task run` continues it.", location())
                     }
                 } else {
                     let running = if label == at {
@@ -1182,7 +1190,7 @@ pub(crate) mod tests {
                 "implement",
                 PauseStage::Held,
                 false,
-                "Stopped in build at implement. `lf task run` starts it again.",
+                "Paused in build at implement. `lf task run` continues it.",
                 Run,
                 "Run: build · implement",
             ),
@@ -1233,7 +1241,7 @@ pub(crate) mod tests {
                 test_merges,
             )
             .sentence,
-            "Held at after-ship-review. `lf task run` continues it."
+            "Paused at after-ship-review. `lf task run` continues it."
         );
     }
 
@@ -1267,25 +1275,25 @@ pub(crate) mod tests {
                 &land,
                 Some(AutoState::On),
                 Run,
-                "Stopped in deliver at land --wait-and-fix. `lf task run` starts it again.",
+                "Paused in deliver at land --wait-and-fix. `lf task run` continues it.",
             ),
             (
                 &land,
                 None,
                 Run,
-                "Stopped in deliver at land --wait-and-fix. `lf task run` starts it again.",
+                "Paused in deliver at land --wait-and-fix. `lf task run` continues it.",
             ),
             (
                 &land,
                 Some(AutoState::Off),
                 Run,
-                "Held in deliver at land --wait-and-fix. Auto is off.",
+                "Paused in deliver at land --wait-and-fix. Auto is off.",
             ),
             (
                 &implement,
                 Some(AutoState::Off),
                 Run,
-                "Stopped in build at implement. `lf task run` starts it again.",
+                "Paused in build at implement. `lf task run` continues it.",
             ),
         ] {
             let reading = read(cursor, auto);
@@ -1315,10 +1323,10 @@ pub(crate) mod tests {
             test_merges,
         );
         assert_eq!(parked.control.action, Continue);
-        assert_eq!(parked.control.label, "Continue");
+        assert_eq!(parked.control.label, "after-demo");
         assert_eq!(
             parked.sentence,
-            "Held at after-demo. `lf task run` continues it."
+            "Paused at after-demo. `lf task run` continues it."
         );
     }
 

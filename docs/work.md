@@ -56,7 +56,7 @@ context without changing its Graph position or completion state.
 lf steer LOO-12 "keep the retry budget at 3"   # delivered at the next step or turn
 lf task status LOO-12 --json                   # thread: your steers, teammates' comments, agent reports
 lf task interrupt LOO-12                       # stop its running Graph; stay in Working
-lf task pause LOO-12                           # hold the Graph and keep the conversation open
+lf task pause LOO-12                           # pause the Graph and keep the conversation open
 lf task run LOO-12                           # continue from the saved step
 lf task unassign LOO-12                        # release ownership; stops CI repair
 ```
@@ -116,7 +116,7 @@ LOO-12 paused
 
 $ lf task status LOO-12
 LOO-12  idle
-  Graph code: Stopped in build at implement. `lf task run` starts it again.
+  Graph code: Paused in build at implement. `lf task run` continues it.
 ```
 
 The worker and any subprocesses in its OS session stop. Other Tasks keep running.
@@ -127,21 +127,21 @@ If cleanup was interrupted, repeat `lf task pause LOO-12` to finish it.
 
 The primary conversation stays open. You can talk to it, send steers, or
 attach with `lf resume --task LOO-12`. If a run reaches a breakpoint while
-held, its review waits for your next turn in the primary conversation.
+paused, its review waits for your next turn in the primary conversation.
 The Task keeps its branch, dirty files,
 PR, and auto setting. Worker retries stay quiet across Machine restarts.
-Held Tasks appear as **Idle** in **Working** and stay out of Now.
-`lf task list --json` reports the hold in `run_control.held`.
+Paused Tasks appear as **Idle** in **Working** and stay out of Now.
+`lf task list --json` marks them with `run_control.held`.
 
 Once cleanup settles, `lf task run LOO-12` or ▶ continues from the saved
 position. At a breakpoint it accepts the saved decision, or applies the
-decision and reason you supply. A step that failed before the hold keeps
-its history. `lf task auto on LOO-12` lifts the hold and turns on Auto.
+decision and reason you supply. A step that failed before the pause keeps
+its history. `lf task auto on LOO-12` resumes the Task and turns on Auto.
 At a landing stop with Auto off, turn on Auto to land. At the end, use
 `lf task complete LOO-12`.
 
-Unassign clears the hold once cleanup settles. Complete, abandon, and reopen
-also clear it. A move carries the hold to the destination, including a pause
+Unassign clears the pause once cleanup settles. Complete, abandon, and reopen
+also clear it. A move carries the pause to the destination, including a pause
 issued while the source is pushing the checkout. A pause issued after the
 payload was sent can need a retry when the checkout arrives.
 
@@ -166,13 +166,15 @@ lf task list --closed --wave infra --since 7d  # closed in the last week
 lf task list --subscribe --json                # stream a JSON line on every change
 ```
 
-At a breakpoint the Task is **Active**. It appears in **Now** and at the
-top of active work when the sidebar sorts by status. Open it to read the finished step's result
-and respond. You can leave the conversation and come back to the same choice.
+An unpaused Task at a breakpoint is **Active**. It appears in **Now** and at
+the top of active work when the sidebar sorts by status. Open it to read the
+finished step's result and respond. You can leave the conversation and come
+back to the same choice.
 
 `lf task status` and Desktop's workflow bar show the same sentence about
 the current step and the next stop. For scripts, `--json` includes the steps,
-the current step index, `graph.control` for the button, and `graph.sentence`.
+the current step index, `graph.control` for the action and position label,
+and `graph.sentence`.
 Before a Task starts, Desktop
 gets its workflow from [the Graph catalog](orchestration.md#describe-a-graph).
 

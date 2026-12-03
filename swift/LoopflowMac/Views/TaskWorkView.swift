@@ -93,14 +93,9 @@ struct TaskWorkflowBar: View {
                              run: { step in
                                  model.startTaskFromInput(nil, from: step, arrival: step == nil ? actions.breakpointArrival : nil, task: task)
                              },
-                             pause: { model.pauseTask(task) }, interrupt: { model.interruptStep(task) },
+                             pause: { model.pauseTask(task) },
                              toggleAuto: { if actions.auto == .on { model.turnAutoOff(task) } else { model.turnAutoOn(task) } },
-                             complete: { model.beginComplete(task) }) {
-            TaskLifecycleItems(model: model, task: task)
-            if let overview = work.value, overview.graph == nil, !task.isCompleted {
-                TaskStartGraphMenu(model: model, task: task)
-            }
-        }
+                             complete: { model.beginComplete(task) })
         .disabled(model.changeRefusal != nil)
         .padding(.horizontal, Spacing.md)
         .frame(height: 34)
@@ -186,10 +181,14 @@ struct TaskActionItems: View {
                         .accessibilityIdentifier("task-workflow-move-\(step)")
                 }
             }
-            .disabled(model.runRefusal(task) != nil || actions.control?.action == .pause || actions.control?.action == .pausing)
+            .disabled(!actions.canStartFrom || model.runRefusal(task) != nil)
             .accessibilityIdentifier("task-workflow-move")
         } else if work != nil, !task.isCompleted {
             TaskStartGraphMenu(model: model, task: task)
+        }
+        if actions.control?.action == .pause {
+            Button("Interrupt step") { model.interruptStep(task) }
+                .disabled(model.changeRefusal != nil || model.pendingChanges.controlRequest(for: task.task.identifier) != nil)
         }
         if actions.canPause {
             Button("Pause") { model.pauseTask(task) }

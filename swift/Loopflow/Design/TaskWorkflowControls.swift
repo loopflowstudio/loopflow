@@ -1,32 +1,25 @@
 import SwiftUI
 
-/// The workflow track and Task controls both Task workspaces share: a fixed
-/// ▶/⏸ button, the Graph's steps with the current one grown into a chip that
-/// opens the workflow menu, then Auto and Complete at the far end.
-public struct TaskWorkflowControls<Items: View>: View {
+/// The workflow track and controls shared by both Task workspaces.
+public struct TaskWorkflowControls: View {
     let task: RoadmapTask
     let actions: TaskActions
     let pending: String?
     let run: (String?) -> Void
     let pause: () -> Void
-    let interrupt: () -> Void
     let toggleAuto: () -> Void
     let complete: () -> Void
-    @ViewBuilder let items: () -> Items
     @Environment(\.palette) private var palette
 
     public init(task: RoadmapTask, actions: TaskActions, pending: String?, run: @escaping (String?) -> Void,
-                pause: @escaping () -> Void, interrupt: @escaping () -> Void,
-                toggleAuto: @escaping () -> Void, complete: @escaping () -> Void, @ViewBuilder items: @escaping () -> Items) {
+                pause: @escaping () -> Void, toggleAuto: @escaping () -> Void, complete: @escaping () -> Void) {
         self.task = task
         self.actions = actions
         self.pending = pending
         self.run = run
         self.pause = pause
-        self.interrupt = interrupt
         self.toggleAuto = toggleAuto
         self.complete = complete
-        self.items = items
     }
 
     public var body: some View {
@@ -79,8 +72,7 @@ public struct TaskWorkflowControls<Items: View>: View {
     }
 
     private var jumpDisabled: Bool {
-        task.isCompleted || pending != nil || actions.runRefusal != nil
-            || actions.control?.action == .pause || actions.control?.action == .pausing
+        pending != nil || !actions.canStartFrom
     }
 
     private func stepLabel(_ step: TaskGraph.Step, index: Int) -> some View {
@@ -102,47 +94,22 @@ public struct TaskWorkflowControls<Items: View>: View {
     }
 
     private var chip: some View {
-        Menu {
-            if !task.isCompleted {
-                if !actions.steps.isEmpty {
-                    Section("Start from") {
-                        ForEach(actions.steps, id: \.self) { step in
-                            Button(step) { run(step) }
-                                .disabled(jumpDisabled)
-                                .accessibilityIdentifier("task-workflow-move-\(step)")
-                        }
-                    }
-                }
-                if actions.control?.action == .pause {
-                    Button("Interrupt step") { interrupt() }.disabled(pending != nil)
-                } else if actions.canPause {
-                    Button("Pause") { pause() }.disabled(pending != nil)
-                }
+        HStack {
+            if pending == nil, actions.control?.action == .continue,
+               actions.track.indices.contains(actions.chip), actions.track[actions.chip].kind != .stage {
+                WorkflowStepLabel(step: actions.track[actions.chip])
+            } else {
+                Text(pending ?? actions.control?.label ?? "Reading workflow…")
             }
-            items()
-        } label: {
-            HStack(spacing: Spacing.xs) {
-                // Folded on a narrow pane, the chip truncates before Auto and ✓ move.
-                if pending == nil, !task.runControl.held, actions.breakpointArrival != nil,
-                   actions.track.indices.contains(actions.chip),
-                   actions.track[actions.chip].kind == .breakpoint {
-                    WorkflowStepLabel(step: actions.track[actions.chip])
-                } else {
-                    Text(pending ?? actions.control?.label ?? "Reading workflow…").lineLimit(1).truncationMode(.tail)
-                        .font(Typography.textStrong)
-                }
-                Image(systemName: "chevron.down").imageScale(.small)
-            }
-            .foregroundStyle(quietTrack ? palette.textSecondary : ink)
-            .padding(.horizontal, Spacing.sm)
-            .frame(height: transport)
-            .background(RoundedRectangle(cornerRadius: 6).fill(quietTrack ? palette.surfaceMuted : ink.opacity(0.12)))
-            .contentShape(Rectangle())
         }
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .font(Typography.textStrong)
+        .lineLimit(1)
+        .foregroundStyle(quietTrack ? palette.textSecondary : ink)
+        .padding(.horizontal, Spacing.sm)
+        .frame(height: transport)
+        .background(RoundedRectangle(cornerRadius: 6).fill(quietTrack ? palette.surfaceMuted : ink.opacity(0.12)))
         .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("task-workflow-move")
+        .accessibilityIdentifier("task-workflow-position-chip")
     }
 
     // MARK: ▶/⏸
@@ -154,8 +121,8 @@ public struct TaskWorkflowControls<Items: View>: View {
     private var quietTrack: Bool {
         guard task.lifecycle == .idle else { return false }
         switch actions.control?.action {
-        case .run, .continue, nil: return !breakpointReady
-        default: return false
+        case .run, .continue, .wait, nil: return !breakpointReady
+        case .pause, .pausing, .done: return false
         }
     }
 
@@ -188,6 +155,7 @@ public struct TaskWorkflowControls<Items: View>: View {
     private var primary: some View {
         let control = actions.control
         let title: String = switch control?.action {
+        case .continue: "Continue"
         case .pause: "Pause"
         case .pausing: "Pausing"
         case .wait: "Turn on Auto to land"

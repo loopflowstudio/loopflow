@@ -25,7 +25,8 @@ final class TaskActionsTests: XCTestCase {
         let roadmap = try fixture("roadmap_snapshot.json")
         var row = try XCTUnwrap(((roadmap["tasks"] as? [String: Any])?["items"] as? [[String: Any]])?.first)
         if let heldAt {
-            var graph = try XCTUnwrap(work["graph"] as? [String: Any])
+            var graph = heldAt.action == .continue ? try fixture("task_graph_breakpoint.json")
+                : try XCTUnwrap(work["graph"] as? [String: Any])
             graph["control"] = ["action": heldAt.action.rawValue, "label": heldAt.label]
             work["graph"] = graph
             row["lifecycle"] = "idle"
@@ -42,15 +43,21 @@ final class TaskActionsTests: XCTestCase {
 
     func testHeldTaskOffersRunInWorking() throws {
         for control in [(action: WorkflowControl.Action.run, label: "Run: implement"),
-                        (action: .continue, label: "Continue")] {
+                        (action: .continue, label: "after-demo")] {
             guard case .value(let held) = try reading(sessions: true, heldAt: control) else { return XCTFail("missing Task") }
             let row = try XCTUnwrap(held.row)
             var requested = false
             let bar = TaskWorkflowControls(task: row, actions: held.actions(for: row), pending: nil,
                 run: { step in XCTAssertNil(step); requested = true }, pause: { XCTFail("Play should run the Task") },
-                interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }
+                toggleAuto: {}, complete: {})
             let view = try bar.inspect()
-            XCTAssertEqual(try view.find(text: control.label).string(), control.label)
+            let chip = try view.find(viewWithAccessibilityIdentifier: "task-workflow-position-chip")
+            if control.action == .continue {
+                XCTAssertEqual(try chip.find(ViewType.Image.self).actualImage().name(), "person.fill")
+                XCTAssertThrowsError(try chip.menu())
+            } else {
+                XCTAssertEqual(try chip.find(text: control.label).string(), control.label)
+            }
             try view.find(viewWithAccessibilityIdentifier: "task-workflow-primary").button().tap()
             XCTAssertTrue(requested)
         }
@@ -65,7 +72,7 @@ final class TaskActionsTests: XCTestCase {
             }
             let row = try XCTUnwrap(reading.row)
             let controls = TaskWorkflowControls(task: row, actions: reading.actions(for: row), pending: nil,
-                run: { _ in }, pause: {}, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }
+                run: { _ in }, pause: {}, toggleAuto: {}, complete: {})
             return UIHostingController(rootView: controls).sizeThatFits(in: CGSize(width: 360, height: 80)).width
         }
         let running = try width(paused: false)
@@ -87,7 +94,7 @@ final class TaskActionsTests: XCTestCase {
         }
         let pausingRow = try XCTUnwrap(pausing.row)
         let pausingBar = try TaskWorkflowControls(task: pausingRow, actions: pausing.actions(for: pausingRow), pending: nil,
-            run: { _ in }, pause: {}, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
+            run: { _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
         let primary = try pausingBar.find(viewWithAccessibilityIdentifier: "task-workflow-primary")
         XCTAssertEqual(try primary.find(ViewType.Image.self).actualImage().name(), "pause.fill")
         XCTAssertTrue(try primary.isDisabled())
@@ -104,7 +111,7 @@ final class TaskActionsTests: XCTestCase {
                      notices: NoticeCenter(), show: nil)
         let patched = changes.apply(to: [rawRow], readAt: open.readAt).first ?? rawRow
         let bar = try TaskWorkflowControls(task: patched, actions: open.actions(for: patched), pending: nil,
-            run: { _ in }, pause: {}, interrupt: {}, toggleAuto: {}, complete: {}) { EmptyView() }.inspect()
+            run: { _ in }, pause: {}, toggleAuto: {}, complete: {}).inspect()
         XCTAssertTrue(try bar.find(viewWithAccessibilityIdentifier: "task-complete").isDisabled())
         _ = try bar.find(text: "Done")
     }

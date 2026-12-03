@@ -83,10 +83,11 @@ shows ▶/⏸ and the step the Task stands at. Tap ⏸ beside **build · impleme
 pause the worker while keeping the conversation open. Tap ▶ to resume the
 interrupted step. At a breakpoint, ▶ accepts the saved decision and continues.
 
-Tap the chip to pick a starting point, pause at review, or interrupt the worker.
-Cleanup disables Run until the worker stops.
-The **Auto** switch stays armed during a hold and can be switched off.
-Tap ✓ to complete the Task. **…** opens its PR, Sessions, Wave moves and copy actions.
+Tap **…** to pick a starting point, pause at review, or interrupt the worker.
+The menu also offers assignment and Task lifecycle actions, its PR, Sessions,
+Wave moves and copy actions. Cleanup disables Run until the worker stops.
+The **Auto** switch stays armed while paused and can be switched off.
+Tap ✓ to complete the Task.
 
 Under it, **Session · Files · Changes · Shell** switch what the screen shows.
 The paired Machine reaches the Task wherever it runs. When another Machine

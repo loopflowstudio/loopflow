@@ -60,7 +60,7 @@ struct TaskWorkspaceView: View {
         .toolbar {
             if let (reading, row) = patchedReading {
                 ToolbarItem(placement: .topBarTrailing) {
-                    metadata(row, sessions: reading.work.sessions)
+                    metadata(row, actions(reading, row), sessions: reading.work.sessions)
                 }
             }
         }
@@ -81,8 +81,7 @@ struct TaskWorkspaceView: View {
 
     @ViewBuilder private var header: some View {
         if let (reading, row) = patchedReading, feed.pendingChanges.acceptsChanges {
-            let actions = reading.actions(for: row, outline: outline,
-                                          autoPending: feed.pendingChanges.autoRequest(for: row.task.identifier))
+            let actions = self.actions(reading, row)
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 if let machine = reading.machine(pairedWith: client.savedMachine.machineID) {
                     Label("On \(machine)", systemImage: "desktopcomputer")
@@ -108,6 +107,11 @@ struct TaskWorkspaceView: View {
                 }
             }
         }
+    }
+
+    private func actions(_ reading: Reading, _ row: RoadmapTask) -> TaskActions {
+        reading.actions(for: row, outline: outline,
+                        autoPending: feed.pendingChanges.autoRequest(for: row.task.identifier))
     }
 
     /// What a Machine read of one Task: its work (the Graph it took up and
@@ -199,14 +203,8 @@ struct TaskWorkspaceView: View {
             feed.change(command, issue: issue, verb: verb, write: write)
         }
         return TaskWorkflowControls(task: row, actions: actions, pending: feed.pendingChanges.controlRequest(for: issue),
-            run: { step in
-                change(.run(task: issue), "started",
-                       .taskRun(directory: directory, issue: issue, graph: nil, from: step, agent: nil, approve: false, atArrival: step == nil ? actions.breakpointArrival : nil, decision: nil, reason: nil))
-            }, pause: {
-                feed.pendingChanges.pause(issue: issue, directory: directory, notices: feed.notices, show: nil) {
-                    await feed.refresh()
-                }
-            }, interrupt: { change(.interrupt(task: issue), "interrupted", .taskInterrupt(directory: directory, issue: issue)) },
+            run: { step in run(row, from: step, arrival: step == nil ? actions.breakpointArrival : nil) },
+            pause: { pause(row) },
             toggleAuto: {
                 guard let auto = actions.auto else { return }
                 if auto == .on {
@@ -214,18 +212,7 @@ struct TaskWorkspaceView: View {
                 } else {
                     change(.auto(task: issue, on: true), "put on auto", .taskAutoOn(directory: directory, issue: issue))
                 }
-            }, complete: { feed.complete(issue: issue, directory: directory) }) {
-                if row.isCompleted {
-                    Button("Reopen Task") { change(.reopen(task: issue), "reopened", .taskReopen(directory: directory, issue: issue)) }
-                } else {
-                    if row.isUnassigned {
-                        Button("Claim Task") { change(.claim(task: issue, owner: nil), "claimed", .taskClaim(directory: directory, issue: issue)) }
-                    } else {
-                        Button("Unassign Task") { change(.unassign(task: issue), "unassigned", .taskUnassign(directory: directory, issue: issue)) }
-                    }
-                    Button("Abandon…", role: .destructive) { confirmingAbandon = true }
-                }
-            }
+            }, complete: { feed.complete(issue: issue, directory: directory) })
             .confirmationDialog("Abandon \(issue)?", isPresented: $confirmingAbandon) {
                 Button("Abandon Task", role: .destructive) { change(.abandon(task: issue), "abandoned", .taskAbandon(directory: directory, issue: issue)) }
             } message: {
@@ -233,8 +220,53 @@ struct TaskWorkspaceView: View {
             }
     }
 
-    private func metadata(_ row: RoadmapTask, sessions: [TaskSession]) -> some View {
-        Menu {
+    private func run(_ row: RoadmapTask, from step: String?, arrival: String? = nil) {
+        let issue = row.task.identifier
+        feed.change(.run(task: issue), issue: issue, verb: "started",
+                    write: .taskRun(directory: row.task.repo, issue: issue, graph: nil, from: step, agent: nil,
+                                    approve: false, atArrival: arrival, decision: nil, reason: nil))
+    }
+
+    private func pause(_ row: RoadmapTask) {
+        feed.pendingChanges.pause(issue: row.task.identifier, directory: row.task.repo, notices: feed.notices, show: nil) {
+            await feed.refresh()
+        }
+    }
+
+    private func metadata(_ row: RoadmapTask, _ actions: TaskActions, sessions: [TaskSession]) -> some View {
+        let (issue, directory) = (row.task.identifier, row.task.repo)
+        let pending = feed.pendingChanges.controlRequest(for: issue) != nil
+        func change(_ command: PendingCommand, _ verb: String, _ write: ServedWrite) {
+            feed.change(command, issue: issue, verb: verb, write: write)
+        }
+        return Menu {
+            if feed.pendingChanges.acceptsChanges {
+                if row.isCompleted {
+                    Button("Reopen Task") { change(.reopen(task: issue), "reopened", .taskReopen(directory: directory, issue: issue)) }
+                } else {
+                    if !actions.steps.isEmpty {
+                        Menu("Start from…") {
+                            ForEach(actions.steps, id: \.self) { step in
+                                Button(step) { run(row, from: step) }
+                            }
+                        }
+                        .disabled(!actions.canStartFrom || pending)
+                    }
+                    if actions.control?.action == .pause {
+                        Button("Interrupt step") { change(.interrupt(task: issue), "interrupted", .taskInterrupt(directory: directory, issue: issue)) }
+                            .disabled(pending)
+                    } else if actions.canPause {
+                        Button("Pause") { pause(row) }.disabled(pending)
+                    }
+                    if row.isUnassigned {
+                        Button("Claim Task") { change(.claim(task: issue, owner: nil), "claimed", .taskClaim(directory: directory, issue: issue)) }
+                    } else {
+                        Button("Unassign Task") { change(.unassign(task: issue), "unassigned", .taskUnassign(directory: directory, issue: issue)) }
+                    }
+                    Button("Abandon…", role: .destructive) { confirmingAbandon = true }
+                }
+                Divider()
+            }
             Menu("Move to Wave") {
                 Button("No Wave") { move(row, to: nil) }.disabled(row.task.waveId == nil)
                 ForEach(feed.waves.filter { $0.repo == row.task.repo }) { wave in

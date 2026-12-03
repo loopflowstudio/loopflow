@@ -93,7 +93,7 @@ impl Fixture {
         let mut command = Command::new(program);
         for (key, _) in std::env::vars_os() {
             // An inherited host workspace would receive the fixture Session's name.
-            if ["LF_", "LOOPFLOW_", "CMUX_", "REX_"]
+            if ["LF_", "LOOPFLOW_", "CMUX_", "REX_", "HERDR_", "TMUX"]
                 .iter()
                 .any(|prefix| key.to_string_lossy().starts_with(prefix))
             {
@@ -173,15 +173,14 @@ read -r answer < /dev/tty
         let view = Terminal::spawn(launch);
         let launched = self.launches(count).pop().unwrap();
         let provider: libc::pid_t = launched.split(':').next().unwrap().parse().unwrap();
-        let _provider = KillOnDrop(provider);
+        let provider_guard = KillOnDrop(provider);
         assert!(
             launched.contains("--session-id ") && !launched.contains("--resume "),
             "{launched}"
         );
         let held = self.terminal_of(&session_of(&self.sql(), &launched));
         view.stop();
-        // SAFETY: the pid the fixture's provider recorded for itself.
-        unsafe { libc::kill(provider, libc::SIGKILL) };
+        drop(provider_guard);
         self.held_ends(&held);
         launched
     }
@@ -208,6 +207,27 @@ read -r answer < /dev/tty
                 |r| r.get(0),
             )
             .unwrap()
+    }
+    fn wait_for_placement(&self, session: &str, expected: &str) {
+        let sql = self.sql();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let placement: Option<String> = sql
+                .query_row(
+                    "SELECT attached_terminal_id FROM agent_sessions WHERE id=?1",
+                    [session],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            if placement.as_deref() == Some(expected) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "expected placement {expected}, saw {placement:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
     /// Name `terminal` at the server's entrance, as every view does: the
     /// connection and the entrance's answer, from a server of this build.
@@ -654,7 +674,10 @@ fn first_native_launch_keeps_only_valid_desktop_terminal_placement() {
         let path = fixture.waiting_provider();
         // A bare launch runs directly, from a Desktop pane too.
         let mut command = fixture.command(&["-i", "-a", "claude", ":", "terminal placement"]);
-        command.env("PATH", path).env("LF_SERVER", "1");
+        command
+            .env("PATH", path)
+            .env("LF_SERVER", "1")
+            .env("LF_DESKTOP", "com.loopflow.mac.dev");
         // The stand-in waits on /dev/tty while we read the active attachment.
         take_controlling_terminal(&mut command);
         let mut terminal = Terminal::spawn_with_placement(command, Some(valid));
@@ -671,7 +694,10 @@ fn first_native_launch_keeps_only_valid_desktop_terminal_placement() {
             .unwrap();
         terminal.assert_viewing("bare Desktop conversation");
         terminal.stop();
-        assert_eq!(placement.as_deref(), valid.then_some("desktop-shell"));
+        assert_eq!(
+            placement.as_deref(),
+            valid.then_some(r#"desktop:{"bundle":"com.loopflow.mac.dev","pane":"desktop-shell"}"#)
+        );
     }
 }
 
@@ -773,31 +799,220 @@ read -r answer < /dev/tty
 }
 
 #[test]
-fn held_desktop_launch_links_its_session_to_the_pane() {
+fn held_desktop_view_routes_commands_to_its_pane_and_bundle() {
     let fixture = Fixture::new();
     let _service = ServerProof::start(&fixture, false);
     let path = fixture.waiting_provider();
+    let bundle = "com.loopflow.mac.dev";
+    let placement = r#"desktop:{"bundle":"com.loopflow.mac.dev","pane":"desktop-shell"}"#;
     // The repository's conversation is managed, so a terminal viewing it holds it.
     let mut command = fixture.command(&["-a", "claude", "resume"]);
-    command.env("PATH", path);
+    command.env("PATH", &path).env("LF_DESKTOP", bundle);
     let terminal = Terminal::spawn_with_placement(command, Some(true));
     let launch = fixture.launches(1).pop().unwrap();
     let session = session_of(&fixture.sql(), &launch);
     let held = fixture.terminal_of(&session);
-    let placement: Option<String> = fixture
-        .sql()
+    let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
+    let provider_guard = KillOnDrop(provider);
+    fixture.wait_for_placement(&session, placement);
+    terminal.stop();
+
+    let store =
+        loopflow_execution::store::open_sqlite(&fixture.home.path().join("loopflow.db")).unwrap();
+    let fence = store
+        .try_lock_session_attachment(&session)
+        .unwrap()
+        .unwrap();
+    let db = fixture.sql();
+    db.execute(
+        "UPDATE agent_sessions SET attached_terminal_id=?2 WHERE id=?1",
+        rusqlite::params![session, held],
+    )
+    .unwrap();
+    let mut command = fixture.command(&["resume", &session]);
+    command.env("PATH", &path).env("LF_DESKTOP", bundle);
+    let mut desktop = Terminal::spawn_with_placement(command, Some(true));
+    // A viewer can report readiness while another operation holds the Session fence.
+    desktop.wait_text("\x1b]2;loopflow:input-ready\x07");
+    fixture.wait_for_placement(&session, &held);
+    drop(fence);
+    fixture.wait_for_placement(&session, placement);
+
+    let (agent, origin): (String, String) = db
         .query_row(
-            "SELECT attached_terminal_id FROM agent_sessions WHERE id=?1",
+            "SELECT agent_process_id, attached_lf_process_id FROM agent_sessions WHERE id=?1",
             [&session],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap();
-    terminal.stop();
-    let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
-    // SAFETY: the pid the fixture's provider recorded for itself.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    let caller = json!({
+        "session_id": session,
+        "agent_process_id": agent,
+        "origin_exec_id": origin,
+    })
+    .to_string();
+    let page = fixture.repo.path().join("review.html");
+    std::fs::write(&page, "<p>Review</p>").unwrap();
+    #[cfg(target_os = "macos")]
+    {
+        let socket_dir = fixture.home.path().join("run/desktop");
+        std::fs::create_dir_all(&socket_dir).unwrap();
+        let listener = UnixListener::bind(socket_dir.join(format!("{bundle}.sock"))).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut inspection: Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/dto/desktop_inspection.json"
+        ))
+        .unwrap();
+        let panes = &mut inspection["windows"][0]["workspaces"][0]["layout"]["children"];
+        panes[0]["subject"] = session.clone().into();
+        panes[0]["surface"] = "desktop-shell".into();
+        panes[1]["content"] = "browser".into();
+        let receipt: Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/dto/desktop_action.json"
+        ))
+        .unwrap();
+        inspection["windows"][0]["actions"] = receipt["actions"].clone();
+        let focus = fixture.command(&["open", "--session", &session, "--focus", "--json"]);
+        let focus = desktop_action(&listener, focus, &inspection, &receipt["receipt"]);
+        assert_eq!(focus["action"], "focus");
+        assert_eq!(focus["pane"]["pane"], "session-pane");
+
+        let mut files = fixture.command(&["page", "open", page.to_str().unwrap()]);
+        files.env("LF_AGENT_CALLER", &caller);
+        let files = desktop_action(&listener, files, &inspection, &receipt["receipt"]);
+        assert_eq!(files["action"], "files");
+        assert_eq!(files["pane"]["pane"], "files-pane");
+        assert_eq!(files["args"]["path"], page.to_str().unwrap());
+    }
+    desktop.stop();
+
+    let mut command = fixture.command(&["resume", &session]);
+    command
+        .env("PATH", path)
+        .env("TMUX", "/tmp/lf-fixture-tmux,1,0")
+        .env("TMUX_PANE", "%1");
+    let tmux = Terminal::spawn(command);
+    fixture.wait_for_placement(
+        &session,
+        r#"tmux:{"socket":"/tmp/lf-fixture-tmux","pane":"%1"}"#,
+    );
+    let browser = fixture.named_provider(
+        if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        },
+        "#!/bin/sh\nprintf '%s' \"$1\" > \"$HOME/browser-url\"\n",
+    );
+    let output = fixture
+        .command(&["page", "open", page.to_str().unwrap()])
+        .env("PATH", browser)
+        .env("LF_AGENT_CALLER", &caller)
+        .env("LF_DESKTOP", bundle)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        fixture.wait_file("browser-url")
+    );
+    tmux.stop();
+    drop(provider_guard);
     fixture.held_ends(&held);
-    assert_eq!(placement.as_deref(), Some("desktop-shell"));
+}
+
+/// Answer one CLI invocation on the fixture's Desktop socket and return the requested action.
+#[cfg(target_os = "macos")]
+fn desktop_action(
+    listener: &UnixListener,
+    command: Command,
+    inspection: &Value,
+    receipt: &Value,
+) -> Value {
+    let mut child = Terminal::stream(command);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                child.assert_viewing("Desktop action");
+                assert!(
+                    Instant::now() < deadline,
+                    "CLI never reached the Dev socket"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => panic!("{error}"),
+        }
+    };
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut requests = BufReader::new(stream.try_clone().unwrap()).lines();
+    let mut reply = |method: &str, result: &Value| {
+        let line = requests.next().expect("missing Desktop request").unwrap();
+        let mut request: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(request["method"], method);
+        writeln!(stream, "{}", json!({"id": request["id"], "result": result})).unwrap();
+        request["params"].take()
+    };
+    reply("inspect", inspection);
+    let action = reply("perform", receipt);
+    assert!(
+        child.wait_exit().success(),
+        "{}",
+        String::from_utf8_lossy(&child.screen.lock().unwrap())
+    );
+    action
+}
+
+#[test]
+fn held_session_placement_follows_the_new_viewer() {
+    let fixture = Fixture::new();
+    let _service = ServerProof::start(&fixture, false);
+    let path = fixture.provider(
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+printf '%s:%s:%s\n' "$$" "$LF_CAPTURE_KEY" "$*" >> "$HOME/launches"
+printf 'host=%s pane=%s program=%s\r\n' "${TMUX-unset}" "${TMUX_PANE-unset}" "$TERM_PROGRAM"
+read -r answer < /dev/tty
+"#,
+    );
+    let mut command = fixture.command(&["-a", "claude", "resume"]);
+    command
+        .env("PATH", &path)
+        .env("TMUX", "/tmp/lf-fixture-tmux,1,0")
+        .env("TMUX_PANE", "%1")
+        .env("TERM_PROGRAM", "tmux");
+    let mut first = Terminal::spawn(command);
+    let launch = fixture.launches(1).pop().unwrap();
+    let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
+    let provider_guard = KillOnDrop(provider);
+    let session = session_of(&fixture.sql(), &launch);
+    let held = fixture.terminal_of(&session);
+    first.wait_text("host=unset pane=unset program=ghostty");
+    fixture.wait_for_placement(
+        &session,
+        r#"tmux:{"socket":"/tmp/lf-fixture-tmux","pane":"%1"}"#,
+    );
+    first.stop();
+
+    let mut command = fixture.command(&["resume", &session]);
+    command
+        .env("PATH", path)
+        .env("CMUX_SOCKET_PATH", "/tmp/lf-fixture-cmux")
+        .env("CMUX_WORKSPACE_ID", "ws:2");
+    let second = Terminal::spawn(command);
+    fixture.wait_for_placement(
+        &session,
+        r#"cmux:{"socket":"/tmp/lf-fixture-cmux","workspace":"ws:2"}"#,
+    );
+    assert_eq!(fixture.terminal_of(&session), held);
+    assert!(alive(provider));
+    second.stop();
+    drop(provider_guard);
+    fixture.held_ends(&held);
 }
 
 /// Unviewed and quiet, a held terminal runs until its agent exits or Task
@@ -813,7 +1028,7 @@ fn a_held_conversation_outlives_its_view() {
     let view = Terminal::spawn_with_placement(command, Some(true));
     let launch = fixture.launches(1).pop().unwrap();
     let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     let session = session_of(&fixture.sql(), &launch);
     let held = fixture.terminal_of(&session);
     view.stop();
@@ -828,8 +1043,7 @@ fn a_held_conversation_outlives_its_view() {
         .unwrap();
     assert!(!ended, "an unviewed held conversation ended for being idle");
     assert!(alive(provider), "the held agent ended for being idle");
-    // SAFETY: the pid the fixture's provider recorded for itself.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
 }
 
@@ -881,7 +1095,7 @@ fn simultaneous_resumes_share_one_provider_and_leave_no_view_behind() {
     second.wait_text("ready for");
     let launches = fixture.launches(1);
     let provider: libc::pid_t = launches[0].split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     first.assert_viewing("the first view");
     second.assert_viewing("the second view");
     assert_eq!(fixture.launches(1).len(), 1, "{launches:?}");
@@ -908,8 +1122,7 @@ fn simultaneous_resumes_share_one_provider_and_leave_no_view_behind() {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
-    // SAFETY: the pid the fixture's provider recorded for itself.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
 }
 
@@ -3297,7 +3510,7 @@ done
     let mut first = Terminal::spawn(launch);
     let launched = fixture.launches(1).pop().unwrap();
     let provider: libc::pid_t = launched.split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     let session = session_of(&fixture.sql(), &launched);
     let held = fixture.terminal_of(&session);
     let agent: String = fixture
@@ -3395,8 +3608,7 @@ done
     assert_eq!(current_agent, agent);
     assert!(alive(provider));
     refreshed.stop();
-    // SAFETY: this fixture's provider recorded its own pid.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
 }
 
@@ -3422,7 +3634,7 @@ read -r answer < /dev/tty
     let first = Terminal::spawn_with_placement(launch, Some(true));
     let launched = fixture.launches(1).pop().unwrap();
     let provider: libc::pid_t = launched.split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     let session = session_of(&fixture.sql(), &launched);
     let held = fixture.terminal_of(&session);
     assert_eq!(
@@ -3492,6 +3704,7 @@ read -r answer < /dev/tty
         }
     };
     let mut generation = ready(0);
+    fixture.wait_for_placement(&session, "desktop-shell");
     assert_eq!(owner(120), wide.id);
     for (keys, marker, focused) in [
         (b"x\x1b[O\x1b[1;1R".as_slice(), "observed-blurred", false),
@@ -3501,6 +3714,15 @@ read -r answer < /dev/tty
         view.wait_text(marker);
         service.stop();
         wait_server_status(&status, "reconnecting", generation + 1);
+        // The Session's attach write can replace the viewer's placement with
+        // the held terminal ID. Replayed readiness must record the pane again.
+        fixture
+            .sql()
+            .execute(
+                "UPDATE agent_sessions SET attached_terminal_id=?2 WHERE id=?1",
+                rusqlite::params![session, held],
+            )
+            .unwrap();
         // Give the new server a sizing view before allowing the relay to reconnect.
         let pid = view.child.id() as libc::pid_t;
         // SAFETY: this fixture owns the live viewer process.
@@ -3511,6 +3733,7 @@ read -r answer < /dev/tty
         // SAFETY: resume the same viewer after its replacement peer is attached.
         assert_eq!(unsafe { libc::kill(pid, libc::SIGCONT) }, 0);
         generation = ready(generation);
+        fixture.wait_for_placement(&session, "desktop-shell");
         assert_eq!(owner(if focused { 80 } else { 120 }) != wide.id, focused);
         if !focused {
             view.wait_text("\x1b[5n");
@@ -3522,8 +3745,7 @@ read -r answer < /dev/tty
         }
     }
     view.stop();
-    // SAFETY: the pid the fixture's provider recorded for itself.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
 }
 
@@ -3656,7 +3878,7 @@ read -r answer < /dev/tty
     let first = Terminal::spawn_with_placement(launch, Some(true));
     let launched = fixture.launches(1).pop().unwrap();
     let provider: libc::pid_t = launched.split(':').next().unwrap().parse().unwrap();
-    let _provider = KillOnDrop(provider);
+    let provider_guard = KillOnDrop(provider);
     let session = session_of(&fixture.sql(), &launched);
     let held = fixture.terminal_of(&session);
     first.stop();
@@ -3685,8 +3907,7 @@ read -r answer < /dev/tty
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    // SAFETY: the pid the fixture's provider recorded for itself.
-    unsafe { libc::kill(provider, libc::SIGKILL) };
+    drop(provider_guard);
     fixture.held_ends(&held);
 }
 

@@ -359,20 +359,22 @@ final class GhosttySurfacePool {
                     $0.id == id && $0.workspace?.machineId == view.terminal.machineId
                 }) {
                     view.observeSessionForMeasurements(record)
-                    view.programStatus.associate(sessionId: id, terminalId: marker,
+                    view.programStatus.associate(sessionId: id,
                         provider: SessionProviderReading(record: record, terminal: marker))
                 }
                 continue
             }
-            let matches = records.filter {
-                $0.workspace?.machineId == view.terminal.machineId
-                    && $0.state == .active && $0.terminalIds.contains(marker)
+            let matches = records.compactMap { record -> (SessionRecord, SessionProviderReading)? in
+                guard record.workspace?.machineId == view.terminal.machineId,
+                      let provider = SessionProviderReading(record: record, terminal: marker)
+                else { return nil }
+                return (record, provider)
             }
-            view.observeSessionForMeasurements(matches.count == 1 ? matches[0] : nil)
+            let match = matches.count == 1 ? matches[0] : nil
+            view.observeSessionForMeasurements(match?.0)
             view.programStatus.associate(
-                sessionId: matches.count == 1 ? matches[0].id : nil,
-                terminalId: matches.count == 1 ? marker : nil,
-                provider: matches.count == 1 ? SessionProviderReading(agentProcessId: matches[0].agentProcessId) : nil
+                sessionId: match?.0.id,
+                provider: match?.1
             )
         }
     }
@@ -726,7 +728,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         self.terminal = terminal
         super.init(frame: frameRect)
         if case .session(let id, _) = terminal {
-            programStatus.associate(sessionId: id, terminalId: terminalMarker, provider: nil)
+            programStatus.associate(sessionId: id, provider: nil)
         }
         setupView()
         themeObserver = NotificationCenter.default.addObserver(forName: .loopflowThemeChanged, object: nil, queue: .main) { [weak self] notification in

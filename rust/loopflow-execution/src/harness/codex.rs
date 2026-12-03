@@ -31,7 +31,7 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::agent::{build_codex_thread_start_params, AgentConfig};
 use crate::harness::common::spawn_stderr_logger;
 use crate::harness::fact_writer::FactWriter;
-use crate::harness::{ApprovalPolicy, Driver as StreamDriver, HarnessError};
+use crate::harness::{Driver as StreamDriver, HarnessError, Mode};
 use crate::os_process::{
     agent_process_lifeline_path, hold_agent_process_lifeline, kill_process_group,
 };
@@ -193,7 +193,7 @@ impl CodexStream {
 
 pub struct Driver {
     events: mpsc::UnboundedSender<ConversationEvent>,
-    approval: ApprovalPolicy,
+    mode: Mode,
     child: Option<Child>,
     outbound_tx: Option<mpsc::Sender<OutboundRpc>>,
     writer_task: Option<JoinHandle<()>>,
@@ -234,11 +234,11 @@ impl Driver {
     pub fn new(
         launch: &super::Launch<'_>,
         events: mpsc::UnboundedSender<ConversationEvent>,
-        approval: ApprovalPolicy,
+        mode: Mode,
     ) -> Self {
         Self {
             events,
-            approval,
+            mode,
             child: None,
             outbound_tx: None,
             writer_task: None,
@@ -502,7 +502,7 @@ impl Driver {
             "allow_login_shell": false,
             "features.shell_snapshot": false,
         });
-        let native = self.approval == ApprovalPolicy::NativeClient;
+        let native = self.mode == Mode::Interactive;
         let roots = if native {
             launch
                 .cwd
@@ -556,8 +556,7 @@ impl Driver {
         let saved_thread = store.session_thread(session)?;
         if let Some(thread) = &saved_thread {
             if self.resume_agent_session.as_ref() != Some(thread)
-                && !(self.approval == ApprovalPolicy::NativeClient
-                    && self.resume_agent_session.is_none())
+                && !(self.mode == Mode::Interactive && self.resume_agent_session.is_none())
             {
                 anyhow::bail!(
                     "Saved conversation thread differs; reconnect with its recorded provider"
@@ -593,10 +592,9 @@ impl Driver {
             // Failed startup owns this child; after connection, stop consults
             // the Session fence before deciding whether to terminate it.
             .kill_on_drop(false);
-        super::configure_agent_env(&mut command, launch);
-        if let (ApprovalPolicy::NativeClient, None, Some(context)) =
-            (self.approval, &connection, &launch.conversation_context)
-        {
+        let native = self.mode == Mode::Interactive;
+        super::configure_agent_env(&mut command, launch, self.mode);
+        if let (true, None, Some(context)) = (native, &connection, &launch.conversation_context) {
             // Hooks run on the app-server. A conversation the person starts
             // there with /new or /fork has no binding of its own and reads this.
             context.configure_hooks(command.as_std_mut())?;
@@ -622,16 +620,8 @@ impl Driver {
         }
         // Caller/capture provenance reaches tools only through that policy.
         crate::agent::remove_caller_session_env(command.as_std_mut());
-        let native = self.approval == ApprovalPolicy::NativeClient;
-        // A native client attached answers its own approvals; otherwise
-        // nobody is there to.
-        let mode = if native {
-            super::Mode::Interactive
-        } else {
-            super::Mode::Headless
-        };
         let (thread_method, mut thread_params) =
-            build_thread_request(launch, self.resume_agent_session.as_ref(), mode);
+            build_thread_request(launch, self.resume_agent_session.as_ref(), self.mode);
         if native {
             // A native Session's AgentProcess is private to it, so lf's
             // configuration is the server's own: a conversation the person
@@ -798,7 +788,7 @@ impl Driver {
 
         // The owned headless server loses its driver on exit. Settle its open
         // turn before the process records its own end.
-        if child.is_some() && self.approval != ApprovalPolicy::NativeClient {
+        if child.is_some() && self.mode == Mode::Headless {
             let open_stream = Arc::downgrade(&stream);
             let Recording { store, session, .. } = owner.clone();
             crate::agent::register_interrupt_cleanup(move || {
@@ -828,7 +818,7 @@ impl Driver {
         let shutdown_requested = self.shutdown_requested.clone();
         let event_tx = self.events.clone();
         let approval_tx = outbound_tx.clone();
-        let approval = self.approval;
+        let mode = self.mode;
         let agent_session = self.agent_session.clone();
         let current_turn_id = self.current_turn_id.clone();
         let initialize_request_id = self.initialize_request_id.clone();
@@ -897,14 +887,12 @@ impl Driver {
                 }
 
                 if value.get("method").is_some() {
-                    // Any server request (method + id) is an approval request
-                    // (item/commandExecution/requestApproval and friends); answer
-                    // it per the configured Loopflow response policy. The user's
-                    // Codex approval policy decides whether these requests occur.
+                    // Codex decides when approval is needed. In an interactive
+                    // conversation its native client answers the request.
                     if let Some(id) = value.get("id") {
-                        let result = match approval {
-                            ApprovalPolicy::AutoApprove => json!({ "decision": "accept" }),
-                            ApprovalPolicy::NativeClient => continue,
+                        let result = match mode {
+                            Mode::Headless => json!({ "decision": "accept" }),
+                            Mode::Interactive => continue,
                         };
                         let _ = approval_tx
                             .send(OutboundRpc::Response {
@@ -1004,7 +992,7 @@ impl Driver {
         }
         self.send_notification("initialized").await?;
 
-        if self.approval == ApprovalPolicy::NativeClient {
+        if self.mode == Mode::Interactive {
             let Recording {
                 store,
                 session,
@@ -1123,9 +1111,8 @@ impl super::Launcher for loopflow_harness::Codex {
         &self,
         launch: &super::Launch<'_>,
         events: mpsc::UnboundedSender<ConversationEvent>,
-        approval: super::ApprovalPolicy,
     ) -> Box<dyn super::Driver> {
-        Box::new(Driver::new(launch, events, approval))
+        Box::new(Driver::new(launch, events, Mode::Headless))
     }
     fn open(&self, launch: &super::Launch<'_>) -> Result<super::native_session::NativeClient> {
         let (_, input) = launch.terminal_input()?;
@@ -1167,7 +1154,7 @@ struct OpenedCodex {
 /// Start the app-server and open the conversation with lf's configuration, so
 /// the native client only joins it. Nothing here outlives the client's start.
 async fn open_native(launch: &super::Launch<'_>) -> Result<OpenedCodex> {
-    use crate::harness::{codex_connection, ApprovalPolicy};
+    use crate::harness::codex_connection;
 
     let Recording {
         store,
@@ -1180,7 +1167,7 @@ async fn open_native(launch: &super::Launch<'_>) -> Result<OpenedCodex> {
         start: super::Start::from_thread(saved.as_ref()),
         ..*launch
     };
-    let mut harness = Driver::new(&launch_value, events, ApprovalPolicy::NativeClient);
+    let mut harness = Driver::new(&launch_value, events, Mode::Interactive);
 
     match tokio::time::timeout(std::time::Duration::from_secs(20), harness.start()).await {
         Ok(result) => result?,
@@ -1325,7 +1312,7 @@ mod tests {
                 &crate::harness::admit_for_test(tempfile::tempdir().unwrap().path()),
             ),
             events,
-            ApprovalPolicy::AutoApprove,
+            Mode::Headless,
         );
         *harness.agent_session.lock().expect("thread id lock") = Some("thread_1".into());
         let (sender, mut outbound) = mpsc::channel(1);
@@ -1390,7 +1377,7 @@ mod tests {
                 &crate::harness::admit_for_test(home.path()),
             ),
             tx,
-            ApprovalPolicy::AutoApprove,
+            Mode::Headless,
         );
         // Startup can fail before installing the child handle in the harness.
         harness.child_group = child.id();
@@ -1434,7 +1421,7 @@ mod tests {
                 &crate::harness::admit_for_test(tempfile::tempdir().unwrap().path()),
             ),
             tx,
-            ApprovalPolicy::AutoApprove,
+            Mode::Headless,
         );
         let config = AgentConfig {
             // Even a mistakenly reached spawn cannot launch a real provider.

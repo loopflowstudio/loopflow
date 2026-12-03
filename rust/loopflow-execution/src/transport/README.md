@@ -139,8 +139,8 @@ any older holder, and no field has a default:
 When starting a held terminal, the server fills missing or empty `TERM` with
 `xterm-256color` and `COLORTERM` with `truecolor`. Programs launched from
 Desktop can detect color, and a terminal caller keeps its color settings.
-Every held terminal sets `TERM_PROGRAM=ghostty` and clears
-`TERM_PROGRAM_VERSION` so programs can detect hyperlink support.
+Held terminals set `TERM_PROGRAM=ghostty` for hyperlink support and drop the
+launching shell's [terminal-host variables](../../../../docs/dev/environment.md#terminal-host-context).
 
 Anything else answers `error {message}` and the connection keeps taking
 requests. A `TerminalId` names one PTY and is never reused: a `read` of a
@@ -244,6 +244,17 @@ started on bridge failure. Clients that speak only the server protocol, such
 as the phone, use the same ticket ([server protocol](../../../loopflow/src/server/README.md)).
 The [server boundary](../../../../docs/dev/server.md) separates client access
 from Machine routing.
+
+The attaching viewer owns placement (`attached_terminal_id`). The relay for
+both initial delegation and reattachment records the viewer's pane for Rex,
+cmux, Herdr, tmux, and Desktop. It waits for the native-ready event, which
+follows each provider's Session bind and is replayed to new viewers. After
+reporting readiness, the relay starts a separate thread to open the store,
+look up the host, and record placement. Reconnecting repeats this sequence.
+A failed write logs at `debug` and the view continues. Desktop placement
+includes the pane marker and bundle ID. Remote SSH viewers leave placement
+alone. Direct native launches record their own pane. The last recorded
+placement stays until a viewer records a new one.
 
 A view counts PTY bytes, not bytes sent to it. Its `out` frames are exactly
 the PTY's output; a `position` frame follows a snapshot and any stretch it

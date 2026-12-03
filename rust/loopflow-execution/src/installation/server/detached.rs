@@ -6,7 +6,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()> {
@@ -32,6 +32,7 @@ pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()>
         .mode(0o600)
         .open(logs.join("server.log"))?;
     let mut command = Command::new(executable);
+    crate::os_process::detached::configure(&mut command);
     for (key, _) in std::env::vars_os() {
         if key.as_encoded_bytes().starts_with(b"LF_") {
             command.env_remove(key);
@@ -42,20 +43,16 @@ pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()>
         .current_dir(home)
         .env("LF_HOME", home)
         .env("LF_BIN", executable)
-        .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
     // Close every inherited descriptor above stderr (including caller release
     // locks and worktree leases, which intentionally clear FD_CLOEXEC for work
     // children) so the long-lived daemon never holds a caller's lock open.
     let descriptors = open_descriptors_above_stderr();
-    // SAFETY: setsid and fcntl(F_SETFD, FD_CLOEXEC) are async-signal-safe and
-    // affect only the child; Rust's own exec-error pipe is already CLOEXEC.
+    // SAFETY: fcntl(F_SETFD, FD_CLOEXEC) is async-signal-safe and
+    // affects only the child; Rust's own exec-error pipe is already CLOEXEC.
     unsafe {
         command.pre_exec(move || {
-            if libc::setsid() < 0 {
-                return Err(io::Error::last_os_error());
-            }
             for fd in &descriptors {
                 libc::fcntl(*fd, libc::F_SETFD, libc::FD_CLOEXEC);
             }
@@ -285,6 +282,49 @@ fn retire_server(path: &Path) -> Result<()> {
         let error = io::Error::last_os_error();
         if error.kind() != io::ErrorKind::Interrupted {
             return Err(error.into());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    use super::start;
+    use crate::terminal_host::HOST_CONTEXT;
+
+    #[test]
+    fn detached_server_keeps_its_execution_home_without_host_context() {
+        let _environment = loopflow_test_support::env_lock().lock().unwrap();
+        let _host = crate::test_ambient::EnvGuard::clear(HOST_CONTEXT);
+        for name in HOST_CONTEXT {
+            std::env::set_var(name, "caller");
+        }
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().canonicalize().unwrap();
+        let executable = path.join("lf");
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\n\
+                 for name in {}; do printenv \"$name\" >/dev/null && exit 1; done\n\
+                 [ \"$LF_HOME\" = \"$PWD\" ] && [ \"$LF_BIN\" = \"$0\" ] && echo ready\n",
+                HOST_CONTEXT.join(" ")
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        start(&path, &executable, false).unwrap();
+
+        let log = path.join("logs/server.log");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !std::fs::read_to_string(&log).unwrap().contains("ready") {
+            assert!(
+                Instant::now() < deadline,
+                "detached server did not report ready"
+            );
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 }

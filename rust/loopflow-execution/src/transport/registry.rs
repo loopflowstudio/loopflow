@@ -828,20 +828,20 @@ fn held_launch(
 ) -> wire::Launch {
     // These describe the caller's terminal. The child runs in a held PTY.
     launch.env.retain(|(name, _)| {
-        ![
-            HELD_ENV,
-            WITHIN_ENV,
-            PARENT_ENV,
-            CONTROL_ENV,
-            STREAM_ENV,
-            "LF_TERMINAL_ID",
-            "LF_TERMINAL_TTY",
-            "LF_SERVER",
-            "LF_SERVER_STATUS",
-            "TERM_PROGRAM",
-            "TERM_PROGRAM_VERSION",
-        ]
-        .contains(&name.as_str())
+        let name = name.as_str();
+        !crate::terminal_host::HOST_CONTEXT.contains(&name)
+            && ![
+                HELD_ENV,
+                WITHIN_ENV,
+                PARENT_ENV,
+                CONTROL_ENV,
+                STREAM_ENV,
+                "LF_TERMINAL_ID",
+                "LF_TERMINAL_TTY",
+                "LF_SERVER",
+                "LF_SERVER_STATUS",
+            ]
+            .contains(&name)
     });
     for (name, default) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
         match launch.env.iter_mut().rev().find(|(key, _)| key == name) {

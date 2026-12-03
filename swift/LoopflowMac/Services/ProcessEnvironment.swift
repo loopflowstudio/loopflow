@@ -72,5 +72,5 @@ enum GUIProcessEnvironment {
     private static let nativeProviderKeys: Set<String> = [
         "CODEX_HOME", "CODEX_ACCESS_TOKEN", "CODEX_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN",
     ]
-    private static let launcherTerminalPrefixes = ["WARP_", "CMUX_", "HERDR_", "CLAUDE_CODE_", "CODEX_"]
+    private static let launcherTerminalPrefixes = ["WARP_", "REX_", "CMUX_", "HERDR_", "CLAUDE_CODE_", "CODEX_"]
 }

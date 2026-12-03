@@ -230,12 +230,12 @@ Machine that is its own hub runs the same path because it is the hub. Passed
 over: a tracker-intent cargo in the upload (two cargoes, two cutover stories,
 a provider queue in the interface a hosted hub must speak) and PR links sent by
 whichever Machine opened the PR (two writers, a Linear sign-in on rentals).
-This adds a field to protocol version 1, so it waits for a decision (questions.md
-Q32). The plan's earlier sentence "deliver the existing tracker intent through
-the same frozen upload" is withdrawn either way until that answer.
+Q32 answered **a** at ship-review: the PR is a Task `WorkValue` in protocol
+version 1. The plan's earlier sentence "deliver the existing tracker intent
+through the same frozen upload" is withdrawn.
 
-**Once Q32 is answered, the pass builds:**
-- The PR field (or the intent cargo under b) through `loopflow-model/src/plan.rs`,
+**Pass 10 builds (Q32: a):**
+- The PR field through `loopflow-model/src/plan.rs`,
   `sqlite/plan_carriers.rs`, the DTO fixtures and Swift decoders.
 - The hub derives tracker actions from applied records (ranks give order; a Task
   new to the hub with no tracker id is a create; the PR field gives the link) and
@@ -281,7 +281,7 @@ checks:
 1. **The plan carries what a tracker is told.** No spoke holds a tracker queue
    when a remote hub is selected; a PR opened or merged on a rental shows on the
    laptop's `lf task list` with or without a tracker, and reaches Linear once,
-   from mini. (Shape decided by Q32.)
+   from mini. (Q32: a, the PR is a plan field.)
 2. **The hub carries the whole plan.** `CarrierScope`, the tracker-owned refusal
    and the rental Linear connect step are gone; the hub clone's config decides
    the tracker and a hub behind on that file says so on its hub line.

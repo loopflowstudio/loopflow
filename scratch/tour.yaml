@@ -1,0 +1,22 @@
+at: 207428d109d63d6f38a9fc7d772205112e41cd4e
+first:
+  - path: docs/ops.md
+    why: Scratch visibility, Machine moves, and rental give-back
+  - path: rust/loopflow-execution/src/ops/human_session/moves.rs
+    why: Checkout wire shape and the send and receive paths
+  - path: rust/loopflow-execution/src/git/scratch.rs
+    why: Snapshot and replace untracked notes around tracked files
+  - path: rust/loopflow-execution/src/ops/task/remote.rs
+    why: Seed the destination checkout before a remote run
+  - path: rust/loopflow-execution/src/machine/forward.rs
+    why: Stream launch notes over SSH stdin
+  - path: rust/loopflow-execution/src/rental/recovery.rs
+    why: Give-back waits for notes to reach local checkouts
+  - path: rust/loopflow-execution/src/machine_records.rs
+    why: Carry checkout snapshots alongside the final Session export
+  - path: rust/loopflow-execution/src/git/worktrees.rs
+    why: Count recent note edits when pruning
+  - path: rust/loopflow/tests/machine_commands.rs
+    why: Two-Machine round trip and rental give-back
+  - path: tests/fixtures/dto/move.json
+    why: Shared payload fixture

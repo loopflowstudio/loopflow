@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1228 concept review: measurement utilities and the retirement job</title>
+<title>LOO-1228 concept review: Telemetry and the two measurement commands, as built</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,183 +847,211 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1228 concept review: measurement utilities and the retirement job</h1>
+<h1>LOO-1228 concept review: Telemetry and the two measurement commands, as built</h1>
 
-<p><strong>Area taken:</strong> what a person can ask Loopflow to measure about a repository and
-about <code>lf</code> itself (<code>lf repo tokens</code>, <code>lf wt timing</code>, Desktop's
-<strong>Go → Telemetry</strong> window), and the commands only a scheduler runs
-(<code>lf task retire</code>). <strong>Use it serves:</strong> one person on one laptop plus one
-always-on Machine, reading Telemetry to see what agents cost. Nothing is built yet: the branch holds
-only <code>scratch/plan.md</code> and <code>scratch/questions.md</code>, so this reviews the plan
-against <code>main</code>.</p>
+<p><strong>Area taken:</strong> what a person can ask Loopflow to measure — Desktop's
+<strong>Go → Telemetry</strong> window, <code>lf repo tokens</code>, <code>lf wt timing</code> — plus
+the worktree listing the timing recorder was threaded through and the scheduler-only
+<code>lf task retire</code>. <strong>Use it serves:</strong> one person with a laptop and one always-on
+Machine, several repositories on each, opening Telemetry to see where tokens went.
+<strong>Reviewed:</strong> the whole branch at <code>a237e6070a</code> against its base
+<code>d32d488985</code>, read as if for the first time. Both passes are built and committed; no PR is
+open yet.</p>
 
-<p><strong>Reading in one line:</strong> the deletions are right and make Telemetry match its own
-definition. The plan understates one thing (it removes half a Desktop window the Task never
-mentions), claims one outcome that <code>main</code> already has, and plans tests that check deleted
-code stays deleted.</p>
+<p><strong>Reading in one line:</strong> the removal is complete and clean. What it leaves behind is a
+Repo picker in Telemetry that was built to choose a codebase to measure and now, as a filter, cannot
+show every repository; and one test that only checks the deleted recorder stays deleted.</p>
+
+<h2>Review targets from the plan</h2>
+
+<table>
+  <thead><tr><th>#</th><th>Target</th><th>Met</th><th>What was seen</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>No <code>repo tokens</code> / <code>repo.tokens</code> / <code>wt timing</code> / <code>wt_timing</code> / <code>blob_tokens</code> outside the allowed places</td>
+      <td>yes</td>
+      <td>The grep returns seven lines: the Leaving rows in <code>docs/dev/reference.md</code> and <code>SCHEMA.md</code>, the new migration, the <code>revisions.rs</code> Leaving entry, and three historical SQL fixtures. A wider grep for <code>repoTokens</code>, <code>CodeNode</code>, <code>CodeSnapshot</code>, <code>RemoteOutcome</code>, <code>list_worktrees_timed</code>, <code>process_elapsed</code> and <code>import Charts</code> also returns nothing. <code>tiktoken-rs</code> stays: context budgets use it.</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>No "codebase" tied to Telemetry in <code>swift</code> or <code>docs/telemetry.md</code></td>
+      <td>yes</td>
+      <td>The grep returns nothing.</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>No test that only checks removed commands stay removed</td>
+      <td><strong>in letter, not in kind</strong></td>
+      <td>No test names the removed commands. But <code>wt_list_leaves_existing_timing_samples_untouched</code> checks that the removed <em>recorder</em> stays removed. Finding 2.</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td>PR body leads with "Telemetry drops its two codebase cards", names <code>rm -r ~/.lf/perf</code>, carries the last timing reading</td>
+      <td><strong>not yet checkable</strong></td>
+      <td><code>gh pr view</code>: no pull request for this branch. The reading exists only in <code>scratch/plan.md</code>, which <code>lf scratch clear</code> removes at submit. Finding 3.</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td>The migration-runner probe test passes on <code>waves</code></td>
+      <td>yes</td>
+      <td><code>backup_snapshot_and_migration_share_one_exclusive_transaction ... ok</code>, run during this review. It needed <code>LOOPFLOW_MIGRATION_ORDER</code>; see the last note.</td>
+    </tr>
+  </tbody>
+</table>
 
 <h2>Do the concepts line up?</h2>
 
 <table>
   <thead>
-    <tr><th>What a person knows</th><th>What the code has today</th><th>Match</th><th>After the plan</th></tr>
+    <tr><th>What a person knows</th><th>What the code has now</th><th>Match</th></tr>
   </thead>
   <tbody>
     <tr>
-      <td><strong>Telemetry</strong>: what each conversation cost, what is running, whether the records are sound (<code>docs/telemetry.md</code> opening)</td>
-      <td><code>lf session usage</code>, <code>lf session history</code>, <code>lf machine doctor</code>, Desktop <code>TelemetryDashboardView</code></td>
+      <td><strong>Telemetry</strong>: what conversations cost, what providers still keep, whether the records are sound</td>
+      <td><code>TelemetryDashboardView</code>: ledger health, Session usage, Retention. <code>docs/telemetry.md</code> and <code>swift/README.md</code> say the same three things.</td>
+      <td>yes. Before this branch two of the window's cards measured the repository, not agent work.</td>
+    </tr>
+    <tr>
+      <td><strong>"Show me one repository's Sessions"</strong> (the Repo picker)</td>
+      <td><code>selectedRepo</code>, set to the alphabetically first repository on every load; <code>localRepositories</code>; <code>shown(in:)</code>; no "all" choice; the header total ignores the selection</td>
+      <td><strong>no</strong>: the control is still shaped as "pick the one codebase to measure". As a filter it hides every repository but one and has no off position. Biggest mismatch, below.</td>
+    </tr>
+    <tr>
+      <td><strong>Codebase size</strong></td>
+      <td>Nothing. <code>blob_tokens</code> is marked leaving and nothing reads it.</td>
+      <td>yes: the person no longer has this, and neither does the code.</td>
+    </tr>
+    <tr>
+      <td><strong>"Is <code>lf wt list</code> fast?"</strong></td>
+      <td><code>scripts/benchmarks/wt-list/profile.py</code> only. No recorder, no <code>~/.lf/perf</code> writes, no second process clock in <code>journal</code>.</td>
       <td>yes</td>
-      <td>yes</td>
     </tr>
     <tr>
-      <td><strong>Codebase size</strong>: how many tokens this repository is</td>
-      <td><code>lf repo tokens</code>, <code>repo.tokens</code> served read, <code>blob_tokens</code> table (1,401 rows on this Machine), <code>CodeNode</code>/<code>CodeSnapshot</code>, two of the four Desktop Telemetry cards</td>
-      <td><strong>no</strong>: a fact about the repository filed under telemetry about agent work. The telemetry doc's own first paragraph does not cover it.</td>
-      <td>Gone everywhere. Telemetry is about conversations only.</td>
+      <td><strong>Listing worktrees</strong></td>
+      <td><code>worktree_listing</code> → <code>Listing { default_branch, worktrees }</code> (two callers); <code>list_worktrees</code> → the vector (about twenty callers)</td>
+      <td>yes. Two entry points for one read, kept on purpose (<code>scratch/questions.md</code> 4): listing text and pruning need the branch the listing compared against.</td>
     </tr>
     <tr>
-      <td><strong>"Is <code>lf wt list</code> fast on my Machine?"</strong></td>
-      <td>Every <code>lf wt list</code> appends to <code>~/.lf/perf/wt-list.jsonl</code>; <code>lf wt timing</code> reads it. <code>Listing</code> carries three timing fields, <code>journal</code> a second process clock, only for this.</td>
-      <td><strong>no</strong>: one command has its own private timing record and report; no other command does. A person never asked for it; a release note did.</td>
-      <td>Gone. <code>scripts/benchmarks/wt-list/profile.py</code> remains for staged runs.</td>
-    </tr>
-    <tr>
-      <td><strong>Repository filter</strong> in Telemetry (the picker labelled "Repo")</td>
-      <td><code>localCodebases</code>, <code>shown(in:)</code>, <code>TelemetryCodebaseTests</code>, "groups it with that codebase" in <code>docs/telemetry.md</code></td>
-      <td><strong>no</strong>: one idea, two names. "Codebase" was the measured thing; the picker only ever chose a repository.</td>
-      <td>Still two names unless the plan renames. See finding 3.</td>
-    </tr>
-    <tr>
-      <td><strong>A finished Task's checkout goes away</strong> about fifteen minutes after nobody is looking</td>
-      <td>launchd/cron job <code>com.loopflow.cleanup</code> runs <code>lf task retire</code> every minute; the command is already <code>hide = true</code></td>
-      <td>yes for the person (they never type it). The Task's third outcome is already true on <code>main</code>.</td>
-      <td>Unchanged.</td>
+      <td><strong>A finished Task's checkout goes away</strong></td>
+      <td>Per-minute <code>com.loopflow.cleanup</code> job running hidden <code>lf task retire</code>. Unchanged by this branch.</td>
+      <td>yes for the person. The Task's title still says "hide lf task retire", which <code>main</code> already did. Finding 4.</td>
     </tr>
     <tr>
       <td><strong>A table that is leaving</strong></td>
-      <td><code>-- leaving: blob_tokens LOO-1228</code>, <code>leaving_guard.rs</code>, <code>due_removals.py</code>, the Leaving row in <code>docs/dev/reference.md</code></td>
+      <td><code>-- leaving: blob_tokens LOO-1228</code>; Leaving rows in <code>reference.md</code>, <code>SCHEMA.md</code>, <code>revisions.rs</code></td>
       <td>yes</td>
-      <td>yes. <code>blob_tokens</code> is a recomputable memo, so its later drop has nothing to export.</td>
     </tr>
   </tbody>
 </table>
 
-<p>No <code>## Review targets</code> in the plan; this is the first review.</p>
+<h2>Biggest mismatch: the Repo picker outlived the thing it chose</h2>
 
-<h2>Biggest mismatch: the Task calls it a CLI utility; it is half of a Desktop window</h2>
+<p>On <code>main</code> the picker answered "which codebase do the two codebase cards measure?" That
+question needs exactly one answer, so the picker always holds one repository and never "all". It
+also filtered the Session usage card as a side effect. With the cards gone, filtering is its whole
+job, and it keeps the single-answer shape:</p>
 
-<p>The Task says "standalone/ad-hoc CLI utilities" and lists the Swift <code>ServedRead.repoTokens</code>
-mirror as a thing to delete. It does not say that two of the four cards in Go → Telemetry are drawn
-from that read. The plan found this and chose to delete the cards; it records the choice in
-<code>scratch/questions.md</code>, but the plan's title and "Done when" still read as a CLI cleanup.</p>
-
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TelemetryDashboardView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TelemetryDashboardView.swift:36-72</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td></td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>                    chartCard(</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>                        &quot;Session usage · 30 days&quot;,</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>                        subtitle: &quot;Provider-authored cumulative counters. Dashes are unknown; final receipts and evidence gaps remain explicit.&quot;</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>                    ) {</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>                        DirectSessionUsageList(history: usage.shown(in: selectedRepo))</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td></td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>                    chartCard(</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>                        &quot;Retention&quot;,</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>                        subtitle: &quot;Conversations providers still keep, and what they remove next. Loopflow keeps the facts.&quot;</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>                    ) {</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>                        RetentionCard(summary: retention, failure: retentionError)</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td></td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>                    chartCard(</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>                        &quot;Codebase over time · 12 months&quot;,</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>                        subtitle: &quot;What a model pays to read this repo, by file extension&quot;</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>                    ) {</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>                        CodebaseGrowthChart(snapshots: growth, failure: codebaseError)</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>                            .frame(height: 260)</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td></td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>                    chartCard(</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>                        codebaseTitle,</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>                        subtitle: &quot;Files on disk. Width is tokens. Click a directory to zoom in.&quot;</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>                    ) {</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>                        VStack(alignment: .leading, spacing: Spacing.md) {</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>                            breadcrumb</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>                            CodeFlame(</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>                                root: focusedNode,</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>                                failure: codebaseError,</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>                                onSelect: { node in focusPath = node.path }</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>                            )</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>                            .frame(minHeight: 120)</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>                    }</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TelemetryDashboardView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TelemetryDashboardView.swift:58-69</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>            if repos.count &gt; 1 {</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>                Picker(&quot;Repo&quot;, selection: $selectedRepo) {</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>                    ForEach(repos, id: \.self) { repo in</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>                        Text(shortRepoName(repo)).tag(Optional(repo))</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>                .labelsHidden()</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>                .frame(maxWidth: 220)</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            Text(totalLabel)</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>                .font(Typography.mono)</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>                .foregroundStyle(palette.textSecondary)</td></tr>
 </tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TelemetryDashboardView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TelemetryDashboardView.swift:165-167</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        if selectedRepo == nil || !repos.contains(selectedRepo ?? &quot;&quot;) {</td></tr>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>            selectedRepo = repos.first</td></tr>
+<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>        }</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TelemetryDashboardView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TelemetryDashboardView.swift:87-90</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>    private var totalLabel: String {</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        let gaps = usage.reduce(0) { $0 + $1.evidenceGaps }</td></tr>
+<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        return &quot;\(usage.count) Sessions · \(gaps) evidence gaps&quot;</td></tr>
+<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    }</td></tr>
+</tbody></table></div></div>
+
+<p>What a person with three repositories on this Machine meets: Telemetry opens on whichever
+repository sorts first by path. The header reads "Where the tokens went" and counts every Session on
+the Machine; the card under it lists one repository's. There is no way to see all of them together,
+and nothing on screen says the list is filtered except the picker's current value.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Go → Telemetry today</strong></p>
-    <ol>
-      <li>Ledger health</li>
-      <li>Session usage (filtered by the Repo picker)</li>
-      <li>Retention</li>
-      <li>Codebase over time · 12 months</li>
-      <li>Codebase flame (click a directory to zoom)</li>
-    </ol>
-    <p><code>swift/README.md</code>: "token spend, codebase growth, a token-weighted codebase tree, and registry health".</p>
+    <p><strong>Built now</strong></p>
+    <ul>
+      <li>Picker lists repositories only; opens on the first.</li>
+      <li>Header total: all Sessions. Card: the picked repository's.</li>
+      <li><code>shown(in:)</code> has a special case for "only one repository" and the load has a
+      "selection missing, pick the first" step.</li>
+    </ul>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed (the plan's choice, recommended)</strong></p>
-    <ol>
-      <li>Ledger health</li>
-      <li>Session usage (filtered by the Repo picker)</li>
-      <li>Retention</li>
-    </ol>
-    <p>The header already says what is left: "Where the tokens went, and whether the ledger heard it."
-    The window becomes the same thing <code>docs/telemetry.md</code> defines.</p>
+    <p><strong>Proposed (not built)</strong></p>
+    <ul>
+      <li>Picker opens on "All repositories"; choosing one narrows the card.</li>
+      <li>Header total counts what the card shows.</li>
+      <li><code>shown(in: nil)</code> already returns everything, so the one-repository special case
+      and the pick-the-first step go; the load only clears a selection whose repository vanished.</li>
+    </ul>
   
   </div>
 </div>
 
 
-<div class="lf-codeblock" data-path="docs/telemetry.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/telemetry.md:1-10</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td># Telemetry</td></tr>
-<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td></td></tr>
-<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>Your agents have been working: launched by hand, running Tasks, landing PRs.</td></tr>
-<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>This Machine keeps local records and the history it collected from rentals.</td></tr>
-<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>Telemetry shows what each conversation cost, what each command did, what is running, and</td></tr>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>whether Loopflow&#39;s own records are sound. Desktop&#39;s Telemetry view shows the</td></tr>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>same records; it keeps no copy of its own.</td></tr>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td></td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>Missing evidence stays missing. Usage a provider never reported reads as `-`,</td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>never as zero, and a process with no exit record is unknown, not still running.</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TelemetryDashboardView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TelemetryDashboardView.swift:179-193</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>extension [SessionHistory] {</td></tr>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>    /// The picker lists repositories with runs from this Machine.</td></tr>
+<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>    var localRepositories: [String] {</td></tr>
+<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>        Set(filter { $0.origin == nil }.compactMap(\.repo)).sorted()</td></tr>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td></td></tr>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>    /// Keep runs in the selected repository and collected runs without a</td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>    /// matching local repository.</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>    func shown(in repo: String?) -&gt; [SessionHistory] {</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>        let repositories = localRepositories</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>        guard let repo, repositories.count &gt; 1 else { return self }</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>        return filter { run in</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>            run.repo == repo || (run.origin != nil &amp;&amp; !repositories.contains(run.repo ?? &quot;&quot;))</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td>    }</td></tr>
 </tbody></table></div></div>
 
-<p><strong>Recommendation:</strong> delete the cards, as planned. Codebase size is a property of the
-repository, not a record of agent work, and with the CLI gone a server read that only Desktop calls
-would be a second, quieter copy of the feature being removed. <strong>Passed over:</strong> keeping
-<code>repo.tokens</code> as a Desktop-only read (keeps 625 lines of <code>tokens.rs</code>, the table
-and the DTOs for two cards). <strong>Flag:</strong> this removes a visible, documented Desktop
-feature the Task text did not name. It is reversible from Git. The PR title and release note should
-say "Telemetry drops its two codebase cards" in those words, so it is a stated change and not a side
-effect. Question 1.</p>
+<p><strong>Recommendation:</strong> give the picker an "All repositories" first entry that is the
+default, and compute the header total from the filtered list. About the same line count; one state
+fewer to explain. <strong>Passed over:</strong> removing the picker (drops
+<code>localRepositories</code>, <code>shown(in:)</code> and the test, and is smaller still) — the card
+shows only the first 30 Sessions, so on a Machine with several busy repositories the quieter ones
+would never appear. <strong>Also passed over:</strong> leaving it; it is no worse than
+<code>main</code> for the usage card, but this branch is what made the picker a pure filter and
+renamed it as one. Reversible either way. Question 1.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Say the Desktop change in the outcome, not only in a finding</span>
+    <span class="lf-decision-title">The Repo picker gets an &#39;All repositories&#39; default and the header total follows it</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work.</strong> The plan's "User-visible outcome" does list the dropped cards, but
-  its title, pass names and "Done when" describe a CLI cleanup. Whoever reads the PR should meet the
-  Desktop change first. <code>swift/README.md:1062</code> is in the plan's doc list; its sentence
-  becomes "token spend, provider retention and registry health".</p>
+  <p><strong>This work.</strong> Described above. The existing
+  <code>TelemetryRepositoryFilterTests</code> keeps its filtering assertions and loses the
+  "with one repository there is nothing to choose between" line, which tests the special case that
+  goes.</p>
 </div>
-  <div data-choice="f1" data-label="Say the Desktop change in the outcome, not only in a finding">
+  <div data-choice="f1" data-label="The Repo picker gets an &#39;All repositories&#39; default and the header total follows it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1033,26 +1061,51 @@ effect. Question 1.</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Drop the third outcome and the absence tests</span>
+    <span class="lf-decision-title">Drop the test that the deleted recorder does not write</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work; makes it smaller.</strong> <code>TaskCommand::Retire</code> already carries
-  <code>#[command(hide = true)]</code> on <code>main</code>:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/mod.rs:2351-2353</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2351"><td class="lf-ln lf-ln-single">2351</td><td>    /// Run one cleanup pass for a Task, or all pending Tasks on this Machine</td></tr>
-<tr class="lf-code-row" data-line="2352"><td class="lf-ln lf-ln-single">2352</td><td>    #[command(hide = true)]</td></tr>
-<tr class="lf-code-row" data-line="2353"><td class="lf-ln lf-ln-single">2353</td><td>    Retire { issue: Option&lt;String&gt; },</td></tr>
+  <p><strong>This work; makes it smaller.</strong> Pass 2 added:</p>
+  <div class="lf-codeblock" data-path="rust/loopflow/tests/worktree_tests.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/tests/worktree_tests.rs</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1001,6 +1001,29 @@ fn wt_list_leaves_canonical_main_byte_for_byte_unchanged() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1001" data-line="1001"><td class="lf-ln lf-ln-old">1001</td><td class="lf-ln lf-ln-new">1001</td><td class="lf-sign"> </td><td>    );</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1002" data-line="1002"><td class="lf-ln lf-ln-old">1002</td><td class="lf-ln lf-ln-new">1002</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1003" data-line="1003"><td class="lf-ln lf-ln-old">1003</td><td class="lf-ln lf-ln-new">1003</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1004"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1004</td><td class="lf-sign">+</td><td>#[test]</td></tr>
+<tr class="lf-add lf-code-row" data-line="1005"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1005</td><td class="lf-sign">+</td><td>fn wt_list_leaves_existing_timing_samples_untouched() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1006"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1006</td><td class="lf-sign">+</td><td>    let repo = TestRepo::new();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1007"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1007</td><td class="lf-sign">+</td><td>    let home = tempfile::tempdir().unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1008"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1008</td><td class="lf-sign">+</td><td>    let samples = home.path().join(&quot;perf/wt-list.jsonl&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1009"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1009</td><td class="lf-sign">+</td><td>    fs::create_dir(home.path().join(&quot;perf&quot;)).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1010"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1010</td><td class="lf-sign">+</td><td>    let prior = b&quot;{}\n&quot;;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1011"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1011</td><td class="lf-sign">+</td><td>    fs::write(&amp;samples, prior).unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1012"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1012</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1013"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1013</td><td class="lf-sign">+</td><td>    let output = lf_command(home.path())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1014"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1014</td><td class="lf-sign">+</td><td>        .current_dir(repo.path())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1015"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1015</td><td class="lf-sign">+</td><td>        .args([&quot;wt&quot;, &quot;list&quot;, &quot;--json&quot;])</td></tr>
+<tr class="lf-add lf-code-row" data-line="1016"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1016</td><td class="lf-sign">+</td><td>        .output()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1017"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1017</td><td class="lf-sign">+</td><td>        .unwrap();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1018"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1018</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1019"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1019</td><td class="lf-sign">+</td><td>    assert!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1020"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1020</td><td class="lf-sign">+</td><td>        output.status.success(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1021"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1021</td><td class="lf-sign">+</td><td>        &quot;{}&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1022"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1022</td><td class="lf-sign">+</td><td>        String::from_utf8_lossy(&amp;output.stderr)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1023"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1023</td><td class="lf-sign">+</td><td>    );</td></tr>
+<tr class="lf-add lf-code-row" data-line="1024"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1024</td><td class="lf-sign">+</td><td>    assert_eq!(fs::read(&amp;samples).unwrap(), prior);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1025"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1025</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1026"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1026</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1004" data-line="1027"><td class="lf-ln lf-ln-old">1004</td><td class="lf-ln lf-ln-new">1027</td><td class="lf-sign"> </td><td>#[test]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1005" data-line="1028"><td class="lf-ln lf-ln-old">1005</td><td class="lf-ln lf-ln-new">1028</td><td class="lf-sign"> </td><td>fn wt_list_sync_flag_owns_the_fast_forward() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1006" data-line="1029"><td class="lf-ln lf-ln-old">1006</td><td class="lf-ln lf-ln-new">1029</td><td class="lf-sign"> </td><td>    let repo = TestRepo::new();</td></tr>
 </tbody></table></div></div>
-  <p>Pass 2 step 6 adds a unit test asserting that <code>lf repo tokens</code> and
-  <code>lf wt timing</code> are rejected and absent from help. That tests that deleted enum variants
-  are deleted; no future change breaks it except re-adding the commands on purpose.
-  <code>documented_commands</code> already fails if a doc names a command Clap lacks. Recommended:
-  no new test for the two removed commands. For <code>retire</code>, either no test, or one line
-  beside the existing <code>install_exposes_refresh_and_schedule_but_hides_transaction_commands</code>
-  precedent. The PR title should not claim "hide lf task retire"; nothing changes there.</p>
+  <p>It seeds <code>perf/wt-list.jsonl</code> and checks <code>lf wt list</code> leaves it alone.
+  No code names that path any more, so the only change that fails this test is someone writing a
+  new recorder to the same file on purpose. It is the same kind of test the last review asked the
+  branch not to add, one step removed: the recorder instead of the command. It also keeps the last
+  mention of the deleted file in the tree. The plan records that it caught the Pass 1 binary still
+  appending; that was useful once, during the build.</p>
 </div>
-  <div data-choice="f2" data-label="Drop the third outcome and the absence tests">
+  <div data-choice="f2" data-label="Drop the test that the deleted recorder does not write">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1062,39 +1115,18 @@ effect. Question 1.</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">With the cards gone, &#39;codebase&#39; in Telemetry means &#39;repository&#39;</span>
+    <span class="lf-decision-title">The last timing reading lives only in scratch until the PR body has it</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work; small.</strong> The plan keeps <code>localCodebases</code>,
-  <code>TelemetryCodebaseTests</code> and the doc phrase "groups it with that codebase". After the
-  removal nothing in Telemetry measures a codebase; the picker (already labelled "Repo") filters
-  Session usage by repository. Leaving the old word is leaving a piece of the removed feature.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/Views/TelemetryDashboardView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/Views/TelemetryDashboardView.swift:310-327</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>extension [SessionHistory] {</td></tr>
-<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>    /// Repos this Machine&#39;s runs name, by absolute path. A collected run&#39;s</td></tr>
-<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>    /// `repo` names a checkout here only when its Work lives here, so other</td></tr>
-<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>    /// Machines&#39; paths never reach the codebase picker.</td></tr>
-<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>    var localCodebases: [String] {</td></tr>
-<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>        Set(filter { $0.origin == nil }.compactMap(\.repo)).sorted()</td></tr>
-<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td></td></tr>
-<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>    /// Runs in the selected codebase, plus collected runs no codebase here</td></tr>
-<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>    /// holds, so a bare rental run is never hidden by the picker.</td></tr>
-<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>    func shown(in repo: String?) -&gt; [SessionHistory] {</td></tr>
-<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>        let codebases = localCodebases</td></tr>
-<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td>        guard let repo, codebases.count &gt; 1 else { return self }</td></tr>
-<tr class="lf-code-row" data-line="323"><td class="lf-ln lf-ln-single">323</td><td>        return filter { run in</td></tr>
-<tr class="lf-code-row" data-line="324"><td class="lf-ln lf-ln-single">324</td><td>            run.repo == repo || (run.origin != nil &amp;&amp; !codebases.contains(run.repo ?? &quot;&quot;))</td></tr>
-<tr class="lf-code-row" data-line="325"><td class="lf-ln lf-ln-single">325</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="326"><td class="lf-ln lf-ln-single">326</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="327"><td class="lf-ln lf-ln-single">327</td><td>}</td></tr>
-</tbody></table></div></div>
-  <p>Rename to <code>localRepositories</code> / <code>TelemetryRepositoryFilterTests</code>, fix the
-  two doc comments and the <code>docs/telemetry.md</code> sentence, and retitle its section
-  "Live runs, codebase size, and health".</p>
+  <p><strong>This work; no code.</strong> <code>scratch/plan.md</code> holds the last
+  <code>lf wt timing</code> reading (235 samples; one-second p95 target unmet on
+  <code>~/src/loopflow</code>), the <code>rm -r ~/.lf/perf</code> step per Machine and the lead
+  sentence. Submitting clears <code>scratch/</code>, and the command that produced the reading no
+  longer exists on this branch. The PR body has to be written from the plan before that happens.
+  Target 4 is checked then.</p>
 </div>
-  <div data-choice="f3" data-label="With the cards gone, &#39;codebase&#39; in Telemetry means &#39;repository&#39;">
+  <div data-choice="f3" data-label="The last timing reading lives only in scratch until the PR body has it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1104,29 +1136,17 @@ effect. Question 1.</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">lf wt timing is the instrument a shipped release note points to for an unmet target</span>
+    <span class="lf-decision-title">The Task is still titled &#39;hide lf task retire&#39;</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>This work: delete as planned, and write down what it last showed.</strong> The v0.13.9
-  notes (a shipped record, not edited) end with:</p>
-  <div class="lf-codeblock" data-path="release/v0.13.9/NOTES.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">release/v0.13.9/NOTES.md:41</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>These measurements used a branch release build on a busy host; installed performance remains unverified. GitHub responses are now the measured bottleneck, and the target of online warm p95 at or below one second is still unmet. Use `lf wt timing` to inspect the local and remote phases on an installed build.</td></tr>
-</tbody></table></div></div>
-  <p>What the file on this Machine showed when read on 2026-12-03 (installed <code>lf wt timing</code>):
-  235 samples in 63 version/repository/format buckets; the median bucket holds one sample, four hold
-  20 or more. <code>~/src/etude</code>, lf 0.13.11, text: median 0.87s, p95 0.92s (3 samples).
-  <code>~/src/loopflow</code>, lf 0.13.14, JSON: median 1.89s, p95 2.83s (3 samples; local git p95
-  2.63s, remote 2.18s). The best-sampled buckets (20–24 samples, older builds) read median
-  1.08–1.42s, p95 1.47–3.99s.</p>
-  <p>So the one-second online p95 target was still unmet on the large repository at last reading,
-  and the instrument rarely gathered enough samples per build to give a p95 worth trusting: builds
-  change faster than a person runs <code>lf wt list</code>. That supports deleting it. What goes with
-  it is the only reading from installed, everyday use; <code>profile.py</code> measures staged runs.
-  The PR body should carry the numbers above, since the report command will not exist to produce
-  them again. Question 2.</p>
+  <p><strong>This work; a rename.</strong> The plan says the PR does not claim the hide, since
+  <code>main</code> already has it. The Task title, and the branch name made from it, still do. The
+  board, the PR title derived from the Task and a later release note would each repeat a change
+  that did not happen. Retitle the Task to match the plan's heading: "Telemetry drops codebase
+  size; remove <code>lf repo tokens</code> and <code>lf wt timing</code>".</p>
 </div>
-  <div data-choice="f4" data-label="lf wt timing is the instrument a shipped release note points to for an unmet target">
+  <div data-choice="f4" data-label="The Task is still titled &#39;hide lf task retire&#39;">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1136,74 +1156,17 @@ effect. Question 1.</p>
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">~/.lf/perf/wt-list.jsonl is named as a step left, not left silently</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><strong>This work; no code.</strong> The plan leaves the file "inert on disk". It is at most
-  1,000 lines (64 KB here) and nothing else writes under <code>~/.lf/perf/</code>. Removing it from
-  <code>lf install</code> would add code that itself has to be removed later. Recommended: the PR
-  body names <code>rm -r ~/.lf/perf</code> as the step left on each Machine (this laptop and the
-  always-on one).</p>
-</div>
-  <div data-choice="f5" data-label="~/.lf/perf/wt-list.jsonl is named as a step left, not left silently">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">One worktree listing function, not two</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><strong>This work; follows from the plan's own slimming.</strong> Once <code>Listing</code> is
-  <code>{ default_branch, worktrees }</code>, the plan keeps <code>list_worktrees</code> (returns the
-  vector) delegating to a renamed <code>worktree_listing</code> (returns the struct).
-  <code>list_worktrees</code> has about twenty call sites, so keeping it as the short form is
-  reasonable; the point is only that the new name should not read as a second way to list. If the
-  only two callers that need <code>default_branch</code> (<code>wt_list</code>,
-  <code>prune_worktrees</code>) can take it from the existing default-branch read, <code>Listing</code>
-  and the second function both go. Worth five minutes during the build, not a requirement.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/git/worktrees.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/git/worktrees.rs:1498-1512</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1498"><td class="lf-ln lf-ln-single">1498</td><td>pub struct Listing {</td></tr>
-<tr class="lf-code-row" data-line="1499"><td class="lf-ln lf-ln-single">1499</td><td>    /// The branch every worktree was compared against.</td></tr>
-<tr class="lf-code-row" data-line="1500"><td class="lf-ln lf-ln-single">1500</td><td>    pub default_branch: String,</td></tr>
-<tr class="lf-code-row" data-line="1501"><td class="lf-ln lf-ln-single">1501</td><td>    pub worktrees: Vec&lt;WorktreeState&gt;,</td></tr>
-<tr class="lf-code-row" data-line="1502"><td class="lf-ln lf-ln-single">1502</td><td>    /// Wall time of the local Git reads, which run beside the remote.</td></tr>
-<tr class="lf-code-row" data-line="1503"><td class="lf-ln lf-ln-single">1503</td><td>    pub local_git: Duration,</td></tr>
-<tr class="lf-code-row" data-line="1504"><td class="lf-ln lf-ln-single">1504</td><td>    /// Wall time until the remote answered, failed, or was stopped.</td></tr>
-<tr class="lf-code-row" data-line="1505"><td class="lf-ln lf-ln-single">1505</td><td>    pub remote: Duration,</td></tr>
-<tr class="lf-code-row" data-line="1506"><td class="lf-ln lf-ln-single">1506</td><td>    pub remote_outcome: RemoteOutcome,</td></tr>
-<tr class="lf-code-row" data-line="1507"><td class="lf-ln lf-ln-single">1507</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="1508"><td class="lf-ln lf-ln-single">1508</td><td></td></tr>
-<tr class="lf-code-row" data-line="1509"><td class="lf-ln lf-ln-single">1509</td><td>/// Full worktree listing with all checks (local + network).</td></tr>
-<tr class="lf-code-row" data-line="1510"><td class="lf-ln lf-ln-single">1510</td><td>pub fn list_worktrees(repo: &amp;Path) -&gt; Result&lt;Vec&lt;WorktreeState&gt;, GitError&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1511"><td class="lf-ln lf-ln-single">1511</td><td>    list_worktrees_timed(repo).map(|listing| listing.worktrees)</td></tr>
-<tr class="lf-code-row" data-line="1512"><td class="lf-ln lf-ln-single">1512</td><td>}</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f6" data-label="One worktree listing function, not two">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f7">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">The retirement pass runs from a separate per-minute OS job</span>
+    <span class="lf-decision-title">Checkout cleanup runs from a separate per-minute OS job</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><strong>Separate outcome, not this work.</strong> A person's model is "a finished Task's
-  checkout is cleaned up after fifteen minutes". The code has a launchd/cron job that starts a new
-  <code>lf</code> process every minute, beside an <code>lf server</code> that already runs hourly
-  history pruning on the same Machine.</p>
+  <p><strong>Separate outcome; unchanged since the first review and still undecided.</strong> A
+  launchd/cron job starts <code>lf task retire</code> every minute beside an
+  <code>lf server</code> that already runs timed maintenance. A server timer would remove the job,
+  its plist and cron line, <code>workspace-retirement.log</code> and the hidden command. It takes
+  the timer, an install step that removes the retired job, and the <code>.lf/qa/</code> notes that
+  call the command by hand. Not checked: whether cleanup has to run while the server is down.
+  Question 2.</p>
   <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install/published.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install/published.rs:791-801</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="791"><td class="lf-ln lf-ln-single">791</td><td>/// `lf task retire` every minute, separate from the update schedule.</td></tr>
 <tr class="lf-code-row" data-line="792"><td class="lf-ln lf-ln-single">792</td><td>fn launchd_cleanup(home: &amp;Path, binary: &amp;Path, logs: &amp;Path) -&gt; Result&lt;()&gt; {</td></tr>
@@ -1217,15 +1180,8 @@ effect. Question 1.</p>
 <tr class="lf-code-row" data-line="800"><td class="lf-ln lf-ln-single">800</td><td>    Ok(())</td></tr>
 <tr class="lf-code-row" data-line="801"><td class="lf-ln lf-ln-single">801</td><td>}</td></tr>
 </tbody></table></div></div>
-  <p>If the server ran the pass, <code>lf task retire</code>, the <code>com.loopflow.cleanup</code>
-  job, its plist and cron line, and <code>workspace-retirement.log</code> would all go, and "hidden
-  command" would stop being needed here. Not checked: whether cleanup must run while the server is
-  down (after a reboot before first use, say), which may be why the job is separate. It would take a
-  server timer, an install step that removes the retired job (install already has "Removed the
-  retired … job"), and the QA notes under <code>.lf/qa/</code> that call
-  <code>lf task retire &lt;task&gt;</code> by hand. Question 3.</p>
 </div>
-  <div data-choice="f7" data-label="The retirement pass runs from a separate per-minute OS job">
+  <div data-choice="f5" data-label="Checkout cleanup runs from a separate per-minute OS job">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1233,54 +1189,47 @@ effect. Question 1.</p>
 </div>
 
 
-<h3>Notes (speculative or minor; no action asked)</h3>
+<h3>Notes (no action asked)</h3>
 <ul>
-  <li><strong>Two spellings for "a machine calls this, not a person".</strong> At the root the
-  convention is a <code>__</code> prefix, enforced by
-  <code>only_provider_side_commands_are_hidden_and_the_root_hides_no_flag</code>; nested commands
-  (<code>task retire</code>, <code>desktop shell</code>, seven under <code>install</code>,
-  <code>session restart</code>) use <code>hide = true</code> with ordinary names. Nobody trips on it
-  today.</li>
-  <li><strong>Probe table swap.</strong> The plan moves the migration-runner scratch probe from
-  <code>blob_tokens</code> to <code>waves</code>. <code>wave_removal.sql</code> contains
-  <code>DROP TABLE waves</code> (a rebuild; <code>SCHEMA.md</code> lists <code>waves</code> as
-  live), so the probe row must survive that rebuild in the test. Likely fine; check it when the test
-  runs rather than assuming.</li>
-  <li><strong>Later contract migration.</strong> <code>blob_tokens</code> holds deterministic
-  counts keyed by Git blob SHA. Its drop needs no export step beyond what
-  <code>check_migrations.py</code> asks for in form.</li>
+  <li><strong>Three names around one listing.</strong> <code>Listing</code>,
+  <code>worktree_listing</code> and <code>list_worktrees</code>. The branch considered folding them
+  and kept the struct so listing and pruning use the branch the states were compared against.
+  Reads fine as built.</li>
+  <li><strong>Two spellings for machine-only commands</strong> (<code>__</code> prefix at the root,
+  <code>hide = true</code> when nested). Nobody trips on it.</li>
+  <li><strong><code>blob_tokens</code> contract drop.</strong> Recomputable counts keyed by blob
+  SHA; nothing to export. <code>due_removals.py</code> lists it when due.</li>
+  <li><strong>Seen during this run, not this work.</strong> The shared repository has a
+  <code>.git/shallow</code> file last written at 13:02 today (boundary: a July commit). A shallow
+  repository makes <code>loopflow-storage</code>'s <code>build.rs</code> use an empty migration
+  order, and the build fails with <code>apply graph_process_task: no such column: is_local</code>.
+  The probe test ran with <code>LOOPFLOW_MIGRATION_ORDER</code> pointed at an order rebuilt from
+  <code>git log origin/main --first-parent</code>. Every checkout of this repository will hit the
+  same failure on its next storage build until the repository is unshallowed.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Telemetry codebase cards">
-  <p><strong>1.</strong> Go → Telemetry shows "Codebase over time · 12 months" and a clickable
-  "Codebase flame" for the selected repository. Removing <code>lf repo tokens</code> completely
-  removes both. What should the window show afterwards?</p>
-  <button data-value="a">1a. Remove both cards; Telemetry is usage, retention and ledger health (recommended)</button>
-  <button data-value="b">1b. Keep the two cards in Desktop; remove only the terminal command</button>
-  <button data-value="c">1c. Keep codebase size everywhere; drop this part of the Task</button>
+<div data-choice="q1" data-label="1. Telemetry's Repo picker">
+  <p><strong>1.</strong> With more than one repository on the Machine, Go → Telemetry opens showing
+  Session usage for the first repository alphabetically, and the picker in the header switches to
+  another. There is no "all" choice, and the Session count in the header covers every repository
+  whatever is picked. What should the window do?</p>
+  <button data-value="a">1a. Open on "All repositories"; picking one narrows the list and the count (recommended)</button>
+  <button data-value="b">1b. Remove the picker; always show every repository's Sessions together</button>
+  <button data-value="c">1c. Leave it as built</button>
 </div>
 
-<div data-choice="q2" data-label="2. Everyday lf wt list timing">
-  <p><strong>2.</strong> Today every <code>lf wt list</code> you run records how long it took, and
-  <code>lf wt timing</code> shows median and p95 per build. The "one second p95" target from v0.13.9
-  was still unmet for <code>~/src/loopflow</code> at last reading (p95 2.83s on 0.13.14, three
-  samples). After deletion that target can only be checked by running the staged benchmark script.</p>
-  <button data-value="a">2a. Delete it; check the target with the benchmark script when someone works on it (recommended)</button>
-  <button data-value="b">2b. Keep recording and reporting until the target is met, then delete</button>
-</div>
-
-<div data-choice="q3" data-label="3. Where checkout cleanup runs">
-  <p><strong>3.</strong> Finished Tasks' checkouts are cleaned up by a system job that starts
+<div data-choice="q2" data-label="2. Where checkout cleanup runs">
+  <p><strong>2.</strong> Finished Tasks' checkouts are cleaned up by a system job that starts
   <code>lf</code> once a minute, separately from the Loopflow server that is already running.
   Should a Task be filed to move that pass into the server, so the per-minute job and the hidden
   command disappear? Not part of LOO-1228 either way.</p>
-  <button data-value="a">3a. File the Task</button>
-  <button data-value="b">3b. Leave the per-minute job as it is</button>
+  <button data-value="a">2a. File the Task</button>
+  <button data-value="b">2b. Leave the per-minute job as it is</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1228"},"directory":"/Users/jack/src/loopflow.loo-1228-remove-lf-repo","base":"dc202b50b769af26a751f078a4955949e14b9952","head":"3a0318ba8e","path":"scratch/concept-review.html","build_id":"60f0bad82a8df655","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1228"},"directory":"/Users/jack/src/loopflow.loo-1228-remove-lf-repo","base":"d32d488985","head":"a237e6070a","path":"scratch/concept-review.html","build_id":"6b26617cd83ce3aa","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

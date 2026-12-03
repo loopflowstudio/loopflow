@@ -2782,8 +2782,8 @@ pub enum PrCommand {
         json: bool,
     },
 
-    /// Push the branch and publish a draft PR, or refresh an existing PR at its current readiness.
-    /// Print the state and URL without opening a review surface.
+    /// Push the branch, create a draft PR or update its existing PR, and print the state and URL.
+    /// Existing ready PRs stay ready. Use `lf pr submit` to sync and mark ready for review.
     Publish {
         #[arg(long = "title")]
         title: Option<String>,
@@ -2793,7 +2793,7 @@ pub enum PrCommand {
         json: bool,
     },
     /// Push and create or update a draft PR, then open its GitHub page.
-    /// Existing ready PRs stay ready; opening a draft does not publish it.
+    /// Existing ready PRs stay ready.
     Open {
         #[arg(long = "title")]
         title: Option<String>,

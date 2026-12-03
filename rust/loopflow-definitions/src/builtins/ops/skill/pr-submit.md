@@ -5,13 +5,12 @@ produces: a ready PR prepared for manual merge
 Prepare the current change for the reviewer's merge click.
 
 Check the outcome wanted, the diff and what was run against it, and fix clear
-readiness gaps. Submitting clears the files this branch added under
-`scratch/`, so first move into the PR copy what the code can't tell a later
-reader: considered direction that shaped it, what a run showed, and
-checks that can only run after merge. Leave unrelated work out.
+readiness gaps. Put the decisions that shaped the change, what a run showed,
+and checks that can only run after merge in the PR copy. Leave unrelated work
+out.
 
-Run `lf pr submit`. It stages, syncs, clears added scratch files, creates or
-updates the PR and marks it ready, keeping reviewers and assignees. It writes
+Run `lf pr submit`. It stages, syncs, creates or updates the PR, and marks it
+ready, keeping reviewers and assignees. It writes
 the PR copy itself; pass a title or body only to override on purpose, then
 read the PR for claims the work doesn't back.
 

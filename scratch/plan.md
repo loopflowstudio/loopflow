@@ -219,6 +219,33 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 10b: The hub takes tracker authority.
 
+**Replan before resetting scoped cursors.** Wave adoption in `872088b1ac`
+passed the two-Machine CLI demo and the interrupted-read test with a running
+Graph. The Tasks in that test were distinct. Two Machines can already hold
+the same Linear issue under different Task IDs. The released migration
+`0.11.031_durable_input_spine.sql` minted a random Task ID for each retained
+issue. Current tracker ingestion uses `TaskId::from_issue` for new rows and
+keeps a bound row's ID. The canonical-ID migration normalizes the existing
+Task and tracker IDs independently.
+
+A focused store test used independently registered copies of the same Wave
+path, distinct Task IDs, and one shared Linear issue UUID. It selected the
+carrier and gave `apply_plan_records` the hub's full page from
+`plan_records_since(repo, 0, …)`. Wave adoption went through. The Task import
+returned one refusal, `UNIQUE constraint failed: tasks.external_issue_id`.
+The laptop still read its old title and the carrier's `seen_seq` remained null.
+The temporary check passed and was removed so the suite can assert convergence
+once the reconciliation is implemented.
+
+Choose how the carrier reconciles that Task in `plan_carriers.rs` and
+`planning_write.rs` before deleting the scope split. The existing
+`server_routed_task_workspace` fixture in `machine_commands.rs` already models
+different Task IDs for one issue. Extend the cutover demo with that case in
+addition to the three unpublished Tasks. The shared Task needs the hub's
+fields and its existing tracker link, with the laptop's running Graph,
+checkout, Session, comments and notes still reachable. Check the first read
+and its retry before moving delivery to the hub or removing rental sign-in.
+
 1. **Reset cursors when the split goes.** Deleting `plan_carriers.scope` deletes
    the reset at `plan_carriers.rs:330-340`; the migration resets
    `bootstrapped`/`seen_seq` on rows paired under the Waves-and-memory scope so

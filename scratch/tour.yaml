@@ -1,7 +1,7 @@
 at: 872088b1ac6b38113feb2e68a353fed851551794
 first:
   - path: scratch/plan.md
-    why: Shows Wave adoption and the remaining tracker cutover.
+    why: Records the Task identity collision before tracker cutover.
   - path: docs/work.md
     why: Shows published PRs and shared Wave IDs.
   - path: docs/ops.md
@@ -32,6 +32,8 @@ first:
     why: Moves Work and retires the former Wave.
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
     why: Adopts hub Wave IDs and queues moved records.
+  - path: rust/loopflow-storage/src/migrations/0.11.031_durable_input_spine.sql
+    why: Shows how legacy Tasks received independent IDs.
   - path: rust/loopflow-execution/src/work/wave/bootstrap.rs
     why: Registers a shared ID from the checkout.
   - path: rust/loopflow-execution/src/ops/plan_hub.rs

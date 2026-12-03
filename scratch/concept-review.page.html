@@ -1,19 +1,18 @@
 <h1>LOO-1227 concept review: what Swift knows about the server</h1>
 
-<p><strong>Area taken:</strong> the Swift client of <code>loopflow-server</code> as it stands on this branch — <code>ServedRead</code>, <code>ServedWrite</code>, <code>ServerOperation</code>, the answer types beside them, and the tests that hold them to Rust. <strong>Use it serves:</strong> someone adding or changing a button in Desktop or the phone app, who needs one operation to reach the server and its answer to decode. The cleanup is built and committed (<code>e2060504d8</code>); this reviews the whole branch against its base <code>d32d488985</code>, not the last pass.</p>
+<p><strong>Area taken:</strong> the Swift client of <code>loopflow-server</code> as it stands at <code>be72cc5666</code> — the four operation enums (<code>ServedRead</code>, <code>ServedWrite</code>, <code>ServerOperation</code>, <code>ConfigOperation</code>), the answer types under <code>swift/Loopflow/Models</code>, and the two tests that hold them to Rust. <strong>Use it serves:</strong> someone adding or changing a button in Desktop or the phone app, who needs one operation to reach the server and its answer to decode. Both passes are built and committed; this reads the whole branch against its base, not the last pass.</p>
 
-<p><strong>Verdict:</strong> the premise holds and the build follows it. Rust keeps the complete catalog; Swift went from 47 + 60 + 16 cases to 39 + 42 + 12, with 600 lines removed and nothing added to Rust or the fixtures. Four of the five review targets hold. The one that does not is small: one write case nothing sends is still there, missed by the brief, the plan and the previous review alike. Looking at the area fresh also shows the same rule unapplied on the answer side: about 300 lines of answer types no app reads.</p>
+<p><strong>Verdict:</strong> all four review targets hold, and nothing found here belongs in this change. Rust keeps the complete catalog and has no diff outside one README. Swift went from 47 + 60 + 16 cases to 39 + 41 + 12, lost 19 answer types no screen reads, and is 966 lines smaller under <code>swift/</code>. One mismatch remains in the area, already known and still unfiled: each operation is written twice, and the second spelling is run only by tests.</p>
 
 <h2>Review targets from the plan</h2>
 
 <table>
   <thead><tr><th>#</th><th>Target</th><th>Met</th><th>What was seen</th></tr></thead>
   <tbody>
-    <tr><td>1</td><td>None of the 30 removed cases, <code>runTask</code>, <code>prArgv</code>, <code>PlanBoard</code>, <code>BoardPr</code>, <code>SessionCard</code> remain in <code>swift/</code></td><td>yes</td><td>Word-boundary <code>grep</code> over every <code>.swift</code> file finds none of them, nor <code>SessionMoveReport</code>, <code>SessionSteerPage</code>, <code>ServerDiagnostics</code>.</td></tr>
-    <tr><td>2</td><td>Every remaining case of the three enums has a non-test caller</td><td><strong>no</strong></td><td>92 of 93 do. <code>ServedWrite.taskSteer</code> is built only by <code>ServerProtocolTests</code>. Finding 1.</td></tr>
-    <tr><td>3</td><td>Fixture test named for what it checks, shares the kind helper, no hardcoded fixture list</td><td>yes</td><td><code>everyFixtureSwiftSendsIsEncodedHere</code> and <code>everyEncodedOperationIsTheDescribedOperation</code> both call <code>encodedOperations(in:)</code>; the only skips are a non-null <code>sender</code> and a kind Swift does not encode.</td></tr>
-    <tr><td>4</td><td>Rule stated once per enum and in the server README; not in <code>AGENTS.md</code> or <code>swift/README.md</code></td><td>yes</td><td>One doc line on each enum; three README sentences changed; the other two files have no diff.</td></tr>
-    <tr><td>5</td><td>Acceptance check passes headless; no diff under <code>rust/</code> or <code>tests/</code> beyond the README</td><td>yes for the diff; check not rerun</td><td>The diff is empty against both <code>d32d488985</code> and <code>dc202b50b7</code>. The plan records the three suites passing at <code>e2060504d8</code>; the one commit since touches only <code>scratch/</code>. This review did not build Swift again.</td></tr>
+    <tr><td>1</td><td>Every remaining case of the three enums has an app caller; <code>taskSteer</code> gone</td><td>yes</td><td>Each of the 39 + 41 + 12 cases, and the 7 of <code>ConfigOperation</code>, is built somewhere in <code>Loopflow</code>, <code>LoopflowMac</code>, <code>LoopflowiOS</code> or <code>LoopflowMobile</code>. Seven that a first search missed (<code>desktopViewList</code>, <code>waveMachine</code>, the three <code>measured…</code>, <code>sessionAttach</code>, <code>taskShellAttach</code>) were read by hand: each is built on the right side of a <code>case … :</code> line. The only <code>taskSteer</code> left is the event Desktop decodes. Every public <code>RegistryQuery</code> method has an app caller.</td></tr>
+    <tr><td>2</td><td>Every answer type under <code>Models</code> is read by app code; <code>WorkLink</code> in its own file</td><td>yes</td><td>Every type declared under <code>Models</code>, in <code>RegistryQuery.swift</code> and in <code>ServerProtocol.swift</code> is referenced by app code outside its own declaration, except <code>TaskSessionGroups</code>, which is view logic and not an answer (note below). <code>WorkLink.swift</code> holds <code>WorkLink</code> alone.</td></tr>
+    <tr><td>3</td><td>Removed names gone; fixture test derives its kinds; no Rust or fixture diff</td><td>yes</td><td>None of the 51 removed case, helper and type names appears as a word in any <code>.swift</code> file. <code>everyFixtureSwiftSendsIsEncodedHere</code> and <code>everyEncodedOperationIsTheDescribedOperation</code> both call <code>encodedOperations(in:)</code>. <code>git diff dc202b50b7 -- rust/ ':!rust/loopflow/src/server/README.md' tests/</code> is empty. The ten fixtures Swift stopped reading are each still read by a Rust test.</td></tr>
+    <tr><td>4</td><td>Acceptance check passes headless after pass 2</td><td>yes, as recorded</td><td>The plan records the three suites passing at <code>c61328524d</code>. The one commit since touches only <code>scratch/</code>. This review did not build Swift again.</td></tr>
   </tbody>
 </table>
 
@@ -32,122 +31,99 @@
     </tr>
     <tr>
       <td>What the apps ask the server for</td>
-      <td><code>ServedRead</code> (39), <code>ServedWrite</code> (42), <code>ServerOperation</code> (12)</td>
-      <td>yes, less one</td>
-      <td><code>taskSteer</code>. Finding 1.</td>
+      <td><code>ServedRead</code> (39), <code>ServedWrite</code> (41), <code>ServerOperation</code> (12), <code>ConfigOperation</code> (7)</td>
+      <td>yes</td>
+      <td>Every case is sent by an app. The plan's rule names three enums; the fourth already obeys it.</td>
     </tr>
     <tr>
       <td>An action on a review page</td>
       <td>Raw JSON through <code>TaskHTMLBridge</code>, no enum case</td>
       <td>yes</td>
-      <td>The page names the operation; Swift carries it without typing it. This is why <code>task.steer</code> and <code>pr.land</code> reach the server from Desktop with no Swift case, and it fits the rule: Swift types only what Swift code builds.</td>
+      <td>The page names the operation. This is how <code>task.steer</code> and <code>pr.land</code> reach the server from Desktop with no Swift case: Swift types only what Swift code builds.</td>
     </tr>
     <tr>
       <td>An answer the app shows</td>
       <td>Types under <code>swift/Loopflow/Models</code></td>
-      <td>no</td>
-      <td>The types answering removed operations are gone. Twelve others were never read by an app and never had a Swift operation: everything in <code>ContextExplanation.swift</code> except <code>WorkLink</code>, and <code>SessionEvent</code>. Finding 2.</td>
-    </tr>
-    <tr>
-      <td>One operation</td>
-      <td>Two spellings per case: <code>tagged</code> (the wire) and <code>argv</code> (the <code>lf</code> command)</td>
-      <td>no</td>
-      <td>No shipped app runs the <code>argv</code> spelling of a served operation; 327 test stubs do. Finding 3, a separate outcome, not yet filed.</td>
+      <td>yes</td>
+      <td>The explanation types and <code>SessionEvent</code> are gone with their tests. The README sentence the branch wrote is now true of the code.</td>
     </tr>
     <tr>
       <td>"Swift can't drift from Rust"</td>
       <td><code>everyEncodedOperationIsTheDescribedOperation</code> (names and fields), <code>everyFixtureSwiftSendsIsEncodedHere</code> (values)</td>
       <td>yes</td>
-      <td>Both read one inventory of what Swift encodes.</td>
+      <td>Both read one inventory of what Swift encodes, so a new Swift case is checked the day it is added and a server-only Rust operation asks nothing of Swift.</td>
     </tr>
     <tr>
-      <td>The rule itself</td>
-      <td>A doc line on each enum; the server README</td>
-      <td>yes for operations</td>
-      <td>The README's sentence about answers says more than the code does. Finding 2.</td>
+      <td>One operation</td>
+      <td>Two spellings per <code>ServedRead</code> / <code>ServedWrite</code> case: <code>tagged</code> (the wire) and <code>argv</code> (the <code>lf</code> command)</td>
+      <td>no</td>
+      <td>No shipped app runs the <code>argv</code> spelling; 324 test stubs do. Finding 1.</td>
+    </tr>
+    <tr>
+      <td>Settings reads and writes</td>
+      <td><code>ConfigOperation</code>, apart from <code>ServedRead.configScope</code> / <code>configSettings</code></td>
+      <td>no</td>
+      <td>One kind of thing in two enums. The seven live apart because they have no <code>argv</code>; the split goes when finding 1 does.</td>
+    </tr>
+    <tr>
+      <td>A write</td>
+      <td><code>ServerOperation.command(ServedWrite)</code> beside <code>.read(ServedRead)</code></td>
+      <td>no</td>
+      <td>One idea, two words. A note, not work.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>The biggest mismatch: the rule holds for what Swift sends, not for what it reads</h2>
+<h2>What the branch settled</h2>
 
-<p>The branch wrote this into the server README:</p>
+<p>The rule is one line on each enum and three sentences in the server README:</p>
 
 <lf-diff path="rust/loopflow/src/server/README.md" lines="1279-1285"></lf-diff>
 
-<p>It removed six answer types on that principle (<code>PlanBoard</code>, <code>PlanBoardTask</code>, <code>BoardPr</code>, <code>SessionCard</code>, <code>SessionMoveReport</code>, <code>SessionSteerPage</code>, plus <code>ServerDiagnostics</code>) because the operations that returned them went. The check was "follow each deleted case to what it leaves unused". Answer types that never had a case were outside that walk, so they are still here:</p>
+<p>What survived on purpose: <code>waveCreate</code> and <code>skillRun</code> (the brief listed them; Desktop sends both), the steer <em>event</em> decoder, <code>WorkLink</code>, <code>JSONValue</code> and the two agent ID types. What changed on purpose: Swift no longer checks fixtures for operations it does not send or answers it does not read; Rust still tests every one. The counterexample that would break it is a Desktop screen in flight elsewhere that needs a removed type. <code>origin/main</code> has no <code>swift/</code> commit since the base, and each type is a decoder that comes back from history with the screen that wants it.</p>
 
-<table>
-  <thead><tr><th>Type</th><th>Read by an app</th><th>Read by a test</th></tr></thead>
-  <tbody>
-    <tr><td><code>ContextExplanation</code>, <code>ContextFact</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
-    <tr><td><code>TaskRunExplanation</code>, <code>TaskRunAction</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
-    <tr><td><code>SessionResumeExplanation</code>, <code>SessionResumeAction</code>, <code>SessionResumeIntent</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
-    <tr><td><code>TaskPlanningExplanation</code>, <code>TaskPlanningAction</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
-    <tr><td><code>TaskCheckoutExplanation</code>, <code>TaskCheckoutAction</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
-    <tr><td><code>SessionEvent</code></td><td>no</td><td><code>DTOFixtureTests</code></td></tr>
-    <tr><td><code>WorkLink</code> (same file)</td><td>yes, six files</td><td>yes</td></tr>
-  </tbody>
-</table>
+<h2>The mismatch that remains: one operation, two spellings</h2>
 
-<p>These are hand-written decoders with every-field-required checks, kept honest by six Swift fixture tests, for answers no screen shows. Rust tests the same fixtures. The file was last touched by rename sweeps on 2026-11-18; nothing on <code>origin/main</code> since the base adds a reader.</p>
+<p>Each read and write is written out as wire fields and again as an <code>lf</code> command line: 101 lines of <code>argv</code> for reads, 106 for writes, plus the <code>cwd</code> and <code>input</code> properties that feed them.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>On this branch.</strong> <code>ContextExplanation.swift</code> is 365 lines and eleven of its twelve types exist for tests. A rename on the Rust side of <code>lf task run --explain</code> breaks a Swift test for a type no app decodes.</p>
-    <lf-file path="swift/Loopflow/Models/ContextExplanation.swift" lines="140-146"></lf-file>
+    <p><strong>On this branch.</strong> Adding a case means writing both, and the second is used only when a <code>RegistryQuery</code> is built without <code>serve</code> or <code>write</code>:</p>
+    <lf-file path="swift/Loopflow/Services/RegistryQuery.swift" lines="648-663"></lf-file>
+    <p>Desktop passes both closures (<code>RegistryQueryLocal</code>). The phone's passes them too, and throws if a command line is ever asked for:</p>
+    <lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="505-514"></lf-file>
+    <p>So the fallback serves tests written like this one:</p>
+    <lf-file path="swift/LoopflowTests/RegistryQueryTests.swift" lines="394-397"></lf-file>
   </div>
   <div slot="after">
-    <p><strong>Proposed.</strong> <code>WorkLink</code> (lines 148–214) stays, in a file named for it. The other eleven types, <code>SessionEvent</code> and their six tests in <code>DTOFixtureTests</code> go. About 330 library lines and 110 test lines, deletion only. An explanation screen, when one is built, adds its type with its read, and the README sentence is true as written.</p>
+    <p><strong>Proposed, as its own Task.</strong> A test answers the operation (<code>guard case .wavePlan = read</code>) instead of matching a command line. <code>argv</code>, the <code>argv</code>-derived <code>cwd</code> / <code>input</code> and the default closures go. <code>ConfigOperation</code>'s seven cases can then sit in <code>ServedRead</code> and <code>ServedWrite</code> with the other two config reads, since nothing distinguishes them any more. <code>RegistryRunner</code> stays for execution launches and the direct <code>run(</code> calls; <code>DiffScrollMeasurement</code> names its own command. The file header and the <code>serve</code> / <code>write</code> comments, which still define an operation as "what its <code>argv</code> prints", are rewritten there.</p>
+    <p>About 210 library lines go; 324 test stubs change shape. Adding an operation becomes one case and one <code>tagged</code> arm.</p>
   </div>
 </lf-component>
 
-<p>What must survive: <code>WorkLink</code>, <code>JSONValue</code>, <code>AgentSessionId</code> and <code>AgentProcessId</code>, which apps use. What changes on purpose: Swift stops checking fixtures for answers it does not read. The counterexample that would break it: a Desktop explanation view in flight on another branch. None is visible from here; question 1 asks.</p>
+<p>Why not here: it rewrites 324 tests across suites this change does not otherwise touch, and nothing about it is harder after this lands. This branch made it cheaper by removing 31 cases first.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. ServedWrite.taskSteer is still a case nothing sends" recommendation="Fix here">
-  <p>Review target 2 fails on this one case. It has no caller at the base either, so the brief's list, the plan's verification and the previous review all missed it.</p>
-  <lf-file path="swift/Loopflow/Services/RegistryQuery.swift" lines="498-499"></lf-file>
-  <p>Why it hid: <code>ServerEvent</code> has its own <code>taskSteer</code> case (the steer event Desktop does decode), so a search for the name finds library hits. The only code that builds the write is one row of a test:</p>
-  <lf-file path="swift/LoopflowTests/ServerProtocolTests.swift" lines="309-309"></lf-file>
-  <p>The apps steer by typing in the conversation, or from a review page, whose <code>task.steer</code> goes through <code>TaskHTMLBridge</code> as JSON. Removing the case is its declaration, one <code>argv</code> arm, one <code>tagged</code> arm and that test row; the fixture test then skips <code>task_steer.json</code> by rule. Every other case was rechecked with same-named cases in other enums excluded: 92 of 93 have an app caller, and every <code>RegistryQuery</code> method has one.</p>
-</lf-component>
-
-<lf-component name="decision" id="f2" title="2. Twelve answer types no app reads" recommendation="Fix here">
-  <p>Described above. This is the same deletion the branch already made for seven types, applied to the ones the "follow the deleted case" walk could not reach. It belongs here because the README sentence this branch wrote describes the state after it, not before.</p>
-  <p>Passed over: filing it separately. It would be a second PR with the same title and the same reviewer question, and the README would be wrong in between. Also passed over: softening the README sentence to match; that keeps 330 lines to protect a sentence.</p>
-  <p>Reversible: each type is a decoder that can be restored from history with the screen that needs it.</p>
-</lf-component>
-
-<lf-component name="decision" id="f3" title="3. Served operations keep a CLI spelling only tests run" recommendation="File Task">
-  <p>Unchanged from the last review and recorded under Deferred findings in the plan, but no Task exists yet. Each case is written twice, as wire fields and as an <code>lf</code> command line. The command line is used only when a <code>RegistryQuery</code> is built without <code>serve</code> or <code>write</code>:</p>
-  <lf-file path="swift/Loopflow/Services/RegistryQuery.swift" lines="653-656"></lf-file>
-  <p>Desktop and the phone both pass those closures; the phone's runner throws if anything asks for a command line:</p>
-  <lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="505-514"></lf-file>
-  <p>So the fallback serves 327 <code>RegistryQuery { args, _ in … }</code> test stubs and <code>DiffScrollMeasurement</code>. The separate outcome: tests answer the operation (<code>guard case .taskDetail = read</code>) instead of parsing a command line; <code>argv</code>, the <code>argv</code>-derived <code>cwd</code>/<code>input</code> fallback and the default closures go; <code>RegistryRunner</code> stays for execution launches. This branch made it cheaper by removing 30 cases first.</p>
+<lf-component name="decision" id="f1" title="1. Served operations keep a CLI spelling only tests run" recommendation="File Task">
+  <p>Described above. Recommended at both earlier reviews and recorded under Deferred findings in the plan; no Task exists for it yet. A separate outcome: one spelling per operation, tests stubbed by operation.</p>
+  <p>Passed over: leaving it. Tests that read command lines work, but every new operation pays for a spelling no app runs, and the comments around it describe a CLI fallback Desktop and the phone do not have.</p>
   <button data-lf='{"kind":"task.create","title":"Served operations in Swift have one spelling: tests answer the operation, not an lf argv"}'>File this Task</button>
 </lf-component>
 
 <h3>Notes, not fixes</h3>
 <ul>
-  <li><code>TaskSessionGroups</code> (<code>SessionRecord.swift:418</code>) is built only by <code>DesktopHeadlessTests</code>. It is view logic, not a server answer, and outside this rule; the next person in that file can judge it.</li>
+  <li>The Task is titled for <code>ServedRead</code> and <code>ServedWrite</code>; the change also removes four <code>ServerOperation</code> cases and 19 answer types. The PR title and body should say what was removed, not repeat the Task title.</li>
+  <li><code>ServerOperation.command</code> carries a <code>ServedWrite</code> while <code>.read</code> carries a <code>ServedRead</code>. Renaming it <code>.write</code> touches about 85 call sites for no change in behavior; worth doing only alongside finding 1.</li>
+  <li><code>TaskSessionGroups</code> (<code>SessionRecord.swift</code>) is built only by <code>DesktopHeadlessTests</code>. It is view logic, not a server answer; the next person in that file can judge it.</li>
   <li><strong>Speculative:</strong> answer fixtures for operations Swift no longer sends (<code>pr_published</code>, <code>checkout_committed</code>, …) still decode as bare envelopes. Harmless, and skipping them would need a second rule.</li>
   <li>The fixture test asks only that a client fixture's name appears as a string in the test file. That weakness predates the branch and is not widened by it.</li>
-  <li>The plan and <code>scratch/questions.md</code> count "26 served + 4" removals; with finding 1 it is 27 + 4.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Answers Desktop can decode but never shows">
-  <p>1. The shared Swift library can decode the "explain" answers (what a run, a resume, a planning change or a checkout would do) and a Session's raw event history. No screen in Desktop or the phone app shows any of them. Should this change remove that decoding too?</p>
-  <button data-value="a">1a. Remove it here (recommended)</button>
-  <button data-value="b">1b. Its own Task after this lands</button>
-  <button data-value="c">1c. Keep it: an explanation screen is coming soon</button>
-</div>
-
-<div data-choice="q2" data-label="2. The lf command line inside each operation">
-  <p>2. Each operation the apps send also carries the equivalent <code>lf</code> command, which the apps never run and 327 tests rely on. Removing it makes adding an operation two steps and rewrites those tests to answer operations directly. Earlier recommendation was its own Task; none has been filed.</p>
-  <button data-value="a">2a. File it as its own Task after this one (recommended)</button>
-  <button data-value="b">2b. Leave it; tests reading command lines is fine</button>
+<div data-choice="q1" data-label="1. The lf command line inside each operation">
+  <p>1. Each read and write the apps send also carries the equivalent <code>lf</code> command. Neither app ever runs it; 324 tests check against it. Removing it makes adding an operation one step instead of two and rewrites those tests to answer operations directly. Nobody using Desktop or the phone would see a difference either way.</p>
+  <button data-value="a">1a. File it as its own Task after this one lands (recommended)</button>
+  <button data-value="b">1b. Leave it; tests reading command lines is fine</button>
 </div>

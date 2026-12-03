@@ -1,0 +1,156 @@
+<h1>LOO-1187 · One Work identity on the wire, one plan carrier, your own hub</h1>
+
+<p>PR #2076 is mergeable and its checks pass. Code is +9.4k / −6.5k. Most of the +6.7k scratch lines are generated review pages, cleared at land. The questions at the bottom are yours. Everything else on this page is already built.</p>
+
+<h2>1. What was built</h2>
+
+<p><strong>Your laptop and mini share one plan through mini, live, with no Git refs.</strong> Every Machine has a hub. By default the hub is the Machine itself. <code>lf machine hub mini</code> is the only setup step: the laptop's server clones and binds the repository on mini if mini doesn't have it. Waves, Projects, Tasks, comments, memory notes and each Task's PR line reach the other Machine in under a second over a held SSH connection. When two Machines edit the same field, both end in the order mini received the edits, never by wall clock.</p>
+
+<p>From QA on two fresh Machines, mini starting with no checkout:</p>
+<pre>laptop$ lf machine hub mini          # mini cloned origin and bound it by itself
+mini$   lf task list
+4533e8 · — · Ship carrier boundary
+laptop$ lf task list                 # a Task made on mini, under 1 s later
+bfffa5 · — · Made on mini
+
+# mini cut off; the same note edited on both; laptop writes took 0.57 s
+laptop$ lf repo tracker
+Hub mini, failing since Dec 3 04:30, 3 unsent.
+  0a2a28
+  4533e8
+  memory mem_14d357483a21403582a2af44f8bf7b87
+  machine "mini": unreachable: run `ssh -o ControlPath=none -- 'mini'` …
+# mini back: drained in 8 s; both Machines read the laptop's edit (it reached mini last)</pre>
+
+<p><strong>Rentals belong to the hub.</strong> <code>lf task run --rent</code> on the laptop creates the rental on mini. Mini holds its route, provider keys (from the environment, else Doppler), cost cap and deadline guardian. Mini keeps exchanging with the rental and collecting its Session history while the laptop sleeps. Give-back waits until the rental's unsent plan records and final history have reached mini. The laptop reaches the rental's live Session with SSH ProxyJump through mini. Nothing listens on the public internet.</p>
+
+<p><strong>Mini is the only Machine that talks to Linear and Asana.</strong> Edits from spokes reach mini's tracker queue in plan order. A Task's published PR is a plan field (<code>Open / Merged / Abandoned</code>), and mini works out what to send to the tracker from it. <code>lf repo tracker</code> on the laptop reads mini's queue as mini last reported it, so it still answers when mini is down.</p>
+
+<p><strong>Gone:</strong> the Git-ref plan exchange (<code>plan_git.rs</code>, −1,973 lines), timestamp-based "latest wins" merging, <code>MemoryOwner</code>, <code>lf memory sync</code>, <code>CarrierScope</code>, and the spokes' separate PR-link queue.</p>
+
+<p><strong>How to try it:</strong> <code>cargo test -p loopflow --test integration machine_commands::the_later_change_shows_on_both_machines_through_the_hub</code>. On your real pair, the cutover in question 3 comes first.</p>
+
+<h2>2. How it works</h2>
+
+<h3>The spoke's server is the only process that dials the hub</h3>
+<p>One exchange: read the hub's copy first if this Machine has never read it, send the saved upload page, then read back. If the hub has no checkout for the repository, the spoke asks it to clone origin and bind, then exchanges again. Commands, hooks and agents only write to local SQLite.</p>
+<lf-diff path="rust/loopflow/src/server/plan_sync.rs" lines="669-735">
+  <lf-note line="683">The pairing you asked for at review: a missing checkout triggers clone-and-bind on the hub, not an error with a manual step.</lf-note>
+  <lf-note line="718">First exchange after naming a hub: the hub's copy of every record both Machines hold stands.</lf-note>
+</lf-diff>
+
+<h3>The hub applies an upload once</h3>
+<p>Every upload page carries the sending Machine's id and its sequence number. The hub records the latest sequence for each repository and sender in the same transaction as the edits. A retry after a lost reply gets back the saved answer and changes nothing, so a newer edit in between stays on top (your Q5 answer).</p>
+<lf-diff path="rust/loopflow-storage/src/sqlite/plan_carriers.rs" lines="706-751">
+  <lf-note line="729">Same sequence: return the saved refusals. Older sequence: answer "taken" and write nothing.</lf-note>
+</lf-diff>
+
+<h2>3. Key data structures and APIs</h2>
+
+<p><strong>The protocol</strong> (<code>loopflow-model::plan</code>, no storage types). Both directions carry an exact <code>protocol_version</code>. A mismatch names which side to upgrade. There's no negotiation.</p>
+<lf-diff path="rust/loopflow-model/src/plan.rs" lines="9-75"></lf-diff>
+
+<p><strong>One Work identity.</strong> The tagged <code>WorkRef</code> replaces <code>MemoryOwner</code>, and one walker, <code>WorkAncestry</code>, reads ancestry. There's no bare <code>WorkId</code> until LOO-1199 gives one a job (your Q2 answer).</p>
+<lf-diff path="rust/loopflow-model/src/durable.rs" lines="91-125"></lf-diff>
+
+<p><strong>Storage.</strong> <code>plan_unsent</code> holds a spoke's changed fields, one row per field. <code>plan_outgoing</code> holds the one frozen page being sent. <code>plan_received</code> holds the hub's last receipt from each sender. <code>rental_repositories</code> records which repositories a rental exchanges before give-back. <code>plan_stamps</code>, <code>plan_refs</code> and <code>plan_carriers.scope</code> are marked leaving.</p>
+<lf-diff path="rust/loopflow-storage/src/migrations/work_plan_carrier.sql" lines="88-115"></lf-diff>
+
+<p><strong>The three planes</strong> are specified in <code>docs/dev/wire.md</code>:</p>
+<ul>
+  <li>plan records, ordered by the hub;</li>
+  <li>run receipts, append-only, defined here and written by LOO-1198;</li>
+  <li>live execution, which goes straight to the owning Machine, a rental by ProxyJump.</li>
+</ul>
+<p>A hosted hub (LOO-1188) would speak only <code>plan.apply</code>, <code>plan.changes</code> and <code>plan.watch</code>.</p>
+
+<h2>4. Trade-offs and invariants going forward</h2>
+<ul>
+  <li><strong>The hub's arrival order is the only rule for same-field edits.</strong> An edit made offline and synced late wins over a fresher one. One exception remains: Task claims still sort by the writing Machine's clock (<code>docs/dev/wire.md</code> says so).</li>
+  <li><strong>No write fence for rentals</strong> (your Q21 answer). A rental reads the whole repository plan and writes like any other Machine.</li>
+  <li><strong>The product code assumes the end state</strong> (your direction on Q42). lf has no upgrade migration for Task ids and no old-id lookup. The 533 laptop Tasks created before 11 October are moved by hand with <code>scripts/rekey_linear_tasks.py</code>.</li>
+  <li><strong>Two people sharing a plan through Git alone stop syncing.</strong> That capability was merged in #1983 but never released, so no released version loses it. They'd need a shared SSH hub, or LOO-1188.</li>
+  <li><strong>A Wave at the same path is the same Wave</strong> (Q40, chosen by the run). The joining Machine retires its own Wave and moves its Tasks and notes under the hub's id. A store can't easily undo this by hand.</li>
+  <li><strong>The hub still needs a clone of every repository it carries,</strong> because plan rows are keyed by checkout path. That's LOO-1199's storage collapse. The same Task folds the four parent field names into one and settles the two ways a Project's id is derived.</li>
+  <li><strong><code>sender_machine</code> is self-reported.</strong> That's sound over your own SSH login, but a hosted hub must take the sender from the signed-in connection.</li>
+  <li><strong>Security-relevant changes after the security review.</strong> <code>scratch/security-review.md</code> was written at 15:53 on 2 December. Since then: provider credentials moved to the hub (with a Doppler lookup), rental routes and host keys travel over the Machine connection, ProxyJump attachment was added, and the hub runs tracker commands. Run <code>lf security-review</code> before delivery.</li>
+</ul>
+
+<h2>5. Findings</h2>
+
+<lf-component name="decision" id="f1" title="Same-field edits from you and Linear follow two rules" recommendation="File Task">
+<p>An edit from a spoke or rental is ordered by when it reaches mini. An edit typed on mini (or on a Machine that is its own hub) becomes a "lost line" you answer later. The review recommends one rule everywhere: the later edit stands, with one notice line. That removes the released conflict commands <code>lf repo tracker answer</code> and <code>lf task sync --keep-theirs/--use-mine</code>, plus Desktop's Keep / Use mine buttons. This PR documents both rules. (Q45)</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Clearing the hub leaves queued tracker edits on mini, and nothing says so" recommendation="Fix here">
+<p>After <code>lf machine hub --clear</code>, the seven Tasks queued in mini's tracker queue weren't re-queued on the laptop, whose tracker reads "Nothing open". The fix is one line from <code>--clear</code> naming what stays queued on mini.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Bare `lf machine hub` says `Hub mini.` while mini is down" recommendation="Fix here">
+<p>It's the command's front door, and it could add up the carrier rows: "Hub mini, failing since …, 7 unsent in 2 repositories." That takes one SQLite read and one CLI test.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="The tracker hub line always prints its age" recommendation="Fix here">
+<p>A healthy reading still prints "Tracker queue read less than a minute ago." every time (<code>lf/commands/tracker.rs:373-386</code>). Show the age only when the hub is failing or the reading is several polls old.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Small output bugs QA hit around memory and config" recommendation="Fix here">
+<p>Three bugs:</p>
+<ul>
+  <li><code>lf memory list</code> prints nothing when the only notes are on Waves.</li>
+  <li><code>lf memory show … | head</code> panics with "Broken pipe".</li>
+  <li><code>lf config set --shared …</code> prints the debug name <code>DomainAction</code>.</li>
+</ul>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Mini's server exited once during QA with no log line" recommendation="File Task">
+<p>Now that mini orders the plan, runs rentals and talks to the tracker, a silent exit is the main reliability risk. The cause wasn't found.</p>
+<button data-lf='{"kind":"task.create","title":"Find why a hub Machine server exits without a log line"}'>File it now</button>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="A new Task is invisible in tracker status for about 15 s" recommendation="Drop">
+<p>Mini has already taken the Task, so it's no longer counted as unsent on the laptop, but the saved reading hasn't refreshed yet. The status catches up on the next poll.</p>
+</lf-component>
+
+<lf-component name="decision" id="f8" title="A page below the hub's saved sequence is answered “all taken”" recommendation="Drop">
+<p>This only happens to a spoke whose store went backwards, such as a restored <code>~/.lf</code>. Those fields are then cleared without notice. Unlikely with one laptop.</p>
+</lf-component>
+
+<h2>6. Questions</h2>
+
+<div data-choice="q1" data-label="1. Same-field rule (f1)">
+  <p>1. Should one rule for your edits versus Linear's (the later edit stands) be its own Task, deleting the conflict-answering commands and buttons?</p>
+  <button data-value="a">a. File it</button>
+  <button data-value="b">b. Keep both rules as documented</button>
+</div>
+
+<div data-choice="q2" data-label="2. Where the rekey script lives">
+  <p>2. You asked for a one-off under <code>scratch/</code>. The run put it in <code>scripts/</code>, because the release notes run it from the new checkout after install, and land clears scratch.</p>
+  <button data-value="a">a. Keep it in scripts/ until both Machines are cut over, then delete it</button>
+  <button data-value="b">b. Move it to scratch/ and run the cutover from this branch before land</button>
+</div>
+
+<div data-choice="q3" data-label="3. When to cut over the real pair">
+  <p>3. QA never reached a live Linear, so delivery from mini, Linear edits reaching the laptop, and lost-line answers haven't been checked. Your laptop and mini still run 0.16.0, with no hub set and 533 old Task ids.</p>
+  <button data-value="a">a. Cut over with this branch build and check live Linear before landing</button>
+  <button data-value="b">b. Land first, then cut over and check</button>
+</div>
+
+<div data-multiselect="q4" data-label="4. Fix here">
+  <p>4. Which small fixes should go in this PR?</p>
+  <button data-value="f2">f2 clear-hub notice</button>
+  <button data-value="f3">f3 hub status line</button>
+  <button data-value="f4">f4 tracker age</button>
+  <button data-value="f5">f5 memory/config output</button>
+</div>
+
+<div data-question="q5" data-label="5. Choices the run made on its own">
+  <p>5. The run chose these without asking. Name any you want reversed:</p>
+  <ul>
+    <li>Q40: same-path Wave adoption, which can't easily be undone on a store.</li>
+    <li>Q41: the hub's Linear Project link stands like any other field.</li>
+    <li>Q43: <code>lf machine hub</code> enrolls the repositories already on the Machine.</li>
+    <li>Q46: <code>lf repo tracker</code> reads mini's queue as last saved, rather than asking mini on every run.</li>
+  </ul>
+  <textarea></textarea>
+</div>

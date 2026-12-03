@@ -13,3 +13,5 @@ Taken headless with the concept review's recommendation; ship-review decides.
 8. **Rental notes are copied at give-back.** The launched command gets note bytes through the existing SSH forwarding stream. The final copy checks for a successful transfer into local worktrees before deletion. Periodic Session collection leaves checkout files alone.
 
 9. **Configurable directory rollout.** Keep the current Task's plan and review pages readable at their existing paths through concept review. The revised plan records the unresolved overlap between legacy cleanup and ordinary source under top-level `scratch/`. File the cleanup follow-up once the rollout path is settled.
+
+10. **Concept review decisions (blocking).** See the plan's "Decisions needed": (1) self-ignoring marker vs shared exclude line (title mechanism), (2) custom directory wholly scratch, (3) migrate committed `scratch/plan.md` at first touch, (4) `scratch` as the one data name (wire field). Recommended answers: a, a, a, a. Questions 3 and 7 above assume the shared exclude line and change if (1) is answered (a).

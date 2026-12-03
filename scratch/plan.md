@@ -73,82 +73,95 @@ before the rollout and leaves their contents on disk.
   formatting passed. LOO-1234 tracks consolidation of `lf pr publish` and
   `lf pr open`. The directory change superseded the remaining docs edits
   and the planned legacy-removal brief.
+- Pass 4 (after the direction change) built no code. It revised the plan
+  and ran a concept review of the configurable directory. The review split
+  path consumers into readers and fences, and it raised the four decisions
+  below.
 
-### Next pass — resolve the directory and use it throughout the checkout
+## Decisions needed before the next pass
 
-- Start with the repository setting catalogue
-  (`rust/loopflow-execution/src/config/catalog.rs`) and repository-owned config
-  reader (`config.rs::load_repo_config`). Resolve one repository-relative
-  directory and pass it to operations that need its absolute path, membership,
-  or literal Git pattern. Reject paths that escape the checkout or enter Git
-  metadata. Reuse the common-directory, locked atomic exclude writer already
-  built. Test linked worktrees and a literal custom path with spaces and Git
-  glob characters. Do not read Machine or skill preferences for this path.
-- The runtime consumers include `git/scratch.rs`, `git/mod.rs`
-  (`NON_SOURCE_PATHSPECS` affects rescue and prune), `ops/task/{directory,
-  find,snapshot,workspace}.rs`, `context_block.rs`, `prompt/mod.rs`,
-  and the fixed `diff_hidden` default. Keep traversal bounded and ensure
-  the ignored parent `.lf/` can still lead to its notes in the file browser.
-  The manifest already carries the absolute directory as `scratch`, even
-  when there are no files. Resolve the plan filename against that directory.
-- Keep the checkout carrier from Pass 2. Review using directory-relative
-  names on the new `MovedCheckout.notes` field so the receiver can restore
-  files under its own resolved path. Move and rental launch/return share one
-  snapshot and restore path. Keep tracked paths safe and preserve the
-  distinction between an empty snapshot and a released sender with no field.
-  Update the shared DTO fixture and both language checks with the field's
-  settled semantics.
-- Finish the presentation path through the existing Task files projections.
-  Desktop still matches `scratch/` in `TaskFilesStore.swift` and
-  `Views/TaskFilePicker.swift`. `ReviewOrder.swift` hardcodes
-  `scratch/tour.yaml` and `DiffReviewState.swift` hardcodes both the
-  diff filter and the freshness test. Pass the resolved directory or use
-  existing resolved file classifications from Rust. Do not add a Swift config
-  reader.
+The concept review (`scratch/concept-review.html`, 2026-12-03) asks four
+questions. Two cannot be taken headless: question 1 replaces the mechanism
+named in the Task title, and question 4 names a wire field before it ships.
+Each recommendation below is the review's. The next pass builds on them once
+they are answered.
 
-### Following pass — rollout, prompts, and user docs
+1. **How Git ignores the directory.** Recommended: the directory ignores
+   itself. `ScratchDir::ensure` creates it with an untracked `.gitignore`
+   containing `*`. In a throwaway repository, markers in `.lf/scratch/` and in
+   `work/no tes[1]/` let `git add -A` stage only `scratch/catalog.md` and
+   `.lf/config.yaml`. A tracked file inside the directory still showed as
+   modified. Alternative: keep the shared `.git/info/exclude` line from the
+   title. One launch covers every linked worktree. A setting change leaves a
+   stale line that hides source in existing clones, and handling it needs
+   marked lines, escaping, and deletion rules.
+2. **A custom directory belongs entirely to scratch.** Recommended. Force-committed
+   files stay tracked and are never overwritten by a Move. Mixed use is
+   unsupported. That decision drops demo 1's tracked-file edit and the merge
+   overwrite question.
+3. **Tasks with a committed `scratch/plan.md`.** Recommended: at Session
+   launch and delivery start, if the branch added `scratch/plan.md` and the
+   scratch directory has no plan, commit the untracking of branch-added
+   `scratch/` files with `Selection::UntrackScratch`. Then move them into the
+   scratch directory. Their PR loses the notes then. Alternative: leave them
+   until landing and read both paths. The repository cannot use `scratch/`
+   for source until those branches drain.
+4. **One name.** Recommended: `scratch` in commands, settings, and data, and
+   "working notes" only in prose. Rename `MovedCheckout.notes`, `read_notes`,
+   `write_notes`, and `latest_note` before release.
 
-- Settle how automatic legacy cleanup identifies branch-added working notes
-  under `scratch/` without treating new ordinary source files there as notes.
-  Inspect `ops/scratch.rs`, `ops/land.rs`,
-  `ops/sync.rs::continue_delivery_scratch_conflicts`, and the temp-index
-  `Selection::UntrackScratch`. The old branch diff alone cannot distinguish
-  notes from source files, and ignoring the whole old path after untracking
-  recreates the Git failure above. Review a narrow legacy classification and
-  whether exact-path exclusion or relocation of untracked old notes best
-  preserves them. Keep the manual legacy command through rollout.
-- Remove `scratch/.gitkeep`. Drop the CI check requiring the directory to
-  exist so a checkout with no legacy notes is a candidate. Keep PR draft state
-  as the matrix selector and check legacy cleanup on ready PRs and queue
-  runs during rollout. Once the survival path is known, file the Task that
-  removes legacy cleanup and its tests after affected branches drain.
-- Update builtin skills, `LOOPFLOW.md`, headless directions, and Graph
-  annotations to refer to the scratch directory from injected context.
-  `lf page build` already derives output from its source path. Update help,
-  its page examples, and review-page and tour instructions to use that path.
-  Check prompt goldens, documented commands, and focused launch fixtures.
-- Reconcile `docs/ops.md`, `.github/CI.md`, `docs/glossary.md`,
-  `docs/agent-api.md`, `docs/config.md`, `README.md`, `docs/index.md`,
-  `docs/getting-started.md`, `docs/orchestration.md`,
-  `docs/dev/{delivery,machines}.md`, `AGENTS.md`, and the related QA guides.
-  Explain checkout lifetime, how the exclusion is installed, and the final
-  rental note copy. Check the demo in both configurations.
+The released CLI rejects unknown repository config keys
+(`config/catalog.rs` `deny_unknown_fields`). Keep this repository on the
+implicit default. The rollout must not require a repository to set
+`scratch:`.
 
-## Review questions
+## Review targets
 
-- Git's exclude file is shared by linked worktrees. A change to the repository
-  setting must avoid leaving behind a Loopflow-owned old rule that silently
-  hides source, while allowing two branches with different config to run.
-  Never delete an old unmarked rule that a person may have authored.
-- Worktree creation followed only by raw Git lacks a Session or stage-all to
-  install the rule today. Settle the placement path against the fresh-checkout
-  demo before updating docs.
-- An integration merge can overwrite an ignored note when the incoming tree
-  starts tracking that path. The former plan deferred it because this
-  repository had only a sentinel and rejected every other file under the
-  old path. Custom directories make the collision plausible. Test sync with
-  such an incoming addition before choosing what to do.
-- The released CLI can be strict about new repository settings. Keep this
-  repository on the implicit default while the old CLI still reads its
-  config. The active Task's legacy plan and pages remain readable during the
-  Graph until the new implementation moves the full workflow.
+Next pass (assuming the recommended answers):
+
+- `ScratchDir` (resolve, ensure, path, contains, plan) is the only resolver.
+  The default is `.lf/scratch`. Repository `scratch:` is the only override.
+  Paths that escape the checkout or enter `.git` are rejected.
+- Readers use it: the context block, manifest, and plan path; Task
+  files/find/grep, including listing ignored `.lf`; page list and stamps;
+  Move/rental snapshot; prune's newest-note time; and `lf page build`.
+- Fences are deleted, not re-pointed: the `scratch/` entry in
+  `NON_SOURCE_PATHSPECS`, `source_is_clean`, the `diff_hidden` default in Rust
+  and Swift, and the tour freshness filter. An uncommitted
+  `scratch/catalog.md` in a pruned worktree goes to the rescue commit. Check
+  that the Task Diff lists no ignored untracked file before deleting the
+  default.
+- The ignore mechanism follows decision 1. A checkout from `lf wt create`, a
+  Task checkout, or a received Move has the rule before any raw `git add -A`.
+  A Session launch covers a checkout that lf did not create. Remove the
+  shared-exclude writer and its Pass 1 call sites if decision 1 is answered
+  (a).
+- Wire paths in the moved-scratch field are relative to the directory. The
+  receiver writes under its own resolved directory. The DTO fixture and the
+  Rust and Swift checks reflect this. The distinction between empty and missing
+  stays for LOO-1233.
+- Desktop gets the directory from the wire. It has no `hasPrefix("scratch/")`
+  or hardcoded `scratch/tour.yaml`.
+- One test round-trips a directory whose name has a space through a Move.
+
+Following pass: implement legacy migration according to decision 3. Remove
+`scratch/.gitkeep` and CI's directory-must-exist check. Update builtin skills,
+`LOOPFLOW.md`, and help to use "the scratch directory" from context. Reconcile
+the docs listed in Pass 3's leftovers: `docs/ops.md`, `.github/CI.md`,
+`docs/glossary.md`, `docs/agent-api.md`, `docs/config.md`, `README.md`,
+`docs/{index,getting-started,orchestration}.md`,
+`docs/dev/{delivery,machines}.md`, and `AGENTS.md`. File the removal Task for
+legacy cleanup.
+
+## Deferred findings
+
+- Merging can overwrite an ignored note when another branch starts tracking
+  that path. It requires a custom directory that receives commits. Decision 2
+  (a) excludes this case.
+- A repository that ignores all of `.lf/` ignores notes twice, which is harmless.
+  The file browser must exempt the directory's ancestors.
+- `.github` scratch-clear job: rename when the legacy guard goes (removal
+  Task).
+- Unreleased `/scratch/` exclude lines exist only in clones where a build from
+  Pass 1 or Pass 2 launched a Session. This clone has none. No cleanup code is
+  needed.

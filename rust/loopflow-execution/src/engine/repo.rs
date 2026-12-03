@@ -46,6 +46,7 @@ pub fn carry_release(
     repo: &Path,
     version: Option<&str>,
     target: Option<&str>,
+    branch: Option<&str>,
     progress: &impl Progress,
 ) -> Result<ReleaseRunOutcome> {
     let version = version.unwrap_or("patch");
@@ -57,7 +58,7 @@ pub fn carry_release(
         ),
     )
     .map_err(|error| Error::refused(&error, ErrorCode::Unavailable))?;
-    crate::ops::release_run(repo, version, target, progress)
+    crate::ops::release_run(repo, version, target, branch, progress)
         .map_err(|error| Error::outcome_unknown(&error.into()))
 }
 
@@ -77,6 +78,7 @@ mod tests {
         let released: ReleaseRunOutcome = serde_json::from_value(serde_json::json!({
             "state": "released",
             "target": "lf",
+            "branch": "main",
             "version": "0.9.1",
             "tag": "v0.9.1",
             "commit": "0123abc",

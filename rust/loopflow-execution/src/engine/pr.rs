@@ -110,6 +110,7 @@ impl LandInput {
             local: self.local,
             wait_and_fix: self.wait_and_fix,
             worktree: self.worktree.clone(),
+            base_branch: None,
             commit_message: self.message.clone(),
             pr_title: self.title.clone(),
             pr_body: self.body.clone(),

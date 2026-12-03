@@ -3302,14 +3302,20 @@ pub enum ReleaseCommand {
         version: Option<String>,
         #[arg(short = 't', long = "target")]
         target: Option<String>,
+        /// Branch on origin (default: the repository's default branch)
+        #[arg(long)]
+        branch: Option<String>,
         /// Print the outcome
         #[arg(long)]
         json: bool,
     },
-    /// Check if PRs have merged since the last tag
+    /// Check for changes since the last release on a branch
     Check {
         #[arg(short = 't', long = "target")]
         target: Option<String>,
+        /// Branch on origin (default: the repository's default branch)
+        #[arg(long)]
+        branch: Option<String>,
     },
     /// Generate release notes for a version
     Notes {
@@ -3322,6 +3328,9 @@ pub enum ReleaseCommand {
         preview: bool,
         #[arg(short = 't', long = "target")]
         target: Option<String>,
+        /// Branch on origin (default: the repository's default branch)
+        #[arg(long)]
+        branch: Option<String>,
     },
     /// Bump version in manifest files
     Bump {
@@ -3347,7 +3356,7 @@ pub enum ReleaseCommand {
         /// Asset to upload; repeat for multiple files
         #[arg(long = "asset")]
         assets: Vec<PathBuf>,
-        /// Publish the existing draft and mark it latest
+        /// Publish the existing draft
         #[arg(long)]
         finalize: bool,
     },
@@ -3355,6 +3364,9 @@ pub enum ReleaseCommand {
     Status {
         #[arg(short = 't', long = "target")]
         target: Option<String>,
+        /// Branch on origin (default: the repository's default branch)
+        #[arg(long)]
+        branch: Option<String>,
     },
     /// List the regressions reported against a release, and what they hold
     Issues {

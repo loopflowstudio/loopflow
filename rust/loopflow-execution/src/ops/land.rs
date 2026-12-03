@@ -19,6 +19,7 @@ pub struct LandOptions {
     pub local: bool,
     pub wait_and_fix: bool,
     pub worktree: Option<String>,
+    pub base_branch: Option<String>,
     pub commit_message: Option<String>,
     pub pr_title: Option<String>,
     pub pr_body: Option<String>,
@@ -66,7 +67,9 @@ fn prepare_pr(
         ));
     }
     crate::ops::pr::reject_control_plane_pr(&repo_root)?;
-    crate::ops::sync::restart_landed_branch(&repo_root)?;
+    if matches!(integration, Integration::Required) {
+        crate::ops::sync::restart_landed_branch(&repo_root)?;
+    }
     if !options.local && !crate::ops::pr::gh_available() {
         return Err(OpsError::Message("gh CLI not found".to_string()));
     }
@@ -184,18 +187,21 @@ fn prepare_pr(
         }
         Integration::Completed => {}
     }
-    let main_branch = get_default_branch(&main_repo)?;
+    let base_branch = match &options.base_branch {
+        Some(branch) => branch.clone(),
+        None => get_default_branch(&main_repo)?,
+    };
     // Sync may advance the fork point. Re-run the authoritative proof to heal
     // the recorded base and refuse an empty range before any `gh pr` side effect.
     crate::ops::task::require_task_pr_range_nonempty(&repo_root)?;
     if pr_exists {
-        crate::ops::pr::retarget_open_pr(&repo_root, &main_branch, inherit_pr)?;
+        crate::ops::pr::retarget_open_pr(&repo_root, &base_branch, inherit_pr)?;
     }
     if options.local {
         finalize_local(
             &repo_root,
             &main_repo,
-            &main_branch,
+            &base_branch,
             &feature_branch,
             progress,
         )?;
@@ -214,7 +220,7 @@ fn prepare_pr(
             &repo_root,
             &copy.title,
             &copy.body,
-            &main_branch,
+            &base_branch,
             inherit_pr,
         )?)
     };

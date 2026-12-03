@@ -18,8 +18,8 @@ use crate::git::worktrees::{
 };
 use crate::git::{
     acquire_worktree_lease, acquire_worktree_lease_wait, current_branch,
-    delete_local_branch_inheriting, fetch_inheriting, get_default_branch, is_clean, ref_exists,
-    rev_parse, worktree_remove_owned, WorktreeLease,
+    delete_local_branch_inheriting, fetch_inheriting, get_default_branch, is_ancestor, is_clean,
+    ref_exists, rev_parse, worktree_remove_owned, WorktreeLease,
 };
 use crate::naming::{git_user, sanitize_for_branch};
 use crate::ops::commit::{commit_workflow, CommitOptions, CommitPush};
@@ -106,6 +106,7 @@ pub struct ReleaseCommit {
 /// Git changes are release truth; merged PRs enrich their narrative.
 #[derive(Debug, Clone, Serialize)]
 pub struct ReleaseChangeSet {
+    pub branch: String,
     pub previous_tag: Option<String>,
     pub commits: Vec<ReleaseCommit>,
     pub merged_prs: Vec<MergedPr>,
@@ -205,13 +206,88 @@ struct ReleaseTarget {
     publisher: Vec<String>,
 }
 
+#[derive(Debug)]
+struct ReleaseLine {
+    branch: String,
+    is_default: bool,
+}
+
+impl ReleaseLine {
+    fn resolve(repo: &Path, branch: Option<&str>) -> OpsResult<Self> {
+        let default = get_default_branch(repo)?;
+        let branch = match branch {
+            Some(branch) => {
+                let branch = branch
+                    .strip_prefix("refs/heads/")
+                    .or_else(|| branch.strip_prefix("origin/"))
+                    .unwrap_or(branch);
+                let validated = run_output(repo, "git", &["check-ref-format", "--branch", branch])?;
+                if !validated.status.success()
+                    || String::from_utf8_lossy(&validated.stdout).trim_end() != branch
+                {
+                    return Err(OpsError::Message(format!(
+                        "invalid release branch {branch:?}"
+                    )));
+                }
+                branch.to_owned()
+            }
+            None => default.clone(),
+        };
+        Ok(Self {
+            is_default: branch == default,
+            branch,
+        })
+    }
+
+    fn remote_ref(&self) -> String {
+        format!("refs/remotes/origin/{}", self.branch)
+    }
+
+    fn fetch(&self, repo: &Path, inherit: &impl Fn(&mut Command)) -> OpsResult<()> {
+        fetch_inheriting(
+            repo,
+            "origin",
+            &format!("+refs/heads/{}:{}", self.branch, self.remote_ref()),
+            inherit,
+        )?;
+        Ok(())
+    }
+
+    fn require_reachable(
+        &self,
+        repo: &Path,
+        commit: &str,
+        tag: &str,
+        inherit: &impl Fn(&mut Command),
+    ) -> OpsResult<()> {
+        let remote_ref = self.remote_ref();
+        let reachable = || -> OpsResult<bool> {
+            Ok(commit_exists_locally(repo, commit) && is_ancestor(repo, commit, &remote_ref)?)
+        };
+        if reachable()? {
+            return Ok(());
+        }
+        // A merge or candidate observed after the first fetch may be newer
+        // than our tracking ref.
+        self.fetch(repo, inherit)?;
+        if reachable()? {
+            return Ok(());
+        }
+        Err(OpsError::Message(format!(
+            "cannot release {tag}: commit {commit} is not reachable from origin/{}",
+            self.branch
+        )))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ReleaseStatusResult {
     pub target: String,
-    /// The newest release tag, published or still completing.
-    pub preview_tag: Option<String>,
-    /// When `preview_tag` was published, for `completion: github-release` targets.
-    pub preview_published_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub branch: String,
+    /// The newest release tag reachable from the branch.
+    pub last_tag: Option<String>,
+    /// When `last_tag` was published, for `completion: github-release` targets.
+    pub last_published_at: Option<chrono::DateTime<chrono::Utc>>,
     /// Where `stable` points and what holds it back, for `completion: github-release` targets.
     pub stable: Option<StableStream>,
     pub notes_status: Option<ReleaseNotesStatus>,
@@ -288,6 +364,7 @@ impl std::fmt::Display for ReleaseNotesStatus {
 #[serde(deny_unknown_fields)]
 pub struct ReleaseReceipt {
     pub target: String,
+    pub branch: String,
     pub version: String,
     pub tag: String,
     pub commit: String,
@@ -301,6 +378,7 @@ pub struct ReleaseReceipt {
 pub enum ReleaseRunOutcome {
     NoChanges {
         target: String,
+        branch: String,
         latest_tag: Option<String>,
         origin_commit: String,
     },
@@ -378,7 +456,7 @@ pub fn generate_release(
 ) -> OpsResult<String> {
     require_gh()?;
 
-    let target = default_release_target(repo);
+    let target = default_release_target();
     generate_release_with_target(repo, version_input, &target, progress)
 }
 
@@ -405,13 +483,18 @@ fn parse_version(version: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(triple)
 }
 
-pub fn release_status(repo: &Path, target_name: Option<&str>) -> OpsResult<ReleaseStatusResult> {
+pub fn release_status(
+    repo: &Path,
+    target_name: Option<&str>,
+    branch: Option<&str>,
+) -> OpsResult<ReleaseStatusResult> {
     require_gh()?;
 
-    let (main_repo, target) = resolve_repo_and_target(repo, target_name)?;
+    let (main_repo, target, line) = resolve_release_line(repo, target_name, branch)?;
+    line.fetch(&main_repo, &|_| {})?;
 
-    let preview_tag = latest_tag_optional(&main_repo, &target)?;
-    let (notes_status, workflow, release_exists) = match preview_tag.as_deref() {
+    let last_tag = latest_tag_optional(&main_repo, &target, &line)?;
+    let (notes_status, workflow, release_exists) = match last_tag.as_deref() {
         Some(tag) => {
             let candidate = release_candidate_for_tag(&main_repo, tag, &target)?;
             (
@@ -422,12 +505,12 @@ pub fn release_status(repo: &Path, target_name: Option<&str>) -> OpsResult<Relea
         }
         None => (None, None, false),
     };
-    let (preview_published_at, stable) = if target.completion == ReleaseCompletion::GithubRelease {
+    let (last_published_at, stable) = if target.completion == ReleaseCompletion::GithubRelease {
         let releases = published_releases(&main_repo, &target)?;
         (
             releases
                 .iter()
-                .find(|release| preview_tag.as_deref() == Some(release.tag.as_str()))
+                .find(|release| last_tag.as_deref() == Some(release.tag.as_str()))
                 .map(|release| release.published_at),
             Some(read_stable_stream(&main_repo, &releases)),
         )
@@ -437,8 +520,9 @@ pub fn release_status(repo: &Path, target_name: Option<&str>) -> OpsResult<Relea
 
     Ok(ReleaseStatusResult {
         target: target.name,
-        preview_tag,
-        preview_published_at,
+        branch: line.branch,
+        last_tag,
+        last_published_at,
         stable,
         notes_status,
         workflow_status: workflow.as_ref().map(|run| run.status.clone()),
@@ -449,10 +533,15 @@ pub fn release_status(repo: &Path, target_name: Option<&str>) -> OpsResult<Relea
 }
 
 /// Check the exact git range since the last target tag.
-pub fn release_check(repo: &Path, target_name: Option<&str>) -> OpsResult<ReleaseChangeSet> {
+pub fn release_check(
+    repo: &Path,
+    target_name: Option<&str>,
+    branch: Option<&str>,
+) -> OpsResult<ReleaseChangeSet> {
     require_gh()?;
 
-    let (main_repo, target) = resolve_repo_and_target(repo, target_name)?;
+    let (main_repo, target, line) = resolve_release_line(repo, target_name, branch)?;
+    line.fetch(&main_repo, &|_| {})?;
     if target.completion == ReleaseCompletion::GithubRelease {
         // A Machine that cannot read them learns it here, before a run publishes
         // and holds `stable`.
@@ -462,11 +551,17 @@ pub fn release_check(repo: &Path, target_name: Option<&str>) -> OpsResult<Releas
             ))
         })?;
     }
-    collect_release_changes(&main_repo, &target)
+    let last_tag = latest_tag_optional(&main_repo, &target, &line)?;
+    collect_changes_between(
+        &main_repo,
+        last_tag.as_deref(),
+        &line.remote_ref(),
+        &target,
+        &line,
+    )
 }
 
-/// Generate release notes for the given version from origin's default branch,
-/// the base `lf release run` releases.
+/// Generate release notes for the given version from the selected branch on origin.
 ///
 /// Writes RELEASE_NOTES.md into the checkout containing `repo`. Returns the
 /// generated notes content.
@@ -475,48 +570,38 @@ pub fn release_notes(
     version: &str,
     prev_tag: Option<&str>,
     target_name: Option<&str>,
+    branch: Option<&str>,
     progress: &impl Progress,
 ) -> OpsResult<String> {
     require_gh()?;
 
-    let (main_repo, target) = resolve_repo_and_target(repo, target_name)?;
+    let (main_repo, target, line) = resolve_release_line(repo, target_name, branch)?;
+    line.fetch(&main_repo, &|_| {})?;
     let checkout = crate::repo::discover_repo_root(repo)
         .map_err(|error| OpsError::Message(error.to_string()))?
         .unwrap_or_else(|| repo.to_path_buf());
 
     let resolved_prev_tag = match prev_tag {
         Some(tag) => Some(tag.to_string()),
-        None => notes_base(&main_repo, version, &target)?,
+        None => {
+            let last_tag = latest_tag_optional(&main_repo, &target, &line)?;
+            notes_base(&main_repo, version, &target, &line, last_tag.as_deref())?
+        }
     };
 
     let version = normalize_version(version);
 
     progress.status("Collecting release changes...");
-    let default_branch = get_default_branch(&main_repo)?;
-    fetch_inheriting(
-        &main_repo,
-        "origin",
-        &format!("+refs/heads/{default_branch}:refs/remotes/origin/{default_branch}"),
-        &|_| {},
-    )?;
     let changes = collect_changes_between(
         &main_repo,
         resolved_prev_tag.as_deref(),
-        &format!("origin/{default_branch}"),
+        &line.remote_ref(),
         &target,
+        &line,
     )?;
 
     progress.status("Generating narrative release notes...");
-    run_release_notes_stage(
-        &checkout,
-        &version,
-        resolved_prev_tag.as_deref(),
-        &changes.commits,
-        &changes.merged_prs,
-        &target,
-        progress,
-        &|_| {},
-    )?;
+    run_release_notes_stage(&checkout, &version, &changes, &target, progress, &|_| {})?;
 
     let notes = fs::read_to_string(checkout.join("RELEASE_NOTES.md"))?;
     Ok(notes)
@@ -528,20 +613,27 @@ pub fn preview_release_notes(
     version: &str,
     prev_tag: Option<&str>,
     target_name: Option<&str>,
+    branch: Option<&str>,
     progress: &impl Progress,
 ) -> OpsResult<String> {
-    let (repo, target) = resolve_repo_and_target(repo, target_name)?;
+    let (repo, target, line) = resolve_release_line(repo, target_name, branch)?;
+    line.fetch(&repo, &|_| {})?;
+    let last_tag = latest_tag_optional(&repo, &target, &line)?;
     let version = normalize_version(version);
     let base = match prev_tag {
         Some(tag) => Some(tag.to_string()),
-        None => notes_base(&repo, &version, &target)?,
+        None => notes_base(&repo, &version, &target, &line, last_tag.as_deref())?,
     };
-    let tagged_revision = local_tag_sha(&repo, &target_tag(&target, &version))?;
+    let tag = target_tag(&target, &version);
+    let tagged_revision = local_tag_sha(&repo, &tag)?;
     let revision = match &tagged_revision {
-        Some(revision) => revision.clone(),
-        None => rev_parse(&repo, "HEAD")?,
+        Some(revision) => {
+            line.require_reachable(&repo, revision, &tag, &|_| {})?;
+            revision.clone()
+        }
+        None => rev_parse(&repo, &line.remote_ref())?,
     };
-    let changes = collect_changes_between(&repo, base.as_deref(), &revision, &target)?;
+    let changes = collect_changes_between(&repo, base.as_deref(), &revision, &target, &line)?;
     let range_start = base.as_deref().unwrap_or("repository start");
     progress.status(&format!(
         "Previewing v{version}: {range_start}..{revision} ({} commits, {} merged PRs)",
@@ -563,30 +655,32 @@ pub fn preview_release_notes(
                 )?,
             )
         } else {
-            let release_file = |name: &str| {
-                let unreleased = repo.join("release/unreleased").join(name);
-                if unreleased.exists() {
-                    unreleased
-                } else {
-                    repo.join(format!("release/v{version}")).join(name)
-                }
+            let (unreleased, omitted) = read_bounded_revision_text(
+                &repo,
+                &format!("{revision}:release/unreleased/DECISIONS.md"),
+                RELEASE_CONTEXT_MAX_DECISIONS_BYTES,
+            )?;
+            let decisions = if unreleased.is_some() {
+                (unreleased, omitted)
+            } else {
+                read_bounded_revision_text(
+                    &repo,
+                    &format!("{revision}:release/v{version}/DECISIONS.md"),
+                    RELEASE_CONTEXT_MAX_DECISIONS_BYTES,
+                )?
             };
             (
-                read_bounded_text(
-                    &repo.join("RELEASE_NOTES.md"),
+                read_bounded_revision_text(
+                    &repo,
+                    &format!("{revision}:RELEASE_NOTES.md"),
                     RELEASE_CONTEXT_MAX_PREVIOUS_NOTES_BYTES,
                 )?,
-                read_bounded_text(
-                    &release_file("DECISIONS.md"),
-                    RELEASE_CONTEXT_MAX_DECISIONS_BYTES,
-                )?,
+                decisions,
             )
         };
     let (context, json) = build_release_notes_context(
         &version,
-        base.as_deref(),
-        &changes.commits,
-        &changes.merged_prs,
+        &changes,
         &target,
         decisions,
         decisions_omitted,
@@ -637,12 +731,12 @@ pub fn release_publish(
         .release
         .targets
         .iter()
-        .map(|(name, cfg)| build_release_target(name, cfg, &main_repo))
+        .map(|(name, cfg)| build_release_target(name, cfg))
         .filter(|target| version_from_tag(tag, target).is_ok())
         .collect();
     let target = match matching.as_slice() {
         [target] => target.clone(),
-        [] if config.release.targets.is_empty() => default_release_target(&main_repo),
+        [] if config.release.targets.is_empty() => default_release_target(),
         _ => {
             return Err(OpsError::Message(format!(
                 "release tag {tag} does not identify exactly one configured target"
@@ -750,12 +844,13 @@ pub fn release_run(
     repo: &Path,
     version_input: &str,
     target_name: Option<&str>,
+    branch: Option<&str>,
     progress: &impl Progress,
 ) -> OpsResult<ReleaseRunOutcome> {
-    let (main_repo, target) = resolve_repo_and_target(repo, target_name)?;
+    let (main_repo, target, line) = resolve_release_line(repo, target_name, branch)?;
     let lock = &ReleaseLock::acquire(&main_repo, &target.name)?;
     require_gh()?;
-    let outcome = release_version(&main_repo, &target, version_input, progress, lock)?;
+    let outcome = release_version(&main_repo, &target, &line, version_input, progress, lock)?;
     if target.completion == ReleaseCompletion::GithubRelease {
         let stable = advance_stable(&main_repo, &target, progress, lock)?;
         for hold in &stable.holds {
@@ -876,32 +971,42 @@ fn resolve_stable_target(
 fn release_version(
     main_repo: &Path,
     target: &ReleaseTarget,
+    line: &ReleaseLine,
     version_input: &str,
     progress: &impl Progress,
     lock: &ReleaseLock,
 ) -> OpsResult<ReleaseRunOutcome> {
-    let default_branch = get_default_branch(main_repo)?;
-    fetch_inheriting(
+    line.fetch(main_repo, &|command| lock.inherit(command))?;
+    let branch_ref = line.remote_ref();
+    let source_commit = rev_parse(main_repo, &branch_ref)?;
+
+    let latest_tag = latest_tag_optional(main_repo, target, line)?;
+    let version = resolve_version(
         main_repo,
-        "origin",
-        &format!("+refs/heads/{default_branch}:refs/remotes/origin/{default_branch}"),
-        &|command| lock.inherit(command),
+        latest_tag.as_deref(),
+        version_input,
+        target,
+        line,
     )?;
-    let source_commit = rev_parse(main_repo, &format!("origin/{default_branch}"))?;
+    let new_tag = target_tag(target, &version);
+    let is_bump = matches!(version_input.trim(), "patch" | "minor" | "major");
 
-    run_publisher_check(main_repo, target, progress)?;
-
-    let latest_tag = latest_tag_optional(main_repo, target)?;
-    let version = resolve_version(latest_tag.as_deref(), version_input, target)?;
+    run_publisher_check(main_repo, target, line, progress)?;
     verify_source(
         main_repo,
         &source_commit,
         target,
+        line,
         &version,
         latest_tag.as_deref(),
         progress,
         lock,
     )?;
+
+    if !is_bump && remote_tag_sha(main_repo, &new_tag)?.is_some() {
+        progress.status(&format!("Resuming release completion for {new_tag}..."));
+        return resume_existing_release(main_repo, &new_tag, target, line, progress, lock);
+    }
 
     if let Some(tag) = latest_tag.as_deref() {
         if !target.publisher.is_empty()
@@ -924,39 +1029,37 @@ fn release_version(
                 )));
             } else {
                 progress.status(&format!("Resuming incomplete release {tag}..."));
-                return resume_existing_release(main_repo, tag, target, progress, lock);
+                return resume_existing_release(main_repo, tag, target, line, progress, lock);
             }
         } else if target.publisher.is_empty()
-            && matches!(version_input.trim(), "patch" | "minor" | "major")
+            && is_bump
             && !release_completion_satisfied(main_repo, tag, target)?
         {
             progress.status(&format!("Resuming release completion for {tag}..."));
-            return resume_existing_release(main_repo, tag, target, progress, lock);
+            return resume_existing_release(main_repo, tag, target, line, progress, lock);
         }
     }
 
-    if !matches!(version_input.trim(), "patch" | "minor" | "major") {
-        let version = resolve_version(None, version_input, target)?;
-        let tag = target_tag(target, &version);
-        if remote_tag_sha(main_repo, &tag)?.is_some() {
-            progress.status(&format!("Resuming release completion for {tag}..."));
-            return resume_existing_release(main_repo, &tag, target, progress, lock);
-        }
-    }
-
-    let changes = collect_version_changes(main_repo, target, &version, &source_commit)?;
+    let changes = collect_version_changes(
+        main_repo,
+        target,
+        line,
+        &version,
+        &source_commit,
+        latest_tag.as_deref(),
+    )?;
     if changes.commits.is_empty() {
         return Ok(ReleaseRunOutcome::NoChanges {
             target: target.name.clone(),
+            branch: line.branch.clone(),
             latest_tag,
             origin_commit: source_commit,
         });
     }
 
-    let new_tag = target_tag(target, &version);
     if remote_tag_sha(main_repo, &new_tag)?.is_some() {
         progress.status(&format!("Resuming release completion for {new_tag}..."));
-        return resume_existing_release(main_repo, &new_tag, target, progress, lock);
+        return resume_existing_release(main_repo, &new_tag, target, line, progress, lock);
     }
 
     let latest_candidate = find_latest_candidate_workflow(main_repo, &new_tag, target)?;
@@ -982,9 +1085,7 @@ fn release_version(
         if !build_failed && !preparation_missing {
             resumed_candidate = Some(commit);
         } else {
-            let main_ref = format!("origin/{default_branch}");
-            let current_main = run_stdout(main_repo, "git", &["rev-parse", &main_ref])?;
-            if current_main == commit {
+            if source_commit == commit {
                 if preparation_missing {
                     resumed_candidate = Some(commit);
                 } else {
@@ -1009,7 +1110,7 @@ fn release_version(
         }
     }
 
-    let mut wt_name = release_worktree_name(target, &version);
+    let mut wt_name = release_worktree_name(target, &version, line);
     if let Some(commit) = retry_after.as_deref() {
         let revision = commit.get(..9).unwrap_or(commit);
         wt_name.push_str("-retry-");
@@ -1029,20 +1130,18 @@ fn release_version(
                     ))
                 })?;
                 // No candidate was built yet, so the version is unspent: corrections
-                // merged after the release PR ship under the same version. An unseen
-                // merge commit means origin's default branch is stale too; one fetch
-                // refreshes both.
-                ensure_commit_local(main_repo, &release_commit, lock)?;
-                let main_ref = format!("origin/{default_branch}");
-                let current_main = run_stdout(main_repo, "git", &["rev-parse", &main_ref])?;
-                if current_main != release_commit
-                    && is_ancestor(main_repo, &release_commit, &current_main)
+                // merged after the release PR ship under the same version.
+                line.fetch(main_repo, &|command| lock.inherit(command))?;
+                let current_tip = rev_parse(main_repo, &branch_ref)?;
+                if current_tip != release_commit
+                    && commit_exists_locally(main_repo, &release_commit)
+                    && is_ancestor(main_repo, &release_commit, &current_tip)?
                 {
                     progress.status(&format!(
-                        "Release PR #{} merged at {release_commit}; building {main_ref} at {current_main} with the fixes merged since...",
-                        pr.number
+                        "Release PR #{} merged at {release_commit}; building origin/{} at {current_tip} with the fixes merged since...",
+                        pr.number, line.branch
                     ));
-                    current_main
+                    current_tip
                 } else {
                     release_commit
                 }
@@ -1064,6 +1163,7 @@ fn release_version(
                         head_sha: head_sha.to_string(),
                     },
                     target,
+                    line,
                     &version,
                     progress,
                     lock,
@@ -1098,24 +1198,24 @@ fn release_version(
 
         progress.status("Waiting for release PR to merge...");
         finish_release_pr(
-            main_repo, &wt_name, prepared, target, &version, progress, lock,
+            main_repo, &wt_name, prepared, target, line, &version, progress, lock,
         )?
     };
 
-    let tag = target_tag(target, &version);
-    let candidate = ReleaseCandidate::new(target, &tag, &merged_commit);
-    finish_candidate(main_repo, &candidate, target, progress, lock)
+    let candidate = ReleaseCandidate::new(target, &new_tag, &merged_commit);
+    finish_candidate(main_repo, &candidate, target, line, progress, lock)
 }
 
 fn resume_existing_release(
     repo: &Path,
     tag: &str,
     target: &ReleaseTarget,
+    line: &ReleaseLine,
     progress: &impl Progress,
     lock: &ReleaseLock,
 ) -> OpsResult<ReleaseRunOutcome> {
     let candidate = release_candidate_for_tag(repo, tag, target)?;
-    finish_candidate(repo, &candidate, target, progress, lock)
+    finish_candidate(repo, &candidate, target, line, progress, lock)
 }
 
 fn checked_candidate_tag(repo: &Path, candidate: &ReleaseCandidate) -> OpsResult<Option<String>> {
@@ -1133,15 +1233,20 @@ fn finish_candidate(
     repo: &Path,
     candidate: &ReleaseCandidate,
     target: &ReleaseTarget,
+    line: &ReleaseLine,
     progress: &impl Progress,
     lock: &ReleaseLock,
 ) -> OpsResult<ReleaseRunOutcome> {
+    line.require_reachable(repo, &candidate.commit, &candidate.tag, &|command| {
+        lock.inherit(command)
+    })?;
     let tagged = checked_candidate_tag(repo, candidate)?;
     // Origin preflight cannot prove a resumed or newly merged candidate.
     verify_source(
         repo,
         &candidate.commit,
         target,
+        line,
         &version_from_tag(&candidate.tag, target)?,
         None,
         progress,
@@ -1158,7 +1263,7 @@ fn finish_candidate(
             None
         } else {
             Some(prepare_publisher(
-                repo, candidate, target, &workflow, progress, lock,
+                repo, candidate, target, line, &workflow, progress, lock,
             )?)
         };
         if tagged.is_none() {
@@ -1170,6 +1275,7 @@ fn finish_candidate(
                 repo,
                 &candidate.tag,
                 target,
+                line,
                 &workflow,
                 artifacts,
                 progress,
@@ -1182,6 +1288,7 @@ fn finish_candidate(
     }
     let receipt = ReleaseReceipt {
         target: target.name.clone(),
+        branch: line.branch.clone(),
         version: version_from_tag(&candidate.tag, target)?,
         tag: candidate.tag.clone(),
         commit: candidate.commit.clone(),
@@ -1197,10 +1304,12 @@ fn finish_candidate(
     })
 }
 
+#[allow(clippy::too_many_arguments)] // The source checkout and hook version can differ on resume.
 fn verify_source(
     repo: &Path,
     source: &str,
     target: &ReleaseTarget,
+    line: &ReleaseLine,
     version: &str,
     previous: Option<&str>,
     progress: &impl Progress,
@@ -1218,6 +1327,7 @@ fn verify_source(
             &wt.path,
             &target.verify,
             target,
+            &line.branch,
             Some(version),
             previous,
             "verification",
@@ -1230,10 +1340,15 @@ fn verify_source(
     Ok(())
 }
 
-fn release_worktree_name(target: &ReleaseTarget, version: &str) -> String {
+fn release_worktree_name(target: &ReleaseTarget, version: &str, line: &ReleaseLine) -> String {
     let target_name = target.name.replace('.', "-");
     let version = version.replace('.', "-");
-    format!("release-{target_name}-v{version}")
+    let name = format!("release-{target_name}-v{version}");
+    if line.is_default {
+        name
+    } else {
+        format!("{name}-on-{}", sanitize_ref_segment(&line.branch))
+    }
 }
 
 fn publish_worktree_name(target: &ReleaseTarget, tag: &str) -> String {
@@ -1431,6 +1546,7 @@ fn sanitize_ref_segment(value: &str) -> String {
 fn run_publisher_check(
     repo: &Path,
     target: &ReleaseTarget,
+    line: &ReleaseLine,
     progress: &impl Progress,
 ) -> OpsResult<()> {
     let publisher = expand_publisher_command(repo, &target.publisher);
@@ -1439,7 +1555,10 @@ fn run_publisher_check(
     };
     progress.status("Checking release host...");
     let mut cmd = Command::new(program);
-    cmd.args(args).arg("check").current_dir(repo);
+    cmd.args(args)
+        .arg("check")
+        .env("LF_RELEASE_BRANCH", &line.branch)
+        .current_dir(repo);
     run_command(&mut cmd).map_err(|err| OpsError::CommandFailed {
         command: err.command_line(),
         stderr: err.stderr,
@@ -1451,6 +1570,7 @@ fn prepare_publisher(
     repo: &Path,
     candidate: &ReleaseCandidate,
     target: &ReleaseTarget,
+    line: &ReleaseLine,
     workflow: &ReleaseWorkflowResult,
     progress: &impl Progress,
     lock: &ReleaseLock,
@@ -1516,6 +1636,7 @@ fn prepare_publisher(
             .arg(&artifact_dir)
             .env("LF_RELEASE_MAIN_REPO", repo)
             .env("LF_RELEASE_SOURCE_REPO", &wt.path)
+            .env("LF_RELEASE_BRANCH", &line.branch)
             .env(
                 "LF_RELEASE_WORKFLOW_RUN_ID",
                 workflow.database_id.to_string(),
@@ -1553,10 +1674,12 @@ fn delete_prepared_artifacts(path: &Path, progress: &impl Progress) {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Publication uses the tagged source and prepared workflow artifacts.
 fn run_publisher(
     repo: &Path,
     tag: &str,
     target: &ReleaseTarget,
+    line: &ReleaseLine,
     workflow: &ReleaseWorkflowResult,
     artifact_dir: &Path,
     progress: &impl Progress,
@@ -1591,6 +1714,7 @@ fn run_publisher(
             .arg(artifact_dir)
             .env("LF_RELEASE_MAIN_REPO", repo)
             .env("LF_RELEASE_SOURCE_REPO", &wt.path)
+            .env("LF_RELEASE_BRANCH", &line.branch)
             .env(
                 "LF_RELEASE_WORKFLOW_RUN_ID",
                 workflow.database_id.to_string(),
@@ -1653,6 +1777,7 @@ fn prepare_release_in_worktree(
             wt_path,
             &target.prepare,
             target,
+            &changes.branch,
             Some(version),
             changes.previous_tag.as_deref(),
             "preparation",
@@ -1665,19 +1790,10 @@ fn prepare_release_in_worktree(
         "Generating release notes for {}...",
         target_tag(target, version)
     ));
-    run_release_notes_stage(
-        wt_path,
-        version,
-        changes.previous_tag.as_deref(),
-        &changes.commits,
-        &changes.merged_prs,
-        target,
-        progress,
-        &|command| {
-            lock.inherit(command);
-            lease.inherit(command);
-        },
-    )?;
+    run_release_notes_stage(wt_path, version, changes, target, progress, &|command| {
+        lock.inherit(command);
+        lease.inherit(command);
+    })?;
 
     progress.status("Committing release changes...");
     commit_workflow(
@@ -1697,7 +1813,7 @@ fn prepare_release_in_worktree(
 
     progress.status("Enqueuing release PR for merge...");
     let pr_copy = release_pr_copy(wt_path, target, version)?;
-    let options = release_land_options(Some(pr_copy));
+    let options = release_land_options(&changes.branch, Some(pr_copy));
     let pr = finish_arm_after_sync(wt_path, &options, progress, &|command| {
         lock.inherit(command);
         lease.inherit(command);
@@ -1757,12 +1873,13 @@ fn arm_resumed_release(
     })
 }
 
-fn release_land_options(copy: Option<PrCopy>) -> LandOptions {
+fn release_land_options(base: &str, copy: Option<PrCopy>) -> LandOptions {
     LandOptions {
         strict: true,
         local: false,
         wait_and_fix: false,
         worktree: None,
+        base_branch: Some(base.to_owned()),
         commit_message: None,
         pr_title: copy.as_ref().map(|copy| copy.title.clone()),
         pr_body: copy.map(|copy| copy.body),
@@ -1770,11 +1887,13 @@ fn release_land_options(copy: Option<PrCopy>) -> LandOptions {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // A PR rebuild needs the release inputs and the current PR identity.
 fn finish_release_pr(
     main_repo: &Path,
     worktree_name: &str,
     mut prepared: PreparedRelease,
     target: &ReleaseTarget,
+    line: &ReleaseLine,
     version: &str,
     progress: &impl Progress,
     lock: &ReleaseLock,
@@ -1798,7 +1917,7 @@ fn finish_release_pr(
                                 crate::ops::pr::observe_pr_merge(&path, prepared.pr_number)?.pr;
                             crate::ops::pr_landing::reconcile_armed_pr(
                                 &path,
-                                &release_land_options(None),
+                                &release_land_options(&line.branch, None),
                                 &pr,
                                 lock,
                                 &lease,
@@ -1822,24 +1941,12 @@ fn finish_release_pr(
             }
             ReleasePrWait::NeedsIntegration => {
                 progress.status(&format!(
-                    "Release PR #{} needs current main; rebuilding on it...",
-                    prepared.pr_number
+                    "Release PR #{} needs current {}; rebuilding on it...",
+                    prepared.pr_number, line.branch
                 ));
                 fetch_release_branch(main_repo, &release_branch, &prepared.head_sha, lock)?;
-                let default_branch = get_default_branch(main_repo)?;
-                let main_ref = format!("origin/{default_branch}");
-                run_locked_stdout(
-                    lock,
-                    main_repo,
-                    "git",
-                    &[
-                        "fetch",
-                        "origin",
-                        &format!(
-                            "+refs/heads/{default_branch}:refs/remotes/origin/{default_branch}"
-                        ),
-                    ],
-                )?;
+                line.fetch(main_repo, &|command| lock.inherit(command))?;
+                let base_ref = line.remote_ref();
                 let lease = acquire_worktree_lease(
                     main_repo,
                     &worktree_path(main_repo, worktree_name),
@@ -1856,10 +1963,10 @@ fn finish_release_pr(
                     let mut reset = lock.command("git");
                     reset
                         .current_dir(&wt.path)
-                        .args(["reset", "--hard", &main_ref]);
+                        .args(["reset", "--hard", &base_ref]);
                     lease.inherit(&mut reset);
                     command_stdout(&mut reset)?;
-                    // Regenerate from main while retaining the published release
+                    // Regenerate from the base while retaining the published release
                     // ancestry, so preparation can push without rewriting history.
                     let mut merge = lock.command("git");
                     merge.current_dir(&wt.path).args([
@@ -1871,7 +1978,15 @@ fn finish_release_pr(
                     ]);
                     lease.inherit(&mut merge);
                     command_stdout(&mut merge)?;
-                    let changes = collect_version_changes(main_repo, target, version, &main_ref)?;
+                    let last_tag = latest_tag_optional(main_repo, target, line)?;
+                    let changes = collect_version_changes(
+                        main_repo,
+                        target,
+                        line,
+                        version,
+                        &base_ref,
+                        last_tag.as_deref(),
+                    )?;
                     prepare_release_in_worktree(
                         &wt.path, version, &changes, target, progress, lock, &lease,
                     )
@@ -1912,7 +2027,7 @@ fn finish_release_pr(
                 let pr = current_pr(&wt.path)?.ok_or_else(|| {
                     OpsError::Message(format!("release PR #{} is unavailable", prepared.pr_number))
                 })?;
-                let options = release_land_options(None);
+                let options = release_land_options(&line.branch, None);
                 let _context = ReleaseWorktreeContext::enter();
                 match crate::ops::pr_landing::reconcile_armed_pr(
                     &wt.path, &options, &pr, lock, &lease,
@@ -1930,7 +2045,7 @@ fn finish_release_pr(
                         }
                     }
                     Err(error) => {
-                        // Main can advance during repair. Release preparation owns
+                        // The base can advance during repair. Release preparation owns
                         // rebuilding version metadata; the finite reconciler owns CI repair.
                         let view =
                             crate::ops::pr::observe_pr_merge(main_repo, prepared.pr_number)?.pr;
@@ -1999,6 +2114,7 @@ fn fetch_release_branch(
 #[derive(Debug, Serialize)]
 struct ReleaseNotesContext {
     version: String,
+    branch: String,
     prev_tag: Option<String>,
     target: String,
     tag_prefix: String,
@@ -2043,9 +2159,7 @@ struct ReleaseNotesOmissions {
 fn run_release_notes_stage(
     repo: &Path,
     version: &str,
-    prev_tag: Option<&str>,
-    commits: &[ReleaseCommit],
-    merged_prs: &[MergedPr],
+    changes: &ReleaseChangeSet,
     target: &ReleaseTarget,
     progress: &impl Progress,
     inherit_notes: &impl Fn(&mut Command),
@@ -2065,9 +2179,7 @@ fn run_release_notes_stage(
             read_bounded_text(&decisions_path, RELEASE_CONTEXT_MAX_DECISIONS_BYTES)?;
         let (context, context_json) = build_release_notes_context(
             version,
-            prev_tag,
-            commits,
-            merged_prs,
+            changes,
             target,
             decisions,
             decisions_omitted,
@@ -2181,15 +2293,19 @@ fn restore_release_notes(
 #[allow(clippy::too_many_arguments)]
 fn build_release_notes_context(
     version: &str,
-    prev_tag: Option<&str>,
-    commits: &[ReleaseCommit],
-    merged_prs: &[MergedPr],
+    changes: &ReleaseChangeSet,
     target: &ReleaseTarget,
     decisions: Option<String>,
     decisions_omitted: usize,
     previous_release_notes: Option<String>,
     previous_release_notes_omitted: usize,
 ) -> OpsResult<(ReleaseNotesContext, Vec<u8>)> {
+    let ReleaseChangeSet {
+        branch,
+        previous_tag,
+        commits,
+        merged_prs,
+    } = changes;
     let mut omissions = ReleaseNotesOmissions {
         commits: commits.len().saturating_sub(RELEASE_CONTEXT_MAX_COMMITS),
         merged_prs: merged_prs.len().saturating_sub(RELEASE_CONTEXT_MAX_PRS),
@@ -2209,7 +2325,12 @@ fn build_release_notes_context(
             RELEASE_CONTEXT_MAX_NAME_BYTES,
             &mut omissions.text_bytes,
         ),
-        prev_tag: prev_tag.map(|tag| {
+        branch: bound_text(
+            branch,
+            RELEASE_CONTEXT_MAX_NAME_BYTES,
+            &mut omissions.text_bytes,
+        ),
+        prev_tag: previous_tag.as_deref().map(|tag| {
             bound_text(
                 tag,
                 RELEASE_CONTEXT_MAX_NAME_BYTES,
@@ -3006,27 +3127,19 @@ fn generate_release_with_target(
     target: &ReleaseTarget,
     progress: &impl Progress,
 ) -> OpsResult<String> {
+    let line = ReleaseLine::resolve(repo, None)?;
+    line.fetch(repo, &|_| {})?;
     progress.status("Finding latest tag...");
-    let latest_tag = latest_tag_optional(repo, target)?;
+    let latest_tag = latest_tag_optional(repo, target, &line)?;
 
-    let version = resolve_version(latest_tag.as_deref(), version_input, target)?;
-    let prev_tag = notes_base(repo, &version, target)?;
+    let version = resolve_version(repo, latest_tag.as_deref(), version_input, target, &line)?;
 
     progress.status("Collecting release changes...");
-    let changes = collect_changes_between(repo, prev_tag.as_deref(), "HEAD", target)?;
+    let changes =
+        collect_version_changes(repo, target, &line, &version, "HEAD", latest_tag.as_deref())?;
 
     progress.status("Generating release notes...");
-    let (context, _) = build_release_notes_context(
-        &version,
-        prev_tag.as_deref(),
-        &changes.commits,
-        &changes.merged_prs,
-        target,
-        None,
-        0,
-        None,
-        0,
-    )?;
+    let (context, _) = build_release_notes_context(&version, &changes, target, None, 0, None, 0)?;
     let notes = generate_release_notes(&context)?;
 
     progress.status("Writing RELEASE_NOTES.md...");
@@ -3035,13 +3148,9 @@ fn generate_release_with_target(
     Ok(version)
 }
 
-fn resolve_target(
-    config: &Config,
-    target_name: Option<&str>,
-    repo: &Path,
-) -> OpsResult<ReleaseTarget> {
+fn resolve_target(config: &Config, target_name: Option<&str>) -> OpsResult<ReleaseTarget> {
     if config.release.targets.is_empty() {
-        return Ok(default_release_target(repo));
+        return Ok(default_release_target());
     }
 
     let selected_name = if let Some(name) = target_name {
@@ -3066,7 +3175,7 @@ fn resolve_target(
         .get(&selected_name)
         .ok_or_else(|| OpsError::Message(format!("unknown release target: {selected_name}")))?;
 
-    Ok(build_release_target(&selected_name, target_config, repo))
+    Ok(build_release_target(&selected_name, target_config))
 }
 
 /// Resolve the main repo root and release target from a repo path and optional target name.
@@ -3078,21 +3187,30 @@ fn resolve_repo_and_target(
 ) -> OpsResult<(PathBuf, ReleaseTarget)> {
     let main_repo = main_repo_root(repo).unwrap_or_else(|_| repo.to_path_buf());
     let config = load_config_or_default(Some(&main_repo));
-    let target = resolve_target(&config, target_name, &main_repo)?;
+    let target = resolve_target(&config, target_name)?;
     Ok((main_repo, target))
 }
 
-fn build_release_target(name: &str, config: &ReleaseTargetConfig, repo: &Path) -> ReleaseTarget {
-    let manifests = if config.manifests.is_empty() {
-        detect_manifests(repo, &config.area)
-    } else {
-        config
-            .manifests
-            .iter()
-            .map(|manifest| PathBuf::from(manifest.trim_start_matches("./")))
-            .collect()
-    };
+fn resolve_release_line(
+    repo: &Path,
+    target_name: Option<&str>,
+    branch: Option<&str>,
+) -> OpsResult<(PathBuf, ReleaseTarget, ReleaseLine)> {
+    let main_repo = main_repo_root(repo).unwrap_or_else(|_| repo.to_path_buf());
+    let checkout = crate::repo::discover_repo_root(repo)
+        .map_err(|error| OpsError::Message(error.to_string()))?;
+    let config = load_config_or_default(checkout.as_deref());
+    let target = resolve_target(&config, target_name)?;
+    let line = ReleaseLine::resolve(&main_repo, branch)?;
+    Ok((main_repo, target, line))
+}
 
+fn build_release_target(name: &str, config: &ReleaseTargetConfig) -> ReleaseTarget {
+    let manifests = config
+        .manifests
+        .iter()
+        .map(|manifest| PathBuf::from(manifest.trim_start_matches("./")))
+        .collect();
     let completion = config.completion.unwrap_or_else(|| {
         if config.workflow.is_some() {
             ReleaseCompletion::Workflow
@@ -3114,12 +3232,12 @@ fn build_release_target(name: &str, config: &ReleaseTargetConfig, repo: &Path) -
     }
 }
 
-fn default_release_target(repo: &Path) -> ReleaseTarget {
+fn default_release_target() -> ReleaseTarget {
     ReleaseTarget {
         name: "default".to_string(),
         area: Vec::new(),
         tag_prefix: String::new(),
-        manifests: detect_manifests(repo, &[]),
+        manifests: Vec::new(),
         workflow: None,
         verify: Vec::new(),
         prepare: Vec::new(),
@@ -3248,11 +3366,20 @@ fn should_auto_bump_pyproject(path: &Path) -> bool {
 }
 
 fn resolve_version(
+    repo: &Path,
     prev_tag: Option<&str>,
     input: &str,
     target: &ReleaseTarget,
+    line: &ReleaseLine,
 ) -> OpsResult<String> {
     match input.trim() {
+        bump @ ("minor" | "major") if !line.is_default => {
+            let last_tag = prev_tag.unwrap_or("(none)");
+            Err(OpsError::Message(format!(
+                "cannot bump {bump} on {} (last release: {last_tag}); pass an explicit X.Y.Z version",
+                line.branch
+            )))
+        }
         "patch" | "minor" | "major" => {
             let prev_tag = prev_tag.ok_or_else(|| {
                 OpsError::Message(
@@ -3265,7 +3392,18 @@ fn resolve_version(
         }
         other => {
             let version = normalize_version(other);
-            let _ = bump_version(&version, "patch")?;
+            let requested = required_version(&version)?;
+            if let Some(tag) = prev_tag {
+                let last = required_version(&version_from_tag(tag, target)?)?;
+                if requested < last
+                    && remote_tag_sha(repo, &target_tag(target, &version))?.is_none()
+                {
+                    return Err(OpsError::Message(format!(
+                        "{version} is older than {tag}, the last release on {}; to patch an older branch pass --branch",
+                        line.branch
+                    )));
+                }
+            }
             Ok(version)
         }
     }
@@ -3277,15 +3415,20 @@ fn normalize_version(version: &str) -> String {
 
 /// Minor notes cover the whole cycle since the preceding `.0`; other versions
 /// cover changes since the latest tag.
-fn notes_base(repo: &Path, version: &str, target: &ReleaseTarget) -> OpsResult<Option<String>> {
+fn notes_base(
+    repo: &Path,
+    version: &str,
+    target: &ReleaseTarget,
+    line: &ReleaseLine,
+    latest: Option<&str>,
+) -> OpsResult<Option<String>> {
     let (major, minor, patch) = parse_version(version)
         .ok_or_else(|| OpsError::Parse(format!("invalid version format: {version}")))?;
-    let latest = latest_tag_optional(repo, target)?;
     if patch != 0 || minor == 0 || latest.is_none() {
-        return Ok(latest);
+        return Ok(latest.map(str::to_string));
     }
     let tag = target_tag(target, &format!("{major}.{}.0", minor - 1));
-    if !ref_exists(repo, &format!("refs/tags/{tag}"))? {
+    if newest_reachable_tag(repo, line, &tag)?.is_none() {
         return Err(OpsError::Message(format!(
             "minor release notes require baseline tag {tag}; supply --prev-tag for a notes-only override"
         )));
@@ -3312,7 +3455,11 @@ fn target_tag(target: &ReleaseTarget, version: &str) -> String {
     format!("{}v{version}", target.tag_prefix)
 }
 
-fn latest_tag_optional(repo: &Path, target: &ReleaseTarget) -> OpsResult<Option<String>> {
+fn latest_tag_optional(
+    repo: &Path,
+    target: &ReleaseTarget,
+    line: &ReleaseLine,
+) -> OpsResult<Option<String>> {
     // Release tags on origin are authoritative. Long-lived release hosts may
     // retain an old object for a tag that was repaired remotely; force-update
     // this target's remote version tags while preserving local-only tags from
@@ -3326,11 +3473,25 @@ fn latest_tag_optional(repo: &Path, target: &ReleaseTarget) -> OpsResult<Option<
             stderr: String::from_utf8_lossy(&fetch.stderr).to_string(),
         });
     }
+    newest_reachable_tag(repo, line, &pattern)
+}
 
+fn newest_reachable_tag(
+    repo: &Path,
+    line: &ReleaseLine,
+    pattern: &str,
+) -> OpsResult<Option<String>> {
     let tags = run_stdout(
         repo,
         "git",
-        &["tag", "-l", &pattern, "--sort=-version:refname"],
+        &[
+            "tag",
+            "-l",
+            pattern,
+            "--merged",
+            &line.remote_ref(),
+            "--sort=-version:refname",
+        ],
     )?;
     let latest = tags
         .lines()
@@ -3344,20 +3505,16 @@ fn tag_glob(target: &ReleaseTarget) -> String {
     format!("{}v*", target.tag_prefix)
 }
 
-fn collect_release_changes(repo: &Path, target: &ReleaseTarget) -> OpsResult<ReleaseChangeSet> {
-    let base = format!("origin/{}", get_default_branch(repo)?);
-    let previous_tag = latest_tag_optional(repo, target)?;
-    collect_changes_between(repo, previous_tag.as_deref(), &base, target)
-}
-
 fn collect_version_changes(
     repo: &Path,
     target: &ReleaseTarget,
+    line: &ReleaseLine,
     version: &str,
     source: &str,
+    latest_tag: Option<&str>,
 ) -> OpsResult<ReleaseChangeSet> {
-    let base = notes_base(repo, version, target)?;
-    collect_changes_between(repo, base.as_deref(), source, target)
+    let base = notes_base(repo, version, target, line, latest_tag)?;
+    collect_changes_between(repo, base.as_deref(), source, target, line)
 }
 
 fn collect_changes_between(
@@ -3365,15 +3522,24 @@ fn collect_changes_between(
     previous_tag: Option<&str>,
     revision: &str,
     target: &ReleaseTarget,
+    line: &ReleaseLine,
 ) -> OpsResult<ReleaseChangeSet> {
     let commits = release_commits_between(repo, previous_tag, revision, target)?;
     let commit_shas = commits
         .iter()
         .map(|commit| commit.sha.as_str())
         .collect::<HashSet<_>>();
-    let merged_prs = merged_prs_between(repo, previous_tag, revision, target, &commit_shas)?;
+    let merged_prs = merged_prs_between(
+        repo,
+        previous_tag,
+        revision,
+        target,
+        &line.branch,
+        &commit_shas,
+    )?;
 
     Ok(ReleaseChangeSet {
+        branch: line.branch.clone(),
         previous_tag: previous_tag.map(str::to_string),
         commits,
         merged_prs,
@@ -3449,6 +3615,7 @@ fn merged_prs_between(
     previous_tag: Option<&str>,
     revision: &str,
     target: &ReleaseTarget,
+    base_branch: &str,
     commit_shas: &HashSet<&str>,
 ) -> OpsResult<Vec<MergedPr>> {
     let ending_at = run_stdout(repo, "git", &["log", "-1", "--format=%cI", revision])?;
@@ -3470,17 +3637,14 @@ fn merged_prs_between(
         None => Some(upper_bound),
     };
 
-    let main_repo = main_repo_root(repo).unwrap_or_else(|_| repo.to_path_buf());
-    let base_branch = get_default_branch(&main_repo)?;
-
     let mut prs = if target.area.is_empty() {
-        list_merged_prs(repo, &base_branch, search.as_deref(), false)?
+        list_merged_prs(repo, base_branch, search.as_deref(), false)?
     } else {
-        match list_merged_prs(repo, &base_branch, search.as_deref(), true) {
+        match list_merged_prs(repo, base_branch, search.as_deref(), true) {
             Ok(prs) => prs,
             Err(err) if should_fallback_for_pr_files(&err) => {
                 let mut fallback_prs =
-                    list_merged_prs(repo, &base_branch, search.as_deref(), false)?;
+                    list_merged_prs(repo, base_branch, search.as_deref(), false)?;
                 let repo_slug = github_repo_slug(repo)?;
                 for pr in &mut fallback_prs {
                     pr.files = fetch_pr_files(repo, &repo_slug, pr.number)?;
@@ -3736,7 +3900,14 @@ fn bump_manifest_versions(
     progress: &impl Progress,
     inherit_tools: &impl Fn(&mut Command),
 ) -> OpsResult<()> {
-    if target.manifests.is_empty() {
+    let detected;
+    let manifests = if target.manifests.is_empty() {
+        detected = detect_manifests(repo, &target.area);
+        &detected
+    } else {
+        &target.manifests
+    };
+    if manifests.is_empty() {
         progress.status("No manifest version files detected; skipping version bump.");
         return Ok(());
     }
@@ -3744,7 +3915,7 @@ fn bump_manifest_versions(
     let mut bumped_cargo = false;
     let mut bumped_pyproject = false;
 
-    for manifest in &target.manifests {
+    for manifest in manifests {
         let manifest_path = repo.join(manifest);
         if !manifest_path.exists() {
             return Err(OpsError::Message(format!(
@@ -4660,6 +4831,7 @@ fn run_release_hooks(
     repo: &Path,
     hooks: &[String],
     target: &ReleaseTarget,
+    branch: &str,
     version: Option<&str>,
     previous_tag: Option<&str>,
     phase: &str,
@@ -4673,21 +4845,15 @@ fn run_release_hooks(
             .replace("{previous_tag}", previous_tag.unwrap_or(""));
         let mut cmd = lock.command("sh");
         lease.inherit(&mut cmd);
-        cmd.args(["-c", &command]).current_dir(repo);
+        cmd.args(["-c", &command])
+            .env("LF_RELEASE_BRANCH", branch)
+            .current_dir(repo);
         run_command(&mut cmd).map_err(|err| OpsError::CommandFailed {
             command: format!("release {phase}: {command}"),
             stderr: err.stderr,
         })?;
     }
     Ok(())
-}
-
-fn is_ancestor(repo: &Path, ancestor: &str, descendant: &str) -> bool {
-    Command::new("git")
-        .args(["merge-base", "--is-ancestor", ancestor, descendant])
-        .current_dir(repo)
-        .status()
-        .is_ok_and(|status| status.success())
 }
 
 fn require_gh() -> OpsResult<()> {
@@ -5083,8 +5249,7 @@ mod tests {
 
     #[test]
     fn cycle_context_keeps_early_and_late_changes_before_detail() {
-        let repo = tempfile::tempdir().unwrap();
-        let target = default_release_target(repo.path());
+        let target = default_release_target();
         let files: Vec<String> = (0..100).map(|i| format!("src/component-{i}.rs")).collect();
         let commits: Vec<ReleaseCommit> = (0..174)
             .map(|i| ReleaseCommit {
@@ -5107,9 +5272,12 @@ mod tests {
             .collect();
         let (context, json) = build_release_notes_context(
             "0.13.0",
-            Some("v0.12.0"),
-            &commits,
-            &prs,
+            &ReleaseChangeSet {
+                branch: "main".into(),
+                previous_tag: Some("v0.12.0".into()),
+                commits,
+                merged_prs: prs,
+            },
             &target,
             None,
             0,
@@ -5141,8 +5309,12 @@ mod tests {
             publisher: Vec::new(),
         };
 
+        let line = ReleaseLine {
+            branch: "main".into(),
+            is_default: true,
+        };
         assert_eq!(
-            release_worktree_name(&target, "0.11.0"),
+            release_worktree_name(&target, "0.11.0", &line),
             "release-default-v0-11-0"
         );
 
@@ -5151,7 +5323,7 @@ mod tests {
             ..target
         };
         assert_eq!(
-            release_worktree_name(&named, "1.2.3-beta.1"),
+            release_worktree_name(&named, "1.2.3-beta.1", &line),
             "release-rust-cli-v1-2-3-beta-1"
         );
     }
@@ -5193,6 +5365,7 @@ mod tests {
         let lock = ReleaseLock::acquire(root, "default").unwrap();
         let lease = acquire_worktree_lease(root, root, "test preparation").unwrap();
         let changes = ReleaseChangeSet {
+            branch: "main".into(),
             previous_tag: Some("v0.11.3".into()),
             commits: Vec::new(),
             merged_prs: Vec::new(),
@@ -5505,13 +5678,21 @@ version = "2.0.0"
 
     #[test]
     fn first_release_requires_an_explicit_semver() {
-        let target = default_release_target(Path::new("."));
+        let target = default_release_target();
 
-        let error = resolve_version(None, "patch", &target)
+        let repo = Path::new(".");
+        let line = ReleaseLine {
+            branch: "main".into(),
+            is_default: true,
+        };
+        let error = resolve_version(repo, None, "patch", &target, &line)
             .unwrap_err()
             .to_string();
         assert!(error.contains("explicit X.Y.Z"), "{error}");
-        assert_eq!(resolve_version(None, "1.0.0", &target).unwrap(), "1.0.0");
+        assert_eq!(
+            resolve_version(repo, None, "1.0.0", &target, &line).unwrap(),
+            "1.0.0"
+        );
     }
 
     #[test]
@@ -5549,7 +5730,7 @@ version = "2.0.0"
     #[test]
     fn release_pr_copy_uses_generated_release_notes() {
         let tmp = tempfile::tempdir().unwrap();
-        let target = default_release_target(tmp.path());
+        let target = default_release_target();
         write_release_notes(tmp.path(), "## Highlights\n\n- Releases work.", "1.2.3").unwrap();
 
         let copy = release_pr_copy(tmp.path(), &target, "1.2.3").unwrap();
@@ -5721,7 +5902,7 @@ version = "2.0.0"
     #[test]
     fn release_hooks_are_repo_owned_and_expand_release_context() {
         let repo = tempfile::tempdir().unwrap();
-        let target = default_release_target(repo.path());
+        let target = default_release_target();
         run_or_panic(Command::new("git").args(["init"]).current_dir(repo.path()));
         let lock = ReleaseLock::acquire(repo.path(), "default").unwrap();
         let lease = acquire_worktree_lease(repo.path(), repo.path(), "test hook").unwrap();
@@ -5729,6 +5910,7 @@ version = "2.0.0"
             repo.path(),
             &["printf '%s %s %s' '{target}' '{version}' '{previous_tag}' > hook.txt".to_string()],
             &target,
+            "main",
             Some("1.2.3"),
             Some("v1.2.2"),
             "preparation",
@@ -5746,7 +5928,7 @@ version = "2.0.0"
     #[test]
     fn failing_release_hook_stops_the_release() {
         let repo = tempfile::tempdir().unwrap();
-        let target = default_release_target(repo.path());
+        let target = default_release_target();
         run_or_panic(Command::new("git").args(["init"]).current_dir(repo.path()));
         let lock = ReleaseLock::acquire(repo.path(), "default").unwrap();
         let lease = acquire_worktree_lease(repo.path(), repo.path(), "test hook").unwrap();
@@ -5754,6 +5936,7 @@ version = "2.0.0"
             repo.path(),
             &["echo 'repository rejected release' >&2; exit 1".to_string()],
             &target,
+            "main",
             None,
             None,
             "verification",

@@ -28,6 +28,7 @@ fn land_options(pr_title: &str) -> LandOptions {
         local: false,
         wait_and_fix: false,
         worktree: None,
+        base_branch: None,
         commit_message: None,
         pr_title: Some(pr_title.to_string()),
         pr_body: Some("authority proof".to_string()),

@@ -227,18 +227,28 @@ pub fn run_release(cmd: &ReleaseCommand) -> Result<()> {
         ReleaseCommand::Run {
             version,
             target,
+            branch,
             json,
-        } => release_run_cmd(version.as_deref(), target.as_deref(), *json, &progress),
-        ReleaseCommand::Check { target } => release_check_cmd(target.as_deref()),
+        } => release_run_cmd(
+            version.as_deref(),
+            target.as_deref(),
+            branch.as_deref(),
+            *json,
+        ),
+        ReleaseCommand::Check { target, branch } => {
+            release_check_cmd(target.as_deref(), branch.as_deref())
+        }
         ReleaseCommand::Notes {
             version,
             prev_tag,
             preview,
             target,
+            branch,
         } => release_notes_cmd(
             version,
             prev_tag.as_deref(),
             target.as_deref(),
+            branch.as_deref(),
             *preview,
             &progress,
         ),
@@ -264,7 +274,9 @@ pub fn run_release(cmd: &ReleaseCommand) -> Result<()> {
             );
             Ok(())
         }
-        ReleaseCommand::Status { target } => release_status_cmd(target.as_deref()),
+        ReleaseCommand::Status { target, branch } => {
+            release_status_cmd(target.as_deref(), branch.as_deref())
+        }
         ReleaseCommand::Issues {
             version,
             json,
@@ -581,9 +593,9 @@ fn print_pm_sync_result(result: &loopflow_execution::ops::linear::LinearSyncResu
     }
 }
 
-fn release_check_cmd(target_name: Option<&str>) -> Result<()> {
+fn release_check_cmd(target_name: Option<&str>, branch: Option<&str>) -> Result<()> {
     let repo_root = find_repo_root()?;
-    let changes = release_check(&repo_root, target_name)?;
+    let changes = release_check(&repo_root, target_name, branch)?;
 
     if changes.commits.is_empty() {
         eprintln!("No commits in the target area since the last tag.");
@@ -618,15 +630,16 @@ fn release_check_cmd(target_name: Option<&str>) -> Result<()> {
 fn release_run_cmd(
     version_input: Option<&str>,
     target_name: Option<&str>,
+    branch: Option<&str>,
     json: bool,
-    progress: &impl Progress,
 ) -> Result<()> {
     let repo_root = find_repo_root()?;
     let outcome = loopflow_execution::engine::repo::carry_release(
         &repo_root,
         version_input,
         target_name,
-        progress,
+        branch,
+        &ReleaseProgress,
     )?;
     if json {
         println!("{}", serde_json::to_string(&outcome)?);
@@ -634,10 +647,13 @@ fn release_run_cmd(
     }
     match outcome {
         loopflow_execution::ops::ReleaseRunOutcome::NoChanges {
-            target, latest_tag, ..
+            target,
+            branch,
+            latest_tag,
+            ..
         } => {
             let latest = latest_tag.as_deref().unwrap_or("(none)");
-            println!("No release ({target}): no merged PRs since {latest}");
+            println!("No release ({target}): no changes on {branch} since {latest}");
         }
         loopflow_execution::ops::ReleaseRunOutcome::Released(receipt) => {
             print_release_receipt("Released", &receipt);
@@ -651,6 +667,7 @@ fn release_run_cmd(
 
 fn print_release_receipt(action: &str, receipt: &loopflow_execution::ops::ReleaseReceipt) {
     println!("{action} {} ({})", receipt.tag, receipt.target);
+    println!("Branch: {}", receipt.branch);
     println!("Commit: {}", receipt.commit);
     if let Some(url) = receipt.workflow_url.as_deref() {
         println!("Workflow URL: {url}");
@@ -665,6 +682,7 @@ fn release_notes_cmd(
     version: &str,
     prev_tag: Option<&str>,
     target_name: Option<&str>,
+    branch: Option<&str>,
     preview: bool,
     progress: &impl Progress,
 ) -> Result<()> {
@@ -677,12 +695,13 @@ fn release_notes_cmd(
                 version,
                 prev_tag,
                 target_name,
-                &NotesPreviewProgress
+                branch,
+                &ReleaseProgress
             )?
         );
         return Ok(());
     }
-    release_notes(&repo_root, version, prev_tag, target_name, progress)?;
+    release_notes(&repo_root, version, prev_tag, target_name, branch, progress)?;
     println!(
         "RELEASE_NOTES.md updated for v{}",
         version.trim_start_matches('v')
@@ -690,9 +709,9 @@ fn release_notes_cmd(
     Ok(())
 }
 
-struct NotesPreviewProgress;
+struct ReleaseProgress;
 
-impl Progress for NotesPreviewProgress {
+impl Progress for ReleaseProgress {
     fn status(&self, message: &str) {
         eprintln!("{message}");
     }
@@ -775,14 +794,18 @@ fn release_promote_cmd(
     Ok(())
 }
 
-fn release_status_cmd(target_name: Option<&str>) -> Result<()> {
+fn release_status_cmd(target_name: Option<&str>, branch: Option<&str>) -> Result<()> {
     let repo_root = find_repo_root()?;
-    let status = release_status(&repo_root, target_name)?;
+    let status = release_status(&repo_root, target_name, branch)?;
     println!("Target: {}", status.target);
-    let preview = status.preview_tag.as_deref().unwrap_or("(none)");
-    match status.preview_published_at {
-        Some(at) => println!("Preview: {preview} (published {})", at.format("%Y-%m-%d")),
-        None => println!("Preview: {preview}"),
+    let tag = status.last_tag.as_deref().unwrap_or("(none)");
+    let branch = status.branch;
+    match status.last_published_at {
+        Some(at) => println!(
+            "Last release: {tag} on {branch} (published {})",
+            at.format("%Y-%m-%d")
+        ),
+        None => println!("Last release: {tag} on {branch}"),
     }
     if let Some(stable) = &status.stable {
         let current = stable

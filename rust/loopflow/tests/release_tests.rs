@@ -320,6 +320,7 @@ JSON
     main_head="$(git ls-remote origin "refs/heads/$main_branch" | cut -f1)"
     if [ "$(cat "$seen" 2>/dev/null)" != "$release_head" ] \
       && git merge-base --is-ancestor "$main_head" "$release_head"; then
+      git push origin "$release_head:refs/heads/$main_branch" >&2 || exit 1
       touch "$integrated"
     else
       printf '%s' "$release_head" > "$armed"
@@ -486,8 +487,15 @@ fn release_notes_falls_back_when_agent_cli_is_missing() {
     )
     .unwrap();
 
-    let notes = release_notes(repo.path(), "0.9.1", Some("v0.9.0"), None, &NullProgress)
-        .expect("release notes should fall back");
+    let notes = release_notes(
+        repo.path(),
+        "0.9.1",
+        Some("v0.9.0"),
+        None,
+        None,
+        &NullProgress,
+    )
+    .expect("release notes should fall back");
 
     assert!(notes.starts_with("# v0.9.1\n\n"));
     assert!(notes.contains("loopflow:release-notes=degraded;reason=missing-cli;gate=safe"));
@@ -525,8 +533,15 @@ fn release_notes_build_from_origin_into_the_invoking_checkout() {
     let lf_script = "#!/bin/sh\necho \"'claude' CLI not found.\" >&2\nexit 1\n";
     let _env = EnvGuard::new(&[("gh", gh_script.as_str()), ("lf", lf_script)]);
 
-    let notes = release_notes(&checkout, "0.9.1", Some("v0.9.0"), None, &NullProgress)
-        .expect("release notes from a linked checkout");
+    let notes = release_notes(
+        &checkout,
+        "0.9.1",
+        Some("v0.9.0"),
+        None,
+        None,
+        &NullProgress,
+    )
+    .expect("release notes from a linked checkout");
 
     assert!(notes.contains("Ship the origin change"));
     assert!(!notes.contains("Unreleased feature work"));
@@ -576,8 +591,15 @@ fn release_notes_falls_back_for_every_provider_degradation_class() {
         git(&repo, &["tag", "v0.9.0"]);
         fs::write(repo.path().join(".provider-failure"), failure).unwrap();
 
-        let notes = release_notes(repo.path(), "0.9.1", Some("v0.9.0"), None, &NullProgress)
-            .expect("provider degradation should select deterministic notes");
+        let notes = release_notes(
+            repo.path(),
+            "0.9.1",
+            Some("v0.9.0"),
+            None,
+            None,
+            &NullProgress,
+        )
+        .expect("provider degradation should select deterministic notes");
 
         assert!(notes.contains(&format!(
             "loopflow:release-notes=degraded;reason={degradation};gate=safe"
@@ -621,8 +643,15 @@ fn release_notes_bounds_oversized_pr_bodies_and_queue_metadata() {
     let lf_script = "#!/bin/sh\ncp \"$LF_RELEASE_NOTES_CONTEXT\" RELEASE_CONTEXT.json\nprintf '# v0.9.1\\n\\nBounded narrative notes.\\n' > RELEASE_NOTES.md\n";
     let _env = EnvGuard::new(&[("gh", gh_script.as_str()), ("lf", lf_script)]);
 
-    let notes = release_notes(repo.path(), "0.9.1", Some("v0.9.0"), None, &NullProgress)
-        .expect("bounded narrative notes should succeed");
+    let notes = release_notes(
+        repo.path(),
+        "0.9.1",
+        Some("v0.9.0"),
+        None,
+        None,
+        &NullProgress,
+    )
+    .expect("bounded narrative notes should succeed");
 
     let context_path = repo.path().join("RELEASE_CONTEXT.json");
     assert!(fs::metadata(&context_path).unwrap().len() <= 128 * 1024);
@@ -666,16 +695,30 @@ printf '# v0.9.1\n\nConcise resumed release notes.\n' > RELEASE_NOTES.md
     let previous_notes = "# v0.9.0\n\nPrevious safe notes.\n";
     fs::write(repo.path().join("RELEASE_NOTES.md"), previous_notes).unwrap();
 
-    let error = release_notes(repo.path(), "0.9.1", Some("v0.9.0"), None, &NullProgress)
-        .expect_err("an unclassified interruption must keep the gate red");
+    let error = release_notes(
+        repo.path(),
+        "0.9.1",
+        Some("v0.9.0"),
+        None,
+        None,
+        &NullProgress,
+    )
+    .expect_err("an unclassified interruption must keep the gate red");
     assert!(error.to_string().contains("release gate blocked"));
     assert_eq!(
         fs::read_to_string(repo.path().join("RELEASE_NOTES.md")).unwrap(),
         previous_notes
     );
 
-    let notes = release_notes(repo.path(), "0.9.1", Some("v0.9.0"), None, &NullProgress)
-        .expect("retry should replace partial state");
+    let notes = release_notes(
+        repo.path(),
+        "0.9.1",
+        Some("v0.9.0"),
+        None,
+        None,
+        &NullProgress,
+    )
+    .expect("retry should replace partial state");
 
     assert!(
         fs::metadata(repo.path().join("RELEASE_CONTEXT.1.json"))
@@ -714,8 +757,15 @@ fn successful_agent_without_fresh_notes_keeps_release_gate_unsafe() {
     let previous_notes = "# v0.9.0\n\nPrevious safe notes.\n";
     fs::write(repo.path().join("RELEASE_NOTES.md"), previous_notes).unwrap();
 
-    let error = release_notes(repo.path(), "0.9.1", Some("v0.9.0"), None, &NullProgress)
-        .expect_err("missing fresh notes must stop the gate");
+    let error = release_notes(
+        repo.path(),
+        "0.9.1",
+        Some("v0.9.0"),
+        None,
+        None,
+        &NullProgress,
+    )
+    .expect_err("missing fresh notes must stop the gate");
 
     assert!(error.to_string().contains("release gate blocked"));
     assert!(error.to_string().contains("fresh RELEASE_NOTES.md"));
@@ -736,8 +786,15 @@ fn release_notes_rejects_a_successful_agent_with_stale_version() {
     let previous_notes = "# v0.9.0\n\nPrevious safe notes.\n";
     fs::write(repo.path().join("RELEASE_NOTES.md"), previous_notes).unwrap();
 
-    let error = release_notes(repo.path(), "0.9.1", Some("v0.9.0"), None, &NullProgress)
-        .expect_err("stale-version notes must stop the gate");
+    let error = release_notes(
+        repo.path(),
+        "0.9.1",
+        Some("v0.9.0"),
+        None,
+        None,
+        &NullProgress,
+    )
+    .expect_err("stale-version notes must stop the gate");
 
     assert!(error.to_string().contains("release gate blocked"));
     assert!(error.to_string().contains("must start with '# v0.9.1'"));
@@ -764,8 +821,15 @@ fn oversized_agent_notes_keep_queue_metadata_unsafe() {
     let repo = TestRepo::new();
     git(&repo, &["tag", "v0.9.0"]);
 
-    let error = release_notes(repo.path(), "0.9.1", Some("v0.9.0"), None, &NullProgress)
-        .expect_err("oversized queue metadata must stop the gate");
+    let error = release_notes(
+        repo.path(),
+        "0.9.1",
+        Some("v0.9.0"),
+        None,
+        None,
+        &NullProgress,
+    )
+    .expect_err("oversized queue metadata must stop the gate");
 
     assert!(error.to_string().contains("release gate blocked"));
     assert!(error.to_string().contains("maximum queue metadata"));
@@ -790,8 +854,15 @@ fn release_notes_context_fuses_decisions_with_exact_commits() {
     )
     .unwrap();
 
-    release_notes(repo.path(), "0.9.1", Some("v0.9.0"), None, &NullProgress)
-        .expect("release notes should succeed");
+    release_notes(
+        repo.path(),
+        "0.9.1",
+        Some("v0.9.0"),
+        None,
+        None,
+        &NullProgress,
+    )
+    .expect("release notes should succeed");
 
     let context: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(repo.path().join("RELEASE_CONTEXT.json")).unwrap(),
@@ -841,7 +912,7 @@ fn release_check_returns_merged_prs() {
     let gh_script = write_gh_script(&pr_list);
     let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
 
-    let changes = release_check(repo.path(), None).expect("check should succeed");
+    let changes = release_check(repo.path(), None, None).expect("check should succeed");
     assert_eq!(changes.commits.len(), 1);
     assert_eq!(changes.commits[0].title, "Add feature");
     assert_eq!(changes.merged_prs.len(), 1);
@@ -860,7 +931,7 @@ fn release_check_uses_direct_commits_as_release_truth() {
     git(&repo, &["commit", "-m", "Ship a direct commit"]);
     repo.push();
 
-    let changes = release_check(repo.path(), None).expect("check should succeed");
+    let changes = release_check(repo.path(), None, None).expect("check should succeed");
 
     assert_eq!(changes.commits.len(), 1);
     assert_eq!(changes.commits[0].title, "Ship a direct commit");
@@ -880,12 +951,12 @@ fn release_check_reconciles_version_tags_to_origin() {
     git(&repo, &["add", "repair.txt"]);
     git(&repo, &["commit", "-m", "Repair release tag"]);
     let remote_sha = git_output(&repo, &["rev-parse", "HEAD"]);
-    git(&repo, &["push", "origin", "HEAD:refs/heads/tag-repair"]);
+    git(&repo, &["push", "origin", "HEAD:refs/heads/main"]);
     git_output_bare(
         &repo,
         &["update-ref", "refs/tags/v0.9.0", &remote_sha, &stale_sha],
     );
-    let changes = release_check(repo.path(), None).expect("check should reconcile tags");
+    let changes = release_check(repo.path(), None, None).expect("check should reconcile tags");
 
     assert!(changes.commits.is_empty());
     assert_eq!(git_output(&repo, &["rev-parse", "v0.9.0"]), remote_sha);
@@ -903,7 +974,8 @@ fn release_check_reads_evidence_without_running_repository_hooks() {
     )
     .unwrap();
 
-    let changes = release_check(repo.path(), Some("app")).expect("check should stay read-only");
+    let changes =
+        release_check(repo.path(), Some("app"), None).expect("check should stay read-only");
 
     assert!(!changes.commits.is_empty());
 }
@@ -915,7 +987,7 @@ fn release_check_includes_history_without_tag() {
 
     let repo = TestRepo::new();
     // No tags means the first-parent history is the initial release range.
-    let changes = release_check(repo.path(), None).expect("check should succeed");
+    let changes = release_check(repo.path(), None, None).expect("check should succeed");
     assert!(!changes.commits.is_empty());
     assert!(changes.merged_prs.is_empty());
 }
@@ -944,9 +1016,11 @@ printf '# v0.1.0\n\nInitial CLI release.\n' > "$LF_RELEASE_NOTES_OUTPUT"
     repo.create_file("cli/main.txt", "CLI improvement\n");
     repo.stage_all();
     repo.commit("CLI improvement");
+    repo.push();
 
     let preview =
-        preview_release_notes(repo.path(), "0.1.0", None, Some("cli"), &NullProgress).unwrap();
+        preview_release_notes(repo.path(), "0.1.0", None, Some("cli"), None, &NullProgress)
+            .unwrap();
     assert!(preview.contains("Initial CLI release."));
     assert!(!repo.path().join("RELEASE_NOTES.md").exists());
     let context: serde_json::Value =
@@ -961,13 +1035,14 @@ printf '# v0.1.0\n\nInitial CLI release.\n' > "$LF_RELEASE_NOTES_OUTPUT"
         .collect();
     assert_eq!(titles, ["Initial CLI", "CLI improvement"]);
 
-    release_notes(repo.path(), "0.1.0", None, Some("cli"), &NullProgress).unwrap();
+    release_notes(repo.path(), "0.1.0", None, Some("cli"), None, &NullProgress).unwrap();
     assert!(repo.path().join("release/v0.1.0/NOTES.md").exists());
     preview_release_notes(
         repo.path(),
         "0.1.0",
         Some(&base),
         Some("cli"),
+        None,
         &NullProgress,
     )
     .unwrap();
@@ -1004,7 +1079,12 @@ printf '# v0.10.0\n\nCycle highlights.\n' > "$LF_RELEASE_NOTES_OUTPUT"
         "Preserve cycle intent.\n",
     );
 
-    let notes = preview_release_notes(repo.path(), "0.10.0", None, None, &NullProgress).unwrap();
+    repo.stage_all();
+    repo.commit("Stage cycle notes");
+    repo.push();
+
+    let notes =
+        preview_release_notes(repo.path(), "0.10.0", None, None, None, &NullProgress).unwrap();
     let context: serde_json::Value =
         serde_json::from_slice(&fs::read(repo.path().join("observed-context.json")).unwrap())
             .unwrap();
@@ -1015,7 +1095,10 @@ printf '# v0.10.0\n\nCycle highlights.\n' > "$LF_RELEASE_NOTES_OUTPUT"
         .iter()
         .map(|commit| commit["title"].as_str().unwrap())
         .collect();
-    assert_eq!(titles, ["Early improvement", "Late improvement"]);
+    assert_eq!(
+        titles,
+        ["Early improvement", "Late improvement", "Stage cycle notes"]
+    );
     assert!(notes.contains("Cycle highlights."));
     assert_eq!(
         fs::read_to_string(repo.path().join("RELEASE_NOTES.md")).unwrap(),
@@ -1049,8 +1132,9 @@ printf '# v0.10.0\n\nHistorical cycle.\n' > "$LF_RELEASE_NOTES_OUTPUT"
     repo.create_file("release/unreleased/DECISIONS.md", "Future intent");
     repo.stage_all();
     repo.commit("Future improvement");
+    repo.push();
 
-    preview_release_notes(repo.path(), "0.10.0", None, None, &NullProgress).unwrap();
+    preview_release_notes(repo.path(), "0.10.0", None, None, None, &NullProgress).unwrap();
     let context: serde_json::Value =
         serde_json::from_slice(&fs::read(repo.path().join("observed-context.json")).unwrap())
             .unwrap();
@@ -1078,11 +1162,11 @@ printf '# v1.3.0\n\nCLI cycle highlights.\n' > "$LF_RELEASE_NOTES_OUTPUT"
         "release:\n  targets:\n    cli:\n      tag_prefix: cli/\n",
     );
     git(&repo, &["tag", "cli/v1.2.7"]);
-    let error =
-        preview_release_notes(repo.path(), "1.3.0", None, Some("cli"), &NullProgress).unwrap_err();
+    let error = preview_release_notes(repo.path(), "1.3.0", None, Some("cli"), None, &NullProgress)
+        .unwrap_err();
     assert!(error.to_string().contains("cli/v1.2.0"));
     git(&repo, &["tag", "cli/v1.2.0"]);
-    preview_release_notes(repo.path(), "1.3.0", None, Some("cli"), &NullProgress).unwrap();
+    preview_release_notes(repo.path(), "1.3.0", None, Some("cli"), None, &NullProgress).unwrap();
     let context: serde_json::Value =
         serde_json::from_slice(&fs::read(repo.path().join("observed-context.json")).unwrap())
             .unwrap();
@@ -1097,17 +1181,336 @@ fn release_run_is_a_green_noop_without_merged_changes() {
     let repo = TestRepo::new();
     git(&repo, &["tag", "v0.9.1"]);
 
-    let outcome = release_run(repo.path(), "patch", None, &NullProgress)
+    let outcome = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect("empty release should succeed");
 
     assert_eq!(
         outcome,
         ReleaseRunOutcome::NoChanges {
             target: "default".to_string(),
+            branch: "main".to_string(),
             latest_tag: Some("v0.9.1".to_string()),
             origin_commit: git_output(&repo, &["rev-parse", "HEAD"]),
         }
     );
+}
+
+#[test]
+fn maintenance_branch() {
+    let repo = TestRepo::new();
+    let state = tempfile::tempdir().unwrap();
+    let branch = "release/v0.5";
+    let main_pr_head = "jack/release-default-v0-5-3";
+    let patch_pr_head = "jack/release-default-v0-5-3-on-release-v0-5";
+
+    repo.create_file("package.json", r#"{"name":"demo","version":"0.5.2"}"#);
+    repo.create_file(
+        "publisher.sh",
+        r#"#!/bin/sh
+set -eu
+[ "$LF_RELEASE_BRANCH" = release/v0.5 ]
+case "$1" in
+  check) exit 0 ;;
+  prepare)
+    [ "$(git rev-parse HEAD)" = "$(cat "$RELEASE_FIXTURE/candidate-commit")" ]
+    [ -z "$(git ls-remote --tags origin refs/tags/v0.5.3)" ]
+    mkdir -p "$7"
+    printf '{}\n' > "$7/candidate.json" ;;
+  publish)
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse "$3")" ]
+    "$RELEASE_FIXTURE_LF" repo release publish "$3" --notes RELEASE_NOTES.md
+    "$RELEASE_FIXTURE_LF" repo release publish "$3" --finalize ;;
+  *) exit 1 ;;
+esac
+"#,
+    );
+    repo.stage_all();
+    repo.commit("Release 0.5.2");
+    git(&repo, &["tag", "v0.5.2"]);
+    repo.create_branch(branch);
+    repo.create_file("fix.txt", "Backported fix");
+    repo.stage_all();
+    repo.commit("Fix retry backoff");
+    let fix = repo.head_sha();
+    git(&repo, &["push", "origin", branch, "v0.5.2"]);
+
+    repo.checkout("main");
+    git(&repo, &["rm", "package.json"]);
+    repo.create_file(
+        ".lf/config.yaml",
+        r#"
+release:
+  targets:
+    default:
+      workflow: release.yml
+      completion: github-release
+      verify: ['test "$LF_RELEASE_BRANCH" = release/v0.5 && test -f fix.txt']
+      prepare: ['printf "%s\n" "$LF_RELEASE_BRANCH" > prepared.txt']
+      publisher: [sh, publisher.sh]
+"#,
+    );
+    repo.stage_all();
+    repo.commit("Release 0.6.0");
+    git(&repo, &["tag", "v0.6.0"]);
+    repo.create_file("main-only.txt", "New on main");
+    repo.stage_all();
+    repo.commit("Develop on main");
+    let main = repo.head_sha();
+    git(&repo, &["push", "origin", "main", "v0.6.0"]);
+    git(
+        &repo,
+        &["push", "origin", &format!("HEAD:refs/heads/{main_pr_head}")],
+    );
+
+    let gh = maintenance_release_gh(&fix, &main, main_pr_head, patch_pr_head);
+    let notes = r#"#!/bin/sh
+set -eu
+cp "$LF_RELEASE_NOTES_CONTEXT" "$RELEASE_FIXTURE/notes.json"
+printf '# v0.5.3\n\nFix retry backoff.\n' > "$LF_RELEASE_NOTES_OUTPUT"
+"#;
+    let _env = EnvGuard::new(&[("gh", &gh), ("lf", notes)]);
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_lf"))
+            .args(["repo", "release"])
+            .args(args)
+            .current_dir(repo.path())
+            .env("RELEASE_FIXTURE", state.path())
+            .env("RELEASE_FIXTURE_LF", env!("CARGO_BIN_EXE_lf"))
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let run = |args: &[&str]| {
+        let output = cli(args);
+        assert!(
+            output.status.success(),
+            "{args:?}: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let json = |args: &[&str]| serde_json::from_str::<serde_json::Value>(&run(args)).unwrap();
+
+    let check = json(&["check", "--branch", "origin/release/v0.5"]);
+    assert_eq!(check["branch"], branch);
+    assert_eq!(check["previous_tag"], "v0.5.2");
+    assert_eq!(check["commits"].as_array().unwrap().len(), 1);
+    assert_eq!(check["commits"][0]["sha"], fix);
+    assert_eq!(check["merged_prs"].as_array().unwrap().len(), 1);
+    assert_eq!(check["merged_prs"][0]["number"], 142);
+    assert!(
+        run(&["notes", "0.5.3", "--branch", branch, "--preview"]).contains("Fix retry backoff.")
+    );
+    assert!(!repo.path().join("RELEASE_NOTES.md").exists());
+    let read_notes = || {
+        serde_json::from_slice::<serde_json::Value>(
+            &fs::read(state.path().join("notes.json")).unwrap(),
+        )
+        .unwrap()
+    };
+    assert_eq!(read_notes()["commits"], check["commits"]);
+
+    let worktrees = git_output(&repo, &["worktree", "list", "--porcelain"]);
+    let refs = git_output_bare(&repo, &["show-ref"]);
+    let gh_log = || fs::read_to_string(state.path().join("gh.log")).unwrap();
+    let gh_before = gh_log();
+    for bump in ["minor", "major"] {
+        let output = cli(&["run", bump, "--branch", branch]);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(
+            error.contains(branch) && error.contains("v0.5.2") && error.contains("X.Y.Z"),
+            "{error}"
+        );
+    }
+    let output = cli(&["run", "0.5.3"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("0.5.3 is older than v0.6.0, the last release on main"));
+    assert_eq!(
+        git_output(&repo, &["worktree", "list", "--porcelain"]),
+        worktrees
+    );
+    assert_eq!(git_output_bare(&repo, &["show-ref"]), refs);
+    assert_eq!(gh_log(), gh_before);
+    assert!(!state.path().join("pr-base").exists());
+
+    let output = cli(&["run", "0.6.0", "--branch", branch]);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        error.contains("cannot release v0.6.0")
+            && error.contains("not reachable from origin/release/v0.5"),
+        "{error}"
+    );
+    assert_eq!(git_output_bare(&repo, &["show-ref"]), refs);
+
+    let release = json(&[
+        "run",
+        "patch",
+        "--branch",
+        "refs/heads/release/v0.5",
+        "--json",
+    ]);
+    assert_eq!(release["state"], "released");
+    assert_eq!(release["branch"], branch);
+    assert_eq!(release["version"], "0.5.3");
+    assert_eq!(release["tag"], "v0.5.3");
+    assert_eq!(release["release_exists"], true);
+    assert_eq!(
+        fs::read_to_string(state.path().join("pr-base")).unwrap(),
+        branch
+    );
+    assert_eq!(read_notes()["branch"], branch);
+    assert_eq!(read_notes()["prev_tag"], "v0.5.2");
+    assert_eq!(read_notes()["commits"], check["commits"]);
+
+    let merged = git_output_bare(&repo, &["rev-parse", "refs/heads/release/v0.5"]);
+    assert_eq!(release["commit"], merged);
+    assert_eq!(
+        fs::read_to_string(state.path().join("candidate-commit")).unwrap(),
+        merged
+    );
+    assert_eq!(
+        git_output_bare(&repo, &["rev-parse", "refs/tags/v0.5.3"]),
+        merged
+    );
+    assert_eq!(
+        git_output_bare(&repo, &["show", "v0.5.3:prepared.txt"]),
+        branch
+    );
+    let manifest = git_output_bare(&repo, &["show", "v0.5.3:package.json"]);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&manifest).unwrap()["version"],
+        "0.5.3"
+    );
+    assert_eq!(
+        git_output_bare(&repo, &["rev-parse", "refs/heads/main"]),
+        main
+    );
+    assert_eq!(
+        git_output_bare(&repo, &["rev-parse", &format!("refs/heads/{main_pr_head}")]),
+        main
+    );
+    assert!(!gh_log().contains(&format!("--head {main_pr_head} ")));
+
+    let no_changes = json(&["run", "patch", "--branch", branch, "--json"]);
+    assert_eq!(no_changes["state"], "no_changes");
+    assert_eq!(no_changes["branch"], branch);
+    assert_eq!(no_changes["latest_tag"], "v0.5.3");
+    let branch_status = run(&["status", "--branch", branch]);
+    assert!(branch_status.contains("Last release: v0.5.3 on release/v0.5"));
+    assert!(branch_status.contains("Stable: v0.6.0"));
+    assert!(run(&["status"]).contains("Last release: v0.6.0 on main"));
+    let main_check = json(&["check"]);
+    assert_eq!(main_check["previous_tag"], "v0.6.0");
+    assert_eq!(main_check["commits"][0]["sha"], main);
+    assert_eq!(main_check["merged_prs"][0]["number"], 143);
+}
+
+fn maintenance_release_gh(fix: &str, main: &str, main_head: &str, patch_head: &str) -> String {
+    let checks = support::github_checks_page("$head", &[]);
+    format!(
+        r#"#!/bin/sh
+set -eu
+[ "$1" != --version ] || exit 0
+s="$RELEASE_FIXTURE"
+printf '%s\n' "$*" >> "$s/gh.log"
+patch_head='{patch_head}'
+base=''
+branch=''
+previous=''
+for arg do
+  case "$previous" in --base) base="$arg";; --head) branch="$arg";; esac
+  previous="$arg"
+done
+case "$1 $2" in
+  'pr list')
+    case "$branch:$base" in
+      :release/v0.5) echo '[{{"number":142,"title":"Fix retry backoff","mergeCommit":{{"oid":"{fix}"}}}}]' ; exit 0 ;;
+      :main) echo '[{{"number":143,"title":"Develop on main","mergeCommit":{{"oid":"{main}"}}}}]' ; exit 0 ;;
+      '{main_head}:') echo '[{{"number":53,"state":"OPEN","mergeCommit":null,"headRefOid":"{main}"}}]'; exit 0 ;;
+      "$patch_head:") [ -f "$s/pr-base" ] || {{ echo '[]'; exit 0; }} ;;
+      *) echo '[]'; exit 0 ;;
+    esac ;;
+  'pr create')
+    [ "$base" = release/v0.5 ]
+    [ "$(git branch --show-current)" = "$patch_head" ]
+    printf '%s' "$base" > "$s/pr-base"
+    echo 'https://example.com/pr/153'
+    exit 0 ;;
+  'pr edit'|'pr ready') exit 0 ;;
+  'pr view'|'api graphql'|'pr merge') ;;
+  'workflow run')
+    [ "$7" = tag=v0.5.3 ]
+    [ -z "$(git ls-remote --tags origin refs/tags/v0.5.3)" ]
+    commit=$(git ls-remote origin "refs/heads/$5" | cut -f1)
+    [ "$commit" = "$(cat "$s/merged")" ]
+    printf '%s' "$commit" > "$s/candidate-commit"
+    printf '%s' "$5" > "$s/candidate-branch"
+    exit 0 ;;
+  'run list')
+    if [ ! -f "$s/candidate-commit" ]; then echo '[]'; exit 0; fi
+    printf '[{{"databaseId":84,"headBranch":"%s","headSha":"%s","status":"completed","conclusion":"success"}}]\n' "$(cat "$s/candidate-branch")" "$(cat "$s/candidate-commit")"
+    exit 0 ;;
+  'run download') [ "$3" = 84 ]; exit ;;
+  'label list') echo 'bug'; exit 0 ;;
+  'release view')
+    case "$3" in
+      v0.5.2|v0.6.0) echo '{{"isDraft":false}}'; exit 0 ;;
+      v0.5.3)
+        if [ -f "$s/published" ]; then echo '{{"isDraft":false}}'; exit 0; fi
+        if [ -f "$s/draft" ]; then echo '{{"isDraft":true}}'; exit 0; fi ;;
+    esac
+    echo 'release not found' >&2; exit 1 ;;
+  'release create')
+    [ "$3" = v0.5.3 ]
+    [ -n "$(git ls-remote --tags origin refs/tags/v0.5.3)" ]
+    : > "$s/draft"; exit 0 ;;
+  'release edit')
+    [ "$*" = 'release edit v0.5.3 --draft=false --latest=false' ]
+    [ -f "$s/draft" ]
+    : > "$s/published"; exit 0 ;;
+  'release list')
+    main_release='{{"tagName":"v0.6.0","isLatest":true,"isDraft":false,"isPrerelease":false,"publishedAt":"2020-01-01T00:00:00Z"}}'
+    patch_release='{{"tagName":"v0.5.3","isLatest":false,"isDraft":false,"isPrerelease":false,"publishedAt":"2020-01-02T00:00:00Z"}}'
+    if [ -f "$s/published" ]; then printf '[%s,%s]\n' "$patch_release" "$main_release"
+    else printf '[%s]\n' "$main_release"; fi
+    exit 0 ;;
+  *) echo "unexpected gh invocation: $*" >&2; exit 1 ;;
+esac
+head=$(git ls-remote origin "refs/heads/$patch_head" | cut -f1)
+if [ "$1 $2" = 'pr merge' ]; then
+  [ "$3" = 153 ]
+  # Use a distinct commit for GitHub's merge so tagging the pushed PR head fails.
+  tree=$(git show -s --format=%T "$head")
+  merged=$(git commit-tree "$tree" -p "$head" -m 'Merge release PR')
+  git push origin "$merged:refs/heads/$(cat "$s/pr-base")" >&2
+  printf '%s' "$merged" > "$s/merged"
+  exit 0
+fi
+case "$*" in
+  *LoopflowPrChecks*)
+    cat <<JSON
+{checks}
+JSON
+    exit 0 ;;
+esac
+status=OPEN
+merge=null
+if [ -f "$s/merged" ]; then
+  status=MERGED
+  merge="{{\"oid\":\"$(cat "$s/merged")\"}}"
+fi
+result=$(printf '{{"id":"PR_patch","isMergeQueueEnabled":false,"isInMergeQueue":false,"autoMergeRequest":null,"mergeQueueEntry":null,"mergedAt":null,"number":153,"state":"%s","isDraft":false,"mergeStateStatus":"CLEAN","mergeCommit":%s,"headRefOid":"%s","headRefName":"%s","baseRefName":"release/v0.5","url":"https://example.com/pr/153","title":"Release","body":"Release notes","statusCheckRollup":[]}}' "$status" "$merge" "$head" "$patch_head")
+case "$1 $2" in
+  'pr list') printf '[%s]\n' "$result" ;;
+  'pr view') printf '%s\n' "$result" ;;
+  'api graphql') printf '{{"data":{{"repository":{{"mergeCommitAllowed":true,"squashMergeAllowed":true,"rebaseMergeAllowed":true,"pullRequest":%s}}}}}}\n' "$result" ;;
+esac
+"#
+    )
 }
 
 fn release_cycle_scripts(state: &std::path::Path) -> (String, String) {
@@ -1328,7 +1731,7 @@ fn minor_release_cuts_from_main_past_the_last_patch() {
     let state = tempfile::tempdir().unwrap();
     let (gh, lf) = release_cycle_scripts(state.path());
     let _env = EnvGuard::new(&[("gh", &gh), ("lf", &lf)]);
-    let result = release_run(repo.path(), "0.10.0", None, &NullProgress).unwrap();
+    let result = release_run(repo.path(), "0.10.0", None, None, &NullProgress).unwrap();
     let ReleaseRunOutcome::Released(receipt) = result else {
         panic!("expected minor release")
     };
@@ -1367,7 +1770,7 @@ fn minor_release_right_after_a_patch_covers_the_cycle() {
     let state = tempfile::tempdir().unwrap();
     let (gh, lf) = release_cycle_scripts(state.path());
     let _env = EnvGuard::new(&[("gh", &gh), ("lf", &lf)]);
-    let result = release_run(repo.path(), "minor", None, &NullProgress).unwrap();
+    let result = release_run(repo.path(), "minor", None, None, &NullProgress).unwrap();
     let ReleaseRunOutcome::Released(receipt) = result else {
         panic!("expected minor release")
     };
@@ -1377,7 +1780,7 @@ fn minor_release_right_after_a_patch_covers_the_cycle() {
         "v0.10.0\nv0.9.0\nv0.9.1"
     );
     assert!(matches!(
-        release_run(repo.path(), "minor", None, &NullProgress).unwrap(),
+        release_run(repo.path(), "minor", None, None, &NullProgress).unwrap(),
         ReleaseRunOutcome::NoChanges { .. }
     ));
 }
@@ -1390,14 +1793,14 @@ fn interrupted_minor_retries_without_a_patch() {
     fs::write(state.path().join("interrupt"), "").unwrap();
     let (gh, lf) = release_cycle_scripts(state.path());
     let _env = EnvGuard::new(&[("gh", &gh), ("lf", &lf)]);
-    let error = release_run(repo.path(), "minor", None, &NullProgress).unwrap_err();
+    let error = release_run(repo.path(), "minor", None, None, &NullProgress).unwrap_err();
     assert!(
         error.to_string().contains("interrupted minor notes"),
         "{error}"
     );
     assert_eq!(git_output(&repo, &["tag", "--list", "v0.10.0"]), "");
     fs::remove_file(state.path().join("interrupt")).unwrap();
-    let result = release_run(repo.path(), "minor", None, &NullProgress).unwrap();
+    let result = release_run(repo.path(), "minor", None, None, &NullProgress).unwrap();
     let ReleaseRunOutcome::Released(receipt) = result else {
         panic!("expected the retried minor to finish")
     };
@@ -1413,7 +1816,7 @@ fn minor_release_ships_fixes_merged_with_its_pr() {
     fs::write(state.path().join("advance-main"), "").unwrap();
     let (gh, lf) = release_cycle_scripts(state.path());
     let _env = EnvGuard::new(&[("gh", &gh), ("lf", &lf)]);
-    let result = release_run(repo.path(), "minor", None, &NullProgress).unwrap();
+    let result = release_run(repo.path(), "minor", None, None, &NullProgress).unwrap();
     let ReleaseRunOutcome::Released(receipt) = result else {
         panic!("expected minor release")
     };
@@ -1448,7 +1851,7 @@ fn release_run_checks_the_host_local_publisher_role() {
     git(&repo, &["push", "origin", "HEAD"]);
     git(&repo, &["tag", "v0.9.1"]);
 
-    let outcome = release_run(repo.path(), "patch", None, &NullProgress)
+    let outcome = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect("configured publisher should pass preflight");
 
     assert!(checked.exists());
@@ -1456,6 +1859,7 @@ fn release_run_checks_the_host_local_publisher_role() {
         outcome,
         ReleaseRunOutcome::NoChanges {
             target: "default".to_string(),
+            branch: "main".to_string(),
             latest_tag: Some("v0.9.1".to_string()),
             origin_commit: git_output(&repo, &["rev-parse", "HEAD"]),
         }
@@ -1546,14 +1950,19 @@ fn unread_regressions_hold_stable_and_say_why() {
     assert_eq!(run_stable_advance(&releases, Regressions::Unreadable), "");
 
     let (repo, _log, _env) = stable_fixture(&releases, Regressions::Unreadable);
-    let stable = release_status(repo.path(), None).unwrap().stable.unwrap();
+    let stable = release_status(repo.path(), None, None)
+        .unwrap()
+        .stable
+        .unwrap();
     assert_eq!(stable.current.unwrap().tag, "v0.9.1");
     assert_eq!(stable.next, None);
     let holds: Vec<String> = stable.holds.iter().map(ToString::to_string).collect();
     assert_eq!(holds.len(), 1);
     assert!(holds[0].contains("issues are disabled"), "{holds:?}");
 
-    let error = release_check(repo.path(), None).unwrap_err().to_string();
+    let error = release_check(repo.path(), None, None)
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("stable would hold"), "{error}");
     assert!(error.contains("issues are disabled"), "{error}");
 }
@@ -1569,10 +1978,10 @@ fn release_status_names_the_issue_holding_stable() {
         Regressions::labelled([("v0.9.3", regression_issue("OPEN", "", None))]),
     );
 
-    let status = release_status(repo.path(), None).unwrap();
+    let status = release_status(repo.path(), None, None).unwrap();
 
-    assert_eq!(status.preview_tag.as_deref(), Some("v0.9.3"));
-    assert!(status.preview_published_at.is_some());
+    assert_eq!(status.last_tag.as_deref(), Some("v0.9.3"));
+    assert!(status.last_published_at.is_some());
     let stable = status.stable.unwrap();
     assert_eq!(stable.current.unwrap().tag, "v0.9.1");
     assert_eq!(stable.next, None);
@@ -1816,7 +2225,7 @@ fn regression_issue(state: &str, reason: &str, closed_days_ago: Option<i64>) -> 
 fn run_stable_advance(releases: &[(&str, i64, bool)], regressions: Regressions) -> String {
     let (repo, log, _env) = stable_fixture(releases, regressions);
 
-    let outcome = release_run(repo.path(), "patch", None, &NullProgress).unwrap();
+    let outcome = release_run(repo.path(), "patch", None, None, &NullProgress).unwrap();
 
     assert!(matches!(outcome, ReleaseRunOutcome::NoChanges { .. }));
     fs::read_to_string(&log).unwrap_or_default()
@@ -1875,7 +2284,7 @@ fn release_run_proves_the_candidate_before_pushing_the_version_tag() {
     let gh_script = write_gh_candidate_release_script(&log_path.to_string_lossy(), "success");
     let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
 
-    let outcome = release_run(repo.path(), "patch", None, &NullProgress)
+    let outcome = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect("proven candidate should be tagged");
 
     let ReleaseRunOutcome::Released(receipt) = outcome else {
@@ -1920,7 +2329,7 @@ fn release_run_builds_fixes_merged_after_the_release_pr() {
         );
     let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
 
-    let outcome = release_run(repo.path(), "patch", None, &NullProgress)
+    let outcome = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect("corrected candidate should be tagged");
 
     let ReleaseRunOutcome::Released(receipt) = outcome else {
@@ -1976,7 +2385,7 @@ fn release_run_fetches_a_release_merge_it_has_not_seen() {
         );
     let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
 
-    let outcome = release_run(repo.path(), "patch", None, &NullProgress)
+    let outcome = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect("release should fetch its merge commit and finish");
 
     let ReleaseRunOutcome::Released(receipt) = outcome else {
@@ -2046,7 +2455,7 @@ exit 2
     let gh_script = write_gh_candidate_release_script(&log_path.to_string_lossy(), "success");
     let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
 
-    let error = release_run(repo.path(), "patch", None, &NullProgress)
+    let error = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect_err("failed candidate signing must stop before tagging");
     assert!(error.to_string().contains("candidate signing failed"));
     assert!(git_output_bare(
@@ -2056,7 +2465,7 @@ exit 2
     .is_empty());
 
     fs::write(allow_preparation, "").expect("allow candidate preparation");
-    let outcome = release_run(repo.path(), "patch", None, &NullProgress)
+    let outcome = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect("prepared candidate should publish");
 
     let ReleaseRunOutcome::Released(receipt) = outcome else {
@@ -2101,7 +2510,7 @@ fn release_download_retries_with_fresh_artifacts_for_the_same_candidate() {
     let head = repo.head_sha();
     let _env = EnvGuard::new(&[("gh", &script)]);
     let ReleaseRunOutcome::Released(receipt) =
-        release_run(repo.path(), "patch", None, &NullProgress).unwrap()
+        release_run(repo.path(), "patch", None, None, &NullProgress).unwrap()
     else {
         panic!("expected released candidate")
     };
@@ -2121,7 +2530,7 @@ fn failed_download_never_prepares_or_tags_a_candidate() {
             &format!("'run download') echo '{failure}' >&2; exit 1;;"),
         );
         let _env = EnvGuard::new(&[("gh", &script)]);
-        let error = release_run(repo.path(), "patch", None, &NullProgress).unwrap_err();
+        let error = release_run(repo.path(), "patch", None, None, &NullProgress).unwrap_err();
         assert!(error
             .to_string()
             .contains(&format!("after {attempts} attempt")));
@@ -2183,7 +2592,7 @@ exec '{git}' "$@"
         repo.create_file("untracked.txt", "untracked\n");
         let index = fs::read(repo.path().join(".git/index")).unwrap();
         let branch = git_output(&repo, &["symbolic-ref", "HEAD"]);
-        let error = release_run(repo.path(), "patch", None, &NullProgress).unwrap_err();
+        let error = release_run(repo.path(), "patch", None, None, &NullProgress).unwrap_err();
         assert!(
             error.to_string().contains("acknowledgement lost"),
             "{error}"
@@ -2197,7 +2606,7 @@ exec '{git}' "$@"
             fixture.head
         );
         assert!(git_output_bare(&repo, &["tag", "--list", "v0.9.2"]).is_empty());
-        let result = release_run(repo.path(), "patch", None, &NullProgress).unwrap();
+        let result = release_run(repo.path(), "patch", None, None, &NullProgress).unwrap();
         let ReleaseRunOutcome::Released(receipt) = result else {
             panic!("expected recovered candidate");
         };
@@ -2245,7 +2654,7 @@ fn release_run_owns_each_interrupted_candidate_preparation_materialization() {
         );
         let _env = EnvGuard::new(&[("gh", fixture.gh_script.as_str())]);
 
-        let outcome = release_run(repo.path(), "patch", None, &NullProgress)
+        let outcome = release_run(repo.path(), "patch", None, None, &NullProgress)
             .unwrap_or_else(|error| panic!("{interrupted:?} retry failed: {error}"));
 
         let ReleaseRunOutcome::Released(receipt) = outcome else {
@@ -2277,7 +2686,7 @@ fn release_run_preserves_dirty_candidate_preparation_worktree() {
     let branch_head = git_output(&repo, &["rev-parse", &fixture.branch]);
     let _env = EnvGuard::new(&[("gh", fixture.gh_script.as_str())]);
 
-    let error = release_run(repo.path(), "patch", None, &NullProgress)
+    let error = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect_err("dirty candidate state must fail closed");
     let message = error.to_string();
 
@@ -2312,7 +2721,7 @@ fn release_run_preserves_divergent_candidate_preparation_worktree() {
     let branch_head = git_output(&repo, &["rev-parse", &fixture.branch]);
     let _env = EnvGuard::new(&[("gh", fixture.gh_script.as_str())]);
 
-    let error = release_run(repo.path(), "patch", None, &NullProgress)
+    let error = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect_err("divergent candidate state must fail closed");
     let message = error.to_string();
 
@@ -2392,7 +2801,7 @@ fn failed_candidate_build_reuses_the_version_after_a_fix_merges() {
         write_gh_candidate_release_script(&log_path.to_string_lossy(), "failure-then-success");
     let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
 
-    let error = release_run(repo.path(), "patch", None, &NullProgress)
+    let error = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect_err("failed candidate must stop before tagging");
 
     assert!(error
@@ -2425,7 +2834,7 @@ fn failed_candidate_build_reuses_the_version_after_a_fix_merges() {
     git(&repo, &["push", "origin", "HEAD"]);
     let repaired_head = git_output(&repo, &["rev-parse", "HEAD"]);
 
-    let outcome = release_run(repo.path(), "patch", None, &NullProgress)
+    let outcome = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect("merged fix should retry the unconsumed version");
 
     let ReleaseRunOutcome::Released(receipt) = outcome else {
@@ -2468,7 +2877,7 @@ fn prove_release_merge_wait(queued: bool) {
     let gh_script = write_gh_merge_wait_script(&log_path.to_string_lossy(), wait);
     let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
 
-    let outcome = release_run(repo.path(), "patch", None, &NullProgress)
+    let outcome = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect("release should re-arm and resume");
 
     let ReleaseRunOutcome::Released(receipt) = outcome else {
@@ -2574,6 +2983,7 @@ fn release_run_waits_out_a_repair_disarm_but_stops_on_a_persons() {
         let outcome = release_run(
             repo.path(),
             "patch",
+            None,
             None,
             &RepairRearms {
                 armed: PathBuf::from(format!("{}.armed", log_path.display())),
@@ -2957,7 +3367,7 @@ fn release_pr_rebuild_preserves_divergent_local_branch() {
     );
     let _env = EnvGuard::new(&[("gh", &script)]);
 
-    let error = release_run(repo.path(), "patch", None, &NullProgress)
+    let error = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect_err("divergent local release work must survive recovery");
 
     assert!(error.to_string().contains(&local_head), "{error}");
@@ -3054,7 +3464,7 @@ fn release_run_reintegrates_a_dirty_existing_pr() {
     std::env::set_var("LF_CAPTURE_KEY", "run_stale");
     std::env::set_var("LF_WAVE_ID", "wave_stale");
 
-    let outcome = release_run(repo.path(), "patch", None, &NullProgress)
+    let outcome = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect("release should reintegrate without inheriting Task authority");
 
     let ReleaseRunOutcome::Released(receipt) = outcome else {
@@ -3066,6 +3476,10 @@ fn release_run_reintegrates_a_dirty_existing_pr() {
     );
     let integrated_parent = git_output_bare(&repo, &["rev-parse", &format!("{integrated_head}^")]);
     assert_eq!(receipt.commit, integrated_head);
+    assert_eq!(
+        git_output_bare(&repo, &["rev-parse", &format!("refs/heads/{main_branch}")]),
+        integrated_head
+    );
     assert_eq!(
         git_output_bare(&repo, &["merge-base", &published_head, &integrated_head]),
         published_head,
@@ -3125,7 +3539,7 @@ fn release_run_fails_closed_when_the_publisher_role_is_missing() {
     let head_before = git_output(&repo, &["rev-parse", "HEAD"]);
     let tags_before = git_output(&repo, &["tag", "--list"]);
 
-    let error = release_run(repo.path(), "patch", None, &NullProgress)
+    let error = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect_err("missing publisher authority must stop release");
 
     assert!(error.to_string().contains("missing-release-publisher-role"));
@@ -3146,7 +3560,7 @@ fn release_run_refuses_to_skip_an_incomplete_tag() {
     .expect("write config");
     git(&repo, &["tag", "v0.9.1"]);
 
-    let error = release_run(repo.path(), "patch", None, &NullProgress)
+    let error = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect_err("incomplete tag should stop the release");
 
     assert!(error.to_string().contains("v0.9.1 is incomplete"));
@@ -3165,7 +3579,7 @@ fn release_run_keeps_a_failed_tag_pending_without_skipping_its_version() {
     .expect("write config");
     git(&repo, &["tag", "v0.9.1"]);
 
-    let error = release_run(repo.path(), "patch", None, &NullProgress)
+    let error = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect_err("failed build without a fix should stay red");
 
     assert!(error.to_string().contains("retry its build"));
@@ -3592,7 +4006,7 @@ fn same_tag_release_retry_owns_each_interrupted_publisher_materialization() {
         let publisher_worktree = leave_interrupted_publisher_tree(&repo, interrupted);
         let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
 
-        let outcome = release_run(repo.path(), "patch", None, &NullProgress)
+        let outcome = release_run(repo.path(), "patch", None, None, &NullProgress)
             .unwrap_or_else(|error| panic!("{interrupted:?} retry failed: {error}"));
 
         let ReleaseRunOutcome::Resumed(receipt) = outcome else {
@@ -3625,7 +4039,7 @@ fn same_tag_release_retry_preserves_dirty_publisher_worktree() {
     );
     let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
 
-    let error = release_run(repo.path(), "patch", None, &NullProgress)
+    let error = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect_err("dirty publisher state must fail closed");
     let message = error.to_string();
 
@@ -3675,7 +4089,7 @@ fn same_tag_release_retry_preserves_mismatched_publisher_worktree() {
     );
     let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
 
-    let error = release_run(repo.path(), "patch", None, &NullProgress)
+    let error = release_run(repo.path(), "patch", None, None, &NullProgress)
         .expect_err("mismatched publisher state must fail closed");
     let message = error.to_string();
 
@@ -3735,7 +4149,7 @@ fn same_tag_release_retry_preserves_differently_registered_publisher_worktrees()
         );
         let _env = EnvGuard::new(&[("gh", gh_script.as_str())]);
 
-        let error = match release_run(repo.path(), "patch", None, &NullProgress) {
+        let error = match release_run(repo.path(), "patch", None, None, &NullProgress) {
             Err(error) => error,
             Ok(_) => panic!("{conflict:?} should fail closed"),
         };
@@ -3776,7 +4190,7 @@ fn release_bump_updates_cargo_toml() {
 }
 
 #[test]
-fn release_status_reports_preview_tag_and_release() {
+fn release_status_reports_last_tag_and_release() {
     let gh_script = write_gh_status_script(
         r#"[{"databaseId":7,"headBranch":"main","displayTitle":"Retry v0.9.1","status":"completed","conclusion":"failure","url":"https://example.com/run/7"},{"databaseId":42,"headBranch":"v0.9.1","displayTitle":"Release v0.9.1","status":"completed","conclusion":"success","url":"https://example.com/run/42"}]"#,
         r#"{"isDraft":false}"#,
@@ -3786,9 +4200,9 @@ fn release_status_reports_preview_tag_and_release() {
     let repo = TestRepo::new();
     git(&repo, &["tag", "v0.9.1"]);
 
-    let status = release_status(repo.path(), None).expect("status should succeed");
+    let status = release_status(repo.path(), None, None).expect("status should succeed");
     assert_eq!(status.target, "default");
-    assert_eq!(status.preview_tag.as_deref(), Some("v0.9.1"));
+    assert_eq!(status.last_tag.as_deref(), Some("v0.9.1"));
     assert_eq!(status.workflow_status.as_deref(), Some("completed"));
     assert_eq!(status.workflow_conclusion.as_deref(), Some("success"));
     assert_eq!(status.notes_status, Some(ReleaseNotesStatus::Missing));
@@ -3811,9 +4225,10 @@ fn release_status_reports_degraded_notes_as_gate_safe() {
     .unwrap();
     git(&repo, &["add", "release/v0.9.1/NOTES.md"]);
     git(&repo, &["commit", "-m", "Archive degraded release notes"]);
+    repo.push();
     git(&repo, &["tag", "v0.9.1"]);
 
-    let status = release_status(repo.path(), None).expect("status should read tagged notes");
+    let status = release_status(repo.path(), None, None).expect("status should read tagged notes");
 
     assert_eq!(
         status.notes_status,
@@ -3835,9 +4250,10 @@ fn release_status_reports_unmarked_notes_as_legacy() {
     .unwrap();
     git(&repo, &["add", "release/v0.9.1/NOTES.md"]);
     git(&repo, &["commit", "-m", "Archive legacy release notes"]);
+    repo.push();
     git(&repo, &["tag", "v0.9.1"]);
 
-    let status = release_status(repo.path(), None).expect("status should read legacy notes");
+    let status = release_status(repo.path(), None, None).expect("status should read legacy notes");
 
     assert_eq!(status.notes_status, Some(ReleaseNotesStatus::Legacy));
     assert!(status.release_exists);
@@ -3863,9 +4279,10 @@ fn release_status_does_not_trust_malformed_safe_markers() {
         .unwrap();
         git(&repo, &["add", "release/v0.9.1/NOTES.md"]);
         git(&repo, &["commit", "-m", "Archive malformed release notes"]);
+        repo.push();
         git(&repo, &["tag", "v0.9.1"]);
 
-        let status = release_status(repo.path(), None).expect("status should fail closed");
+        let status = release_status(repo.path(), None, None).expect("status should fail closed");
 
         assert_eq!(status.notes_status, Some(ReleaseNotesStatus::Legacy));
     }
@@ -3882,7 +4299,7 @@ fn release_status_does_not_count_a_draft_as_complete() {
     let repo = TestRepo::new();
     git(&repo, &["tag", "v0.9.1"]);
 
-    let status = release_status(repo.path(), None).expect("status should succeed");
+    let status = release_status(repo.path(), None, None).expect("status should succeed");
 
     assert!(!status.release_exists);
 }
@@ -3909,9 +4326,9 @@ release:
     .expect("write config");
     git(&repo, &["tag", "cli/v1.2.3"]);
 
-    let status = release_status(repo.path(), Some("cli")).expect("status should succeed");
+    let status = release_status(repo.path(), Some("cli"), None).expect("status should succeed");
     assert_eq!(status.target, "cli");
-    assert_eq!(status.preview_tag.as_deref(), Some("cli/v1.2.3"));
+    assert_eq!(status.last_tag.as_deref(), Some("cli/v1.2.3"));
     assert!(status.release_exists);
 }
 
@@ -3940,10 +4357,21 @@ fn release_run_resumes_an_existing_explicit_tag() {
     fs::write(repo.path().join("release/v0.9.1/NOTES.md"), intended_notes).unwrap();
     git(&repo, &["add", "release/v0.9.1/NOTES.md"]);
     git(&repo, &["commit", "-m", "Prepare exact release artifact"]);
+    repo.push();
     release_tag(repo.path(), "0.9.1", None).expect("tag should succeed");
+    let status =
+        release_status(repo.path(), None, None).expect("status should preserve narrative notes");
+    assert_eq!(status.notes_status, Some(ReleaseNotesStatus::Narrative));
 
-    let result = release_run(repo.path(), "0.9.1", None, &NullProgress)
-        .expect("interrupted release should resume from its tag");
+    git(
+        &repo,
+        &["commit", "--allow-empty", "-m", "Release a newer version"],
+    );
+    repo.push();
+    release_tag(repo.path(), "0.9.2", None).expect("tag newer version");
+
+    let result = release_run(repo.path(), "0.9.1", None, None, &NullProgress)
+        .expect("an existing version should resume below the last tag");
 
     let ReleaseRunOutcome::Resumed(receipt) = result else {
         panic!("expected resumed release");
@@ -3951,8 +4379,6 @@ fn release_run_resumes_an_existing_explicit_tag() {
     assert_eq!(receipt.version, "0.9.1");
     assert_eq!(receipt.tag, "v0.9.1");
     assert!(receipt.release_exists);
-    let status = release_status(repo.path(), None).expect("status should preserve narrative notes");
-    assert_eq!(status.notes_status, Some(ReleaseNotesStatus::Narrative));
     assert_eq!(
         git_output_bare(&repo, &["show", "v0.9.1:release/v0.9.1/NOTES.md",],),
         intended_notes.trim()
@@ -4012,7 +4438,7 @@ fn release_nochange_and_failed_verification_preserve_caller_branch_index_and_byt
         let head = git_output(&repo, &["rev-parse", "HEAD"]);
         let branch = git_output(&repo, &["symbolic-ref", "HEAD"]);
         let index = fs::read(repo.path().join(".git/index")).unwrap();
-        let result = release_run(repo.path(), "patch", None, &NullProgress);
+        let result = release_run(repo.path(), "patch", None, None, &NullProgress);
         if verify == "true" {
             assert!(
                 matches!(result.unwrap(), ReleaseRunOutcome::NoChanges { origin_commit, .. } if origin_commit == origin)
@@ -4057,7 +4483,7 @@ fn release_resume_rejects_candidate_that_fails_checks_even_when_origin_passes() 
     repo.commit("Fix verification input on main");
     git(&repo, &["push", "origin", "main"]);
 
-    let error = release_run(repo.path(), "0.9.1", None, &NullProgress)
+    let error = release_run(repo.path(), "0.9.1", None, None, &NullProgress)
         .expect_err("passing origin checks must not qualify a failing exact tag");
     assert!(error.to_string().contains("verification"), "{error}");
     assert!(repo.path().join("VERIFIED").exists());

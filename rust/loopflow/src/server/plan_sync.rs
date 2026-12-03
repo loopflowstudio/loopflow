@@ -10,6 +10,7 @@ use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, RequestError};
 use loopflow_execution::machine::wire::ServerOperation;
 use loopflow_execution::ops::plan_hub;
+use loopflow_execution::repository::location;
 use loopflow_execution::store;
 use loopflow_model::durable::{Machine, RepositoryId};
 use loopflow_model::plan::{
@@ -250,6 +251,7 @@ trait PlanCarrierClient {
     fn connect(&mut self) -> Result<()>;
     fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse>;
     fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse>;
+    fn prepare_checkout(&mut self, repository: &RepositoryId, origin: String) -> Result<()>;
 }
 
 /// A tick can visit several repositories through the same authenticated Machine
@@ -296,33 +298,63 @@ impl PlanCarrierClient for SshPlanCarrier<'_> {
     }
 
     fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse> {
-        self.request(
+        self.plan_request(
             ServerOperation::PlanApply(request),
             ErrorCode::OutcomeUnknown,
         )
     }
 
     fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse> {
-        self.request(
+        self.plan_request(
             ServerOperation::PlanChanges(request),
             ErrorCode::Unavailable,
         )
     }
+
+    fn prepare_checkout(&mut self, repository: &RepositoryId, origin: String) -> Result<()> {
+        self.request(
+            ServerOperation::RepoCheckout {
+                repository: repository.clone(),
+                origin,
+            },
+            ErrorCode::OutcomeUnknown,
+            None,
+        )?;
+        Ok(())
+    }
 }
 
 impl SshPlanCarrier<'_> {
-    fn request<T: serde::de::DeserializeOwned>(
+    fn plan_request<T: serde::de::DeserializeOwned>(
         &mut self,
         operation: ServerOperation,
         disconnected: ErrorCode,
     ) -> Result<T> {
-        let answer = match self.open()?.request_as(
+        let answer = self.request(
             operation,
-            None,
-            None,
             disconnected,
             Some(Instant::now() + EXCHANGE_DEADLINE),
-        ) {
+        )?;
+        let version = serde_json::from_value(answer["protocol_version"].clone()).map_err(|_| {
+            Error::new(
+                ErrorCode::Incompatible,
+                "the hub did not answer with a plan protocol version; upgrade the hub",
+            )
+        })?;
+        require_version(version, PLAN_PROTOCOL_VERSION)?;
+        Ok(serde_json::from_value(answer)?)
+    }
+
+    fn request(
+        &mut self,
+        operation: ServerOperation,
+        disconnected: ErrorCode,
+        until: Option<Instant>,
+    ) -> Result<serde_json::Value> {
+        let answer = match self
+            .open()?
+            .request_as(operation, None, None, disconnected, until)
+        {
             Ok(answer) => answer.result,
             Err(RequestError::Refused(error)) => return Err(error.into()),
             Err(error) => {
@@ -332,14 +364,7 @@ impl SshPlanCarrier<'_> {
                 return Err(refusal.into());
             }
         };
-        let version = serde_json::from_value(answer["protocol_version"].clone()).map_err(|_| {
-            Error::new(
-                ErrorCode::Incompatible,
-                "the hub did not answer with a plan protocol version; upgrade the hub",
-            )
-        })?;
-        require_version(version, PLAN_PROTOCOL_VERSION)?;
-        Ok(serde_json::from_value(answer)?)
+        Ok(answer)
     }
 }
 
@@ -372,16 +397,16 @@ fn exchange(
     let result = (|| {
         // Leave local edits coalescible while the hub is unreachable.
         client.connect()?;
-        if !held.bootstrapped {
-            // Establish the hub’s copy before offering any local records.
-            pull(store, client, repo, &repository, &held)?;
+        match exchange_pages(store, repo, &repository, &held, client) {
+            Err(error) if missing_checkout(&error, &repository) => {
+                let origin = location::clone_origin(Path::new(repo)).ok_or_else(|| {
+                    anyhow!("this checkout has no origin; on the hub run `lf config repo --bind {repository}` in its checkout")
+                })?;
+                client.prepare_checkout(&repository, origin)?;
+                exchange_pages(store, repo, &repository, &carrier(store, repo)?, client)
+            }
+            result => result,
         }
-        let mut skipped = send(store, client, repo, &repository, &held)?;
-        let held = store
-            .plan_carrier(repo)?
-            .ok_or_else(|| anyhow!("the hub changed during the exchange"))?;
-        skipped.extend(pull(store, client, repo, &repository, &held)?);
-        Ok::<_, anyhow::Error>(skipped)
     })();
     match result {
         Ok(skipped) => {
@@ -394,6 +419,45 @@ fn exchange(
             Err(error)
         }
     }
+}
+
+fn exchange_pages(
+    store: &SqliteStore,
+    repo: &str,
+    repository: &RepositoryId,
+    held: &PlanCarrier,
+    client: &mut impl PlanCarrierClient,
+) -> Result<Vec<NotTakenRecord>> {
+    if !held.bootstrapped {
+        // Establish the hub’s copy before offering any local records.
+        pull(store, client, repo, repository, held)?;
+    }
+    let mut skipped = send(store, client, repo, repository, held)?;
+    skipped.extend(pull(
+        store,
+        client,
+        repo,
+        repository,
+        &carrier(store, repo)?,
+    )?);
+    Ok(skipped)
+}
+
+fn carrier(store: &SqliteStore, repo: &str) -> Result<PlanCarrier> {
+    store
+        .plan_carrier(repo)?
+        .ok_or_else(|| anyhow!("the hub changed during the exchange"))
+}
+
+fn missing_checkout(error: &anyhow::Error, repository: &RepositoryId) -> bool {
+    error.downcast_ref::<Error>().is_some_and(|error| {
+        error.code == ErrorCode::NotFound
+            && error
+                .data
+                .as_ref()
+                .and_then(|data| data["repository"].as_str())
+                == Some(repository.as_str())
+    })
 }
 
 fn pull(
@@ -504,7 +568,12 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
         .repository_path(repository)
         .context("read the repository's checkout")?
         .ok_or_else(|| {
-            anyhow!("the hub has no checkout of repository {repository}; clone it there and run `lf config repo --bind {repository}` in it, or when the hub already holds this plan, run `lf config repo --bind <id>` here with the id `lf config repo` prints in the hub's checkout")
+            Error::new(
+                ErrorCode::NotFound,
+                format!("the hub has no checkout of repository {repository}"),
+            )
+            .with(serde_json::json!({ "repository": repository }))
+            .into()
         })
 }
 
@@ -533,6 +602,15 @@ mod tests {
 
         fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse> {
             changes_here(self.0, &request)
+        }
+
+        fn prepare_checkout(&mut self, repository: &RepositoryId, origin: String) -> Result<()> {
+            loopflow_execution::repository::location::checkout_of(
+                self.0,
+                repository,
+                Some(&origin),
+            )?;
+            Ok(())
         }
     }
 

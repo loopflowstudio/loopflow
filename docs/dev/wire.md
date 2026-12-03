@@ -31,6 +31,12 @@ and uses a null `sender` in the server envelope.
 | `plan.apply` | Repository ID, `sender_machine`, `sender_seq`, and a page of records | Records the hub could not take, each with a kind, ID, and reason |
 | `plan.changes` | Repository ID and the last applied hub sequence, or null | A page of whole records, the last sequence covered, and whether another page follows |
 
+If the hub has no checkout registered for the repository, it answers
+`not_found` with the repository ID in `data.repository`. The spoke can then
+ask the Machine server to prepare a checkout over SSH using `repo.checkout`
+with the repository ID and Git origin. This is a Machine operation alongside
+the versioned plan exchange.
+
 Each record has a `kind`, an `id`, and typed `fields`. Field names and values
 are shared with local writes and tracker ingestion. Comments and memory each
 have their own record kind. A memory note's owner field carries a Work reference.

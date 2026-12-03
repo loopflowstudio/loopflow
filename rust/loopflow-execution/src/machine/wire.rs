@@ -355,6 +355,14 @@ pub enum ServerOperation {
     #[serde(rename = "plan.changes")]
     #[schemars(extend("x-result" = generator.subschema_for::<PlanChangesResponse>()))]
     PlanChanges(PlanChangesRequest),
+    /// Prepare the receiving Machine's checkout for this repository. Same-user
+    /// Machine connections over the local socket only. Answers {}.
+    #[serde(rename = "repo.checkout")]
+    #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
+    RepoCheckout {
+        repository: loopflow_model::durable::RepositoryId,
+        origin: String,
+    },
     /// Live runtime counters for the serving process: OS threads, cumulative
     /// SQLite opens, spawned subprocesses, and held observation facts.
     #[serde(rename = "server.diagnostics")]

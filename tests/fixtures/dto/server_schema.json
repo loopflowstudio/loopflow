@@ -10428,6 +10428,32 @@
         },
         {
           "additionalProperties": false,
+          "description": "Prepare the receiving Machine's checkout for this repository. Same-user\nMachine connections over the local socket only. Answers {}.",
+          "properties": {
+            "kind": {
+              "const": "repo.checkout",
+              "type": "string"
+            },
+            "origin": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "origin"
+          ],
+          "type": "object",
+          "x-result": {
+            "additionalProperties": false,
+            "type": "object"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "Live runtime counters for the serving process: OS threads, cumulative\nSQLite opens, spawned subprocesses, and held observation facts.",
           "examples": [
             {

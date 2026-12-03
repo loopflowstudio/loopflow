@@ -5,6 +5,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 
@@ -111,6 +112,109 @@ pub fn bind_repository(
     id: &RepositoryId,
 ) -> crate::store::StoreResult<()> {
     register(store, repo, Some(id), false).map(|_| ())
+}
+
+/// The configured origin, with HTTP credentials left to the Machine doing the clone.
+pub fn clone_origin(repo: &Path) -> Option<String> {
+    let origin = crate::git::git_stdout(repo, &["config", "--get", "remote.origin.url"]).ok()?;
+    without_http_credentials(&origin)
+}
+
+fn without_http_credentials(origin: &str) -> Option<String> {
+    let origin = origin.trim();
+    if origin.is_empty() {
+        return None;
+    }
+    if origin.split_once("://").is_some_and(|(scheme, _)| {
+        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+    }) {
+        let mut url = reqwest::Url::parse(origin).ok()?;
+        url.set_username("").ok()?;
+        url.set_password(None).ok()?;
+        url.set_query(None);
+        url.set_fragment(None);
+        return Some(url.into());
+    }
+    Some(origin.to_owned())
+}
+
+/// Find this Machine's checkout or prepare one under its checkout root.
+pub fn checkout_of(
+    store: &SqliteStore,
+    repository: &RepositoryId,
+    origin: Option<&str>,
+) -> Result<PathBuf> {
+    if let Some(path) = store.repository_path(repository)? {
+        return Ok(PathBuf::from(path));
+    }
+    let origin =
+        origin.ok_or_else(|| anyhow!("repository {repository} has no checkout on this Machine"))?;
+    let name = origin
+        .trim_end_matches('/')
+        .rsplit(['/', ':'])
+        .next()
+        .map(|name| name.trim_end_matches(".git"))
+        .filter(|name| !matches!(*name, "" | "." | ".."))
+        .ok_or_else(|| anyhow!("cannot name a checkout for {origin}"))?;
+    let root = crate::repo::checkouts_root()?;
+    let path = root.join(name);
+    if !path.exists() {
+        fs::create_dir_all(&root)?;
+        // A failed or interrupted clone leaves the destination free for retry.
+        let staging = tempfile::tempdir_in(&root)?;
+        let output = crate::os_process::bounded_output(
+            Command::new("git")
+                .current_dir(&root)
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .args(["clone", "-q", "--", origin])
+                .arg(staging.path()),
+            Duration::from_secs(60),
+        )
+        .with_context(|| format!("clone {origin}"))?;
+        anyhow::ensure!(
+            output.status.success(),
+            "could not clone {origin}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+        if let Err(error) = fs::rename(staging.path(), &path) {
+            // Another preparation may have installed the checkout while Git ran.
+            if !path.is_dir() {
+                return Err(error)
+                    .with_context(|| format!("install checkout at {}", path.display()));
+            }
+        }
+    }
+
+    let path = path.canonicalize()?;
+    let repo = path.to_string_lossy();
+    let machine = crate::store::machines::local_machine(store)?.id;
+    let common = git_locator(&repo, &machine)?.ok_or_else(|| {
+        anyhow!(
+            "{} is occupied; choose a checkout for repository {repository}",
+            path.display()
+        )
+    })?;
+    let _lock = lock_locator(&common)?;
+    // Use the same lock as explicit binds and local Work creation, including
+    // when a previous registration wrote the locator but could not commit SQL.
+    let selected = store.repository_id(&repo)?;
+    let locator = read_locator(&common)?;
+    for existing in selected.iter().chain(locator.iter()) {
+        anyhow::ensure!(
+            existing == repository,
+            "{} already has repository {existing}; to share its plan, run `lf config repo --bind {existing}` on the Machine naming this hub",
+            path.display()
+        );
+    }
+    if locator.is_none() && selected.is_none() {
+        anyhow::ensure!(
+            clone_origin(&path).is_some_and(|saved| without_http_credentials(origin).as_ref() == Some(&saved)),
+            "{} has a different origin; choose the checkout of repository {repository} and run `lf config repo --bind {repository}` there",
+            path.display()
+        );
+    }
+    register(store, &repo, Some(repository), true)?;
+    Ok(path)
 }
 
 #[derive(Debug)]

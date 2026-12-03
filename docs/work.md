@@ -399,26 +399,21 @@ lf task unassign LOO-12            # clear ownership; history stays intact
 
 ### Through a hub Machine
 
-Name an always-on Machine as your hub over SSH, and bind the hub's clone of
-each repository you want to share to your laptop's repository ID:
+Name an always-on Machine as your hub over SSH.
 
 ```text
-# On your laptop: print this repository's ID
-laptop$ lf config repo
-repo_6f9a2c40…
-
-# On the hub (mini): bind its clone to that ID
-mini$ lf config repo --bind repo_6f9a2c40…
-repo_6f9a2c40…
-
-# On your laptop: register mini once and name it as hub
 laptop$ lf machine add mini        # once, if mini isn't saved yet
 laptop$ lf machine hub mini        # this Machine exchanges its plan with mini
 ```
 
-If mini already holds a plan for the repository under its own ID, bind the
-other way round: run `lf config repo` on mini and `lf config repo --bind` with
-that ID on the laptop.
+On the first exchange, mini prepares a checkout from the repository's
+`origin` under its `repo_root` (`~/src` by default) and binds it to the shared
+repository ID. Mini uses its own Git credentials. Check `lf repo tracker` on
+the laptop if the clone fails or the checkout already has a different ID.
+To join the plan mini already holds, read its ID with `lf config repo` in
+mini's checkout and run `lf config repo --bind <id>` in the laptop's checkout.
+For a repository without an origin, read the ID with `lf config repo` on the
+laptop and run `lf config repo --bind <id>` in the hub's checkout.
 
 Without a tracker, Waves, Projects, Tasks, comments, ordering, and
 [work memory](#memory) created or edited on either Machine appear on the
@@ -443,10 +438,10 @@ mini$ lf repo tracker
 Plan: this Machine.
 ```
 
-Only planning records and work memory travel through the hub. Checkouts,
-Sessions, transcripts, prompts, Graphs, processes, and credentials stay on the
-Machine that ran them. Claims follow your Git `user.email`. No Git refs are
-pushed or fetched for the plan.
+Planning records and work memory travel through the hub. Each Machine keeps
+its own checkout, Sessions, transcripts, prompts, Graphs, processes, and
+credentials. Claims follow your Git `user.email`. No Git refs are pushed or
+fetched for the plan.
 
 Set the hub once per Machine, not per repository; it serves every repository
 whose clone is bound to the same repository ID on both Machines (the full plan

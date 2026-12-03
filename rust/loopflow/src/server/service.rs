@@ -846,11 +846,15 @@ impl Start {
             )
         )
     }
-    fn names_a_plan(&self) -> bool {
+    fn carries_plan(&self) -> bool {
         matches!(
             self,
             Self::Request(
-                Operation::Server(ServerOperation::PlanApply(_) | ServerOperation::PlanChanges(_)),
+                Operation::Server(
+                    ServerOperation::PlanApply(_)
+                        | ServerOperation::PlanChanges(_)
+                        | ServerOperation::RepoCheckout { .. }
+                ),
                 ..,
             )
         )
@@ -1026,7 +1030,7 @@ pub(super) async fn session<C: Carrier>(
         }
         let origin = match (listed.machine, sender) {
             (true, Some(sender)) => Some(Origin::Machine(Box::new(sender))),
-            (true, None) if start.names_a_plan() => Some(Origin::PlanCarrier),
+            (true, None) if start.carries_plan() => Some(Origin::PlanCarrier),
             // A held terminal is named by its Session; it needs no repository.
             (true, None) if start.names_a_terminal() => None,
             (true, None) => {
@@ -2429,6 +2433,27 @@ async fn served(
                 Ok(serde_json::to_value(super::plan_sync::changes_here(
                     store, &request,
                 )?)?)
+            })
+            .await
+        }
+        Operation::Server(ServerOperation::RepoCheckout {
+            repository,
+            origin: url,
+        }) => {
+            if local_authority.is_none() || !matches!(origin, Origin::PlanCarrier) {
+                return Err(Error::new(
+                    ErrorCode::Invalid,
+                    "Request a checkout through the Machine connection over SSH",
+                ));
+            }
+            with_machine_store(reservation, move |store| {
+                loopflow_execution::repository::location::checkout_of(
+                    store,
+                    &repository,
+                    Some(&url),
+                )
+                .map_err(|error| anyhow::anyhow!("{error:#}"))?;
+                Ok(serde_json::json!({}))
             })
             .await
         }

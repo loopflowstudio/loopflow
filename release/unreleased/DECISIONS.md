@@ -4,11 +4,13 @@ Development builds that shared a plan through Git refs move to an SSH hub.
 
 1. Let all Machines exchange with the old build before upgrading. Make sure
    the Machine that will become the hub has the latest plan.
-2. Upgrade the Machines together, bind each clone to the repository ID printed
-   by `lf config repo` in the hub checkout, and run `lf machine hub <machine>`
-   on each spoke before editing shared records. The hub's copy of each
-   existing record stands on the first exchange. New records on a spoke still
-   travel to the hub.
+2. Upgrade the Machines together and run `lf machine hub <machine>` on each
+   spoke before editing shared records. The hub prepares new checkouts from
+   their origins. If the hub already holds the plan under another ID, read that
+   ID with `lf config repo` in the hub checkout and run `lf config repo --bind
+   <id>` in each spoke checkout. For a repository without an origin, bind the
+   hub checkout by hand if it has no ID. The hub's copy of each existing record
+   stands on the first exchange. New records on a spoke still travel to the hub.
 
 Trackerless plan sync now requires a named hub. Linear and Asana still carry
 their own planning records. Work memory needs a hub to travel between

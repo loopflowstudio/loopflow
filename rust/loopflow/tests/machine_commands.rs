@@ -1791,7 +1791,7 @@ def up():
         if not line:
             break
         message = json.loads(line)
-        if message.get("operation", {{}}).get("kind") in ("plan.apply", "plan.changes"):
+        if message.get("operation", {{}}).get("kind") in ("plan.apply", "plan.changes", "repo.checkout"):
             assert message.get("sender") is None, "plan exchange sent a launch profile"
         for operation, flag in drops.items():
             if operation in line and os.path.exists(os.path.join(flags, flag)):
@@ -1869,6 +1869,144 @@ fn the_owner_server_picks_up_a_steer_from_its_hub() {
     assert!(
         loopflow_storage::steer_markers::task_marker(&root.join("local"), task.as_str()).is_file()
     );
+}
+
+#[test]
+fn a_wave_reaches_a_fresh_hub_without_setup_there() {
+    use loopflow_execution::work::wave;
+    use loopflow_test_support::{MachineServer, TestRepo};
+    use std::time::{Duration, Instant};
+
+    let fixture = preview_machines();
+    let repo = TestRepo::new();
+    let root = fixture.root.path();
+    let mini_home = root.join("remote/store");
+    let local = loopflow_execution::store::open_sqlite(&root.join("local/loopflow.db")).unwrap();
+    let remote = loopflow_execution::store::open_sqlite(&mini_home.join("loopflow.db")).unwrap();
+    let local_path = repo.path().canonicalize().unwrap();
+    assert!(remote.repository_paths().unwrap().is_empty());
+
+    hub_ssh(&fixture, &root.join("ssh-flags"));
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let _mini = MachineServer::start(lf, &mini_home);
+    let _laptop = MachineServer::start_with_path(
+        lf,
+        &root.join("local"),
+        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
+    );
+    assert_success(&fixture.run(&["machine", "hub", "mini"]));
+    let laptop = |args: &[&str]| {
+        fixture
+            .command(args)
+            .current_dir(&local_path)
+            .output()
+            .unwrap()
+    };
+    assert_success(&laptop(&["wave", "create", "billing"]));
+    let repository = local
+        .repository_id(local_path.to_str().unwrap())
+        .unwrap()
+        .unwrap();
+    let wave = local
+        .get_wave_at(&wave::discover(&local_path, "billing").unwrap())
+        .unwrap()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while remote.get_wave(wave.id()).unwrap().is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "Wave is absent on mini: {}",
+            String::from_utf8_lossy(&laptop(&["repo", "tracker"]).stdout)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let checkout = remote.repository_path(&repository).unwrap().unwrap();
+    assert_eq!(
+        git(Path::new(&checkout), &["rev-parse", "HEAD"]),
+        git(repo.bare_path(), &["rev-parse", "HEAD"])
+    );
+    assert_eq!(
+        remote.repository_id(&checkout).unwrap().as_ref(),
+        Some(&repository)
+    );
+    assert!(git(repo.bare_path(), &["for-each-ref", "refs/loopflow/plan"]).is_empty());
+}
+
+#[test]
+fn hub_checkout_failures_appear_in_tracker_and_keep_existing_bindings() {
+    use loopflow_execution::repository::location;
+    use loopflow_test_support::{MachineServer, TestRepo};
+
+    let fixture = preview_machines();
+    let root = fixture.root.path();
+    let mini_home = root.join("remote/store");
+    let remote = loopflow_execution::store::open_sqlite(&mini_home.join("loopflow.db")).unwrap();
+    let repo = TestRepo::new();
+    let missing = root.join("missing.git");
+    git(
+        repo.path(),
+        &["remote", "set-url", "origin", missing.to_str().unwrap()],
+    );
+
+    hub_ssh(&fixture, &root.join("ssh-flags"));
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let _mini = MachineServer::start(lf, &mini_home);
+    let _laptop = MachineServer::start_with_path(
+        lf,
+        &root.join("local"),
+        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
+    );
+    assert_success(&fixture.run(&["machine", "hub", "mini"]));
+    let laptop = |args: &[&str]| {
+        fixture
+            .command(args)
+            .current_dir(repo.path())
+            .output()
+            .unwrap()
+    };
+    assert_success(&laptop(&["wave", "create", "billing"]));
+    let sync = || {
+        let result = laptop(&["task", "sync"]);
+        assert!(
+            !result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
+        let tracker = laptop(&["repo", "tracker"]);
+        assert_success(&tracker);
+        let tracker = String::from_utf8(tracker.stdout).unwrap();
+        assert!(tracker.contains("Hub mini"), "{tracker}");
+        tracker
+    };
+    let status = sync();
+    assert!(status.contains("could not clone"), "{status}");
+    let checkout = mini_home.join("src/missing");
+    assert!(!checkout.exists());
+    git(
+        root,
+        &[
+            "clone",
+            repo.bare_path().to_str().unwrap(),
+            checkout.to_str().unwrap(),
+        ],
+    );
+    let checkout = checkout.canonicalize().unwrap();
+    let checkout = checkout.to_str().unwrap();
+    let existing = location::ensure_repository(&remote, checkout).unwrap();
+    let status = sync();
+    assert!(
+        status.contains(&format!("already has repository {existing}")),
+        "{status}"
+    );
+    assert_eq!(
+        remote.repository_id(checkout).unwrap().as_ref(),
+        Some(&existing)
+    );
+
+    git(repo.path(), &["remote", "remove", "origin"]);
+    let status = sync();
+    assert!(status.contains("no origin"), "{status}");
+    assert!(status.contains("lf config repo --bind"), "{status}");
 }
 
 /// The hub carries Work over the Machine server connection, including edits

@@ -359,10 +359,7 @@ mod tests {
                 "message",
                 serde_json::json!({"content":"<lf:steers>injected</lf:steers>"}),
             ),
-            (
-                "message",
-                serde_json::json!({"content":"<task-notification>done</task-notification>"}),
-            ),
+            ("turnOrigin", serde_json::json!("task_notification")),
             (
                 "message",
                 serde_json::json!({"content":"[Request interrupted by user]"}),

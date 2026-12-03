@@ -1,7 +1,7 @@
 //! A conversation's per-turn usage and completion, written to `history.turns`
 //! from its transcript. The transcript is the only writer of a turn's usage:
 //! its tokens and model, written when the turn ends and again when the
-//! provider exits. A turn that has a reading keeps it.
+//! provider exits. A reading with a later turn end replaces earlier usage.
 //!
 //! At exit a last turn the transcript leaves open was cut off: its usage is
 //! written as it stands, and it is completed as `interrupted` at the
@@ -78,7 +78,7 @@ fn record_ended(
         Vec::new()
     };
     let mut written = 0;
-    for turn in &turns {
+    for (position, turn) in turns.iter().enumerate() {
         let (Some(own), Some(_), Some(ended)) = (
             turn.id.as_deref(),
             &turn.started_at,
@@ -87,7 +87,7 @@ fn record_ended(
             continue;
         };
         let id = pi_turn_id(&recorded, &turns, own, turn, ended);
-        written += usize::from(usage(store, session, thread, id, turn, ended));
+        written += usize::from(usage(store, session, thread, id, &turns, position, ended));
     }
     Ok(written)
 }
@@ -106,7 +106,7 @@ fn record(
     let last_row = || source.last_written();
     let recorded = store.session_turn_spans(session, thread)?;
     let mut written = 0;
-    for turn in &turns {
+    for (position, turn) in turns.iter().enumerate() {
         let (Some(own), Some(ended)) = (&turn.id, seconds(&turn.ended_at).or_else(last_row)) else {
             continue;
         };
@@ -115,7 +115,7 @@ fn record(
         } else {
             own
         };
-        let mut wrote = usage(store, session, thread, id, turn, ended);
+        let mut wrote = usage(store, session, thread, id, &turns, position, ended);
         let started = seconds(&turn.started_at);
         if !recorded.iter().any(|span| {
             span.ended_at
@@ -135,13 +135,14 @@ fn usage(
     session: &str,
     thread: &AgentSessionId,
     id: &str,
-    turn: &Turn,
+    turns: &[Turn],
+    position: usize,
     ended: i64,
 ) -> bool {
-    if let Some(message) = super::answer::final_message(turn) {
+    if let Some(message) = super::answer::final_answer(&turns[position..]) {
         store.record_turn_final_message(session, thread, id, &message);
     }
-    match &turn.receipt.usage {
+    match &turns[position].receipt.usage {
         usage @ Value::Object(_) => store.record_turn_usage(session, thread, id, ended, usage),
         _ => false,
     }
@@ -295,6 +296,83 @@ mod tests {
                 &turn.error
             ),
             (Some(1_794_328_071), Some("completed"), Some(134_000), &None)
+        );
+    }
+
+    #[test]
+    fn claude_exit_replaces_the_stop_hooks_provisional_answer_and_usage() {
+        let (home, store) = store();
+        let thread = AgentSessionId::from("claude-structured-output");
+        let replay = std::fs::read_to_string(fixture("claude_structured_output.jsonl")).unwrap();
+        let path = home.path().join("transcript.jsonl");
+        let source = Source::File(path.clone());
+        let answer = |id: i64| -> String {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT final_message FROM history.turns WHERE id=?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+
+        // The Stop hook reads through the enforce row, before Claude resumes.
+        let provisional = replay.lines().take(3).collect::<Vec<_>>().join("\n");
+        std::fs::write(&path, format!("{provisional}\n")).unwrap();
+        assert_eq!(
+            record_ended(
+                &store,
+                "conversation",
+                HarnessKind::Claude,
+                &thread,
+                &source
+            )
+            .unwrap(),
+            1
+        );
+        let early = &usage(&store)[0].2;
+        assert_eq!(early.turn, "u1");
+        assert_eq!(reading(early).output_tokens, Some(10));
+        assert_eq!(answer(early.id), "The build is running.");
+
+        std::fs::write(&path, &replay).unwrap();
+        let record = || {
+            record(
+                &store,
+                "conversation",
+                HarnessKind::Claude,
+                &thread,
+                &source,
+            )
+        };
+        assert_eq!(record().unwrap(), 3);
+        let position = store.export_cursor().unwrap().history;
+        assert_eq!(record().unwrap(), 0);
+        assert_eq!(store.export_cursor().unwrap().history, position);
+
+        let turns = finished(&store);
+        assert_eq!(
+            turns
+                .iter()
+                .map(|(id, _, turn)| (
+                    id.as_str(),
+                    turn.status.as_deref(),
+                    reading(turn).output_tokens,
+                ))
+                .collect::<Vec<_>>(),
+            [
+                ("u1", Some("completed"), Some(30)),
+                ("n1", Some("completed"), Some(120)),
+                ("u2", Some("completed"), Some(160)),
+            ]
+        );
+        assert_eq!(turns[0].2.id, early.id);
+        assert_eq!(
+            answer(early.id),
+            json!({"summary":"Build passed"}).to_string()
         );
     }
 
@@ -522,6 +600,7 @@ mod tests {
             model: None,
             usage: None,
             items: Vec::new(),
+            continuation: false,
             receipt: Default::default(),
         };
         let turns = [

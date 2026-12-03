@@ -1,0 +1,15 @@
+at: e2060504d88e414bb21ea77efea83a5fd69af0a5
+first:
+  - path: rust/loopflow/src/server/README.md
+    why: Scope of the Swift client and Rust protocol
+  - path: swift/Loopflow/Services/RegistryQuery.swift
+    why: Unused reads, writes, and their CLI spellings
+  - path: swift/Loopflow/Services/ServerProtocol.swift
+    why: Removed request encoders and unused response types
+  - path: swift/Loopflow/Models/ScreenReads.swift
+    why: The remaining Task Detail payload
+  - path: swift/LoopflowTests/ServerProtocolTests.swift
+    why: Shared inventory for schema and fixture coverage
+hide:
+  - path: scratch/concept-review.html
+    why: Rendered copy of the planning review

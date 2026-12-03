@@ -26,10 +26,10 @@ Checking all 47 `ServedRead` and 60 `ServedWrite` cases across `swift/Loopflow`,
 
 `ServerProtocolTests/everyFixtureIsMirrored` (`swift/LoopflowTests/ServerProtocolTests.swift:535-553`) scans every JSON file in `rust/loopflow-execution/tests/fixtures/dto/server/` and requires every `ClientMessage` fixture (except a 3-entry hardcoded allowlist) to be encoded in `ServerProtocolTests.swift`. Deleting the unused Swift cases while keeping the shared Rust fixtures will fail this test unless its contract matches the new rule.
 
-**Choice made for review:** Rename the test to say what it checks (e.g. `everyFixtureSwiftSendsIsEncodedHere`, with a matching doc comment) and replace the hardcoded fixture allowlist in `everyFixtureIsMirrored` with a source-derived set of operation kinds Swift encodes (`TaggedFields("...")` in `RegistryQuery.swift` + `ServerProtocol.swift`, plus `box.encode("...", forKey: .kind)` in `ServerProtocol.swift`), computed by one private helper shared with `everyEncodedOperationIsTheDescribedOperation`, which already extracts the same set — not a second pair of regexes. Simulated at concept review against all 106 fixtures: 39 client fixtures stay required, 24 are skipped, and today's named skips (`mobile_status_request`, `configure_remote`) fall out of the rule. For each `ClientMessage` fixture:
+**Choice made for review:** `everyFixtureSwiftSendsIsEncodedHere` derives the operation kinds Swift encodes from `TaggedFields` and the direct kind encoders. It shares that source inventory with `everyEncodedOperationIsTheDescribedOperation`. After the four `ServerOperation` removals, 35 client fixtures stay required, 28 are skipped, and 43 server messages still decode. For each `ClientMessage` fixture:
 - Skip cross-machine fixtures with non-null `sender` (`machine_request.json`; Swift always encodes `sender: nil`).
 - If `operation.kind` is present and not in Swift's encoded kinds, skip it (Swift has no encoder for it to drift from).
-- Otherwise (all 39 client fixtures Swift still encodes, including `hello`, `status_request`, `checkpoint`, `cancel`, `ticket`, `attach_ticket`, `skill_run`, `skill_list`, `task_run`, `memory_*`, etc.), keep asserting `ServerProtocolTests.swift` encodes the fixture.
+- Otherwise (including `hello`, `status_request`, `checkpoint`, `cancel`, `ticket`, `attach_ticket`, `skill_run`, `skill_list`, `task_run`, and `memory_*`), keep asserting `ServerProtocolTests.swift` names the fixture.
 - For all server-to-client fixtures (responses, readings, events, errors, `ended.json`), keep asserting `try message(name)` decodes without error.
 
 *Passed over:* Extending the hardcoded skip list with 21 more fixture names, which would drift every time Rust adds a server-only operation fixture.
@@ -44,8 +44,11 @@ Checking all 47 `ServedRead` and 60 `ServedWrite` cases across `swift/Loopflow`,
   - Add brief doc comments on `ServedRead` and `ServedWrite` stating Swift carries only the server operations Desktop or iOS send. Don't restate "what argv prints" as the definition of an operation in the new sentence.
 - **`swift/Loopflow/Services/ServerProtocol.swift`**
   - Remove `ServerOperation.sessionStart`, `sessionSteers`, `serverDiagnostics`, `sessionBoundary` and their encoder arms; same doc-comment rule on `ServerOperation`.
+  - Remove `SessionSteerPage` and `ServerDiagnostics`, which have no app callers. The diagnostics response still decodes through the shared envelope.
 - **`swift/Loopflow/Models/ScreenReads.swift`**
   - Remove unused `PlanBoard`, `PlanBoardTask`, `BoardPr` (`L4-42`) and `SessionCard` (`L104-127`). Keep `TaskDetail` and `TaskChecks`.
+- **`swift/Loopflow/Models/SessionRecord.swift`**
+  - Remove `SessionMoveReport`, which has no app callers.
 - **`swift/LoopflowTests/DesktopPerformanceTests.swift`, `DesktopNativeSessionFixture.swift`**
   - Decode `lf session card --json` through a private struct holding `session: SessionRecord`.
 - **`swift/LoopflowTests/ServerProtocolTests.swift`**
@@ -55,6 +58,7 @@ Checking all 47 `ServedRead` and 60 `ServedWrite` cases across `swift/Loopflow`,
   - Rename and update `everyFixtureIsMirrored` (`L535-553`) as above.
 - **`swift/LoopflowTests/DTOFixtureTests.swift`**
   - Remove `PlanBoard` and `SessionCard` decode/rejection checks (`L27-34`, `L78-90`) and the `.planBoard` and `.sessionCard` cases from `screenReadOperationsKeepCliAndWireNames` (`L96-101`), keeping `TaskDetail` checks.
+  - Remove checks for the unused `SessionMoveReport` and `SessionSteerPage` decoders. Rust still tests those fixtures.
 - **Docs:** the enum doc comments plus `rust/loopflow/src/server/README.md` (updated in place: removed the claims that `ServerProtocol.swift` mirrors every wire operation and that every screen read has a Swift DTO mirror). `AGENTS.md` and `swift/README.md` don't imply full mirroring (AGENTS.md's DTO section is about defaults; the README says every served operation crosses one protocol), so they stay unchanged.
 
 ## Affected surfaces and consumers
@@ -73,7 +77,9 @@ Checking all 47 `ServedRead` and 60 `ServedWrite` cases across `swift/Loopflow`,
 
 ## Passes
 
-**Single pass (next):** Apply all Swift removals, test updates (`ServerProtocolTests`, `DTOFixtureTests`, the two `SessionCard` fixtures), and doc comments together, then build and run the headless Swift test suite for the affected test suites (plus full Swift build to verify `Loopflow`, `LoopflowMac`, and `LoopflowMobile` compile cleanly).
+**Single pass complete (`e2060504d8`).** The Swift cleanup built and passed 95 tests across the three focused headless suites. The iOS simulator suite is left to CI.
+
+This shallow checkout needed the 49 merged slugs from `origin/main` in `target/loo-1227-migration-order.txt`. The packaged order covered the first 29. The successful run used that file as `LOOPFLOW_MIGRATION_ORDER` after resolving SwiftPM dependencies.
 
 ## Acceptance check & demo
 
@@ -86,7 +92,7 @@ scripts/test_desktop.sh --filter "ServerProtocolTests|DTOFixtureTests|RegistryQu
 Expected result:
 - `Loopflow`, `LoopflowMac`, `LoopflowMobile`, and `LoopflowTests` compile with zero errors.
 - `ServerProtocolTests/everyEncodedOperationIsTheDescribedOperation` passes for every remaining Swift operation.
-- `ServerProtocolTests/everyFixtureIsMirrored` passes (checking all 39 Swift-encoded client fixtures and all server response fixtures, skipping server-only client fixtures automatically).
+- `ServerProtocolTests/everyFixtureSwiftSendsIsEncodedHere` passes for the 35 Swift client fixtures and all 43 server envelopes.
 - `DTOFixtureTests` and `RegistryQueryTests` pass.
 
 ## Done when

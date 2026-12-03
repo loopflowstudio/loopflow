@@ -15,3 +15,6 @@ Choices taken headless from the concept review's recommendations; each is in `sc
 10. **Signing stays independent of dev packages.** The release workflow uses the existing Developer ID and notarization steps with release-tag inputs. The dev workflow remains as-is.
 
 11. **Migration checks use the release commit’s main frontier.** The pre-merge checker requires every migration at `origin/main` to appear in the checkout. A promotion can follow another migration landing on main. The planner checks ancestry, then the test job points its private `origin/main` at the selected commit for the check. The native builds still read current main for merge order.
+
+12. **A failed pre-public attempt keeps its number** (plan decision E, 2026-12-03 review Q3). A new dispatch after a failure publishes as the same `-rc.N`; a stale draft is replaced and the versioned DMG is written only after the flip. Alternative: count drafts and R2 objects so every attempt takes the next number.
+13. **Stable stays at `v0.15.1` until `v0.17.0` is promoted** (plan decision F, review Q2). Alternative: mark `v0.16.0` Latest and hand-write `appcast-stable.xml` before merge. Either way, no hand-started website deploy before the first promotion.

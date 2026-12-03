@@ -1,21 +1,31 @@
-at: 7a174c7d5189523828c5533f0d780c6a66c9b67a
+at: 2565cd0887b0aa308ef3cd5bfe44ebafb5a4717a
 first:
+  - path: docs/ops.md
+    why: Delivery commands, receipts, and GitHub CLI examples
   - path: docs/work.md
     why: Completing a Task after a manual merge
+  - path: rust/loopflow/src/lf/mod.rs
+    why: Root verbs and the waiting default
+  - path: rust/loopflow-execution/src/engine/pr.rs
+    why: Ready publication and exact-head landing
   - path: rust/loopflow-execution/src/ops/task.rs
-    why: Fresh GitHub read and completion refusal
-  - path: rust/loopflow-execution/src/ops/pr_landing.rs
-    why: Waiting landings and releases own CI repair
+    why: Fresh GitHub reads before Task completion
   - path: rust/loopflow/src/lf/commands/graph.rs
-    why: An arm-only command completes its Graph step
+    why: Arm-only delivery finishes its Graph step
+  - path: rust/loopflow-definitions/src/builtins/task/skill/ci-fix.md
+    why: Repair re-arms the head inside the watcher
   - path: rust/loopflow/src/lf/commands/write.rs
-    why: The reconcile operation leaves the server API
-  - path: rust/loopflow/tests/work/local_planning.rs
-    why: CLI proof of publication and manual merge completion
+    why: Remaining wire operations and payloads
+  - path: swift/Loopflow/Services/RegistryQuery.swift
+    why: Swift requests and their CLI equivalents
+  - path: rust/loopflow-storage/src/migrations/remove_github_people.sql
+    why: Marks the unused identity lookup cache for removal
   - path: rust/loopflow/tests/land_tests.rs
-    why: Arm-only Graph exit and watcher recovery
+    why: CLI proof of both landing modes and repair
+  - path: rust/loopflow/tests/work/local_planning.rs
+    why: CLI proof of manual-merge completion
 hide:
   - path: scratch/concept-review.html
     why: Compiled copy of the concept review
   - path: tests/fixtures/dto/server_schema.json
-    why: Generated from registered operations and Rust types
+    why: Generated from Rust operation and result types

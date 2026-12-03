@@ -43,62 +43,35 @@ Each came from `scratch/concept-review.html`'s questions. Public command names c
 
 Cost of B: any repository Graph spelling `land --wait-and-fix` fails until hand-edited (no compatibility alias; solo-dev rule). `--wait-and-fix` is removed from Clap, not kept as a no-op.
 
-## Findings that shape the build
+## Local build order
 
-- **Arm-only output:** Once bare `lf land` watches, add “Run `lf land` to watch and repair CI.” to the exact-head receipt in `engine/pr.rs`.
-- **Local build order:** This checkout is shallow. The packaged `rust/loopflow-storage/migration-order.txt` covers the storage extraction at `cc78015581`. Append later first-parent additions through the base and pass the resulting file as `LOOPFLOW_MIGRATION_ORDER`. The first pass verified 29 packaged and 20 later slugs at its base.
-- **`ci-fix.md:46-58`** says `lf arm` and forbids `lf land`. Becomes `lf land --no-wait` and "don't run a waiting `lf land`; the landing that launched you watches."
-- **`navigation::command_merges`** matches `("pr", land|arm)`; becomes root `land`. `ops/release.rs::release_land_options` keeps `wait_and_fix: false` (it is the `--no-wait` form internally).
-- **Desktop:** `swift/Loopflow/Services/RegistryQuery.swift` builds argv `["pr", "land", …]` / `prArgv`; argv must drop the `pr` prefix and send `--no-wait` when `waitAndFix` is false. `BacklogViewTests.swift:288-289` fixtures spell `land --wait-and-fix`.
-
-## Internal `gh` audit (unchanged from kickoff)
-
-Cut: `git::{run_gh, gh_stdout, pr_exists, pr_create_draft}` (no callers); `ops::land::current_pr_url` (extra `gh pr view` per submit/land; `prepare_pr` already holds `pr.url`); `ops::mark_ready` re-export (private); `ops::pr::{_markdown_code, pr_exists_for_current_branch, auto_merge_enabled}` (inline); `engine::pr::{gh, gh_failed, exit_of}` once their callers go. Kept because they own state or multi-step invariants: `ops/{pr,land,pr_landing}.rs` landing state machine, `ops/abandon.rs` (`lf task abandon`), `ops/{wt,checkout}.rs` + `git/worktrees.rs`, `ops/release.rs`, `ops/ci.rs`, `provider_auth`, `machine/credentials.rs`, `install/published.rs`, `observe::github`, `ops/read_retry.rs`.
-
-## Remaining cuts
-
-- **Files:** `lf/commands/ops/review.rs`, `lf/commands/people.rs`, `ops/people.rs`, `ops/present.rs`, storage `people.rs` and `sqlite/github_people.rs`, `tests/pr_review_tests.rs`, `tests/wt_ci_logs_tests.rs`, `tests/fixtures/dto/repo_people.json`, server fixtures `{pr_request_review,pr_review_requested,pr_reviews,pr_reviews_report,pr_checks,pr_checks_report,pr_abandon,pr_abandoned,pr_open,pr_arm}.json`.
-- **CLI:** Move `PrCommand::{Publish,Submit,Land}` to `Commands`. Delete `Commands::Pr`, `PrCommand`, `RepoCommand::People`, `pr_changes_work`, `pr_status`, `pr_checks`, `RunRef`, `parse_run_ref`, `is_numeric`, `print_failed_check_logs`, and `print_single_check_logs`. Publish loses draft/open. Land gains `--no-wait` and loses `--wait-and-fix`.
-- **Wire:** Remove `Read::{RepoPeople,PrChecks,PrReviews}`, `Write::{PrOpen,PrArm,PrAbandon,PrRequestReview}`, and their Swift counterparts. Keep revision 12.
-- **Engine/ops:** Delete `engine::pr::{Abandoned,ChecksState,Checks,ReviewRequested,Reviews,ReviewRequest,Review,ReviewAuthor,ReviewCommit,open,arm,abandon,checks,reviews,request_review,gh,gh_failed,exit_of}` and `ops::abandon::{AbandonOptions,abandon_branch}`. Retarget `notice_retained_task` coverage to `wt::delete_worktree`. Remove unused `gh` helpers from the audit above.
-- **Must survive:** publish/submit/land, Task abandon and completion, repo CI and release, stack retargeting, exact-head CI repair, and ci-fix re-arming without a second watcher.
+This checkout is shallow. Append the 20 first-parent additions from
+`cc78015581..origin/main` to the 29 packaged slugs in
+`rust/loopflow-storage/migration-order.txt` and pass the file as
+`LOOPFLOW_MIGRATION_ORDER`.
 
 ## Absent and error states
 
 - `lf pr …`, `lf arm`, `lf land --wait-and-fix`, `lf publish --draft`, `lf repo people`: Clap exit 2.
 - Removed wire kinds: existing `error { code: "invalid", data: { kind } }`.
 - `lf task complete` with GitHub unreachable: `Fresh` records `Observation::Degraded` and refuses with GitHub's reason (fail-closed).
-- `lf land` interrupted (Ctrl-C): auto-merge stays armed, as `--wait-and-fix` does today.
+- `lf land` interrupted (Ctrl-C): GitHub keeps exact-head auto-merge armed.
 - `github_people` stays in `sqlite_master` and `revisions::UNWATCHED` until its contract migration after `STAGING_DAYS`; `leaving_guard` rejects SQL naming it.
 
 ## Passes
 
 Pass 1 — `7a174c7d51` reads GitHub fresh on Task completion, removes repository reconciliation and the arm-only Graph hold, and starts wire revision 12. The 21 focused Rust checks passed, including CLI completion, arm-only Graph exit, interrupted landing recovery, and schema equality.
 
-### Pass 2 — Top-level delivery verbs and remaining wrapper cuts
+Pass 2 — `2565cd0887` promotes all three verbs, makes `land` watch by default, retires the remaining wrappers and marks `github_people` leaving. Rust and Swift retain the three delivery operation fields at revision 12.
 
-Move `Commands::{Publish,Submit,Land}` to the root, invert waiting with `--no-wait`, and delete the thin wrappers across layers. Stage `github_people` with `uv run python scripts/new_migration.py remove_github_people`. Update `command_merges`, builtin `deliver.yaml` and `quick.yaml`, Swift argv, and the remaining wire fixtures/schema. Migrate tests for the surviving delivery and Task behavior. The arm-only Graph test now lives in `land_tests::nonwaiting_land_returns_and_lets_its_graph_finish`. The CLI completion proof is `local_planning::stored_task_publishes_and_completes_after_verified_merge`.
+Pass 3 — `2565cd0887` updates the builtin skills, docs, website and runbooks. CI repair uses `lf land --no-wait` inside the existing watcher.
 
-Verify the migration, CLI parsing and discovery, exact-head repair, and server schema using focused checks. Run `ServerProtocolTests` with the remaining wire and argv changes. Swift sources parsed in pass 1.
-
-### Pass 3 — Skills, dev docs, website, runbooks
-User docs already written in place (see `## Docs written` below); verify no drift once Passes 1–2 settle. Builtin skills (`pr-publish`, `pr-submit`, `pr-land`, `ci-fix`, `repo_operate`, `repo_session`, `ship-decomposed`, `ship-review`) use `lf publish`/`lf submit`/`lf land` and `gh` for PR reads; add retired spellings (`lf pr `, `lf arm`, `--wait-and-fix`) to `builtin_skills_do_not_name_retired_child_controls`. Dev docs & website: `docs/dev/{delivery,reference,reference-runtime,reference-processes,reference-code}.md` (delivery.md:248-252 on bare landings), `rust/loopflow/src/server/README.md`, `website/home.html`, `website/main.py` (`llms.txt`), `website/tests/e2e/test_homepage.py`; also update `navigation.rs:545` shortcut example (`lf land → lf pr land` → `lf resume → lf session resume`) and `ops/task/pause.rs:344` (`Waiting at land --wait-and-fix` → `Waiting at land`). Repo files: `.lf/skills/hotfix.md`, `.lf/qa/{stacked-tasks,task-children,account-routing,auto}.md` (`lf pr open` → `lf publish`, `lf pr reconcile` → `lf task complete`). Regenerate `SCHEMA.md`.
-Verify: `schema_page.py --check`, `check_architecture.py`, `cargo test -p loopflow-definitions --lib`, `cargo fmt --check`, `rg -n 'lf pr |pr reconcile|lf arm|wait-and-fix' -g '!scratch'` empty outside history (release notes, applied migrations stay).
-
-## Docs written
-
-Updated in place for review while implementation proceeds:
-
-- `docs/ops.md` — delivery verbs (`lf publish`, `lf submit`, `lf land`, `lf land --no-wait`) with example output, `gh` handoff, `lf scratch clear` without the publish-vs-submit contrast, cron `lf pr reconcile` removed, reference links moved to `#lf-publish`/`#lf-submit`/`#lf-land`.
-- `docs/agent-api.md` — `## Ship` updated to top-level verbs + `gh` for PR inspection/edits.
-- `docs/getting-started.md` — `lf land` default and delivery verbs outside a Task.
-- `docs/work.md` — `lf land`, `lf submit`, fresh GitHub read at `lf task complete` replacing `lf pr reconcile`.
-- `docs/orchestration.md` — `cmd: land`, `Waiting at land: auto is off`.
-- `docs/config.md` — `lf submit` and `lf land` scratch note.
-- `docs/lf-reference.md` — `lf help land`, `lf resume → lf session resume` shortcut example, removed exit code `8` (`lf checks`).
-- `docs/glossary.md` — `Land` definition.
-- `README.md`, `docs/index.md` — `lf land` and `cmd: land`.
-- `skills/loopflow/README.md`, `skills/loopflow/SKILL.md` — top-level delivery verbs.
+The focused runs passed 123 Rust and 40 Swift tests, including CLI help and
+removed spellings, exact-head repair through Graph completion, stack publication,
+Task completion after a manual merge, draft promotion retry, and the wire
+refusals for all eight retired operations. Migration validation, the schema
+page, architecture coverage, portable architecture HTML, and matching README
+and docs introductions passed. Hosted CI owns the full matrix.
 
 ## Review targets
 

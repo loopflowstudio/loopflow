@@ -12,3 +12,6 @@ Reversible, taken without asking:
 
 - Delete the Graph runner's non-waiting-land handoff (`graph.rs`, `pending_landing_at`) instead of keeping a `Waiting` outcome nothing resumes.
 - Refresh GitHub on completion after publication has started. An unpublished working row stays local, and a recorded publishing intent without a GitHub number uses the existing branch lookup.
+
+- Keep the retired `pr` group from resolving as a prefix of commands such as
+  `prune`. Other command abbreviations keep the same lookup.
